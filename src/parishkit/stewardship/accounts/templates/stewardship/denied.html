@@ -27,7 +27,7 @@
   <p>{% translate "If the parish gave access to a different address, sign in with that one. It doesn't have to be a Gmail address, but it needs a Google Account." %}</p>
   <p>{% translate "Need access? Ask the parish staff member who manages access to this portal." %}</p>
   {% elif kind == "unfinished" %}
-  <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled or the sign-in page was open for a while." %}</p></div></div>
+  <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled, the sign-in page was open for a while, or you went back to choose an account again." %}</p></div></div>
   {% elif kind == "busy" %}
   <div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is busy right now. Wait a few seconds, then try again." %}</p></div></div>
   {% elif kind == "rate_limited" %}

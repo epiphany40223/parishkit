@@ -2410,6 +2410,50 @@ def test_a_failed_release_is_told_once_while_nothing_newer_is_published(
     assert ended(host)["to"] == "stewardship-v1.63.0"
 
 
+def test_with_installing_off_the_file_names_the_release_that_waits(host):
+    # P-21, #3214: by the real resolution, each night's look anew.
+    fields = {"format": 1, "check": True, "install": False, "cadence": "daily"}
+    fields |= {"deferral_days": 2, "campaign_hold": False}
+    zone = {"time_zone": "America/New_York"}
+    fields["window"] = {"start": "02:00", "end": "05:00"} | zone
+    place = update.POLICY.path
+    host.plant_dir(place.parent)
+    host.plant(place, json.dumps(fields).encode(), mode=0o644)
+    three(host)
+    newest = {"release": "stewardship-v1.63.0", "not_before": None}
+    code, found = nightly(host, 11)
+    assert (code, found["available"]) == (
+        75,
+        newest | {"found": "2027-01-11T09:00:00Z"},
+    )
+    assert "compose stop" not in host.docker.done
+    # 1.63.0 and 1.62.0 withdrawn.
+    gone = [entry(version, prerelease=True) for version in ("1.63.0", "1.62.0")]
+    listed(host, listing(*gone, entry("1.61.0"), entry("1.60.0")))
+    found = nightly(host, 12)[1]["available"]
+    assert found == {
+        "release": TARGET.tag,
+        "found": "2027-01-12T09:00:00Z",
+        "not_before": None,
+    }
+    # GitHub gives no answer: what was found stays.
+    good = host.curl.defaults[published.releases.list_url(1)]
+    unreadable(host)
+    assert nightly(host, 13)[1]["available"] == found
+    # Now it waits for a person (P-16): it cannot be installed.
+    host.curl.defaults[published.releases.list_url(1)] = good
+    waiting(host)
+    assert nightly(host, 14)[1]["available"] is None
+    # A new one, a day old: named with when it may be installed.
+    young = entry("1.62.0") | {"published_at": "2027-01-14T12:00:00Z"}
+    listed(host, listing(young, entry("1.60.0")))
+    assert nightly(host, 15)[1]["available"] == {
+        "release": "stewardship-v1.62.0",
+        "found": "2027-01-15T09:00:00Z",
+        "not_before": "2027-01-16T12:00:00Z",
+    }
+
+
 @pytest.mark.parametrize("arguments", [("--timer",), ("--now",)])
 def test_a_release_older_than_the_failed_one_is_not_installed(host, arguments):
     # HT-R-032: 1.61.0 is newer than the running one, but only its name, as
@@ -2714,6 +2758,9 @@ EXCUSED = {
     "wait_timeout": "part of up_limit, which is counted",
     "oneoff_wait": "part of full_stop_window, which is counted",
     "updater_wait": "only a run that is not the updater's takes its locks",
+    # #4023: a person brings back a site that is down; never under the updater.
+    "offline_copy_wait": "only a person's run without the internet",
+    "verify_limit": "the same",
 }
 
 

@@ -8,7 +8,7 @@ from django.db import connection
 from django.db.models import Count, Exists, Q
 from django.utils.translation import gettext as _
 
-from parishkit.stewardship import update_status
+from parishkit.stewardship import update_notes, update_policy, update_status
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.jobs.models import TaskRun
@@ -44,6 +44,7 @@ def observe(actor, store):
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
+    from parishkit.stewardship.system_health import offsite_set_up
 
     from .configuration_installation import coherent_configuration
     from .sessions import database_now
@@ -62,10 +63,13 @@ def observe(actor, store):
         result = summary(actor, config, now)
     if allows(actor, Capability.SYSTEM_LOGS):
         # What the server's updater last did (#3553), for those who may see
-        # System health's facts. A small file, so read after the snapshot;
-        # whatever is wrong with it is one of its answers, never an error.
+        # System health's facts, and whether it can use its settings (#3214).
+        # Two small files, so read after the snapshot; whatever is wrong with
+        # one is one of its answers, never an error.
         result["installed"] = VERSION
-        result["updates"] = update_status.read(now)
+        result |= update_notes.home_facts(
+            update_status.read(now), update_policy.read(), offsite_set_up(config)
+        )
     return config, result, now
 
 

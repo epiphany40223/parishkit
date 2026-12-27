@@ -34,6 +34,7 @@ from .service_boundaries import (
     rotating_directories,
 )
 from .source.loading import DROP_OVERRIDE_VARIABLE
+from .update_policy import DIRECTORY as UPDATE_POLICY_DIRECTORY
 from .update_status import DIRECTORY as UPDATE_STATUS_DIRECTORY
 
 POSTGRES_IMAGE = (
@@ -96,8 +97,8 @@ APPLICATION_OOM_SCORE_ADJ = 500
 def bind(path, *, target=None, read_only=True, create=False):
     """Never let Compose implicitly create a misspelled host source directory.
 
-    ``create`` is for the one source no operator names or fills
-    (``_update_status``): Docker makes it, root's and empty, if it is missing.
+    ``create`` is for the two sources no operator names (``_update_status`` and
+    ``_update_policy``): Docker makes one, root's and empty, if it is missing.
     """
     return {
         "type": "bind",
@@ -123,6 +124,21 @@ def _update_status(profile):
     if not profile.behind_proxy:
         return []
     return [bind(UPDATE_STATUS_DIRECTORY, create=True)]
+
+
+def _update_policy(profile):
+    """The directory of the update policy, in which web alone may write: the
+    portal's settings say there when the server's updater may install, never
+    what (P-9; *Proposed, #3214*).
+
+    The whole directory, for the same reason as the status file's: a save
+    renames a new file into place. The host half of the upgrade and the
+    installer give it to web's account. Where neither has run, Docker makes it
+    root's, so web starts, cannot save, and the next upgrade puts it right.
+    """
+    if not profile.behind_proxy:
+        return []
+    return [bind(UPDATE_POLICY_DIRECTORY, read_only=False, create=True)]
 
 
 # Each check starts a new Python process that imports the application, about
@@ -308,6 +324,7 @@ def _online_mounts(configuration):
         result += [
             bind(configuration.postgres.download_password_file),
             *_update_status(configuration.profile),
+            *_update_policy(configuration.profile),
             *(
                 bind(configuration.paths[name], read_only=False)
                 for name in ("reports", "media")

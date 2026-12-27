@@ -1309,8 +1309,13 @@
   // address, so it shows that view, its filter fields with it.
   const REGIONS = "[data-in-place-region][id], [data-table-region][id]";
   const VIEWS_FORM = "form#table-filters[data-in-place-views]";
-  const ownedElsewhere = (other, region) => other !== region
-    && other.hasAttribute("data-in-place-own");
+  // Nor does another control's answer or a redraw draw a critical problem
+  // that this page doesn't show (#3766): the banner would push the page down,
+  // or stand unseen above it. The notice of a new problem tells it instead
+  // (takeCritical). ``copy`` is the answer's version of ``other``.
+  const ownedElsewhere = (other, region, copy) => other !== region
+    && (other.hasAttribute("data-in-place-own")
+      || (other.id === "critical-events" && addsCritical(other, copy)));
   // The control whose answer is being swapped in, while refreshRegions swaps
   // it (synchronously), so a parishkit:swap listener can tell the reader's
   // own table choice (a sort heading, Previous or Next, the filters) from
@@ -1972,6 +1977,14 @@
   const NOT_ACCEPTED = "The server did not accept this. Please check the form and try again.";
   const sentences = (nodes) => nodes.filter(Boolean).map((node) => squeeze(node.textContent))
     .filter(Boolean).map((line) => (/[.!?:]$/.test(line) ? line : `${line}.`)).join(" ");
+  // Whose session this still is (admin-notices.html, #4024), once: its words
+  // are said here, and its mark leaves the address before any code below reads
+  // it, so that no reload, copied address or way back shows the notice again.
+  const stillSignedIn = document.querySelector("[data-still-signed-in]");
+  if (stillSignedIn) {
+    history.replaceState(history.state, "", window.location.pathname + window.location.hash);
+    announce(sentences([...stillSignedIn.querySelectorAll("p")]));
+  }
   // A refusal's error summary is shown where the reader is. The shared
   // summary (components/errors.html) is drawn by base.html at the top of
   // <main>, outside every region, so when the fresh region does not already
@@ -2701,7 +2714,7 @@
       document.querySelectorAll(REGIONS).forEach((other) => {
         const copy = parsed.getElementById(other.id);
         if (only && other !== region && !alsoSwapped.includes(other.id)) return;
-        if (ownedElsewhere(other, region) && !alsoSwapped.includes(other.id)) return;
+        if (ownedElsewhere(other, region, copy) && !alsoSwapped.includes(other.id)) return;
         if (!isRegion(copy)) return;
         if (options.quiet) {
           sideways.set(other.id, [...other.querySelectorAll(".table-scroll")].map((box) => box.scrollLeft));
@@ -5642,7 +5655,7 @@
     ...(root instanceof Element && root.matches(selector) ? [root] : []),
     ...root.querySelectorAll(selector),
   ];
-  let showWhenUpdates = []; // {node, update} for each data-show-when mark
+  let showWhenUpdates = []; // {node, update, wrapper, off} for each such mark
   let completeForms = []; // every form[data-require-complete] wired so far
   const wireShowWhen = (root) => {
     within(root, "[data-show-when], [data-enabled-when]").forEach((node) => {
@@ -5664,6 +5677,7 @@
         // A control outside a swapped region outlives the marks it served.
         if (!node.isConnected) return;
         const shown = anyValue(control, value, sameValue) !== negated;
+        own.off = !hides && !shown;
         if (hides) wrapper.hidden = !shown;
         // A hidden field is not sent, so an error marked on it no longer
         // applies: it clears, with its message and summary item.
@@ -5679,9 +5693,12 @@
           // controls inside Add's "What changed" group, #1785) is sent only
           // while every group around it is shown: showing the outer group
           // never enables a control the inner rule hides, nor the inner
-          // one a control inside a hidden outer group.
-          item.disabled = !shown || showWhenUpdates.some((entry) => entry.wrapper !== wrapper
-            && entry.wrapper?.hidden && entry.wrapper.contains(item));
+          // one a control inside a hidden outer group. Groups that stay in
+          // place compose the same way (Updates: the hours inside Install
+          // updates automatically inside Check for new releases, #3214).
+          item.disabled = !shown || showWhenUpdates.some((entry) => (entry.wrapper !== wrapper
+            && entry.wrapper?.hidden && entry.wrapper.contains(item))
+            || (entry !== own && entry.off && entry.node.contains(item)));
           // A hidden file field's size refusal goes with it (#1062).
           if (!shown && item.dataset.sizeRule) {
             item.setCustomValidity("");
@@ -5701,7 +5718,8 @@
           // (the Slack step's saved-token note follows the channel ID).
           item.addEventListener("input", update);
         });
-      showWhenUpdates.push({node, update, wrapper: hides ? wrapper : null});
+      const own = {node, update, wrapper: hides ? wrapper : null, off: false};
+      showWhenUpdates.push(own);
       update();
     });
   };
@@ -7446,13 +7464,14 @@
     text: refusalMarkup(text) || refusalText(response.status, text),
   });
   // A change's status page: {state, text} from its data-live-status region,
-  // or null for any other page (the change needed no waiting).
+  // or null for any other page (the change needed no waiting). A region without
+  // a state is no change's: a page may watch something else (Updates, #3214).
   const changeStatus = (text) => {
     const parsed = new DOMParser().parseFromString(text, "text/html");
-    const region = parsed.querySelector("[data-live-status]");
+    const region = parsed.querySelector("[data-live-status][data-live-state]");
     if (!region) return null;
     return {
-      state: region.getAttribute("data-live-state") || "",
+      state: region.getAttribute("data-live-state"),
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
         .map((node) => node.textContent).join(" ")),
     };
@@ -7660,8 +7679,8 @@
     // offer to do its second step again (offerAgain, #2419) goes.
     document.querySelectorAll("[data-outcome-action]").forEach((slot) => slot.replaceChildren());
     document.querySelectorAll(REGIONS).forEach((other) => {
-      if (ownedElsewhere(other, own)) return;
       const copy = fresh.getElementById(other.id);
+      if (ownedElsewhere(other, own, copy)) return;
       if (isRegion(copy)) swapRegion(other, copy);
     });
     syncControls(fresh);
@@ -11275,6 +11294,131 @@
     headerPolls.push(window.setInterval(refreshPresence, 30000));
   }
 
+  // A critical problem recorded after this page was drawn (#3766;
+  // critical-live.html). The Background work poll below brings the kinds of
+  // problem that are open now (not acknowledged, not ended). One the page's
+  // banner does not show is told once, in a place kept free for it, so that
+  // nothing moves under the reader; it goes when a later answer no longer
+  // has it. An answer without the list (a server before this script) changes
+  // nothing.
+  const criticalLive = document.querySelector("[data-critical-live]");
+  const criticalLimit = limitedReads("the read of the critical problems");
+  let criticalShown = new Set(); // the open kinds this page's banner names
+  let criticalNew = new Map(); // kind → its words, told and not yet shown
+  let criticalDrawn = 0; // how often the banner was drawn anew
+  let criticalFailed = false; // the last try to show the banner failed
+  const criticalNotice = criticalLive?.querySelector("aside");
+  const criticalButton = criticalLive?.querySelector("[data-critical-live-show]");
+  function renderCritical() {
+    // A button that has focus stays until focus leaves it (focusout), so a
+    // keyboard user never loses their place to an automatic read.
+    if (!criticalNew.size) {
+      if (criticalNotice.contains(document.activeElement)) return;
+      criticalNotice.hidden = true;
+      criticalLive.parentElement.removeAttribute("data-critical-shown");
+      return;
+    }
+    const words = criticalNotice.querySelector("[data-critical-live-text]");
+    const kinds = [...criticalNew.values()].join(", ");
+    words.textContent = criticalFailed ? words.dataset.failed
+      : criticalNew.size === 1 ? words.dataset.one
+        : words.dataset.many.replace("{count}", criticalNew.size.toLocaleString("en-US"));
+    criticalNotice.querySelector("[data-critical-live-kinds]").textContent =
+      `: ${kinds}. Show at the top of this page.`;
+    criticalNotice.hidden = false;
+    criticalLive.parentElement.setAttribute("data-critical-shown", "");
+  }
+  // Whether ``copy`` of the banner names a problem that ``banner``, this
+  // page's, doesn't, or as going on one that isn't known here as going on.
+  function addsCritical(banner, copy) {
+    const kinds = new Set([...banner.querySelectorAll("[data-critical-kind]")]
+      .map((node) => node.dataset.criticalKind));
+    return [...(copy?.querySelectorAll("[data-critical-kind]") || [])].some((node) =>
+      !kinds.has(node.dataset.criticalKind)
+      || (!node.hasAttribute("data-critical-ended") && !criticalShown.has(node.dataset.criticalKind)));
+  }
+  // What the page's banner names as going on now: at load, and after any
+  // answer that drew it anew. ``own``: that answer was the banner's own (its
+  // Acknowledge, or the notice's button), so it says what is open now. Any
+  // other may be older than the poll that told of a kind, and draws the same
+  // banner again every 30 seconds on some pages: it neither forgets what was
+  // told nor, unless the banner changed, makes a poll on its way count as old.
+  function noteCriticalShown(own) {
+    const before = [...criticalShown].sort().join();
+    criticalShown = new Set([...document.querySelectorAll(
+      "#critical-events [data-critical-kind]:not([data-critical-ended])")]
+      .map((node) => node.dataset.criticalKind));
+    if (own) criticalFailed = false;
+    criticalNew = new Map(own ? [] : [...criticalNew].filter(([kind]) => !criticalShown.has(kind)));
+    if (own || [...criticalShown].sort().join() !== before) criticalDrawn += 1;
+    renderCritical();
+  }
+  // Take one poll's list. ``drawn`` is criticalDrawn when it was asked for:
+  // an answer from before the banner was drawn anew says nothing about it.
+  function takeCritical(groups, drawn) {
+    if (!criticalLive || !Array.isArray(groups) || drawn !== criticalDrawn) return;
+    const open = new Map(groups
+      .filter((group) => typeof group?.event === "string" && typeof group.label === "string")
+      .map((group) => [group.event, group.label]));
+    // A modal dialog or the open drawer makes the page inert, and its status
+    // line silent: a later poll tells of the problem.
+    if (open.size && (document.querySelector("dialog:modal") || tableStatus.closest("[inert]"))) return;
+    // A kind that is over is forgotten, so its next failure is new again.
+    criticalShown = new Set([...criticalShown].filter((kind) => open.has(kind)));
+    const fresh = new Map([...open].filter(([kind]) => !criticalShown.has(kind)));
+    const told = [...fresh].filter(([kind]) => !criticalNew.has(kind)).map(([, label]) => label);
+    if (told.length || !fresh.size) criticalFailed = false;
+    criticalNew = fresh;
+    renderCritical();
+    if (told.length) announce(`New critical problem: ${told.join(", ")}.`);
+  }
+  if (criticalLive) {
+    noteCriticalShown(true);
+    document.addEventListener("parishkit:swap", (event) => {
+      if (event.target.id === "critical-events") {
+        noteCriticalShown(Boolean(swappingFor?.closest("#critical-events")));
+      }
+    });
+    criticalNotice.addEventListener("focusout", () => window.setTimeout(renderCritical));
+    // Draw the banner on this page, taken from Home as Acknowledge takes it,
+    // and go to it. The reader asked, so the page may move, and this read
+    // counts as activity. Nothing else on the page changes; a failure never
+    // loads another page, which would lose what was typed.
+    criticalButton.addEventListener("click", async () => {
+      if (criticalButton.getAttribute("aria-busy") === "true") return;
+      criticalButton.setAttribute("aria-busy", "true");
+      try {
+        const text = await criticalLimit(async (signal) => {
+          const response = await fetch(criticalLive.dataset.homeUrl, {
+            credentials: "same-origin", cache: "no-store", headers: {Accept: "text/html"}, signal
+          });
+          if (!response.ok) throw new Error("Critical problems unavailable");
+          return response.text();
+        });
+        const fresh = new DOMParser().parseFromString(text, "text/html")
+          .getElementById("critical-events");
+        const region = document.getElementById("critical-events");
+        if (!fresh || !region) throw new Error("Critical problems unavailable");
+        swapRegion(region, fresh);
+        noteCriticalShown(true);
+        const title = fresh.querySelector(".notice-title");
+        const target = title || document.querySelector("main h1");
+        target.setAttribute("tabindex", "-1");
+        target.focus({preventScroll: true});
+        // The whole banner if it fits, and its title in any case.
+        if (title) fresh.scrollIntoView({block: "nearest"});
+        target.scrollIntoView({block: "nearest"});
+        if (!title) announce("No critical problem is waiting now.");
+      } catch {
+        criticalFailed = true;
+        renderCritical();
+        announce("Couldn't show the critical problem. Try again.");
+      } finally {
+        criticalButton.removeAttribute("aria-busy");
+      }
+    });
+  }
+
   const backgroundIndicator = document.querySelector("[data-background-indicator]");
   const backgroundLimit = limitedReads("the count of background work");
   let backgroundPending = false;
@@ -11282,15 +11426,22 @@
     if (document.hidden || backgroundPending || !backgroundIndicator) return;
     backgroundPending = true;
     const unavailable = document.querySelector("[data-background-unavailable]");
+    const drawn = criticalDrawn;
     try {
       const result = await backgroundLimit(async (signal) => {
         const response = await fetch(backgroundIndicator.dataset.backgroundUrl, {
           credentials: "same-origin", cache: "no-store", headers: PASSIVE_READ, signal
         });
-        if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
+        if (signedOut(response)) {
+          // Nobody signed in, nothing to show; the session dialog says so.
+          takeCritical([], drawn);
+          stopHeaderPolls();
+          throw new Error("Signed out");
+        }
         if (!response.ok) throw new Error("Background work unavailable");
         return response.json();
       });
+      takeCritical(result.critical, drawn);
       const values = ["queued", "running", "retry_wait", "abandoned", "active"].map(
         (key) => result.counts[key]);
       if (values.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error("Invalid counts");

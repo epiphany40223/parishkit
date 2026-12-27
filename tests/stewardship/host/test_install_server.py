@@ -1,5 +1,6 @@
-"""The backup networks' firewall rule with its unit, and the updater's status
-directory, as Stewardship's installer puts them on a server (tier L, #3674).
+"""The backup networks' firewall rule with its unit, and the directories of the
+updater's status and of its policy, as Stewardship's installer puts them on a
+server (tier L, #3674, #3214).
 
 The server is ``test_install_setup``'s, whose test of a run killed at any
 moment covers these pieces too. That systemd and ``iptables`` answer so is
@@ -19,11 +20,16 @@ from .test_install_setup import FIELDS, UFW, WHOLE, Site, installed
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 UNIT, STATUS = paths.INPUT_DROP, paths.FILES.status_dir
+POLICY = paths.POLICY_DIR
 RULE = "-A INPUT -s 172.29.242.0/24 -j DROP"
 NAME = "stewardship-offline-input-drop.service"
 S, FIREWALL = "/usr/bin/systemctl", "/usr/sbin/iptables"
 RELOAD, ENABLE = (S, "daemon-reload"), (S, "enable", NAME)
 RESTART, RULES = (S, "restart", NAME), (FIREWALL, "-w", "5", "-S", "INPUT")
+GIVE = ("/usr/bin/install", "-d", "-o", "10001", "-g", "10001", "-m", "00755")
+GIVE = (*GIVE, "/etc/parishkit-stewardship/policy")
+CLOSE = ("/usr/bin/install", "-d", "-o", "0", "-g", "0", "-m", "00700")
+CLOSE = (*CLOSE, "/etc/parishkit-stewardship")
 
 
 def test_the_unit_is_written_turned_on_and_started_and_its_rule_is_first():
@@ -148,9 +154,99 @@ def test_a_link_at_the_status_directory_is_refused():
         site.run()
 
 
+def shaped(host, path, *shape):
+    """Have the directory ``path`` with this mode, owner and group."""
+    node = host.plant_dir(path)
+    node.mode, node.uid, node.gid = node.synced_meta = shape
+
+
+def test_the_policys_directory_is_the_sites_and_its_parent_roots():
+    site = installed()
+    for host in (site.host, *site.host.reboots()):
+        assert host.stat(POLICY.parent) == ("dir", 0o700, 0, 0)
+        assert host.stat(POLICY) == ("dir", 0o755, 10001, 10001)
+    # Only one that is not right is put right.
+    assert site.again() == FIELDS
+    assert not {GIVE, CLOSE} & {call.argv for call in site.host.calls}
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        *((0o755, 0, 0), (0o700, 0, 0), (0o777, 10001, 10001), (0o755, 10001, 0)),
+        (0o2755, 10001, 10001),  # web itself can set this bit
+    ],
+)
+@pytest.mark.parametrize("make", [Site, installed])
+def test_a_policys_directory_of_another_owner_or_mode_is_put_right(make, shape):
+    """By hand, or by Docker, it was root's. The policy in it stays as it is."""
+    site, file = make(), POLICY / "update-policy.json"
+    shaped(site.host, POLICY, *shape)
+    site.host.plant(file, b"{}\n", mode=0o644)
+    assert (site.run() if make is Site else site.again()) == FIELDS
+    assert [call.argv for call in site.host.calls].count(GIVE) == 1
+    assert site.notes == []
+    for host in site.host.reboots():
+        assert host.stat(POLICY) == ("dir", 0o755, 10001, 10001)
+        assert host.stat(file) == ("file", 0o644, 0, 0)
+        assert host.read(file) == b"{}\n"
+
+
+@pytest.mark.parametrize(
+    "plant",
+    [
+        lambda host, path: host.plant_link(path, "/srv"),
+        lambda host, path: host.plant(path),
+    ],
+)
+@pytest.mark.parametrize("path", [POLICY, POLICY.parent])
+def test_a_link_or_a_file_at_the_policys_directory_is_refused(plant, path):
+    """Or at its parent: what a link leads to is never given away."""
+    site = installed()
+    del site.host._lookup(path.parent).entries[path.name]
+    plant(site.host, path)
+    assert f"{path} is a link or a file" in site.failure()
+    assert not {GIVE, CLOSE} & {call.argv for call in site.host.calls}
+
+
+@pytest.mark.parametrize(
+    "shape", [(0o755, 0, 0), (0o755, 10001, 10001), (0o777, 0, 0), (0o2700, 0, 0)]
+)
+def test_the_policys_parent_is_put_right_before_the_directory(shape):
+    """Else another account could reach what web puts in the directory, or put
+    a link in its place."""
+    site = installed()
+    shaped(site.host, POLICY.parent, *shape)
+    shaped(site.host, POLICY, 0o755, 0, 0)
+    assert site.again() == FIELDS
+    calls = [call.argv for call in site.host.calls]
+    assert [argv for argv in calls if argv in (GIVE, CLOSE)] == [CLOSE, GIVE]
+    for host in site.host.reboots():
+        assert host.stat(POLICY.parent) == ("dir", 0o700, 0, 0)
+        assert host.stat(POLICY) == ("dir", 0o755, 10001, 10001)
+
+
+@pytest.mark.parametrize("outcome", [Outcome(1, b"no such user"), Outcome(0)])
+def test_a_policys_directory_that_stays_wrong_stops_the_run(outcome):
+    """The program failed, or did nothing."""
+    site = installed()
+    shaped(site.host, POLICY, 0o755, 0, 0)
+    site.ends[GIVE] = outcome
+    said = site.failure()
+    commands = f'"sudo chown 10001:10001 {POLICY}" and "sudo chmod 00755 {POLICY}"'
+    assert ("status 1: no such user" if outcome.status else commands) in said
+    site.ends.clear()
+    assert site.again() == FIELDS
+    assert site.tree() == WHOLE.tree()
+
+
 @pytest.mark.parametrize(
     "argv",
     [
+        (*GIVE[:-1], "/etc"),
+        (*GIVE[:-1], "/etc/parishkit-stewardship"),
+        (*CLOSE[:-1], "/etc"),
+        (*GIVE, "/etc"),
         (*RULES[:-1], "FORWARD"),
         (FIREWALL, "-w", "5", "-F", "INPUT"),
         (S, "stop", NAME),
@@ -160,5 +256,5 @@ def test_a_link_at_the_status_directory_is_refused():
     ],
 )
 def test_the_lock_holder_takes_no_other_call(argv):
-    assert all(map(install_setup.holds, (RELOAD, ENABLE, RESTART, RULES)))
+    assert all(map(install_setup.holds, (RELOAD, ENABLE, RESTART, RULES, GIVE, CLOSE)))
     assert not install_setup.holds(argv)

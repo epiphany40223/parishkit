@@ -1,0 +1,29 @@
+{% load i18n stewardship %}{% comment %}
+  The Updates page's status (#3214): the state line, the facts and, on a page
+  without the settings form, the settings (``beside_form``), which
+  live-status-v1.js re-reads together, so they never disagree. ``status`` is an
+  update_settings_views.Status.
+  Every fact is drawn in every state and the state line keeps its room
+  (stewardship-updates.css), so a new report moves nothing (UI-R-011). Only the
+  state line is announced: the times change with every check. Each time
+  is shown in the browser's time zone; the window's hours in the zone they were
+  saved in, with the reader's own beside them where the two differ (the
+  UI-R-018 exception in Stewardship's UI spec).
+{% endcomment %}<div id="updates-status" data-live-status="updates" data-live-url="{% url 'admin:updates_status' %}{% if beside_form %}?form=yes{% endif %}" data-live-interval="{{ poll_interval }}" data-live-pending data-live-announce="{{ status.title }}. {{ status.note }}" data-updates-used="{{ status.used }}">
+<section class="panel" id="updates-now" aria-labelledby="updates-state"><div class="panel-header"><h2 id="updates-state">{% include "stewardship/components/level-icon.html" with level=status.level %} {{ status.title }}</h2></div>
+<div class="panel-body">
+<p class="updates-note">{{ status.note }}{% if not status.offsite %} <a href="{% url 'admin:integration_settings' 'backup' %}">{% translate "Set up off-site backups" %}</a>{% endif %}</p>
+{% with updates=status.updates %}<dl class="updates-list">
+  <div><dt>{% translate "Installed version" %}</dt><dd>{{ installed }}</dd></div>
+  <div class="updates-new"><dt>{% translate "New version" %}</dt><dd>{% if new_version %}{% include "stewardship/update-new-version.html" with new_version=new_version only %}{% elif updates.state == "known" %}{% translate "none to show" %}{% else %}{% translate "not known" %}{% endif %}</dd></div>
+  <div><dt>{% translate "Last check for updates" %}</dt><dd>{% if updates.state == "missing" %}{% translate "none" %}{% elif updates.state != "known" %}{% translate "not known" %}{% elif updates.allowed is None %}{% translate "turned off" %}{% else %}<time datetime="{{ updates.checked|instant }}" data-local-instant>{{ updates.checked|instant }}</time>{% endif %}</dd></div>
+  <div><dt>{% translate "Last update" %}</dt><dd>{% if updates.updated %}<time datetime="{{ updates.updated|instant }}" data-local-instant>{{ updates.updated|instant }}</time>{% if not updates.done %} {% translate "(not finished)" %}{% endif %}{% elif updates.state == "known" or updates.state == "missing" %}{% translate "none yet" %}{% else %}{% translate "not known" %}{% endif %}</dd></div>
+  <div><dt>{% translate "An update may next start" %}</dt><dd>{% if status.next %}{{ status.next }}{% else %}{% blocktranslate with opens=updates.in_use.opens|instant trimmed %}<time datetime="{{ opens }}" data-local-instant>{{ opens }}</time> or later{% endblocktranslate %}{% endif %}</dd></div>
+  <div><dt>{% translate "Settings saved" %}</dt><dd>{% if status.saved_at %}<time datetime="{{ status.saved_at|instant }}" data-local-instant>{{ status.saved_at|instant }}</time>{% elif never_saved %}{% translate "none yet" %}{% else %}{% translate "none that can be used" %}{% endif %}</dd></div>
+  <div><dt>{% translate "Settings last read by the server" %}</dt><dd>{% if updates.in_use %}<time datetime="{{ updates.in_use.read_at|instant }}" data-local-instant>{{ updates.in_use.read_at|instant }}</time>{% else %}{% translate "not known" %}{% endif %}</dd></div>
+</dl>{% endwith %}
+</div></section>
+{% if facts and not beside_form %}<section class="panel" id="updates-settings" aria-labelledby="updates-settings-title"><div class="panel-header"><h2 id="updates-settings-title">{% if saved %}{% translate "Saved settings" %}{% else %}{% translate "Settings the server uses" %}{% endif %}</h2></div><div class="panel-body">
+{% translate "({time} to" as own_opens %}{% translate "{time} your time)" as own_closes %}<dl class="updates-list">{% for label, value in facts.items %}<div><dt>{{ label }}</dt><dd>{{ value }}{% if hours and label == hours_label %}<time data-other-zone-time data-clock datetime="{{ hours.opens|instant }}" data-zone="{{ hours.zone }}" data-text="{{ own_opens }}"></time><time data-other-zone-time data-clock datetime="{{ hours.closes|instant }}" data-zone="{{ hours.zone }}" data-text="{{ own_closes }}"></time>{% endif %}</dd></div>{% endfor %}</dl>
+</div></section>{% endif %}
+</div>

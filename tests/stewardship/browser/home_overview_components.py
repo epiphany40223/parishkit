@@ -18,6 +18,7 @@ from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, famil
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.jobs.delivery_metadata import mode_split
+from parishkit.stewardship.update_notes import Choice, NewVersion
 from parishkit.stewardship.update_status import Trouble, Updates
 
 PATH = "/home-overview"
@@ -28,6 +29,11 @@ UPDATE_STALE_PATH = "/home-update-stale"
 UPDATE_STOPPED_PATH = "/home-update-stopped"
 # The updater's policy has checks turned off (#3641).
 UPDATES_OFF_PATH = "/home-updates-off"
+# Updates on hold for the campaign, or waiting for off-site copies (#4014), and
+# settings the updater cannot use (#3214).
+UPDATES_HOLD_PATH = "/home-updates-hold"
+UPDATES_OFFSITE_PATH = "/home-updates-offsite"
+UPDATES_SETTINGS_PATH = "/home-updates-settings"
 UPDATES_MISSING_PATH = "/home-updates-missing"
 UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
 # The same Home with two campaign Ministries nobody leads (#3801).
@@ -78,6 +84,7 @@ def updates_states(now):
     failed = Trouble("failed", checked, "1.62.0", "health")
     held, stale = Trouble("held"), Trouble("stale", old)
     stopped = Trouble("stopped", checked)
+    unused = Trouble("settings_copy", checked)
     return {
         PATH: Updates("known", None, checked, updated, True),
         LEADERLESS_PATH: Updates("known", None, checked, updated, True),
@@ -87,6 +94,9 @@ def updates_states(now):
         UPDATE_STALE_PATH: Updates("known", None, old, updated, True, stale),
         UPDATE_STOPPED_PATH: Updates("known", None, checked, updated, True, stopped),
         UPDATES_OFF_PATH: Updates("known", None, checked, updated, True, allowed=None),
+        UPDATES_HOLD_PATH: Updates("known", None, checked, updated, True),
+        UPDATES_OFFSITE_PATH: Updates("known", None, checked, updated, True, stopped),
+        UPDATES_SETTINGS_PATH: Updates("known", None, checked, updated, True, unused),
         UPDATES_MISSING_PATH: Updates("missing"),
         UPDATES_UNREADABLE_PATH: Updates("unreadable", trouble=Trouble("unreadable")),
     }
@@ -187,7 +197,18 @@ def components(context, admin):
     states = updates_states(now)
     leaderless = {"leaderless": 2}
     missing = leaderless | {"ministry_catalog": missing_ministries(now)}
+    new = NewVersion("ready", "1.62.0", now - timedelta(days=3))
+    hold = {"update_choice": Choice("held", now - timedelta(minutes=10))}
+    hold["new_version"] = new
     changes = {LEADERLESS_PATH: leaderless, MISSING_PATH: missing}
+    changes[UPDATES_HOLD_PATH] = hold
+    # The longest words, where the server installs updates by itself.
+    young = NewVersion("young", "1.63.0", now + timedelta(days=2))
+    changes[UPDATE_FAILED_PATH] = {"new_version": young}
+    changes[UPDATES_OFFSITE_PATH] = {
+        "update_choice": Choice("offsite", now),
+        "new_version": new._replace(kind="found"),
+    }
     # The last week's date is the longest an American style writes; a closed
     # campaign has no days left and no next mailing.
     last_week = {"days_left": 6, "extend_until": date(2026, 9, 16)}

@@ -713,13 +713,13 @@ def _submit(context):
     return text
 
 
-def _update_facts(values):
+def update_facts(values):
     """A recorded line of the server's update settings (#3214;
     ``update_policy.line_values``) in the words of the settings' own labels,
     in their order: the label and what is chosen."""
     switch = {"on": _("on"), "off": _("off")}
     often = {
-        "hourly": _("each hour of the window"),
+        "hourly": _("every hour between these times"),
         "daily": _("once a day"),
         "weekly": _("once a week, on %(day)s") % {"day": _(values["day"].capitalize())},
     }
@@ -754,9 +754,9 @@ def update_settings(context):
     after = line_values(context.get("update_settings"))
     if after is None:
         return None
-    now = _update_facts(after)
+    now = update_facts(after)
     before = line_values(context.get("previous_update_settings"))
-    old = now if before is None else _update_facts(before)
+    old = now if before is None else update_facts(before)
     facts = [
         f"{label}: {old[label]} → {value}"
         for label, value in now.items()

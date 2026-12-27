@@ -1,0 +1,44 @@
+{% load i18n static stewardship %}{% comment %}
+  The Updates page's settings form (#3214; update_settings_change). Save opens
+  the shared review dialog with a compact review (updates-review.html), whose
+  Apply writes the settings and answers with the page, which this region is
+  redrawn from; the status above then reads itself again (data-live-recheck).
+
+  Every field stays in its place: one that has no effect as the settings are is
+  greyed and not sent (data-enabled-when), the reserved line under the switches
+  says why (UI-R-014), and its saved value is kept.
+
+  Times are shown and typed in the browser's time zone. The saved window comes
+  as two moments (data-schedule-local) that ui-v1.js fills the fields from;
+  ``drawn`` tells the server which moments they were. updates-v1.js says how
+  long the window is.
+{% endcomment %}<div id="updates-editor" data-in-place-region data-live-recheck="updates">
+<form method="post" action="{{ page_url }}" id="updates-form" class="panel form-fields" aria-labelledby="updates-form-title" data-review-open="updates-review"{% if saved %} data-require-change="reviewed"{% endif %} data-require-complete data-schedule-zoned>{% csrf_token %}<input type="hidden" name="action" value="preview">{{ form.reviewed }}{{ form.drawn }}{{ form.zone }}
+<div class="panel-header"><h2 id="updates-form-title" tabindex="-1">{% translate "Settings" %}</h2></div>
+<div class="panel-body">
+{% if never_saved %}<p>{% translate "No settings are saved. Check these, then save them." %}</p>{% elif not saved %}<p>{% translate "This page can’t use the saved settings. Check every setting below: saving replaces the saved ones." %}</p>{% endif %}
+<div>{{ form.check.as_field_group }}</div>
+<div class="updates-group" data-enabled-when="check=on">
+<div>{{ form.install.as_field_group }}</div>
+<fieldset data-enabled-when="install=on" aria-describedby="updates-why">
+<legend>{% translate "How and when updates are installed" %}</legend>
+<p class="help updates-why" id="updates-why"><span data-show-when="check!=on">{% translate "Only while “Check for new releases” is on." %}</span><span data-show-when="check=on"><span data-show-when="install!=on">{% translate "Only while “Install updates automatically” is on." %}</span><span data-show-when="install=on">{% translate "An update may start between From and To." %}</span></span></p>
+<div class="updates-times">
+<div>{{ form.cadence.as_field_group }}</div>
+<div class="updates-opens"{% if window %} data-schedule-row data-schedule-local="{{ window.opens|instant }}"{% endif %}><div data-schedule-field="weekday" data-enabled-when="cadence=weekly">{{ form.weekday.as_field_group }}</div><div data-schedule-field="time">{{ form.start.as_field_group }}</div></div>
+<div{% if window %} data-schedule-row data-schedule-local="{{ window.closes|instant }}"{% endif %}><div data-schedule-field="time">{{ form.end.as_field_group }}</div></div>
+</div>
+<p class="help updates-window" id="updates-window" data-updates-window data-whole-day="{% translate 'Any time of day.' %}" data-same-day="{% translate '{start} to {end}, {length}.' %}" data-next-day="{% translate '{start} to {end} the next day, {length}.' %}" data-hours="{% translate '{hours} hours' %}" data-one-hour="{% translate '1 hour' %}" data-hours-minutes="{% translate '{hours} h {minutes} min' %}" data-too-short="{% translate 'Leave at least an hour between From and To.' %}"></p>
+{% translate "These times are in this computer’s time zone:" as zone_note %}{% include "stewardship/components/zone-note.html" with note_text=zone_note %}
+{% if chosen_zone and window %}<p class="help" data-link-zone="{{ chosen_zone }}" hidden>{% blocktranslate with zone=chosen_zone trimmed %}These hours were saved in the time zone {{ zone }}. They stay exactly as saved unless you change the day or the hours.{% endblocktranslate %}</p>{% endif %}
+<div>{{ form.deferral_days.as_field_group }}</div>
+<div>{{ form.campaign_hold.as_field_group }}</div>
+</fieldset>
+</div>
+<p class="notice notice-error" id="updates-zone-missing" data-zone-missing hidden><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span class="notice-body">{% translate "Your browser didn’t report a time zone, so these times can’t be read. Check your computer’s time zone setting, then reload this page." %}</span></p>
+<p class="help">{% translate "A change here never stops an update that has already started." %}</p>
+<div class="actions">{% translate "Change a setting to save it." as unchanged_hint %}{% translate "Save" as save_label %}{% include "stewardship/components/review-changes-button.html" with describedby="updates-complete-hint" hint=unchanged_hint label=save_label %}</div>
+<p class="help" id="updates-complete-hint" data-complete-hint="reserve"></p>
+</div></form></div>
+{% include "stewardship/components/review-outcome.html" with outcome_id="updates-outcome" %}
+{% translate "Save the update settings?" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="updates-review" redraw_body=True title=review_title apply_url=page_url outcome_id="updates-outcome" fallback="updates-form-title" describedby="updates-review-summary updates-review-warnings" %}

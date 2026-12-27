@@ -69,8 +69,13 @@ has one fixed page; the reason within a kind is never shown:
    was cancelled at Google, the provider returned an error, the OAuth state
    was expired, reused or already spent, or the recovery epoch changed
    during the sign-in. The page says "Signing in with Google didn't
-   complete. This can happen if it was cancelled or the sign-in page was
-   open for a while." and offers **Try signing in again**.
+   complete. This can happen if it was cancelled, the sign-in page was open
+   for a while, or you went back to choose an account again." and offers
+   **Try signing in again**. A sign-in that this browser started and that
+   waited at Google for more than ten minutes
+   [isn't counted as a failed one](../architecture/spec.md#identity-and-session-security)
+   for about five minutes more
+   ([#4025](https://github.com/epiphany40223/parishkit/issues/4025)).
 3. A sign-in `429` says how long to wait
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a
@@ -94,8 +99,45 @@ has one fixed page; the reason within a kind is never shown:
 attempts" put `/admin/login` in the place of their own address in the browser's
 history, by script. A reload, or a phone that loads a sleeping tab again, then
 opens the sign-in page. Otherwise it would send Google's spent callback again,
-which counts as a failed one of the whole network
+which can count as a failed one of the whole network
 ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
+
+A signed-in person who goes Back to Google's list of accounts and chooses again
+lands on the Admin home, still signed in as before
+([#4021](https://github.com/epiphany40223/parishkit/issues/4021)). The portal
+can't know which account the second choice was, since a used sign-in is never
+sent to Google again. After a refused or cancelled sign-in the second choice
+shows "Sign-in didn't finish". Neither
+[counts as a failed sign-in](../architecture/spec.md#identity-and-session-security)
+while the network is under its limit.
+
+On a shared computer that second choice may be another person's, so the page
+that opens says whose session it is
+([#4024](https://github.com/epiphany40223/parishkit/issues/4024)): "You are
+still signed in as _name_" and "To use another account, sign out first.", with
+**Sign out**. The name is the one at the sidebar's foot, which a narrow screen
+hides.
+
+- **What it is.** The family's information notice, the first of the
+  [page-wide notices](#navigation-and-home), on the page the person really
+  gets: Home, My review work, initial setup or the Restore review, and the
+  page that says the site is being restored. It is drawn with the page, so it
+  moves nothing, and a script says its words once to a screen reader. During
+  initial setup its **Sign out** asks first, as the sidebar's does. The page
+  that shows a confirmed setup finishing doesn't have the notice.
+- **Its words are true for everybody.** Somebody who chose the same account
+  again sees it too, since the portal can't know.
+- **How it travels.** The redirect's address has the fixed query
+  `signin=unchanged`, as the sign-in page's notices have theirs. It holds no
+  name or address, and nothing is stored. The page's script takes it out of
+  the address, so a reload doesn't show the notice again, and a new sign-in
+  never returns to an address with it. A link on another site can carry it: a
+  signed-in person then reads the same true sentence, and nothing is done.
+- **Rejected:** changing the account with a used answer (an answer works
+  once); ending the session that is there (a link on another site could then
+  sign people out); keeping the notice in the session (the callback only reads
+  the session, and one whose roles changed is replaced before the page is
+  drawn).
 
 The usual rule of not revealing whether an account exists does not apply
 here, because Google does the authentication and the portal only does
@@ -1667,8 +1709,9 @@ hours are unacknowledged; Staff and Ministry leaders never see it. It names
 each kind of problem in plain language with its count (for example "ParishSoft
 refresh failed (2×)"), links to the [log screen](#logs) filtered to CRITICAL
 operational entries from that window, and offers Acknowledge. It is drawn when
-a page loads, so today a new problem does not appear on a page left open
-([#3766](https://github.com/epiphany40223/parishkit/issues/3766)). One acknowledgement is shared: it records each
+a page loads; a problem recorded later is told on the open page by the
+[notice of a new critical problem](#new-critical-problem-on-an-open-page).
+One acknowledgement is shared: it records each
 CRITICAL entry the rendered banner counted and the acknowledging Administrator
 in append-only rows with one audit event, hides those entries for every Admin,
 and changes no log entry. The banner's form carries a signed list of those
@@ -1752,6 +1795,53 @@ and its help line. Its general "See what needs attention now in System
 health" link is left out when every listed problem links its own tile,
 and shown when any does not, so the banner always offers a way to System
 health.
+
+### New critical problem on an open page
+
+A page can stay open for hours, so an Administrator's open Admin page tells of
+a critical problem recorded after it was drawn, without a reload
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
+
+- **Where.** A small button, "New critical problem" (or "2 new critical
+  problems"), in a place kept free for it: a strip under the sidebar, which is
+  shorter by as much on every page of an Administrator, and below 60rem the end
+  of the top bar. It is in view however far the page is scrolled, covers no
+  control and moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Its
+  accessible name says which problems.
+- **Not the banner itself.** The page never draws the banner on its own, not
+  even for a reader at the top of the page: that would push the whole page down
+  just as they click, and a script cannot tell that nobody is about to. So an
+  answer that redraws other parts of the page (a page's own timed read, a sort,
+  a save) leaves the banner alone if it would add a problem to it, and the
+  notice tells of that problem. It still shortens or removes the banner when
+  problems were acknowledged elsewhere or ended.
+- **What the button does.** It draws the banner on this page, taken from Home's
+  answer as Acknowledge takes it, and moves focus to its title, which is in
+  view even where the banner is taller than the window. Nothing else on the
+  page changes, so typed text stays. The banner drawn this way carries its own
+  signed list, so Acknowledge still covers exactly what the person was shown.
+  If the read fails, the button says so and can be used again; it never loads
+  another page.
+- **When.** For each kind of problem that has an unacknowledged entry, has not
+  ended, and is not named as still going on by the banner on this page. A
+  screen reader hears it once, politely; more failures of the same kind say
+  nothing more. The notice goes when the problem was acknowledged anywhere, has
+  ended or left the 24 hours, or its banner was drawn; the same kind failing
+  again after that is new. While the button has focus it stays until focus
+  leaves it. While a modal dialog or the menu's drawer is open, which a screen
+  reader could not hear past, a new problem waits for the next poll after it.
+- **How.** The [Background work](#background-indicators) poll, every 30 seconds
+  while the page is visible, also answers `critical`: each such kind and its
+  words, no count and no entry's id. It is read by the banner's own statement
+  in place of the delivery warning's, so there is no further request, and the
+  only further query looks whether initial setup is done.
+  The poll never extends the sign-in. Only an Administrator's answer has the
+  list, and none before initial setup is done; a
+  [restore review](#restore-release) refuses the poll. After a refusal because
+  the sign-in ended, the notice goes and the polling stops.
+- **Each open tab** tells by itself, when it is visible. A page and a server of
+  different releases work together: a missing or unknown list changes nothing.
 
 ### JavaScript requirement
 
@@ -1841,6 +1931,7 @@ these groups, each listing the entries the viewer's role may open:
 | Users and access | Signed-in sessions | `/admin/users/sessions/` | Administrator | Never |
 | Users and access | Automation access | `/admin/users/automation/` | Administrator | Never |
 | System | System health | `/admin/system/health/` | Administrator | Never |
+| System | Updates | `/admin/system/updates/` | Administrator | Never |
 | System | Integrations | `/admin/system/integrations/` | Administrator | Never |
 | System | Background work | `/admin/system/background/` | Administrator | Never |
 | System | System logs | `/admin/system/logs/` | Administrator | Never |
@@ -2241,7 +2332,41 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    also says which and when that was recorded ("Rolled back: from version
    1.62.0 (recorded …)"), until that release or a newer one runs
    ([#3835](https://github.com/epiphany40223/parishkit/issues/3835)).
-   Nothing in the row asks anybody to act: when something is wrong, Needs
+   *Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)):*
+   while the settings that the updater goes by keep it from installing, the
+   row says so, with the time it last read them: "Installing updates: on hold
+   for the campaign (as of …)", or "turned off (as of …)". The hold may be off
+   again since then, so no words tell anybody to turn it off; a link, "See
+   Updates", opens the page with the [settings](#updates). One such fact
+   alone is said, the one that stops the most: checks off, then installing
+   off, then the hold. The row never says that updates are on, and an updater
+   that does not report its settings adds nothing.
+   *Proposed ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)):*
+   when none of these holds and off-site backup copies are not set up, the
+   same fact is "Installing updates: waiting until off-site backup copies are
+   set up", with a link to Off-site backups, since the updater refuses every
+   update until then
+   ([P-8](../../host-tooling/spec.md#stewardship)). Whether they are set up is
+   the applied configuration's word, the one the Backups tile goes by, not the
+   updater's.
+   *Proposed (#3214):* the row then also names the version that waits, if the
+   updater found one
+   ([The release not installed](../../host-tooling/spec.md#logging-and-status)),
+   by one rule for every page (`update_notes.new_version`):
+
+   | What the row says of installing | "New version:" |
+   |---|---|
+   | On hold, or turned off | "1.60.0 is ready to install (found …)" |
+   | Waiting for off-site copies; or on hold or turned off, but without those copies, or beside a line that checks fail, that the server could not install updates or that it cannot tell whether the site is busy | "1.60.0 (found …)", since a person may not be able to install it either |
+   | Checks turned off | Nothing: it may have been withdrawn since |
+   | Nothing, so updates install by themselves | Nothing, but while the version is not old enough: "1.60.0 is not installed before …" |
+
+   It is not named while an update waits for a person, nor when it runs
+   already, failed here or was gone back from. A version that is not old enough
+   is not named while updates are held or off, nor beside a Needs attention
+   line about updates, but for a failed update's. It is somebody's choice, so
+   there is no Needs attention line and no email.
+   Nothing else in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
    The first of these that applies is said: an update that waits for a
@@ -2264,6 +2389,20 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [alert](../background-processing/spec.md#the-servers-updates) comes
    ([#3628](https://github.com/epiphany40223/parishkit/issues/3628)); and an update that failed, until that release or
    a newer one runs. A report that cannot be used is a warning as well.
+   *Proposed (#3214):* so are update settings that the updater cannot use
+   ([P-9](../../host-tooling/spec.md#timer-and-policy)): it goes by its last
+   good copy, or without one installs nothing. That comes before a failed
+   update, whose mark can stay for weeks, and after all else; but when nothing
+   is installed, also before an update put off or without an answer, whose
+   marks then stay as well. It is not said
+   of a server whose settings nobody ever wrote, nor of good ones saved since
+   the updater last looked, and it sends no alert. It links
+   [Updates](#updates). *Proposed (#4014):* where
+   updates wait until off-site copies are set up, the line of a server that
+   could not install updates says that it installs none until then, with the
+   link, and only after that to ask the IT person. While the row says that
+   nothing is installed, no sentence says that the server tries again or takes
+   a newer version.
    Each says what happened, when if that is known, and what to do. It is
    [alerted](../background-processing/spec.md#the-servers-updates) too, at
    once or once it lasts, since nobody may open Home for days. All of it is
@@ -2728,6 +2867,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `automation_approval` | Approve an automation session | Automation access | Administrator | (same) | `/admin/users/automation/approval/` | (same) | Opened from the command line's link. |
 | `system_health` | System health | Menu: System health | Administrator | (new) | (none) | `/admin/system/health/` | New page ([System health](#system-health), #530, ADM-13). |
 | `source_form` | Families the form cannot open | System health | Administrator | (new, #774) | (none) | `/admin/system/source-form/` | New page ([System health page](#system-health-page)); no menu entry. Also linked from Data to fix in ParishSoft (#1011). |
+| `updates` | Updates | Menu: Updates | Administrator | (new, [#3214](https://github.com/epiphany40223/parishkit/issues/3214)) | (none) | `/admin/system/updates/` | New page ([Updates](#updates)). |
 | `integrations` | Integrations | Menu: Integrations | Administrator | (same) | `/admin/system/integrations/` | (same) |  |
 | `integration_settings` | _integration name_ | Integrations | Administrator | _integration name_ (e.g. ParishSoft, Google Workspace mail, Slack notifications, Off-site backups, Backup encryption key); Integration; ParishSoft settings; Off-site backup settings (link text) | `/admin/system/integrations/<target>/` | (same) | Object-named (exception); hand-written Integrations link removed. A link that names the page uses its heading ("ParishSoft", "Off-site backups (Google Drive)"); an action link ("Set up off-site backups") stays an action (#520). |
 | `credential_status` | (retired) | (retired) | Administrator | Key replacement status; Key change details (link text) | `/admin/system/key-changes/<request>/` | (retired; 404) | #1568: the integration's settings page's status line is the key change's status; no redirect. |
@@ -3135,7 +3275,9 @@ Administrators have two always-visible indicators:
 Family clients heartbeat while a form is actively visible, at no more than one
 request every 30 seconds. Expired/closed/ineligible sessions disappear. Worker
 heartbeats identify abandoned runs; recovery behavior is task-specific.
-Family heartbeat and Admin background-indicator polling are presence-only
+The Background work poll also carries what the
+[notice of a new critical problem](#new-critical-problem-on-an-open-page)
+needs. Family heartbeat and Admin background-indicator polling are presence-only
 requests: neither refreshes the authenticated session's idle-expiry timestamp.
 When the Admin session has ended, an indicator poll is refused and the page
 stops polling rather than repeating the refused request. Any Admin request made
@@ -15551,9 +15693,18 @@ This panel answers "what is running?" (ADM-40):
 - the version a person went back from, if any, for as long as Home's
   updates line names it ([Home](#home-page),
   [#3835](https://github.com/epiphany40223/parishkit/issues/3835)): here in
-  a full sentence, with when that was recorded and that the server installs
-  only a newer version by itself. It is no problem, so the tile stays
+  a full sentence, with when that was recorded and that the server does not
+  install it again by itself. It is no problem, so the tile stays
   Working;
+- *Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)):*
+  updates on hold for the campaign, installing turned off or checks turned
+  off, the one of them that Home's updates line says, in a full sentence with
+  the time the updater last went by it and a link to [Updates](#updates); or
+  that updates wait until off-site
+  backup copies are set up, with the link
+  ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). Then the
+  version that waits, when Home names one, in a sentence. No problem of this
+  tile's either;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
 - the server's [free disk space](#free-disk-space);
@@ -16561,6 +16712,93 @@ above already follows them.
    notices?** No.
 8. **Is System health the first System entry, so that `/admin/system/`
    opens it?** Yes.
+
+## Updates
+
+*Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)).*
+The **Updates** page (`/admin/system/updates/`, Administrators only) says
+whether and when the site updates itself, for a parish whose server has the
+updater of the [host-tooling spec](../../host-tooling/spec.md#timer-and-policy).
+It is a page of its own, since System health is re-read every 10 seconds and
+holds no settings. An Administrator changes the settings here too.
+
+- **Two files, compared.** The page reads the update settings (P-9), which
+  it changes only when somebody saves here, and the updater's status file
+  (HT-R-031), which it never changes. The settings count as
+  used by the server only when the ones its last run used are the same, not
+  because it ran after they were saved: it goes by earlier ones when it cannot
+  take the file.
+- **The state line** says the first of these that holds. No title states what
+  the settings do unless the server is known to go by them.
+  1. Automatic updates are not set up.
+  2. An update waits for a person, so nothing more is installed.
+  3. The server last read its settings more than an hour ago. This comes before
+     any comparison, since a run of long ago says nothing of now.
+  4. The settings file cannot be read here, though the server read it.
+  5. The settings' directory is not one that the updater trusts.
+  6. The server cannot use the settings and has no earlier ones: it installs
+     nothing until they are put right.
+  7. The server goes by earlier settings, not the saved ones.
+  8. Updates have another problem, which Home names.
+  9. The settings are of a newer version's form.
+  10. The server has not read the last save yet.
+  11. The server has not said which settings it uses.
+  12. Updates would be installed, but wait until off-site backup copies are set
+      up ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)), with
+      Home's link.
+  13. What the settings do: updates are installed, not installed by the server
+      itself, held, or not looked for; and, if so, that nobody saved them, or
+      that the saved ones are damaged or gone.
+
+  Where the saved settings are damaged and the form is below, 6 and 11 say to
+  save good ones there; without the form, they name the IT person.
+- **The facts** are the installed version, the version that waits, in the words
+  and by the rule of [Home's updates line](#home-page) ("none to show" where
+  Home names none), the last check, the last update,
+  when an update may next start, when the settings were saved and when the
+  server last read them. The next start is a moment that the updater
+  gives; the portal works out no change of clocks itself. It is shown only
+  while the server goes by the saved settings and nothing stops updates.
+- **The settings form** starts from the saved settings; with none that can be
+  used, from those the server says it goes by, or else from daily, 2:00 AM to
+  5:00 AM, two days' wait. It says that nothing is saved, or that saving
+  replaces settings the page can't use. A field without effect is greyed in
+  its place and a reserved line says which switch it needs (UI-R-014); its
+  saved value is kept. The day applies only to once a week.
+- **Whose clock.** The hours are shown and typed in the browser's time zone,
+  as every time is, and a line says so when they were saved for another zone.
+  A save that leaves day and hours as shown keeps the stored ones
+  ([P-6](../../host-tooling/spec.md#timer-and-policy)), also those of an
+  earlier save that the server goes by while the file is damaged. Its
+  default, which nobody chose, is saved for the reader's zone. A line under
+  the hours says how long the window is; equal times are the whole day, and
+  less than an hour is refused.
+- **Save** opens the shared [review dialog](../ui-conventions/spec.md) with a
+  compact review, in the words of System logs, and warns of what the change
+  brings: checks or installing turned off, the hold turned on, no wait after
+  a release is published, or hours that touch 7:00 AM to 9:00 PM in the zone
+  being saved. Apply writes the file at once: there is no configuration
+  request and no Change status. The page then says only that the settings are
+  saved, and that its top, the status part, says when the server uses them;
+  that part is read again at once.
+- **A save is refused,** with its own words for what to do and with the form
+  as it was typed, when the settings changed since the page was opened (here
+  or on the server), when another save is under way, or when the server
+  cannot write the file (not ready, disk full, too many lines added by hand).
+  Another save under way, which only waiting clears, is a warning (UI-R-025).
+  An Apply that is repeated answers as the first and records nothing more.
+- **No form.** Where updates are not set up, where the settings' directory is
+  not ready for a save, and where a newer version saved the settings, the
+  page lists the settings in words instead and says why they cannot be
+  changed, once: no second notice repeats the state line. Their hours are in
+  the time zone they were saved in, with the reader's own time beside them
+  where that differs ([exception](../ui/spec.md#exceptions) to UI-R-018).
+  With no settings saved, they are the ones that the server says it goes by;
+  none are listed while it installs nothing for want of settings it can use.
+- The status part, with that list where there is one, re-reads itself from
+  `/admin/system/updates/status/` every 30 seconds
+  ([UI-R-012](../../ui-conventions/spec.md)), passively. The form is no part of
+  it, so nothing moves or changes while somebody fills it in (UI-R-011).
 
 ## Logs
 

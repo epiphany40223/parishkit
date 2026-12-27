@@ -199,8 +199,8 @@ roster change once it is marked Entered by hand. An Administrator can also
 clear a refused email address, once someone has checked that it works again.
 
 > **Ask IT:** For anything else, ask your IT person. They can look at
-> [System health](page:system_health), [Background work](page:background) and
-> [System logs](page:logs), and manage
+> [System health](page:system_health), [Updates](page:updates),
+> [Background work](page:background) and [System logs](page:logs), and manage
 > [Automation access](page:automation_access).
 
 ## Common problems {#problems}

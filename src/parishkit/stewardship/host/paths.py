@@ -38,6 +38,10 @@ STATUS_GID = 10001
 # The account web runs as (runtime_paths.APPLICATION_UID), which may own the
 # update policy's directory and file, as root may (P-9).
 ACCOUNT_UID = 10001
+# That directory, which web mounts writable (#3214): the host half of the
+# upgrade and the installer give it to web's account. Its parent is root's alone,
+# so that nobody else can put a link in its place or reach what web puts in it.
+POLICY_DIR = PurePosixPath("/etc/parishkit-stewardship/policy")
 # The upgrade's host half's own report of one run (HT-R-047), which it
 # makes: on disk, since a power cut is when it matters most, and never in
 # the working directory, which goes with the run.
@@ -97,6 +101,10 @@ SS = PurePosixPath("/usr/bin/ss")
 IP = PurePosixPath("/usr/bin/ip")
 # systemd's, asked whether Docker runs before Docker is asked anything.
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+
+# What the installer corrects the owner of a directory with
+# (``install_server``, #3214).
+INSTALL = PurePosixPath("/usr/bin/install")
 
 # What the installer's questions look the site's name up with
 # (``install_questions``, #3655).

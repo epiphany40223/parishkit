@@ -189,9 +189,13 @@ decrypt. See
 Neither installer class receives
 the whole credentials directory, broad host paths, Docker socket, campaign
 answers, or unrelated secrets. Behind the site's proxy, `web` and `worker`
-alone also mount the updater's status directory, read-only, the one mount
-outside the runtime root and the one Docker may make the source of
-([the status directory](../../host-tooling/spec.md#stewardship)). Compose and
+alone also mount the updater's status directory, read-only, and `web` alone
+the directory of the update policy, writable *(Proposed,
+[#3214](https://github.com/epiphany40223/parishkit/issues/3214))*: the two
+mounts outside the runtime root, and the two that Docker may make the source
+of ([the policy and status directories](../../host-tooling/spec.md#stewardship)).
+The policy says when the server may update itself, never what it installs, and
+holds no secret. Compose and
 runtime tests inspect these mounts and service identities.
 
 The application backup container mounts the configuration, credentials and
@@ -1451,13 +1455,47 @@ A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
 if that backup has no recorded off-host copy (in Production only the
 [copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
-counts, never the operator's own copy job); only then does it stop web,
+counts, never the operator's own copy job; one exception is below); only
+then does it stop web,
 retarget the image, run migrations and grants when the upgrade check says
 they are needed, and restart services. It refuses before the retarget when
 Docker does not answer what runs, and before it stops anything when a
 `mail-dispatch`, `worker` or `scheduler` container, running or stopped, has
 a runtime mail fallback that the upgrade would undo
 ([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
+
+*A site that is down while the internet is bad*
+([#4023](https://github.com/epiphany40223/parishkit/issues/4023)). The copy
+is required so that a change never begins with the only backup on the disk
+it may damage; a site that is up loses nothing by waiting for it. One that
+an earlier run left down does, so there, and only there, a person may set
+`STEWARDSHIP_WITHOUT_INTERNET=1` for a scripted upgrade or rollback. That run:
+
+- refuses, before it stops anything, while web runs, in the local
+  environment and under the updater;
+- fetches nothing, and refuses an image that is not on the host by its digest;
+- still makes its own backup, and goes on only once the set on the server is
+  proved whole: its manifest has the digest the backup recorded, and both
+  sealed files are as that manifest says (one minute to find it and 30 to
+  read it, each logged);
+- holds the off-site copy lock from the start, before its backup, so that no
+  uploader cron starts can keep the site down. It waits two minutes for one
+  that runs, logged, then refuses and says how to stop it;
+- does not try the off-site copy, and says so there and in its last lines.
+  The uploader's next pass that reaches Drive copies the set, as after any
+  outage, and the off-site alarm is unchanged;
+- keeps the route-out checks. The egress probe gets a fixed public address,
+  and its result says that it ran without the internet; with the internet away its public targets
+  prove little, but the network's own settings, the host's ports and the
+  `INPUT` drop are checked as always;
+- asks for the sign-in page at the local proxy, as under the updater.
+
+A run without the variable that finds web down, and fails at the pull, at
+that name or at the copy, names the variable at its end. *Rejected:* going on
+without being told, since a person should know that the only backup is on the
+server; and trying the copy first, which on a slow link can take four hours
+with the site down.
+
 After the services have started, no check passes without an answer
 ([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Four
 questions are asked once more, under the same limit

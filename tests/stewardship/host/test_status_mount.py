@@ -1,9 +1,11 @@
-"""The updater and the portal agree on the status file (#3553; HT-R-031).
+"""The updater and the portal agree on the status file (#3553; HT-R-031)
+and on where the update policy is (#3214; P-9).
 
 The portal may not import the updater's code, so ``update_status`` repeats
 where the file is and what form it has. And the host half of the upgrade,
-a shell script, makes the directory before web is ever given it. Nothing
-else would notice one of the three moving without the others.
+a shell script, makes both directories before web is ever given them, as
+the installer does. Nothing else would notice one of them moving without
+the others.
 """
 
 import json
@@ -17,8 +19,8 @@ from hosttools.fakeproduct import FILES, NEWER, RUNNING, RUNS, TARGET, Machine
 
 from parishkit.hosttools import engine, platforms, policy, statefiles
 from parishkit.hosttools.supervise import Interrupted
-from parishkit.stewardship import runtime_paths, update_status
-from parishkit.stewardship.host import paths, update
+from parishkit.stewardship import runtime_paths, update_policy, update_status
+from parishkit.stewardship.host import install_server, paths, update
 
 from ..test_update_health import FAILED, STOPPED, watched
 
@@ -61,6 +63,45 @@ def test_the_upgrade_makes_the_directory_as_the_updater_does():
     mode = f"{statefiles.GROUP_DIRECTORY:04o}"
     made = f'install -d -o 0 -g {paths.STATUS_GID} -m {mode} "$updater_dir/status"'
     assert text.count(f"\n{made}\n") == 1
+
+
+def test_all_agree_on_the_policys_directory():
+    """The updater reads its file where the portal's container may write, and
+    the script gives it and its parent the owners and modes that the
+    installer does."""
+    place = update.parts("1.2.3").policy.path
+    assert place.parent == paths.POLICY_DIR
+    assert str(update_policy.DIRECTORY) == str(paths.POLICY_DIR)
+    account = (runtime_paths.APPLICATION_UID, runtime_paths.APPLICATION_GID)
+    assert install_server.POLICY["policy"] == (paths.POLICY_DIR, *account, 0o755)
+    parent = (paths.POLICY_DIR.parent, 0, 0, 0o700)
+    assert install_server.POLICY["policy parent"] == parent
+    text = UPGRADE.read_text()
+    assert re.findall(r"^policy_dir=(.*)$", text, re.M) == [str(paths.POLICY_DIR)]
+    for name, shown in (
+        ("policy parent", "${policy_dir%/*}"),
+        ("policy", "$policy_dir"),
+    ):
+        program, *options, _ = install_server.CALLS[name]
+        assert program == str(paths.INSTALL)
+        made = " ".join(("install", *options, f'"{shown}"'))
+        assert text.count(f"\n{made}\n") == 1
+
+
+def test_the_upgrade_does_nothing_else_as_root_where_web_may_write():
+    """#3214: web could put a link at any name in it, so no line of the script
+    names one, or anything reached through the directory's own name."""
+    text = UPGRADE.read_text()
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    named = [line.strip() for line in code if "policy_dir" in line]
+    assert named == [
+        "policy_dir=/etc/parishkit-stewardship/policy",
+        'real_folder "${policy_dir%/*}"',
+        'install -d -o 0 -g 0 -m 00700 "${policy_dir%/*}"',
+        'real_folder "$policy_dir"',
+        'install -d -o 10001 -g 10001 -m 00755 "$policy_dir"',
+    ]
+    assert sum("/etc/parishkit-stewardship" in line for line in code) == 1
 
 
 @pytest.fixture
@@ -478,3 +519,28 @@ def test_turning_checks_off_ends_what_the_last_one_said(nights):
     host.plant(place.path, test_timer.content(check=False), mode=0o644)
     nights.pass_by()
     assert nights.troubles() == [] and FAILED not in nights.site.rows
+
+
+def test_the_portal_names_the_release_the_updater_keeps(nights, monkeypatch):
+    """#3214, P-21: found one night with installing off, still named the next
+    noon, until a person installs it; nobody is written to. An older updater's
+    file names none."""
+    choose(nights, install=False)
+    assert nights.pass_by() == []
+    path = nights.site.path
+    found = update_status.read(nights.site.now, path)
+    night = datetime(2027, 1, 15, 7, tzinfo=UTC)
+    assert found.available == (TARGET.version, night, None)
+    fields = json.loads(path.read_text())
+    path.write_text(json.dumps({k: v for k, v in fields.items() if k != "available"}))
+    assert update_status.read(nights.site.now, path) == found._replace(available=None)
+    # Killed once the new release ran, before the file was written.
+    path.write_text(json.dumps(fields))
+    monkeypatch.setattr(update_status, "VERSION", TARGET.version)
+    assert update_status.read(nights.site.now, path).available is None
+    monkeypatch.setattr(update_status, "VERSION", RUNNING.version)
+    when = (nights.site.now + timedelta(minutes=5)).isoformat()
+    assert test_timer.timed(nights.world, when, timer=False) == 0
+    path.write_bytes(nights.world.host.read(FILES.status))
+    now = nights.site.now + timedelta(minutes=5)
+    assert update_status.read(now, path).available is None

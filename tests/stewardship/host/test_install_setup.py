@@ -133,6 +133,7 @@ class Site:
         self.host.programs[D] = self.docker
         self.host.programs[SYSTEMCTL] = self.systemctl
         self.host.programs[IPTABLES] = self.iptables
+        self.host.programs[str(paths.INSTALL)] = self.install
 
     def called(self, argv, call):
         """A call as the lock holder takes it: exact, with nothing added."""
@@ -169,6 +170,19 @@ class Site:
         """The INPUT chain as ``iptables -S`` lists it."""
         listed = "\n".join(["-P INPUT ACCEPT", *self.rules, ""])
         return ended(self.called(argv, call) or Outcome(0, listed.encode()), call)
+
+    def install(self, argv, call):
+        """``install -d`` of a directory that is there: its owner, group and
+        mode, and nothing in it. As GNU's, it keeps a set-user-ID or
+        set-group-ID bit unless the mode has five digits."""
+        outcome = self.called(argv, call)
+        if outcome is None:
+            node = self.host._lookup(argv[-1])
+            node.uid, node.gid = int(argv[3]), int(argv[5])
+            self.step()
+            kept = node.mode & 0o6000 if len(argv[7]) < 5 else 0
+            node.mode = int(argv[7], 8) | kept
+        return ended(outcome or Outcome(0), call)
 
     def docker(self, argv, call):
         """Docker's calls, each only as the lock holder takes it."""

@@ -136,7 +136,7 @@ The product's ``releases`` object resolves and verifies the target
 (``resolve.Resolver``, #3526). Left to later slices of #3216: refusing on
 a schema that differs (Stewardship's ``check_schema`` only reports it yet,
 #3591, so the comparison after the change comes once the run is recorded
-and reported, ``report_schema``) and the link check (HT-R-041).
+and reported, ``report_schema``).
 
 The site is checked through HTTPS (HT-R-027, *Proposed, #3661*, ``site``):
 an update fails without an answer, and ``--record-running``, in this first
@@ -284,7 +284,7 @@ ASIDE_WAY = (
 # others are once it is.
 PREPARING = frozenset(
     {"running_release", "preflight", "prune", "disk_needs", "images"}
-    | {"schema_read", "link_needs", "validate_prerequisite"}
+    | {"schema_read", "validate_prerequisite"}
 )
 
 
@@ -350,6 +350,24 @@ def _checks(value, now):
         return None
     # The same form throughout, so the text sorts as the times do.
     return {"every": every, "since": since and min(since, now)}
+
+
+def _available(value, now):
+    """The status file's ``available`` rebuilt as ``{"release", "found",
+    "not_before"}``, or None for one that is missing (an updater before it),
+    null or in no form. A ``found`` still to come is from a clock put right,
+    and starts again."""
+    if not isinstance(value, dict) or "not_before" not in value:
+        return None
+    release, found, ready = (
+        value.get(name) for name in ("release", "found", "not_before")
+    )
+    if tag_parts(release) is None or utc_time(found) is None:
+        return None
+    if ready is not None and utc_time(ready) is None:
+        return None
+    # The same form throughout, so the text sorts as the times do.
+    return {"release": release, "found": min(found, now), "not_before": ready}
 
 
 class Ending(Exception):
@@ -451,6 +469,10 @@ class Update(flow.Run):
         # fetched and verified, whatever it found), the status file's last
         # successful check (HT-R-031, *Proposed, #3574*).
         self.timing, self.resolved = timing, False
+        # What the resolution found, for ``not_installed``: the tag asked for
+        # (None: the eligible release), the tag found (None: nothing may be
+        # installed) and when that one is old enough; None with no answer.
+        self.answer = None
         # Whether the run is the timer's: the next one is then a firing
         # within a quarter hour, with nobody watching.
         self.by_timer = timing is not None and timing.timer
@@ -1162,7 +1184,7 @@ class Update(flow.Run):
         enough yet is no failure. ``NoneEligible`` is refused like any
         failure, but counts as a successful check, even after the limit:
         it is a complete, verified answer (*Proposed, #3642*)."""
-        self.stage = "resolve"
+        self.stage, asked = "resolve", self.wanted
         begun = self.supervisor.syscalls.now()
         try:
             target = self.releases.resolve(self.wanted, self.running)
@@ -1171,9 +1193,13 @@ class Update(flow.Run):
         except NotYet as young:
             # The list was fetched and verified: a check that succeeded.
             self.resolved, self.wanted = True, young.tag
+            # Without a time nothing can be said of when it may be installed.
+            self.answer = (asked, young.ready and young.tag, young.ready)
             raise Ending(DEFERRED, f"{young}.", "resolve") from None
         except Exception as error:
             self.resolved = isinstance(error, NoneEligible)
+            if self.resolved and asked is None:
+                self.answer = (None, None, None)
             why = f"The target cannot be named: {_why(error)}."
             cause = self.failure_cause("resolve")
             raise Ending(REFUSED, why, "resolve", cause) from None
@@ -1186,6 +1212,7 @@ class Update(flow.Run):
             raise Ending(REFUSED, f"{why}.", "resolve", cause)
         self.resolved = True
         self.target, self.wanted = target, target.tag
+        self.answer = (asked, target.tag, None)
         self.out.fields["to"] = target.tag
         self.event(f"The target is {shown(target.tag)}.", "check", step="resolve")
 
@@ -1796,8 +1823,7 @@ class Update(flow.Run):
 
     def checks(self):
         """The rest of stage 3: the database compared with the running
-        release's fingerprint (HT-R-042), then ``link_needs`` (its link
-        check comes with HT-R-041). A resume compares as the failed
+        release's fingerprint (HT-R-042). A resume compares as the failed
         change's ``migrations`` say (HT-R-046): none, with the running
         release's; finished, with its target's; partly done, not at all,
         so the comparison after the change decides."""
@@ -1810,7 +1836,6 @@ class Update(flow.Run):
             said = "The database against a fingerprint: not compared, since the "
             said += "failed change's migrations may be partly done."
             self.event(said, "check", step=self.stage)
-        self.hook("link_needs", self.target)
 
     def schema(self, release):
         """Compare the live schema (``schema_read``, read with
@@ -2554,6 +2579,7 @@ class Update(flow.Run):
             status["last_update"] = update | {"message": scrub(ending.message)}
         elif "last_update" in last:
             status["last_update"] = last["last_update"]
+        status["available"] = self.not_installed(last, now)
         self.timed_status(status, ending, last, now)
         self.busy_status(status, ending, last, now)
         if notified is None and self.shows_nothing(ending, last, now):
@@ -2563,6 +2589,41 @@ class Update(flow.Run):
         if notified is not None:
             status["notified"] = notified
         return status
+
+    def not_installed(self, last, now):
+        """The status file's ``available`` (*Proposed, #3214*; P-21): the
+        release this server could install, found by the last run that looked
+        and not installed since, so that the portal can name it while nothing
+        installs it by itself; or None. ``waiting`` is only what this run did
+        not install, and the next firing, which looks for nothing, clears it.
+
+        ``found`` is since when it is the one named here, and ``not_before``
+        when it will be old enough (P-4), or null for one the run verified and
+        may install. A run whose resolution gave no answer carries the last
+        over. So does one to a release that a person named (``--to``), when
+        that one may not be installed or the last is newer: it verified none
+        above the one named. Any other answer replaces it, by nothing when none
+        may be installed, so one that was withdrawn goes at the next look.
+
+        Never one no newer than the release that runs, nor one marked on this
+        server, or older than such a one: no run installs those by itself
+        (HT-R-032)."""
+        kept = found = _available(last.get("available"), now)
+        if self.answer is not None:
+            asked, tag, ready = self.answer
+            if tag is None:
+                found = None
+            elif not (kept and asked and tag_parts(kept["release"]) > tag_parts(tag)):
+                first = kept["found"] if kept and kept["release"] == tag else now
+                ready = ready and timestamp(ready.timestamp())
+                found = {"release": tag, "found": first, "not_before": ready}
+        if found is None:
+            return None
+        state = self.state or {}
+        mark = state.get("failed", {}).get("release")
+        passed = [tag_parts(tag) for tag in (state.get("release"), self.serving, mark)]
+        this = tag_parts(found["release"])
+        return None if any(each and each >= this for each in passed) else found
 
     def handoff_over(self, cause):
         """Whether ``cause``, the last refusal notified, was of a hand-off

@@ -217,6 +217,7 @@ class Whole:
             *(paths.DOCKER, layout.SYSTEMCTL, layout.APT_GET, layout.DPKG_QUERY),
             *(paths.GETCONF, paths.DETECT_VIRT, paths.SS, paths.IP, paths.GETENT),
             *(paths.IPTABLES, paths.TIMEOUT, paths.GNU_TIMEOUT, paths.JQ, layout.UFW),
+            paths.INSTALL,
         )
         own = ("/usr/bin/curl", str(paths.COSIGN))
         host.programs |= {name: kept[name] for name in kept if name not in own}
@@ -270,10 +271,14 @@ class Whole:
         return found.get(argv[0], self.engine.dpkg)(argv, call)
 
     def set_up(self, argv, call):
-        """``setup``'s: Docker's, systemd's or the firewall's."""
+        """``setup``'s: Docker's, systemd's, the firewall's or ``install``'s."""
         if argv[0] == D and "--mount" in argv:
             assert IMAGE in self.images.images, "nothing may be pulled here"
-        found = {D: self.site.docker, str(paths.IPTABLES): self.site.iptables}
+        found = {
+            D: self.site.docker,
+            str(paths.IPTABLES): self.site.iptables,
+            str(paths.INSTALL): self.site.install,
+        }
         return found.get(argv[0], self.site.systemctl)(argv, call)
 
     def starting(self, argv, call):
@@ -805,6 +810,10 @@ def test_the_table_has_every_call_the_parts_make_and_no_other():
     ran(site, "--yes")
     new = {**test_install_questions.WEB["web"], "client_secret": "b-c"}
     site.give({"web": new})
+    # As Docker makes the update policy's directory and its parent.
+    site.host.plant_dir(paths.POLICY_DIR.parent).mode = 0o755
+    policy = site.host.plant_dir(paths.POLICY_DIR)
+    policy.uid = policy.gid = 0
     ran(site)
     site = Whole()  # One that has Docker already, and is stopped late.
     site.engine.add(install_docker.PACKAGES)

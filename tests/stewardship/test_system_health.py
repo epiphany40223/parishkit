@@ -70,6 +70,7 @@ from parishkit.stewardship.system_health import (
     source_form_tile,
     tile_parts,
 )
+from parishkit.stewardship.update_notes import Choice, NewVersion
 from parishkit.stewardship.update_status import RolledBack
 
 NOW = datetime(2026, 10, 6, 15, 0, tzinfo=UTC)
@@ -142,11 +143,8 @@ def test_web_processes_are_counted_and_old_web_rows_ignored():
 @pytest.mark.parametrize(
     ("version", "left", "again"),
     [
-        ("1.5.0", "version 1.5.0", "1.5.0 again by itself, only a newer version."),
-        (
-            *(None, "a newer version"),
-            "that newer version again by itself, only one newer than it.",
-        ),
+        ("1.5.0", "version 1.5.0", "1.5.0 again by itself.<"),
+        (None, "a newer version", "that newer version again by itself.<"),
     ],
 )
 def test_a_rollback_is_a_fact_of_the_version_panel_and_no_problem(version, left, again):
@@ -157,6 +155,44 @@ def test_a_rollback_is_a_fact_of_the_version_panel_and_no_problem(version, left,
     said = f"A person returned this site from {left} to an earlier one (recorded"
     assert said in tiles
     assert f"). The server will not install {again}" in tiles
+    assert not model.problems
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("held", "Updates were on hold for the campaign when the server last looked ("),
+        ("reporting", "Installing updates automatically is turned off (as of"),
+        ("off", "Checking for updates is turned off (as of"),
+        ("offsite", "Updates wait until off-site backup copies are set up."),
+    ],
+)
+def test_updates_somebody_stopped_are_a_fact_of_the_version_panel(kind, words):
+    """#3214: said in a sentence, and no problem."""
+    assert "data-health-update-choice" not in whole({"health": health()})
+    model = health(update_choice=Choice(kind, NOW))
+    _, tiles = page({"health": model})
+    assert words in tiles and "data-health-update-choice" in tiles
+    said = tiles[tiles.index("data-health-update-choice") :].partition("</p>")[0]
+    link = '<a href="/admin/system/updates/">See Updates</a>'
+    assert (link in said) == (kind != "offsite")
+    assert not model.problems
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("ready", "is ready for a person to install on the server (found <time"),
+        ("found", "The server found version 1.62.0 (<time"),
+        ("young", "Version 1.62.0 is not installed before <time"),
+    ],
+)
+def test_the_version_that_waits_is_a_fact_of_the_version_panel(kind, words):
+    """#3214: as Home names it, and no problem."""
+    assert "data-health-new-version" not in whole({"health": health()})
+    model = health(new_version=NewVersion(kind, "1.62.0", NOW))
+    _, tiles = page({"health": model})
+    assert words in tiles and f'data-health-new-version="{kind}"' in tiles
     assert not model.problems
 
 

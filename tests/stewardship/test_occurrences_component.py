@@ -23,9 +23,11 @@ NY = "America/New_York"
 # What a hand-drawn occurrence list looks like: a mail schedule's resolved
 # send times, the refresh list's per-day markup or its browser-time hook, or
 # a loop drawing each copied schedule's send times through the review's
-# summary.
+# summary. The hook with data-clock is no list: one window's hours in the
+# reader's own clock (Updates, #3214).
 HAND_DRAWN = re.compile(
-    r"resolved_slots|schedule-day-times|data-browser-time\b|data-other-zone-time"
+    r"resolved_slots|schedule-day-times|data-browser-time\b"
+    r"|data-other-zone-time(?! data-clock)"
     r"|for schedule in schedules %\}.*?schedule-summary\.html",
     re.S,
 )

@@ -2,7 +2,8 @@
 # The host half of tools/stewardship-upgrade.sh: the deployment runbook's
 # Upgrade steps 1-6 (docs/guides/stewardship-deployment-runbook.md#upgrade)
 # and its Rollback, run on the host that runs the deployment. Nothing in it
-# is meant to be run by hand. tools/stewardship-upgrade.sh uploads it over
+# is meant to be run by hand, but as the runbook's "A site that is down while
+# the internet is bad" says. tools/stewardship-upgrade.sh uploads it over
 # ssh and runs it in `production` mode on a deployment in Testing or in
 # Production; tools/stewardship-local.sh (through its VM half) runs it in
 # `local` mode on the local laptop environment's deployment (#476), so a
@@ -112,6 +113,15 @@
 # checks may not be done (`caddy_as_rendered`). Otherwise it is an upgrade's
 # run, its log and its progress file included.
 #
+# For a site that is down already while the server's internet connection is
+# bad (#4023; operations specification, "Production upgrades"), a person may
+# set STEWARDSHIP_WITHOUT_INTERNET=1. The run then fetches nothing and refuses
+# an image that is not on the host, asks for the public address at the local
+# proxy, holds the off-site copy lock from the start, and goes on once its own
+# backup is proved whole on this server (`backup_is_here`), saying that the
+# off-site copy is still to come. It refuses while web runs. A run that finds
+# web stopped and fails for want of the internet names it.
+#
 # On a server with the updater's state, and only there, a run the updater did
 # not start refuses an upgrade unless STEWARDSHIP_BESIDE_UPDATER=1, and
 # otherwise takes the updater's locks first (#3550; HT-R-033; `updater_hold`).
@@ -153,6 +163,12 @@ echo "Log: $log"
 # direction is taken (runbook, step 6 and Rollback).
 phase=prepare
 resumed=0
+# A site that is down and a bad internet connection (header): whether the
+# person set the variable, whether the run is at, or failed in, a step that
+# needs the internet, and whether its backup has no off-site copy yet.
+without_internet=0
+stuck_on_internet=0
+copy_missing=0
 # Where the last lines send whoever rolls back a run that left web down.
 roll_back="runbook, Rollback"
 # What those lines say of a web that started healthy.
@@ -298,6 +314,14 @@ finish() {
     fi
     exec 3>>"$log"
     if [ "$rc" -ne 0 ]; then
+        # Before the lines that say how the site is left, which stay the last.
+        [ "$copy_missing" = 0 ] || tell "$copy_note"
+        if [ "$stuck_on_internet$resumed$under_update$profile" = 110production ]; then
+            tell "==> If this server's internet connection is the cause and will not be back soon, run"
+            tell "    the same command again with STEWARDSHIP_WITHOUT_INTERNET=1 set. It uses only what"
+            tell "    is on this server, where this release must be already ($runbook,"
+            tell "    \"A site that is down while the internet is bad\")."
+        fi
         case "$phase" in
             prepare) tell "==> Failed before anything stopped; nothing changed." ;;
             background | stopped) if [ "$resumed" = 1 ]; then
@@ -470,6 +494,11 @@ backup_limit=$((9075 + 600))
 # budget and a margin.
 copy_wait=1800
 uploader_limit=$((copy_wait + 4 * 3600 + 600))
+# Reading a backup set once to check it (`backup_is_here`): seconds for a
+# parish's, so half an hour means a disk that hangs.
+verify_limit=1800
+# The wait for the copy lock of a run without the internet, whose site is down.
+offline_copy_wait=120
 # Under the updater, one limit for the backup, its off-site copy and the waits
 # for the copy lock, counted from the backup's start: the background services
 # are stopped meanwhile, and the window is short. It is below the backup's own
@@ -1369,6 +1398,8 @@ image_fetch() {
     # and leave its inspection in $work/image.json for image_can_move.
     limited "$query_limit" "looking for $1" docker image inspect "$1" >"$work/image.json" 2>/dev/null && return 0
     [ "$under_update" = 0 ] || { echo "$1 is not on this host; the updater fetches every image first." >&2; return 1; }
+    [ "$without_internet" = 0 ] ||
+        { echo "$1 is not on this host, and without the internet nothing is fetched." >&2; return 1; }
     limited "$pull_limit" "pulling $1" docker pull --quiet "$1" >/dev/null &&
         limited "$query_limit" "inspecting $1" docker image inspect "$1" >"$work/image.json"
 }
@@ -1658,6 +1689,38 @@ if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
 fi
 [ "$resumed" = 0 ] ||
     echo "    web is not running: repeating a run that left the maintenance page up; a failure before the retarget starts nothing"
+case "${STEWARDSHIP_WITHOUT_INTERNET:-0}" in
+    0) ;;
+    1)
+        # Never for a site that is up: there a bad connection only delays.
+        if [ "$under_update" = 1 ] || [ "$profile" != production ]; then
+            echo "STEWARDSHIP_WITHOUT_INTERNET=1 is only for a Production run that a person starts; refusing." >&2
+            exit 1
+        elif [ "$resumed" = 0 ]; then
+            echo "Web runs, and STEWARDSHIP_WITHOUT_INTERNET=1 is only for a site that is down; refusing." >&2
+            echo "Nothing was changed. Run it without that variable once the internet works." >&2
+            exit 1
+        fi
+        without_internet=1
+        echo "    STEWARDSHIP_WITHOUT_INTERNET=1: using only what is on this server"
+        # The off-site copy lock, now and for the whole run: cron starts an
+        # uploader every five minutes, and on a slow line one holds it for up
+        # to four hours. From here on each leaves at once, and the first after
+        # this run has ended copies its backup. A person must stop one that
+        # runs already, so the wait is short, and nothing is lost by a repeat.
+        copy_backups=$(jq -er '.deployment.paths.backups' "$services/web.yaml" 2>/dev/null) ||
+            { echo "Could not read the backups directory from $services/web.yaml; refusing." >&2; exit 1; }
+        echo "    holding the off-site copy lock (waiting up to ${offline_copy_wait}s for a copy that runs)"
+        if ! copy_lock_take "$copy_backups" "$offline_copy_wait"; then
+            echo "If an off-site copy still runs (above: TIMEOUT), it may take hours on a bad connection." >&2
+            echo "It is safe to stop, and is made again later. Find its container's name with" >&2
+            echo "    docker ps --filter label=com.docker.compose.project=$project --filter label=com.docker.compose.service=backup-uploader" >&2
+            echo "then stop it with \`docker stop NAME\`, and run this command again at once, before cron" >&2
+            echo "starts the next (every five minutes). Leave the uploader's cron line as it is." >&2
+            exit 1
+        fi ;;
+    *) echo "STEWARDSHIP_WITHOUT_INTERNET must be 0 or 1; refusing." >&2; exit 1 ;;
+esac
 # Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
 # consumer) would be lost when the services are recreated below; the
 # runbook says to repeat them by hand, so refuse and let the operator
@@ -1902,12 +1965,18 @@ if [ "$profile" = local ]; then
     # The LOCAL image was built inside the VM a moment ago (checked above);
     # there is no registry to pull from and no digest to verify.
     step "1. Using the local image $image (built in the VM; nothing to pull)"
-elif [ "$under_update" = 1 ]; then
-    step "1. Using the image the updater fetched"
+elif [ "$under_update$without_internet" != 00 ]; then
+    if [ "$under_update" = 1 ]; then
+        step "1. Using the image the updater fetched"
+        absent="the updater fetches it first"
+    else
+        step "1. Using the image this server has"
+        absent="without the internet it cannot be fetched"
+    fi
     limited "$query_limit" "looking for $image" \
         docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" >"$work/digests" || true
     grep -xF "$image" "$work/digests" >/dev/null ||
-        { echo "$image is not on this host by its digest; the updater fetches it first. Refusing." >&2; exit 1; }
+        { echo "$image is not on this host by its digest; $absent. Refusing." >&2; exit 1; }
 else
     if [ "$mode" = upgrade ]; then pulled="the release"; else pulled="the previous release"; fi
     step "1. Pulling $pulled"
@@ -1915,7 +1984,9 @@ else
     # at once rather than after the pull, and stops it (stop_job); a hung
     # pull is killed at its limit and logged. A failed pull still ends the
     # run here (errexit, its status).
+    stuck_on_internet=1
     limited "$pull_limit" "pulling $image" docker pull --quiet "$image" >/dev/null
+    stuck_on_internet=0
     limited "$query_limit" "inspecting the pulled image" \
         docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" |
         grep -xF "$image" >/dev/null ||
@@ -1985,6 +2056,35 @@ fi
 # a release that does not mount it leaves it there, unused.
 [ -d "$updater_dir" ] || install -d -o 0 -g 0 -m 0700 "$updater_dir"
 install -d -o 0 -g 10001 -m 0750 "$updater_dir/status"
+
+# The update policy's directory, which the Compose file of #3214 and later
+# mounts writable into web alone (P-9 of the host-tooling specification): made
+# or put right here, before Compose reads that file, with the owner and mode of
+# src/parishkit/stewardship/host/install_server.py. One made by hand is root's; a policy
+# file in it stays as it is, and valid. A rollback to a release that does not
+# mount it leaves it there, and the updater goes on reading it.
+#
+# Its parent is made or put right first, root's and 0700, and is not mounted: so
+# web cannot put a link in the directory's place, and no other account of this
+# server reaches what web puts in it (a set-user-ID program would hand out web's
+# account). The five digits of a mode also take away a set-user-ID or
+# set-group-ID bit, which chmod and install keep on a directory otherwise.
+#
+# Root does nothing by a name in the directory, now or in any later step: web may
+# write there, so it could have put a link at any name.
+policy_dir=/etc/parishkit-stewardship/policy
+real_folder() {
+    # Refuse a link or a file at $1, before root changes what it leads to.
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then
+        echo "$1 is a link or a file, but Stewardship needs a folder of that name: move it" >&2
+        echo "to another place, then run this again. See $runbook#the-update-policy. Refusing." >&2
+        exit 1
+    fi
+}
+real_folder "${policy_dir%/*}"
+install -d -o 0 -g 0 -m 00700 "${policy_dir%/*}"
+real_folder "$policy_dir"
+install -d -o 10001 -g 10001 -m 00755 "$policy_dir"
 
 step "1. Rendering the upgrade check"
 # Named like a one-off, so a kill at the limit or a signal's trap removes
@@ -2453,8 +2553,16 @@ if has_command "$new_commands" egress-probe; then
         docker network inspect --format '{{.Internal}}' "$probe_network") || internal=""
     gateway=$(layout_limited 30 "reading the gateway of $probe_network" docker network inspect \
         --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}' "$probe_network") || gateway=""
-    google=$(layout_limited 30 "resolving www.googleapis.com" getent ahostsv4 www.googleapis.com |
-        awk 'NR == 1 { print $1 }') || google=""
+    probe_note=""
+    if [ "$without_internet" = 1 ]; then
+        # The name is not looked up: the probe gets one of its own fixed
+        # addresses, so that it still asks everything on this side (the
+        # embedded resolver, the host's ports and IPv6), and says so.
+        google=8.8.8.8 probe_note=" (without the internet)"
+    else
+        google=$(layout_limited 30 "resolving www.googleapis.com" getent ahostsv4 www.googleapis.com |
+            awk 'NR == 1 { print $1 }') || google=""
+    fi
     if sockets=$(layout_limited 30 "listing the host's listening ports" ss -Htlnu); then
         listeners=$(gateway_listeners "$gateway" <<<"$sockets")
     else
@@ -2463,6 +2571,7 @@ if has_command "$new_commands" egress-probe; then
     if [ "$internal" != true ] || ! [[ $gateway =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
         contract_problems+=("Could not read the backup worker's internal network $probe_network (internal: ${internal:-unknown}, gateway: ${gateway:-unknown}); run one backup on the current release, then repeat.")
     elif ! [[ $google =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+        stuck_on_internet=1
         contract_problems+=("The host could not resolve www.googleapis.com for the egress probe.")
     elif [ "$listeners" = unreadable ]; then
         contract_problems+=("Could not list the host's listening ports (ss -Htlnu) for the egress probe.")
@@ -2488,15 +2597,15 @@ if has_command "$new_commands" egress-probe; then
             echo "    egress probe's error output:" >&2
             sed 's/^/    | /' "$work/egress-probe.err" >&2
         fi
-        echo "    egress probe: ${probed:-no result}"
-        echo "$(date -u +%FT%TZ) egress probe: ${probed:-no result}" >>"$logdir/stewardship-backup.log"
+        echo "    egress probe$probe_note: ${probed:-no result}"
+        echo "$(date -u +%FT%TZ) egress probe$probe_note: ${probed:-no result}" >>"$logdir/stewardship-backup.log"
         closed=$(jq -r '.closed' <<<"$probed" 2>/dev/null || true)
         if [ "$probe_rc" -eq 3 ] || [ "$closed" = false ]; then
             contract_problems+=("The egress probe reached $(jq -r '.reached | join(", ")' <<<"$probed" 2>/dev/null || echo 'something') from the backup worker's network: close that route (docs/guides/stewardship-backup-runbook.md#no-route-out-for-the-backup-profile).")
         elif [ "$probe_rc" -ne 0 ] || [ "$closed" != true ]; then
             contract_problems+=("The egress probe did not answer (exit $probe_rc).")
         else
-            echo "    the backup worker's network reaches nothing outside"
+            echo "    the backup worker's network reaches nothing outside$probe_note"
         fi
     fi
     if [ "${#contract_problems[@]}" -gt 0 ]; then
@@ -2824,6 +2933,40 @@ if [ "$recorded" = true ]; then
         exit 1
     fi
 fi
+backup_is_here() {
+    # backup_is_here DIGEST: whether a set whose manifest has DIGEST is on this
+    # server, with both sealed files as that manifest names them. The uploader
+    # proves this before it copies a set; without a copy it is proved here.
+    # Only plain files in directories named as a set's are read. A set that is
+    # not whole, such as a damaged hand copy, does not hide another that is.
+    local backups digest manifest
+    [[ $1 =~ ^[0-9a-f]{64}$ ]] || return 1
+    backups=$(jq -er '.deployment.paths.backups' "$services/web.yaml" 2>/dev/null) || return 1
+    limited "$query_limit" "looking for the backup's manifest" find "$backups" -mindepth 2 -maxdepth 2 \
+        -path '*/????????T??????Z/manifest.json' -type f -exec sha256sum {} + >"$work/manifests" || true
+    while read -r digest manifest; do
+        [ "$digest" = "$1" ] || continue
+        jq -er --arg set "${manifest%/*}" \
+            '.database, .files | "\(.sealed_sha256)  \($set)/\(.file)"' "$manifest" >"$work/backup.sums" || continue
+        limited "$verify_limit" "checking the backup's files" \
+            sha256sum --check --strict --quiet "$work/backup.sums" </dev/null && return 0
+    done <"$work/manifests"
+    return 1
+}
+if [ "$recorded" = true ] && [ "$without_internet" = 1 ]; then
+    step "1. Checking the backup on this server; its off-site copy comes later"
+    if ! backup_is_here "$(jq -r '.manifest_digest // .reused_backup.manifest_digest // empty' <<<"$backup" 2>/dev/null || true)"; then
+        echo "The backup is not whole on this server; abandoning the $mode." >&2
+        exit 1
+    fi
+    echo "    every file of the backup is as its manifest says"
+    copy_note="is ONLY on this server. It has no off-site copy yet"
+    [ "$(jq -r '.backup_reused' <<<"$backup")" != true ] ||
+        copy_note="may be ONLY on this server, unless the earlier run that made it copied it off-site"
+    copy_note="==> WARNING: this run's backup $copy_note. Once the internet works, the off-site uploader's cron line copies it; check on the System health page that it did."
+    offsite_ok=1 copy_missing=1
+    echo "$copy_note"
+    echo "$(date -u +%FT%TZ) $copy_note" >>"$logdir/stewardship-backup.log"
 # The off-site uploader (#235, operations specification, "Scripted
 # upgrades"): when the running image has its `upload` command and the
 # running Compose file has its service, it copies the step-1 set, whatever
@@ -2834,7 +2977,7 @@ fi
 # current folder, whichever run wrote it. Keyed on the command as well as
 # the service, so an image between the two expand parts keeps the rule on
 # the backup line above.
-if [ "$recorded" = true ] && has_command "$running_commands" upload &&
+elif [ "$recorded" = true ] && has_command "$running_commands" upload &&
     jq -e '.services["backup-uploader"]' "$compose" >/dev/null 2>&1; then
     digest=$(jq -r '.manifest_digest // .reused_backup.manifest_digest // empty' <<<"$backup" 2>/dev/null || true)
     offsite_ok=0
@@ -2848,6 +2991,9 @@ if [ "$recorded" = true ] && has_command "$running_commands" upload &&
         # name and client from a signal's trap, which would also run only once
         # the copy ended. The result is the last line of its output (`oneoff`).
         uploaded=""
+        stuck_on_internet=1
+        [ "$resumed$under_update$profile" != 10production ] ||
+            echo "    on a bad internet connection this can take hours; Ctrl-C ends it, and the last lines then say how to go on"
         if oneoff "$uploader_limit" "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
             --wait-lock "$copy_wait" --require-digest "$digest" >/dev/null; then
@@ -2857,7 +3003,11 @@ if [ "$recorded" = true ] && has_command "$running_commands" upload &&
         echo "$(date -u +%FT%TZ) uploader: ${uploaded:-no result}" >>"$logdir/stewardship-backup.log"
         required=$(jq -r '.required_copy // empty' <<<"$uploaded" 2>/dev/null || true)
         case "$profile:$required" in
-            production:uploaded | local:uploaded | local:not_configured) offsite_ok=1 ;;
+            production:uploaded | local:uploaded | local:not_configured) offsite_ok=1 stuck_on_internet=0 ;;
+        esac
+        # These answers are about the database or the settings, not Drive.
+        case "$(jq -r '.state // empty' <<<"$uploaded" 2>/dev/null || true)" in
+            schema | unavailable | not_configured) stuck_on_internet=0 ;;
         esac
         if [ "$offsite_ok" -ne 1 ] && [ "$(jq -r '.state // empty' <<<"$uploaded" 2>/dev/null || true)" = busy ]; then
             echo "An off-site copy is still running (or offline work holds the interlock); try" >&2
@@ -2887,7 +3037,9 @@ step "1. Holding the off-site copy lock for the offline work"
 copy_backups=$(jq -er '.deployment.paths.backups' "$services/web.yaml" 2>/dev/null) ||
     { echo "Could not read the backups directory from $services/web.yaml; abandoning the $mode." >&2; exit 1; }
 share_copy_window
-if ! copy_lock_take "$copy_backups" "$copy_wait"; then
+# Without the internet it is held since the start. Never taken twice: opening
+# descriptor 9 again would let it go.
+if [ "$without_internet" = 0 ] && ! copy_lock_take "$copy_backups" "$copy_wait"; then
     echo "An off-site copy is still running and holds the copy lock; abandoning the $mode." >&2
     echo "Try again later (a whole catch-up can take up to four hours)." >&2
     exit 1
@@ -3528,7 +3680,7 @@ if [ "$profile" = local ]; then
     headers=$(curl -ksSI --max-time 20 "$origin/" 2>/dev/null) || headers=
     grep -qi '^server: gunicorn' <<<"$headers" ||
         problems+=("public origin $origin does not answer from the application")
-elif [ "$under_update" = 1 ]; then
+elif [ "$under_update$without_internet" != 00 ]; then
     # HT-R-027: the public name and its real certificate, asked of this host's
     # own Caddy, so that neither DNS, a router nor a proxy setting decides.
     address=${origin#https://}
@@ -3551,5 +3703,6 @@ fi
 step "$done_word to $image in $(( $(date -u +%s) - began ))s; all ${#online[@]} online services healthy"
 [ "$checks_only" = 0 ] || exit 0
 # Before the last line, which the laptop half reads.
+[ "$copy_missing" = 0 ] || echo "$copy_note"
 [ -z "$updater_next" ] || echo "$updater_next"
 echo "    Record in the operators' notes. Replaced release: $previous"

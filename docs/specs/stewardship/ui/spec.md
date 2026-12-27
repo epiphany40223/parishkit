@@ -605,7 +605,15 @@ audiences under [help](#help).
   one read per page. Its page-wide notices, the standing banners and the
   status counts, are compact notices at the page column's top
   ([admin portal](../admin-portal/spec.md#navigation-and-home),
-  [#2663](https://github.com/epiphany40223/parishkit/issues/2663)).
+  [#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Above
+  them, on one page only, stands the information notice of
+  [whose session it is](../admin-portal/spec.md#login-and-denial-behavior)
+  after somebody chose an account again.
+  An Administrator's sidebar ends 3rem above the window's foot, which keeps a
+  place for the
+  [notice of a new critical problem](../admin-portal/spec.md#new-critical-problem-on-an-open-page);
+  below 60rem the notice stands at the top bar's end, where the parish's name
+  is cut short sooner.
   A page's heading and its Help control share one line, with the page's
   data line beneath.
   - **On a phone** (below the family notice's 40rem;
@@ -1370,6 +1378,7 @@ it has a row here.
 | [Icons](../../ui-conventions/spec.md#icons) | The 13 icons the mockups add stay in a Stewardship sprite, beside the family's one ([where it is](#prototypes)) | Adding them to the shared sprite needs Sync's agreement | Kept in Stewardship for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)); some may join the shared sprite later |
 | [UI-R-010 and UI-R-012](../../ui-conventions/spec.md#controls-and-saving), [UI-R-030 to UI-R-033](../../ui-conventions/spec.md#tables) | These do not bind the Family portal, except that its confirmations use a native dialog ([dropped](#dropped-on-converted-pages)) | They are Admin conventions; pages that work without script cannot act in place | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | The ParishSoft refresh times are shown and entered in the refresh schedule's own time zone | The parish's own clock decides when each refresh runs | Existing exception, permanent ([dates and times](../ui-conventions/spec.md#dates-and-times)) |
+| [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | Where the settings can't be changed there, [Updates](../admin-portal/spec.md#updates) lists the update window's day and hours in the time zone they were saved in, and names it, even UTC; the reader's own hours are beside them where the two differ | The window is a rule for the server's day, not a moment: its weekday, and its hours across a change of clocks, hold only in that zone | *Proposed*, 2026-12-27 ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)) |
 | [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) | Paging a mail message's attempt history may move what follows it; the line under a review row's stage has no reserved space | The page's reading order; row height | Existing exceptions, 2026-10-11 ([#1015](https://github.com/epiphany40223/parishkit/issues/1015)) and 2026-10-21 ([#1905](https://github.com/epiphany40223/parishkit/pull/1905)), in [no layout shift](../ui-conventions/spec.md#no-layout-shift) |
 | [UI-R-024](../../ui-conventions/spec.md#buttons-and-status) | In the [review of a new or changed user](../admin-portal/spec.md#new-and-edit-user), the notes that the change makes somebody an Administrator, or lets somebody see Family pledges, are the warning notice with its icon, though the change can be undone. They are not drawn by the irreversible caution's partial | They warn of wide access | Approved by the Administrator, 2026-12-24 ([#3806](https://github.com/epiphany40223/parishkit/issues/3806)) |
 | [UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) | A share method's short label in a table carries its full label as a bare `title`, which is also its accessible name | A toggletip on every chip would add a control per method for little gain | Existing exception, 2026-10-25 ([#2198](https://github.com/epiphany40223/parishkit/issues/2198)), in [short labels](../ui-conventions/spec.md#short-labels-in-tables) |

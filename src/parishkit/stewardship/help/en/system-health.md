@@ -7,6 +7,7 @@ pages: [system_health]
 roles: [administrator]
 phase: any
 covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/critical-live.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-backups.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-debug.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-mail.html
@@ -33,6 +34,17 @@ about every 5 minutes.
 After three failed checks in a row, the line and every tile say Not current,
 with what was last known, and the page keeps trying until a check works
 again. Watching the page doesn't extend your sign-in.
+
+## Notice of critical problems {#critical}
+
+Every page shows Administrators the critical problems of the past 24 hours, at
+its top, until somebody acknowledges them. If one happens while a page is open,
+**New critical problem** appears under the menu, or at the top right on a
+narrow screen, within about half a minute. You don't need to reload the page.
+
+Choose it to see the problem at the top of the page you are on. What you typed
+stays. The button goes by itself when the problem ends or another Administrator
+acknowledges it.
 
 ## Mail {#mail}
 
@@ -249,7 +261,12 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
   failed, a Slack alert that failed, a slow Family form and the server's free
   disk space show here too: see below.
 - Version and services also says which version a person put the site back
-  from, if any.
+  from, if any, and when updates are on hold for the campaign or turned off.
+  Somebody chose that, so the tile stays Working;
+  [Updates](page:updates) shows the settings.
+- It says, too, when updates wait until
+  [off-site backups](page:integration_settings/backup) are set up, and names a
+  new version that isn't installed yet.
 
 ## A Family could not submit {#submit-failed}
 
@@ -416,6 +433,8 @@ if you use it:
   worked for three days or more, or its report can't be used. The site keeps
   working, but newer versions, security fixes among them, may not be
   installed. Ask your IT person to look at the updater on the server.
+
+[Updates](page:updates) shows when the server looks for updates.
 
 If the server is set to check once a week, that second alert waits ten days.
 If checks for updates are turned off, it doesn't come for missing checks.

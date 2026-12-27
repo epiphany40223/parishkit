@@ -23,6 +23,7 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
         "(a test container or CI; PS-R-018, tests/conftest.py)"
     )
 
+import hashlib
 import json
 import re
 import shutil
@@ -522,7 +523,8 @@ def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
 # FAKE_PIN_<SERVICE> or FAKE_RUN_<SERVICE> says otherwise (an empty one is an
 # unreadable reference); an `up` that names a service moves its container to
 # the rendered image, unless FAKE_IMAGE_STUCK names it. `image inspect` finds
-# an image a container runs or a pull fetched; FAKE_PULL_FAIL fails the pull
+# an image a container runs, a pull fetched or FAKE_ON_HOST names;
+# FAKE_BACKUP_DIGEST is the backup's manifest digest; FAKE_PULL_FAIL fails the pull
 # of a reference containing it, and FAKE_IMAGES_FAIL the release's own answer.
 # FAKE_NO_VERSION (container or image) leaves that side's version variable
 # out; FAKE_DOWN names a service that has a container but does not run until
@@ -567,7 +569,7 @@ recall() {
 json() {
     recorded=true
     [ -z "$FAKE_BACKUP_UNRECORDED" ] || recorded=false
-    digest=$(printf 'f%.0s' {1..64})
+    digest=${FAKE_BACKUP_DIGEST:-$(printf 'f%.0s' {1..64})}
     echo '{"backup_recorded": '"$recorded"', "manifest_digest": "'"$digest"'",' \
         '"offsite": {"state": "'"$1"'"}}'
 }
@@ -712,9 +714,11 @@ case "$*" in
         }
         echo "$last" >>"$FAKE_STATE/pulled" ;;
     "image inspect "*"@sha256:"*)
-        for s in postgres valkey caddy; do runs "$s"; done |
+        { for s in postgres valkey caddy; do runs "$s"; done
+            echo "${FAKE_ON_HOST-}"; } |
             cat - "$FAKE_STATE/pulled" 2>/dev/null | grep -qxF "$last" ||
             { echo "Error: No such image: $last" >&2; exit 1; }
+        [[ "$*" != *RepoDigests* ]] || { echo "${FAKE_DIGESTS:-$last}"; exit 0; }
         echo '[{"Config": {"Env": '"$(declares image "$last")"'}}]' ;;
     "ps --all --quiet --filter "*"service=valkey"* | \
         "ps --all --quiet --filter "*"service=caddy"*)
@@ -989,9 +993,10 @@ case "$*" in
             # Migrations outside the swap pending: only the resume reuses
             # the earlier run's backup; a plain backup refuses.
             if [ "$last" = --users-upgrade-resume ]; then
+                digest=${FAKE_BACKUP_DIGEST:-$(printf 'e%.0s' {1..64})}
                 echo '{"backup_recorded": false, "backup_reused": true,' \
                     '"reused_backup": {"completed_at": "2026-10-10T04:00:00+00:00",' \
-                    '"manifest_digest": "'"$(printf 'e%.0s' {1..64})"'"},' \
+                    '"manifest_digest": "'"$digest"'"},' \
                     '"offsite": {"state": "'"${FAKE_OFFSITE:-uploaded}"'"}}'
             else echo "ERROR: backup refused or incomplete"; fi
         else json "${FAKE_OFFSITE:-uploaded}"; fi ;;
@@ -1360,13 +1365,16 @@ def run_host(
     executable_stub(bin_dir, "docker", FAKE_DOCKER)
     # Root-only `install -o`, real waiting and the public-origin probe are
     # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable.
-    # The updater's directory (#3553), outside the test's root, is only
-    # recorded, in `install`; FAKE_INSTALL_FAIL fails that call.
+    # The updater's directories (#3553, #3214), outside the test's root, are
+    # only recorded, in `install`; FAKE_INSTALL_FAIL fails a call for a path
+    # that it is a part of.
     executable_stub(
         bin_dir,
         "install",
-        'case "${@: -1}" in /var/lib/*) echo "$*" >>"$FAKE_STATE/install"; '
-        '[ -z "$FAKE_INSTALL_FAIL" ]; exit ;; esac; mkdir -p "${@: -1}"',
+        'case "${@: -1}" in /var/lib/* | /etc/*) '
+        'echo "$*" >>"$FAKE_STATE/install"; [ -z "$FAKE_INSTALL_FAIL" ] || '
+        '[[ "${@: -1}" != *"$FAKE_INSTALL_FAIL"* ]]; exit ;; esac; '
+        'mkdir -p "${@: -1}"',
     )
     # A whole-second `sleep` only moves the fake clock. `date -u +%s` answers
     # its first answer plus that clock, so a wait passes its limit without
@@ -1622,9 +1630,11 @@ def upgrade_checks(calls):
     ]
 
 
-STATUS_DIRECTORY = [
+MADE_DIRECTORIES = [
     "-d -o 0 -g 0 -m 0700 /var/lib/parishkit-stewardship",
     "-d -o 0 -g 10001 -m 0750 /var/lib/parishkit-stewardship/status",
+    "-d -o 0 -g 0 -m 00700 /etc/parishkit-stewardship",
+    "-d -o 10001 -g 10001 -m 00755 /etc/parishkit-stewardship/policy",
 ]
 
 
@@ -1632,21 +1642,76 @@ STATUS_DIRECTORY = [
     ("mode", "profile"),
     [("upgrade", None), ("rollback", None), ("upgrade", "local")],
 )
-def test_every_run_makes_the_updaters_status_directory(tmp_path, mode, profile):
-    """The directory web mounts (#3553), with the owner, group and modes of
-    the updater, and no word about it: most servers have no updater."""
+def test_every_run_makes_the_updaters_two_directories(tmp_path, mode, profile):
+    """The directories web mounts, of the updater's status (#3553) and of its
+    policy (#3214), with their owners, groups and modes, and no word about
+    them: most servers have no updater."""
     _, output, _ = run_host(tmp_path, mode, profile=profile)
     made = (tmp_path / "state" / "install").read_text().splitlines()
-    assert made == STATUS_DIRECTORY
+    assert made == MADE_DIRECTORIES
     assert "/var/lib/parishkit-stewardship" not in output
+    assert "/etc/parishkit-stewardship" not in output
 
 
-def test_a_status_directory_that_cannot_be_made_refuses_before_a_stop(tmp_path):
-    """It is made while the site is up, so a failure changes nothing."""
-    calls, output, _ = run_host(tmp_path, "upgrade", status=1, install_fail=1)
+@pytest.mark.parametrize("name", ["status", "policy"])
+def test_a_directory_that_cannot_be_made_refuses_before_a_stop(tmp_path, name):
+    """They are made while the site is up, so a failure changes nothing."""
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, install_fail=name)
     assert "Failed before anything stopped; nothing changed" in output
     assert not any(" stop " in call for call in calls)
     assert not any(" retarget-image " in call for call in calls)
+
+
+POLICY_DIR = "/etc/parishkit-stewardship/policy"
+
+
+@pytest.fixture
+def policy_dir(tmp_path, monkeypatch):
+    """Where the script finds the update policy's directory: in the test's own
+    place, not made yet, through a copy of the script that names it there."""
+    text = HOST.read_text()
+    assert text.count(f"\npolicy_dir={POLICY_DIR}\n") == 1
+    made = tmp_path / "etc" / "parishkit-stewardship" / "policy"
+    copy = tmp_path / "copy.sh"
+    copy.write_text(text.replace(f"policy_dir={POLICY_DIR}", f"policy_dir={made}"))
+    monkeypatch.setattr(sys.modules[__name__], "HOST", copy)
+    made.parent.parent.mkdir()
+    return made
+
+
+def link_to(target):
+    """Something of the server's elsewhere, and a link to it."""
+
+    def plant(path):
+        elsewhere = path.parents[1] / "elsewhere"
+        if target == "a directory":
+            elsewhere.mkdir()
+        path.symlink_to(elsewhere)
+
+    return plant
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+@pytest.mark.parametrize(
+    "plant",
+    [link_to("a directory"), link_to("nothing"), lambda path: path.write_text("x")],
+    ids=["a link", "a broken link", "a file"],
+)
+@pytest.mark.parametrize("whole", [True, False], ids=["the directory", "its parent"])
+def test_a_link_for_the_policys_directory_is_never_followed(
+    tmp_path, policy_dir, mode, plant, whole
+):
+    """Root would give what it leads to, to the account web runs as. The run
+    refuses while the site is up, and says what to do."""
+    place = policy_dir if whole else policy_dir.parent
+    place.parent.mkdir(exist_ok=True)
+    plant(place)
+    before = sorted(policy_dir.parents[1].rglob("*"))
+    calls, output, _ = run_host(tmp_path, mode, status=1)
+    assert f"{place} is a link or a file, but Stewardship needs a folder" in output
+    assert "Failed before anything stopped; nothing changed" in output
+    assert not any(" stop " in call for call in calls)
+    assert sorted(policy_dir.parents[1].rglob("*")) == before
 
 
 def test_an_upgrade_follows_the_runbook_order(tmp_path):
@@ -6849,3 +6914,334 @@ def test_only_the_waiting_full_stop_calls_the_shared_one():
     assert "full_stop || exit 1" not in shared and "wait_for_oneoffs" not in shared
     assert len(re.findall(r"^ *(?:if ! )?layout_full_stop\b", own, re.M)) == 1
     assert own.count("    full_stop || exit 1\n") == 2
+
+
+# ---------------------------------------------------------------------------
+# A site that is down while the server's internet connection is bad (#4023;
+# operations specification, "Production upgrades").
+
+WITHOUT_INTERNET = {"STEWARDSHIP_WITHOUT_INTERNET": "1"}
+NAMED = "again with STEWARDSHIP_WITHOUT_INTERNET=1 set"
+ONLY_HERE = "this run's backup is ONLY on this server"
+FAILED_COPY = (
+    '{"failure_kind": "unavailable", "required_copy": "not_uploaded",'
+    ' "state": "failed"}'
+)
+SEALED = {"database": b"the database", "files": b"the files"}
+SET_MANIFEST = json.dumps(
+    {
+        part: {
+            "file": f"{part}.sealed",
+            "sealed_sha256": hashlib.sha256(content).hexdigest(),
+        }
+        for part, content in SEALED.items()
+    }
+).encode()
+
+
+def with_a_backup_set(root):
+    """The set the run's backup writes, beside an older one, and the uploader."""
+    split_topology(root)
+    older = root / "backups" / "20261226T060000Z"
+    older.mkdir()
+    (older / "manifest.json").write_text("{}")
+    made = root / "backups" / "20261227T060000Z"
+    made.mkdir()
+    (made / "manifest.json").write_bytes(SET_MANIFEST)
+    for part, content in SEALED.items():
+        (made / f"{part}.sealed").write_bytes(content)
+
+
+def site_down(tmp_path, mode, *, env=WITHOUT_INTERNET, **fake):
+    """A run with web down and no internet: no registry, no DNS, no Drive."""
+    values = {
+        "web_down": 1,
+        "pull_fail": "sha256",
+        "no_google": 1,
+        "upload": FAILED_COPY,
+        "on_host": TARGET,
+        "backup_digest": hashlib.sha256(SET_MANIFEST).hexdigest(),
+        "help": CONTRACT_HELP,
+        "crontab": UPLOADER_LINE,
+        "prepare": with_a_backup_set,
+        **fake,
+    }
+    return run_host(tmp_path, mode, env=env, **values)
+
+
+def assert_left_down(calls):
+    """Nothing was retargeted and nothing started."""
+    assert not has_call(calls, " retarget-image ")
+    assert not has_call(calls, " up --detach ")
+
+
+@both_modes
+def test_a_site_that_is_down_comes_back_without_the_internet(tmp_path, mode):
+    """Nothing is fetched or copied; the backup is made and checked first."""
+    calls, output, _ = site_down(tmp_path, mode)
+    assert not has_call(calls, "pull --quiet") and not has_call(calls, " upload ")
+    backup = first(calls, "-T backup-worker")
+    assert backup < first(calls, " retarget-image ") < first(calls, " up --detach ")
+    probe = (tmp_path / "state" / "probe").read_text().split()
+    assert probe[probe.index("--google-address") + 1] == "8.8.8.8"
+    log = (tmp_path / "logs" / "stewardship-backup.log").read_text()
+    assert "egress probe (without the internet): " in log
+    assert "resolving www.googleapis.com" not in output
+    # The copy lock comes first, and is never opened again, which would free it.
+    assert [call.split()[-1] for call in flock_calls(tmp_path)] == ["9", "8", "10"]
+    assert flock_calls(tmp_path)[0] == "-E 75 -w 120 9"
+    page = calls[first(calls, "curl ")]
+    assert "--resolve stewardship.example.test:443:127.0.0.1" in page
+    assert "every file of the backup is as its manifest says" in output
+    # Said when it is so and at the end, before the line the laptop half reads.
+    assert output.count(ONLY_HERE) == 2
+    lines = output.splitlines()
+    record = next(i for i, line in enumerate(lines) if "Replaced release: " in line)
+    assert ONLY_HERE in lines[record - 1]
+    assert ONLY_HERE in log
+
+
+@both_modes
+def test_the_variable_is_refused_while_web_runs(tmp_path, mode):
+    """A site that is up never goes on without its off-site copy."""
+    calls, output, _ = site_down(tmp_path, mode, status=1, web_down="")
+    assert "Web runs, and STEWARDSHIP_WITHOUT_INTERNET=1 is only for" in output
+    assert "Failed before anything stopped; nothing changed." in output
+    assert not has_call(calls, " stop ") and not has_call(calls, "backup-worker")
+
+
+NEEDS_INTERNET = {
+    "pull": {"pull_fail": "sha256"},
+    "name": {"no_google": 1},
+    "copy failed": {"upload": FAILED_COPY},
+    "copy busy": {"upload": '{"state": "busy"}'},
+    "copy hangs": {"timeout": " backup-uploader upload "},
+}
+
+
+@both_modes
+@pytest.mark.parametrize("down", [True, False], ids=["down", "up"])
+@pytest.mark.parametrize("step", NEEDS_INTERNET)
+def test_a_step_that_needs_the_internet_names_the_variable(tmp_path, mode, step, down):
+    """Only for a site that is down; one that is up is told what it always was."""
+    fake = {"pull_fail": "", "no_google": "", "upload": "", **NEEDS_INTERNET[step]}
+    calls, output, _ = site_down(
+        tmp_path, mode, env=None, status=1, web_down=1 if down else "", **fake
+    )
+    assert (NAMED in output) is down
+    assert not has_call(calls, " retarget-image ")
+    if down:
+        assert_left_down(calls)
+        assert ONLY_HERE not in output
+
+
+@pytest.mark.parametrize("state", ["schema", "unavailable", "not_configured"])
+def test_a_copy_refused_for_another_reason_does_not_name_it(tmp_path, state):
+    """These answers are about the database or the settings."""
+    fake = {"pull_fail": "", "no_google": "", "upload": json.dumps({"state": state})}
+    calls, output, _ = site_down(tmp_path, "rollback", env=None, status=1, **fake)
+    assert "did not complete with its off-host copy" in output
+    assert NAMED not in output
+    assert_left_down(calls)
+
+
+def lose_a_file(made):
+    """One sealed file is gone."""
+    (made / "files.sealed").unlink()
+
+
+def change_a_file(made):
+    """One sealed file is not what the manifest says."""
+    (made / "database.sealed").write_bytes(b"other")
+
+
+def other_manifest(made):
+    """No manifest on the disk has the digest the backup reported."""
+    (made / "manifest.json").write_bytes(SET_MANIFEST + b" ")
+
+
+@both_modes
+@pytest.mark.parametrize("damage", [lose_a_file, change_a_file, other_manifest])
+def test_a_backup_that_is_not_whole_leaves_the_site_as_it_was(tmp_path, mode, damage):
+    """No way back or forward without a complete backup on the server."""
+
+    def prepare(root):
+        with_a_backup_set(root)
+        damage(root / "backups" / "20261227T060000Z")
+
+    calls, output, _ = site_down(tmp_path, mode, status=1, prepare=prepare)
+    assert f"The backup is not whole on this server; abandoning the {mode}." in output
+    assert "nothing is started; caddy serves the maintenance page" in output
+    assert_left_down(calls)
+
+
+@pytest.mark.parametrize("fake", [{"backup_unrecorded": 1}, {"backup_garbage": 1}])
+def test_a_failed_backup_still_abandons_without_the_internet(tmp_path, fake):
+    """The variable excuses the copy, never the backup."""
+    calls, output, _ = site_down(tmp_path, "rollback", status=1, **fake)
+    assert "did not complete with its off-host copy; abandoning" in output
+    assert NAMED not in output
+    assert_left_down(calls)
+
+
+def test_checking_the_backup_has_a_logged_limit(tmp_path):
+    """A disk that hangs ends the run, with nothing changed."""
+    calls, output, _ = site_down(
+        tmp_path, "rollback", status=1, timeout="sha256sum --check"
+    )
+    assert "TIMEOUT: checking the backup's files killed after" in output
+    assert "(limit 1800s)" in output
+    assert_left_down(calls)
+
+
+@both_modes
+@pytest.mark.parametrize(
+    ("fake", "missing"),
+    [
+        ({"on_host": ""}, TARGET),
+        ({"pin_caddy": "caddy:9@sha256:" + "9" * 64}, "caddy:9@sha256:" + "9" * 64),
+    ],
+    ids=["the release", "a service's"],
+)
+def test_an_image_that_is_not_here_is_refused_not_fetched(
+    tmp_path, mode, fake, missing
+):
+    """Only what is on the server, by its digest, is started."""
+    calls, output, _ = site_down(tmp_path, mode, status=1, **fake)
+    assert f"{missing} is not on this host" in output
+    assert not has_call(calls, "pull --quiet") and NAMED not in output
+    assert_left_down(calls)
+
+
+@both_modes
+def test_an_upload_that_runs_refuses_before_anything_stops(tmp_path, mode):
+    """Cron's uploader on a slow line: said how to stop it, not waited for."""
+    calls, output, _ = site_down(
+        tmp_path, mode, status=1, flock_fail=75, flock_fail_on=" 9"
+    )
+    assert "TIMEOUT: waiting for the off-site copy lock on" in output
+    assert "(limit 120s)" in output
+    assert "label=com.docker.compose.service=backup-uploader" in output
+    assert "docker stop NAME" in output
+    assert "Failed before anything stopped; nothing changed." in output
+    assert not has_call(calls, "backup-worker") and not has_call(calls, " stop ")
+
+
+@pytest.mark.parametrize("down", [True, False], ids=["down", "up"])
+def test_ending_a_copy_that_hangs_names_the_variable(tmp_path, down):
+    """Ctrl-C during the hours a copy may take, only where the site is down."""
+    _, log = interrupted_run(
+        tmp_path,
+        signal.SIGINT,
+        "INT",
+        " backup-uploader upload ",
+        "background",
+        run=lambda path, **kw: copied_by_uploader(path, **kw),
+        web_down=1 if down else "",
+    )
+    assert (NAMED in log) is down
+    assert ("Ctrl-C ends it" in log) is down
+
+
+def test_a_manifest_without_its_keys_is_no_backup(tmp_path):
+    """The right digest, but nothing in it to check the files by."""
+    empty = b"{}"
+
+    def prepare(root):
+        with_a_backup_set(root)
+        made = root / "backups" / "20261227T060000Z"
+        (made / "manifest.json").write_bytes(empty + b" ")
+
+    calls, output, _ = site_down(
+        tmp_path,
+        "rollback",
+        status=1,
+        prepare=prepare,
+        backup_digest=hashlib.sha256(empty + b" ").hexdigest(),
+    )
+    assert "The backup is not whole on this server" in output
+    assert_left_down(calls)
+
+
+@pytest.mark.parametrize(
+    ("name", "whole", "status"),
+    [
+        ("20261225T060000Z", False, 0),
+        ("20261228T060000Z", False, 0),
+        ("0-copy", True, 1),
+    ],
+    ids=["damaged before", "damaged after", "whole, but no set's name"],
+)
+def test_the_set_is_found_beside_another_with_its_digest(tmp_path, name, whole, status):
+    """A damaged copy hides nothing, and one under another name is no set."""
+
+    def prepare(root):
+        with_a_backup_set(root)
+        made = root / "backups" / "20261227T060000Z"
+        shutil.copytree(made, root / "backups" / name)
+        lose_a_file(made if whole else root / "backups" / name)
+
+    _, output, _ = site_down(tmp_path, "rollback", status=status, prepare=prepare)
+    assert ("The backup is not whole on this server" in output) is bool(status)
+
+
+def test_a_reused_backup_is_not_said_to_be_only_here(tmp_path):
+    """The earlier run that made it may have copied it off-site (#952)."""
+    first_run = {"schema_change": "1", "env": USERS, "base_fail": True}
+    run_host(tmp_path, "upgrade", noop="f", status=1, **first_run)
+    with_a_backup_set(tmp_path / "root")
+    _, output, _ = site_down(
+        tmp_path,
+        "upgrade",
+        noop="f",
+        schema_change="1",
+        env={**USERS, **WITHOUT_INTERNET},
+        again=True,
+    )
+    assert "REUSED BACKUP" in output and ONLY_HERE not in output
+    assert output.count("this run's backup may be ONLY on this server, unless") == 2
+
+
+def test_a_later_failure_says_that_the_copy_is_missing(tmp_path):
+    """The run's last lines, wherever it ends after the backup."""
+    _, output, _ = site_down(tmp_path, "rollback", status=1, retarget_fail=1)
+    assert output.count(ONLY_HERE) == 2
+
+
+def test_the_variable_takes_1_or_0_and_a_production_run(tmp_path):
+    """Anything else is refused before anything stops."""
+    for name, value, profile, why in (
+        ("bad", "yes", None, "must be 0 or 1"),
+        ("local", "1", "local", "only for a Production run"),
+    ):
+        calls, output, _ = run_host(
+            tmp_path / name,
+            "upgrade",
+            status=1,
+            profile=profile,
+            web_down=1,
+            env={"STEWARDSHIP_WITHOUT_INTERNET": value},
+        )
+        assert why in output
+        assert not has_call(calls, " stop ")
+
+
+def test_the_laptop_half_passes_it_only_when_it_is_1(tmp_path):
+    """Through `env`, as STEWARDSHIP_BESIDE_UPDATER; 0 changes nothing."""
+    name = "STEWARDSHIP_WITHOUT_INTERNET"
+    _, unset, _ = run_local(tmp_path / "unset")
+    _, zero, _ = run_local(tmp_path / "zero", env={name: "0"})
+    assert unset == zero and name not in unset[0]
+    _, one, _ = run_local(
+        tmp_path / "one", env={name: "1", "STEWARDSHIP_BESIDE_UPDATER": "1"}
+    )
+    sent = f'&& env STEWARDSHIP_BESIDE_UPDATER=1 {name}=1 bash "$f" '
+    assert one == [unset[0].replace('&& bash "$f" ', sent)]
+    _, sudo, _ = run_local(
+        tmp_path / "sudo", env={name: "1", "STEWARDSHIP_HOST_SUDO": "1"}
+    )
+    sent = f'&& sudo -n env {name}=1 bash "$f" '
+    assert sudo == [unset[0].replace('&& bash "$f" ', sent)]
+    result, calls, _ = run_local(tmp_path / "bad", env={name: "yes"})
+    assert result.returncode == 1 and calls == []
+    assert f"{name} must be 0 or 1" in result.stderr

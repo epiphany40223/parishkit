@@ -382,7 +382,7 @@ def test_a_waiting_fallback_never_takes_over_a_navigation(page, component_origin
           const link = document.createElement("a");
           link.href = href;
           link.textContent = "Elsewhere";
-          document.body.append(link);
+          document.querySelector("main").append(link);
         }""",
         elsewhere,
     )
@@ -457,7 +457,7 @@ def test_a_read_failing_during_a_slow_navigation_never_takes_it_over(
           const link = document.createElement("a");
           link.href = href;
           link.textContent = "Elsewhere";
-          document.body.append(link);
+          document.querySelector("main").append(link);
         }""",
         elsewhere,
     )

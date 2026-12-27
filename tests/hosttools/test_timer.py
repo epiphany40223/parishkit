@@ -23,7 +23,7 @@ from parishkit.hosttools.supervise import Interrupted
 from parishkit.hosttools.timer import CALLS, NotYet, Timing
 
 from .fakefs import Clock
-from .fakeproduct import FILES, NEWER, RUNNING, TARGET, FakeReleases, Machine
+from .fakeproduct import FILES, NEWER, RUNNING, RUNS, TARGET, FakeReleases, Machine
 from .neutral import EXAMPLE
 from .test_platforms import Answers, answer
 from .test_policy import PLACE, content
@@ -540,7 +540,7 @@ def test_a_copy_that_cannot_be_written_is_logged_and_the_run_goes_on():
         ),
     ],
 )
-@pytest.mark.parametrize("hook", ["link_needs", "busy"])
+@pytest.mark.parametrize("hook", ["schema_read", "busy"])
 def test_the_last_look_before_the_barrier_stops_a_run_the_policy_no_longer_lets(
     during, why, hook
 ):
@@ -721,7 +721,7 @@ def last_look(world):
     def closes(context):
         world.host.wall.now = moment(f"{DAY}T05:00-05:00")
 
-    world.product.during["link_needs"] = closes
+    world.product.during["schema_read"] = closes
     return f"{DAY}T04:45"
 
 
@@ -2208,7 +2208,7 @@ def test_what_the_last_look_read_is_what_is_told():
         world.host.wall.now += 600
         world.host.plant(PLACE.path, content(campaign_hold=True), mode=0o644)
 
-    world.product.during["link_needs"] = hold
+    world.product.during["schema_read"] = hold
     assert timed(world, f"{DAY}T02:30-05:00") == 75
     found = used_policy(world)
     assert found["settings"]["campaign_hold"] is True
@@ -2266,3 +2266,338 @@ def test_a_run_that_reads_no_policy_keeps_only_the_fields_it_knows(last, kept):
     statefiles.write_status(world.host.durable(), FILES, fields, None)
     by_name(world, f"{DAY}T13:00-05:00", engine.RECORD)
     assert status(world).get("policy") == kept
+
+
+# The release found that nothing installed, for the portal (#3214, P-21).
+
+
+class Published(Aged):
+    """The fake releases with several published, ``there`` ({release: when}):
+    a run takes the newest old enough, or the one a person names, and none that
+    is marked on this server or older than it, as a product's does."""
+
+    def __init__(self, **there):
+        super().__init__()
+        self.there = there
+
+    def resolve(self, tag, running):
+        """``Aged.resolve`` over ``there``."""
+        self._act("resolve", tag, running.tag)
+        known = {"target": TARGET, "newer": NEWER}
+        here = {known[name].tag: known[name] for name in sorted(self.there)}
+        listed = [
+            Listed(known[name].tag, False, False, when)
+            for name, when in self.there.items()
+        ]
+        if tag is not None:
+            if tag not in here:
+                raise ValueError("it is not published")
+            return here[tag]
+        mark = self.run.state.get("failed", {}).get("release", "")
+        newer = [(each, here[each].version) for each in here if each > mark]
+        newer = [each for each in newer if each[0] > running.tag]
+        newer = self.run.timing.aged(self.run, listed, newer, running.tag)
+        return here[newer[0][0]] if newer else running
+
+
+def publish(world, **there):
+    """Publish ``target`` or ``newer``, or both, at these times, and none else."""
+    world.releases = Published(**there)
+
+
+def available(world):
+    """What the status file tells of a release not installed."""
+    return status(world)["available"]
+
+
+def is_found(release, when, not_before=None):
+    """``available``'s form."""
+    return {"release": release.tag, "found": when, "not_before": not_before}
+
+
+BARS = [{"install": False}, {"campaign_hold": True}]
+FOUND = f"{DAY}T07:30:00Z"
+
+
+@pytest.mark.parametrize("changes", BARS)
+def test_a_release_found_and_not_installed_is_told_by_every_later_run(changes):
+    # ``waiting`` is null again a quarter of an hour later; this is not.
+    world = machine(content(**changes))
+    assert timed(world, f"{DAY}T01:45-05:00") == 0
+    assert available(world) is None
+    timed(world, f"{DAY}T02:30-05:00")
+    assert available(world) == is_found(TARGET, FOUND)
+    for when in (f"{DAY}T02:45", f"{DAY}T12:00", "2027-01-16T01:45"):
+        assert timed(world, f"{when}-05:00") == 0
+        assert status(world)["waiting"] is None
+        assert available(world) == is_found(TARGET, FOUND)
+    # The next night's look finds the same one, first found the night before.
+    timed(world, "2027-01-16T02:30-05:00")
+    assert available(world) == is_found(TARGET, FOUND)
+
+
+def test_a_newer_release_takes_its_place_and_a_withdrawn_one_goes():
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    publish(world, target=LONG_AGO, newer=LONG_AGO)
+    timed(world, "2027-01-16T02:30-05:00")
+    assert available(world) == is_found(NEWER, "2027-01-16T07:30:00Z")
+    publish(world, target=LONG_AGO)
+    timed(world, "2027-01-17T02:30-05:00")
+    assert available(world) == is_found(TARGET, "2027-01-17T07:30:00Z")
+    publish(world)
+    timed(world, "2027-01-18T02:30-05:00")
+    assert available(world) is None
+
+
+def test_a_look_that_finds_none_that_may_be_installed_ends_it():
+    # Each one published waits for a person, say (P-16): a complete answer.
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+
+    def none(tag, running):
+        raise hooks.NoneEligible("nothing newer may be installed")
+
+    world.releases.resolve = none
+    timed(world, "2027-01-16T02:30-05:00")
+    assert available(world) is None
+
+
+@pytest.mark.parametrize("failing", ["fetch", "late", "signal"])
+def test_a_look_with_no_answer_keeps_it(failing):
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    publish(world, newer=LONG_AGO)
+    resolve = world.releases.resolve
+
+    def late(tag, running):
+        world.fake.clock += hooks.SHORT + 1
+        return resolve(tag, running)
+
+    def signalled(tag, running):
+        raise Interrupted(signal.SIGTERM)
+
+    if failing == "fetch":
+        world.releases.refuse["resolve"] = "GitHub did not answer"
+    else:
+        world.releases.resolve = late if failing == "late" else signalled
+    timed(world, "2027-01-16T02:30-05:00")
+    assert ended(world)["outcome"] != "deferred"
+    assert available(world) == is_found(TARGET, FOUND)
+
+
+def test_a_release_not_old_enough_says_from_when_it_is():
+    published = datetime.datetime(2027, 1, 14, 12, tzinfo=datetime.UTC)
+    world = machine(published=published)
+    timed(world, f"{DAY}T02:30-05:00")
+    young = is_found(TARGET, FOUND, "2027-01-16T12:00:00Z")
+    assert available(world) == young
+    timed(world, f"{DAY}T12:00-05:00")
+    assert available(world) == young
+    # Installing turned off meanwhile: once old enough it may be installed,
+    # and was found when it was.
+    world.host.plant(PLACE.path, content(install=False))
+    timed(world, "2027-01-17T02:30-05:00")
+    assert available(world) == is_found(TARGET, FOUND)
+
+
+def test_a_release_with_no_publication_time_is_not_told():
+    # Nothing could say when it may be installed, and it is not verified.
+    world = machine(published=None)
+    timed(world, f"{DAY}T02:30-05:00")
+    assert ended(world)["outcome"] == "deferred"
+    assert available(world) is None
+
+
+def test_an_installed_release_is_not_available():
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    assert timed(world, f"{DAY}T12:00-05:00", timer=False) == 0
+    assert ended(world)["outcome"] == "done"
+    assert available(world) is None
+    # A person installs the older of two by name: the newer one still waits.
+    world = machine(content(install=False))
+    publish(world, target=LONG_AGO, newer=LONG_AGO)
+    timed(world, f"{DAY}T02:30-05:00")
+    timing = Timing(PLACE, False)
+    assert by_name(world, f"{DAY}T12:00-05:00", None, timing, TARGET.tag) == 0
+    assert available(world) == is_found(NEWER, FOUND)
+
+
+@pytest.mark.parametrize("tag", [TARGET.tag, NEWER.tag])
+def test_a_hand_run_put_off_tells_the_release_it_was_to(tag):
+    # Newer than the one found by the timer, or that one.
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    publish(world, target=LONG_AGO, newer=LONG_AGO)
+    world.product.returns["busy"] = ["a send"]
+    timing = Timing(PLACE, False)
+    assert by_name(world, f"{DAY}T12:00-05:00", None, timing, tag) == 75
+    same = tag == TARGET.tag
+    found = (TARGET, FOUND) if same else (NEWER, f"{DAY}T17:00:00Z")
+    assert available(world) == is_found(*found)
+
+
+@pytest.mark.parametrize("ready", [None, "2027-01-20T12:00:00Z"])
+def test_a_named_release_that_may_not_be_installed_ends_nothing(ready):
+    # It verified no other; the next look tells.
+    world = machine(content(install=False))
+    kept = is_found(TARGET, FOUND, ready)
+    statefiles.write_status(world.host.durable(), FILES, {"available": kept})
+
+    def none(tag, running):
+        raise hooks.NoneEligible("it waits for a person")
+
+    world.releases.resolve = none
+    timing = Timing(PLACE, False)
+    assert by_name(world, f"{DAY}T12:00-05:00", None, timing, TARGET.tag) == 1
+    assert available(world) == kept
+
+
+def test_a_named_release_with_no_publication_time_loses_no_status():
+    # A timer's run handed over names its target.
+    world = machine(content(install=False))
+    kept = is_found(TARGET, FOUND)
+    statefiles.write_status(world.host.durable(), FILES, {"available": kept})
+
+    def unknown(tag, running):
+        raise NotYet(tag, "GitHub's list gives no time it was published")
+
+    world.releases.resolve = unknown
+    world.host.wall = Clock(moment(f"{DAY}T02:30-05:00"))
+    world.update(engine.Wanted(TARGET.tag), timing=Timing(PLACE, True))
+    assert available(world) is None
+    assert status(world)["last_check"]["time"] == FOUND
+
+
+@pytest.mark.parametrize("name", ["release", "failed"])
+@pytest.mark.parametrize(
+    ("than", "stays"), [(RUNNING, True), (TARGET, False), (NEWER, False)]
+)
+def test_one_no_newer_than_what_runs_or_failed_goes_at_the_next_firing(
+    name, than, stays
+):
+    # ``state.json`` was written and the run killed before the status file.
+    world = machine(content(install=False))
+    kept = is_found(TARGET, FOUND)
+    store = world.host.durable()
+    statefiles.write_status(store, FILES, {"available": kept})
+    mark = {"release": than.tag, "time": "t", "step": "s", "outcome": "o"}
+    state = statefiles.read_state(store, FILES)
+    statefiles.write_state(
+        store, FILES, state | {name: than.tag if name == "release" else mark}
+    )
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert available(world) == (kept if stays else None)
+
+
+def test_one_that_runs_is_not_available_though_no_state_says_so(monkeypatch):
+    # The change went well, but ``state.json`` could not be written.
+    world = machine()
+
+    def full(*given):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(statefiles, "write_state", full)
+    assert timed(world, f"{DAY}T02:30-05:00") == 2
+    assert "could not be written" in ended(world)["message"]
+    assert available(world) is None
+
+
+def test_a_release_that_failed_or_was_gone_back_from_is_not_available():
+    # HT-R-032: nothing installs it by itself; the mark tells of it.
+    world = machine()
+    world.product.raises["health"] = engine.HookFailed("not healthy")
+    assert timed(world, f"{DAY}T02:30-05:00") == 2
+    assert status(world)["failed"]["release"] == TARGET.tag
+    assert available(world) is None
+    world.product.raises.clear()
+    # A newer one is, and no longer once it went in and was gone back from.
+    world.host.plant(PLACE.path, content(install=False))
+    publish(world, target=LONG_AGO, newer=LONG_AGO)
+    timed(world, "2027-01-16T02:30-05:00")
+    assert available(world) == is_found(NEWER, "2027-01-16T07:30:00Z")
+    timed(world, "2027-01-16T12:00-05:00", timer=False)
+    assert available(world) is None
+    world.host.plant(RUNS, RUNNING.image.encode())
+    assert by_name(world, "2027-01-16T13:00-05:00", engine.RECORD) == 0
+    assert status(world)["failed"]["release"] == NEWER.tag
+    assert available(world) is None
+
+
+@pytest.mark.parametrize("kind", [engine.RECORD, engine.INSTALL])
+def test_a_run_that_looks_for_no_release_keeps_it(kind):
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    by_name(world, f"{DAY}T12:00-05:00", kind)
+    assert available(world) == is_found(TARGET, FOUND)
+
+
+def test_a_change_cut_short_keeps_it_until_that_release_is_recorded():
+    # The portal says that the site is held, and nothing of the release.
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    cut_short(world, "change", failed=True, migrations="partial")
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    assert status(world)["held_for_person"] is True
+    assert available(world) == is_found(TARGET, FOUND)
+    world.host.plant(RUNS, TARGET.image.encode())
+    assert by_name(world, "2027-01-16T12:00-05:00", engine.RECORD) == 0
+    assert available(world) is None
+
+
+def test_a_site_whose_state_cannot_be_read_keeps_it():
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    world.host.plant(FILES.state, b"{")
+    assert timed(world, f"{DAY}T12:00-05:00") == 1
+    assert available(world) == is_found(TARGET, FOUND)
+
+
+def test_an_older_updaters_file_in_between_has_none_until_the_next_look():
+    # A rollback's updater, say, writes the file whole without the field.
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    fields = {k: v for k, v in status(world).items() if k != "available"}
+    world.host.plant(FILES.status, json.dumps(fields).encode())
+    timed(world, f"{DAY}T12:00-05:00")
+    assert available(world) is None
+    timed(world, "2027-01-16T02:30-05:00")
+    assert available(world) == is_found(TARGET, "2027-01-16T07:30:00Z")
+
+
+def test_one_found_by_a_clock_since_put_back_was_found_now():
+    world = machine(content(install=False))
+    ahead = is_found(TARGET, "2028-01-15T07:30:00Z")
+    statefiles.write_status(world.host.durable(), FILES, {"available": ahead})
+    timed(world, f"{DAY}T12:00-05:00")
+    assert available(world) == is_found(TARGET, f"{DAY}T17:00:00Z")
+
+
+GOOD = is_found(TARGET, FOUND)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        *(None, TARGET.tag, [], {}),
+        *(GOOD | {"release": each} for each in (None, 5, "", "latest")),
+        *(GOOD | {"found": each} for each in (None, 5, "2027-01-15")),
+        *(GOOD | {"not_before": each} for each in (5, "", "2027-01-15")),
+        {"release": TARGET.tag, "found": FOUND},
+    ],
+    ids=str,
+)
+def test_one_in_no_form_is_not_kept(given):
+    world = machine(content(install=False))
+    statefiles.write_status(world.host.durable(), FILES, {"available": given})
+    timed(world, f"{DAY}T12:00-05:00")
+    assert available(world) is None
+
+
+def test_only_its_known_fields_are_kept():
+    world = machine(content(install=False))
+    given = {"available": GOOD | {"later": True}}
+    statefiles.write_status(world.host.durable(), FILES, given)
+    timed(world, f"{DAY}T12:00-05:00")
+    assert available(world) == GOOD

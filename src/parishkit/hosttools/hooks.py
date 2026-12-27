@@ -23,7 +23,7 @@ Each hook is called with a ``Context`` and the inputs its row names:
   (or a failure). ``busy()`` returns a list too, empty for idle;
 - ``prune(running, target)``; ``disk_needs(target)``, bytes by
   directory; ``schema_read(release)``, the live schema read with that
-  release's image; ``link_needs(target)``;
+  release's image;
 - ``backup()`` returns the pre-change copy (anything), which
   ``change(target, copy)`` is given; ``change``'s return is its report,
   which ``rollback(failure, report)`` is given with the ``Failure``;
@@ -91,7 +91,7 @@ notified so too (*Proposed, #3619*); one that finds the site busy is not.
 
 Every failure of a hook of stages 2 and 3 (``running_release``,
 ``preflight``, ``prune``, ``disk_needs``, ``images``, ``schema_read``
-before the change, ``link_needs``, and ``validate_prerequisite`` once the
+before the change, and ``validate_prerequisite`` once the
 engine asks it, HT-R-037) is notified so, whether it raises
 ``HookFailed``, fails unexpectedly, overruns its limit or, for
 ``disk_needs`` and ``images``, gives no answer (``preflight``'s no answer
@@ -154,7 +154,6 @@ HOOKS = {
         Hook("prune", True, REFUSED, True),
         Hook("disk_needs", False, REFUSED, False),
         Hook("schema_read", False, REFUSED, False),
-        Hook("link_needs", False, REFUSED, True),
         Hook("busy", False, DEFERRED, False),
         Hook("barrier_on", True, DEFERRED, False),
         Hook("barrier_off", True, FAILED, False),

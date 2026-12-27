@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from parishkit.config import ConfigError
-from parishkit.stewardship import update_status
+from parishkit.stewardship import update_policy, update_status
 from parishkit.stewardship.deployment import (
     SECRET_NAMES,
     DeploymentProfile,
@@ -136,9 +136,12 @@ def test_rendered_foundation_enforces_individual_mounts_and_profiles(
         )
         assert service["security_opt"] == ["no-new-privileges:true"]
         for mount in service["volumes"]:
-            # Only the updater's status directory (#3553, below) may be made
-            # by Docker; any other source is the operator's to provide.
-            created = Path(mount["source"]) == update_status.DIRECTORY
+            # Only the updater's two directories (#3553 and #3214, below) may
+            # be made by Docker; any other source is the operator's to provide.
+            created = Path(mount["source"]) in {
+                update_status.DIRECTORY,
+                update_policy.DIRECTORY,
+            }
             assert mount["bind"]["create_host_path"] is created
             assert Path(mount["source"]) != configuration.paths.root
             assert Path(mount["source"]) != Path("/var/run/docker.sock")
@@ -335,6 +338,33 @@ def test_web_and_worker_alone_see_the_updaters_status_directory(tmp_path, produc
     }
     wanted = [(name, mount) for name in ("web", "worker")] if production else []
     assert sorted(found, key=lambda pair: pair[0]) == wanted
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_web_alone_may_write_the_update_policys_directory(tmp_path, production):
+    """#3214: the whole directory, never its parent or the file, and only behind
+    the site's own proxy. Docker may make it, so a server restored or upgraded
+    by hand starts."""
+    compose, _ = render_runtime(
+        configuration_at(tmp_path, production=production),
+        image=IMAGE if production else "parishkit-stewardship:development",
+    )
+    policy = str(update_policy.DIRECTORY)
+    found = [
+        (name, mount)
+        for name, service in compose["services"].items()
+        for mount in service["volumes"]
+        if mount["source"].startswith("/etc/parishkit-stewardship")
+        or mount["target"].startswith("/etc/parishkit-stewardship")
+    ]
+    mount = {
+        "type": "bind",
+        "source": policy,
+        "target": policy,
+        "read_only": False,
+        "bind": {"create_host_path": True},
+    }
+    assert found == ([("web", mount)] if production else [])
 
 
 def test_web_measures_the_databases_disk_through_the_mounts_it_has(tmp_path):

@@ -21,6 +21,7 @@ SLASHLESS = (
     ("system", "system"),
     ("system/health", "system_health"),
     ("system/source-form", "source_form"),
+    ("system/updates", "updates"),
     ("system/integrations", "integrations"),
     ("system/integrations/<str:target>", "integration_settings"),
     ("system/background", "background"),

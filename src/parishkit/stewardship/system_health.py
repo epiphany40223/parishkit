@@ -34,7 +34,7 @@ from datetime import datetime, timedelta
 from functools import cache
 from time import time
 
-from . import update_status
+from . import update_notes, update_policy, update_status
 from .disk_space import LOW, NEARLY_FULL, DiskSpace
 from .runtime_health import (
     FAMILY_LAG_MINUTES,
@@ -1133,10 +1133,12 @@ class SystemHealth:
     ``preparation_failed`` whether preparing go-live's mail has failed, which
     holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
     the release a person went back from (``update_status.RolledBack``,
-    #3835), or None. ``speed`` is how long the Family form took lately
-    (``family_speed``, #3802), or None when that is not known. ``disk`` is
-    the server's ``DiskSpace`` (#3768), without figures when it could not be
-    read.
+    #3835), or None, ``update_choice`` the ``update_notes.Choice`` that
+    keeps the server from installing updates (#3214), or None, and
+    ``new_version`` the ``update_notes.NewVersion`` that waits. ``speed`` is
+    how long the Family form took lately (``family_speed``, #3802), or None
+    when that is not known. ``disk`` is the server's ``DiskSpace`` (#3768),
+    without figures when it could not be read.
     """
 
     checked_at: datetime
@@ -1172,6 +1174,8 @@ class SystemHealth:
     links_missing: bool = False
     preparation_failed: bool = False
     rolled_back: object = None
+    update_choice: object = None
+    new_version: object = None
     speed: tuple | None = None
     disk: DiskSpace = DiskSpace()
 
@@ -2437,7 +2441,7 @@ def offsite_copies(configuration):
     """The off-site copy status Home shows, or None when copies are not set up."""
     from .accounts.backup_destination import offsite_status
 
-    return offsite_status() if _offsite_set_up(configuration) else None
+    return offsite_status() if offsite_set_up(configuration) else None
 
 
 def _pause(campaign):
@@ -2611,7 +2615,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "reminders_scheduled": facts.reminders_scheduled,
         "backup_key": backup_key,
         "backup_request": request_from_row(facts.request, now),
-        "offsite_set_up": _offsite_set_up(configuration),
+        "offsite_set_up": offsite_set_up(configuration),
         "organization": _tenant_organization(facts.incidents),
         "key_unusable_at": _key_unusable(facts),
         "submit_failures": facts.submit_failures,
@@ -2645,7 +2649,7 @@ def _tenant_organization(incidents):
     return loaded_organization_label()
 
 
-def _offsite_set_up(configuration):
+def offsite_set_up(configuration):
     """Whether off-site copies are set up (a ``backup`` integration exists)."""
     return any(
         record["values"]["kind"] == "backup"
@@ -2777,6 +2781,10 @@ def read_health(store):
             # Family ParishSoft does not list (#2921), for the same panel.
             "unlisted_giving": snapshot_unlisted_giving(),
         }
+    updates = update_status.read(now)
+    update_facts = update_notes.home_facts(
+        updates, update_policy.read(), offsite_set_up(configuration)
+    )
     model = SystemHealth(
         checked_at=now,
         mode=configuration.mode,
@@ -2810,7 +2818,9 @@ def read_health(store):
         debug_switch=debug_switch,
         drop_acceptance=drop_acceptance,
         links_missing=links_missing,
-        rolled_back=update_status.read(now).rolled_back,
+        rolled_back=updates.rolled_back,
+        update_choice=update_facts["update_choice"],
+        new_version=update_facts["new_version"],
         speed=inputs["speed"],
         disk=inputs["disk"],
     )

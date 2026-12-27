@@ -17,6 +17,7 @@ from django.template.loader import render_to_string
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import go_live_banner, home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
+from parishkit.stewardship.update_notes import Choice, NewVersion
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
 
@@ -563,10 +564,15 @@ INSTALLED = datetime(2054, 9, 20, 7, tzinfo=UTC)
 LOOKED_TEXT, INSTALLED_TEXT = "2054-10-01T07:00:00+00:00", "2054-09-20T07:00:00+00:00"
 
 
-def updates_home(*fields, **named):
-    """Home with ``update_status.Updates`` of these fields."""
+SEE_UPDATES = '<a href="/admin/system/updates/">See Updates</a>'
+
+
+def updates_home(*fields, choice=None, new=None, **named):
+    """Home with ``update_status.Updates`` of these fields, the ``choice`` and the
+    ``new`` version."""
     found = update_status.Updates(*fields, **named)
-    return home({"updates": found, "installed": "1.61.0"})
+    said = {"update_choice": choice, "new_version": new}
+    return home({"updates": found, "installed": "1.61.0"} | said)
 
 
 @pytest.mark.parametrize(
@@ -588,7 +594,7 @@ def updates_home(*fields, **named):
         # Checks turned off (*Proposed, #3641*): that time is no check's.
         (
             ("known", None, LOOKED, INSTALLED, True, None, (), LOOKED, None),
-            f"Checks for updates: turned off (as of {LOOKED_TEXT} ) "
+            f"Checks for updates: turned off (as of {LOOKED_TEXT} ) See Updates "
             f"Last update: {INSTALLED_TEXT}",
         ),
         (("missing",), "Updates: automatic updates are not set up"),
@@ -628,8 +634,114 @@ def test_a_rollback_is_a_quiet_fact_of_the_updates_line(version, name):
 
 
 @pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("held", "on hold for the campaign"),
+        ("reporting", "turned off"),
+    ],
+)
+def test_updates_on_hold_or_not_installed_are_a_quiet_fact(kind, words):
+    """#3214: somebody chose it, so nothing needs attention."""
+    html = updates_home("known", None, LOOKED, choice=Choice(kind, INSTALLED))
+    assert text(html, "data-home-updates") == (
+        f"Installed version: 1.61.0 Last check for updates: {LOOKED_TEXT} Last "
+        f"update: none yet Installing updates: {words} (as of {INSTALLED_TEXT} ) "
+        "See Updates"
+    )
+    assert html.count(SEE_UPDATES) == 1
+    assert "home-alerts" not in html
+
+
+def test_updates_that_wait_for_off_site_copies_link_their_page():
+    """#4014: what an Administrator can set up, in the same place."""
+    html = updates_home("known", None, LOOKED, choice=Choice("offsite", LOOKED))
+    assert text(html, "data-home-updates").endswith(
+        "Installing updates: waiting until off-site backup copies are set up. "
+        "Set up off-site backups"
+    )
+    row = html[html.index("data-home-update-choice") :]
+    assert SEE_UPDATES not in html
+    assert 'href="/admin/system/integrations/backup/"' in row
+    assert "home-alerts" not in html
+
+
+def test_a_server_that_waits_for_off_site_copies_says_first_what_to_do():
+    """#4014: the Administrator's own step, before any call to the IT person."""
+    trouble = update_status.Trouble("stopped", LOOKED)
+    choice = Choice("offsite", LOOKED)
+    html = updates_home("known", None, LOOKED, trouble=trouble, choice=choice)
+    assert text(html, "data-home-update-trouble") == (
+        "Warning The server could not install updates when it last looked ( "
+        f"{LOOKED_TEXT} ). It installs none until off-site backup copies are set "
+        "up. Set up off-site backups . If this is still here the day after that, "
+        "ask your IT person to look at the updater on the server."
+    )
+    assert html.count('href="/admin/system/integrations/backup/"') == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("ready", f"1.62.0 is ready to install (found {INSTALLED_TEXT} )"),
+        ("found", f"1.62.0 (found {INSTALLED_TEXT} )"),
+        ("young", f"1.62.0 is not installed before {INSTALLED_TEXT}"),
+    ],
+)
+def test_the_version_that_waits_is_a_quiet_fact(kind, words):
+    """#3214, P-21: named after what keeps it from going in, and no notice."""
+    new = NewVersion(kind, "1.62.0", INSTALLED)
+    choice = None if kind == "young" else Choice("reporting", LOOKED)
+    html = updates_home("known", None, LOOKED, choice=choice, new=new)
+    assert text(html, "data-home-updates").endswith(f" New version: {words}")
+    assert "home-alerts" not in html
+    assert "New version" not in updates_home("known", None, LOOKED, choice=choice)
+
+
+def test_checks_turned_off_are_said_once():
+    """Their own words say it, and no second fact about installing."""
+    choice = Choice("off", LOOKED)
+    html = updates_home("known", None, LOOKED, allowed=None, choice=choice)
+    assert "Checks for updates: turned off" in text(html, "data-home-updates")
+    assert "Installing updates" not in html
+
+
+PROMISES = ("tries again", "newer one", "newer version")
+
+
+@pytest.mark.parametrize("kind", ["failed", "stopped", "put_off", "unanswered"])
+def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
+    """The updates line says that none is installed (#3214)."""
+    trouble = update_status.Trouble(kind, LOOKED, "1.62.0")
+    report = ("known", None, LOOKED, INSTALLED, True, trouble)
+    said = text(updates_home(*report), "data-home-update-trouble")
+    assert any(promise in said for promise in PROMISES)
+    for chosen in ("off", "reporting", "held", "offsite"):
+        html = updates_home(*report, choice=Choice(chosen, LOOKED))
+        said = text(html, "data-home-update-trouble")
+        assert "ask your IT person" in said or "Ask your IT person" in said
+        assert not any(promise in said for promise in PROMISES)
+
+
+@pytest.mark.parametrize(
     ("trouble", "level", "words"),
     [
+        # Settings the updater cannot use (#3214).
+        (
+            ("settings_copy", LOOKED),
+            "warning",
+            f"Warning When the server last looked ( {LOOKED_TEXT} ), its update "
+            "settings were missing or could not be used, so it goes by the last "
+            "ones that worked. Ask your IT person to put the update settings right "
+            "on the server. See Updates",
+        ),
+        (
+            ("settings_barred", LOOKED),
+            "warning",
+            f"Warning When the server last looked ( {LOOKED_TEXT} ), it could not "
+            "use its update settings, so it installs no updates, not even security "
+            "fixes. Ask your IT person to put the update settings right on the "
+            "server. See Updates",
+        ),
         (
             ("held",),
             "danger",
@@ -707,6 +819,8 @@ def test_update_trouble_is_one_needs_attention_line(trouble, level, words):
     found = update_status.Trouble(*trouble)
     html = updates_home("known", None, LOOKED, INSTALLED, True, found)
     assert text(html, "data-home-update-trouble") == words
+    # Only for the settings: the page sends any other trouble back to Home.
+    assert (SEE_UPDATES in html) == trouble[0].startswith("settings_")
     assert f'<li class="notice notice-{level}" data-home-update-trouble' in html
     assert html.count('class="home-alerts"') == 1
     assert html.count("data-home-updates") == 1

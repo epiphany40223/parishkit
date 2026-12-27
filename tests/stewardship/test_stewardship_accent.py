@@ -273,6 +273,14 @@ OWN_SHELL_RULES = {
     ("", '.page:has([data-review-nav="bottom"]) > .page-foot'),
     ("", '.nav a[aria-disabled="true"]'),
     ("", ".nav a[aria-current] .nav-todo"),
+    # The room under an Administrator's sidebar, and at the top bar's end, for
+    # the notice of a new critical problem (#3766).
+    ("min-width: 60rem", ".shell-critical > .sidebar"),
+    ("max-width: 59.99rem", ".shell-critical[data-critical-shown] > .topbar"),
+    (
+        "max-width: 59.99rem",
+        ".shell-critical[data-critical-shown] > .topbar .brand-name",
+    ),
 }
 # The shell's hooks, which name a part of it as surely as a class does: the
 # drawer's id and the data attributes shell.js reads and sets.

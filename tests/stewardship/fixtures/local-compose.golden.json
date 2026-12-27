@@ -3143,6 +3143,15 @@
    "volumes": [
     {
      "bind": {
+      "create_host_path": true
+     },
+     "read_only": false,
+     "source": "/etc/parishkit-stewardship/policy",
+     "target": "/etc/parishkit-stewardship/policy",
+     "type": "bind"
+    },
+    {
+     "bind": {
       "create_host_path": false
      },
      "read_only": true,

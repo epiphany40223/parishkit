@@ -1,0 +1,15 @@
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block title %}{% translate "Updates" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-updates.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script><script src="{% static 'stewardship/updates-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Updates" %}{% endblock %}
+{% block content %}{% comment %}
+Updates (update_settings_views, #3214), on admin-page.html in the family look.
+The status updates itself (UI-R-012). The form below it (updates-form.html) is
+no part of that, so nothing changes under a reader's hands; where the settings
+can't be changed here, the status lists them and a notice says why.
+{% endcomment %}<div class="updates-page">
+{% include "stewardship/updates-status.html" %}
+<p class="visually-hidden" role="status" data-live-announcer="updates"></p>
+{% if form %}{% include "stewardship/updates-form.html" %}
+{% elif no_form %}<div class="notice" id="updates-no-form"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{{ no_form }}</p></div>
+{% endif %}</div>{% endblock %}

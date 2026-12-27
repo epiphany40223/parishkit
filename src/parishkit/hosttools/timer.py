@@ -66,11 +66,12 @@ DEFERRED_STATUS = 75
 
 class NotYet(Exception):
     """No newer release is old enough to install yet (P-4): ``tag`` is
-    the oldest of them, the first to be, and the message says when."""
+    the oldest of them, the first to be, and the message says when, as does
+    ``ready`` (an aware ``datetime``), None if that is not known."""
 
-    def __init__(self, tag, why):
+    def __init__(self, tag, why, ready=None):
         super().__init__(why)
-        self.tag = tag
+        self.tag, self.ready = tag, ready
 
 
 def _text(value):
@@ -242,7 +243,9 @@ class Timing:
                 run.event(f"{said}: {why}.", "policy", step="resolve")
         if early and not kept:
             tag, why = early[-1]
-            raise NotYet(tag, f"{tag} cannot be installed yet: {why}")
+            when = published.get(tag)
+            ready = when and policy.old_enough(self.loaded.policy, when, withdrawn)
+            raise NotYet(tag, f"{tag} cannot be installed yet: {why}", ready)
         for tag, why in early:
             run.event(f"Not yet {tag}: {why}.", "policy", step="resolve")
         return kept

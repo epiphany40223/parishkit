@@ -69,6 +69,8 @@ WENT_BACK = "rolled back from"
 # that much sooner than a day after the last.
 PUT_OFF_NIGHTS = 3
 NEXT_DAY = timedelta(hours=20)
+# The longest a release may still have to wait for its age (P-4).
+LONGEST_WAIT = timedelta(days=update_policy.MOST_DAYS) + AHEAD
 RELEASE = re.compile(r"stewardship-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})", re.ASCII)
 STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
 # Where the updater had its settings from (P-9): the portal's file; its own copy
@@ -107,6 +109,18 @@ class RolledBack(NamedTuple):
     version: str | None = None
 
 
+class Available(NamedTuple):
+    """A release newer than this one that the updater found and has not
+    installed (*Proposed, #3214*): its ``version``; when it was first
+    ``found``; and until when it is not old enough to install
+    (``not_before``), None once it may be. What to say of it is
+    ``update_notes.new_version``'s."""
+
+    version: str
+    found: datetime
+    not_before: datetime | None = None
+
+
 class InUse(NamedTuple):
     """The update settings the updater's last run used (*Proposed, #3214*), for
     the page that sets them: its ``source`` (``SOURCES``) and the ``settings``;
@@ -133,9 +147,9 @@ class Updates(NamedTuple):
     None while its policy has checks turned off (``_allowed``): then
     ``checked`` is no check, only when it last ran. ``since`` is when that
     time starts (``_since``, or a later change of how often it checks).
-    ``rolled_back`` is the ``RolledBack`` release, if any, and ``in_use``
+    ``rolled_back`` is the ``RolledBack`` release, if any, ``in_use``
     the settings the updater goes by, None when it does not say
-    (``_in_use``)."""
+    (``_in_use``), and ``available`` the ``Available`` release, if any."""
 
     state: str
     version: str | None = None
@@ -148,6 +162,7 @@ class Updates(NamedTuple):
     allowed: timedelta | None = STALE
     rolled_back: RolledBack | None = None
     in_use: InUse | None = None
+    available: Available | None = None
 
 
 def read(now, path=None):
@@ -181,9 +196,9 @@ def _content(path):
 def _updates(fields, now):
     """The answer the file's fields give; ``ValueError`` for a field of the
     wrong type or a check in the future, as for a file that is not JSON; but
-    ``checks`` or ``policy`` in no form is only taken as not known
-    (``_allowed``, ``_in_use``). Unknown
-    fields are passed over (HT-R-031).
+    ``checks``, ``policy`` or ``available`` in no form is only taken as not
+    known (``_allowed``, ``_in_use``, ``_available``). Unknown fields are
+    passed over (HT-R-031).
 
     Home says one trouble, the one that most needs a person. A failed update is
     last: its mark stays until a newer release runs, and its line says that
@@ -230,6 +245,7 @@ def _updates(fields, now):
         allowed=allowed,
         rolled_back=rolled_back,
         in_use=_in_use(fields, now),
+        available=_available(fields, now),
     )
 
 
@@ -258,6 +274,38 @@ def _in_use(fields, now):
     if opens >= closes:
         return None
     return found._replace(opens=opens, closes=closes) if closes > now else found
+
+
+def _available(fields, now):
+    """``Available`` from the file's ``available``, or None: from an updater
+    before #3214, for none, or for a value in no form this release knows,
+    which never makes the file unusable, as no alert depends on it.
+
+    Nor is a release told that this site already runs, or an older one: an
+    update killed before it wrote the file leaves it there. Nor one no newer
+    than the release the updater does not install again by itself (``failed``,
+    ``_marked``), or beside such a mark that names none. One whose
+    ``not_before`` is past is told only once a run has verified it and found
+    that it may be installed; one further ahead than any setting puts it is
+    from a clock put back."""
+    value, mark = fields.get("available"), fields.get("failed")
+    try:
+        version = _version(_typed(value, dict).get("release"))
+        if version is None or "not_before" not in value:
+            return None
+        parts, found = _parts(version), _when(value.get("found"), now)
+        ready = value["not_before"]
+        ready = None if ready is None else _time(ready)
+    except ValueError:
+        return None
+    if version != ".".join(map(str, parts)):
+        return None
+    passed = [VERSION, *([_version(mark.get("release"))] if mark else [])]
+    if any(each is None or parts <= _parts(each) for each in passed):
+        return None
+    if ready is not None and not now < ready <= now + LONGEST_WAIT:
+        return None
+    return Available(version, found, ready)
 
 
 def _allowed(fields, now):

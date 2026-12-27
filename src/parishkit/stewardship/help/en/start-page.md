@@ -62,6 +62,19 @@ the last update.
 
 If a person put the site back from a newer version, that line says which.
 
+It also says when updates are on hold for the campaign, or when installing them
+is turned off. Somebody chose that. The hold doesn't end with the campaign: it
+stays until someone turns it off, and until then not even security fixes are
+installed. [Updates](page:updates) shows the settings.
+
+If that line says that updates wait until off-site backup copies are set up,
+choose **Set up off-site backups** there. No update is installed before that.
+
+That line also names a new version that isn't installed yet. If it says the
+version is ready to install, your IT person can install it. If it says the
+version is not installed before a date, the update waits because the version is
+still new.
+
 **Getting started** shows which part of the campaign year you are in.
 **All three parts** shows what is done before, during and after the
 campaign. **Open the getting-started guide** opens the help centre.
@@ -91,7 +104,12 @@ campaign. **Open the getting-started guide** opens the help centre.
   The campaign never changes its Ministries by itself.
 - Read a line about updates, when one shows. The site keeps working on the
   version the last line of Home names. The line says whether to wait or to
-  ask your IT person.
+  ask your IT person. If it says that off-site backup copies must be set up
+  first, choose **Set up off-site backups** there.
+- When a line says that the update settings could not be used, ask your IT
+  person soon. Until they are put right, a change to them doesn't count, or no
+  update is installed at all. The line says which, and
+  [Updates](page:updates) shows the settings.
 
 > **Ask IT:** For a system problem, a failed task, or a security event nobody
 > planned, ask your IT person. They can look at

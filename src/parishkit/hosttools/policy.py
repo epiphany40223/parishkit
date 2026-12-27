@@ -533,13 +533,19 @@ def too_new(policy, published, now, withdrawn=False):
     running release is ``withdrawn``, there is no deferral: P-5 moves to
     the next newer release as soon as it is published. One published
     after ``now`` is refused whatever the deferral: the clock is slow."""
-    days = 0 if withdrawn else policy.deferral_days
-    moment, ready = _moment(now), published + days * DAY
+    moment, ready = _moment(now), old_enough(policy, published, withdrawn)
     if moment < published:
         return "it was published later than this server's clock says it is now"
     if moment < ready:
+        days = policy.deferral_days
         return f"it is not yet {days} days old; it will be at {_said(policy, ready)}"
     return None
+
+
+def old_enough(policy, published, withdrawn=False):
+    """From when a release ``published`` then may be installed, as far as its
+    age goes (``too_new``)."""
+    return published if withdrawn else published + policy.deferral_days * DAY
 
 
 def _reach(zone, day, clock):

@@ -962,11 +962,17 @@ it needs.
   5. Run `update --record-running` ([HT-R-033](#host-state-and-locks)).
      It proves which release runs and that the site serves as it, and
      adds that release's version and images to `state.json`.
-  6. Write the policy file by hand, in a directory made for it, both
-     root's and writable by nobody else (P-9), with the Administrator's
-     window and its time zone, deferral, and campaign hold (chosen, not
-     defaulted, since the installation's campaign runs in January). Read
-     it back with `update --check-host`, as HT-R-036 says.
+  6. Write the policy file by hand, root's and writable by nobody else
+     (P-9), into the directory the host half has made
+     ([Stewardship](#stewardship)), as the deployment runbook's
+     [steps](../../guides/stewardship-deployment-runbook.md#the-update-policy)
+     say, with the Administrator's window and its time zone, deferral, and
+     campaign hold (chosen, not defaulted, since the installation's
+     campaign runs in January). Read it back with `update --check-host`,
+     as HT-R-036 says. *(Proposed, #3214)* On a server that has the
+     directory, the Administrator saves these choices on the portal's
+     [Updates page](../stewardship/admin-portal/spec.md#updates) instead
+     (P-9), and this step only reads them back.
   7. Enable the timer, within three days of step 4 or of the last
      `update --now` that worked, since the portal's alert for no
      successful check counts from there ([HT-R-031](#logging-and-status)).
@@ -988,7 +994,7 @@ it needs.
     [steps for a server with the updater](../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)
     apply.
 
-  Two parts wait for what is not built:
+  One part waits for what is not built:
   - **The schema comparison as a condition**
     ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)).
     Until then no step makes one: `--check-schema` needs `state.json`,
@@ -998,9 +1004,6 @@ it needs.
     changed: the nightly deploy goes on, and the difference goes to the
     Administrator, whose remedy is a later release delivered by that
     deploy (HT-R-042), before the migration is run again.
-  - **The portal's update settings** (P-9), with the policy directory the
-    host half is to make ([Stewardship](#stewardship)). Once they are
-    there, the Administrator saves step 6's choices in them instead.
 
 ## Releases
 
@@ -1456,6 +1459,22 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     ID, [HT-R-047](#the-host-half-under-the-updater)) is none of these:
     the core holds the locks and wrote the record, so the script asks for
     neither.
+  - **Without the internet.** *(Proposed,
+    [#4023](https://github.com/epiphany40223/parishkit/issues/4023))* The
+    updater's `--resume` needs the internet: it reads the published releases
+    and verifies the image again (HT-R-017). For a site that is down while
+    the connection is bad, the way on is the scripted upgrade with
+    `STEWARDSHIP_BESIDE_UPDATER=1` and `STEWARDSHIP_WITHOUT_INTERNET=1`, and
+    the way back is the scripted rollback with
+    `STEWARDSHIP_WITHOUT_INTERNET=1`
+    ([Stewardship's operations spec](../stewardship/operations/spec.md)).
+    Both start only images that are on the host by their digest, which the
+    updater verified before the change began. `--record-running` follows once
+    the connection is back. Run without it, it settles a change cut short
+    (HT-R-046), then ends refused, since it can't name the release.
+    *Rejected:* a `--resume` that trusts an earlier verification, which would
+    have to be kept on the host, bound to the release and the image, and
+    checked by a second path through the engine.
   - **The development deploy and the image clean-up.** *(Proposed,
     [#3556](https://github.com/epiphany40223/parishkit/issues/3556))* On
     a host with the tools' state, `tools/stewardship-dev-deploy.sh` and
@@ -2297,9 +2316,9 @@ steps:
    again at stage 1, and does the rest of it. Then the core
    verifies the running and target releases' schema fingerprints,
    compares the database with the running release's
-   ([HT-R-042](#checks-before-and-after-a-change)), checks the internet
-   link against `link_needs` (HT-R-041), and checks each prerequisite's
-   answer again ([Manual prerequisites](#manual-prerequisites)).
+   ([HT-R-042](#checks-before-and-after-a-change)), and checks each
+   prerequisite's answer again
+   ([Manual prerequisites](#manual-prerequisites)).
    *Decided (2026-12-21, #3619):* a failure of any hook of this stage,
    as with stage 2's `preflight`, leaves the site as it was and meets the
    timer again at every firing, so it is notified once while the same
@@ -2393,7 +2412,6 @@ common engine (HT-R-034) to the checks.
 | No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
 | No backup in the way of the offline work | [P-6](#timer-and-policy) | nothing: *Decided (2026-12-21, [#3622](https://github.com/epiphany40223/parishkit/issues/3622)),* the core tests no lock of the product's | the product's own host half (Stewardship: **Backups during a change**, in [its module](#stewardship)) | the host half abandons, before anything changed |
 | Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616); the count of nights put off and of a check with no answer (HT-R-031's **A stuck update**, #3628) | `busy`, `barrier_on`, `barrier_off` | deferred |
-| The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
 | The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
 | Health through HTTPS | [HT-R-027](#snapshots-and-rollback) | all of it | `page`: the address; `health`: its own checks | failed |
@@ -2414,29 +2432,37 @@ common engine (HT-R-034) to the checks.
   - *Test:* with the fake product of HT-R-034, each check that fails
     gives the outcome its row names, at its stage, and no later hook
     runs.
-- **HT-R-041 The internet link before anything stops.** *Decided
-  (2026-12-16, #3216):* in stage 3, with the site up, the core checks
-  the link when `link_needs` says the run must upload data after the
-  stop (Stewardship: the pre-upgrade backup's off-host copy,
-  HT-R-025), and defers the run, never fails it, when the link would
-  not carry it. *Proposed (the measures):* ten HTTPS handshakes to each
-  endpoint the hook names (endpoints in parallel, under Sync's
-  [R-OTH-8](../sync/host-tooling/spec.md#other-safety-requirements)),
-  each limited to 10 seconds; more than two refusals, resets, failed
-  handshakes or timeouts at one endpoint defer the run. An upload
-  estimate (the hook's size over its recent rate) above half the
-  uploading step's limit defers it too. The check uploads nothing and
-  is capped at 120 seconds; reaching the cap defers. A hook with
-  nothing to upload (Sync today) skips the check, logged. The log and
-  Home name the measures.
-  - *Why:* today a poor link is noticed only once the off-site copy is
-    slow or fails, with the background services already stopped.
-  - *Test:* fake endpoints that refuse or drop three connections defer
-    the run; one that answers each handshake slowly but inside the limit
-    does not (a satellite link's second-long round trip passes); a slow
-    recent rate defers it, and no recent rate checks only the loss,
-    logged; a resolver that never answers ends at the cap and defers; an
-    empty `link_needs` skips the check; none uploads anything.
+- **HT-R-041 The internet link before anything stops.** *Retired
+  (Administrator decision, 2026-12-27,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214); it
+  replaces the link check decided on 2026-12-16).* No product's updater tests the
+  internet link, and there is no hook for it.
+  - *Why:* a bad link never takes a running site down; it only delays the
+    update. Everything the change needs is downloaded and verified in
+    stage 3, with nothing stopped, and under the updater the host half
+    pulls nothing. (HT-R-043's comparison, while it only reports,
+    downloads its fingerprint again once the update is done.) The one
+    large transfer after stage 3 is Stewardship's off-site copy of the
+    pre-upgrade backup. It ends before `web` stops; when it fails, or
+    meets the 45 minutes it shares with the backup (HT-R-047, **One limit
+    for the copy**), the run is abandoned: the background services start
+    again on the release that ran.
+  - *A site already down:* when a failed change has left the site down,
+    both ways out need the link: `--resume`, and Stewardship's scripted
+    rollback, each of which makes a new backup with its off-site copy. A
+    bad link then keeps the site down longer. The check would not have
+    helped: it could only have put the resume off.
+  - *What stays:* on a night when the copy fails, the background services,
+    mail among them, pause for up to about 45 minutes plus the time to stop
+    and start them, and the night's turn is used. A check could avoid that
+    only for a link already bad when it ran. It would also defer, which is
+    no trouble to the portal, so a link that stays bad would hold updates
+    back unsaid; an abandoned update alerts once a later day's check could
+    not install either.
+  - *A slow or metered line:* the image downloads and the off-site copy
+    have no rate limit, so they compete with the site's visitors, and a
+    download that fails uses no turn, so it is tried again every quarter
+    hour in the window.
 - **HT-R-042 The database as the running release left it.** *Decided
   (2026-12-16, #3216, gap 1):* in stage 3, with the site up and before
   anything stops, the core compares the live database, read-only, with
@@ -2784,7 +2810,6 @@ signal ends the wait at once. It is told how much of the limit is left.
 | `prune` | running and target releases → the images to keep; removes only the product's disposable data | yes | declared | refused | yes (keeps the running release's images) |
 | `disk_needs` | target release → space for its images and the pre-change copy | no | short | refused | no |
 | `schema_read` | the release whose image reads → the live schema as HT-R-044's fingerprint, read in one read-only transaction | no | short | before the barrier: refused; after `change`: failed | no |
-| `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
 | `busy` | → idle, or busy with reasons; no answer puts the firing off as busy does, told apart in the status file ([HT-R-022](#maintenance-barrier), *Proposed, #3628*; but at stage 2's cheap check, [A run](#a-run): logged, *Proposed, #3616*) | no | short | deferred | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
 | `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person; in a timer run, the next firing's to undo (HT-R-046) | no |
@@ -3044,7 +3069,10 @@ the engine collects them, and each product only declares its own.
   named zone needs the system's time-zone database, which the standard
   library's `zoneinfo` reads (no Python package may supply it), so the
   installer installs the distribution's `tzdata` package. So the window
-  does not move at daylight-saving changes. *(Proposed)* With no policy
+  does not move at daylight-saving changes. *(Proposed, #3214)* A save in
+  the portal that leaves day, start and end as shown keeps the stored times
+  and zone, whatever zone the reader is in; one that changes any of them
+  stores all three as typed, with the reader's zone. *(Proposed)* With no policy
   file, the default window is in the host's zone (the IANA name
   `/etc/localtime` links to, or UTC when it names none). A zone that
   cannot be loaded is a damaged policy: the last good copy, or else that
@@ -3074,8 +3102,9 @@ the engine collects them, and each product only declares its own.
     published later than the clock says it is now is never old enough,
     even with a deferral of 0, since then the clock is slow.
 - **P-9, where the policy lives.** *Decided (2026-12-15, #3230):* each
-  portal's settings (Stewardship: an Administrator-only System settings
-  section; Sync: its Settings) write a small, non-secret policy file
+  portal's settings (Stewardship: an Administrator-only page, Updates, in
+  the System menu group, *Proposed, #3214*; Sync: its Settings) write a
+  small, non-secret policy file
   through a directory mounted into the container; the updater reads it
   as untrusted and bounded, and uses its last good copy, or the
   default, when it cannot. Root reads it as Sync's
@@ -3197,7 +3226,9 @@ the engine collects them, and each product only declares its own.
     ([HT-R-036](#checks-and-refusals)).
 - **P-17, campaign hold.** *Decided (2026-12-15, #3216):* when the
   Administrator turns the hold on, it holds every release, security
-  fixes included, for as long as it is on, and Home says so.
+  fixes included, for as long as it is on, and Home says so
+  (*Proposed, #3214:* in its
+  [updates line](../stewardship/admin-portal/spec.md#home-page)).
 - **P-21, checking, installing and the hand-run update.** *Decided
   (2026-12-15, #3216):* two separate settings.
   - **Check for new releases** (on or off). Off, the updater makes no
@@ -3207,7 +3238,10 @@ the engine collects them, and each product only declares its own.
     which applies only while checking is on. With checking on and
     installing off, the updater checks once a day, at the first check
     inside the window, and reports an available release on Home and in
-    the log, installing nothing.
+    the log, installing nothing. *(Proposed, #3214)* The status file keeps
+    it for Home (**The release not installed**,
+    [HT-R-031](#logging-and-status)), whose
+    [updates line](../stewardship/admin-portal/spec.md#home-page) names it.
   - **`parishkit-PRODUCT-update --now`,** run by hand on the host, is an
     explicit operator action and the one hand-run upgrade path
     ([HT-R-033](#host-state-and-locks)). It contacts GitHub even when
@@ -4016,9 +4050,9 @@ notices.
     turn last used (likewise, #3574), the last refusal notified
     (sent once while its cause repeats, as **The refusal notified**
     says), the two fields of **A stuck update** (#3628), how often
-    the policy checks (**How often it checks**, #3641) and the policy
-    used (**The settings in force**, #3214), and reading
-    nothing from one
+    the policy checks (**How often it checks**, #3641), the policy
+    used (**The settings in force**, #3214) and the release not installed
+    (**The release not installed**, #3214), and reading nothing from one
     of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
     ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
@@ -4153,6 +4187,47 @@ notices.
       writes `source` and `said` alone, since its window would be told in
       the wrong zone. If the three cannot be reckoned, the log says so and
       the file is written without them: no update depends on them.
+  - **The release not installed.** *(Proposed, #3214)* `available` names
+    the release that this server could install and has not, so that the
+    portal can tell of it while nothing installs it by itself (P-21).
+    `waiting` cannot serve: it is what this run alone did not install, so
+    the next firing, which looks for nothing, clears it.
+
+    ```json
+    {
+      "release": "stewardship-v1.60.0",
+      "found": "2027-01-15T07:30:00Z",
+      "not_before": null
+    }
+    ```
+
+    - `found` is since when it is the release named here, without a break.
+      `not_before` is null for a release whose record the run verified and
+      that may be installed. It is a time while no newer release is old
+      enough (P-4): from then on the oldest of them, which this then names,
+      is. That one is not verified yet. The time goes by the policy of the
+      run that looked: a changed `deferral_days` counts from the next look.
+    - Each run whose resolution gave an answer writes it anew, with null when
+      no release may be installed: none newer, each withdrawn (P-5), marked on
+      this server or behind such a one (HT-R-032), or waiting for a person or
+      for a newer running release. Any other run carries it over: one that
+      looks for nothing, that got no answer, or that was cut short. So does
+      one to a release that `--to` names, if that one may not be installed or
+      the one kept is newer, since it verified none above that; one withdrawn
+      meanwhile goes at the next look.
+    - It is never a release that runs or is older than the one that does. So
+      an update, and `--record-running`, end it; a person's rollback does too,
+      by its mark. While a change waits for a person it may stay, and the
+      portal does not show it.
+    - It is always written. A file of an updater before this has none, which
+      reads as none known, also when such an updater writes the file between
+      two runs of a newer one: the next look finds the release again. So does
+      a value in no form. A `found` still to come, from a clock put right,
+      starts again now.
+    - It does not say whether a release carries security fixes, since
+      [the release record](#the-release-record) does not.
+    - No notice tells of it (HT-R-026): installing turned off is somebody's
+      choice.
   - **How often it checks.** *(Proposed,
     [#3641](https://github.com/epiphany40223/parishkit/issues/3641))*
     `checks` is `{"every": "day", "since": null}`, by which the portal
@@ -4199,8 +4274,8 @@ notices.
     [#3619](https://github.com/epiphany40223/parishkit/issues/3619)):*
     so is every failure of a hook of stages 2 and 3
     ([A run](#a-run)): `running_release`, `preflight`, `prune`,
-    `disk_needs`, `images`, `schema_read` before the change,
-    `link_needs` and, once the engine asks it, `validate_prerequisite`
+    `disk_needs`, `images`, `schema_read` before the change
+    and, once the engine asks it, `validate_prerequisite`
     (HT-R-037), whether it refuses, fails unexpectedly or overruns its
     limit, or, for `disk_needs` and `images`, gives no answer, once
     while the same failure repeats and again when it changes. A site
@@ -4866,6 +4941,14 @@ Install hooks:
     and mode 0750, as the upgrade makes it. One of another owner or mode is
     refused with the two commands that put it right, and never replaced,
     since a site that runs holds a mount of it.
+  - **The policy directory** *(Proposed,
+    [#3214](https://github.com/epiphany40223/parishkit/issues/3214))*,
+    `/etc/parishkit-stewardship/policy`, is made of user and group 10001 with
+    mode 0755, in a parent of root's with mode 0700, as the upgrade makes them
+    ([why](#stewardship)). Either, if of another owner or mode, is put right,
+    not refused, the parent first, since ones made by hand or by Docker are
+    root's; what is in them stays as it is, and neither is ever replaced. A
+    link or a file at either name is refused.
   - **The one-offs** run from the verified image by digest, held, each with
     its runbook's command (for
     [the first two](../../guides/stewardship-deployment-runbook.md#commands-and-generated-paths),
@@ -4876,7 +4959,7 @@ Install hooks:
     its directory, and runs as user 10001, as the others do.
   - **A repair** compares the YAML, at `state.json`'s path. One that is
     missing is refused too, since a person may have had more in it. It then
-    sees to the credential files, the unit and the status directory as a first
+    sees to the credential files, the unit and the two directories as a first
     run does, and checks a key that was given. The root's own owner and mode,
     the markers and the static files are not looked at.
   - *Test:* on a fake host, a run killed at each operation on a file and at
@@ -5283,11 +5366,6 @@ from the timer or by hand with `update --now`
       as conditions of an update: they are made and logged, and refuse
       nothing yet (HT-R-042, **Present state**). *Decided (2026-12-22,
       #3216):* automatic updates may be turned on before they do;
-    - the link check ([HT-R-041](#checks-before-and-after-a-change);
-      engine
-      [#3216](https://github.com/epiphany40223/parishkit/issues/3216),
-      Stewardship's hook #3214): Stewardship supplies no `link_needs`,
-      and the engine does not yet act on its answer;
     - `rollback`'s own work (**`rollback`** below).
   - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
     The `change` hook waits until none of the project's one-off
@@ -5472,10 +5550,6 @@ from the timer or by hand with `update --now`
     off. The first slice, which only reports, leaves the rest as it is; the
     slice in which a difference refuses an update decides whether any
     other, or an event trigger, needs a check.
-- **`link_needs`:** on Production, the pre-upgrade backup's off-host
-  copy: about the size of the last nightly backup, the off-site
-  provider's endpoints, the rate the uploader's recent copies achieved,
-  and the host half's limit for that copy; nothing elsewhere.
 - **Backups during a change:** *Decided (2026-12-21,
   [#3622](https://github.com/epiphany40223/parishkit/issues/3622)).*
   The host half keeps this for itself, run by the updater and by the
@@ -5855,13 +5929,44 @@ from the timer or by hand with `update --now`
 
   The portal reads the row, so one failure sends
   [one alert](../stewardship/background-processing/spec.md#the-servers-updates).
-- **The policy directory.** *(Proposed)* The release that adds its
-  Compose mount (slice 6) also has the host half, as root, make
-  `/etc/parishkit-stewardship/policy/` with P-9's owner and mode
-  before it renders the Compose file, on every host and in every mode
-  (the scripted upgrade, the engine and the local `deploy`), since the
-  mount does not create it
-  (`runtime_topology.bind`'s `create_host_path: False`).
+- **The policy directory.** *(Proposed,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214))* The
+  Compose file mounts `/etc/parishkit-stewardship/policy/` (P-9) writable
+  into `web` alone, whose settings are to write the policy there, and only
+  behind the site's proxy. `web` refuses to start with it read-only, and any
+  other service refuses to start with it.
+  - **Who makes it.** The host half, as root, makes it, or puts it right, as
+    10001:10001 with mode 0755, on every host and in every mode (the
+    scripted upgrade, the engine and the local `deploy`), before anything
+    stops and before Compose reads the rendered file; the installer does
+    too. A last look at an upgrade (`check`, #3664) changes nothing here
+    either. A policy file that is in it stays as it is, and valid.
+  - **Its parent is root's, with mode 0700,** made or put right each time by
+    the same two, before the directory, and is not mounted. So the account
+    can replace what is in the directory, never the directory; and no other
+    account of the server reaches what is put there, such as a set-user-ID
+    program that would give it the site's account, and with it every
+    credential file. A link or a file at either name stops the upgrade with
+    the site up, never followed.
+  - **The disk** *(accepted)*. The account can fill the filesystem that `/etc`
+    is on, which with a runtime root on a disk of its own it could not before.
+    A limit would need a quota on the server's root filesystem or a loop
+    device mounted at each start, too much for a case that first needs `web`
+    broken into.
+  - **What root does in it.** Nothing by a name in it, since the account may
+    put a link there: the updater reads the one file through descriptors,
+    following none (P-9), and a person puts a policy there by a rename,
+    which follows none
+    ([the runbook](../../guides/stewardship-deployment-runbook.md#the-update-policy)).
+  - **Docker may make it** (`create_host_path: True`), as it may the status
+    directory: `web` must start on a server that never had it, such as one
+    restored or upgraded by hand. It is then root's, so the portal cannot
+    save until the next upgrade or repair puts it right.
+  - **A rollback** to a release without the mount leaves it there, with its
+    file, which the updater goes on reading.
+  - *Rejected:* `create_host_path: False`, which would leave a restored site
+    down for want of a setting; mounting the file alone, which would keep the
+    old file once a new one is renamed into place.
 - **The status directory.** *(Proposed,
   [#3553](https://github.com/epiphany40223/parishkit/issues/3553))* Its
   Compose file mounts `/var/lib/parishkit-stewardship/status/` (HT-R-031)
@@ -5869,7 +5974,7 @@ from the timer or by hand with `update --now`
   [the alerts](../stewardship/background-processing/spec.md#the-servers-updates),
   and nothing else. The host half makes it on every host and in every
   mode, before anything stops; the directory alone is not the updater's
-  state (HT-R-033). This one mount may also be made by Docker
+  state (HT-R-033). This directory may also be made by Docker
   (`create_host_path: True`): no operator names its path,
   so it cannot be misspelled, and both must start on a server that never
   had it, by whatever way it was upgraded, restored or installed. A
@@ -5882,11 +5987,14 @@ from the timer or by hand with `update --now`
   and automatic updates on Production need the off-site uploader
   configured, since the production upgrade already abandons without an
   off-host copy. Until then, a new install included, the updater only
-  reports available releases, and Home says "Automatic updates wait
-  for off-site backup copies". *Proposed (#3677):* the lines are written
-  at the end of `first_start` instead of in `setup`. Until the site runs
-  they could only fail, two of them every five minutes, and an install that
-  waits for its next run can stay so for days.
+  reports available releases, and Home says that updates wait for
+  off-site backup copies (*Proposed, #4014:* in its
+  [updates line](../stewardship/admin-portal/spec.md#home-page), by the
+  portal's own configuration; not yet when the uploader's cron line is
+  missing, or when a copy fails during an update). *Proposed (#3677):* the
+  lines are written at the end of `first_start` instead of in `setup`. Until
+  the site runs they could only fail, two of them every five minutes, and an
+  install that waits for its next run can stay so for days.
 - **Fail forward.** *Decided (Stewardship's existing fail-forward
   policy, in its operations spec and the deployment runbook's
   [Rollback](../../guides/stewardship-deployment-runbook.md#rollback),
@@ -5940,8 +6048,8 @@ makes the comparison after the migrations and grants, under
 [HT-R-043](#checks-before-and-after-a-change)'s contract. The core runs
 every stage around it with the hooks written in Python from the start
 (`preflight`, `running_release`, `images`, `prune`, `disk_needs`,
-`schema_read`, `link_needs`, `busy`, `barrier_on`, `barrier_off`,
-`rollback`, `notify`). Its progress file reports how far it got (its
+`schema_read`, `busy`, `barrier_on`, `barrier_off`, `rollback`,
+`notify`). Its progress file reports how far it got (its
 phase, whether a migration started, whether a background service started,
 and the comparison's result) and how it ended, which
 [HT-R-047](#the-host-half-under-the-updater) specifies. Its public-origin
@@ -5968,7 +6076,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
 | Maintenance page | Caddy serves it once step 2 stops `web` | unchanged, in the host half |
 | Pre-upgrade backup and off-site copy | step 1, abandoning without them | in the host half, under one limit (HT-R-047); the core's `preflight` checks only that the uploader is configured (P-8) |
-| Schema and link checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema and no link check | the core, before anything stops (HT-R-041, HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
+| Schema checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema | the core, before anything stops (HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
 | Health and origin probe | step 6's checks, the origin through DNS | the host half, the origin through `--resolve`; the core does not repeat the HTTPS check and takes the child's result as `health` |
 | Rollback | a separate run of the scripted rollback | `rollback` runs the host half in its rollback mode, only when the child's report shows P-7's conditions hold; otherwise it fails forward |
 | Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with P-15's keep list (HT-R-020); *Proposed (#3549):* by the running image's own prune script |
@@ -6213,9 +6321,8 @@ hold and stopping the old pair; `backup`, the SQLite snapshot;
 in maintenance mode; `resume`, leaving maintenance mode; `rollback`,
 the snapshot and the previous release, automatically; `prune`, the
 previous snapshot; `schema_read`, its SQLite schema
-([HT-R-044](#the-schema-fingerprint)); `link_needs`, empty, since its
-snapshot stays on the host. Sync's work is paused; when it resumes, its
-remaining installer slices and its updater
+([HT-R-044](#the-schema-fingerprint)). Sync's work is paused; when it
+resumes, its remaining installer slices and its updater
 ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) are
 built as these hooks, its other hooks (`busy` and `notify` among them)
 are settled then, and its platform check (Ubuntu 24.04 only today)
@@ -6280,7 +6387,7 @@ slices this draft proposes:
    prerequisites, the notice from the host (HT-R-026) and the checks
    before and after a change (HT-R-040 to HT-R-043); Stewardship's
    update hooks (the scheduler stop and second busy check,
-   `schema_read`, `link_needs`, `notify`, and the host half as the
+   `schema_read`, `notify`, and the host half as the
    coarse `change` hook, with its origin probe through the local Caddy
    and HT-R-043's contract, P-11); the policy directory, made by the
    host half, with its Compose mount; its portal pages; and the
@@ -6423,7 +6530,7 @@ names is the work it belongs to:
 |---|---|---|
 | 2026-12-14 | Shared tooling for both products; updates on and daily by default; a deferral; no manual go-ahead for a major release; the campaign hold is the Administrator's choice; the platforms; the installer before the updater (replaced on 2026-12-17) | [Supported set](#supported-set), [Timer and policy](#timer-and-policy) |
 | 2026-12-15 | One common engine; each product supplies hooks for each standard step | [The engine and its hooks](#the-engine-and-its-hooks) |
-| 2026-12-16 | The updater makes, before and after a change, the checks the scripted upgrade makes today, and goes back where it can; the database is compared with the running release's schema fingerprint before anything stops (gap 1) and with the new release's after the change, before any background service starts (gap 2); an internet link check that defers | [Checks before and after a change](#checks-before-and-after-a-change), [The schema fingerprint](#the-schema-fingerprint) |
+| 2026-12-16 | The updater makes, before and after a change, the checks the scripted upgrade makes today, and goes back where it can; the database is compared with the running release's schema fingerprint before anything stops (gap 1) and with the new release's after the change, before any background service starts (gap 2); an internet link check that defers (retired on 2026-12-27: HT-R-041) | [Checks before and after a change](#checks-before-and-after-a-change), [The schema fingerprint](#the-schema-fingerprint) |
 | 2026-12-16 | The checks are common code in the shared core, for every product; a product supplies a hook only for what is its own; a missing required hook fails the product's own CI, never an update; `preflight` stays for a product's extra conditions | [Checks before and after a change](#checks-before-and-after-a-change), [HT-R-039](#the-engine-and-its-hooks) |
 | 2026-12-17 | The updater before the installer: the spec; signed releases with `release.json`; the shared updater, Stewardship first; the shared installer; Sync adopts both; #3334's CI changes before all of it | [Order of work](#order-of-work) |
 | 2026-12-19 | The updater updates itself first, then upgrades: the new release's verified updater runs the whole upgrade; an updater never runs only the steps it recognizes; a refusal stays only as the backstop when the self-update fails (nothing stopped, the site on its release, the failure reported) | [Updating itself first](#updating-itself-first) |
@@ -6502,10 +6609,10 @@ names is the work it belongs to:
   not update Stewardship", whose fixed words send the reader to Home)
   fits both; a new kind would need a schema migration for no difference
   in what the Administrator is told.
-- **A third-party speed-test service for the link check:** another
-  outside service each host would contact on every run, measuring a
-  path other than the one the upload takes; the product's own recent
-  uploads measure that path.
+- **An internet link check before anything stops** *(rejected by the
+  Administrator, 2026-12-27, #3214)*, by handshakes with the off-site provider and the rate of recent
+  uploads, or by a third-party speed-test service: a bad link only delays
+  an update (HT-R-041).
 - **Editing later releases' records after a withdrawal,** so that they
   accept an older release: records are signed and permanent (#3517).
 - **The previous release as `min_from_version`, with a bridging release

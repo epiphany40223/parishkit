@@ -203,6 +203,7 @@ SLASHLESS_EXPECTED = {
     "/admin/system": "/admin/system/",
     "/admin/system/health": "/admin/system/health/",
     "/admin/system/source-form": "/admin/system/source-form/",
+    "/admin/system/updates": "/admin/system/updates/",
     "/admin/system/integrations": "/admin/system/integrations/",
     "/admin/system/integrations/parishsoft": "/admin/system/integrations/parishsoft/",
     "/admin/system/background": "/admin/system/background/",

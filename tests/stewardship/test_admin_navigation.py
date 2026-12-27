@@ -692,6 +692,7 @@ SPEC_ORDER = [
     "automation_access",
     # System
     "system_health",
+    "updates",
     "integrations",
     "background",
     "logs",

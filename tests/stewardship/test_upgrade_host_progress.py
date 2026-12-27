@@ -1747,7 +1747,10 @@ def test_the_checks_alone_only_ask(tmp_path):
     """They ask what the upgrade's own did, of a site left as it is."""
     _, _, root = update(tmp_path)
     before = contents(root)
+    made = tmp_path / "state" / "install"  # the updater's directories
+    made.unlink()
     calls, output, second = checked_again(tmp_path)
+    assert not made.exists()
     assert progress(tmp_path, second) == [*START, "files=SHA256", "outcome=done"]
     assert files_line(second) == files_line(progress_file(tmp_path))
     asked = [call for call in calls if not call.startswith("curl ")]
@@ -2183,3 +2186,11 @@ def test_every_shell_line_of_the_updater_runs_beside_its_locks(updating, name):
     result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
     assert (result.returncode, result.stderr) == (0, "")
     assert not (updating / "asked").exists()
+
+
+def test_the_updaters_run_refuses_to_go_on_without_the_internet(tmp_path):
+    """STEWARDSHIP_WITHOUT_INTERNET is a person's (#4023), never the updater's."""
+    env = {"STEWARDSHIP_WITHOUT_INTERNET": "1"}
+    calls, output, _ = update(tmp_path, status=1, web_down=1, env=env)
+    assert "only for a Production run that a person starts" in output
+    assert not any(" retarget-image " in call for call in calls)

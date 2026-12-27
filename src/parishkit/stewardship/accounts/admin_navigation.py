@@ -340,6 +340,8 @@ PAGES = {
     # System
     "system_health": Page("system", _("System health")),
     "source_form": Page("system", _("Families the form cannot open"), "system_health"),
+    # Whether and when the site updates itself (#3214).
+    "updates": Page("system", _("Updates")),
     "integrations": Page("system", _("Integrations")),
     "integration_settings": Page("system", _("Integration"), "integrations"),
     "background": Page("system", _("Background work")),
@@ -679,6 +681,7 @@ MENU = (
     Entry("automation_access", _ADMIN),
     # System. System health comes first, so /admin/system/ opens it (ADM-13).
     Entry("system_health", Capability.SYSTEM_LOGS),
+    Entry("updates", _ADMIN),
     Entry("integrations", _ADMIN),
     Entry("background", _ADMIN),
     Entry("logs", Capability.SYSTEM_LOGS),
@@ -987,6 +990,8 @@ NON_PAGES = frozenset(
         # status fragment.
         "system",
         "system_health_status",
+        # Updates polls its status fragment (#3214).
+        "updates_status",
         # Data to fix in ParishSoft polls its counts region (#1859).
         "parishsoft_fixes_status",
         # Load ParishSoft data polls it while a new campaign awaits the
