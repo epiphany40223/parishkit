@@ -19,6 +19,7 @@ from shared_ui.components import notice_layouts, notice_problems
 
 from ..test_stewardship_accent import COLORS
 from .keyboard import tab_to_next
+from .sign_in_components import FAMILY_UNFINISHED
 from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of, rgb
 from .waits import visible
@@ -290,11 +291,13 @@ def test_tidying_a_code_never_moves_the_caret(page, component_origin):
     assert field.input_value() == "abcde-fgh"
 
 
-def test_a_repeated_sign_in_submit_goes_through_once(page, component_origin):
+@pytest.mark.parametrize("path", ["/family-login", FAMILY_UNFINISHED])
+def test_a_repeated_sign_in_submit_goes_through_once(page, component_origin, path):
     """The sign-in form ignores a double click or a second Enter: two POSTs
     would count two wrong codes against the sign-in rate limits. (The Admin
-    script that used to guard every form is not on Family pages.)"""
-    open_page(page, component_origin, "/family-login", 390)
+    script that used to guard every form is not on Family pages.) So it does
+    under the notice of an unfinished sign-out, whose form comes first."""
+    page.goto(component_origin + path)
     page.get_by_role("textbox", name="Family code").fill("ABCDEFGH")
     # Two submits in one turn, as a double click makes them. A window listener
     # runs after the form's own, so it counts the submits the form let go
@@ -308,7 +311,7 @@ def test_a_repeated_sign_in_submit_goes_through_once(page, component_origin):
                 if (!event.defaultPrevented) allowed += 1;
                 event.preventDefault();
             });
-            const form = document.querySelector("form");
+            const form = document.getElementById("family-code").form;
             form.requestSubmit();
             form.requestSubmit();
             return allowed;
@@ -317,7 +320,8 @@ def test_a_repeated_sign_in_submit_goes_through_once(page, component_origin):
     assert allowed == 1
     # Back from the next page, the form is usable again.
     page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow'))")
-    assert page.locator("form").get_attribute("aria-busy") is None
+    form = page.locator("form:has(#family-code)")
+    assert form.get_attribute("aria-busy") is None
 
 
 @pytest.mark.parametrize("path", ["/family-login", "/denied-code", "/about/"])
