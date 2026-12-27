@@ -6901,8 +6901,11 @@ sorts beside "Etienne"; a row with no name last), then that name's DUID (so ever
 row of one Family or Member stays together, even beside another with the
 same name), then the table's finer parts, ending with the row's own unique
 id (compared as a number when it is one). Rows with the same names therefore always come out in the same order,
-on every page and refresh of the same view (and in Ministry requests' Export these requests, which lists the
-table's rows). Downloads keep their own documented orders. Per stream:
+on every page and refresh of the same view. A worklist's download lists the
+table's rows, every page of them, in the table's order, a sort the reader chose included, so that Staff can work
+through the file beside the page ([#4033](https://github.com/epiphany40223/parishkit/issues/4033)); Additional information's
+queued file takes the same sort in SQL, whose name order does not drop accents,
+and which lists a row with no name first when the names go Z to A. Per stream:
 
 | Table | Default order |
 | --- | --- |

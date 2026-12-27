@@ -1288,11 +1288,15 @@ def _named(row, value):
 
 def _answer(row, value):
     """An answer for ``row``'s field as text. A birth date given as Unknown is
-    stored as None, which would otherwise show blank like a removed value."""
+    stored as None (never one left unanswered, which the form refuses), which
+    would otherwise show blank like a removed value, or not at all among a New
+    Member's details."""
     if value is None and row["field"] == "birth_date":
         return "Unknown"
     if value is None and row["field"] == "new_member":
         return REMOVED_BY_FAMILY
+    if row["field"] == "new_member" and value.get("birth_date", "") is None:
+        value = value | {"birth_date": "Unknown"}
     return field_text(row["field"], value)
 
 

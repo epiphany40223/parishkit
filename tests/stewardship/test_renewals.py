@@ -3,7 +3,8 @@
 import csv
 import io
 import re
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -13,9 +14,11 @@ from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Capability, Principal, allows
+from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports import renewals
 from parishkit.stewardship.reports.renewals import (
     EVERY_STATUS,
+    LEAVE_TO_REVIEW,
     MEMBER_GONE,
     NO_END_DATE,
     RENEWED,
@@ -23,9 +26,11 @@ from parishkit.stewardship.reports.renewals import (
     SORTING,
     TO_RENEW,
     Held,
+    Leave,
     RenewalQuery,
     Response,
 )
+from parishkit.stewardship.responses.ministry_rule import Standing
 from parishkit.stewardship.web.tables import paginate
 
 ANSWERED = datetime(2026, 11, 2, 15, 30, tzinfo=UTC)
@@ -54,7 +59,7 @@ def response(members, *, snapshot="then"):
 KEEP = {"11": {"join": [], "leave": []}}
 
 
-def kept(answered, today, *, present=None, members_now=HERE, families=None):
+def kept(answered, today, *, present=None, members_now=HERE, families=None, leaves=()):
     """``kept_rows`` for one Family whose one response, from "then", kept
     everything; ``answered`` is ``held`` of that snapshot."""
     families = families or [[response(KEEP)]]
@@ -64,6 +69,7 @@ def kept(answered, today, *, present=None, members_now=HERE, families=None):
         today,
         today if present is None else present,
         members_now,
+        {(7, "11"): leaves},
     )
 
 
@@ -185,7 +191,10 @@ def test_kept_rows_lists_what_the_family_did_not_stop():
     )
     today = renewals.held([roster(end="2028-01-31")], frozenset())
     rows = kept(
-        answered, today, families=[[response({"11": {"join": [], "leave": [5]}})]]
+        answered,
+        today,
+        families=[[response({"11": {"join": [], "leave": [5]}})]],
+        leaves=[made("accepted", 5)],
     )
     assert [(row["member_duid"], row["ministry_duid"]) for row in rows] == [(11, 4)]
     [row] = rows
@@ -194,6 +203,157 @@ def test_kept_rows_lists_what_the_family_did_not_stop():
     assert row["status_label"] == "Renewed"
     assert row["in_parishsoft"] is True
     assert row["submitted_at"] == ANSWERED
+
+
+BEFORE, AFTER = ANSWERED - timedelta(days=1), ANSWERED + timedelta(days=1)
+
+
+def made(state, own=4, now=None, *, version=1, decided=BEFORE, **times):
+    """A ``Leave`` of ``own``, now about ``now``, on response ``version``."""
+    request = Standing(("leave", own), ("leave", now or own), state, False)
+    return Leave(request, version, None if state == "open" else decided, **times)
+
+
+CONFIRMED = {"confirmed_at": BEFORE}
+OUT = {"held_then": False, "held_now": False}
+LAPSED = {"held_then": True, "held_now": False}
+
+
+@pytest.mark.parametrize(
+    ("stopped", "leaves", "held", "leaving"),
+    [
+        ([], [], {}, False),
+        # Nobody decided what the answer asks (#3307, or an Edit taken back).
+        ([4], [], {}, None),
+        ([4], [made("ignored", 5)], {}, None),
+        ([4], [made("ignored")], {}, False),
+        ([4], [made("open")], {}, None),
+        ([4], [made("accepted")], {}, True),
+        ([4], [made("accepted", decided=AFTER)], {}, True),
+        # Moved to another Ministry, and moved here from one.
+        ([4], [made("accepted", 4, 5)], {}, False),
+        ([5], [made("accepted", 5, 4)], {}, True),
+        # The parish added it, and then the Family chose to continue, or did so
+        # and was then overruled.
+        ([], [made("accepted", version=3)], {}, True),
+        ([], [made("entered", undone_at=ANSWERED)], {}, None),
+        ([], [made("entered", undone_at=BEFORE)], {}, True),
+        # Moved here from 5; the Family continues this one and leaves 5.
+        ([5], [made("entered", 5, 4, undone_at=ANSWERED), made("open", 5)], {}, None),
+        # An accepted one outweighs one still to review.
+        ([4, 5], [made("open"), made("accepted", 5, 4)], {}, True),
+        # Confirmed. ParishSoft has them out, though perhaps not until its date.
+        ([4], [made("confirmed", confirmed_at=AFTER)], OUT, True),
+        ([], [made("confirmed", **CONFIRMED)], OUT, True),
+        # The form still had the membership when the refresh Confirmed it later.
+        ([4], [made("confirmed", confirmed_at=AFTER)], LAPSED, True),
+        # ParishSoft has them again: the Family said so, or nobody did.
+        ([], [made("confirmed", **CONFIRMED)], {}, False),
+        ([4], [made("confirmed", confirmed_at=AFTER)], {}, None),
+        ([], [made("confirmed", version=3, confirmed_at=AFTER)], {}, None),
+        # ... and it lapsed again since, so nobody renewed it.
+        ([], [made("confirmed", **CONFIRMED)], LAPSED, False),
+        # A newer request decides, whatever the old one was.
+        ([4], [made("confirmed", **CONFIRMED), made("open", version=3)], {}, None),
+        ([4], [made("confirmed", **CONFIRMED), made("ignored", version=3)], {}, False),
+        ([4], [made("confirmed", **CONFIRMED), made("accepted", version=3)], {}, True),
+        # Ignored while ParishSoft still has them out: which one holds?
+        ([4], [made("confirmed", **CONFIRMED), made("ignored", version=3)], OUT, None),
+        # An older one is history.
+        ([4], [made("ignored"), made("confirmed", version=2, **CONFIRMED)], OUT, True),
+    ],
+)
+def test_leave_of_goes_by_what_holds_after_review(stopped, leaves, held, leaving):
+    """Whether the Member leaves Ministry 4, or None: still to decide (#4029)."""
+    answer = replace(response(KEEP), version=3)
+    assert renewals.leave_of(4, leaves, stopped, answer, **held) is leaving
+
+
+@pytest.mark.parametrize(
+    ("stopped", "leave", "leaving"),
+    [
+        ([], made("entered"), None),
+        ([4], made("entered"), True),
+        # Edited on a page the Family had open: its own Ministry is still sent.
+        ([5], made("accepted", 5, 4), True),
+        ([], made("accepted", decided=AFTER), True),
+        ([], made("accepted", version=3), True),
+    ],
+)
+def test_an_older_form_never_says_what_it_showed(stopped, leave, leaving):
+    """Then an answer after the decision that leaves it out is for Staff."""
+    answer = replace(response(KEEP), version=3, reviewed=False)
+    assert renewals.leave_of(4, [leave], stopped, answer) is leaving
+
+
+@pytest.mark.parametrize(
+    ("end", "day", "held"),
+    [
+        ("2026-12-31", date(2027, 1, 1), False),
+        ("2027-01-01", date(2027, 1, 1), False),
+        ("2027-02-28", date(2027, 1, 1), True),
+        (None, date(2027, 1, 1), True),
+        ("2026-12-31", None, True),
+    ],
+)
+def test_a_membership_is_held_until_its_end_date(end, day, held):
+    """As refresh checks read the roster; none is never held."""
+    assert renewals.held_on(Held(frozenset(), end), day) is held
+    assert renewals.held_on(None, day) is False
+
+
+@pytest.mark.parametrize(
+    ("then", "now", "status"),
+    [
+        ("2027-01-31", "2027-01-31", LEAVE_TO_REVIEW),
+        ("2027-01-31", "2028-01-31", RENEWED),
+        (None, None, NO_END_DATE),
+    ],
+)
+def test_a_leave_to_review_only_takes_the_place_of_to_renew(then, now, status):
+    """Where there is nothing to renew, the row says that instead."""
+    [row] = kept(
+        renewals.held([roster(end=then)], frozenset()),
+        renewals.held([roster(end=now)], frozenset()),
+        families=[[response({"11": {"join": [], "leave": [4]}})]],
+        leaves=[made("open")],
+    )
+    assert row["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("stages", "gone", "stays"),
+    [
+        (set(), False, False),
+        ({Stage.IGNORED}, False, True),
+        ({Stage.TO_REVIEW}, False, None),
+        ({Stage.CONFLICT, Stage.IGNORED}, False, None),
+        ({Stage.TO_ENTER_BY_HAND}, False, False),
+        ({Stage.ENTERED_BY_HAND, Stage.IGNORED}, False, False),
+        ({Stage.CONFIRMED}, True, False),
+        ({Stage.CONFIRMED}, False, None),
+    ],
+)
+def test_a_member_reported_gone_stays_once_that_is_ignored(stages, gone, stays):
+    """Moved or deceased, as Staff decided it (#4035)."""
+    assert renewals.staying(stages, gone=gone) is stays
+
+
+def test_a_member_reported_gone_is_judged_by_the_answer_that_had_them():
+    """An earlier answer's accepted leave still ends its membership."""
+    answered = renewals.held([roster(), roster(ministry="5")], frozenset())
+    earlier = response({"11": {"join": [], "leave": [5]}})
+    latest = replace(response({}), version=2)
+    rows = renewals.kept_rows(
+        [[earlier, latest]],
+        {latest.form: answered},
+        answered,
+        answered,
+        HERE,
+        {(7, "11"): [made("accepted", 5, decided=AFTER)]},
+        reports={(7, "11"): {Stage.IGNORED}},
+    )
+    assert [(row["ministry_duid"], row["status"]) for row in rows] == [(4, TO_RENEW)]
 
 
 def test_kept_rows_marks_a_membership_parishsoft_no_longer_sends():
@@ -250,6 +410,7 @@ def test_the_first_answer_sets_the_end_date_to_beat():
         today,
         today,
         HERE | {"12": {"family_key": "7", "active": True}},
+        {},
     )
     statuses = {row["member_duid"]: row["status"] for row in rows}
     assert statuses == {11: RENEWED, 12: TO_RENEW}
@@ -431,6 +592,7 @@ def test_page_status_is_a_word_an_icon_and_a_colour():
     )
     for icon, tone, label in (
         ("clock", "info", "To renew"),
+        ("pause", "warning", "Leave to review"),
         ("check", "success", "Renewed"),
         ("minus", "neutral", "No end date"),
         ("off", "neutral", "Role no longer counts"),
@@ -453,6 +615,9 @@ def test_page_says_why_its_table_is_empty():
     assert "No memberships yet." in html and "Nothing to renew" not in html
     html = page([row(status=RENEWED, status_label="Renewed")])
     assert "Nothing to renew" in html
+    assert "at Leave to review" not in html
+    html = page([row(status=LEAVE_TO_REVIEW), row(status=LEAVE_TO_REVIEW)])
+    assert "2 are at Leave to review: decide them before their end date." in html
     html = page([row()], RenewalQuery(RENEWED, "5"))
     assert (
         "No memberships match these filters: Status Renewed, Ministry Ushers."

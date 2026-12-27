@@ -20,7 +20,8 @@ from parishkit.stewardship.audit import schemas
 from parishkit.stewardship.campaigns.configuration import schedule_values
 from parishkit.stewardship.digest_delivery import DigestDeliveryMail
 from parishkit.stewardship.reports import chart_rendering, digest_comparison
-from parishkit.stewardship.reports.comparison import WITHHELD
+from parishkit.stewardship.reports.comparison import NO_FAMILY_ROWS as WHY
+from parishkit.stewardship.reports.comparison import WITHHELD, Renewal
 from parishkit.stewardship.reports.daily_digest import render_daily_digest
 from parishkit.stewardship.reports.digest_comparison import (
     DIGEST_CHART,
@@ -28,8 +29,12 @@ from parishkit.stewardship.reports.digest_comparison import (
     alt_text,
     data_line,
     section,
+    section_text,
 )
-from parishkit.stewardship.reports.digest_presentation import snapshot_context
+from parishkit.stewardship.reports.digest_presentation import (
+    saved_tiles,
+    snapshot_context,
+)
 from parishkit.stewardship.web.digest_content import (
     CHART_ID,
     COMPARISON_CHART_IDS,
@@ -197,6 +202,25 @@ def test_the_email_carries_the_section_charts_first(renderer):
         (880, DIGEST_CHART),
         (880, DIGEST_CHART),
     ]
+
+
+def test_a_figure_that_cannot_be_compared_says_why(renderer):
+    """The report's reason for a "—" is a line in both parts of the email, and
+    the saved copy's; an older stored section, without one, has no line."""
+    value = found()
+    value = replace(value, current=replace(value.current, renewal=Renewal(reason=WHY)))
+    document = replace(digest_document(), comparison=section(value))
+    result = render_daily_digest(document, public_origin="https://campaign.example.org")
+    validate_digest_body(
+        result.html, result.text, result.chart.data, result.comparison_images
+    )
+    assert f"<strong>—</strong><br>{WHY}" in result.html
+    assert f"Renewal of last year's responders: —\n  {WHY}\n" in result.text
+    *others, tile = document.comparison["tiles"]
+    assert tile["reason"] == WHY and not any("reason" in other for other in others)
+    assert saved_tiles(document.comparison)[-1].unknown_reason == WHY
+    del tile["reason"]
+    assert WHY not in section_text(document.comparison, "https://example.org/")
 
 
 def test_without_the_section_the_email_is_unchanged(renderer):

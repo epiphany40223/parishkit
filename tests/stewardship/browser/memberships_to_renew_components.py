@@ -27,9 +27,10 @@ MINISTRIES = [(5, "Choir"), (4, "Extraordinary ministers")]
 def status_at(index):
     """Row ``index``'s Status: every fourth from the second Renewed (all in
     Choir), so the counts differ by Ministry, and the last Family's other
-    rows one of each other Status. To renew is 19 rows, 6 of them Choir's;
-    Renewed 8, all Choir's."""
+    rows and one of Family 07's one of each other Status. To renew is 18
+    rows, 6 of them Choir's; Renewed 8, all Choir's."""
     return {
+        22: renewals.LEAVE_TO_REVIEW,
         26: renewals.MEMBER_GONE,
         27: renewals.NO_END_DATE,
         28: renewals.ROLE_NOT_COUNTED,
@@ -93,9 +94,9 @@ def components(context, admin):
         PATH: served,
         f"{PATH}?{first.heading_query('family')}": reversed_,
         CHOIR: page({"size": "25"}, rows(), query=RenewalQuery(ministry="5"))[1],
-        # The last two Families' rows: one of each Status.
+        # The last eight rows: every Status.
         EVERY: page(
-            {"size": "25"}, rows()[24:], query=RenewalQuery(renewals.EVERY_STATUS)
+            {"size": "25"}, rows()[22:], query=RenewalQuery(renewals.EVERY_STATUS)
         )[1],
         TESTING: page({"size": "25"}, rows(), testing=True)[1],
         EMPTY: page({"size": "25"}, [])[1],

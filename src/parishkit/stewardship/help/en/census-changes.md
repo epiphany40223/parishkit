@@ -83,9 +83,22 @@ Just mark it.
 For a Member who died, mark both Deceased and Death date. They are entered
 together.
 
+The form doesn't ask how a New Member is related to the household. If it isn't
+clear, ask the Family. Enter a spouse as Head, Husband or Wife in ParishSoft:
+campaign email goes only to those Members.
+
+Choose **Entered by hand** for a New Member as soon as you have typed the person
+into ParishSoft. Until you do, the Family's form can show the person twice after
+a ParishSoft refresh. If the Family then removes the one it added, that person's
+Ministry requests at To review and To enter by hand are withdrawn.
+
 For a New Member, type the ParishSoft Member DUID as you mark it, or add it
 later on the same row. A refresh can check the person only if you do. It finds
 [their Ministry requests](help:ministry-requests#enter) by the same DUID.
+
+Check a New Member's name, birth date and contact details as you type them.
+Confirmed says only that the Member with this DUID is in the Family: a refresh
+doesn't compare the details.
 
 If you correct a DUID, look at the person's Confirmed Ministry requests too: a
 refresh doesn't check those again. Undo a wrong one.

@@ -2968,6 +2968,16 @@ mailing columns is audited as postal outreach, and its export is a
 own filters, including a reach other than "By postal mail only", for the rest
 of its [download window](../operations/spec.md#point-in-time-exports).
 
+**The address is always the Home address**
+([#4043](https://github.com/epiphany40223/parishkit/issues/4043)), since
+[no ParishSoft read returns another](../review-pipeline/spec.md#family-addresses):
+a Family that gets its post elsewhere is listed with its Home address, and one
+with only a separate mailing address counts as having none. One wording
+(`ADDRESS_NOTE`) tells staff to look for such Families in ParishSoft before
+letters go out. It is in the box's toggletip, in the Campaign Family directory
+and Families and codes help topics, and in the postal file's report details,
+the PDF's header included. A CSV has no report details.
+
 A row, with its contact details open, shows Family DUID, envelope number where
 present, Family/head names, head email addresses, Family and active Member
 phone numbers, the known primary address, why campaign mail cannot reach the
@@ -3662,7 +3672,8 @@ badge), with its Family DUID on the line under it, then:
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
   ParishSoft, or Ignore the row to keep it. A birth date the Family gave as
-  Unknown shows *Unknown*.
+  Unknown shows *Unknown*, also among a New Member's details, which leave out
+  whatever else the Family left blank.
 
 Family, Family DUID, Who, Member DUID, What changed and How it reaches
 ParishSoft sort the table; Stage is chosen with the Stage filter.
@@ -3702,7 +3713,8 @@ ignored, never refused; the retired `report census` and `export census`,
 which kept them, are gone (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 The filtered list downloads, from the pane below the table, as CSV, XLSX or
-PDF, every format with the page's values
+PDF, in the table's [order](../ui-conventions/spec.md#default-row-order),
+the changes the parish added among their Family's, every format with the page's values
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)), audited with
 a count like the other report downloads. The PDF is the shared table, its
 Submitted time in the parish's date format; CSV and XLSX give it in ISO 8601.
@@ -4915,8 +4927,9 @@ section is the page.
   Cannot contribute is not edited here: Staff change it through
   [Open form](#open-form), as before.
 - **Download.** The shared export buttons below the table download the applied
-  Stage and search as CSV, XLSX or PDF in the browser's time zone, rendered on
-  request as Roster changes to enter's are, with the page's columns and its
+  Stage and search as CSV, XLSX or PDF, in the table's
+  [order](../ui-conventions/spec.md#default-row-order) and the browser's
+  time zone, rendered on request as Roster changes to enter's are, with the page's columns and its
   combined cells split
   ([downloaded files](../ui-conventions/spec.md#downloaded-files)): Family,
   ParishSoft status, Family DUID, Annual pledge, Frequency, Share methods,
@@ -5112,7 +5125,9 @@ counts and the privacy line) or PDF (one table each under the table's
 heading, the Families table starting on a new page, in the shared page frame
 with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
-Stage filter too. Each table has the columns Member, Member DUID, Family,
+Stage filter too. Each table lists its rows in the
+[order](../ui-conventions/spec.md#default-row-order) of the page's one
+table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
 and Stage for Members, and Family, ParishSoft status, Family DUID,
@@ -5234,7 +5249,7 @@ request (see
 [Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship)),
 so Ministry requests never lists it. This page, at
 `/admin/reports/memberships-to-renew/` in Reports and queries, lists one
-row for each Member and Ministry a Family kept, so Staff can set the new end
+row for each Member and Ministry that was kept, so Staff can set the new end
 date in ParishSoft. It needs no schema change: it reads tables the web
 login already reads for the Family form. It is offered to every parish
 whose campaign asks about Ministries; for a parish whose memberships have
@@ -5242,16 +5257,16 @@ no end date, nearly every row is No end date.
 
 **What a row is.** From each Family's latest response among the
 [answers that count now](#answers-that-count-now), the Ministries its form
-showed the Member, less the ones the response stops. What the form showed
-is read as the form drew it: from the ParishSoft snapshot the response was
+showed the Member, less the ones the Member leaves (**Leaves**, below). What
+the form showed is read as the form drew it: from the ParishSoft snapshot the response was
 checked against (its validation snapshot, which the response pins, so it is
 never compacted), under the configuration it was submitted with, so a Ministry
 added to the campaign or a role setting changed after the Family answered
 does not change its rows. It is the Member's current roster rows in that
 configuration's Ministries whose role counted there
 ([active Ministry roles](../data/spec.md#active-ministry-roles)). A Member
-the response does not answer for (deceased, moved out, added on the form)
-has no row, and nor has a membership that lapsed before the Family
+the response does not answer for (added on the form, or
+reported gone unless Staff turned that down) has no row, and nor has a membership that lapsed before the Family
 answered (the form no longer showed it). A Member with two roles in one
 Ministry is one row, its roles joined, and its end date the latest of
 theirs, or none while any has none, so renewing either role renews the
@@ -5278,21 +5293,55 @@ no membership after its end date). In order:
 - **No end date:** it had no end date at the reference, so there is nothing
   to renew.
 - **Renewed:** the current data holds a later end date, or none.
+- **Leave to review:** it would be To renew, but whether the Member leaves is
+  still to be decided.
 - **To renew:** the end date is not later yet. A membership ParishSoft no
   longer sends (it passed its end date, which drops it from ParishSoft's
   answer, or Staff ended it) stays To renew, and its End date cell says
   "Not in ParishSoft".
 
-Only To renew asks Staff to act; the first three say why a row can never
+Only To renew asks Staff to renew; the first three say why a row can never
 become Renewed, so To renew can reach zero. The Status filter lists them as
-To renew, Renewed, No end date, Role no longer counts and Member gone. A
-row is marked Renewed rather than dropped: the same rule then also answers
+To renew, Leave to review, Renewed, No end date, Role no longer counts and
+Member gone. A row is marked Renewed rather than dropped: the same rule then also answers
 "which have I done?", the Status filter's counts show progress, and a row
 cannot vanish for a reason Staff cannot see (a lapsed membership, a
 mis-typed date). The page opens on To renew, so done rows are out of the
 way. Any later date counts as renewed, with no campaign setting. In
 Testing mode, a rehearsal answer given before the end dates were moved
 shows those rows Renewed.
+
+**Leaves.** What holds after
+[review](../review-pipeline/spec.md#ministry-requests-at-a-submit) decides, not
+the answer alone ([#4029](https://github.com/epiphany40223/parishkit/issues/4029)):
+a leave turned down would otherwise be missing here, and the membership would
+lapse. The requests that the Family has not withdrawn or replaced are read, by
+the Ministry each is about now. Their stages, and "Family chose to continue",
+are the ones Ministry requests shows. Where the data can't
+tell, the row is Leave to review: never no row, and never To renew.
+
+| The leave of this Ministry | The membership |
+| --- | --- |
+| Ignored, or edited into another Ministry | Kept |
+| Still to review, whoever made it | Leave to review in place of To renew; any other Status stays |
+| Accepted or Entered by hand, also one the parish added or edited into this Ministry | No row |
+| The same, but in its latest answer the Family chose to continue | Leave to review |
+| Confirmed, and ParishSoft does not have the Member there on the first day of the commitment period, though perhaps until then | No row; Leave to review if a newer request about this Ministry is not accepted |
+| Confirmed, and ParishSoft has the Member there again | As a newer request says. With none: kept if the Family has since answered that the Member continues, else Leave to review |
+| In the answer, with no request about it: Staff took back an Edit that the Family's form had shown, or the database [refused the request](../background-processing/spec.md#a-response-kept-without-its-ministry-changes) | Leave to review |
+
+A Member the Family reports as moved or deceased has no Ministry part in that
+answer, so their memberships go by the report
+([#4035](https://github.com/epiphany40223/parishkit/issues/4035)): at To review
+or Conflict they are at Leave to review; Ignored, they are kept, less what the
+Member leaves by the table above, read from the last answer that had them;
+accepted, or entered since, they have no row. A report a refresh Confirmed, of a
+Member ParishSoft has in the Family again, is Leave to review.
+
+A request to join never changes a row. The downloads and the count on
+[Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
+rows. Finish the campaign counts To renew and Leave to review apart: an entered or
+confirmed leave that waits here is in none of its review counts.
 
 **Table.** Its columns follow the
 [column order](../admin-portal/spec.md#table-column-order): Family (the
@@ -5323,7 +5372,8 @@ the table's sort and page. Any other value is refused with the page's
 filter error (a 400). An empty table
 ([UI-R-031](../../ui-conventions/spec.md#tables)) says no Family has kept a
 membership yet, or, in the default view, that nothing is left to renew, or
-names the Status and Ministry nothing matches. While the site is in Testing
+names the Status and Ministry nothing matches. In the default view it also
+says how many wait at Leave to review. While the site is in Testing
 mode the page reads the current rehearsal's answers under the shared notice.
 
 **Downloads.** The export pane downloads the filtered rows, in the table's

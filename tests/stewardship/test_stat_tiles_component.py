@@ -326,7 +326,7 @@ def test_campaign_comparison_tiles_keep_the_shared_wording():
 
 def test_saved_daily_report_figures_are_drawn_as_emailed():
     """The saved digest page draws the stored figures word for word; a
-    stored "—" says it was not available, since no reason was saved."""
+    stored "—" without a reason (before #4034) says it was not available."""
     found = digest_presentation.saved_tiles(
         {
             "tiles": [

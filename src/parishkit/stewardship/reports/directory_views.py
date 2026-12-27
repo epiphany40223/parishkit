@@ -73,7 +73,7 @@ from .directories import (
     staff_entered,
     testing_codes_context,
 )
-from .directory_documents import head_names
+from .directory_documents import ADDRESS_NOTE, head_names
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .read_admission import admit_report_read
@@ -413,6 +413,7 @@ def directory(request, campaign_id):
                 | {
                     "campaign_id": campaign_id,
                     "mailing": postal,
+                    "address_note": ADDRESS_NOTE,
                     "query": query,
                     "query_fields": query.form_values()
                     | {"mailing": "yes" if postal else "no"},

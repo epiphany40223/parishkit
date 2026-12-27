@@ -2,9 +2,9 @@
   Limitations' download (#1685), below the table and always shown, as a
   worklist's export pane is (UX conventions, "Admin tables"): one row of
   small export buttons (#1679, export_actions), each posting its format, in
-  the browser's time zone. Its hidden filters, the Stage included, follow
-  every in-place Apply, sort or page change (data-table-sync), so it
-  downloads the answers the table shows. A file of Testing answers (#3151)
+  the browser's time zone. Its hidden filters, the Stage included, and its
+  sort follow every in-place Apply, sort or page change (data-table-sync), so
+  it downloads the answers the table shows, in its order. A file of Testing answers (#3151)
   says so itself. While the table is empty the buttons are unavailable,
   saying "Nothing to export yet." (export_actions' empty, #3427), and
   follow it as it fills. A campaign without Ministries has one table
@@ -12,4 +12,5 @@
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:limitations_export' %}">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="sort" value="{{ table.sort }}">
 {% translate "Export both tables" as label %}{% if no_ministries %}{% translate "Export this list" as label %}{% endif %}{% export_actions "csv" "xlsx" "pdf" name="limitations" label=label empty=table.empty %}</form></div>

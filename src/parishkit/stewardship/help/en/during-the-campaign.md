@@ -100,6 +100,55 @@ A Family's name opens its [Timeline](help:timeline): everything about
 that Family. [Families and codes](help:families-and-codes) says which Families
 the reports count.
 
+To see which Families the next reminder is for, open
+[Campaign Family directory](page:family_directory). Set **Response** to Not
+submitted and **Campaign mail can reach** to By email, then choose
+**Apply filters**. The list also counts some that get no reminder: Families in
+the [No-reminders WorkGroup](help:no-reminders-workgroup), and those whose
+invitation [hasn't reached them](help:how-campaign-mail-works#none) by then.
+
+## Two records for one household {#two-records}
+
+ParishSoft may hold a duplicate: two Family records for one household. Each
+has its own Family code, link, answers and emails. Answers don't move when
+you merge the records.
+
+Merge them before the campaign opens if you can. Otherwise wait until it ends
+and every answer of both is decided and entered. Meanwhile, an Administrator
+can [stop the reminders](help:no-reminders-workgroup) to one of them.
+
+If you must merge them during the campaign:
+
+1. Write down both [DUIDs](help:glossary#duid). Afterwards, lists may show the
+   old record without its name.
+2. Look at each record's [Timeline](help:timeline) to see whether it submitted.
+   Keep the one that did, or the one with the later answer if both did.
+3. Decide the Census changes and Ministry requests of the record you will
+   drop, and enter the accepted ones in ParishSoft. After the merge, nobody
+   can decide its [Ministry requests](help:ministry-requests#gone).
+4. Merge them in ParishSoft. The Members move to the record you keep.
+
+After the next refresh, the old record's code and link no longer work. Then,
+or if the records are already merged:
+
+- If the record you kept hasn't answered, it can get a reminder, even if the
+  old one had answered. Fill in the form for it with
+  [Open form](help:family-directory#open-form). The household usually gets a
+  receipt by email, so tell it first.
+- If the record you kept had answered, it gets no reminder, but its answer
+  leaves out the Members who came over. Ask the household about them, and fill
+  in the form again.
+- If both records have a pledge, only one belongs in ParishSoft. If the old one
+  is already there, correct it to match the new one; don't add a second.
+- If both have one, also take the old pledge out of the totals. On
+  [Pledges](page:pledges_to_enter), look at every stage for the old record's
+  DUID. [Undo](help:pledges#undo) any decision until it is at To review. Then
+  **Edit** it to $0 and choose **Entered by hand**; type nothing. Don't
+  choose Ignore, which keeps its money in the totals.
+
+Open form and Pledges need an Administrator, or Staff designated to see
+pledges.
+
 ## Do the review work {#review}
 
 Decide what Families sent, daily or weekly. Start with
@@ -126,9 +175,14 @@ The portal emails nobody when a request arrives. About a week after the
 campaign opens, an Administrator can email the leaders again from
 [Users](page:users), with how many requests wait for each.
 
-Each week, open **By Ministry** on [Ministry requests](page:ministry_report).
-Its [Leaders column](help:ministry-requests#leaders) shows which Ministries have
-no leader signing in. Staff or an Administrator decides their requests.
+Nobody is told when a leader does nothing. Each week, open **By Ministry** on
+[Ministry requests](page:ministry_report):
+
+- Its [Leaders column](help:ministry-requests#leaders) shows which Ministries
+  have no leader signing in. Staff or an Administrator decides their requests.
+- To review counts each Ministry's requests that still wait. Choose the count
+  to list them: Submitted says when each came in. If some have waited more than
+  a week, phone the leader, or decide them yourself.
 
 ## Send report emails to Staff {#reports}
 
@@ -158,6 +212,24 @@ On [Campaign Family directory](page:family_directory), find the Family:
 email, a letter or neither.
 [Why a Family gets no email](help:how-campaign-mail-works#none) lists the
 other reasons, such as an address the mail service refused.
+
+### A Family answered, and still got a reminder {#answered}
+
+The reminder may have been on its way when the Family submitted: its
+[Timeline](help:timeline) shows both times. If not, find the household on
+[Campaign Family directory](page:family_directory), by name and by address. It
+may have [a second record](help:during-the-campaign#two-records), which hasn't
+answered. An Administrator can
+[stop the reminders](help:no-reminders-workgroup) to that one.
+
+If there is only one record and it hasn't submitted, the Family didn't finish
+the form: it needs to choose Submit.
+
+### A Family opted out of parish email but got one {#opted-out}
+
+The opt-out in ParishSoft is for regular parish emails, such as the bulletin.
+The campaign's invitation and reminders still go to the Family. An
+Administrator can [stop its reminders](help:no-reminders-workgroup).
 
 ### A Family can't open the form {#cant-open}
 

@@ -11,7 +11,8 @@ portal (campaign-history spec, "Digest section"):
 - the headline figures as their tiles' text outside the portal
   (``comparison.tiles(..., outside=True)``): the small-count protection
   applied (a withheld year's average pledge, and any prior-years average
-  pledge that counts one, read "Withheld"), and no median so far;
+  pledge that counts one, read "Withheld"), and no median so far; and why a
+  figure reads "—";
 - the cumulative Families and cumulative pledges day-by-day charts, each as
   the chart engine's Vega-Lite specification with its summary and
   exact-values table (``comparison_charts.day_chart``): day totals only, no
@@ -102,6 +103,7 @@ def section(comparison):
         "financial": comparison.financial,
         "tiles": [
             {"label": tile["label"], "value": tile["value"], "lines": tile["lines"]}
+            | ({"reason": tile["reason"]} if tile["reason"] else {})
             for tile in tiles(comparison, outside=True)
         ],
         "charts": charts,
@@ -183,12 +185,18 @@ def withheld(document):
     return None if document is None else document | {"charts": []}
 
 
+def _lines(tile):
+    """The lines under a figure: why this campaign's own reads "—", if it
+    does, then its comparisons. A section stored before #4034 holds no reason."""
+    return [*([tile["reason"]] if tile.get("reason") else []), *tile["lines"]]
+
+
 def section_text(document, url):
     """The section in the plain-text part: data line, figures, link."""
     lines = [HEADING, data_line(document), ""]
     for tile in document["tiles"]:
         lines.append(f"{tile['label']}: {tile['value']}")
-        lines.extend(f"  {line}" for line in tile["lines"])
+        lines.extend(f"  {line}" for line in _lines(tile))
     lines += ["", f"{LINK_LABEL} (sign-in required): {url}"]
     return "\n".join(lines)
 
@@ -234,7 +242,7 @@ def section_html(document, url):
         f'border="0"{_style("rows")}><tbody>'
     )
     for tile in document["tiles"]:
-        lines = "".join(f"<br>{plain(line)}" for line in tile["lines"])
+        lines = "".join(f"<br>{plain(line)}" for line in _lines(tile))
         html += (
             f'<tr><td width="34%"{_style("label")}>{plain(tile["label"])}</td>'
             f'<td width="66%"{_style("label")}><strong>{plain(tile["value"])}'
