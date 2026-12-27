@@ -14,7 +14,7 @@ from parishkit.stewardship.deployment import (
     DeploymentProfile,
     recorded_parishsoft_base_url,
 )
-from parishkit.stewardship.web import dates, design_tokens
+from parishkit.stewardship.web import dates, design_tokens, first_times
 
 from .authentication import runtime
 from .branding_models import BrandingAsset
@@ -260,7 +260,8 @@ class DateFormatMiddleware:
     """Lend the request's parish date format to every server-side formatter,
     its palette to every page's sheets and everything drawn on the server
     (#3012), and its branding to a page drawn without the request
-    (``request_branding``).
+    (``request_branding``). A page the browser opens gets readable first
+    texts for its times (``web.first_times``, #3840).
 
     All are lazy, so requests that never format a date or draw such a page
     (JSON, static redirects) never read the configuration for them.
@@ -274,6 +275,9 @@ class DateFormatMiddleware:
             parish = display_parish(request)
             return None if parish is None else parish.date_format
 
+        def timezone():
+            return getattr(display_parish(request), "timezone", None)
+
         def branding():
             return parish_branding(request).get("parish_branding") or {}
 
@@ -284,7 +288,7 @@ class DateFormatMiddleware:
         )
         lent = _request_branding.set(branding)
         try:
-            return self.get_response(request)
+            return first_times.readable(request, self.get_response(request), timezone)
         finally:
             _request_branding.reset(lent)
             design_tokens.reset_palette(palette)

@@ -255,6 +255,8 @@ form's annual pledge (`family-v1.js`). **Precedent.**
 own time zone, stored as UTC; no page labels a time "UTC" or asks the reader
 to think in the campaign's or the parish's zone. Exception: the ParishSoft
 refresh times stay in the refresh schedule's time zone (permanent, below).
+Until the page script has run, a time's first text is in the parish's time
+zone ([first text](#date-format)), and the script then replaces it.
 **Why.** Staff read and type their own wall-clock time; a campaign-zone or
 UTC time on a page is a conversion the reader has to do in their head.
 **Shared code.**
@@ -355,6 +357,18 @@ security alert emails use the parish date format in the parish's time zone,
 with the zone named, like every other email
 ([dates and times](#dates-and-times);
 [#967](https://github.com/epiphany40223/parishkit/issues/967)).
+
+**First text.** When the browser opens a page, the server sends each
+`<time data-local-instant>` with a readable first text, in the same form as
+the final one and about as long, so nothing moves when the page script
+writes the reader's own time
+([#3840](https://github.com/epiphany40223/parishkit/issues/3840)). It is in
+the parish's time zone, or, where that isn't known (before setup, during a
+restore review), in UTC with "UTC" after the clock time; a reader in another zone sees it change.
+`web/first_times.py` writes it into the finished page, so a template still
+gives the exact UTC instant as both `datetime` and text. An answer a script
+fetches, a page sent as a stream (most reports) and pk-admin's reads keep
+the exact text, as does a browser that doesn't send `Sec-Fetch-Dest`.
 
 ### Accessibility and client behavior
 

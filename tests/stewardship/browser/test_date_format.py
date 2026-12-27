@@ -1,13 +1,17 @@
 """The browser date formatter matches the server's, for every parish style (#221)."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from parishkit.stewardship.help import topics
-from parishkit.stewardship.web import dates
+from parishkit.stewardship.web import dates, first_times
+
+from .home_overview_components import PATH as HOME
+from .test_family_response import expect
+from .waits import eventually, styled
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -228,3 +232,89 @@ def test_day_time_instants_read_as_the_schedule_preview(page, component_origin):
                 f"{local:%A}, {dates.format_date(local.date(), style)}, "
                 f"{dates.format_time(local.time(), style)}"
             )
+
+
+# Every form an element can ask for (date-format-v1.js, localize).
+FORMS = (
+    "",
+    "data-compact",
+    "data-precise",
+    "data-compact data-precise",
+    "data-compact data-precise data-stacked",
+    "data-day-only",
+    "data-compact data-day-only",
+    "data-day-time",
+    "data-time-only",
+    "data-time-only data-time-day",
+)
+
+
+def test_the_servers_first_text_is_the_scripts_own(page, component_origin):
+    """In the parish's own zone the script finds nothing to change: the first
+    text (web/first_times.py) is its text, in every form and style (#3840). Outside
+    the US only the names of zones can differ: "CET" here, "GMT+1" there."""
+    page.goto(component_origin + "/logs")
+    now = datetime.now(UTC)
+    moments = [*INSTANTS, *((now + timedelta(days=n)).isoformat() for n in (0, 1, 3))]
+    raw = "".join(
+        f'<p><time datetime="{at}" data-local-instant {form}>{at}</time></p>'
+        for at in moments
+        for form in FORMS
+    )
+    for style in dates.FORMATS:
+        first = first_times.rewrite(raw.encode(), ZoneInfo(ZONE), style, now).decode()
+        assert "+00:00</time>" not in first
+        before, after = page.evaluate(
+            """([style, html]) => {
+                document.body.dataset.dateFormat = style;
+                const box = document.createElement("div");
+                box.innerHTML = html;
+                const before = box.innerHTML;
+                ParishDates.localize(box);
+                return [before, box.innerHTML];
+            }""",
+            [style, first],
+        )
+        assert after == before
+
+
+# The place of each campaign fact and of all that follows on Home.
+PLACES = """() => [...document.querySelectorAll(
+  '.home-facts > div, [data-getting-started], [data-next-steps], .site-footer'
+)].map((node) => {
+  const box = node.getBoundingClientRect();
+  return [box.top + scrollY, box.height].map(Math.round);
+})"""
+
+
+def test_home_moves_nothing_when_its_times_are_localized(page, component_origin):
+    """Home at 320 px, its scripts late: the times read well at once, and
+    nothing moves when the script writes them (#3840)."""
+    page.set_viewport_size({"width": 320, "height": 844})
+    address = component_origin + HOME
+    answer = page.request.get(address)
+    body = first_times.rewrite(
+        answer.body(), ZoneInfo(ZONE), "us_long", datetime.now(UTC)
+    )
+    page.route(
+        address,
+        lambda route: route.fulfill(status=200, headers=answer.headers, body=body),
+    )
+    held = []
+    page.route("**/date-format-v1.js*", lambda route: held.append(route))
+    page.goto(address, wait_until="commit")
+    times = page.locator(".home-facts time[data-local-instant]")
+    try:
+        expect(page.locator(".site-footer")).to_be_visible()
+        styled(page)
+        eventually(page, "document.fonts.status", "loaded")
+        first, places = times.all_text_contents(), page.evaluate(PLACES)
+    finally:
+        # A request left waiting would hang the page's closing.
+        for route in held:
+            route.continue_()
+    assert held and first and not any("+00:00" in text for text in first)
+    page.wait_for_load_state("load")
+    assert page.evaluate("typeof ParishDates") == "object"
+    assert times.all_text_contents() == first
+    assert page.evaluate(PLACES) == places
