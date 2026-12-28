@@ -10,7 +10,7 @@ its words are in ``test_home_page``.
 
 import re
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from uuid import uuid4
 
@@ -19,9 +19,11 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from parishkit.parishsoft import ministry_membership_is_current
+from parishkit.stewardship.accounts import memberships_ending
 from parishkit.stewardship.accounts.memberships_ending import ending_memberships
 from parishkit.stewardship.campaigns.active_roles import inactive_keys, role_counts
 from parishkit.stewardship.campaigns.boundaries import apply_due_boundaries
+from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 
 from .auth_builders import signed_in
 from .campaign_builders import admit_test_work, campaign_clock, change, claimed_task
@@ -42,6 +44,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 # campaign_factory's campaign: open from October 1 through October 31, 2054.
 OPENS, LAST = date(2054, 10, 1), date(2054, 10, 31)
 AFTER = LAST + timedelta(days=1)
+NOW = datetime(2054, 10, 1, 16, tzinfo=UTC)
 MARK = "data-home-memberships-ending"
 ABSENT = object()
 # ParishSoft tells two roles of one Member apart by their number.
@@ -85,7 +88,7 @@ def asked(campaign):
     # Home has read the campaign's settings by then; here they load on first use.
     assert campaign.active_configuration.end_date == LAST
     with web(), CaptureQueriesContext(connection) as queries:
-        found = ending_memberships(campaign)
+        found = ending_memberships(campaign, NOW)
     assert len(queries) == 1
     return found
 
@@ -244,8 +247,9 @@ WORDS = (
 
 
 def test_home_says_so_while_the_campaign_is_live(response_service, google):
-    """Neither in a draft nor after the close, which cost no query; while it is
-    live, one query and the line, until a refresh brings a later date."""
+    """Neither in a draft far from its start nor after the close, which cost no
+    query; while it is live, one query and the line, until a refresh brings a
+    later date."""
     harness = response_service
     refresh(harness, [held(MIDDLE)])
     configure(harness)
@@ -273,6 +277,59 @@ def test_home_says_so_before_the_campaign_starts(response_service, google):
     with campaign_clock(early):
         schedule_production(harness.campaign)
         assert shown(browser) == (WORDS, 1)
+
+
+def test_home_says_so_in_a_draft_near_its_start(response_service, google, monkeypatch):
+    """A Testing draft has the line of a live campaign, for one query (#4170). Home
+    reads the server's clock, decades before this campaign, so the days a draft
+    counts are stretched up to today."""
+    harness = response_service
+    refresh(harness, [held(MIDDLE)])
+    configure(harness)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    ahead = (OPENS - datetime.now(UTC).date()).days
+    monkeypatch.setattr(memberships_ending, "DRAFT_DAYS", ahead - 2)
+    assert shown(browser) == (None, 0)
+    monkeypatch.setattr(memberships_ending, "DRAFT_DAYS", ahead + 2)
+    assert shown(browser) == (WORDS, 1)
+
+
+def test_a_draft_after_new_year_counts_those_that_end_with_the_year(
+    response_service,
+):
+    """A campaign from January 5 to February 7: a membership that ends on December
+    31 is counted in December, from 30 days before the start. The refresh of that
+    day takes it away, and nothing can count it when the campaign goes live."""
+    harness = response_service
+    ends = date(2054, 12, 31)
+    refresh(harness, [held(ends)], as_of=date(2054, 12, 1))
+    configure(harness)
+    store = harness.service.store
+    # The invitation moves along with the campaign.
+    dates = {"start_date": "2055-01-05", "end_date": "2055-02-07"}
+    patches = [
+        {"operation": "update", "section": section, "id": str(key), "values": values}
+        for section, key, values in (
+            ("campaigns", harness.campaign.pk, dates),
+            ("schedules", ScheduleDefinition.objects.get().pk, {"date": "2055-01-05"}),
+        )
+    ]
+    assert change(store, store.active(), uuid4(), patches).state == "applied"
+    harness.campaign.refresh_from_db()
+    assert harness.campaign.state == "draft"
+
+    def on(day):
+        """The count and first date at noon in New York on ``day``."""
+        noon = datetime(day.year, day.month, day.day, 17, tzinfo=UTC)
+        with web():
+            return ending_memberships(harness.campaign, noon)
+
+    assert on(date(2054, 12, 5)) is None
+    assert on(date(2054, 12, 6)) == (1, ends)
+    assert on(date(2054, 12, 30)) == (1, ends)
+    refresh(harness, [held(ends)], as_of=ends)
+    assert on(ends) is None
 
 
 FAMILIES, SIZE = 400, 5
@@ -305,7 +362,7 @@ def test_several_thousand_memberships_are_one_quick_pass(response_service):
     analyze_all()
     with web(), statement_limit(10), CaptureQueriesContext(connection) as queries:
         started = monotonic()
-        found = ending_memberships(harness.campaign)
+        found = ending_memberships(harness.campaign, NOW)
         took = monotonic() - started
     assert (found.count, found.first) == (FAMILIES * SIZE, LAST)
     memberships = len(choir) + len(pantry)

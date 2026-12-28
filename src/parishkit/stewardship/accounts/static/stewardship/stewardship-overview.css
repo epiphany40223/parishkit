@@ -38,9 +38,12 @@
    last cards past its fold (#3885). */
 .home-alerts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .home-alerts > .notice { display: block; flex: 1 1 15rem; margin: 0; padding: var(--s2) var(--s3); }
-/* The longest line (#4152) takes what little the others leave, to stay at three
-   rows of text beside them. */
+/* The longest lines (#4152, #4019) take what little the others leave, to stay at
+   three rows of text beside them. A draft near its start can have both (#4170):
+   then the short ones leave them more, and the campaign panel below gives up
+   the room of the fourth row of text. */
 .home-alerts > .home-alert-wide { flex-grow: 12; }
+.home-alerts:has(> .home-alert-wide ~ .home-alert-wide) > .notice { flex-basis: 12rem; }
 .home-alerts .btn { margin-inline-start: var(--s2); }
 
 /* The campaign panel: its links on the heading's row, the key facts on
@@ -64,6 +67,9 @@
 .home-campaign > .panel-body:has(> .home-extend) { padding-block: var(--s2); }
 .home-campaign > .panel-body > .home-extend { max-width: none; margin: var(--s1) 0 0; font-size: var(--text-sm); line-height: 1.35; }
 .home-campaign > .panel-body > .home-extend + .home-participation { margin-top: var(--s2); }
+/* The same room for two long lines in Needs attention (#4170). */
+.home:has(> .home-alerts > .home-alert-wide ~ .home-alert-wide) > .home-campaign > .panel-body { padding-block: var(--s2); }
+.home:has(> .home-alerts > .home-alert-wide ~ .home-alert-wide) .home-participation { margin-top: var(--s2); }
 
 .home-events { margin: var(--s3) 0 0; padding-inline-start: var(--s5); }
 .home-events > li + li { margin-top: var(--s4); }

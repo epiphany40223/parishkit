@@ -106,8 +106,8 @@ the [Report emails](page:report_emails), don't come along, so write them down to
 ### A change stays at Not seen in ParishSoft {#not-seen}
 
 Check that it was typed for the right Family or Member. See
-[When ParishSoft doesn't match](help:census-changes#mismatch). For a request to
-join a Ministry, also check
+[When ParishSoft doesn't match](help:census-changes#mismatch). For a Ministry
+request, also check
 [its dates and role](help:ministry-requests#not-seen).
 
 ### Report emails still arrive {#reports}

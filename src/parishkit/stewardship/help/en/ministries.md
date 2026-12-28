@@ -67,17 +67,18 @@ at the end of a year. If that was a mistake, correct the role in ParishSoft.
 If the Ministry has no leader on purpose, there is nothing to do. The count on
 Home stays.
 
-## Memberships that end during the campaign {#ending}
+## Memberships that end too early {#ending}
 
 Home says that memberships end “too early” when their end date is on or before
-the campaign's last day, while Families can still answer.
+the campaign's last day, even if that is before the campaign starts.
 
 A membership no longer counts from its end date on. After the next refresh the
 Family form doesn't show that the Member serves in that Ministry, so the Family
 can't keep it there, only ask to join again.
 
-While the campaign is scheduled or live, Home says how many there are, and the
-first end date. To keep them on the form:
+From 30 days before the campaign starts, or from when you go live if that is
+earlier, Home says how many there are, and the first end date. To keep them on
+the form:
 
 1. In ParishSoft, give each one an end date after the campaign's last day.
    Do it before the date Home names: the day before is the last day.

@@ -2363,9 +2363,17 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    campaign's last day. "See what to do" links the section
    on them in the help topic Ministries, for those who may refresh ParishSoft's
    data. It is a warning, after missing Ministries, and shows while the campaign
-   is scheduled or active.
+   is scheduled or active, and in a draft near its start.
+   - **In a draft** it shows from 30 days before the start date until the end
+     date, in the campaign's time zone
+     ([#4170](https://github.com/epiphany40223/parishkit/issues/4170)). When a
+     campaign starts just after New Year, memberships that end on December 31
+     end while it is still a draft, and by go-live ParishSoft no longer sends
+     them, so nothing could count them. Farther from the start a draft says
+     nothing: its dates and Ministries are still being chosen. A draft whose
+     start has passed can still go live, so the line stays until the end date.
    - **Which count.** The memberships the Family form shows now and would lose
-     while Families can still answer: active Members of the campaign's
+     before Families can no longer answer: active Members of the campaign's
      Families, in the campaign's Ministries, by a current role that
      [counts](#roles-that-count-as-active), whose end date is the campaign's
      last day or earlier. The end date itself no longer counts, so one that
@@ -2381,11 +2389,14 @@ and links, and the detail lives on the linked pages. In order, Home shows:
      extended. The line goes once none is left that ends too early.
    - **It is short**, so that four lines still share a row with every Next steps
      card above the fold at 1366 x 768: with two sentences, or in a row of its
-     own, it pushed the last cards out. The help section it links says
+     own, it pushed the last cards out. In a draft's last three days it can stand
+     beside the line that the campaign isn't live; the two long lines then take
+     room from the short ones and from the campaign panel's spacing. The help
+     section it links says
      first what "too early" means, then what
      Families then see, until when to extend, and what to do once it is too late.
-   - **Cost.** One query, only while the campaign is scheduled or active and
-     asks about Ministries.
+   - **Cost.** One query, only while the line can show and the campaign asks
+     about Ministries.
 
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
@@ -2765,7 +2776,7 @@ PostgreSQL tests hold both counts to their tabs. It turns JIT off first, for
 the rest of Home's snapshot, as the
 [leaders definition](../data/spec.md#ministry-leaders) does. The memberships
 that end too early (#4152) are one more, while the campaign is scheduled or
-active. Home no longer
+active, or a draft near its start (#4170). Home no longer
 reads the unreachable-Family count or the off-site copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
 

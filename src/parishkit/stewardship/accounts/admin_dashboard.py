@@ -240,8 +240,8 @@ def summary(actor, configuration, now):
 
             # Ministry memberships that end before the campaign does (#4152), for
             # those who may refresh ParishSoft's data. One query, only while the
-            # campaign is scheduled or active.
-            result["memberships_ending"] = ending_memberships(campaign)
+            # campaign is scheduled, active or a draft near its start (#4170).
+            result["memberships_ending"] = ending_memberships(campaign, now)
         # A hold exists only after a restore, which leaves its id on the
         # runtime row already loaded; a deployment never restored skips the
         # query, so Home's query budget is unchanged for it.

@@ -17,16 +17,20 @@ by itself, as if somebody had extended them.
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 from django.db import connection
 
 from parishkit.stewardship.campaigns.configuration import MINISTRY_INACTIVE_ROLES
 
-# A draft's dates and Ministries are still being chosen, and after the close no
-# Family sees the form.
+# After the close no Family sees the form. A draft counts only near its start.
 STATES = frozenset({"scheduled", "active"})
+# How many days before its start a draft counts too (#4170). Memberships that end
+# with the year are gone from ParishSoft's data when a campaign goes live just
+# after New Year; earlier, its dates and Ministries are still being chosen.
+DRAFT_DAYS = 30
 
 # Each roster row is parsed once and each of the few roles judged once. range_agg
 # joins the roles that overlap or follow each other without a day between, so a
@@ -102,15 +106,32 @@ class EndingMemberships(NamedTuple):
         return topic_url("ministries", "ending")
 
 
-def ending_memberships(campaign):
+def _counts(campaign, now):
+    """Whether memberships that end too early matter to ``campaign`` at ``now``.
+
+    A draft counts from ``DRAFT_DAYS`` days before its start until its end date, by
+    the campaign's own days: one that is late can still go live until then.
+    """
+    if campaign.state != "draft":
+        return campaign.state in STATES
+    settings = campaign.active_configuration
+    if settings.start_date is None or settings.end_date is None:
+        return False
+    today = now.astimezone(ZoneInfo(settings.timezone)).date()
+    first = settings.start_date - timedelta(days=DRAFT_DAYS)
+    return first <= today <= settings.end_date
+
+
+def ending_memberships(campaign, now):
     """What Home says of ``campaign``'s memberships that end too early, or None.
 
     Those with an end date on or before the campaign's last day. One query, and
-    none unless the campaign is scheduled or active and asks about Ministries.
+    none unless the campaign is scheduled, active or a draft near its start
+    (``_counts``) and asks about Ministries.
     Home asks after ``home_leader_counts``, which has turned JIT off for the
     rest of its snapshot. The caller first checks that data has been loaded.
     """
-    if campaign is None or campaign.state not in STATES:
+    if campaign is None or not _counts(campaign, now):
         return None
     settings = campaign.active_configuration
     values = settings.values
