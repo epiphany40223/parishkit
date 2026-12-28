@@ -397,7 +397,8 @@ refused, or whose account is over its own limit, doesn't count toward its
 address's ten ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
 Otherwise ten leaders in one room who first choose a private Google account
 would lock everybody there out. An invalid or failed callback for which Google
-has verified no account does count (one cancelled at Google is no failure), and
+has verified no account does count (one cancelled at Google is no failure, and
+one that failed at Google is told apart below), and
 an address that reached its ten gets no callback through, whoever sends it. A
 callback reaches Google only with the one-use state of an initiation, so each
 account tried uses up one initiation, counted at the address that made it. The
@@ -412,6 +413,27 @@ times, so only a token that Google signed gets there, and each try used up one
 counted initiation. It leaves the anonymous `admin_login_denied` sample and one
 WARNING in the process log, `sign_in_refused_for_clock`
 ([categories](../../../guides/stewardship-operational-alerts.md#process-log-warning-categories)).
+
+A callback that fails at Google counts nowhere either
+([#4105](https://github.com/epiphany40223/parishkit/issues/4105)); otherwise ten
+tries while Google is away would lock out a room of Ministry leaders. What
+counts is decided by whose fault the failure can be:
+
+| The callback | Whose fault it can be | Counts |
+| --- | --- | --- |
+| An unknown or used state, but for the kinds below | The visitor's | Yes |
+| An `error` in its address, but for a cancelled sign-in | Anybody can write it there | Yes |
+| Google answers its code with a 4xx other than 429, readable or not | The visitor's: Google refuses a made-up or used code with a 400. (A wrong client secret of this site's gives a 4xx too, but then nobody can sign in.) | Yes |
+| Google's token has no identity token, one that doesn't fit this sign-in, or one whose key isn't among Google's certificates | The visitor's, who can change what Google is asked | Yes |
+| Google's token or certificate address doesn't answer, or answers with a 429, a 5xx, or a 200 that isn't a JSON object | Google's or the network's between | No |
+| Google's certificate address answers with any other 4xx | Google's: nothing of the visitor's is sent there | No |
+
+The last two open no way to guess: Google judged no code, and each try used up
+the one-use state of one counted initiation. While Google doesn't answer, each
+such try holds a request thread for some seconds; the limits on initiations and
+requests bound that. They leave the anonymous
+`admin_login_denied` sample and one WARNING in the process log,
+`sign_in_failed_at_google`, and the page reads "Sign-in didn't finish".
 
 Somebody who goes Back to Google's list of accounts and chooses again sends a
 state that is already used up
@@ -1523,6 +1545,16 @@ Database indexes cover campaign/Family DUID, normalized email/domain, code
 fingerprint, the campaign-scoped access-token lookup digest with uniqueness,
 submission state/time, Ministry, workflow status, log time/level, and outbox/
 task state. Pagination is server-side for potentially large tables.
+
+### Lost transactions
+
+A lost transaction is never a success. Some steps of a transaction may
+fail without stopping it: each runs in a savepoint, and its error is logged.
+If the connection ends in such a step, though, nothing of the transaction is
+stored, and Django ends it without an error. So a transaction whose last step
+is such a step raises when it was lost (`refuse_lost_transaction`), and every
+work-order and campaign transaction checks this at its end (#4097). A page
+then answers 503, temporarily unavailable, never that the change was made.
 
 ### Work-order lock scope
 

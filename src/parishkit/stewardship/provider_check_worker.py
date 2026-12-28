@@ -19,7 +19,7 @@ from google.auth.exceptions import RefreshError
 
 from parishkit.config import ConfigError
 from parishkit.email.google_workspace import xoauth2_string
-from parishkit.google.auth import refused_request_times
+from parishkit.google.auth import refused_credential, require_token_answer
 from parishkit.parishsoft import ParishSoftAPIError, ParishSoftClient, ParishSoftConfig
 from parishkit.parishsoft_pagination import IncompleteSourceCollection
 from parishkit.parishsoft_source import (
@@ -94,6 +94,10 @@ def endpoints(profile=None, base_url=None):
     }
 
 
+class OddProviderAnswer(ValueError):
+    """A redirect or a body past its bound: no verdict on a credential (#4105)."""
+
+
 class CheckSession(requests.Session):
     """Restrict private HTTP calls to fixed provider endpoints and bounded bodies.
 
@@ -155,7 +159,7 @@ class CheckSession(requests.Session):
             if upstream.status_code == 429 or upstream.status_code >= 500:
                 raise CredentialValidationUnavailable()
             if 300 <= upstream.status_code < 400:
-                raise ValueError("Provider check redirect is forbidden.")
+                raise OddProviderAnswer("Provider check redirect is forbidden.")
             limit = (
                 MAX_ORGANIZATION_RESPONSE
                 if url.endswith("/organizations/search")
@@ -164,7 +168,9 @@ class CheckSession(requests.Session):
             content = bytearray()
             for chunk in upstream.iter_content(chunk_size=8192):
                 if len(content) + len(chunk) > limit:
-                    raise ValueError("Provider check response exceeds its bound.")
+                    raise OddProviderAnswer(
+                        "Provider check response exceeds its bound."
+                    )
                 content.extend(chunk)
             result = ExactSourceResponse()
             result.status_code = upstream.status_code
@@ -231,21 +237,13 @@ def _workspace(value, settings, session):
     credentials = workspace_candidate(
         value, delegated_email=settings["delegated_email"]
     )
-    rejected = False
 
     def token_request(url, method="GET", body=None, headers=None, **kwargs):
         """Adapt the Google transport protocol without accepting alternate origins."""
-        nonlocal rejected
         if url != GOOGLE_TOKEN_URI or method != "POST":
             raise ValueError("Unsupported token exchange.")
         response = session.request(method, url, data=body, headers=headers)
-        if response.status_code in {400, 401}:
-            data = response.json()
-            rejected = type(data) is dict and data.get("error") in {
-                "invalid_grant",
-                "unauthorized_client",
-                "invalid_client",
-            }
+        require_token_answer(response.status_code, response.content)
         return SimpleNamespace(
             status=response.status_code, data=response.content, headers=response.headers
         )
@@ -253,9 +251,10 @@ def _workspace(value, settings, session):
     try:
         credentials.refresh(token_request)
     except RefreshError as error:
-        # Refused for the request's times: this server's clock is wrong, which
-        # says nothing about the key (#4066).
-        if rejected and not refused_request_times(error):
+        # The senders' own rule, so the check behind Clear the halt says
+        # Refused for just the answers that halt sending (#4105). A request
+        # refused for its times says nothing about the key (#4066).
+        if refused_credential(error):
             return False
         raise CredentialValidationUnavailable() from None
     with open_relay(smtplib.SMTP_SSL, session.ehlo_name) as smtp:

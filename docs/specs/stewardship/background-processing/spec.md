@@ -2347,6 +2347,32 @@ tools (see the [intro spec](../../intro/spec.md)).
 - **Sign-in.** `AUTH XOAUTH2` as the delegated mailbox, with a token the
   service account obtains through domain-wide delegation, exactly as
   before the relay; no password is stored.
+- **What Google's token address answers**
+  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). Without
+  a token no email is handed over, so it is certainly not sent. Two kinds of
+  answer are told apart, for every kind of email in the queue:
+  - A fault of the key or its permissions halts sending, since a person must
+    act. Only an answer that names one counts: `invalid_grant` (but see a wrong
+    clock, below), `invalid_client`, `unauthorized_client`, `access_denied`,
+    `invalid_scope`, `disabled_client`, `deleted_client`,
+    `admin_policy_enforced` or `org_internal`, which are all the codes
+    [Google documents](https://developers.google.com/identity/protocols/oauth2/service-account)
+    for service accounts (`google.auth.refused_credential`). A key file that
+    can't be read halts too, and so does a certificate of Google's address that
+    can't be verified, as any TLS fault; the mailbox check calls that one
+    Unavailable.
+  - Anything else is a shared outage: no answer, a 429 or 5xx whatever it
+    says, another or no code, a 403 or 404 without one of those codes, a
+    redirect, a web page or an empty body, a 200 without a usable token. The
+    email stays due and is tried again after the pauses of
+    [any outage](../../../guides/stewardship-family-mail-dispatch.md). The third
+    in a row, usually within a few minutes while email is due, raises the alert
+    "Email sending failed", and System health says that the mail sender paused
+    after an outage and when it tries again. An email kept waiting fails after
+    seven days.
+
+  The mailbox check, the check of a new key and the `smoke` command use the same
+  rule: Refused for the first kind, Unavailable for the second.
 - **A wrong server clock** ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
   Each token request is signed with the server's own time, and Google refuses
   one whose times are too far off with `invalid_grant`, the code it also gives
@@ -2551,7 +2577,8 @@ lease expiry.
 - **Sending.** In one transaction a mail consumer commits up to B messages
   as `submitting` (the durable record made before anything reaches the
   provider; B is `bulk_send_batch`, 1–100, default 20), fewer when the hold
-  budget ends the batch first. It then sends them one after another over its
+  budget ends the batch first or the provider is slow (**Other mail during a
+  send**, below). It then sends them one after another over its
   one SMTP connection, outside any transaction, and records every outcome and
   Task completion in budget-bounded transactions before it begins the next
   batch. Each message keeps its own Task, claim, fence and lease. Each
@@ -2578,6 +2605,14 @@ lease expiry.
   deadline, recovery records each `delivery_unknown`, exactly as for one
   message, and none is sent again automatically. Lower B bounds how many an
   Administrator may need to settle.
+- **A database that drops out.** If the connection ends while outcomes are
+  being recorded, every outcome of that transaction is lost with it, also
+  those written before the cut. The consumer still holds the batch's answers
+  and statistics, so it
+  [waits without a lock](../operations/spec.md#kept-mail-connections) and
+  records them again, first and in the same order, then the rest of the
+  batch. An outcome whose commit worked but wasn't confirmed is found and
+  left as it is.
 - **Draining.** Only a hint for scheduled Family mail (or Family mail
   preparation) starts a drain: the consumer takes the hinted Task first, then
   further batches of due rows itself for up to 30 seconds, waiting up to
@@ -2585,10 +2620,34 @@ lease expiry.
   mail is sent without waiting for a scheduler loop. After the drain the
   consumer runs the hinted Task on the per-task path if no batch took it.
   Any other hint, such as a receipt, report email, Family test send or
-  alert, is handled at once on the per-task path, as non-bulk mail always
-  is; a Ministry leader email starts its own
+  alert, starts no drain: its one email is sent on the per-task path. A
+  Ministry leader email starts its own
   [leader email drain](#leader-email-batches) instead. The process
   heartbeat is beaten between batches and between sends.
+- **Other mail during a send**
+  ([#4104](https://github.com/epiphany40223/parishkit/issues/4104),
+  `jobs/waiting_mail.py`). All mail shares one queue, and during a long send
+  most hints in it expire unread, so other mail doesn't depend on them.
+  Before each batch, of Family mail or of leader emails, the consumer reads
+  without a lock which other emails are due: receipts, alerts and notices to
+  Administrators, report emails, test emails and Ministry leader emails. It
+  sends them one at a time on the per-task path, each with its own claim,
+  lease, checks and holds. No email of a batch is claimed meanwhile.
+  - The oldest email of each kind goes first, then the second of each kind.
+    Often there is time for only one, so the kind that went longest ago comes
+    first, also from one batch to the next: many emails of one kind don't
+    hold up another. One that is refused is left alone for a minute.
+  - They may take as long as the batches took, at most 30 seconds at a time;
+    the email that uses this up is finished. So the invitations keep about
+    half of each consumer's time, however many receipts are waiting, and a
+    send takes at most about twice as long.
+  - No email of a batch is launched later than 60 seconds after the batch
+    was claimed, and a batch takes only as many as fit into that time at the
+    last batch's speed. So an email that comes due waits for one batch, about
+    90 seconds at most, and then for the other mail that is ahead of it.
+  - A [follow-up to refused addresses](#addresses-refused-for-now) goes with
+    the invitations, on its own hint, and so does the setup wizard's test,
+    since no campaign is sending before the setup is done.
 - **Mailbox key changes.** While the Workspace mailbox key is being
   replaced, or the key a batch would use does not match, a send batch leaves
   every message to the per-task path.
@@ -3741,7 +3800,10 @@ same limits, under the leader email owner:
 
 - **Who drains.** Only a hint for a Ministry leader email starts a leader
   drain, with the hinted email first. It takes only due leader emails,
-  never Family mail, and a Family drain never takes a leader email. Every
+  never Family mail, and no batch of a Family drain takes a leader email. In
+  both drains
+  [other due mail](#bulk-family-send) has its turn before each batch: a
+  leader email that comes due during a Family send goes out alone then. Every
   email of a request is prepared at once, so a drain that finds nothing due
   returns to its queue at once instead of waiting for more; one whose batch
   took nothing because every email it tried was refused goes on to the
@@ -3788,7 +3850,8 @@ same limits, under the leader email owner:
   for recovery to mark "Not sure it arrived". A
   consumer that dies after the `submitting` commit leaves at most one batch
   uncertain; recovery records each `delivery_unknown` once its lease and
-  deadline pass.
+  deadline pass. A database that drops out meanwhile is waited for, as in the
+  [bulk Family send](../operations/spec.md#kept-mail-connections).
 - **Unchanged.** Replaying an Apply queues nothing more. Testing routing,
   Last emailed, Outgoing mail, Sent mail and the audit read the same rows.
   Leader emails count toward the daily sending limit's last-24-hour total

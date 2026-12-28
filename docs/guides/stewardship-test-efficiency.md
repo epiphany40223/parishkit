@@ -2545,6 +2545,19 @@ what it replaces, not by a run's time. The longest database test is now the
 closure one, hinted at 182 s since #3334; the longest test of all is a 214 s
 baseline case.
 
+[#4125](https://github.com/epiphany40223/parishkit/issues/4125) took on the
+teardown: only
+[the tables that hold rows](stewardship-database-tests.md#emptying-the-tables-after-a-test)
+are emptied. On a developer's Mac that took 13 ms a test instead of 137, but CI's
+machines gain more. In the full trial run 52288257261, which also checked every
+flush, the teardown of 11,705 tests took 2,415 s. In six runs before it, it took
+4,413 to 5,384 s, always 16 to 17.5 % of the time of set-up and tests; in the trial
+it was 8 %. At the trial's speed that is about 2,700 s, or 15 machine minutes a
+run. Compare the shares, not a run's total: the trial had slow machines, and its
+396 tests that never flush were slower by the same factor as the others. Without
+coverage measurement about 12 to 14 minutes should remain: the teardown is mostly
+PostgreSQL's work, so it hardly gets shorter. No run has had both yet.
+
 ### Refitting the hints
 
 After #3365 and #3374 the scheduling hints in `quality_sharding` no longer

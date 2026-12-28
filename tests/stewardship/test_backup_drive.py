@@ -23,6 +23,12 @@ from parishkit.stewardship.backup_offsite import SEALED_FILES, destination_from
 from parishkit.stewardship.deployment import DeploymentProfile
 
 from .drive_fakes import FakeDrive, write_sealed_set
+from .google_refusals import (
+    CREDENTIAL_FAULTS,
+    GOOD_TOKEN,
+    ODD_ANSWERS,
+    answer_tokens,
+)
 
 FOLDER = "1AbCdEfGhIjKlMnOpQrStUv"
 
@@ -982,12 +988,87 @@ def test_timeout_and_drive_fields_are_closed_values():
             observability.emit(observability.Event.TASK_FAILED, **bad)
 
 
-def test_client_maps_refused_delegation():
-    from google.auth.exceptions import RefreshError
-
+@pytest.mark.parametrize(
+    "reason", ["storageQuotaExceeded", "teamDriveFileLimitExceeded"]
+)
+def test_a_full_drive_is_told_to_make_room(reason):
+    """#4105: the user's access may be right, so a full Drive is named first."""
     with pytest.raises(DriveFailure) as caught:
-        DriveClient(FakeSession(RefreshError("unauthorized_client"))).folder(FOLDER)
-    assert caught.value.kind == "authorization"
+        DriveClient(FakeSession(error(403, reason))).folder(FOLDER)
+    assert caught.value.kind == "permission" and not caught.value.retryable
+    assert "If Google Drive is full, make room there." in caught.value.message
+
+
+def token_client(monkeypatch):
+    """The real session over a stand-in key; only HTTP itself is replaced."""
+    from google.oauth2 import _client as google_client
+    from google.oauth2 import credentials as oauth_credentials
+
+    from parishkit.google import auth
+    from parishkit.stewardship.accounts import integration_candidates
+
+    class Key(oauth_credentials.Credentials):
+        """A service account's exchange, without the signature."""
+
+        def refresh(self, request):
+            """Ask Google's token address as google-auth does."""
+            self.token, self.expiry, _ = google_client.jwt_grant(
+                request, "https://oauth2.googleapis.com/token", b"synthetic-jwt"
+            )
+
+    monkeypatch.setattr("google.auth._exponential_backoff.time.sleep", lambda s: None)
+    monkeypatch.setattr(integration_candidates, "workspace_info", lambda value: {})
+    monkeypatch.setattr(
+        auth, "load_service_account_info", lambda info, **kwargs: Key(token=None)
+    )
+    return DriveClient(
+        backup_drive.workspace_session(
+            b"key", subject="mail@example.org", profile=DeploymentProfile.PRODUCTION
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "status,body", CREDENTIAL_FAULTS.values(), ids=CREDENTIAL_FAULTS
+)
+def test_a_named_fault_of_the_key_is_not_tried_again(monkeypatch, status, body):
+    """#4105: the advice to look in Google's Admin console is for these only."""
+    answer_tokens(monkeypatch, (status, body))
+    with pytest.raises(DriveFailure) as caught:
+        token_client(monkeypatch).folder(FOLDER)
+    assert caught.value.kind == "authorization" and not caught.value.retryable
+
+
+# The clock has its own test below, and this session has no size limit.
+PASSING = {
+    name: answer
+    for name, answer in ODD_ANSWERS.items()
+    if name not in {"a wrong clock", "a 200 past the size limit"}
+}
+
+
+@pytest.mark.parametrize("status,body", PASSING.values(), ids=PASSING)
+def test_a_copy_goes_on_after_an_odd_token_answer(monkeypatch, status, body):
+    """#4105: tried again as when Drive itself is away, with the same advice."""
+    folder = {
+        "mimeType": backup_drive.FOLDER_MIME,
+        "capabilities": {"canAddChildren": True},
+    }
+    # google-auth itself asks up to three times for some of them.
+    answer_tokens(monkeypatch, (status, body))
+    client, pauses = token_client(monkeypatch), []
+    with pytest.raises(DriveFailure) as caught:
+        client.folder(FOLDER)
+    assert caught.value.kind == "unavailable" and caught.value.retryable
+    assert "Admin console" not in caught.value.message
+
+    def back(seconds):
+        """Google answers again during the pause."""
+        pauses.append(seconds)
+        answer_tokens(monkeypatch, (200, GOOD_TOKEN), (200, json.dumps(folder)))
+
+    assert with_retries(lambda: client.folder(FOLDER), sleep=back) == folder
+    assert pauses == [10]
 
 
 def test_a_wrong_clock_is_not_a_refused_delegation(caplog):

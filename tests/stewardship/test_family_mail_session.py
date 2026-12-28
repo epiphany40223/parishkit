@@ -247,20 +247,22 @@ def test_a_token_is_refreshed_before_it_expires(monkeypatch):
     assert server.tokens == 2 and server.connections == 3
 
 
-@pytest.mark.parametrize("retryable", [True, False])
-def test_a_token_failure_sends_nothing(monkeypatch, retryable):
-    """A failed exchange is definitely unsent; nothing is kept for later."""
+@pytest.mark.parametrize("named", [True, False])
+def test_a_token_failure_sends_nothing(monkeypatch, named):
+    """A failed exchange is definitely unsent; nothing is kept for later. Only
+    an answer that names a fault of the key halts sending (#4105)."""
     from google.auth.exceptions import RefreshError
 
+    details = [{"error": "unauthorized_client"}] if named else []
     server = Server()
     session = smtp_session(monkeypatch, server)
 
     def refused(*args):
-        raise RefreshError("private", retryable=retryable)
+        raise RefreshError("private", *details)
 
     monkeypatch.setattr("parishkit.stewardship.family_delivery._credentials", refused)
     result = session.deliver(mail())
-    assert result.status is (Status.UNAVAILABLE if retryable else Status.SYSTEMIC)
+    assert result.status is (Status.SYSTEMIC if named else Status.UNAVAILABLE)
     assert server.connections == 0 and session.credentials is None
 
 
