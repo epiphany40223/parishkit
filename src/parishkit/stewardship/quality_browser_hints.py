@@ -13,7 +13,10 @@ BROWSER_FILE_EXTRA_SECONDS to them, and prints both as Python to paste into
 quality_sharding. It then replays the checked-in BROWSER_JOBS, then the pull
 requests' Chromium-only BROWSER_PR_JOBS (#2788), on the same tests: each
 partition's estimate beside the seconds its tests actually took, and each
-job's total as a share of quality_browser.JOB_SECONDS. Paste the fit first,
+job's total (its longest partition, where they run side by side, #4090) as a
+share of quality_browser.JOB_SECONDS. Jobs of an engine the logs do not hold,
+as in a pull request's run, are left out. Fit the hints to full runs only: a
+pull request's tests share their runner with another partition. Paste the fit first,
 then rerun to replay it. Hints only place whole files; they never select
 tests.
 """
@@ -29,16 +32,21 @@ from pathlib import Path
 from .quality_browser import JOB_SECONDS
 from .quality_hint_logs import END, fetch_logs
 from .quality_sharding import (
+    BROWSER_ENGINES,
     BROWSER_JOBS,
     BROWSER_PR_JOBS,
     browser_estimate,
     browser_label,
     browser_partition,
     parse_browser_runs,
+    side_by_side,
 )
 
 # A partition's first line names its engine; an unsplit engine has no INDEX/COUNT.
 PARTITION = re.compile(r"CI_BROWSER_PARTITION (\w+)(?: \d+/\d+)?:")
+# What quality_browser tags each line of a partition that runs beside another
+# with, after GitHub's time stamp (#4090).
+PREFIX = re.compile(r"^(?:\S+Z )?\[(\w+ \d+/\d+)\] ")
 BROWSER_JOB = "stewardship-browser-engine"
 
 
@@ -47,16 +55,20 @@ def measured_seconds(logs):
 
     LOGS is an iterable of line iterables, one per job log. A test measured
     by several attempts of one job takes its median, so one slow attempt
-    does not set the hint alone.
+    does not set the hint alone. The lines of partitions that ran side by
+    side are mixed, so each prefix has its own engine.
     """
     seconds = defaultdict(list)
     for lines in logs:
-        engine = None
+        engines = {}
         for line in lines:
+            tag = PREFIX.match(line)
+            partition = tag and tag.group(1)
             if match := PARTITION.search(line):
-                engine = match.group(1)
-            elif engine and (match := END.search(line)):
-                seconds[(engine, match.group(1))].append(float(match.group(2)))
+                engines[partition] = match.group(1)
+            elif partition in engines and (match := END.search(line)):
+                key = (engines[partition], match.group(1))
+                seconds[key].append(float(match.group(2)))
     return {key: statistics.median(values) for key, values in seconds.items()}
 
 
@@ -135,13 +147,20 @@ def replay(measured, jobs=BROWSER_JOBS):
 
     Return (job, [(label, estimated, actual seconds)]) for each job. Tests a
     budget kill never finished are absent from MEASURED, so the affected
-    partitions read somewhat low.
+    partitions read somewhat low. A job of an engine MEASURED lacks is left
+    out.
     """
     cases = [(node, engine) for engine, node in measured]
+    held = {engine for engine, _ in measured}
+    # The split demands a case of every engine; these are never looked up.
+    cases += [(f"unmeasured-{e}", e) for e in BROWSER_ENGINES if e not in held]
     result = []
     for job in jobs:
         rows = []
-        for engine, index, count in parse_browser_runs(job):
+        runs = parse_browser_runs(job)
+        if not {engine for engine, _, _ in runs} <= held:
+            continue
+        for engine, index, count in runs:
             nodes = browser_partition(cases, engine, index, count)
             rows.append(
                 (
@@ -193,7 +212,8 @@ def main():
     print(f"BROWSER_ENGINE_SECONDS = {engines!r}")
     print(f"BROWSER_FILE_EXTRA_SECONDS = {extras!r}")
     for job, rows in replay(measured, BROWSER_JOBS + BROWSER_PR_JOBS):
-        total = sum(actual for _, _, actual in rows)
+        longest = max if side_by_side(parse_browser_runs(job)) else sum
+        total = longest(actual for _, _, actual in rows)
         parts = ", ".join(
             f"{label} estimated {estimate:,.0f} s, actual {actual:,.0f} s"
             for label, estimate, actual in rows

@@ -1,5 +1,6 @@
 """quality_browser_hints refits browser partition hints from CI job logs."""
 
+import re
 import sys
 
 import pytest
@@ -38,6 +39,28 @@ def test_measured_seconds_reads_each_engines_tests_and_takes_medians():
         ("firefox", spaced): 2.5,
         ("firefox", "tests/b/test_a.py::test_y[firefox]"): 2,
         ("webkit", "tests/b/test_a.py::test_y[webkit]"): 4,
+    }
+
+
+def test_measured_seconds_keeps_side_by_side_partitions_apart():
+    """Two partitions' mixed lines each follow their own prefix's engine (#4090)."""
+
+    def tagged(label, line):
+        """LINE as a partition beside another prints it."""
+        return f"{STAMP}[{label}] {line.removeprefix(STAMP)}"
+
+    log = [
+        tagged("firefox 1/2", partition("firefox 1/2")),
+        tagged("webkit 1/2", end("tests/b/test_a.py::early[webkit]", 9)),
+        tagged("webkit 1/2", partition("webkit 1/2")),
+        tagged("firefox 1/2", end("tests/b/test_a.py::x[firefox]", 1)),
+        tagged("webkit 1/2", end("tests/b/test_a.py::x[webkit]", 2)),
+        tagged("firefox 1/2", end("tests/b/test_a.py::y[firefox]", 3)),
+    ]
+    assert hints.measured_seconds([log]) == {
+        ("firefox", "tests/b/test_a.py::x[firefox]"): 1,
+        ("webkit", "tests/b/test_a.py::x[webkit]"): 2,
+        ("firefox", "tests/b/test_a.py::y[firefox]"): 3,
     }
 
 
@@ -106,6 +129,15 @@ def test_replay_splits_every_measured_test_once_and_sums_its_seconds():
     assert rows[3][1] == browser_estimate(nodes, "webkit")
 
 
+def test_replay_leaves_out_jobs_of_an_unmeasured_engine():
+    """A pull request's run holds Chromium alone; only its jobs are replayed."""
+    measured = synthetic({"chromium": (8, 0.25)}, FILES, {})
+    jobs = ["chromium:1/1 webkit:1/1", "chromium:1/2 chromium:2/2"]
+    ((job, rows),) = hints.replay(measured, jobs)
+    assert job == jobs[1]
+    assert sum(actual for _, _, actual in rows) == pytest.approx(sum(measured.values()))
+
+
 def test_main_prints_the_fit_and_each_jobs_share_of_the_budget(
     tmp_path, monkeypatch, capsys
 ):
@@ -126,6 +158,10 @@ def test_main_prints_the_fit_and_each_jobs_share_of_the_budget(
     pr_start = 2 + len(hints.BROWSER_JOBS)
     assert out[pr_start].startswith(f"{hints.BROWSER_PR_JOBS[0]}: ")
     assert len(out) == pr_start + len(hints.BROWSER_PR_JOBS)
+    # Its two partitions run side by side, so the longer one is its time.
+    total = int(out[pr_start].split(": ")[1].split(" s (")[0].replace(",", ""))
+    parts = re.findall(r"actual ([\d,]+) s", out[pr_start])
+    assert total == max(int(part.replace(",", "")) for part in parts)
 
 
 def test_main_fetches_a_runs_browser_logs(tmp_path, monkeypatch, capsys):

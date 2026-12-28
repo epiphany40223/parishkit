@@ -19,7 +19,7 @@ MAX_BROWSER_PARTITIONS = 12
 
 # The browser CI jobs (#627), one workflow matrix entry each, in every run
 # but a pull request's (BROWSER_PR_JOBS below, #2788); every entry runs its
-# ENGINE:INDEX/COUNT partitions in turn. ci.yml's decide job writes the
+# ENGINE:INDEX/COUNT partitions in turn (side_by_side). ci.yml's decide job writes the
 # matrix (quality_browser --plan), and test_browser_ci.py requires every
 # engine's partitions to appear exactly once. Firefox runs in quarters,
 # alone in each of its four jobs (#2051), and WebKit and Chromium in ninths,
@@ -54,23 +54,21 @@ BROWSER_JOBS = (
 # A pull request's run tests Chromium alone (#2788): engine-specific breaks
 # are rare, and every dispatched full run (release trains and evidence, and
 # the nightly run on main, #2787) still runs BROWSER_JOBS, every engine, so
-# one shows within a day. Chromium alone runs in fifths, one per job, not in
-# BROWSER_JOBS's nine paired jobs, which would each sit half idle. Chromium's
-# suite is about 4,300 s (#3334, #3359), so a fifth is about 860 s and its
-# job about 16 minutes; the quarters had grown to about 1,100 s, jobs of 15
-# to 24 minutes that often finished last when the database shards were
-# narrowed or skipped. A fifth ends about when stewardship-compose-core does (17.6
-# minutes), so sixths would cost a job and mostly wait for that one. The
-# label below asks a pull request's run for every engine; a run reads it when
-# it starts, so it takes effect at the pull request's next run (a push, or
-# reopening it). It asks for Sync's browser jobs in every engine too
-# (tools/ci/sync_browser.py, #3334).
+# one shows within a day. Chromium alone runs in sixths, two side by side in
+# each job (#4090): one pytest process drives one page at a time and leaves
+# most of a runner's four CPUs idle. Until then it ran in fifths (#3334), one
+# to a job, five jobs of about 18 minutes. Chromium's suite is about 5,100 s
+# in three pull request runs of 2026-12-28; replayed on them, a sixth takes 720
+# to 920 s alone. docs/guides/stewardship-browser-ci.md ("Two partitions side by
+# side") says how to measure what sharing the runner costs, and when to go
+# back to fifths. The label below asks a pull request's run for every
+# engine; a run reads it when it starts, so it takes effect at the pull
+# request's next run (a push, or reopening it). It asks for Sync's browser
+# jobs in every engine too (tools/ci/sync_browser.py, #3334).
 BROWSER_PR_JOBS = (
-    "chromium:1/5",
-    "chromium:2/5",
-    "chromium:3/5",
-    "chromium:4/5",
-    "chromium:5/5",
+    "chromium:1/6 chromium:2/6",
+    "chromium:3/6 chromium:4/6",
+    "chromium:5/6 chromium:6/6",
 )
 ALL_ENGINES_LABEL = "ci: all-engines"
 
@@ -180,18 +178,37 @@ def parse_browser_partition(value):
 
 
 def parse_browser_runs(value):
-    """Parse one job's space-separated ENGINE:INDEX/COUNT partitions."""
+    """Parse one job's space-separated ENGINE:INDEX/COUNT partitions.
+
+    A job names either several engines, each once, or several partitions of
+    one engine, each once and all of the same COUNT (``side_by_side``).
+    """
     if type(value) is not str:
         raise ValueError("Invalid browser job")
     runs = []
     for part in value.split():
         engine, _, partition = part.partition(":")
-        if engine not in BROWSER_ENGINES or engine in {run[0] for run in runs}:
+        if engine not in BROWSER_ENGINES:
             raise ValueError("Invalid browser job")
         runs.append((engine, *parse_browser_partition(partition)))
-    if not runs:
+    engines = {engine for engine, _, _ in runs}
+    one_split = len({(engine, count) for engine, _, count in runs}) == 1
+    if (
+        not runs
+        or len(set(runs)) != len(runs)
+        or not (one_split or len(engines) == len(runs))
+    ):
         raise ValueError("Invalid browser job")
     return runs
+
+
+def side_by_side(runs):
+    """Whether a job runs RUNS, its parsed partitions, at once, not in turn.
+
+    Only partitions of one engine do (#4090). A full run's Chromium and
+    WebKit pairs still run in turn.
+    """
+    return len(runs) > 1 and len({engine for engine, _, _ in runs}) == 1
 
 
 def browser_label(engine, index, count):

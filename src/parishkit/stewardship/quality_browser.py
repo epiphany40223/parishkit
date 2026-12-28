@@ -4,16 +4,19 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 from parishkit.child_start import start_child
 
 from . import quality_process
-from .quality_ci import environment
+from .quality_ci import RELAY_DRAIN_SECONDS, environment, relay, terminated
 from .quality_pytest import failures_path, progress_path, running_path
 from .quality_sharding import (
     BROWSER_ENGINES,
@@ -21,12 +24,15 @@ from .quality_sharding import (
     browser_jobs,
     browser_label,
     parse_browser_runs,
+    side_by_side,
 )
 
 # 50 minutes for all of one job's partitions together; a job's tests should
 # take about 22 to 25 on an ordinary runner (a Firefox quarter, or a
-# Chromium and WebKit ninth; a pull request's Chromium fifth about 15,
-# #3334, #3359); when they near 30, split the engines further
+# Chromium and WebKit ninth, #3334, #3359). A pull request's two Chromium
+# sixths run side by side, so each may use all of it (#4090): 12 to 15
+# minutes alone, so at most 22 if sharing the runner costs 1.4 times that.
+# When a job's tests near 30, split the engines further
 # (quality_sharding.BROWSER_JOBS or BROWSER_PR_JOBS) rather than raising
 # this. Setup usually takes 1 to 2 minutes, so this leaves 10 minutes of the 60-minute
 # job limit for setup and post-job steps, and this bounded timeout, not the job cancel,
@@ -57,6 +63,27 @@ RECENT_TESTS = 10
 # itself crash (#2675, #2688). The headroom test in test_browser_ci.py keeps
 # it well above the slowest per-test hint and below any partition's share.
 STACK_DUMP_SECONDS = 120
+# How often a partition running beside another looks whether the job is being
+# stopped. With quality_process.GRACE_SECONDS after it, the stop still ends
+# before a cancelled job's own KILL.
+CANCEL_POLL_SECONDS = 0.2
+# How long a cancelled partition's last lines may take to be printed.
+CANCEL_DRAIN_SECONDS = 1
+# How often a job with partitions side by side reads the machine's memory.
+MEMORY_POLL_SECONDS = 5
+# Held for each line, or block of lines, that the job prints: partitions side
+# by side print from threads of their own.
+OUTPUT = threading.Lock()
+
+
+def say(text):
+    """Print TEXT whole, never inside another partition's line."""
+    with OUTPUT:
+        print(text, flush=True)
+
+
+class Cancelled(Exception):
+    """The job is being stopped, so a partition beside another stops too."""
 
 
 class BudgetExhausted(ValueError):
@@ -181,10 +208,10 @@ def report_progress(label, what, limit, elapsed, receipt):
     """
     try:
         progress = sidecar_lines(progress_path(receipt))
-        print(kill_report(label, what, limit, elapsed, progress), flush=True)
+        say(kill_report(label, what, limit, elapsed, progress))
         keep_progress_log(label, progress)
     except Exception as error:
-        print(f"CI_BROWSER_KILL_REPORT {label}: unavailable ({error!r})", flush=True)
+        say(f"CI_BROWSER_KILL_REPORT {label}: unavailable ({error!r})")
 
 
 def timeout_message(limit, elapsed, failures):
@@ -240,11 +267,38 @@ def stop_group(process):
     quality_process.stop_groups([process])
 
 
-def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
+def wait_child(process, timeout, cancel=None):
+    """Wait for PROCESS to exit, as ``Popen.wait`` does; return its status.
+
+    With CANCEL, an event, raise Cancelled soon after it is set. The thread
+    that waits for a child is then also the one that stops it, so no other
+    thread can reap it before its whole group is stopped (PS-R-009).
+    """
+    if cancel is None:
+        return process.wait(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        left = deadline - time.monotonic()
+        try:
+            return process.wait(timeout=max(0, min(CANCEL_POLL_SECONDS, left)))
+        except subprocess.TimeoutExpired:
+            if cancel.is_set():
+                raise Cancelled("The job is being stopped") from None
+            if left <= CANCEL_POLL_SECONDS:
+                raise
+
+
+def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS, cancel=None):
     """Keep stdout live; reject early zero exits that never load pytest hooks.
 
     INDEX/COUNT names one partition of the engine's cases (see BROWSER_JOBS);
     the default 1/1 runs the engine's whole share of the suite.
+
+    CANCEL, an event, is given to a partition that runs beside another
+    (``run_beside``): setting it stops this one. Its output is then relayed
+    line by line, each tagged ``[ENGINE INDEX/COUNT] `` as quality_ci does
+    for database partitions, and it gets a pytest temporary root of its own
+    and no pytest cache, so that the two share no files.
     """
     if engine not in BROWSER_ENGINES:
         raise ValueError("Unsupported browser engine")
@@ -252,6 +306,14 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
     # prior run's receipt can satisfy a --version/--help or other early exit.
     with tempfile.TemporaryDirectory(prefix="parishkit-browser-ci-") as directory:
         receipt = Path(directory) / "completion.json"
+        arguments, options = [], {}
+        if cancel is not None:
+            arguments = [f"--basetemp={directory}/pytest", "-p", "no:cacheprovider"]
+            options = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.STDOUT,
+            }
         started = time.monotonic()
         # A new session makes pytest the leader of its own process group, so
         # a budget stop also reaches the Playwright driver and browsers it
@@ -272,16 +334,35 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
                 f"--ci-stack-dump={STACK_DUMP_SECONDS}",
                 "--durations=10",
                 "-q",
+                *arguments,
             ],
             cwd=root,
             env=environment() | {"PARISHKIT_RUN_BROWSER_TESTS": "1"},
             start_new_session=True,
+            **options,
         )
         label = browser_label(engine, index, count)
+        relaying = None
+        if cancel is not None:
+            # A daemon, so a process that still holds the pipe never keeps
+            # the job from ending.
+            relaying = threading.Thread(
+                target=relay, args=(process.stdout, f"[{label}] ", OUTPUT), daemon=True
+            )
+
+        def drain(seconds=RELAY_DRAIN_SECONDS):
+            """Let the relay print the child's last lines, such as its summary."""
+            if relaying is not None and relaying.is_alive():
+                relaying.join(timeout=seconds)
+
         try:
-            returncode = process.wait(timeout=timeout)
+            if relaying is not None:
+                relaying.start()
+            returncode = wait_child(process, timeout, cancel)
+            drain()
         except subprocess.TimeoutExpired as error:
             stop_group(process)
+            drain()
             elapsed = time.monotonic() - started
             report_progress(
                 label, "partition budget ran out", timeout, elapsed, receipt
@@ -299,6 +380,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
             # The new session no longer gets the job's interrupt signals, so
             # a cancel or interrupt here must not leave pytest running.
             stop_group(process)
+            drain(CANCEL_DRAIN_SECONDS)
             report_progress(
                 label,
                 "interrupted or cancelled",
@@ -315,11 +397,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
             error.failures = sidecar_lines(failures_path(receipt))
             raise error
         cases = validate_receipt(receipt, engine, index, count)
-        print(
-            f"CI_BROWSER_COMPLETE {browser_label(engine, index, count)}: "
-            f"{cases:,} executed cases",
-            flush=True,
-        )
+        say(f"CI_BROWSER_COMPLETE {label}: {cases:,} executed cases")
 
 
 def budget_kill(label, error):
@@ -355,52 +433,123 @@ def job_summary(tests, kills, others):
     )
 
 
-def run_job(root, runs):
-    """Run each partition in turn, each within its budget; fail if any failed.
+def machine_memory():
+    """The machine's (available, total) memory in GB, or None if not Linux.
 
-    A failed partition does not stop the later ones, so one job's log shows
-    every engine's result. A budget kill with no failed test logs
+    Shared memory in use counts as unavailable, so this covers /dev/shm too.
+    """
+    try:
+        text = Path("/proc/meminfo").read_text(encoding="utf-8")
+        sizes = dict(re.findall(r"^(\w+):\s+(\d+) kB$", text, re.MULTILINE))
+        return tuple(int(sizes[k]) / 1024**2 for k in ("MemAvailable", "MemTotal"))
+    except (OSError, KeyError):
+        return None
+
+
+def run_beside(runs, attempt):
+    """Run a job's partitions side by side, ``attempt(run, cancel)`` for each.
+
+    Each has a thread, which starts, waits for and stops its own child, so
+    one that fails or runs out of its budget leaves the others running. An
+    interrupt or SIGTERM here sets ``cancel`` and is raised again once every
+    thread has stopped its child, so none is left behind. Afterwards the log
+    says how little memory the machine had left (#4090).
+    """
+    cancel = threading.Event()
+    lowest = machine_memory()
+    previous = signal.signal(signal.SIGTERM, terminated)
+    try:
+        # Leaving the pool waits for its threads.
+        with ThreadPoolExecutor(max_workers=len(runs)) as pool:
+            try:
+                futures = [pool.submit(attempt, run, cancel) for run in runs]
+                while wait(futures, timeout=MEMORY_POLL_SECONDS).not_done:
+                    if lowest:
+                        lowest = min(lowest, machine_memory() or lowest)
+            except BaseException:
+                cancel.set()
+                raise
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        if lowest:
+            say(
+                f"CI_BROWSER_MEMORY lowest available {lowest[0]:.1f} GB "
+                f"of {lowest[1]:.1f} GB"
+            )
+    # An error that attempt does not expect must still fail the job. Name
+    # the partition of each, since only the first is raised.
+    for run, future in zip(runs, futures, strict=True):
+        if error := future.exception():
+            say(f"CI_BROWSER_FAILED {browser_label(*run)}: {error!r}")
+    for future in futures:
+        future.result()
+
+
+def run_job(root, runs):
+    """Run a job's partitions, each within its budget; fail if any failed.
+
+    Partitions of one engine run side by side (``side_by_side``), each with
+    the whole budget; those of several engines run in turn and share it. A
+    failed partition does not stop the others, so one job's log shows every
+    partition's result. A budget kill with no failed test logs
     CI_BROWSER_BUDGET_KILLED and anything else CI_BROWSER_FAILED; both fail
     the job. Failures also go to the GitHub job summary when one is
     available. Return the labels of the partitions that failed.
     """
     budget, setup = job_budget(job_started(), time.time())
+    beside = side_by_side(runs)
     # One line per job, so a kill after a slow setup is attributable (#2050).
-    print(
-        f"CI_BROWSER_JOB_BUDGET {budget:,.0f} s for {len(runs):,} partition(s); "
-        f"setup used {setup:,.0f} s of the {JOB_LIMIT_SECONDS:,} s job limit",
-        flush=True,
+    say(
+        f"CI_BROWSER_JOB_BUDGET {budget:,.0f} s for {len(runs):,} partition(s)"
+        f"{' side by side, all of it for each' if beside else ''}; "
+        f"setup used {setup:,.0f} s of the {JOB_LIMIT_SECONDS:,} s job limit"
     )
     deadline = time.monotonic() + budget
     failed = []
     tests, kills, others = [], [], []
+
+    def attempt(run, limit, **options):
+        """Run one partition; log and record its failure instead of raising."""
+        try:
+            run_engine(root, *run, limit, **options)
+        # OSError: a missing interpreter or checkout still gets a clear line
+        # and lets the job's other partitions run.
+        except (ValueError, subprocess.SubprocessError, OSError) as error:
+            label = browser_label(*run)
+            failed.append(label)
+            failures = getattr(error, "failures", [])
+            # A phase can fail twice (call and teardown); list each test once.
+            tests.extend((label, node) for node in dict.fromkeys(failures))
+            if isinstance(error, BudgetExhausted) and not failures:
+                line = budget_kill(label, error)
+                kills.append(line)
+                say(f"CI_BROWSER_BUDGET_KILLED {line}")
+            else:
+                line = f"{label}: {error}"
+                others.append(line)
+                say(f"CI_BROWSER_FAILED {line}")
+
     # try/finally: a job timeout or cancel (SIGINT -> KeyboardInterrupt) during
     # a later partition must not drop the earlier failures from the summary.
     try:
-        for position, (engine, index, count) in enumerate(runs):
-            limit = partition_limit(
-                deadline - time.monotonic(),
-                len(runs) - position - 1,
-                len(runs),
-                budget,
-            )
-            try:
-                run_engine(root, engine, index, count, limit)
-            # OSError: a missing interpreter or checkout still gets a clear line
-            # and lets the job's later partitions run.
-            except (ValueError, subprocess.SubprocessError, OSError) as error:
-                label = browser_label(engine, index, count)
-                failed.append(label)
-                failures = getattr(error, "failures", [])
-                # A phase can fail twice (call and teardown); list each test once.
-                tests += [(label, node) for node in dict.fromkeys(failures)]
-                if isinstance(error, BudgetExhausted) and not failures:
-                    kills.append(budget_kill(label, error))
-                    print(f"CI_BROWSER_BUDGET_KILLED {kills[-1]}", flush=True)
-                else:
-                    others.append(f"{label}: {error}")
-                    print(f"CI_BROWSER_FAILED {others[-1]}", flush=True)
+        if beside:
+            # Nothing runs after them, so none reserves a share for another.
+            limit = partition_limit(budget, 0, 1, budget)
+            run_beside(runs, lambda run, cancel: attempt(run, limit, cancel=cancel))
+        else:
+            for position, run in enumerate(runs):
+                limit = partition_limit(
+                    deadline - time.monotonic(),
+                    len(runs) - position - 1,
+                    len(runs),
+                    budget,
+                )
+                attempt(run, limit)
     finally:
+        # Last in the log: beside another partition, a failure's own report can
+        # stand a thousand lines above the end, and a saved log has no summary.
+        for label, node in tests:
+            say(f"CI_BROWSER_FAILED_TEST {label}: {node}")
         if failed and (summary := os.environ.get("GITHUB_STEP_SUMMARY")):
             with open(summary, "a", encoding="utf-8") as stream:
                 stream.write(job_summary(tests, kills, others))
@@ -434,7 +583,8 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--runs",
-        help='Partitions to run, such as "chromium:1/5 webkit:1/5"',
+        help='Partitions to run: of several engines in turn ("chromium:1/9 '
+        'webkit:1/9"), or of one engine side by side ("chromium:1/6 chromium:2/6")',
     )
     mode.add_argument(
         "--plan",

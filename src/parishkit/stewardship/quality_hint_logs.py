@@ -18,8 +18,9 @@ from parishkit.child_start import start_child
 from parishkit.retry import RetryPolicy, retry_call
 
 # One test's end, as quality_pytest logs it. Node IDs may contain spaces, so
-# the node is everything up to " elapsed=". pytest's progress letter, and in
-# a database job the "[partition N] " prefix, may come first.
+# the node is everything up to " elapsed=". pytest's progress letter may come
+# first, and before it the prefix of a partition that runs beside others:
+# "[partition N] " in a database job, "[chromium 1/6] " in a browser job.
 END = re.compile(r"CI_PROGRESS \S+ END (\S.*) elapsed=([0-9.]+)s\s*$")
 
 # The API sometimes answers 502; three tries a few seconds apart ride it out.
