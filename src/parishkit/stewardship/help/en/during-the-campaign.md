@@ -120,8 +120,10 @@ has its own Family code, link, answers and emails. Answers don't move when
 you merge the records.
 
 Merge them before the campaign opens if you can. Otherwise wait until it ends
-and every answer of both is decided and entered. Meanwhile, an Administrator
-can [stop the reminders](help:no-reminders-workgroup) to one of them.
+and every answer of both is decided and entered. If your Ministry memberships
+end each year, also renew both records' memberships before you merge. Meanwhile,
+an Administrator can [stop the reminders](help:no-reminders-workgroup) to one of
+them.
 
 If you must merge them during the campaign:
 
@@ -151,6 +153,10 @@ or if the records are already merged:
   DUID. [Undo](help:pledges#undo) any decision until it is at To review. Then
   **Edit** it to $0 and choose **Entered by hand**; type nothing. Don't
   choose Ignore, which keeps its money in the totals.
+- If your Ministry memberships end each year, the Members who came over may
+  still have some to renew. Unless the record you kept has answered for them
+  since, they aren't at To renew:
+  [find them under the old record](help:memberships-to-renew#moved).
 
 Open form and Pledges need an Administrator, or Staff designated to see
 pledges.

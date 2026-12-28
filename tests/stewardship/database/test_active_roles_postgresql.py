@@ -145,6 +145,8 @@ PYTHON_ASKS = {
     "responses/refresh_checks.py": "responses/refresh_checks.py",
     # Memberships to renew (#3361) reads the rosters itself.
     "reports/renewals.py": "reports/renewals.py",
+    # The review of a Ministry change (#4079) hands its rows to held.
+    "accounts/campaign_ministry_changes.py": "reports/renewals.py",
 }
 PYTHON_EXEMPT = {
     "campaigns/active_roles.py": "lists every role, for the setting itself",

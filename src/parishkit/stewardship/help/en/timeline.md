@@ -30,9 +30,12 @@ Staff's steps from the Family's.
 ## See what happened {#timeline}
 
 The **Timeline** tab's summary says whether the Family submitted, the last
-email sent to it and its Family code. Below it are its emails, sign-ins,
-sign-outs, ended sessions, form opens, submissions, the census changes and
-Ministry requests each response asked for, and review actions, newest first.
+email sent to it and, if you may see it, its Family code. Below it are its
+emails, sign-ins, sign-outs, ended sessions, form opens, submissions, the census
+changes and Ministry requests each response asked for, and review actions,
+newest first.
+
+Decisions on a pledge are listed only if you may see pledges.
 
 - Choose **When** to reverse the order.
 - Narrow the lines with **Kind**, **From** and **Through**, then choose
@@ -89,7 +92,9 @@ Baseline) and each request's stage.
 The Financial stewardship tab shows the current pledge as
 [Financial stewardship](help:financial-stewardship) does, beside its
 ParishSoft pledges for the comparison period, with its stage and any
-Reviewer's value. Frequency isn't compared with ParishSoft yet, and
+Reviewer's value. You have this tab only if you may see pledges.
+
+Frequency isn't compared with ParishSoft yet, and
 ParishSoft holds no share method, so the Baseline of both reads (not read).
 
 The Additional tab shows the answers that need the office: each Yes, and the
@@ -133,9 +138,10 @@ to the Family, as it does
 
 ## Download the timeline {#export}
 
-Choose an export button below the timeline. The file holds every line,
-whatever the filters show, and the Family code. The file downloads on this
-page, and a line under the buttons explains a delay or a refusal.
+Choose an export button below the timeline. The file holds every line you may
+see here, whatever the filters show. It has the Family code only if you may see
+it. The file downloads on this page, and a line under the buttons explains a
+delay or a refusal.
 
 ## Related {#related}
 

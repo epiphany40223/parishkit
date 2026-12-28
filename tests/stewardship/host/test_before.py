@@ -278,7 +278,7 @@ def test_a_full_containerd_directory_refuses_before_the_pull(host):
     host.mount(CONTAINERD, 0)
     end = updated(host)
     assert (end["outcome"], end["step"]) == ("refused", "disk_needs")
-    assert f"{CONTAINERD} needs 8000 bytes" in end["message"]
+    assert f"{CONTAINERD} needs 0.1 GiB" in end["message"]
 
 
 @pytest.mark.parametrize(
@@ -1045,5 +1045,5 @@ def test_too_little_disk_refuses_before_the_pull(host):
     host.mount(BACKUPS, 0)
     end = updated(host)
     assert (end["outcome"], end["step"]) == ("refused", "disk_needs")
-    assert f"{BACKUPS} needs 1520 bytes" in end["message"]
+    assert f"{BACKUPS} needs 0.1 GiB" in end["message"]
     assert "pull" not in host.docker.done

@@ -5171,7 +5171,14 @@ of a removed Ministry is left out, and the Family is told on the Thank You page
 sent. With a Ministry to remove, the review also says "A Family that submits
 while a Ministry is removed is left out of Memberships to renew for it, even if
 you add it back.": [that report](../reports/spec.md#memberships-to-renew) reads
-a Family's latest response under the configuration it was submitted with.
+a Family's latest response under the configuration it was submitted with. For the
+same reason, the review of a Ministry to add says "A Family that submitted while a
+Ministry was not on the form is left out of Memberships to renew for it, until it
+submits again. Look up those memberships in ParishSoft, and decide which to renew."
+([#4079](https://github.com/epiphany40223/parishkit/issues/4079)). It says so only
+when some Family's latest response came without an added Ministry in which the
+current ParishSoft data has a membership with an end date, by the roles that
+count: otherwise there is nothing to renew.
 
 The last Ministry can't be removed. With Ministry stewardship on, Campaign
 settings refuses an empty list at the field, on a draft and on a live campaign,

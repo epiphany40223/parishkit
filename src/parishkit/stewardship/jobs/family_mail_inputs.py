@@ -12,6 +12,7 @@ from parishkit.stewardship.campaigns.credential_models import CampaignCredential
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.source.families import FamilyRecipients, family_recipients
 from parishkit.stewardship.source.family_names import (
+    UNNAMED_FAMILY,
     family_display_name,
     name_placeholders,
 )
@@ -58,7 +59,7 @@ def household_names(family, members):
     #3259). A missing name falls back to the Family's display name, as the
     Testing banner and receipts always did.
     """
-    family_name = family_display_name(family, "Family")
+    family_name = family_display_name(family, UNNAMED_FAMILY)
     heads = [members[str(head)] for head in family["active_head_duids"]]
     listed = [
         member

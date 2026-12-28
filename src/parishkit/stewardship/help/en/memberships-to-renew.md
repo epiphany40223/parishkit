@@ -23,7 +23,8 @@ memberships have no end date, nearly every row says **No end date**.
 - Only the Ministries on the form. A membership in a Ministry the campaign
   does not ask about is not listed, though it may lapse too. Nor is one in a
   Ministry that was removed from the campaign when the Family last submitted,
-  even if it was added back.
+  even if it was added back, or that
+  [was added later](help:memberships-to-renew#added).
 - Only the roles that count as active in
   [Campaign settings](help:campaign-settings#active-roles). A membership the
   form did not show, because its role doesn't count, is not listed.
@@ -60,11 +61,15 @@ the filters.
 Each row compares the end date ParishSoft has now with the one it had when
 the Family first answered.
 
-- **To renew**: ParishSoft's end date is not later yet. Renew these.
+- **To renew**: ParishSoft's end date is not later yet. Renew these. If you
+  entered a membership during the campaign and its end date is already right,
+  leave it.
 - **Leave to review**: don't renew it yet: somebody must decide whether the
   Member leaves. See [Decide a leave](help:memberships-to-renew#leave).
 - **Renewed**: ParishSoft now has a later end date, or none. A later answer
-  from the Family does not undo this.
+  from the Family does not undo this. A membership you entered after the Family
+  first answered is here too, if it lasts to the end of the
+  [commitment period](help:glossary#commitment-period).
 - **No end date**: the membership had no end date when the Family answered,
   so there is nothing to renew.
 - **Role no longer counts**: ParishSoft still has the membership, but only
@@ -72,7 +77,8 @@ the Family first answered.
   role changes back.
 - **Member gone**: ParishSoft no longer has the Member as an active Member
   of that Family: they moved to another Family, died or were made inactive,
-  or the Family is no longer in ParishSoft. Nothing to renew.
+  or the Family is no longer in ParishSoft. Nothing to renew, unless they
+  [moved to another Family](help:memberships-to-renew#moved).
 
 Any later date counts as renewed. A date set before the Family first
 answered does not: it was already there when they answered. Each **Status**
@@ -93,6 +99,43 @@ Family, send the request back to To review, then decide it again.
 If there is no request, ask the Family. Then add the leave on
 [Ministry requests](page:ministry_report): the row goes away. If the Member
 stays, send that leave back to To review and ignore it.
+
+## A Ministry added while the campaign was open {#added}
+
+A Family that submitted before the Ministry was on the form wasn't asked about
+it. The list has no row for its Members in that Ministry, until it submits again.
+Before the end date:
+
+1. Renew that Ministry's rows on this list, and decide those at **Leave to
+   review**.
+2. Look at the Ministry's Members in ParishSoft. Those who still have the old
+   end date are the ones the list left out, or are leaving.
+3. For each one who isn't leaving, ask the Family or decide yourself, and set
+   the new end date.
+
+## A Member moved to another Family {#moved}
+
+A Member moves when you merge two Family records, or when they get a record of
+their own. If the Family they are in now submits after the next refresh, work
+from its rows. One you had already renewed may still say **To renew** there:
+leave it.
+
+If that Family doesn't submit, renew before the end date. If the Family reported
+the move and you accepted that, the list has no rows for the Member: look their
+Ministries up in ParishSoft. Otherwise their old rows are at **Member gone**, and
+stay there even once renewed. Finish the campaign doesn't count them.
+
+1. Set **Status** to **Member gone**, and choose **Apply filters**. Choose the
+   heading **Member** to find a person, or **Family DUID** to find the old
+   record, whose name may be missing.
+2. Leave a row whose **End date in ParishSoft** is already the new date, or
+   says **No end date**.
+3. On [Ministry requests](page:ministry_report), set **Members** to No longer in
+   ParishSoft. If the Member had asked to leave and nobody decided it, ask the
+   Family first.
+4. Look the Member up in ParishSoft. If they moved, check the membership there
+   and set its new end date. If they died or were made inactive, there is
+   nothing to renew.
 
 ## A membership says Not in ParishSoft {#gone}
 

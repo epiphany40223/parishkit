@@ -118,6 +118,9 @@ ParishSoft gives this site only the Home address. Before you send letters, look
 in ParishSoft for Families with a separate mailing address, and use that one. A
 Family without a usable Home address isn't on the postal list.
 
+Before you print, look for "Family" alone in the **Addressee** column. ParishSoft
+has no name for that Family: add it there, or in the file.
+
 ## List the Families behind a count {#response}
 
 **Response** lists the Families behind a count on [Response

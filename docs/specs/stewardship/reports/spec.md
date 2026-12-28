@@ -3062,7 +3062,11 @@ State, ZIP (with its +4 extension when present), Family code and Family head
 emails (as in the [Campaign Family directory](#campaign-family-directory) export). Addressee and
 Family heads join the active heads' names naturally ("Aaron and Isabelle
 Williams" when they share a surname, "Aaron Williams and Isabelle Smith"
-otherwise); Addressee falls back to the Family name. The file has exactly the
+otherwise); Addressee falls back to the Family name. For a Family with no name
+at all in ParishSoft, Addressee is "Family", as email greets it ("Dear Family:"),
+never the Family column's "Name not recorded in ParishSoft"
+([#4077](https://github.com/epiphany40223/parishkit/issues/4077)); the file's
+report details count such rows when there are any. The file has exactly the
 rows the filters list on the page. In a file captured before #951, a Family
 without a usable mailing address keeps its row: its Addressee, Address line
 1–3, City, State and ZIP are blank (never a partial address), and the file's
@@ -5213,9 +5217,9 @@ The export pane below the table downloads the filtered list immediately as
 CSV (Members, then Families),
 XLSX (one sheet each, then a "Report information" sheet stating what the
 PDF's page frame states: parish, campaign, download time and zone, both
-counts and the privacy line) or PDF (one table each under the table's
-heading, the Families table starting on a new page, in the shared page frame
-with both counts), with times in the browser's zone
+counts and the privacy line) or PDF (one table each under a heading that
+says what it lists, the Families table starting on a new page, in the shared
+page frame with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
 Stage filter too. Each table lists its rows in the
 [order](../ui-conventions/spec.md#default-row-order) of the page's one
@@ -5229,7 +5233,10 @@ Pledges stage. Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
-Ministries column, which reads Yes on every row. ParishSoft status splits out the page's
+Ministries column, which reads Yes on every row. The PDF's heading over the
+Families names Cannot contribute financially only while such a row is listed
+([#4077](https://github.com/epiphany40223/parishkit/issues/4077)).
+ParishSoft status splits out the page's
 [badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
@@ -5378,13 +5385,27 @@ no membership after its end date). In order:
 - **Member gone:** the current data no longer has the Member as an active
   Member of that Family (moved to another Family, died, made inactive, or
   the Family is no longer in ParishSoft). This also keeps a Member who
-  moved between Families during the campaign from being renewed twice.
+  moved between Families during the campaign from being renewed twice. A Member
+  who moved, as when two Family records are merged, has rows under the new
+  Family only once it answers for them. Until then nothing at To renew stands
+  for their memberships, so the help says how to renew them from the rows at
+  Member gone, or from ParishSoft alone when the Family reported the move and
+  Staff accepted it, which leaves no row (**Leaves**, below)
+  ([#4079](https://github.com/epiphany40223/parishkit/issues/4079)).
 - **Role no longer counts:** ParishSoft still sends the membership, but only
   in roles that no longer count as active. Its End date cell and Role show
   that membership.
 - **No end date:** it had no end date at the reference, so there is nothing
   to renew.
-- **Renewed:** the current data holds a later end date, or none.
+- **Renewed:** the current data holds a later end date, or none. So is a
+  membership that the Family's first counted response did not show, if it now
+  ends on or after the last day of the
+  [commitment period](../data/spec.md#commitment-period)
+  ([#4077](https://github.com/epiphany40223/parishkit/issues/4077)): one that
+  Staff entered during the campaign, for a join or a New Member, has its new
+  end date from the start, so no later one will come. With an earlier end, or
+  in a campaign without a commitment period, nothing tells the new year's date
+  from the old one's, and the row stays To renew.
 - **Leave to review:** it would be To renew, but whether the Member leaves is
   still to be decided.
 - **To renew:** the end date is not later yet. A membership ParishSoft no
@@ -5430,7 +5451,8 @@ Member leaves by the table above, read from the last answer that had them;
 accepted, or entered since, they have no row. A report a refresh Confirmed, of a
 Member ParishSoft has in the Family again, is Leave to review.
 
-A request to join never changes a row. The downloads and the count on
+A request to join never changes a row; only the membership entered for it does.
+The downloads and the count on
 [Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
 rows. Finish the campaign counts To renew and Leave to review apart: an entered or
 confirmed leave that waits here is in none of its review counts.

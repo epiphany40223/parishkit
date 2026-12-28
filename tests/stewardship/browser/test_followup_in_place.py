@@ -12,12 +12,22 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from parishkit.stewardship.runtime_ingress import MAINTENANCE_PAGE
+
 from .followup_components import GATE_ITEM, GATE_UPDATE, RESOLVE_ITEM, RESOLVE_UPDATE
 from .followup_components import ITEM as FOLLOWUP_ITEM
 from .followup_components import SAVED as FOLLOWUP_SAVED
 from .followup_components import UPDATE as FOLLOWUP_UPDATE
-from .test_in_place import MARK, MARKED, VIEWPORT, count_requests, scroll_below
-from .waits import available, greyed, has_text, hidden, reads, visible
+from .test_components import axe_violations
+from .test_in_place import (
+    MARK,
+    MARKED,
+    TRY_AGAIN,
+    VIEWPORT,
+    count_requests,
+    scroll_below,
+)
+from .waits import available, greyed, has_count, has_text, hidden, reads, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -75,6 +85,122 @@ def test_a_save_refused_for_changed_answers_loads_the_page_and_sends_once(
     visible(page.locator(FOLLOWUP_SAVE))
     assert page.evaluate(MARKED) is None
     assert len(posts) == 1
+
+
+@pytest.mark.parametrize("status,body", [(503, MAINTENANCE_PAGE), (504, "")])
+def test_a_save_that_meets_the_maintenance_page_keeps_what_was_typed(
+    page, component_origin, axe_source, status, body
+):
+    """#4081: the proxy's own answer leaves the page, the note and focus as
+    they are, and the warning after the buttons says that the change may have
+    been saved. Save works again and sends the same request key, so the server
+    records the change once; its answer takes the warning away."""
+    page.set_viewport_size(VIEWPORT)
+    page.goto(component_origin + FOLLOWUP_ITEM)
+    page.evaluate(MARK)
+    sent = []
+
+    def down(route):
+        """The site is down for the first save, and back for the second."""
+        sent.append(route.request.post_data)
+        if len(sent) == 1:
+            route.fulfill(status=status, content_type="text/html", body=body)
+        else:
+            route.fallback()
+
+    page.route(component_origin + FOLLOWUP_UPDATE, down)
+    page.get_by_label("Contact status").select_option("in_progress")
+    notes = page.locator("#followup-notes")
+    notes.fill("Left a message; call again on Thursday.")
+    save = page.locator(FOLLOWUP_SAVE)
+    save.focus()
+    page.keyboard.press("Enter")
+    note = page.locator("#followup-form [data-in-place-error]")
+    visible(note)
+    has_text(note, TRY_AGAIN)
+    has_text(page.get_by_role("status").filter(has_text=TRY_AGAIN), TRY_AGAIN)
+    assert page.evaluate(MARKED) == "kept"
+    assert page.url == component_origin + FOLLOWUP_ITEM
+    assert notes.input_value() == "Left a message; call again on Thursday."
+    available(save)
+    assert page.evaluate(f"selector => ({FOCUSED_SAVE})", FOLLOWUP_SAVE)
+    assert axe_violations(page, axe_source) == []
+    save.click()
+    visible(page.locator("#followup-item").get_by_text("Saved <note>", exact=True))
+    has_count(page.locator("[data-in-place-error]"), 0)
+    assert len(sent) == 2 and "request_key=" in sent[0]
+    assert sent[0] == sent[1]
+
+
+@pytest.mark.parametrize("status", [400, 409])
+def test_a_changed_save_after_an_unanswered_one_keeps_the_text(
+    page, component_origin, axe_source, status
+):
+    """#4081: the first save was recorded, but its answer was lost. The text is
+    edited and saved again with the same key, which the server refuses with a
+    page of its own. The form and the text stay, and the refusal says what to
+    do; the unanswered save's warning is gone."""
+    page.set_viewport_size(VIEWPORT)
+    refusal = page.request.get(component_origin + f"/followup-error-{status}").text()
+    page.goto(component_origin + FOLLOWUP_ITEM)
+    page.evaluate(MARK)
+    sent = []
+
+    def answer(route):
+        """Lose the first answer; refuse every later save."""
+        sent.append(route.request.post_data)
+        if len(sent) == 1:
+            route.fulfill(status=504)
+        else:
+            route.fulfill(status=status, content_type="text/html", body=refusal)
+
+    page.route(component_origin + FOLLOWUP_UPDATE, answer)
+    notes = page.locator("#followup-notes")
+    notes.fill("Left a message.")
+    save = page.locator(FOLLOWUP_SAVE)
+    save.click()
+    visible(page.locator("[data-in-place-error]"))
+    # Refused again and again, the text is kept each time.
+    for text in ("Left a message; call on Thursday.", "Call on Friday."):
+        notes.fill(text)
+        save.click()
+        note = page.locator("#followup-form [data-in-place-refusal]")
+        has_text(
+            note,
+            "This was not saved: your earlier save may have been recorded after "
+            "all, or someone else made a change. Copy what you typed, then reload "
+            "the page to see what is saved.",
+        )
+        has_count(note, 1)
+        has_count(page.locator("[data-in-place-error]"), 0)
+        available(save)
+        assert note.get_attribute("role") == "alert"
+        assert notes.input_value() == text
+    assert page.evaluate(MARKED) == "kept"
+    assert len(sent) == 3
+    assert axe_violations(page, axe_source) == []
+
+
+def test_the_applications_own_outage_page_is_shown_with_its_words(
+    page, component_origin
+):
+    """A 503 that the application answers says what it says, as before #4081:
+    its X-Frame-Options tells it from the proxy's page."""
+    body = page.request.get(component_origin + "/followup-error-503").text()
+    page.goto(component_origin + FOLLOWUP_ITEM)
+    page.route(
+        component_origin + FOLLOWUP_UPDATE,
+        lambda route: route.fulfill(
+            status=503,
+            headers={
+                "Content-Type": "text/html; charset=utf-8",
+                "X-Frame-Options": "DENY",
+            },
+            body=body,
+        ),
+    )
+    page.locator(FOLLOWUP_SAVE).click()
+    has_text(page.locator("h1"), "Ministry requests unavailable")
 
 
 def test_followup_save_is_in_place(page, component_origin):

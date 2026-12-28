@@ -1397,7 +1397,9 @@ and the Timeline shows one opening.
   (for example "St." for "Street") or to make a correction the Family asked
   for." The Ministry page help also says that a Family undoing a request
   the parish added, or one already Entered by hand, leaves it decided with
-  "Family unticked" or "Family chose to continue" on its row. Each of these
+  "Family unticked" or "Family chose to continue" on its row, and how to find
+  and settle such a row once it is entered, since Home and the menu don't count it
+  ([#4083](https://github.com/epiphany40223/parishkit/issues/4083)). Each of these
   worklists' page help is its help topic (`census-changes`,
   `ministry-requests` and `pledges`), since its About this page went
   ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). The

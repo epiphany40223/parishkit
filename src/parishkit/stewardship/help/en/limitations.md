@@ -53,8 +53,10 @@ choice is there only if the campaign asks about Ministries.
 
 ## Families that cannot contribute {#contribute}
 
-They are listed too, while **Show** is **Everything**. Their rows have no
-decision buttons, because they are decided on
+Only Administrators, and Staff designated to see pledges, find them here, while
+**Show** is **Everything**. For other Staff the list leaves them out.
+
+Their rows have no decision buttons, because they are decided on
 [Pledges](help:pledges#cannot). Choose
 **Open in Pledges** on the row.
 

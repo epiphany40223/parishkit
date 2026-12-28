@@ -323,7 +323,10 @@ memory), whose 502 is shown as this 503 page and recorded as 503 in the access
 log. An application response, including an application 500, passes through
 unchanged, and an upstream timeout (504) is not treated as an upgrade. (A later
 refinement could match only the connection-refused error.) A failed upgrade
-leaves the page up until the upgrade is re-run or rolled back. Caddy holds no startup interlock, so it keeps running through offline
+leaves the page up until the upgrade is re-run or rolled back, so the page
+also says to contact the parish office if this lasts more than an hour. It
+gives no telephone number: the proxy's configuration holds no parish details
+([#4081](https://github.com/epiphany40223/parishkit/issues/4081)). Caddy holds no startup interlock, so it keeps running through offline
 upgrade work; web still holds the interlock, so nothing behind Caddy runs
 during that work.
 

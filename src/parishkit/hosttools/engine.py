@@ -204,6 +204,7 @@ BUSY = ((DEFERRED, "busy"), (DEFERRED, "barrier_on"))
 # How long the site's check through HTTPS goes on trying, and the time
 # between two tries, in seconds (*Proposed, #3661*).
 SITE_WAIT, SITE_GAP = 60.0, 5.0
+GIB = 1024**3
 TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
 # What the last ``busy`` of a run said (``Update.busy_said``, *Proposed,
 # #3628*): busy, idle, or, at stage 4, no answer (a failure, or no list of
@@ -309,6 +310,13 @@ def _busy_words(reasons):
     if _said(reasons) == NO_ANSWER:
         return "Whether the site is busy cannot be told"
     return "The site is busy"
+
+
+def _gib(size, *, up=False):
+    """``size`` in GiB with at most one decimal, rounded down, or up for a
+    need, so that too little room never reads as enough."""
+    tenths = -(-size * 10 // GIB) if up else size * 10 // GIB
+    return f"{tenths / 10:g} GiB"
 
 
 def _put_off(value):
@@ -1899,10 +1907,11 @@ class Update(flow.Run):
             devices[device] = (need + size, room, first)
         for need, room, directory in devices.values():
             if room is None or room < need:
+                free = "an unknown amount" if room is None else _gib(room)
                 raise Ending(
                     REFUSED,
-                    f"Not enough disk space: {directory} needs {need} bytes, and "
-                    f"{'an unknown number' if room is None else room} are free.",
+                    f"Not enough disk space: {directory} needs {_gib(need, up=True)}, "
+                    f"and {free} is free.",
                     "disk_needs",
                     "disk",
                 )

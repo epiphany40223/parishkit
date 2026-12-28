@@ -15,6 +15,8 @@ from parishkit.stewardship.reports.directory_documents import (
     HEAD_EMAILS_DETAIL,
     POSTAL_HEADINGS,
     UNADDRESSED_DETAIL,
+    UNNAMED_DETAIL,
+    addressee,
     directory_document,
     head_names,
 )
@@ -26,6 +28,7 @@ from parishkit.stewardship.reports.directory_rendering import (
     table_rows,
 )
 from parishkit.stewardship.reports.pdf_design import CELL_PAD, text_width
+from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 SHARED = [{"value": "williams@example.org", "valid": True}]
 EMAILS = "Aaron Williams and Isabelle Williams: williams@example.org"
@@ -254,6 +257,38 @@ def test_postal_csv_is_a_mail_merge_of_every_filtered_family():
     assert details["Families in this file"] == "3"
     assert details[UNADDRESSED_DETAIL] == "1"
     assert details["Filters applied"] == "Phone available: Yes"
+
+
+def test_a_family_with_no_name_is_not_addressed_by_the_words_for_it():
+    """No envelope says "Name not recorded in ParishSoft" (#4077): it says
+    "Family", as email greets one, and the row and the count point to it."""
+    nameless = item(family_duid=2, family_name=NAME_NOT_RECORDED, heads=[])
+    report = document(
+        [
+            item(),
+            nameless,
+            # Its heads are named, so the letter is addressed to them.
+            item(family_duid=3, family_name=NAME_NOT_RECORDED),
+            # No usable address either: no letter, so it isn't counted.
+            nameless | {"family_duid": 4, "mailable": False, "address": {}},
+        ],
+        postal=True,
+    )
+    rows = csv_rows(report)
+    assert [row[0] for row in rows[1:]] == ["12345", "2", "3", "4"]
+    assert rows[2][1:5] == [NAME_NOT_RECORDED, "Family", "", "1 Sample St"]
+    assert rows[3][2] == "Aaron and Isabelle Williams"
+    assert rows[4][2] == ""
+    assert dict(report.metadata)[UNNAMED_DETAIL] == "1"
+    assert f"{UNNAMED_DETAIL}: 1" in directory_frame(report).details[0]
+    blocks = list(address_blocks(report))
+    assert blocks[1][0] == ("Family", "title")
+    assert blocks[1][-1][0].startswith(f"Family: {NAME_NOT_RECORDED} · ParishSoft DUID")
+    # The page's Addressee column asks the same function.
+    assert addressee([], NAME_NOT_RECORDED) == "Family"
+    # A file without such a row says nothing about it.
+    usual = document([item()], postal=True)
+    assert UNNAMED_DETAIL not in dict(usual.metadata)
 
 
 # A filtered set mixing Families with and without a usable mailing address,

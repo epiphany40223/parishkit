@@ -45,7 +45,8 @@ A row's **Status** (``status_of``):
 
 - **Member gone**: the current data no longer has the Member in that Family
   as an active Member (moved, died, made inactive, or the Family left), so
-  there is nothing to renew.
+  this row asks for nothing. One who moved has rows under the new Family once
+  it answers for them; until then the help says to look here (#4079).
 - **Role no longer counts**: ParishSoft still sends the membership, but only
   with roles the campaign now says don't count (#3369).
 - **No end date**: the membership had none when the Family answered, so
@@ -53,7 +54,10 @@ A row's **Status** (``status_of``):
   renew yearly).
 - **Renewed**: today's end date is later than the one to beat, or it has
   none now. So the report doubles as a checklist: a refresh after Staff
-  enter the new date moves the row here.
+  enter the new date moves the row here. So is a membership that the
+  Family's first answer did not show, such as a join Staff entered since,
+  once it lasts to the end of the commitment period (``began_covered``,
+  #4077): its first end date is already the new one.
 - **Leave to review**: it would be To renew, but whether the Member leaves is
   still to be decided.
 - **To renew**: anything else, including a membership ParishSoft no longer
@@ -84,6 +88,7 @@ from parishkit.stewardship.campaigns.active_roles import (
     role_counts,
 )
 from parishkit.stewardship.campaigns.configuration import commitment_start
+from parishkit.stewardship.campaigns.intervals import financial_period_end
 from parishkit.stewardship.campaigns.models import Campaign, CampaignConfiguration
 from parishkit.stewardship.pipeline import Stage, census_placement
 from parishkit.stewardship.responses.ministry_rule import Standing
@@ -347,7 +352,8 @@ def member_gone(payload, family_duid):
 
     ``payload`` is the Member's current record (None when the data no longer
     has them): moved to another Family, died or made inactive, or their
-    Family left ParishSoft, all of which end what there was to renew.
+    Family left ParishSoft, all of which end what there was to renew under
+    this Family.
     """
     return (
         payload is None
@@ -403,6 +409,25 @@ def first_held(responses, member, ministry, answered):
         for response in responses
         if (member in response.members or response is responses[-1])
         and (member, ministry) in answered.get(response.form, {})
+    )
+
+
+def began_covered(shown_first, now, commitment):
+    """Whether a membership began since the Family first answered, and lasts.
+
+    ``shown_first`` is whether the Family's first response showed it, ``now``
+    its ``Held`` today, and ``commitment`` the first day of the commitment
+    period. One entered during the campaign has its new end date from the
+    start, so there is no older date to beat. Only an end on or after the
+    period's last day says so for certain: an earlier one may be the old
+    year's, and without a period nothing tells the two apart.
+    """
+    return (
+        not shown_first
+        and commitment is not None
+        and now is not None
+        and now.end is not None
+        and now.end >= financial_period_end(commitment).isoformat()
     )
 
 
@@ -480,7 +505,8 @@ def kept_rows(
     its Member records by DUID text. A Member the response does not answer for
     (moved out, deceased, added on the form) has no row, nor has a Ministry
     they leave. ``commitment`` is the first day of the commitment period, which
-    a leave is dated for, and ``reports`` are ``read_reports``: a Member reported
+    a leave is dated for and a new membership must cover (``began_covered``),
+    and ``reports`` are ``read_reports``: a Member reported
     gone who stays after all is judged by the last answer that had them. Names
     are added later.
     """
@@ -515,6 +541,9 @@ def kept_rows(
                 present=present.get((member, ministry)),
                 gone=gone,
             )
+            shown_first = (member, ministry) in answered.get(responses[0].form, {})
+            if status == TO_RENEW and began_covered(shown_first, now, commitment):
+                status = RENEWED
             if status == TO_RENEW and None in (leaving, stays):
                 status = LEAVE_TO_REVIEW
             rows.append(

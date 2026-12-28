@@ -243,6 +243,12 @@ UNREACHABLE = (
     "Your change may or may not have been saved: reload the page to check "
     "before trying again."
 )
+# The same for a form whose repeat the server records once (request_key,
+# command_id): a reload would lose what was typed (#4081).
+TRY_AGAIN = (
+    "The server could not be reached, so this may or may not have been saved. "
+    "Try again in a moment, before you change anything else; it won't be saved twice."
+)
 # Tells the page the reader is leaving it, as a navigation or a download
 # link does before the browser cuts its requests off.
 LEAVING = "window.dispatchEvent(new Event('beforeunload'))"
