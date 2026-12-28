@@ -738,7 +738,7 @@ def test_try_again_is_refused_until_a_change_is_applied(live_response_service, g
         assert post_change(admin, "delete", identifier).status_code == 302
         message = OutboxMessage.objects.get(pk=ids[0])
         keys = dict(general=None, public=None)
-        with pytest.raises(RecipientLeaving, match="or deletes the report, is waiting"):
+        with pytest.raises(RecipientLeaving, match="or deletes it, is waiting"):
             resolve(harness, administrator(), message, "retry_unsent", **keys)
         assert shown(ids[0]) == "stuck"
         assert len(apply_requests(harness.service.store)) == 1
