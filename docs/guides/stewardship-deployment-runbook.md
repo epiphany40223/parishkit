@@ -2666,7 +2666,7 @@ runbook,
 
 ### On a server with the updater
 
-No server has the updater yet. Look with
+Some servers have the updater, others don't. Look with
 `sudo ls /var/lib/parishkit-stewardship`: if that directory is missing, or
 holds none of `state.json`, `changing` and `handoff`, skip this section. The
 scripts do nothing differently there. An upgrade makes the directory with one
