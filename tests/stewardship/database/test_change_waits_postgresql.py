@@ -4,9 +4,14 @@ The change is a corrected invitation text, as Pages and emails records one: a
 new email that the invitation's schedule then sends. The installer refuses it
 while an email of that schedule is in flight, and Change status gives that
 reason only as long as the installer does.
+
+A second change made meanwhile can't follow the first (#4103). Its review says
+so before it is confirmed, its own page says it while it waits, and once the
+first is applied the page names it.
 """
 
 import logging
+import re
 from html import unescape
 from uuid import uuid4
 
@@ -14,6 +19,7 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import change_waits
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
 from parishkit.stewardship.accounts.models import PortalUser
@@ -31,6 +37,7 @@ from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.observability import SafeJsonFormatter
 
 from ..content_factory import content
+from ..test_content_forms import fields as text_fields
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import claim
@@ -45,6 +52,7 @@ from .report_builders import (
 from .response_builders import activate_response_service
 from .task_logins import task_login
 from .taskrun_builders import act
+from .test_campaign_views_postgresql import post, requested
 from .test_delivery_resolution_postgresql import resolve
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_family_mail_dispatch_postgresql import prepare
@@ -55,14 +63,19 @@ from .test_outbox_boundaries_postgresql import (
     sealed_inputs,  # noqa: F401
 )
 from .test_outbox_postgresql import submit
+from .test_parish_views_postgresql import URL as PARISH
+from .test_parish_views_postgresql import fields as parish_fields
+from .test_parish_views_postgresql import token
 from .test_policy_postgresql import user
 from .test_schedule_reconciliation_postgresql import scheduled_delivery  # noqa: F401
+from .test_user_views_postgresql import NEW as NEW_USER
+from .test_user_views_postgresql import USERS
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 SENDING = "Emails this change affects are still being sent."
 PAUSE = f'<a href="{reverse("admin:delivery_control")}">pause mail</a>'
-EARLIER = "An earlier change is waiting to be applied."
+EARLIER = "An earlier change, which "
 UNSURE = "An email this change affects is marked Not sure it arrived."
 
 
@@ -148,7 +161,8 @@ def test_a_corrected_text_waits_until_its_email_is_settled(family_mail, google):
         page = status(browser, second)
         first = reverse("admin:configuration_request", args=[request_id])
         assert EARLIER in page and SENDING not in page
-        assert f'<a href="{first}">See the earlier change</a>' in page
+        assert f'<a href="{first}">An earlier change</a>, which you made at' in page
+        assert "Emails it affects are still being sent." in page
 
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
             finish_submission(
@@ -173,6 +187,222 @@ def test_a_corrected_text_waits_until_its_email_is_settled(family_mail, google):
         assert "Applied: your change is saved" in page
         assert "data-change-wait" not in page
         assert install(store, second).failure_code == "stale_base"
+
+
+def words(html):
+    """The words of ``html`` as a reader sees them, each time as TIME."""
+    html = re.sub(r"<time .*?</time>", "TIME", html)
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", html)).split())
+
+
+def reviewed(browser, path, values):
+    """A review's answer under the web login, and its notice's words or None."""
+    with task_login(ServiceRole.WEB, reconnect=True):
+        answer = post(browser, path, values | {"action": "preview"})
+    assert answer.status_code == 200, answer.content
+    html = answer.content.decode()
+    assert "data-review-answer" in html
+    notice = re.search(r"<div [^>]*data-review-earlier>.*?</div></div>", html, re.S)
+    return answer, notice and words(notice[0])
+
+
+def confirmed(browser, path, answer):
+    """Apply of the review ``answer``; the change's request id."""
+    with task_login(ServiceRole.WEB, reconnect=True):
+        return requested(
+            post(browser, path, {"action": "confirm", "preview": token(answer)})
+        )
+
+
+INSTEAD = (
+    "If you apply this one now, it fails once the earlier one is applied. Choose "
+    "Cancel and copy what you entered. When the earlier change is finished, open "
+    "the page again from the menu and make this change again."
+)
+
+
+def test_a_second_correction_is_told_before_it_is_confirmed(family_mail, google):  # noqa: F811
+    """The invitation is corrected while one email is Not sure it arrived, and
+    corrected again. Only the first can be applied, so the resumed mail has the
+    first text: the second review says so, and so does the failed change (#4103)."""
+    harness = activate_response_service(family_mail)
+    store = harness.service.store
+    complete_empty_catchup(harness.campaign, uuid4())
+    definition = ScheduleDefinition.objects.get()
+    email = definition.current_revision.values["template_version"]
+    path = f"/admin/campaign/content/email/initial/{email}/"
+
+    def correction(text):
+        """The email editor's form with this text."""
+        return text_fields(
+            base_digest=store.active().digest,
+            subject="Corrected",
+            html=f"<p>{text} {{{{ family_code }}}} {{{{ family_url }}}}</p>",
+        )
+
+    with campaign_clock(definition.current_revision.due_at):
+        message = prepare(harness)
+        with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+            execution = claim(message)
+            begin_submission(
+                message.pk,
+                execution.claim,
+                private=harness.rings.private,
+                public_origin="http://localhost:8000",
+            )
+            finish_submission(
+                message.pk, execution.claim, FamilyDeliveryResult(Status.UNKNOWN, 1)
+            )
+        act(_status(TaskRun.objects.get(pk=message.task_id)), "permanent_failure")
+        control(harness.campaign, "pause")
+        browser, _ = signed_in()
+
+        answer, notice = reviewed(browser, path, correction("First"))
+        assert notice is None
+        first = confirmed(browser, path, answer)
+        answer, notice = reviewed(browser, path, correction("Second"))
+        assert notice == (
+            "An earlier change (new tab), which you made at TIME, is still waiting to "
+            "be applied. An email it affects is marked Not sure it arrived. Open the "
+            f"email (new tab) {INSTEAD}"
+        )
+        html = answer.content.decode()
+        for link in (
+            reverse("admin:configuration_request", args=[first]),
+            reverse("admin:delivery", args=[message.pk]),
+        ):
+            assert f'<a href="{link}" target="_blank" rel="noopener">' in html
+        # Confirmed all the same: it is recorded, and its page says it again.
+        second = confirmed(browser, path, answer)
+        page = words(status(browser, second))
+        assert "Waiting to apply…" in page
+        assert (
+            "An earlier change, which you made at TIME, is waiting to be applied. An "
+            "email it affects is marked Not sure it arrived. Once it is applied, this "
+            "one can't be: make it again then. Open the email"
+        ) in page
+
+        message.refresh_from_db()
+        resolve(harness, user("admin@example.org"), message, "confirm_unsent")
+        assert install(store, first).state == "applied"
+        assert install(store, second).failure_code == "stale_base"
+        # The text that a resumed send uses is the first correction's.
+        definition.refresh_from_db()
+        used = definition.current_revision.values["template_version"]
+        [text] = [
+            row["values"]["html"]
+            for row in store.active().document()["sections"]["content"]
+            if row["id"] == used
+        ]
+        assert text.startswith("<p>First ")
+        page = words(status(browser, second))
+        assert (
+            "Not applied An earlier change, which you made at TIME, was applied first, "
+            "so this one was not applied and changed nothing. To make it again, open "
+            "the page from the menu."
+        ) in page
+        # By the menu, not by a reload: a corrected email has a new address.
+        assert browser.get(path).status_code == 404
+
+
+def test_another_administrators_waiting_change_is_told_for_every_kind(
+    scheduled_delivery,  # noqa: F811
+    google,
+):
+    """Two Administrators: an email holds one's change, and the other reviews a
+    change of a text, a user or the parish. They share the queue, so each review
+    names who made the earlier change, without a link to what only its maker may
+    see (#4103)."""
+    store, definition, _, message, _ = scheduled_delivery
+    users_form(store)
+    set_user(store, "second@example.org", "administrator", name="Example, Pat")
+    definition.refresh_from_db()
+    browser, _ = signed_in()
+    text = "/admin/campaign/content/page/welcome/"
+    base = store.active().digest
+    kinds = [
+        (text, text_fields(base_digest=base)),
+        (PARISH, parish_fields(store, phone="(212) 555-0199")),
+        (
+            NEW_USER,
+            {
+                "base_digest": base,
+                "email": "third@example.org",
+                "name": "Third, Person",
+                "role": "staff",
+            },
+        ),
+    ]
+    for path, values in kinds:
+        assert reviewed(browser, path, values)[1] is None
+    submit(message)
+    first = recorded(
+        store,
+        corrected_text(definition),
+        actor_id=user("second@example.org").pk,
+    )
+    for path, values in kinds:
+        answer, notice = reviewed(browser, path, values)
+        assert notice.startswith(
+            "An earlier change, which Example, Pat made at TIME, is still waiting to "
+            "be applied. Emails it affects are still being sent."
+        ), path
+        assert notice.endswith(INSTEAD)
+        assert str(first) not in answer.content.decode()
+    # New user's review is applied at Users.
+    page = status(browser, confirmed(browser, USERS, answer))
+    assert "An earlier change, which Example, Pat made at TIME, is waiting" in words(
+        page
+    )
+    assert str(first) not in page
+
+
+def test_two_quick_changes_are_told_only_once_the_first_is_late(
+    auth_service, google, monkeypatch
+):
+    """The installer applies a change within seconds, so a second one made at once
+    is reviewed as ever. After half a minute the first waits, whatever for, and
+    the review says so without naming a reason (#4103)."""
+    store = auth_service.store
+    browser, _ = signed_in()
+    values = parish_fields(store, phone="(212) 555-0199")
+    answer, notice = reviewed(browser, PARISH, values)
+    assert notice is None
+    first = confirmed(browser, PARISH, answer)
+    values["phone"] = "(212) 555-0198"
+    answer, notice = reviewed(browser, PARISH, values)
+    assert notice is None
+    second = confirmed(browser, PARISH, answer)
+    assert "data-change-wait" not in status(browser, second)
+
+    monkeypatch.setattr(change_waits, "WAITING_SECONDS", 0)
+    late = (
+        "An earlier change (new tab), which you made at TIME, is still waiting to be "
+        "applied. "
+    )
+    assert reviewed(browser, PARISH, values)[1] == late + INSTEAD
+    page = words(status(browser, second))
+    assert (
+        "An earlier change, which you made at TIME, is waiting to be applied. Once it "
+        "is applied, this one can't be: make it again then."
+    ) in page
+    # The first is behind none, so its own page is as before.
+    assert "data-change-wait" not in status(browser, first)
+
+    # Applied, or to be refused as made from old settings: neither waits.
+    assert install(store, first).state == "applied"
+    values = parish_fields(store, phone="(212) 555-0196")
+    answer, notice = reviewed(browser, PARISH, values)
+    assert notice is None
+    # The refused one is the oldest, and doesn't hide a third that waits.
+    third = confirmed(browser, PARISH, answer)
+    values["phone"] = "(212) 555-0197"
+    answer, notice = reviewed(browser, PARISH, values)
+    assert notice == late + INSTEAD
+    third_page = reverse("admin:configuration_request", args=[third])
+    assert third_page in answer.content.decode()
+    assert install(store, second).failure_code == "stale_base"
+    assert "which you made at TIME, was applied first" in words(status(browser, second))
 
 
 def test_only_a_change_that_the_email_holds_gives_the_reason(
@@ -217,8 +447,8 @@ def test_another_administrators_held_change_is_named_without_a_link(
     submit(message)
     first = recorded(store, corrected_text(definition), actor_id=uuid4())
     page = status(browser, recorded(store, corrected_text(definition)))
-    assert EARLIER in page
-    assert "See the earlier change" not in page and str(first) not in page
+    assert "An earlier change, which a former user made at" in page
+    assert str(first) not in page
 
 
 def test_a_reason_that_cannot_be_read_is_left_out(
@@ -229,7 +459,11 @@ def test_a_reason_that_cannot_be_read_is_left_out(
 ):
     """A failed read costs the reason alone: the page answers with its usual
     words, and the log names what failed."""
-    from parishkit.stewardship.accounts import schedule_preview
+    from parishkit.config import ConfigError
+    from parishkit.stewardship.accounts import (
+        configuration_request_reads,
+        schedule_preview,
+    )
 
     store, definition, _, message, _ = scheduled_delivery
     browser, _ = signed_in()
@@ -247,6 +481,19 @@ def test_a_reason_that_cannot_be_read_is_left_out(
     assert "data-change-wait" not in page and "Applying your change…" in page
     [line] = [row for row in caplog.records if row.msg == "report_shaping_failed"]
     assert "change_wait" in SafeJsonFormatter().format(line)
+
+    # A review reads it too, whatever the failure is.
+    def unreadable(*_):
+        """A request whose state can't be told."""
+        raise ConfigError("No checkpoint.")
+
+    monkeypatch.setattr(configuration_request_reads, "readable_status", unreadable)
+    monkeypatch.setattr(schedule_preview, "work_summary", lambda campaign_id: {})
+    monkeypatch.setattr(change_waits, "WAITING_SECONDS", 0)
+    assert (
+        reviewed(browser, PARISH, parish_fields(store, phone="(212) 555-0196"))[1]
+        is None
+    )
 
 
 def test_a_ministry_added_during_a_send_is_not_held(response_service, google):

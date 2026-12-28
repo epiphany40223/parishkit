@@ -46,20 +46,23 @@
   Request line names who made it. The line is drawn with the page, never
   added by a poll, so nothing moves.
   Change status alone passes mail_wait (accounts.change_waits.mail_wait) and
-  may_settle: while an email holds the change, or the one before it, the
+  may_settle: while an email holds the change, or one before it waits, the
   panel says so
   in place of how long a change usually takes (change-wait.html, #4055). An
   invisible copy of the longest reason keeps that paragraph's room, so a poll
   that brings or takes away the reason moves nothing below it. During a send
   the reason can come and go: data-live-once has its words read out only the
-  first time.
+  first time. It also passes follows_another, which keeps the room of an
+  earlier change's longer reason, and applied_instead (#4103): the change
+  that was applied before a refused one, whatever kind that one is.
 {% endcomment %}<section class="panel" role="status" aria-live="polite" data-live-once data-live-status="configuration"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-state="{{ receipt.state }}"{% if receipt.state != 'applied' and receipt.state != 'failed' and receipt.state != 'cancelled' %} data-live-pending data-live-running{% endif %}>
 {% if receipt.state == 'applied' %}
   <h2 class="live-done">{% if author %}{% translate "Applied: the change is saved" %}{% else %}{% translate "Applied: your change is saved" %}{% endif %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
 {% if ministries %}  <p data-change-ministries>{{ ministries }}</p>
 {% endif %}{% elif receipt.state == 'failed' or receipt.state == 'cancelled' %}
   <h2 class="live-failed">{% translate "Not applied" %}</h2>
-  {% if receipt.refusal %}<p>{{ receipt.refusal }} {% translate "Nothing was changed. If the end date still needs to change, review it again on" %} {% menu_link "campaign_settings" _("Campaign settings") %}.</p>
+  {% if applied_instead %}<p>{% include 'stewardship/earlier-change.html' with change=applied_instead %} {% translate "was applied first, so this one was not applied and changed nothing." %} {% if author %}{% translate "Start the change again from the current settings." %}{% else %}{% translate "To make it again, open the page from the menu. If the page where you made it is still open, copy what you typed there first." %}{% endif %}</p>
+  {% elif receipt.refusal %}<p>{{ receipt.refusal }} {% translate "Nothing was changed. If the end date still needs to change, review it again on" %} {% menu_link "campaign_settings" _("Campaign settings") %}.</p>
   {% elif receipt.failure_code == 'invalid_candidate' %}<p>{% translate "This change could not be applied because it did not pass validation against the saved settings. Nothing was changed. Start the change again; if it keeps failing, check" %} {% menu_link "logs" _("System logs") %}.</p>
   {% elif receipt.failure_code == 'stale_base' %}<p>{% if author %}{% translate "The settings changed after this change was reviewed, so it was not applied. Nothing was changed. Start the change again from the current settings." %}{% else %}{% translate "The settings changed after you reviewed this change, so it was not applied. Nothing was changed. If the page where you made it is still open, go back to it and review the change again. Otherwise start the change again." %}{% endif %}</p>
   {% elif receipt.failure_code == 'actor_unauthorized' %}<p>{% if author %}{% translate "The account that made this change is no longer allowed to make it, so it was not applied. Nothing was changed." %}{% else %}{% translate "Your account is no longer allowed to make this change, so it was not applied. Nothing was changed." %}{% endif %}</p>

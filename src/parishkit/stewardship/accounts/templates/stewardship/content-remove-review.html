@@ -13,5 +13,5 @@ line Apply needs --yes (``confirm``).
 {% if counts_now %}<p class="help content-sample-legend">{% include 'stewardship/content-sample-count.html' %}</p>{% endif %}
 <section aria-labelledby="content-remove-current"><h3 id="content-remove-current">{% translate "What goes" %}</h3>{% include 'stewardship/content-sample.html' with sample=before legend=False %}</section>
 {% if after %}<section aria-labelledby="content-remove-left"><h3 id="content-remove-left">{% translate "What Families get instead" %}</h3>{% include 'stewardship/content-sample.html' with sample=after legend=False %}</section>{% endif %}
-{% reviewapply id="content-remove-apply" confirm="destructive" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
+{% reviewapply id="content-remove-apply" confirm="destructive" change=True %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>

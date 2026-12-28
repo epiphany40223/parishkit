@@ -2491,11 +2491,7 @@ long a change usually takes, one of these reasons:
 - An email is Not sure it arrived, with a link to it (to Sent mail's list of
   them when there are several). A reader who may not settle it is told to ask an
   Administrator.
-- An earlier change, made from the same settings, waits for such an email. The
-  installer takes changes in order and refuses one made from settings that have
-  changed since, so this one can't be applied after it: the page says to make it
-  again then, with a link to the earlier change if the reader may see it. No
-  reason is given behind a change that nothing holds, which takes seconds.
+- An earlier change is still waiting ("A change behind another", below).
 
 The dialog that stops following the change adds the same reason to "saved but
 not applied yet".
@@ -2508,9 +2504,52 @@ not applied yet".
   time (`data-live-once`).
 - Its room is reserved while a change is pending, so its coming and going
   moves nothing ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  An earlier change's longer reason has its room only on the page of a change
+  that was recorded after another one from the same settings, which never
+  changes.
 - Rejected: applying the text anyway, which would replace the schedule under
   an email whose result nobody knows; and guessing the reason from any
   unsettled email on the site, which need not be what holds the change.
+
+**A change behind another**
+([#4103](https://github.com/epiphany40223/parishkit/issues/4103)). The installer
+takes changes in order, of every kind, and refuses one made from settings that
+have changed since. So a change recorded while an earlier one waits fails once
+that one is applied, whoever made either. The pages say so in three places:
+
+- **At the review**, before Apply, in a warning at the top that also describes
+  the dialog: which change waits (who made it and when, linked if the reader may
+  see its status), what it waits for, that this one fails then if it is applied
+  now, and what to do: Cancel, copy what was entered, and make the change again
+  once the earlier one is finished. It never says that this change can't be
+  applied: many reviews can still be applied after an earlier change that
+  touched something else. Links open a new tab, so nothing typed is lost.
+  The `reviewapply` tag draws it, with `change=True`, for every review whose
+  Apply records a settings change, and the `earlierchange` tag for a new key
+  and [Send to the rest](../admin-portal/spec.md#send-to-the-rest);
+  `pk-admin post` returns it as a notice.
+- **On Change status** while it waits: the same, shorter. The dialog that stops
+  following the change repeats it.
+- **When it has failed**: that the earlier change was applied first, that this
+  one changed nothing, and how to make it again. It says nothing of what is in
+  use now, since the page is read later too. Without a change to name (one made
+  on the server, or a campaign that moved on before its new end date), the
+  general words stay.
+
+An earlier change counts as waiting when an email holds it now, or when it is
+still not applied 30 seconds after it was recorded, whatever the reason; without
+a known reason none is given. A change normally takes a few seconds, so nothing
+is said of two changes made in quick succession. After the 30 seconds the answer
+can't come and go, since a change only gets older; that is also when the first
+change's own dialog says "not applied yet".
+
+- Apply stays available. The earlier change may itself fail, and this one is then
+  applied.
+- Rejected: applying the second change on top of the first, since the person
+  confirmed a review made against other settings; and refusing every second
+  change, which would refuse one made during the usual seconds.
+- A Delete dialog and a campaign wizard step's save have no review, so they say
+  it once the change is recorded, while they follow it.
 
 Review and Apply happen in the shared [review dialog](#review-dialog)
 (Administrator decision, 2026-10-11), which says how every editor's Review

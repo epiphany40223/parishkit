@@ -14,5 +14,5 @@ the page shows once the change is applied. A review lasts fifteen minutes,
 as every review does.
 {% endcomment %}<div data-review-answer data-review-done="{% translate 'Share options changed.' %}">
 {% include "stewardship/components/compact-review.html" with changes=review.changes summary_id="share-review-summary" %}
-{% reviewapply id="share-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+{% reviewapply id="share-review-apply" change=True %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

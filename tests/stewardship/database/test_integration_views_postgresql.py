@@ -1002,6 +1002,7 @@ def test_a_key_is_confirmed_in_the_dialog_and_staged_by_apply(
         assert "The new key is checked with ParishSoft in the background." in text
         assert "compact-review" not in text
         assert re.findall(r"<input\b", text) == []
+        assert "data-review-earlier" not in text
         for absent in (intent, 'name="candidate"', "a" * 64):
             assert absent not in text
         assert nothing_staged()
@@ -1025,6 +1026,39 @@ def test_a_key_is_confirmed_in_the_dialog_and_staged_by_apply(
     for content in (review.content, applied.content, answer):
         assert SECRET.encode() not in content
     assert SECRET not in json.dumps(list(AuditEvent.objects.values()), default=str)
+
+
+def test_a_key_review_says_that_another_change_waits(
+    auth_service, google, handoff, monkeypatch
+):
+    """Saving a key records a settings change, which fails behind a change that
+    is applied first; so its confirmation says so too (#4103)."""
+    from parishkit.stewardship.accounts import change_waits
+    from parishkit.stewardship.accounts.configuration_requests import record_request
+
+    browser, _ = signed_in()
+    page = browser.get(URL)
+    active = auth_service.store.active()
+    parish = active.document()["sections"]["parish"][0]
+    record_request(
+        base_digest=active.digest,
+        patch=[
+            {
+                "operation": "update",
+                "section": "parish",
+                "id": parish["id"],
+                "values": {"name": "Another name"},
+            }
+        ],
+        actor_id=uuid4(),
+        request_key=uuid4(),
+        correlation_id=uuid4(),
+    )
+    monkeypatch.setattr(change_waits, "WAITING_SECONDS", 0)
+    with identity("pk_stewardship_web"):
+        text = unescape(key_review(browser, page).content.decode())
+    assert "data-review-key " in text and "data-review-earlier" in text
+    assert "If you apply this one now, it fails once" in text
 
 
 @pytest.mark.parametrize(

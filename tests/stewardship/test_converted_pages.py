@@ -517,6 +517,7 @@ NOTICE_PARTS = {
     "ministry-catalog-notice.html",
     "parishsoft-organizations.html",
     "report-email-preview.html",
+    "review-earlier-change.html",
     "schedule-changes.html",
     "schedule-review.html",
     "user-leader-emails.html",
