@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.campaigns.family_schedule_planning import PREPARE_AHEAD
 from parishkit.stewardship.jobs import delivery_reach
 from parishkit.stewardship.jobs.delivery_reach import (
     choose_reminder,
@@ -75,37 +74,23 @@ def test_who_has_a_delivered_email(outcomes, bounced, has):
 
 
 @pytest.mark.parametrize(
-    ("hours", "deliverable", "eligible", "expected"),
+    ("hours", "expected"),
     [
-        ((), False, True, ("none", None)),
-        # The next of several, whether or not an address works now.
-        ((100, 50), False, True, ("reminder", 50)),
-        ((100, 50), True, True, ("reminder", 50)),
-        # Planned at up to two hours before its time, and skipped for good
-        # while every address is set aside.
-        ((1, 50), False, True, ("reminder", 50)),
-        ((2,), False, True, ("soon", 2)),
-        ((2.1,), False, True, ("reminder", 2.1)),
-        ((1,), True, True, ("reminder", 1)),
-        # Already due: sent to a working address (after a pause, say), kept
-        # for a Family with no address at all, skipped for one set aside.
-        ((-1, 50), True, True, ("due", None)),
-        ((-1, 50), False, False, ("due", None)),
-        ((-1, 50), False, True, ("reminder", 50)),
-        ((-1,), False, True, ("none", None)),
+        ((), ("none", None)),
+        # The next of several, however near it is.
+        ((100, 50), ("reminder", 50)),
+        ((1, 50), ("reminder", 1)),
+        # Already due: it waits for the Family, and is made again if it was
+        # skipped meanwhile (#4056).
+        ((-1, 50), ("due", None)),
         # None goes out at or after the campaign's end.
-        ((24 * 30,), True, True, ("none", None)),
+        ((24 * 30,), ("none", None)),
     ],
 )
-def test_which_reminder_reaches_the_family_next(hours, deliverable, eligible, expected):
-    """The rules of planning, two hours ahead included."""
-    assert timedelta(hours=2) == PREPARE_AHEAD
+def test_which_reminder_reaches_the_family_next(hours, expected):
+    """The earliest still owed, or the one whose time has passed."""
     state, at = choose_reminder(
-        [NOW + timedelta(hours=value) for value in hours],
-        now=NOW,
-        ends_at=ENDS,
-        deliverable=deliverable,
-        eligible=eligible,
+        [NOW + timedelta(hours=value) for value in hours], now=NOW, ends_at=ENDS
     )
     assert state == expected[0]
     assert at == (expected[1] and NOW + timedelta(hours=expected[1]))
@@ -239,7 +224,6 @@ def next_words(state, *, deliverable=False, eligible=True, paused=False, earlier
         ("held", "until an Administrator decides on Held emails", True),
         ("reminder", "The next reminder brings the Family its code and link.", True),
         ("due", "A reminder that is already due brings the Family", True),
-        ("soon", "the last one may come too soon, on", True),
         ("none", "so no more invitations or reminders go to it.", True),
     ],
 )
@@ -255,17 +239,15 @@ def test_each_state_says_what_comes_next_and_what_to_do(state, said, code):
         )
 
 
-def test_the_next_reminder_names_its_time_and_the_two_hours():
-    """Only while no address works does the reminder depend on one."""
-    condition = "if it has a working address at least two hours before then"
+def test_the_next_reminder_names_its_time_and_waits_for_an_address():
+    """Only while no address works does the reminder depend on one, and then
+    it waits for one past its time (#4056)."""
+    condition = ", or later, once the Family has a working address."
     assert condition in next_words("reminder")
+    assert condition in next_words("reminder", eligible=False)
     assert condition not in next_words("reminder", deliverable=True)
     assert "it waits until mail is resumed" in next_words("reminder", paused=True)
     assert "paused" not in next_words("reminder")
-    # With no address in ParishSoft, the reminder waits for one past its time.
-    missing = next_words("reminder", eligible=False)
-    assert condition not in missing
-    assert ", or later, once the Family has a working address." in missing
 
 
 def test_an_earlier_email_that_arrived_spares_the_code():
@@ -397,3 +379,100 @@ def test_the_refused_address_page_says_that_clearing_sends_nothing_again():
     assert "clearing does not send it again." in nobody
     assert "The next reminder brings the Family its code and link." in nobody
     assert other in page("/delivery-refusal-bounce")
+
+
+def cancelled_words(state, *, reason="family_ineligible", **changed):
+    """What the page of a cancelled invitation or reminder says (#4056)."""
+    values = dict(
+        reason=reason,
+        state=state,
+        at=NOW,
+        earlier=None,
+        unsettled=UNSETTLED_ID,
+        message=None,
+        active=True,
+        eligible=True,
+        deliverable=True,
+        paused=False,
+        needs_code=False,
+    )
+    html = render_to_string(
+        "stewardship/delivery-cancelled.html", {"next": values | changed}
+    )
+    return words(html).replace("&#x27;", "'")
+
+
+GONE = dict(active=False, eligible=False, deliverable=False)
+
+
+@pytest.mark.parametrize(
+    ("state", "changed", "said"),
+    [
+        ("answered", {}, "The Family has already answered, so nothing is left to do."),
+        ("again", dict(message=UNSETTLED_ID), "made again: open the new email ."),
+        ("again", {}, "The email is being made again, so nothing is left to do."),
+        ("later", {}, "A later email with the Family's code and link was delivered"),
+        ("closed", GONE, "so no more invitations or reminders go out."),
+        ("stopped", {}, "so no new invitation goes out by itself."),
+        ("invitation", GONE, "soon after a ParishSoft refresh brings the Family back"),
+        ("invitation", {}, "The Family's invitation goes out by itself soon"),
+        (
+            "invitation",
+            dict(deliverable=False),
+            "goes out by itself soon after the Family has a working address.",
+        ),
+        ("reminder", GONE, "it gets the next reminder, which goes out on"),
+        ("reminder", {}, "The next reminder brings the Family its code and link."),
+        ("due", GONE, "it soon gets the latest reminder, although"),
+        ("due", {}, "A reminder that is already due brings the Family"),
+        ("none", GONE, "no reminder is left for it, even if it comes back."),
+        ("none", {}, "so no more invitations or reminders go to it."),
+    ],
+)
+def test_a_cancelled_email_says_why_and_what_comes_next(state, changed, said):
+    """Each state's own words, and never the old promise that nothing is left
+    to do while the Family still waits for an email."""
+    text = cancelled_words(state, **changed)
+    assert text.startswith("This email was cancelled before it was sent: ")
+    assert said in text
+    assert ("nothing is left to do" in text) is (
+        state == "answered" or (state == "again" and "message" not in changed)
+    )
+    # A missing Family's code opens nothing, and its record is what to check.
+    missing = changed == GONE and state != "closed"
+    assert ("check its record and email address in ParishSoft" in text) is missing
+    assert "Refused addresses" not in text or changed == dict(deliverable=False)
+
+
+def test_a_cancelled_email_names_each_reason_and_a_pause():
+    """The two reasons read apart, and a pause is said once."""
+    gone = cancelled_words("due", **GONE)
+    assert "ParishSoft's data did not have the Family in the campaign then" in gone
+    refused = cancelled_words(
+        "invitation",
+        reason="no_deliverable_recipient",
+        deliverable=False,
+        needs_code=True,
+        paused=True,
+    )
+    assert "the Family had no address then that could get email." in refused
+    assert "Give the Family its code now" in refused
+    assert refused.count("it waits until mail is resumed") == 1
+    assert cancelled_words("due", paused=True).count("Campaign email is paused") == 1
+
+
+def test_only_an_email_that_could_not_be_sent_asks_what_comes_next():
+    """Testing email, another state and another kind keep the short words; so
+    does another reason (database/test_reminder_again_postgresql.py)."""
+    message = dict(mode="production", state="cancelled", purpose="reminder")
+    for changed in (
+        dict(mode="testing"),
+        dict(state="delivered"),
+        dict(purpose="receipt"),
+    ):
+        assert delivery_reach.cancelled_next(message | changed, "actor") is None
+    plain = words(outcome(page("/delivery-cancelled")))
+    assert "so nothing is left to do." in plain
+    assert "nothing is left to do" not in words(
+        outcome(page("/delivery-cancelled-missing"))
+    )

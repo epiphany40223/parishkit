@@ -139,10 +139,9 @@ def bounced(invited):  # noqa: F811
     return harness, path, principal, message, refusal, due_at
 
 
-def test_the_next_reminder_counts_until_two_hours_before_it(bounced):
-    """The read follows planning: outside the lead window the reminder still
-    can reach the Family, inside it the last one may come too soon, and once
-    planning has skipped it none is left."""
+def test_a_skipped_reminder_still_waits_for_an_address(bounced):
+    """The read follows planning: skipped in the two hours before its time, the
+    reminder is made again once an address works (#4056)."""
     _harness, _path, principal, message, _refusal, due_at = bounced
     with campaign_clock(due_at - OUTSIDE):
         answer = read(message.pk, principal)
@@ -151,14 +150,16 @@ def test_the_next_reminder_counts_until_two_hours_before_it(bounced):
     assert (found["state"], found["at"]) == ("reminder", due_at)
     assert not found["deliverable"] and found["needs_code"]
     with campaign_clock(due_at - INSIDE):
-        assert read(message.pk, principal)["next"]["state"] == "soon"
+        assert read(message.pk, principal)["next"]["state"] == "reminder"
         plan()
         skipped = reminders().get(target=f"family:{message.family_id}")
         assert (skipped.state, skipped.reason) == (
             "skipped",
             "no_deliverable_recipient",
         )
-        assert read(message.pk, principal)["next"]["state"] == "none"
+        assert read(message.pk, principal)["next"]["state"] == "reminder"
+    with campaign_clock(due_at):
+        assert read(message.pk, principal)["next"]["state"] == "due"
 
 
 def test_clearing_brings_the_reminder_but_never_the_invitation(bounced):

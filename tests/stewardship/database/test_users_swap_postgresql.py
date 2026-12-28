@@ -870,6 +870,8 @@ FAMILY_SEARCH = (
 # 0287 (#3214) replaces 0284's function again, so it runs again after it.
 # 0288 (#4052) creates nothing: it replaces the kinds, notice level and functions of
 # 0283, whose rerun knows no lost Families, so it runs again whole, after it.
+# 0289 (#4056) creates nothing: it replaces the occurrence guard's recovery rule and
+# 0017's list of the emails that a Restore review holds, so it runs again last.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3638,6 +3640,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_jobs", "0060_families_lost")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0289 (#4056): no earlier rerun knows a reminder made again.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0034_reminder_again")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

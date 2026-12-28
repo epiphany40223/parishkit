@@ -2600,9 +2600,49 @@ It is created once per qualifying transition, and pre-dispatch checks require
 the campaign to remain open, the Family to remain eligible/deliverable and
 without a live response, and no initial invitation to have succeeded. A later
 transition may create another recovery attempt after a terminal failure, but no
-more than one initial semantic delivery can succeed. Reminders use the same no-
-submission rule. A responder never receives a later reminder even if it proposed
-email opt-out or submits again.
+more than one initial semantic delivery can succeed.
+
+**A reminder missed the same way** is made again too
+([#4056](https://github.com/epiphany40223/parishkit/issues/4056),
+`deliverability_recovery.reminder_can_return`): the Family was missing from a
+refresh, or had no usable address, when the reminder went, and later can be
+emailed again. The recovery occurrence is the invitation's kind, one per
+transition after the skip. Since a reminder is worth less than the risk of
+sending one twice, or one that must not go, more is asked of it, and any doubt
+means no email:
+
+- Only a reminder that was skipped for one of those two reasons, with no email
+  of it, in any version, ever tried. A sent, refused, failed or uncertain one
+  never comes back. The bulk send counts a try when it takes up a batch, before
+  the mail service is asked, so an email that it then lets go unsent (a pause,
+  say) doesn't come back either.
+- Only the Family's latest reminder, as for any late one. It isn't made again
+  once a later reminder is due within the [lead window](#preparing-ahead-of-the-due-time),
+  when the two would merge into the later one, or has an occurrence for the
+  Family, whatever became of it. That holds even for a later reminder that was
+  stopped or removed, or that was planned for the Family and then moved to a
+  later date (the Family then gets neither until the moved one is due), and for
+  the work of an earlier Production cycle, since any doubt means no email. There is no other limit but the campaign's end, as it stands
+  then, which is also the only one that a late reminder has.
+- Not before the reminder's own time, and only if the Family's invitation was
+  delivered before that time, or a restore assumed so
+  ([Reminders already sent](#reminders-already-sent), #2563).
+- Every other rule of a reminder holds, then and again at dispatch: none for a
+  Family that answered, is in the No-reminders WorkGroup, or has an undecided
+  or assumed-delivered hold since a restore; none for a stopped send. While
+  mail is paused or halted it waits like any other. A change of its text or
+  time replaces it, so the Family gets the new version only.
+- Catch-up at activation doesn't do this; ordinary planning does, after it.
+
+The occurrence guard (`stewardship_initial_recovery_valid_v1`) refuses an
+occurrence that breaks these rules, except the WorkGroup's, which it can't
+read, and with one hour in place of the lead window. A stopped send has a guard
+of its own (`stewardship_family_send_stop_occurrence_v1`). After a restore the
+[Restore review](../admin-portal/spec.md#restore-release) holds every reminder
+that could be made again, since it may have been already.
+
+Reminders use the same no-submission rule as the invitation. A responder never
+receives a later reminder even if it proposed email opt-out or submits again.
 
 When recovery finds multiple overdue Family-mail occurrences for one campaign
 and Family, it selects at most one for delivery. If no initial invitation has
@@ -3033,8 +3073,8 @@ through its normal path and finds the stop when it plans.
 **Nothing new is planned.** Once a send is stopped, Family planning creates
 no occurrence for it and skips its unused pending occurrences as
 `send_stopped`. This covers the scheduler's sweep, preparation, dispatch,
-activation catch-up and the catch-up invitation after a deliverability
-change. The paused-delivery resume plan does the same
+activation catch-up and an invitation or reminder made again after a
+deliverability change. The paused-delivery resume plan does the same
 (`stewardship_delivery_family_recovery`): it materializes nothing for a
 stopped send and skips its pending occurrences as `send_stopped`. A Family
 whose invitation was stopped is treated like one whose invitation was

@@ -22,6 +22,9 @@ For each send, choose:
   acceptable. The ordinary schedule sends them, with each Family's same code
   and link: a restore never changes them.
 
+A Family that can't be emailed yet gets an email you send again once it can,
+unless a later reminder takes its place.
+
 A Family whose invitation is held gets no reminders until the invitation is
 decided; deciding it lets them go out again. Each decision is final, and is
 kept in [System logs](page:logs).

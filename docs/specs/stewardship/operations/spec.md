@@ -3569,9 +3569,11 @@ the restore and may have gone out after the backup, as durable
 `RestoreDeliveryHold` rows whose window runs from the backup's time to the
 restore. The
 [restore release workflow](../admin-portal/spec.md#restore-release) says
-exactly which emails are held. The invitation is held for every Family in the
-campaign, whatever its restored eligibility, so a Family that became eligible
-after the backup is not invited twice. A Family first added to ParishSoft after
+exactly which emails are held, among them a reminder skipped before the backup
+because its Family could not be emailed, which may have been made again since.
+The invitation is held for every Family in the campaign, whatever its restored
+eligibility, so a Family that became eligible after the backup is not invited
+twice. A Family first added to ParishSoft after
 the backup is not in the restored data; if it was invited before the restore,
 a refresh after release invites it again. Holds never apply to operational
 notifications. An undecided hold keeps its own email back for good. An

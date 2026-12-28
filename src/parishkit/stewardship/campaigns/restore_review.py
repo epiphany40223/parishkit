@@ -727,8 +727,8 @@ def _groups(runtime, holds):
             undecided_keys.add((definition_id, kind, mode, target, slot))
     undecided = [(d, kind, target) for d, kind, _, target, _ in undecided_keys]
     # A reminder waits for its Family's undecided invitation, and "send
-    # again" on an invitation whose latest attempt ended (failed, or skipped
-    # as undeliverable) sends nothing until deliverability changes: neither
+    # again" on an email whose latest attempt ended (failed, or skipped as
+    # undeliverable) sends nothing until deliverability changes: neither
     # would be sent now, so neither is counted as an email to decide.
     own_invitations = {target for _, kind, target in undecided if kind == "initial"}
     # Any restore's undecided invitation keeps the Family's reminders back.
@@ -740,12 +740,14 @@ def _groups(runtime, holds):
             state="unreviewed",
         ).values_list("target", flat=True)
     )
-    ended = _ended_invitations(runtime, own_invitations)
+    ended = _ended_emails(
+        runtime, {target for _, _, target in undecided if target in reachable}
+    )
     reachable_counts = {}
     for definition_id, kind, target in undecided:
         if target not in reachable or (
             (kind == "reminder" and target in invitation_waits)
-            or (kind == "initial" and target in ended)
+            or (definition_id, target) in ended
         ):
             continue
         reachable_counts[definition_id] = reachable_counts.get(definition_id, 0) + 1
@@ -784,20 +786,42 @@ def _groups(runtime, holds):
     return groups, len(invitation_waits & reachable)
 
 
-def _ended_invitations(runtime, targets):
-    """The targets whose invitation's latest attempt ended without sending.
+def _ended_emails(runtime, targets):
+    """The ``(definition, target)`` pairs whose email ended without sending and
+    that planning would not make again now, for Families emailable now.
 
     Read for the current revision and Production cycle, as the hold
-    candidates are (migration 0017).
+    candidates are (migrations 0017 and 0289). An email that failed, or was
+    skipped since its Family could not be emailed, is made again only after
+    the Family's return (``recovery_event``), and a reminder only by
+    ``reminder_can_return``'s rules: not once a later one replaces it.
     """
     if not targets:
         return set()
+    # The planner imports the campaign models too; here, not at the top.
+    from .deliverability_recovery import (
+        UNREACHABLE,
+        recovery_event,
+        reminder_can_return,
+    )
+    from .family_schedule_planning import PREPARE_AHEAD, _invited_before
+    from .runtime import _now
+
     campaign = Campaign.objects.get(pk=runtime.current_campaign_id)
+    definitions = list(
+        ScheduleDefinition.objects.select_related("current_revision").filter(
+            campaign_id=campaign.pk,
+            current_revision__isnull=False,
+            kind__in=("initial", "reminder"),
+        )
+    )
+    soon = _now() + PREPARE_AHEAD
     latest = {}
     rows = (
-        ScheduleOccurrence.objects.filter(
+        ScheduleOccurrence.objects.select_related("definition")
+        .filter(
             definition__campaign_id=campaign.pk,
-            definition__kind="initial",
+            definition__kind__in=("initial", "reminder"),
             revision_id=F("definition__current_revision_id"),
             production_cycle=campaign.production_cycle,
             mode="production",
@@ -805,18 +829,31 @@ def _ended_invitations(runtime, targets):
             target__in=targets,
         )
         .order_by("target", "-recovery_generation", "-created_at")
-        .values_list("target", "state", "reason")
     )
-    for target, state, reason in rows:
-        latest.setdefault(target, (state, reason))
-    return {
-        target
-        for target, (state, reason) in latest.items()
-        if state == "failed"
-        or (
-            state == "skipped"
-            and reason in {"no_deliverable_recipient", "family_ineligible"}
+    for row in rows:
+        latest.setdefault((row.definition_id, row.target), row)
+
+    def made_again(row):
+        """Whether planning would make ``row``'s email again now."""
+        if recovery_event(row, UUID(row.target.removeprefix("family:"))) is None:
+            return False
+        return row.definition.kind == "initial" or reminder_can_return(
+            row,
+            definitions,
+            soon=soon,
+            invited_before=lambda due: _invited_before(
+                definitions, row.mode, row.target, due
+            ),
         )
+
+    return {
+        key
+        for key, row in latest.items()
+        if (
+            row.state == "failed"
+            or (row.state == "skipped" and row.reason in UNREACHABLE)
+        )
+        and not made_again(row)
     }
 
 

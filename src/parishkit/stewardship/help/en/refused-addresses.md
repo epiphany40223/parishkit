@@ -51,6 +51,9 @@ because the mail service refused every address, clearing one lets a new
 invitation go out while the campaign is open, unless the Family has answered.
 It has the same code and link. A bounced invitation isn't sent again.
 
+The latest reminder, if it was skipped because no address could get it, goes out
+then too.
+
 ## Related {#related}
 
 - [During the campaign: watch the mail go out](help:during-the-campaign#mail)

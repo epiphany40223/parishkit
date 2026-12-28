@@ -59,7 +59,9 @@ Not sent), and Still sending those still on their way.
   The words in brackets say where it is: queued, waiting to retry, or being
   handed to the mail service. A Family email that waits for something else
   [says what](help:sent-mail#held).
-- Not sent (cancelled): cancelled before it was sent.
+- Not sent (cancelled): cancelled before it was sent. Its page says when the
+  Family was missing from ParishSoft or had no working address, and what it
+  gets next.
 
 A mark such as "1 address refused" means the mail service refused one of the
 Family's addresses for good, or that one was reported bounced. The email can

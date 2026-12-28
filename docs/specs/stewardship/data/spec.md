@@ -1755,11 +1755,13 @@ Ministries with no leader and the review of changed
 [Ministry leader roles](../admin-portal/spec.md#ministry-leader-roles)
 ([#3801](https://github.com/epiphany40223/parishkit/issues/3801)) share one
 query, the one place the web application repeats this definition's conditions,
-without the email address: a change to who leads a Ministry changes
-`accounts/ministries_without_leader.py` too. The review can't call the
-definition, which reads a stored configuration, since the roles under review
-are not stored. The query returns only numbers, and tests hold it to the
-definition.
+without the email address. Home's count of new leaders without a user
+([#4064](https://github.com/epiphany40223/parishkit/issues/4064)) adds the
+address to it, as `stewardship_leaders_without_user_v1` reads it. A change to
+who leads a Ministry changes `accounts/ministries_without_leader.py` too. The
+review can't call the definition, which reads a stored configuration, since
+the roles under review are not stored. The query returns only numbers, and
+tests hold it to the definition.
 
 #### Ministry leader changes
 

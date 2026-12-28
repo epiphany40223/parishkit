@@ -28,13 +28,15 @@ PARTS = {
     "none": None,
 }
 STATES = {state: f"/home-start-{state}" for state in PARTS}
+# The draft's Home with new Ministry leaders who aren't users yet (#4064).
+DRAFT_LEADERS_PATH = "/home-start-draft-leaders"
 
 
 def components(context, admin):
     """Each state's Home, by ``STATES``' paths."""
     actor = Principal(UUID(int=1), frozenset({"administrator"}))
     pages = {}
-    for state, path in STATES.items():
+    for state, path in [*STATES.items(), ("draft", DRAFT_LEADERS_PATH)]:
         campaign = (
             None
             if state == "none"
@@ -44,6 +46,8 @@ def components(context, admin):
         )
         configuration, home_chrome = chrome(admin, actor, {}, campaign=campaign)
         dashboard = {"refreshed_at": context["server_now"]}
+        if path == DRAFT_LEADERS_PATH:
+            dashboard["new_leaders"] = 71
         if campaign is not None:
             dashboard |= {
                 "campaign": campaign,

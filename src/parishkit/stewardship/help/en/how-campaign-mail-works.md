@@ -66,7 +66,8 @@ The email's page on Sent mail says whether it can be sent again.
 - Not needed: the Family already responded, a later email replaced this one,
   the schedule changed, or the campaign closed.
 - Couldn't be emailed: the Family has no address that can get email, or has
-  left the campaign.
+  left the campaign. Once it can be emailed again, its invitation goes out by
+  itself, or the reminder it missed does, unless a later one takes its place.
 - Held: a reminder waits while the Family's invitation hasn't reached it:
   not sent yet, failed, not sure it arrived, or stopped. If the reminder's
   time passes first, it is skipped for that Family. It also waits for an
