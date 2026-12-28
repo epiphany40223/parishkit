@@ -270,6 +270,17 @@ def participation_limits(day_count):
     return -0.6, max(0.6, day_count - 0.4)
 
 
+def date_ticks(day_count):
+    """The days whose dates are labelled: every so many, and always the last.
+
+    A regular label closer than half a step to the last day's makes way for
+    it: side by side the two run into each other (#4087).
+    """
+    step, final = max(1, day_count // 8), day_count - 1
+    regular = [day for day in range(0, final, step) if 2 * (final - day) >= step]
+    return [*regular, final]
+
+
 @contextmanager
 def rendering_style():
     """Serialize global plotting state for both charts and paginated text PDFs."""
@@ -443,9 +454,7 @@ def _draw(figure, document, layout, charts=CHARTS):
         else "Campaign date"
     )
     if dates:
-        ticks = sorted(
-            {0, len(dates) - 1} | set(range(0, len(dates), max(1, len(dates) // 8)))
-        )
+        ticks = date_ticks(len(dates))
         last.set_xticks(
             ticks,
             [

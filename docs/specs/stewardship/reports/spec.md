@@ -630,7 +630,9 @@ zero. It is scaled to that panel's own values, with a top at the largest value
 plus about 10% headroom, and its ticks step by round 1, 2 or 5 multiples. No
 axis stretches to the eligible Family total, which would flatten the bars and
 line; the eligible total is not drawn (the table's participation column still
-states it per day). The date labels appear once, under the last panel.
+states it per day). The date labels appear once, under the last panel: at even
+steps and always the last day, without a regular one so close to it that the
+two would overlap ([#4087](https://github.com/epiphany40223/parishkit/issues/4087)).
 
 The chart image draws no source snapshot, request time or other provenance
 text. By Administrator decision
