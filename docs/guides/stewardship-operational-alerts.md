@@ -151,7 +151,11 @@ category on a reviewed event, and never opens an incident or sends mail:
   sign-in didn't finish because Google didn't answer the server, or answered
   with a failure of its own. `error_class` names the error's type, such as
   `requests.exceptions.ReadTimeout` for no answer in time; one that ends in
-  `GoogleFailed` is an answer. A few lines need nothing: the person tries again.
+  `GoogleFailed` is an answer. One that ends in `GoogleBusy` means that too many
+  sign-ins were already waiting for Google
+  ([#4109](https://github.com/epiphany40223/parishkit/issues/4109)); each web
+  process logs at most one of these a minute, however many people were turned
+  away. A few lines need nothing: the person tries again.
   If they keep coming, check the server's way to `oauth2.googleapis.com` and
   `www.googleapis.com`, and Google's status page. Such tries lock no network
   out.

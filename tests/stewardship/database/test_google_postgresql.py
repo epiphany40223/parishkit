@@ -13,6 +13,7 @@ from django.db.models import F
 from django.test import Client
 from requests import ReadTimeout
 
+from parishkit.stewardship.accounts import google_places
 from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.accounts.sessions import cleanup_admin_sessions
 from parishkit.stewardship.audit.models import AuditEvent
@@ -1167,6 +1168,28 @@ def test_googles_failure_does_not_lock_the_room_out(auth_service, monkeypatch, a
         assert b"Try signing in again" in response.content
     assert len(asked) == tries and counted(limiter) == [0, 0]
     assert limiter.client.zcard(limit_key(limiter, "window:admin_start")) == tries
+    assert not PortalSession.objects.exists()
+
+
+def test_a_sign_in_without_a_place_at_google_can_start_again(auth_service, monkeypatch):
+    """#4109: turned away before Google is asked, it counts nowhere and its
+    state is used up; the same browser's next start reaches Google."""
+    limiter = auth_service.limiter
+    asked = answer_tokens(monkeypatch, (503, ""))
+    monkeypatch.setattr(google_places, "WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(google_places, "_places", google_places.Places(1))
+    client = Client(enforce_csrf_checks=True)
+    query = {"code": "synthetic", "state": start(client)["state"][0]}
+    with google_places.google_place():
+        refused = client.get("/admin/oauth/callback", query)
+    again = client.get("/admin/oauth/callback", query)
+    for response in (refused, again):
+        assert response.status_code == 403
+        assert b"Try signing in again" in response.content
+    assert asked == [] and counted(limiter) == [0, 0]
+    query["state"] = start(client)["state"][0]
+    client.get("/admin/oauth/callback", query)
+    assert len(asked) == 1 and counted(limiter) == [0, 0]
     assert not PortalSession.objects.exists()
 
 

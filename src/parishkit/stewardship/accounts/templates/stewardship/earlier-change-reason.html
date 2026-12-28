@@ -1,0 +1,5 @@
+{% load i18n %}{% comment %}
+  What an earlier change waits for (#4103), after the sentence that names it:
+  nothing when it isn't known. ``wait`` is the accounts.change_waits.MailWait of
+  the change behind it, and ``may_settle`` is change-wait.html's.
+{% endcomment %}{% if not wait.known %}{% elif not wait.unsettled %} {% translate "Emails it affects are still being sent." %}{% else %} {% blocktranslate trimmed count counter=wait.unsettled %}An email it affects is marked Not sure it arrived.{% plural %}Some emails it affects are marked Not sure it arrived.{% endblocktranslate %}{% if not may_settle %} {% blocktranslate trimmed count counter=wait.unsettled %}Ask an Administrator to settle it.{% plural %}Ask an Administrator to settle them.{% endblocktranslate %}{% endif %}{% endif %}

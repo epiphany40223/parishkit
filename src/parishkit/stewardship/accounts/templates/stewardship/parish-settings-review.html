@@ -14,5 +14,5 @@ is applied. A review lasts fifteen minutes, as every review does.
 {% endcomment %}<div data-review-answer data-review-done="{% translate 'Parish settings changed.' %}">
 {% include "stewardship/components/compact-review.html" with changes=review.changes summary_id="parish-review-summary" %}
 {% for note in review.notes %}<p class="notice" role="note">{{ note }}</p>{% endfor %}
-{% reviewapply id="parish-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+{% reviewapply id="parish-review-apply" change=True %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

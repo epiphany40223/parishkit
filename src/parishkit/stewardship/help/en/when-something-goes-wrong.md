@@ -69,6 +69,7 @@ site: use the bulletin or your usual parish email. For the other Families:
    text can't be applied, and you can't resume.
 3. Correct the text on [Pages and emails](page:content_catalog), under
    **Emails**. Wait until the change says Applied. If it waits, it says why.
+   Another mistake? Correct it only after that.
 4. Go back, choose **Preview resume** and confirm. They get the new text.
 
 - **The reply address is wrong:** pause, correct **Reply-to address** on

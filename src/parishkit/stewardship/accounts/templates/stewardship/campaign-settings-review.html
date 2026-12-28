@@ -42,5 +42,5 @@ it is heard as the dialog opens.
 {% if review.leaders %}<p class="notice" role="note" id="campaign-review-leaders">{{ review.leaders.words }}{% if review.leaders.as_of %} {% translate "ParishSoft data as of" %} <time datetime="{{ review.leaders.as_of|instant }}" data-local-instant>{{ review.leaders.as_of|instant }}</time>.{% endif %}</p>{% endif %}
 {% for note in review.notes %}<p class="notice" role="note">{{ note }}</p>{% endfor %}
 {% if not review.compact %}<p>{% if review.changes|length > 1 %}{% translate "These changes apply together, or none do." %} {% endif %}{% if review.past.sends == 'now' %}{% translate "Nothing changes until you choose Apply and send." %}{% else %}{% translate "Nothing changes until you choose Apply." %}{% endif %}</p>{% endif %}
-{% reviewapply id="campaign-review-apply" confirm=confirm_kind %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+{% reviewapply id="campaign-review-apply" confirm=confirm_kind change=True %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>
