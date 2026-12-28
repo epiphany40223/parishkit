@@ -2466,6 +2466,10 @@ def test_problems_after_the_start_fail_the_run_and_name_them(tmp_path, mode):
     assert f"the public address does not serve the sign-in page {page}: " in output
     # The other services were still started.
     assert any("up --detach --wait worker" in call for call in calls)
+    # And web, so it is not called stopped (#4086).
+    assert "Failed with web stopped" not in output
+    assert "==> Failed: web was started, but was not seen healthy." in output
+    assert " -p stewardship stop web\n    Re-run " in output
 
 
 @pytest.mark.parametrize(
@@ -7169,7 +7173,9 @@ def test_an_upload_that_runs_refuses_before_anything_stops(tmp_path, mode):
 
 @pytest.mark.parametrize("down", [True, False], ids=["down", "up"])
 def test_ending_a_copy_that_hangs_names_the_variable(tmp_path, down):
-    """Ctrl-C during the hours a copy may take, only where the site is down."""
+    """Ctrl-C during the hours a copy may take, only where the site is down.
+
+    From another computer that ends the view alone (#4086)."""
     _, log = interrupted_run(
         tmp_path,
         signal.SIGINT,
@@ -7180,7 +7186,8 @@ def test_ending_a_copy_that_hangs_names_the_variable(tmp_path, down):
         web_down=1 if down else "",
     )
     assert (NAMED in log) is down
-    assert ("Ctrl-C ends it" in log) is down
+    assert ("Ctrl-C on this server itself ends it" in log) is down
+    assert ("From another computer it ends only the view" in log) is down
 
 
 def test_a_manifest_without_its_keys_is_no_backup(tmp_path):

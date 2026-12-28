@@ -189,6 +189,8 @@ stuck_on_internet=0
 copy_missing=0
 # By hand: the online services that did not run although web did (step 1).
 idle=()
+# Whether this run has started web (step 6): it may then run, though unhealthy.
+web_tried=0
 # Where the last lines send whoever rolls back a run that left web down.
 roll_back="runbook, Rollback"
 # What those lines say of a web that started healthy.
@@ -380,7 +382,12 @@ finish() {
                 [ -z "$updater_next" ] || tell "$updater_next" ;;
             offline)
                 stop_unseen_web
-                tell "==> Failed with web stopped: caddy serves the maintenance page."
+                if [ "$web_tried$under_update" = 10 ]; then
+                    tell "==> Failed: web was started, but was not seen healthy. If visitors see errors and not"
+                    tell "    the maintenance page, stop it: ${dc[*]} stop web"
+                else
+                    tell "==> Failed with web stopped: caddy serves the maintenance page."
+                fi
                 if [ "$mode" = rollback ]; then
                     tell "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
                     tell "    refused, see the runbook's Rollback section (a field the newer release added)."
@@ -3112,7 +3119,7 @@ elif [ "$recorded" = true ] && has_command "$running_commands" upload &&
         uploaded=""
         stuck_on_internet=1
         [ "$resumed$under_update$profile" != 10production ] ||
-            echo "    on a bad internet connection this can take hours; Ctrl-C ends it, and the last lines then say how to go on"
+            echo "    on a bad internet connection this can take hours. Ctrl-C on this server itself ends it, and the last lines then say how to go on. From another computer it ends only the view ($runbook, \"If an upgrade was interrupted\")"
         if oneoff "$uploader_limit" "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
             --wait-lock "$copy_wait" --require-digest "$digest" >/dev/null; then
@@ -3503,7 +3510,7 @@ rm -rf "$root/cache/static.next"
 echo "    replaced tree kept at $aside"
 
 step "6. Starting web"
-web_ok=0
+web_ok=0 web_tried=1
 compose_quiet "$up_limit" "starting web" up --detach --wait --wait-timeout "$wait_timeout" web && web_ok=1
 if ! caddyfile_loaded; then
     echo "    Caddyfile changed: recreating caddy"

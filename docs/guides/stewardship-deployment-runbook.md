@@ -999,7 +999,9 @@ failure before `web` stops brings only the background services back; a
 failure after `web` stops but before the retarget starts every online
 service of the current file again; a failure from the retarget on leaves
 `caddy`'s maintenance page up and says to re-run with the same digest or
-roll back. Every step is timed, and the log is also kept on the host as
+roll back. If `web` had started by then but never became healthy, visitors may
+see errors instead of that page: stop it with the command the last lines give.
+Every step is timed, and the log is also kept on the host as
 `/var/log/stewardship-upgrade-TIMESTAMP.log`, with the backup's result
 appended to `/var/log/stewardship-backup.log`.
 
@@ -1034,7 +1036,20 @@ repeat, it means the first run's set.
 If the repeat instead ends with `The backup did not complete with its
 off-host copy; abandoning the upgrade`, the maintenance page stays up and
 nothing is started; read the backup and uploader lines above it (also in
-`stewardship-backup.log`). Until step 4's `database-grants` runs, the new
+`stewardship-backup.log`).
+
+First rule out a simple cause, since a restore drops what Families sent after
+the first run's backup: `df -h` must show free space on the disk that holds the
+runtime root, and `docker ps` must show `postgres` as healthy. If the disk is
+full, free space and repeat the upgrade. Never delete anything under the
+runtime root for that, above all no backup set: the first run's is the way
+back. Never run a `docker ... prune` either: it can remove the release you may
+have to go back to. Move large files that are not ParishKit's, or enlarge the
+disk. If PostgreSQL does not run, see [Service images](#service-images-3126).
+Don't restore for either. Go on here only if the disk has space, PostgreSQL is
+healthy, and the repeat ends the same way again.
+
+Until step 4's `database-grants` runs, the new
 release's backup and uploader work against the previous release's grants
 and tables. So restore the first run's set with the previous release
 ([Rollback](#rollback)) when:

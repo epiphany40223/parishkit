@@ -1655,13 +1655,13 @@ def test_a_web_that_fails_after_its_start_is_not_said_to_serve(tmp_path, run, nt
     assert "caddy serves the maintenance page" not in output
 
 
-def test_a_web_that_never_started_is_not_said_to_be_up(tmp_path):
-    """By hand, with no list of services either: the maintenance page shows."""
+def test_a_web_that_was_never_healthy_is_not_said_to_be_up(tmp_path):
+    """By hand, with no list of services either: nor is it said to be stopped."""
     _, output, _ = by_hand(
         tmp_path, status=1, web_fail=1, refused="2,3  config --services"
     )
     assert CHECKS["services"][3] in output
-    assert "Failed with web stopped: caddy serves the maintenance page." in output
+    assert "Failed: web was started, but was not seen healthy." in output
     assert "web started healthy" not in output
 
 
