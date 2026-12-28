@@ -146,6 +146,19 @@ category on a reviewed event, and never opens an incident or sends mail:
   the server's clock is behind, `jwt.exceptions.ExpiredSignatureError` when it
   is ahead by more than an hour. On the server, `timedatectl` shows the time
   and whether it is synchronized; correct it. Nothing needs restarting.
+- `sign_in_failed_at_google` (on `unstructured_log_suppressed`,
+  [#4105](https://github.com/epiphany40223/parishkit/issues/4105)): an Admin
+  sign-in didn't finish because Google didn't answer the server, or answered
+  with a failure of its own. `error_class` names the error's type, such as
+  `requests.exceptions.ReadTimeout` for no answer in time; one that ends in
+  `GoogleFailed` is an answer. One that ends in `GoogleBusy` means that too many
+  sign-ins were already waiting for Google
+  ([#4109](https://github.com/epiphany40223/parishkit/issues/4109)); each web
+  process logs at most one of these a minute, however many people were turned
+  away. A few lines need nothing: the person tries again.
+  If they keep coming, check the server's way to `oauth2.googleapis.com` and
+  `www.googleapis.com`, and Google's status page. Such tries lock no network
+  out.
 - `update_runs_limited` (on `unstructured_log_suppressed`,
   [#3214](https://github.com/epiphany40223/parishkit/issues/3214)): the worker
   put ten of the updater's runs into System logs in 24 hours, the most it

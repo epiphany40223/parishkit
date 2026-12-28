@@ -29,5 +29,5 @@ every review does.
 {% if review.made.left %}<div class="campaign-setup-page"><p>{% translate "Not taken over, because of what you chose:" %}</p>
 {% include 'stewardship/campaign-setup-lines.html' with lines=review.left %}</div>{% endif %}
 {% elif review.content %}<p>{% blocktranslate trimmed count count=review.content %}It starts with {{ count }} page or email in the default text.{% plural %}It starts with {{ count }} pages and emails in the default text.{% endblocktranslate %}</p>{% endif %}
-{% reviewapply id="campaign-create-review-apply" %}{% if review.made %}<input type="hidden" name="from_file" value="1">{% endif %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+{% reviewapply id="campaign-create-review-apply" change=True %}{% if review.made %}<input type="hidden" name="from_file" value="1">{% endif %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

@@ -169,7 +169,10 @@ def assert_unmaterialized_backlog(item):
         binding, _ = commands.preview_pause(
             *item.arguments, reason="Check complete backlog"
         )
-        with campaign_transaction(item.campaign.pk, correlation_id=uuid4()):
+        with (
+            campaign_transaction(item.campaign.pk, correlation_id=uuid4()),
+            transaction.atomic(),
+        ):
             DeliveryControlCommand.objects.create(**raw_values(item, binding))
             impact = commands.family_recovery_impact(item.campaign.pk)
             assert impact["selected"] == deliverable

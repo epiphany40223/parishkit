@@ -66,7 +66,10 @@ has one fixed page; the reason within a kind is never shown:
    in a URL, query string or cookie, and logged no further than the existing
    named refusal ([#953](https://github.com/epiphany40223/parishkit/issues/953)).
 2. **Sign-in didn't finish** (heading). Google sign-in did not complete: it
-   was cancelled at Google, the provider returned an error, the OAuth state
+   was cancelled at Google, the provider returned an error or didn't answer,
+   too many sign-ins were
+   [waiting for it](../architecture/spec.md#identity-and-session-security)
+   ([#4109](https://github.com/epiphany40223/parishkit/issues/4109)), the OAuth state
    was expired, reused or already spent, or the recovery epoch changed
    during the sign-in. The page says "Signing in with Google didn't
    complete. This can happen if it was cancelled, the sign-in page was open
@@ -10377,6 +10380,13 @@ focus. The panel's polling never replaces it. In this order it says:
   the applied configuration request that added the email's current text is
   known (a portal Administrator's change); otherwise the line is left out.
 
+When an earlier change of something else still waits, a warning says so before
+the final line, since the send's own schedule change would then fail: which
+change, what it waits for, and to choose Keep it stopped and Send to the rest
+again once that change is finished
+([a change behind another](../ui-conventions/spec.md#review-apply-and-change-status),
+[#4103](https://github.com/epiphany40223/parishkit/issues/4103)).
+
 Then, when it can be confirmed, the final line: "Nothing is sent until you
 choose Send to 590 Families. If something is still wrong, Stop this send
 works on the new send too." When it cannot, one notice says why instead,
@@ -12156,9 +12166,9 @@ the version it was opened at when it is drawn again for a refused value. As for
 [a text](#pages-and-emails), the installer applies a change only over the
 configuration that it was recorded on: when two changes are recorded before either
 is installed, the second fails, and a new Review on the page that is still open
-goes on. The failed change says so to its maker, for every kind of change: "If the
-page where you made it is still open, go back to it and review the change again.
-Otherwise start the change again."
+goes on. The failed change says so to its maker, for every kind of change, and
+names the one that was applied first
+([a change behind another](../ui-conventions/spec.md#review-apply-and-change-status)).
 
 #### Name from ParishSoft
 

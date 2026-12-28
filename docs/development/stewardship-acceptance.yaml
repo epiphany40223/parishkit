@@ -30,6 +30,7 @@ sections:
     "Web security and privacy": [ARC-03, ARC-07]
     "Public information pages": [ARC-03, ARC-07]
     "Availability and performance": [ARC-08]
+    "Lost transactions": [ARC-08]
     "Work-order lock scope": [ARC-08]
     "Invariants": [ARC-08]
     "Design": [ARC-08]

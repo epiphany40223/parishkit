@@ -11,6 +11,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.jobs.dispatch import Handler, RecoveryPlan
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.outcome_storage import store_outcome
 from parishkit.stewardship.jobs.ownership import lock_task_claim
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
@@ -195,7 +196,7 @@ def _execute(execution, *, credential_path, public_origin=""):
                 )
             return
         outcome = DeliveryOutcome.UNKNOWN
-    result = finish_submission(row.pk, execution.claim, outcome)
+    result = store_outcome(partial(finish_submission, row.pk, execution.claim, outcome))
     execution.transition(
         "complete" if result.state == "accepted" else "permanent_failure"
     )

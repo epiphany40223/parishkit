@@ -20,7 +20,7 @@ import pytest
 from django.db import connection, connections
 from django.utils.html import escape
 
-from parishkit.stewardship.accounts import configuration_models
+from parishkit.stewardship.accounts import change_waits, configuration_models
 from parishkit.stewardship.accounts import family_send_rest_commands as rests
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
@@ -1211,6 +1211,46 @@ def test_a_pending_change_to_the_email_refuses_send_to_the_rest(
         assert refused.status_code == 409
         assert escape(str(rests.CHANGE_WAITING)) in refused.content.decode()
     assert not requested().exists()
+
+
+def test_send_to_the_rest_says_that_another_change_waits(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A change of something else still waits: the preview says so above its
+    button, since Send to the rest is recorded behind it and then fails, with
+    nothing sent (#4103)."""
+    harness, path = families
+    admin, _ = signed_in()
+    _, _, later = stopped_after_first(harness, path, monkeypatch)
+    monkeypatch.setattr(change_waits, "WAITING_SECONDS", 0)
+    with campaign_clock(later):
+        body = post(admin, action="rest_preview").content.decode()
+        assert "data-review-earlier" not in body
+        parish = harness.service.store.active().document()["sections"]["parish"][0]
+        first = pending_change(
+            harness,
+            [
+                {
+                    "operation": "update",
+                    "section": "parish",
+                    "id": parish["id"],
+                    "values": {"name": "Another name"},
+                }
+            ],
+        )
+        body = post(admin, action="rest_preview").content.decode()
+        notice = body.index("data-review-earlier")
+        assert notice < body.index("data-rest-final")
+        assert "Choose Keep it stopped." in body[notice:]
+        token = token_of_body(body)
+        assert post(admin, action="rest_confirm", token=token).status_code == 200
+        rest = requested().get().pk
+        assert install(harness, first.request_id).state == "applied"
+        assert install(harness, rest).failure_code == "stale_base"
+        assert offer_state(admin.get(PAGE).content.decode()) == "ready"
 
 
 def test_pk_admin_post_sends_to_the_rest_as_the_page_does(

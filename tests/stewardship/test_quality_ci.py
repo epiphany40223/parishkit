@@ -23,6 +23,7 @@ import io
 import itertools
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -406,11 +407,21 @@ def repository(tmp_path):
     return root
 
 
-def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=2):
+def artifacts(
+    root,
+    tmp_path,
+    monkeypatch,
+    *,
+    nodes=None,
+    contexts=False,
+    count=2,
+    measured=True,
+):
     """Produce genuine raw coverage for opposite branches in separate jobs.
 
     With ``contexts``, job N's execution is recorded as test ``nodes[N]``.
-    Each carrier partition of ``count`` holds its own baseline parts.
+    Each carrier partition of ``count`` holds its own baseline parts. Without
+    ``measured`` the jobs are a pull request's, with no coverage (#4088).
     """
     directory = tmp_path / "artifacts"
     if nodes is None:
@@ -424,14 +435,16 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=
         if parts:
             write_baseline(output, parts=parts)
         data = output / "coverage.data"
-        cov = Coverage(data_file=str(data), branch=True, config_file=False)
-        cov.start()
-        if contexts:
-            cov.switch_context(f"{nodes[index]}|run")
-        for path in sorted((root / "src").rglob("*.py")):
-            exec(compile(path.read_text(), str(path), "exec"), {"value": index == 1})
-        cov.stop()
-        cov.save()
+        if measured:
+            cov = Coverage(data_file=str(data), branch=True, config_file=False)
+            cov.start()
+            if contexts:
+                cov.switch_context(f"{nodes[index]}|run")
+            for path in sorted((root / "src").rglob("*.py")):
+                code = compile(path.read_text(), str(path), "exec")
+                exec(code, {"value": index == 1})
+            cov.stop()
+            cov.save()
         selected = partition(nodes, index, count)
         # As run_shard leaves it for a partition that used no snapshot.
         (output / SNAPSHOT_USE).touch()
@@ -453,15 +466,35 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=
                     "count": count,
                     "baseline": bool(parts),
                     "baseline_sha256": baseline_digests(output, parts) if parts else [],
+                    "coverage": measured,
                     "root": str(root),
                     "tree": tree_digest(root),
-                    "data_sha256": hashlib.sha256(data.read_bytes()).hexdigest(),
+                    "data_sha256": (
+                        hashlib.sha256(data.read_bytes()).hexdigest()
+                        if measured
+                        else None
+                    ),
                     "tests_sha256": hashlib.sha256(tests.read_bytes()).hexdigest(),
                     "snapshot_use_sha256": hashlib.sha256(b"").hexdigest(),
                 }
             )
         )
     return directory
+
+
+# The gate's completeness checks are the same for a full run, which goes on
+# to combine coverage, and for a pull request, which measures none (#4088).
+BOTH_GATES = pytest.mark.parametrize(
+    "measured", [True, False], ids=["full-run", "pull-request"]
+)
+
+
+def gate(root, directory, report, count, measured):
+    """Check evidence as the gate of a full run or of a pull request does."""
+    if measured:
+        ci.combine(root, directory, report, count)
+    else:
+        ci.account(root, directory, count, coverage=False)
 
 
 @pytest.mark.parametrize("count", [2, 3, 4])
@@ -480,15 +513,104 @@ def test_real_coverage_union(repository, tmp_path, monkeypatch, capsys, count):
     assert (directory / "1/coverage.data").is_file()
 
 
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_complete_unmeasured_evidence_is_accounted_for(
+    repository, tmp_path, monkeypatch, capsys, count
+):
+    """The evidence that the refusal tests below spoil passes as it is, also
+    when the gate splits the baseline itself (#4088)."""
+    directory = artifacts(
+        repository, tmp_path, monkeypatch, count=count, measured=False
+    )
+    ci.account(repository, directory, count, coverage=False)
+    printed = capsys.readouterr().out
+    assert f"All 20 database tests accounted for across {count} shards" in printed
+    assert "All 30 baseline tests accounted for" in printed
+
+
+def workflow_step(command):
+    """The one step of the database gate that runs this quality_ci command."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    steps = jobs["stewardship-postgresql"]["steps"]
+    (step,) = [s for s in steps if f"quality_ci {command} " in s.get("run", "")]
+    return step
+
+
+def test_a_pull_requests_gate_accounts_for_every_test_without_coverage(
+    repository, tmp_path, monkeypatch, capsys
+):
+    """The workflow's own command passes on complete unmeasured evidence of
+    the full partition count, says so, and writes nothing (#4088); with one
+    partition's artifact gone it fails."""
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(99)]
+    count = sharding.DATABASE_PARTITIONS
+    made = artifacts(
+        repository, tmp_path, monkeypatch, nodes=nodes, count=count, measured=False
+    )
+    split = tmp_path / "baseline-splits/stewardship-baseline-split-validate"
+    split.mkdir(parents=True)
+    ci.write_baseline_split(repository, split / ci.BASELINE_SPLIT)
+    made.rename(tmp_path / "stewardship-shards")
+    command = workflow_step("account")["run"].replace("$RUNNER_TEMP", str(tmp_path))
+    words = shlex.split(command)
+    assert words[:3] == ["python", "-m", "parishkit.stewardship.quality_ci"]
+    assert int(words[words.index("--count") + 1]) == count
+    monkeypatch.chdir(repository)
+    before = sorted(tmp_path.rglob("*"))
+    assert ci.main(words[3:]) == 0
+    printed = capsys.readouterr().out
+    assert f"All 99 database tests accounted for across {count} shards" in printed
+    assert "All 30 baseline tests accounted for" in printed
+    assert "Coverage was not measured" in printed and "%" not in printed
+    assert sorted(tmp_path.rglob("*")) == before
+    (tmp_path / "stewardship-shards/17/receipt.json").unlink()
+    assert ci.main(words[3:]) == 2
+    assert "accounted for" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "extra", [["--report", "r"], ["--map", "m"], ["--no-coverage"], ["--index", "1"]]
+)
+def test_account_takes_no_option_of_another_command(tmp_path, extra):
+    """account neither measures nor reports, so it refuses such options."""
+    with pytest.raises(SystemExit):
+        ci.main(["account", "--count", "2", "--input", str(tmp_path), *extra])
+
+
+@pytest.mark.parametrize("measured", [True, False])
+def test_a_gate_refuses_one_partition_of_the_other_kind(
+    repository, tmp_path, monkeypatch, measured
+):
+    """A run measures every partition or none: one receipt that says
+    otherwise, or that does not say, is another run's (#4088). A receipt
+    without the field counts as measured."""
+    directory = artifacts(repository, tmp_path, monkeypatch, measured=measured)
+    path = directory / "2/receipt.json"
+    receipt = json.loads(path.read_text())
+    path.write_text(json.dumps({**receipt, "coverage": not measured}))
+    with pytest.raises(ValueError, match="incompatible"):
+        gate(repository, directory, tmp_path / "combined.json", 2, measured)
+    if not measured:
+        del receipt["coverage"]
+        path.write_text(json.dumps(receipt))
+        with pytest.raises(ValueError, match="incompatible"):
+            gate(repository, directory, tmp_path / "combined.json", 2, measured)
+
+
+@BOTH_GATES
 @pytest.mark.parametrize(
     "problem",
     ["missing", "digest", "share", "overlap", "unrun", "parts", "receipt_count"],
 )
-def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, problem):
-    """combine proves the baseline parts ran every collected test exactly
+def test_incomplete_baseline_evidence_fails(
+    repository, tmp_path, monkeypatch, problem, measured
+):
+    """Either gate proves the baseline parts ran every collected test exactly
     once (#1205): a missing, altered, partial or overlapping part, a test
     no part ran, or a different split all fail, even with matching digests."""
-    directory = artifacts(repository, tmp_path, monkeypatch)
+    directory = artifacts(repository, tmp_path, monkeypatch, measured=measured)
     path = directory / "1/receipt.json"
     receipt = json.loads(path.read_text())
     first = ci.baseline_evidence(directory / "1", 1)
@@ -505,7 +627,7 @@ def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, p
         )
         receipt["baseline_sha256"] = baseline_digests(directory / "1")
     elif problem == "unrun":
-        # combine's own collection holds a test that no part collected.
+        # The gate's own collection holds a test that no part collected.
         extra = BASELINE + ["tests/test_b.py::test_unrun"]
         monkeypatch.setattr(ci, "baseline_collection", lambda root: sorted(extra))
     elif problem == "parts":
@@ -523,7 +645,7 @@ def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, p
         receipt["baseline_sha256"].pop()
     path.write_text(json.dumps(receipt))
     with pytest.raises((ValueError, OSError)):
-        ci.combine(repository, directory, tmp_path / "combined.json", 2)
+        gate(repository, directory, tmp_path / "combined.json", 2, measured)
 
 
 def test_combine_checks_the_parts_against_a_given_split(
@@ -652,16 +774,19 @@ def test_the_combined_report_is_coverages_own(repository, tmp_path, monkeypatch)
     assert len(ours["files"]) == 4
 
 
+@BOTH_GATES
 @pytest.mark.parametrize("count", [3, 4])
 @pytest.mark.parametrize("problem", ["missing", "moved", "short"])
 def test_the_carriers_must_together_run_every_part(
-    repository, tmp_path, monkeypatch, problem, count
+    repository, tmp_path, monkeypatch, problem, count, measured
 ):
     """With two carriers or three, each must bring exactly its own parts'
     evidence: a last carrier without them, one of its parts moved to the
     first, or a self-consistent part that ran less than its share all fail
     (#2707, #3856)."""
-    directory = artifacts(repository, tmp_path, monkeypatch, count=count)
+    directory = artifacts(
+        repository, tmp_path, monkeypatch, count=count, measured=measured
+    )
     carrier = ci.carriers(count)
     assert carrier == count - 1
     path = directory / f"{carrier}/receipt.json"
@@ -688,7 +813,7 @@ def test_the_carriers_must_together_run_every_part(
         )
     path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError):
-        ci.combine(repository, directory, tmp_path / "combined.json", count)
+        gate(repository, directory, tmp_path / "combined.json", count, measured)
 
 
 def test_partition_two_cannot_claim_baseline_evidence(
@@ -1257,11 +1382,45 @@ def test_nodes_digest_is_order_free_and_unambiguous():
         "outside",
         "report_exists",
         "baseline",
+        "extra",
+        "unfinished",
+        "subset",
     ],
 )
 def test_incomplete_evidence_fails(repository, tmp_path, monkeypatch, problem):
     """Reject incomplete/mismatched execution, source or raw coverage artifacts."""
-    directory = artifacts(repository, tmp_path, monkeypatch)
+    refuse_evidence(repository, tmp_path, monkeypatch, problem, measured=True)
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "missing",
+        "duplicate",
+        "stale",
+        "data",
+        "tests",
+        "selection",
+        "universe",
+        "count",
+        "schema",
+        "baseline",
+        "extra",
+        "unfinished",
+        "subset",
+    ],
+)
+def test_a_pull_requests_incomplete_evidence_fails(
+    repository, tmp_path, monkeypatch, problem
+):
+    """The same without coverage (#4088), but for what only coverage records:
+    the paths of the measured sources ("outside") and its report."""
+    refuse_evidence(repository, tmp_path, monkeypatch, problem, measured=False)
+
+
+def refuse_evidence(repository, tmp_path, monkeypatch, problem, measured):
+    """Spoil complete evidence in one way and require the gate to refuse it."""
+    directory = artifacts(repository, tmp_path, monkeypatch, measured=measured)
     path = directory / "2/receipt.json"
     receipt = json.loads(path.read_text())
     report = tmp_path / "combined.json"
@@ -1271,14 +1430,24 @@ def test_incomplete_evidence_fails(repository, tmp_path, monkeypatch, problem):
         receipt["index"] = 1
     elif problem == "stale":
         (repository / "src/parishkit/shared.py").write_text("answer = 3\n")
-    elif problem == "data":
+    elif problem == "data" and measured:
         (directory / "2/coverage.data").write_bytes(b"invalid")
+    elif problem == "data":
+        # An unmeasured partition that names coverage data contradicts itself.
+        receipt["data_sha256"] = "0" * 64
+    elif problem == "extra":
+        # One partition's evidence twice, under another name.
+        shutil.copytree(directory / "2", directory / "3")
     elif problem == "tests":
         (directory / "2/tests.json").write_text("{}")
-    elif problem in {"selection", "universe"}:
+    elif problem in {"selection", "universe", "unfinished", "subset"}:
         tests = directory / "2/tests.json"
         evidence = json.loads(tests.read_text())
-        evidence["selected" if problem == "selection" else "universe"].pop()
+        if problem == "subset":
+            evidence["subset"] = evidence["universe"]
+        else:
+            kind = {"selection": "selected", "unfinished": "completed"}
+            evidence[kind.get(problem, problem)].pop()
         tests.write_text(json.dumps(evidence))
         receipt["tests_sha256"] = hashlib.sha256(tests.read_bytes()).hexdigest()
     elif problem in {"count", "schema"}:
@@ -1292,7 +1461,7 @@ def test_incomplete_evidence_fails(repository, tmp_path, monkeypatch, problem):
     if problem != "missing":
         path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError):
-        ci.combine(repository, directory, report, 2)
+        gate(repository, directory, report, 2, measured)
 
 
 # Shard one of eight's baseline parts and their run_child phases, such as

@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import jwt
+import requests
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter, get_adapter
 from allauth.socialaccount.internal import jwtkit, statekit
@@ -75,6 +76,7 @@ from parishkit.stewardship.web.sign_out import is_unfinished, unfinished_redirec
 
 from .admin_session_store import SessionStore as AdminSessionStore
 from .auth_incidents import record_account_refusal, record_login_rejection
+from .google_places import GoogleBusy, busy_line_due, google_place
 from .limiting import Counter, Limiter, LimiterUnavailable
 from .models import OAuthStateConsumption, PolicyEpoch, PortalUser
 from .policy import current_principal
@@ -354,12 +356,40 @@ class GoogleBoundary(DefaultSocialAccountAdapter):
     def pre_social_login(self, request, sociallogin):
         raise ImmediateHttpResponse(denial(sign_in=True))
 
+    def get_requests_session(self):
+        """allauth's session to Google, for tokens and certificates.
+
+        allauth tells a refused code and a failure of Google's apart by
+        nothing but text, so ``google_answered`` looks at each answer first.
+        Each request, its redirects and body included, holds one of the few
+        places for sign-ins at Google (#4109).
+        """
+        session = super().get_requests_session()
+        session.hooks["response"].append(google_answered)
+        ask = session.request
+
+        def request(*args, **kwargs):
+            """allauth's own request with its time limit, once a place is free."""
+            with google_place():
+                return ask(*args, **kwargs)
+
+        session.request = request
+        return session
+
     def on_authentication_error(self, request, provider, **kwargs):
-        """Discard provider exceptions, raw callback parameters and identity hints."""
+        """Discard provider exceptions, raw callback parameters and identity hints.
+
+        What the visitor can bring about counts against the network: an error
+        in the callback's address, a made-up code, a token that doesn't fit.
+        What only this server's clock or Google can does not (#4066, #4105).
+        """
+        error = kwargs.get("exception")
         if kwargs.get("error") == AuthError.CANCELLED:
             raise ImmediateHttpResponse(denial(sign_in=True))
-        if isinstance(kwargs.get("exception"), TokenTimeRefused):
-            raise ImmediateHttpResponse(refused_for_time(request, kwargs["exception"]))
+        if isinstance(error, TokenTimeRefused):
+            raise ImmediateHttpResponse(refused_for_time(request, error))
+        if isinstance(error, requests.RequestException):
+            raise ImmediateHttpResponse(failed_at_google(request, error))
         try:
             delay = record_failure(request)
             response = denial(status=429 if delay else 403, retry=delay, sign_in=True)
@@ -373,6 +403,29 @@ class GoogleBoundary(DefaultSocialAccountAdapter):
 # (sync/accounts/identity.py). The library allows none, so a clock one second
 # slow refused everybody.
 TOKEN_LEEWAY = 60
+
+
+class GoogleFailed(requests.RequestException):
+    """Google answered a sign-in with a failure of its own (#4105)."""
+
+
+def google_answered(response, **kwargs):
+    """Raise ``GoogleFailed`` for an answer that judges nobody's sign-in.
+
+    That is a 429 or a 5xx, and a 200 that isn't a JSON object, such as an
+    empty body or a web page. Every other 4xx is left to allauth and counts,
+    readable or not: Google refuses a made-up or used code with a 400.
+    """
+    status = response.status_code
+    if status == 429 or status >= 500:
+        raise GoogleFailed("Google sign-in is unavailable.")
+    if status == 200:
+        try:
+            readable = isinstance(response.json(), dict)
+        except (ValueError, RecursionError):
+            readable = False
+        if not readable:
+            raise GoogleFailed("Google sign-in is unavailable.")
 
 
 class TokenTimeRefused(OAuth2Error):
@@ -432,12 +485,45 @@ def refused_for_time(request, error):
             }
         ),
     )
+    return _refused_uncounted(request, clock=True)
+
+
+def failed_at_google(request, error):
+    """End a sign-in that Google didn't answer, or answered with a failure.
+
+    Or that found no place to ask Google (``GoogleBusy``, #4109). A burst of
+    those logs one line a minute from each web process.
+
+    Like ``refused_for_time``, it counts neither toward its network's failed
+    callbacks nor in the abuse detector (#4105): else ten tries of a room of
+    Ministry leaders during Google's outage would lock the room out. Nobody
+    learns whether a code was right, and each try used up a one-use state
+    whose start was counted at the address that made it. ``error_class``
+    tells the operator a timeout from a refused connection or an answer.
+    """
+    if not isinstance(error, GoogleBusy) or busy_line_due():
+        LOGGER.warning(
+            "Admin sign-in didn't finish: Google didn't answer, answered with "
+            "a failure, or had too many sign-ins waiting for it.",
+            extra=log_extra(
+                {
+                    "correlation_id": bound_correlation(),
+                    "failure_kind": FailureKind.SIGN_IN_GOOGLE,
+                    "error_class": class_name_of(error),
+                }
+            ),
+        )
+    return _refused_uncounted(request)
+
+
+def _refused_uncounted(request, *, clock=False):
+    """The page of a sign-in whose failure isn't the visitor's, sampled only."""
     mark_recorded(request)
     try:
         record_login_rejection("admin_login_denied")
     except LimiterUnavailable:
         return denial(status=503, retry=5)
-    return denial(sign_in=True, clock=True)
+    return denial(sign_in=True, clock=clock)
 
 
 class SignedGoogleAdapter(GoogleOAuth2Adapter):

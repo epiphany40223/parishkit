@@ -4,13 +4,17 @@ An email that the change affects is still being sent, or is Not sure it
 arrived (#4055). Change status is served at its real address
 (``live_status_components``), and its own reads are answered with the change
 held and then applied; the dialog is New user's, whose change stays pending.
+A second change can't follow one that waits: its review says so first (#4103).
 """
+
+import re
 
 import pytest
 
 from .live_status_components import (
     CHANGE,
     CHANGE_EARLIER,
+    CHANGE_OVERTAKEN,
     CHANGE_SENDING,
     CHANGE_UNSURE,
     CHANGE_UNSURE_SEVERAL,
@@ -22,7 +26,7 @@ from .test_in_place import MARK, MARKED
 from .test_live_status_in_place import answer_reads
 from .test_refusal_levels_in_place import WARNING
 from .test_review_dialog import fill_new, review
-from .user_components import NEW_PENDING, PENDING
+from .user_components import NEW_BEHIND, NEW_PENDING, PENDING
 from .waits import focused, recorded, same_place, styled, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -120,23 +124,24 @@ def test_a_reason_that_comes_back_is_read_out_once(page, component_origin):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 1366])
 @pytest.mark.parametrize(
-    ("address", "link"),
+    ("address", "links"),
     [
-        (CHANGE_SENDING, "pause mail"),
-        (CHANGE_EARLIER, "See the earlier change"),
-        (CHANGE_UNSURE, "Open the email"),
-        (CHANGE_UNSURE_SEVERAL, "Open these emails"),
+        (CHANGE_SENDING, ["pause mail"]),
+        (CHANGE_EARLIER, ["An earlier change", "Open the email"]),
+        (CHANGE_OVERTAKEN, ["An earlier change"]),
+        (CHANGE_UNSURE, ["Open the email"]),
+        (CHANGE_UNSURE_SEVERAL, ["Open these emails"]),
     ],
 )
 def test_the_waiting_change_is_accessible(
-    page, component_origin, axe_source, address, link, width, scheme
+    page, component_origin, axe_source, address, links, width, scheme
 ):
     """Each reason, light and dark: its link, nothing passes the window, and no
     axe violation."""
     open_page(page, component_origin, address, width=width, scheme=scheme)
     styled(page)
     region = page.locator("[data-live-status='configuration']")
-    assert region.get_by_role("link").all_text_contents() == ([link] if link else [])
+    assert region.get_by_role("link").all_text_contents() == links
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert axe_violations(page, axe_source) == []
 
@@ -168,3 +173,58 @@ def test_the_dialog_that_stops_waiting_gives_the_reason(
     assert page.locator(SAID).text_content() == f"{WAITING} {words}"
     visible(line.get_by_role("link", name="See the change's status"))
     assert axe_violations(page, axe_source) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_review_says_first_that_an_earlier_change_waits(
+    page, component_origin, axe_source, width, scheme
+):
+    """The notice comes before the review and is heard with it; its time is the
+    reader's own, its links open a new tab, and Cancel keeps what was typed."""
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.set_viewport_size({"width": width, "height": 720})
+    fill_new(page, component_origin, NEW_BEHIND)
+    styled(page)
+    dialog = review(page)
+    notice = dialog.locator("[data-review-earlier]")
+    visible(notice.get_by_text("If you apply this one now, it fails once"))
+    assert "2026-12-28T" not in notice.inner_text()
+    assert "2026" in notice.locator("time").inner_text()
+    above = dialog.locator("[data-review-body] > *").first
+    assert above.get_attribute("id") == "review-earlier-change"
+    assert dialog.get_attribute("aria-describedby") == (
+        "review-earlier-change user-review-summary"
+    )
+    links = notice.get_by_role("link")
+    assert links.all_text_contents() == [
+        "An earlier change (new tab)",
+        "Open the email (new tab)",
+    ]
+    for link in links.all():
+        assert link.get_attribute("target") == "_blank"
+    visible(dialog.get_by_role("button", name="Apply"))
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert axe_violations(page, axe_source) == []
+    dialog.get_by_role("button", name="Cancel").click()
+    assert page.get_by_label("Email", exact=True).input_value() == "new@example.org"
+    assert page.get_by_label("Name", exact=True).input_value() == "Smith, Ann"
+
+
+def test_the_dialog_says_that_the_earlier_change_was_applied(page, component_origin):
+    """A change that fails while its dialog is open names the one applied first,
+    with the time in the reader's own form."""
+    page.set_viewport_size({"width": 1366, "height": 900})
+    page.clock.install()
+    fill_new(page, component_origin, NEW_PENDING)
+    accept = review(page).get_by_role("button", name="Apply")
+    answer_reads(page, component_origin, PENDING, CHANGE_OVERTAKEN)
+    with page.expect_response(lambda answer: answer.url.endswith(PENDING)):
+        accept.click()
+    line = page.locator(ERROR_LINE)
+    for _ in range(10):
+        page.clock.fast_forward(2000)
+        if line.is_visible():
+            break
+    visible(line.get_by_text("was applied first, so this one was not applied"))
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T", line.inner_text())

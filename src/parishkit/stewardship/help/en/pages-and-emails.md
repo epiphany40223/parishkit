@@ -51,7 +51,9 @@ Families who already got it don't get it again, and a
 
 The change waits while an email it affects is still being sent, or is marked
 [Not sure it arrived](help:glossary#not-sure).
-[Change status](help:change-status) says so.
+[Change status](help:change-status) says so. If you correct the
+email again before it is applied, the second correction
+[fails](help:change-status#earlier); its review says so.
 
 If the email's send time has passed, the new text goes out to every Family
 still owed it, such as one whose email failed. The review says so, and when:

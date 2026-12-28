@@ -58,9 +58,9 @@ see
 [path-based job skipping](stewardship-test-efficiency.md#path-based-job-skipping)
 ([#626](https://github.com/epiphany40223/parishkit/issues/626)). Such a
 dispatch also runs only the database tests the newest full run's coverage
-ties to the change, without coverage, so a PR checked only by `affected`
-runs meets the coverage floor first at the next full train or release run;
-see
+ties to the change. Neither a pull request nor such a dispatch measures
+coverage ([#4088](https://github.com/epiphany40223/parishkit/issues/4088)), so
+a change meets the coverage floor first at the next full run; see
 [database test selection](stewardship-test-efficiency.md#database-test-selection)
 ([#858](https://github.com/epiphany40223/parishkit/issues/858)). An
 `affected` run is never release evidence.

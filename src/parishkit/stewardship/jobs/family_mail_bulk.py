@@ -38,6 +38,7 @@ back to its savepoint, untouched, and is later handled by the per-task path
 import json
 import logging
 from dataclasses import dataclass, replace
+from functools import partial
 from random import randint
 from time import monotonic, sleep
 from uuid import uuid4
@@ -53,9 +54,10 @@ from parishkit.stewardship.family_delivery import (
 )
 
 from .admission import remembered_scopes
-from .connection_reuse import drop_unusable, release
+from .connection_reuse import release
 from .dispatch import _CLAIMABLE
 from .models import TaskRun
+from .outcome_storage import Patience, open_session, session_lost, store_outcome
 from .ownership import TaskClaim, database_now, lock_task_claim
 from .phases import TaskPhase
 from .storage import TaskNotAdmitted, _locked, _status, change_run
@@ -97,8 +99,8 @@ HOLD_SECONDS = 0.75
 # How long one hint's consumer keeps taking further batches (the drain)
 # before it returns to its queue. Checked before each batch; the process
 # heartbeat is beaten between batches and between sends, so the container's
-# liveness probe (90 s) never sees a drain as silence. Kept short so other
-# work in the same queue is not kept waiting behind a long send.
+# liveness probe (90 s) never sees a drain as silence. Other due mail doesn't
+# wait for its end: it has a turn before each batch (jobs/waiting_mail.py).
 DRAIN_SECONDS = 30
 # How long a drain waits, polling without the lock, for new due work once it
 # finds none (the preparer is usually seconds ahead of the senders), before
@@ -118,7 +120,9 @@ SEND_LEASE_SECONDS = 240
 LEASE_MARGIN_SECONDS = 30
 # No new message is launched later than this after the batch's commit; any
 # message still unsent then is recorded as definitely unsent (retried later).
-SEND_CUTOFF_SECONDS = 150
+# Other mail, a receipt say, waits for the whole batch: at most this and one
+# helper's 30 s. _Size keeps batches small enough to end in time.
+SEND_CUTOFF_SECONDS = 60
 # A message is launched only with at least this much of its provider
 # deadline left; the helper then gets min(30, what is left), like the
 # per-task path's PROVIDER_SECONDS. With less, a slow Gmail could stop
@@ -264,6 +268,32 @@ class _Pace:
     def held(self):
         """Seconds held so far."""
         return monotonic() - self.started
+
+
+class _Size:
+    """How many emails a batch takes: at most B, fewer while Gmail is slow.
+
+    Other mail has its turn only between batches, so a batch should end
+    within SEND_CUTOFF_SECONDS. The last batch's seconds per email say how
+    many fit. Without this a slow batch would meet the cutoff each time, and
+    release and claim again the emails it did not reach.
+    """
+
+    def __init__(self, most):
+        """Nothing is known of the speed yet: start with ``most``."""
+        self.most, self.each = most, 0.0
+
+    def limit(self):
+        """The next batch's size, at least one."""
+        if self.each * self.most <= SEND_CUTOFF_SECONDS:
+            return self.most
+        return max(1, int(SEND_CUTOFF_SECONDS / self.each))
+
+    def sent(self, items, seconds):
+        """Note that a batch took ``seconds`` for its launched ``items``."""
+        launched = sum(item.held is None for item in items)
+        if launched:
+            self.each = seconds / launched
 
 
 def _run_batch(ids, item, *, limit, seconds=None, started=None):
@@ -622,7 +652,7 @@ def delivery_bulk(
     )
     from .outbox_models import OutboxMessage
 
-    batch = settings.send_batch
+    size = _Size(settings.send_batch)
 
     def begin_item(run_id, position, context, current):
         """Claim one message's task and commit its "submitting" state."""
@@ -691,6 +721,7 @@ def delivery_bulk(
         widen what a crash leaves unknown and let early messages' provider
         deadlines run out before their turn to be sent.
         """
+        batch = size.limit()
         ids = _candidates(
             TASK_TYPE, batch * 2, exclude, purposes=BULK_PURPOSES, first=first
         )
@@ -812,6 +843,7 @@ def delivery_bulk(
                 item.stats.update(submit_ms=elapsed_ms(calling), **session.take_stats())
             _observe(item.result, item.family_id)
             row.note(item.message_id, item.family_id, item.result)
+        size.sent(context["items"], monotonic() - claimed)
         held = [item for item in context["items"] if item.held]
         if held:
             DEBUG.debug(
@@ -926,8 +958,12 @@ def delivery_bulk(
             ).exists()
         )
 
-    def run(run_id, *, stop=None, owner=None, pulse=None):
-        """Drain due Family mail in batches, then return to the hint path."""
+    def run(run_id, *, stop=None, owner=None, pulse=None, waiting=None):
+        """Drain due Family mail in batches, then return to the hint path.
+
+        ``waiting`` (jobs/waiting_mail.py) sends the other due emails, such as
+        receipts, before each batch.
+        """
         if connection.in_atomic_block:
             raise RuntimeError("Bulk sending must own its transactions.")
         current = owner or handler
@@ -971,6 +1007,8 @@ def delivery_bulk(
         try:
             if not hinted_bulk(run_id):
                 return 0
+            if waiting is not None:
+                step = waiting.beside(step, BULK_PURPOSES, stop=stop, pulse=pulse)
             return _drain(step, stop, pulse)
         finally:
             release()
@@ -988,14 +1026,26 @@ def record_outcomes(items, finish_item, *, label="Family mail"):
     fails, each of its outcomes is tried in its own. Shared by the bulk
     Family send and Ministry leader email batches (#2417); ``label`` names
     the mail in the log line of an outcome that could not be recorded.
+
+    If the database drops out (#4097), the whole chunk is lost, also the
+    outcomes stored before the cut. Every item still holds its answer and
+    statistics, so the chunk is tried again, first and in the same order,
+    after a pause without any lock (``outcome_storage``). One wait serves the
+    whole batch. Once it is over, all that is left goes to recovery.
     """
-    left = list(items)
-    # A PostgreSQL restart during the sends ends the drain's session:
-    # replace it before recording outcomes (#365).
-    drop_unusable()
+    left, patience, again = list(items), Patience(), False
+
+    def finish(item):
+        """Finish one item, unless a commit whose confirmation was lost did."""
+        if not (again and _recorded(item)):
+            finish_item(item)
+
     while left:
-        chunk = []
+        chunk, session = [], None
         try:
+            # A PostgreSQL restart during the sends ends the drain's session:
+            # it is replaced before recording outcomes (#365).
+            session = open_session()
             with work_transaction():
                 pace = _Pace()
                 while left and pace.fits():
@@ -1004,19 +1054,57 @@ def record_outcomes(items, finish_item, *, label="Family mail"):
                     begun = monotonic()
                     try:
                         with transaction.atomic():
-                            finish_item(item)
+                            finish(item)
                     except Exception as error:
-                        _unrecorded(error, label)
+                        if connection.needs_rollback:
+                            raise  # Not this item's own error: all are lost.
+                        _unrecorded(item, error, label)
                     pace.ran(begun)
-        except Exception:
-            for item in chunk:
+        except Exception as error:
+            again = True
+            # A chunk that could not even begin says nothing about its items.
+            if session_lost(session) or not chunk:
+                left[:0] = chunk
+                if patience.again(error):
+                    continue
+                for item in left:
+                    _unrecorded(item, error, label)
+                return
+            while chunk:
+                item = chunk.pop(0)
                 try:
-                    with work_transaction():
-                        finish_item(item)
+                    store_outcome(partial(_alone, finish, item), patience)
                 except Exception as error:
-                    _unrecorded(error, label)
+                    _unrecorded(item, error, label)
+                    if patience.over() and connection.connection is None:
+                        # Each more try could wait seconds for a connection.
+                        for item in chunk + left:
+                            _unrecorded(item, error, label)
+                        return
         else:
             _timing("outcome", pace, items=len(chunk), tried=len(chunk))
+
+
+def _alone(finish, item):
+    """Finish one item in a transaction of its own."""
+    with work_transaction():
+        finish(item)
+
+
+def _recorded(item):
+    """Whether this attempt's own answer is stored already.
+
+    Recovery's "unknown" for the same attempt has another actor.
+    """
+    from .outbox_models import OutboxEvent
+
+    return OutboxEvent.objects.filter(
+        message_id=item.message_id,
+        previous_state="submitting",
+        run_id=item.claim.run_id,
+        task_fence=item.claim.fence,
+        actor_id=item.claim.worker_id,
+    ).exists()
 
 
 def _unsent(item):
@@ -1028,8 +1116,12 @@ def _unsent(item):
     )
 
 
-def _unrecorded(error, label):
-    """Log an outcome a batch could not record (recovery settles it)."""
+def _unrecorded(item, error, label):
+    """Log an outcome a batch could not record (recovery settles it).
+
+    A row of refusals it seemed to complete was not stored, so it halts nothing.
+    """
+    item.row = None
     LOG.error(
         "A %s outcome could not be recorded; recovery will mark it delivery unknown.",
         label,

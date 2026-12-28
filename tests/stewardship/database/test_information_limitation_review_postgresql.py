@@ -806,7 +806,6 @@ def test_migration_0151_check_refuses_the_previous_guard(response_service, googl
         cursor.execute(check)  # Rolled back to the installed definition.
         with work_transaction():
             answer_undo_row(actor, family, "Not yet")  # The new guard admits it.
-            transaction.set_rollback(True)
         transaction.set_rollback(True)
 
 

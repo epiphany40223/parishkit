@@ -6,7 +6,8 @@ For local container commands and runtime limitations, see the
 ## Scoped coverage gate
 
 Start the [disposable PostgreSQL server](../guides/stewardship-database-tests.md),
-then run the baseline and database suite with the same line/branch gates as CI:
+then run the baseline and database suite with the same line/branch gates
+as a full CI run (a pull request's run measures no coverage):
 
 ```sh
 python -m parishkit.stewardship.quality --postgresql --report /absolute/temporary/path/coverage.json

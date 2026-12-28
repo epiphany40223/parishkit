@@ -94,7 +94,8 @@ ALONE_TIMEOUT = 26 * 60
 # child was killed at it (#1200, #1529, #2065, #2508, #2707); a baseline part
 # took 1,790 s in a green run before the one that failed. A warning at 80%
 # (1,440 s) leaves room to retune before the next slow runner turns the
-# warning into a failure (docs/guides/stewardship-test-efficiency.md).
+# warning into a failure (docs/guides/stewardship-test-efficiency.md). Since
+# #4088 only full runs measure coverage and come near the limit: read theirs.
 MARGIN_WARNING_FRACTION = 0.8
 # Each shard's per-child elapsed times, in its output directory, for the job
 # to report (report_margins).
@@ -578,10 +579,12 @@ def run_shard(
 
     ``basetemp``, when given, is pytest's private temporary root, so packed
     partitions on one runner never share or prune each other's directories.
-    ``coverage=False`` (an "affected" run) skips measurement, and ``select``
-    (a ``quality_select`` file, which implies no coverage) partitions only
-    the selected tests. Either way the receipt says so, and ``combine``,
-    which full runs and release evidence need, refuses it. ``split`` is the
+    ``coverage=False`` (a pull request, #4088, or an "affected" run) skips
+    measurement, and ``select`` (a ``quality_select`` file, which implies no
+    coverage) partitions only the selected tests. Either way the receipt says
+    so, and ``combine``, which full runs and release evidence need, refuses
+    it; ``account`` accepts an unmeasured partition, never a selected one,
+    where a pull request's gate asks for it. ``split`` is the
     baseline split file (``write_baseline_split``) a carrier's parts
     collect from; a carrier given none collects the baseline once itself
     first, into ``output``. Other partitions ignore it.
@@ -1478,27 +1481,25 @@ def read_arcs(root, recorded_root, path, arcs):
         arcs.setdefault(source, set()).update(data.arcs(filename))
 
 
-def combine(root, directory, report, count, test_map=None, split=None):
-    """Require every exact partition before combining raw line/branch evidence.
+def account(root, directory, count, split=None, *, coverage):
+    """Prove that every database and baseline test ran exactly once.
 
-    The database tests are collected here, beside the reading of the coverage
-    files, and the partitions must together have run exactly those. The
-    baseline parts must match ``split``, the split file of a job that is no
-    carrier (CI's validate, #3334), made from this same tree; without one the
-    baseline is collected and split here too.
+    The database tests are collected here, beside the reading of the
+    partitions' evidence, and the partitions must together have run exactly
+    those. The baseline parts must match ``split``, the split file of a job
+    that is no carrier (CI's validate, #3334), made from this same tree;
+    without one the baseline is collected and split here too.
 
-    Only complete, measured, unselected partitions combine, so an "affected"
-    run's evidence can never pass. ``test_map``, when given, is a new file
-    that receives the per-test source map (``quality_select.build_map``)
-    that later "affected" runs select database tests from.
+    ``combine`` calls this for a full run with ``coverage`` true, and a pull
+    request's gate runs it alone with ``coverage`` false (#4088), so both
+    make the same checks. ``coverage`` says which evidence every partition
+    must hold: a run measures all of them or none, so any other partition is
+    refused. A selected partition is refused either way. Return the database
+    tests and what ``read_partitions`` returns.
     """
     partition([], 1, count)
-    scope = load_scope(root)
     digest = tree_digest(root)
     directory = outside(root, directory)
-    report = outside(root, report)
-    if report.exists() or Path(str(report) + ".data").exists():
-        raise ValueError("Coverage report must be new")
     receipts = sorted(directory.glob("*/receipt.json"))
     if len(receipts) != count:
         raise ValueError("Missing or extra CI shard artifacts")
@@ -1508,7 +1509,7 @@ def combine(root, directory, report, count, test_map=None, split=None):
         universe = pool.submit(database_collection, root)
         collected = split or pool.submit(collect_baseline_split, root)
         arcs, evidence, attested, templates = read_partitions(
-            root, receipts, count, digest
+            root, receipts, count, digest, coverage=coverage
         )
         universe = universe.result()
         split = split or collected.result()
@@ -1524,6 +1525,30 @@ def combine(root, directory, report, count, test_map=None, split=None):
     if tree_digest(root) != digest:
         raise ValueError("CI evidence is incomplete or source changed")
     verify_baseline_split(ran, split)
+    print(f"All {len(universe):,} database tests accounted for across {count} shards")
+    print(
+        f"All {split['universe']['count']:,} baseline tests accounted for across "
+        f"{BASELINE_PARTS} parts"
+    )
+    return universe, arcs, evidence, attested, templates
+
+
+def combine(root, directory, report, count, test_map=None, split=None):
+    """Require every exact partition before combining raw line/branch evidence.
+
+    ``account`` makes the checks. Only complete, measured, unselected
+    partitions combine, so the evidence of a pull request or an "affected"
+    run can never pass. ``test_map``, when given, is a new file
+    that receives the per-test source map (``quality_select.build_map``)
+    that later "affected" runs select database tests from.
+    """
+    scope = load_scope(root)
+    report = outside(root, report)
+    if report.exists() or Path(str(report) + ".data").exists():
+        raise ValueError("Coverage report must be new")
+    universe, arcs, evidence, attested, templates = account(
+        root, directory, count, split, coverage=True
+    )
     combined = Coverage(branch=True, source=[str(root / "src")], config_file=False)
     combined.set_option("run:data_file", str(report) + ".data")
     combined.get_data().add_arcs(arcs)
@@ -1546,22 +1571,18 @@ def combine(root, directory, report, count, test_map=None, split=None):
             else None,
             templates=templates,
         )
-    print(f"All {len(universe):,} database tests accounted for across {count} shards")
-    print(
-        f"All {split['universe']['count']:,} baseline tests accounted for across "
-        f"{BASELINE_PARTS} parts"
-    )
     print(f"Stewardship scope: lines {lines:.2f}%; branches {branches:.2f}%")
     return 0 if lines >= FLOOR and branches >= FLOOR else 1
 
 
-def read_partitions(root, receipts, count, digest):
+def read_partitions(root, receipts, count, digest, *, coverage):
     """Check every partition's receipt and artifacts, and read its arcs.
 
-    Needs no collection, so ``combine`` runs it beside its own. Return the
-    executed arcs by checkout file (``read_arcs``), each partition's
-    directory and receipt, and whether every partition's snapshot-use and
-    template-use records are attested.
+    Needs no collection, so ``account`` runs it beside its own. Return the
+    executed arcs by checkout file (``read_arcs``; none without
+    ``coverage``), each partition's directory and receipt, and whether every
+    partition's snapshot-use and template-use records are attested. Every
+    receipt must say it was measured exactly when ``coverage`` is true.
     """
     arcs, evidence, seen = {}, [], set()
     # Whether every partition's snapshot-use record matches its receipt. The
@@ -1583,14 +1604,15 @@ def read_partitions(root, receipts, count, digest):
             or receipt["baseline"] is not bool(parts)
             or type(receipt["baseline_sha256"]) is not list
             or len(receipt["baseline_sha256"]) != len(parts)
-            or receipt.get("coverage", True) is not True
+            or receipt.get("coverage", True) is not coverage
             or receipt["tree"] != digest
         ):
             raise ValueError("Duplicate, stale or incompatible CI shard")
         data_path = path.parent / "coverage.data"
+        data = hashlib.sha256(data_path.read_bytes()).hexdigest() if coverage else None
         tests_path = path.parent / "tests.json"
         if (
-            hashlib.sha256(data_path.read_bytes()).hexdigest() != receipt["data_sha256"]
+            data != receipt["data_sha256"]
             or hashlib.sha256(tests_path.read_bytes()).hexdigest()
             != receipt["tests_sha256"]
         ):
@@ -1607,7 +1629,8 @@ def read_partitions(root, receipts, count, digest):
             and receipt.get("template_use_sha256")
             == hashlib.sha256(rendered.read_bytes()).hexdigest()
         )
-        read_arcs(root, receipt["root"], data_path, arcs)
+        if coverage:
+            read_arcs(root, receipt["root"], data_path, arcs)
         evidence.append((path.parent, receipt))
         seen.add(index)
     if seen != set(range(1, count + 1)):
@@ -1662,9 +1685,10 @@ def write_map(root, path, universe, count, partitions, *, templates=False):
 
 
 def main(argv=None):
-    """Run isolated CI shards, a packed job of them, the coverage gate, the
-    baseline's part split, or baseline parts without a database run (in
-    place of skipped shards, #2860)."""
+    """Run isolated CI shards, a packed job of them, the coverage gate, its
+    completeness checks alone (account, #4088), the baseline's part split, or
+    baseline parts without a database run (in place of skipped shards,
+    #2860)."""
     parser = StewardshipArgumentParser(
         "python -m parishkit.stewardship.quality_ci",
         description="Run isolated test shards and verify their combined coverage.",
@@ -1672,7 +1696,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "operation",
-        choices=("shard", "job", "combine", "baseline-split", "baseline"),
+        choices=("shard", "job", "combine", "account", "baseline-split", "baseline"),
     )
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--count", type=int)
@@ -1771,6 +1795,21 @@ def main(argv=None):
                 select=args.select,
                 split=args.baseline_split,
             )
+        if args.operation == "account":
+            # Only what it reads, so that no caller takes it for combine. It
+            # says itself that nothing was measured.
+            if args.input is None or any(
+                value is not None and value is not False
+                for name, value in vars(args).items()
+                if name not in {"operation", "root", "count", "input", "baseline_split"}
+            ):
+                parser.usage_error(
+                    "account takes --count, --input and optionally "
+                    "--baseline-split, nothing else"
+                )
+            account(root, args.input, args.count, args.baseline_split, coverage=False)
+            print("Coverage was not measured: full runs check the floors (#4088)")
+            return 0
         if (
             args.input is None
             or args.report is None
