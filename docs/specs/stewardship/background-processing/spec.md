@@ -4195,7 +4195,9 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
-[Families lost in a refresh](#families-lost-in-a-refresh) are told once as well.
+[Families lost in a refresh](#families-lost-in-a-refresh) are told once as well,
+and so is [a clock that was set back](#the-servers-clock-was-set-back), which does
+send its resolved notification.
 Every other kind keeps its backed-off repeats, and its resolved notification
 unless it [ends by quiet](#how-an-incident-ends); the two about [the server's updates](#the-servers-updates) and the two about
 [mail that waits for a person](#mail-that-waits-for-a-person) wait a day
@@ -4235,7 +4237,8 @@ as a repeat once the pause is over or, for a kind that ends by quiet, just
 before it ends. That is one notification for the whole pause, however many
 failures it held, with the time of the last one. A failure more than two days
 old, after a long stop, is no longer told. The other kinds are observed again while they last, or have
-a rule of their own ([mail](#when-the-provider-keeps-refusing-the-emails)).
+a rule of their own ([mail](#when-the-provider-keeps-refusing-the-emails),
+[the clock](#the-servers-clock-was-set-back)).
 
 There is no timer of its own: the operational collector (once a minute) decides
 all of this in `jobs/incident_ends.py` and `backup_health.end_key_unusable`,
@@ -4586,6 +4589,66 @@ stays as it is.
 
 The state and notice triggers know the kind (frozen migration
 `0288_families_lost.sql`), and the notice table admits a WARNING for it.
+
+### The server's clock was set back
+
+The Administrators are told
+([#4141](https://github.com/epiphany40223/parishkit/issues/4141)), as
+`clock_set_back`, "The server clock was set back". Either of two things happened,
+and the site cannot tell which:
+
+- **The clock was ahead, and is right now.** The site
+  [goes on](../data/spec.md#campaign-daily-report-facts), but Administrators may
+  have to sign in again, and work and email queued before the step wait until the
+  clock has caught up.
+- **The clock was right, and is behind now.** The same holds, and Google also
+  refuses every sign-in to the Admin portal and can refuse all email, until the
+  time is corrected
+  ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
+
+The Family form works in both. So the words ask first for a look at the server's
+time, and then say what holds in each case.
+
+- **How it is noticed.** The operational collector (once a minute,
+  `jobs/clock_health.py`) compares the database's clock with the time at which the
+  newest finished task ended. The collector itself ends a task every minute, so
+  that time is seldom more than a minute old. It is stored, so a reboot, which is
+  when a wrong clock often shows, loses nothing. All times are UTC, so summer
+  time changes nothing.
+- **When it is told.** When the clock is more than 5 minutes behind that time.
+  Time synchronization corrects a clock by seconds, and after a shorter step the
+  work goes on before anybody has read an alert. The measure can be up to two
+  minutes short, so a step just over the limit may not be told.
+- **One alert for one step.** It is CRITICAL when it opens, by email and in Slack
+  if that is used, and isn't observed again while it is open, so it never repeats.
+  A further step before the clock has caught up sends no other alert; System
+  health then shows the new time. The amount it shows can then be too small,
+  since it is measured from when the first step was seen.
+- **It doesn't wait for the clock itself.** An incident that was open before the
+  step [stands still](#how-an-incident-ends), so this one has a kind of its own.
+  And intake has one task for each clock minute, but after a step back the minutes
+  come again, each with its task already done: no alert of any kind would start
+  until the clock had caught up. So while tasks have ended at a later time, their
+  number is part of the minute's key, and intake goes on every minute, but for up
+  to two minutes just after a further step and just before the clock has caught up.
+- **How it ends.** At the first check after the clock has caught up, with the
+  resolved notification.
+- **Where it shows.** System health's
+  [Version and services tile](../admin-portal/spec.md#health-problem-registry)
+  says by about how much the clock went back and when the work starts again. The
+  alert has neither, since its text is fixed, and links the tile. The worker's
+  process log has one WARNING, `server_clock_set_back`, with the seconds.
+- **What it asks for.** That the server operator checks the server's date and time
+  now, and corrects them if they are wrong, best with time synchronization. That
+  can't wait for the end of a send, since Google may be refusing it. After a step of
+  more than a day, not just to wait but to ask for help: queued email would go out
+  far too late.
+
+Not seen: a clock that ran ahead and wasn't put back, and a clock set back while no
+finished task was stored yet, on a new site. While the time is wrong, Google can
+refuse the alert's own email too; Slack and the Admin pages still have it.
+
+Tasks that follow the clock by themselves are [#4141](https://github.com/epiphany40223/parishkit/issues/4141)'s second step, not built yet.
 
 ### The server's updates
 

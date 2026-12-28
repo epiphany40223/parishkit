@@ -63,9 +63,10 @@ def test_python_and_sql_critical_logs_are_consumed_once_with_current_policy(
     from parishkit.stewardship.jobs import operational_collection
 
     # Pin only the producer's minute bucket. Incident and lease clocks stay real;
-    # the idempotence assertion must not fail when this test crosses a minute.
+    # the idempotence assertion must not fail when this test crosses a minute, nor
+    # when its task ends minutes after the pinned one (#4141).
     with transaction.atomic():
-        instant = database_now()
+        instant = database_now() + timedelta(minutes=10)
     monkeypatch.setattr(operational_collection, "database_now", lambda: instant)
     operational(Event.TASK_FAILED, level="CRITICAL", **log_sample(Event.TASK_FAILED))
     with transaction.atomic():

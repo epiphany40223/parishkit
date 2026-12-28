@@ -882,6 +882,8 @@ FAMILY_SEARCH = (
 # earlier ones, which 0164's rerun brings back older, so it runs again last.
 # 0294 (#4145) creates nothing: it replaces 0211's resume plan, which 0208's rerun
 # brings back older; ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
+# 0295 (#4141) creates nothing: it replaces 0288's kinds and words, whose rerun
+# knows no clock that was set back, so it runs again whole, after it.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3685,6 +3687,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_reports", "0073_report_prior_answers")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0295 (#4141): 0288's rerun knows no clock that was set back.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_jobs", "0061_clock_alert")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

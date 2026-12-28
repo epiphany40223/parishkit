@@ -19,6 +19,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.deployment import SECRET_NAMES
 from parishkit.stewardship.disk_space import GB, DiskSpace
+from parishkit.stewardship.jobs.clock_health import ClockSetBack
 from parishkit.stewardship.runtime_health import (
     FAMILY_LAG_MINUTES,
     FAMILY_SLOW_REQUESTS,
@@ -439,6 +440,7 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "backup_request_failed",
         "offsite_missing",
         "families_lost",
+        "clock_set_back",
         *INCIDENTS,
     }
     assert set(REGISTRY) == kinds
@@ -1502,6 +1504,49 @@ def test_a_roomy_or_unread_disk_is_no_problem_and_a_large_backup_counts():
     assert problems(disk=roomy, backup_bytes=None) == []
     assert problems(disk=roomy, backup_bytes=4 * GB) == []
     assert problems(disk=roomy, backup_bytes=5 * GB) == ["disk_low"]
+
+
+@pytest.mark.parametrize(
+    "minutes,amount", [(60, "60 minutes"), (300, "5 hours"), (4320, "3 days")]
+)
+def test_a_clock_set_back_is_said_with_by_how_much_and_until_when(minutes, amount):
+    """#4141: an error of Version and services, after the disk, with no banner of
+    its own."""
+    until = NOW + timedelta(minutes=minutes)
+    found = find_problems(
+        mode="production",
+        processes=group_processes([row("worker", age=900)], NOW),
+        missing=(),
+        schema_current=True,
+        incidents={"clock_set_back": NOW},
+        refresh=None,
+        backup_at=None,
+        disk=DiskSpace(1080 * GB, 2 * GB),
+        clock_set_back=ClockSetBack(NOW, until),
+    )
+    assert [problem.kind for problem in found] == [
+        "disk_nearly_full",
+        "clock_set_back",
+        "not_running",
+    ]
+    problem = found[1]
+    assert (problem.tiles, problem.severity) == (("version",), "error")
+    assert problem.summary == "The server's clock was set back"
+    assert "clock_set_back" not in BANNER_PROBLEMS.values()
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert f'<time datetime="{until:%Y-%m-%dT%H:%M:%S}' in body
+    help_ = "Don't just wait that long: ask the server operator for help. "
+    help_ = help_ if minutes > 1440 else ""
+    assert " ".join(re.sub("<time.*?</time>", "TIME", body).split()) == (
+        f"The server's clock went back by about {amount}. Ask the server operator to "
+        "check the server's date and time now. If they are wrong, nobody can sign in "
+        "here with Google, and email can be refused, until the operator corrects them, "
+        "best with time synchronization. If they are right, Administrators may have to "
+        "sign in again, and work and email queued before that start again by "
+        f"themselves when the clock reaches TIME. {help_}The Family form keeps working."
+    )
 
 
 ELSEWHERE = "The {} on another path, which this page cannot measure."

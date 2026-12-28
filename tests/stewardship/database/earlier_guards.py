@@ -79,6 +79,20 @@ def definition_before(number, name):
     raise AssertionError(f"{name} is defined nowhere before {number}")
 
 
+def newest_kinds():
+    """The statements that install the newest frozen file's list of incident
+    kinds, for a test that put an older list back without rolling back."""
+    drop = "ALTER TABLE public.stewardship_ops_incident DROP CONSTRAINT "
+    drop += "ops_incident_kind;"
+    texts = (
+        path.read_text(encoding="utf-8")
+        for path in sorted((FILES / "migrations").glob("*.sql"), reverse=True)
+    )
+    newest = next(text for text in texts if drop in text)
+    start = newest.index(drop)
+    return newest[start : newest.index("]));", start) + len("]));")]
+
+
 # 0272 (#3904) moved most rules of the audit records' check to these parts.
 CONTEXT = "stewardship_safe_context_v1"
 CONTEXT_PARTS = tuple(

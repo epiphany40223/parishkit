@@ -18,6 +18,7 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-loaded-tip.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-giving.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-owner.html
+  - src/parishkit/stewardship/jobs/clock_health.py
   - src/parishkit/stewardship/jobs/incident_ends.py
   - src/parishkit/stewardship/jobs/update_health.py
 ---
@@ -296,9 +297,10 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
   refuses its sends.
 - Version and services: each service's version and last start. Different
   versions usually mean an upgrade did not finish. A service removed from the
-  server is listed as not running for up to a day. A Family whose submit
-  failed, a Slack alert that failed, a slow Family form and the server's free
-  disk space show here too: see below.
+  server is listed as not running for up to a day.
+- A Family whose submit failed, a Slack alert that failed, a slow Family form,
+  the server's free disk space and a clock that was set back show there too:
+  see below.
 - Version and services also says which version a person put the site back
   from, if any, and when updates are on hold for the campaign or turned off.
   Somebody chose that, so the tile stays Working;
@@ -432,6 +434,29 @@ So the server operator should still watch the disk on the server itself.
 
 "Free disk space could not be read" is no warning. If it stays, tell the server
 operator. On the server's command line, `pk-admin`, it always says so.
+
+## The server's clock was set back {#clock}
+
+When the server's clock goes back by more than five minutes, Version and
+services turns to Error, and an alert comes by email, and in Slack if you use
+it: “The server clock was set back”.
+
+1. Ask the server operator to check the server's date and time now.
+2. If they are wrong, nobody can sign in here with Google, and email can be
+   refused, until the operator corrects them. Time synchronization is the best
+   way. This can't wait for the end of a send.
+3. If they are right, the clock was ahead before. Administrators may have to sign
+   in again. Work and email queued before that start again by themselves when the
+   clock has caught up. The tile says when.
+4. If the clock went back by more than a day, don't just wait: emails could go
+   out far too late. [Pause mail](page:delivery_control) and ask the server
+   operator for help.
+
+The Family form keeps working in either case.
+
+The alert comes once. Another message tells you when the clock has caught up.
+If the clock goes back again before that, no new alert comes, but the tile shows
+the new time.
 
 ## Links in alerts {#alert-links}
 
