@@ -12,6 +12,10 @@ This page opens once the campaign has closed. It lists what is left before
 the site can be taken down. Nothing on it changes anything: each link opens
 the page where the work is done, and its one button downloads a file.
 
+> **Ask IT:** If the menu says that the task that closes the campaign failed,
+> ask your IT person to find out why and
+> [retry it](help:background-work#task).
+
 ## Work down the list {#list}
 
 1. If **Memberships to renew** shows a number, do that row first, before the

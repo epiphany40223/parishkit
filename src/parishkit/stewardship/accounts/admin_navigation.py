@@ -392,13 +392,16 @@ class MenuState(NamedTuple):
     system's "testing" or "production". ``parishsoft_data`` is a callable
     answering whether a ParishSoft download has been promoted (#1242); the
     caller (``admin_context.menu_state``) makes it read the database at most
-    once, and only an entry that needs the data calls it. Reason checks read
-    nothing else.
+    once, and only an entry that needs the data calls it.
+    ``close_failed`` answers with the id of the failed task that should have
+    closed the campaign, or None (#4074); it reads the database only once the
+    campaign's end has passed. Reason checks read nothing else.
     """
 
     campaign: object
     mode: str
     parishsoft_data: Callable[[], bool]
+    close_failed: Callable = lambda: None
 
 
 class MenuItem(NamedTuple):
@@ -436,6 +439,10 @@ NOT_CONFIRMED = _(
 )
 NO_SOURCE_DATA = _("ParishSoft data has not been downloaded yet")
 NOT_CLOSED = _("The campaign has not closed yet")
+# Its end has passed, but the task that closes it failed for good (#4074).
+CLOSE_FAILED = _(
+    "The task that closes the campaign failed; open it on Background work to retry it"
+)
 # Campaign states that read as closed. A purging campaign is never the
 # current one; reading it as closed keeps the menu and Home sensible if one
 # ever is.
@@ -559,7 +566,9 @@ def _closed(state):
     """Finish the campaign: nothing is finished until the campaign closes (#527)."""
     if not state.campaign:
         return NO_CAMPAIGN
-    return None if state.campaign.state in CLOSED_STATES else NOT_CLOSED
+    if state.campaign.state in CLOSED_STATES:
+        return None
+    return CLOSE_FAILED if state.close_failed() else NOT_CLOSED
 
 
 @dataclass(frozen=True)
@@ -778,6 +787,17 @@ def greyed_page(name, reason, items):
     return Greyed(_labelled(name, names), reason, forward)
 
 
+def failed_close_link(greyed, state):
+    """``greyed``, leading to the failed task that its reason names, if it does.
+
+    No menu entry stands for one task, so ``FORWARD`` can't name it (#4074).
+    """
+    if greyed is None or greyed.reason is not CLOSE_FAILED:
+        return greyed
+    url = reverse(f"{NAMESPACE}:background_task_page", args=[state.close_failed()])
+    return greyed._replace(forward=(_("the failed task"), url))
+
+
 def refuse_greyed(name, configuration, campaign):
     """Raise the shared reason page when menu entry ``name`` greys ``campaign``.
 
@@ -948,6 +968,7 @@ NON_PAGES = frozenset(
         "report_export_create",
         "report_export_download",
         "report_export_retry",
+        "retry_campaign_boundary",
         "retry_export_cleanup",
         "retry_family_preparation",
         "retry_report_email",

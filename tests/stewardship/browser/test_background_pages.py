@@ -41,6 +41,12 @@ PAGES = {
     "/background-task-refresh-failed": (TASK, "2,000 of 4,000 records checked"),
     "/background-task-retry-mail": (TASK, "Retry preparation"),
     "/background-task-retry-report": (TASK, "Retry report work"),
+    "/background-task-retry-start": (TASK, "Retry starting the campaign"),
+    "/background-task-retry-close": (TASK, "Retry closing the campaign"),
+    "/background-task-close-done": (TASK, "The campaign has closed since"),
+    "/background-task-close-replaced": (TASK, "dates were changed since"),
+    "/background-task-close-held": (TASK, "Retry isn't available now"),
+    "/background-task-close-queued": (TASK, "Campaign start or end"),
     "/export-cleanup-task": (TASK, "Retry export cleanup"),
 }
 CLEANUP = "Cleanup retry unavailable"

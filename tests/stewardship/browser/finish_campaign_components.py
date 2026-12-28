@@ -3,7 +3,8 @@
 ``PATH`` is the page on a closed campaign with work left in most rows and one
 count that could not be read; ``LATER`` is the same page once most of it is
 done, for the re-read on return. ``RUNNING`` is any page while the campaign
-still runs, so the menu greys the entry out with its reason. The rows are
+still runs, so the menu greys the entry out with its reason; ``CLOSE_FAILED`` is
+one after its end, whose closing task failed. The rows are
 built by the page's own ``checklist``.
 """
 
@@ -22,6 +23,7 @@ from parishkit.stewardship.web.review_worklist import NOT_SEEN
 PATH = "/finish-campaign"
 LATER = "/finish-campaign-later"
 RUNNING = "/finish-campaign-running"
+CLOSE_FAILED = "/finish-campaign-close-failed"
 ADMINISTRATOR = frozenset({"administrator", "staff", "ministry_leader"})
 COPIED = datetime(2054, 11, 3, 15, 30, tzinfo=UTC)
 FACTS = {
@@ -106,17 +108,22 @@ def _campaign(state):
         active_configuration=SimpleNamespace(
             values={"modules": ["financial", "ministry", "census"]},
             name="Stewardship 2027",
+            ends_at=datetime(2154, 11, 10, tzinfo=UTC),
         ),
     )
 
 
-def _chrome(admin, state, *, page, waiting=0):
+def _chrome(admin, state, *, page, waiting=0, failed=False):
     """The Admin chrome on ``page`` while the campaign is in ``state``, with
-    ``waiting`` census changes To review."""
+    ``waiting`` census changes To review; ``failed``: its close failed."""
+    campaign = _campaign(state)
+    if failed:
+        campaign.active_configuration.ends_at = datetime(2020, 11, 10, tzinfo=UTC)
+        campaign._stewardship_close_failed = UUID(int=4074)
     items = admin_context._navigation_items(
         Principal(UUID(int=1), ADMINISTRATOR),
         True,
-        _campaign(state),
+        campaign,
         SimpleNamespace(mode="production"),
         parishsoft_data=True,
     )
@@ -159,19 +166,22 @@ def components(context, admin):
             ),
         )
 
+    def running(failed):
+        """Any page before the campaign is closed."""
+        body = render_to_string(
+            "stewardship/finish-campaign.html",
+            context
+            | {
+                "admin_chrome": _chrome(admin, "active", page="index", failed=failed),
+                "review": {"counts": empty},
+                "facts": DONE,
+            },
+        )
+        return "text/html", body
+
     return {
         PATH: page(3, busy, FACTS),
         LATER: page(0, empty, DONE),
-        RUNNING: (
-            "text/html",
-            render_to_string(
-                "stewardship/finish-campaign.html",
-                context
-                | {
-                    "admin_chrome": _chrome(admin, "active", page="index"),
-                    "review": {"counts": empty},
-                    "facts": DONE,
-                },
-            ),
-        ),
+        RUNNING: running(False),
+        CLOSE_FAILED: running(True),
     }

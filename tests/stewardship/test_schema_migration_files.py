@@ -902,6 +902,9 @@ FROZEN = {
     "0289_reminder_again.sql": (
         "7900ca93f00da0fae8337de4f05d487971b962c3b59a877445523f367d1bbb70"
     ),
+    "0290_boundary_retry.sql": (
+        "701da469fa19b2623a59c9b4e4fef3d97e332ffc47d5363838b5362195177de6"
+    ),
 }
 
 

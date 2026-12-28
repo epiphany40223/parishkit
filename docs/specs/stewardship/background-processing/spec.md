@@ -165,6 +165,9 @@ explicit retry, only if its own code creates that type.
   only as Finishing setup's Load again: a retry of the load's newest failed
   run that SQL admits for the setup's own live Administrator alone
   ([a final load that fails](../admin-portal/spec.md#a-final-load-that-fails)).
+- Web creates a campaign's start or close, which the scheduler queues, only as
+  the [retry of a failed one](#retrying-a-failed-start-or-close): SQL admits
+  only the next run after the chain's failed one.
 - The worker creates two types: delivery messages its preparation and fan-out
   handlers build, and the full source refresh that replaces a retired quick
   update (see [quick updates removed](#quick-updates-removed)).
@@ -492,6 +495,33 @@ Failure rolls back the ordered transitions and leaves recovery retryable. When
 both are overdue, the intermediate active state is never externally visible
 and does not dispatch campaign mail outside its interval. Restore release uses
 the same ordered catch-up policy while its maintenance gate remains closed.
+
+#### Retrying a failed start or close
+
+The scheduler makes one task for each occurrence and never a second one, so a
+start or close whose task failed for good (five attempts) stays unapplied until
+an Administrator retries it on the task's page in Background work
+([#4074](https://github.com/epiphany40223/parishkit/issues/4074)). Families are
+let in and shut out by the clock all the same, but until the campaign is
+marked closed, [Finish the campaign](../admin-portal/spec.md#finish-the-campaign)
+stays unavailable and email held by a pause can't be released or cancelled.
+
+The retry is one more run of the same chain, queued like the page's other
+retries: no confirmation, the page's own request key (the same press again is
+the same retry), and a refusal (409) for a second Administrator's. It does what
+an undisturbed task does, so a start retried after the campaign's end closes the
+campaign too. The page offers it only while it would do something, and otherwise
+says why not:
+
+- the campaign has started or closed since (the other boundary's task applies
+  both when both are due);
+- the campaign's dates were changed since, and a newer task does the work;
+- the boundary is on hold for now (Testing mode, a restore under review, or
+  other work that holds the campaign); the retry is offered again after that.
+
+A failed start or close raises no alert of its own. While the close is
+failed and the campaign's end has passed, Finish the campaign gives it as the
+reason and links the task.
 
 An end-date edit transaction replaces a not-yet-running close occurrence with
 one with a fresh execution revision for the new resolved boundary, even when

@@ -1,6 +1,7 @@
 """Exercise boundary production/execution using actual isolated runtime logins."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,7 +11,10 @@ from django.db.models import DateTimeField, F, Func
 from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.boundary_production import produce_boundaries
-from parishkit.stewardship.campaigns.boundary_tasks import boundary_handler
+from parishkit.stewardship.campaigns.boundary_tasks import (
+    admit_boundary,
+    boundary_handler,
+)
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
     FamilySession,
@@ -23,10 +27,13 @@ from parishkit.stewardship.campaigns.models import (
     CampaignTransition,
     RuntimeTransition,
 )
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import WorkQueue, claim_hint
 from parishkit.stewardship.jobs.lifetime import maintain_execution
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.scheduler import scheduler_session
+from parishkit.stewardship.jobs.storage import _status, retry_failed
 
 from ..campaign_factory import campaign as campaign_record
 from ..campaign_factory import schedule
@@ -35,6 +42,7 @@ from .campaign_builders import add_draft, campaign_clock, command, draft_campaig
 from .credential_builders import family_campaign, keys, populate
 from .response_builders import login
 from .task_logins import task_login
+from .taskrun_builders import act
 from .test_boundary_production_postgresql import scheduled  # noqa: F401
 from .test_boundary_tasks_postgresql import run
 
@@ -100,10 +108,31 @@ def test_worker_cannot_mutate_populated_boundary_state_without_claim(
         assert cursor.fetchone()[0] == 1
 
 
+def _failed_and_retried(work):
+    """Fail ``work``'s task as the worker, then retry it as the web login does."""
+    task = _status(TaskRun.objects.get(pk=work.task_root_id))
+    with task_login(ServiceRole.WORKER, exact=True):
+        act(act(task, "claim"), "permanent_failure")
+    with task_login(ServiceRole.WEB, exact=True), work_transaction():
+        again = retry_failed(
+            run_id=work.task_root_id,
+            command_id=uuid4(),
+            actor_id=uuid4(),
+            correlation_id=uuid4(),
+            admit=admit_boundary,
+        )
+    assert again.run_id != again.root_id == work.task_root_id
+    return SimpleNamespace(task_root_id=again.run_id)
+
+
+@pytest.mark.parametrize("retried", [False, True])
 def test_worker_close_scrubs_real_tokens_and_revokes_authenticated_family(
-    auth_service, settings
+    auth_service, settings, retried
 ):
-    """The close path destroys credentials without needing permission to read them."""
+    """The close path destroys credentials without needing permission to read them.
+
+    So does the retry of a failed close (#4074), whose run is not its chain's root.
+    """
     actor = uuid4()
     _, row, _ = add_draft(auth_service.store, auth_service.store.active(), actor)
     campaign = Campaign.objects.get(pk=UUID(row["id"]))
@@ -135,8 +164,12 @@ def test_worker_close_scrubs_real_tokens_and_revokes_authenticated_family(
             scheduler_session() as guard,
         ):
             (close,) = produce_boundaries(guard)
+        if retried:
+            close = _failed_and_retried(close)
         with task_login(ServiceRole.WORKER, exact=True):
             assert run(close)
+        campaign.refresh_from_db()
+        assert campaign.state == "closed"
         assert browser.get("/family/").status_code == 302
     assert (
         FamilySession.objects.get().revoked_at == campaign.active_configuration.ends_at

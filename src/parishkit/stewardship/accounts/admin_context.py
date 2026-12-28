@@ -9,6 +9,7 @@ from datetime import timedelta
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.config import ConfigError
@@ -392,7 +393,33 @@ def menu_state(campaign, configuration, parishsoft_data=None):
         parishsoft_data = functools.cache(parishsoft_downloaded)
     elif not callable(parishsoft_data):
         parishsoft_data = functools.partial(bool, parishsoft_data)
-    return admin_navigation.MenuState(campaign, configuration.mode, parishsoft_data)
+    return admin_navigation.MenuState(
+        campaign,
+        configuration.mode,
+        parishsoft_data,
+        functools.partial(close_failed, campaign, configuration.mode),
+    )
+
+
+def close_failed(campaign, mode):
+    """The failed task that should have closed ``campaign``, or None (#4074).
+
+    Read only for a live campaign past its end that isn't marked closed, which is
+    rare and brief unless that task failed, and once for each campaign row a
+    request loads: every menu state built from that row shares the answer.
+    """
+    if (
+        campaign is None
+        or mode != "production"
+        or campaign.state not in {"scheduled", "active"}
+        or campaign.active_configuration.ends_at > timezone.now()
+    ):
+        return None
+    if not hasattr(campaign, "_stewardship_close_failed"):
+        from parishkit.stewardship.campaigns.boundary_retry import failed_close
+
+        campaign._stewardship_close_failed = failed_close(campaign.pk)
+    return campaign._stewardship_close_failed
 
 
 def _navigation_items(actor, admin, campaign, configuration, parishsoft_data=None):
@@ -482,7 +509,9 @@ def greyed_page(request, store):
     items = _navigation_items(
         actor, admin, campaign, configuration, state.parishsoft_data
     )
-    greyed = admin_navigation.greyed_entry(match.url_name, items)
+    greyed = admin_navigation.failed_close_link(
+        admin_navigation.greyed_entry(match.url_name, items), state
+    )
     if greyed is None:
         # Hidden by role: the view authenticates and refuses on its own, so
         # leave the request as it would have found it.

@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection
 
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import enqueue, retry_failed
@@ -30,10 +31,14 @@ REFUSAL = "This login cannot change this task"
 CREATE_REFUSAL = "This login cannot create this task type"
 # Mapped (type, login) pairs the task login guard admits only through a
 # predicate of their own, so a synthetic root is refused with its words:
-# web creates a final setup load only as Load again's retry (#2506).
+# web creates a final setup load only as Load again's retry (#2506), and a
+# campaign's start or close only as the retry of a failed one (#4074).
 OWN_PREDICATE = {
     ("setup_finalize", "pk_stewardship_web"): (
         "This login cannot create this final setup load"
+    ),
+    ("campaign_boundary", "pk_stewardship_web"): (
+        "This login cannot create this campaign start or close"
     ),
 }
 
@@ -270,6 +275,74 @@ def test_explicit_retries_are_bound_to_the_creating_logins():
         retried = retry(web_only)
     assert TaskRun.objects.get(pk=retried.run_id).action == "explicit_retry"
     assert TaskRun.objects.filter(root_id=scheduler_only.root_id).count() == 1
+
+
+BOUNDARY = "campaign_boundary"
+BOUNDARY_REFUSAL = OWN_PREDICATE[BOUNDARY, "pk_stewardship_web"]
+
+
+def test_web_retries_a_failed_start_or_close():
+    """The Retry of a failed one is the one such task that web creates (#4074)."""
+    ended = failed(BOUNDARY)
+    with task_login(ServiceRole.WEB, exact=True), work_transaction():
+        again = retry(ended)
+    row = TaskRun.objects.get(pk=again.run_id)
+    assert (row.action, row.parent_id) == ("explicit_retry", ended.run_id)
+
+
+def test_web_never_creates_a_first_start_or_close():
+    """The first task of a start or close is the scheduler's alone."""
+    with (
+        task_login(ServiceRole.WEB, exact=True),
+        pytest.raises(DatabaseError, match=BOUNDARY_REFUSAL) as error,
+    ):
+        queued(BOUNDARY)
+    assert error.value.__cause__.sqlstate == "42501"
+    assert not TaskRun.objects.filter(task_type=BOUNDARY).exists()
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "succeeded"])
+def test_web_never_retries_a_start_or_close_that_did_not_fail(state):
+    """SQL refuses it by itself, past Python's own check of the failed run."""
+    parent = queued(BOUNDARY)
+    if state != "queued":
+        parent = act(parent, "claim")
+    if state == "succeeded":
+        parent = act(parent, "complete")
+    actor = uuid4()
+    forged = TaskRun(
+        root_id=parent.root_id,
+        parent_id=parent.run_id,
+        retry_sequence=1,
+        retry_command_id=uuid4(),
+        task_type=BOUNDARY,
+        domain_request_id=parent.domain_request_id,
+        initiated_by_id=actor,
+        actor_id=actor,
+        correlation_id=uuid4(),
+        action="explicit_retry",
+        idempotency_key=f"retry:{parent.root_id}:1",
+    )
+    with (
+        task_login(ServiceRole.WEB, exact=True),
+        pytest.raises(DatabaseError, match=BOUNDARY_REFUSAL) as error,
+    ):
+        forged.save(force_insert=True)
+    assert error.value.__cause__.sqlstate == "42501"
+    assert TaskRun.objects.filter(task_type=BOUNDARY).count() == 1
+
+
+def test_another_login_never_retries_a_start_or_close():
+    """The worker runs these tasks, but creates none, not even a retry."""
+    ended = failed(BOUNDARY)
+    with (
+        task_login(ServiceRole.WORKER, exact=True),
+        pytest.raises(DatabaseError, match=CREATE_REFUSAL) as error,
+        work_transaction(),
+    ):
+        retry(ended)
+    assert error.value.__cause__.sqlstate == "42501"
+    assert TaskRun.objects.filter(task_type=BOUNDARY).count() == 1
 
 
 def test_an_unrecognized_login_creates_nothing():

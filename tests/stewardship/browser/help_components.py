@@ -6,6 +6,7 @@ campaign, ``LEADER`` as a Ministry leader and ``STAFF`` as Staff before the
 campaign, and each topic an Administrator reads at its own address.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -38,6 +39,7 @@ def _campaign(state):
         state=state,
         active_configuration=SimpleNamespace(
             name="Stewardship 2055",
+            ends_at=datetime(2154, 11, 10, tzinfo=UTC),
             values={"modules": ["financial", "ministry", "census"]},
         ),
     )
