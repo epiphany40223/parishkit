@@ -584,7 +584,11 @@ for every change.
   update log and the status file say (HT-R-052): in one the target's updater is
   not the one its record names; in the other it is that one but lacks a module, so it
   fails its self-test, and the next run, with a whole one in the image, makes
-  the update. It runs as root, by an
+  the update. *(Proposed, #3214)* In one more the new `web` is never healthy
+  and nothing is to be migrated, so the updater goes back by itself (P-7): the
+  host half runs again as a rollback, and the old release ends up running
+  whole, with nothing held and the new one marked failed. The test runs as
+  root, by an
   [exception to PS-R-019](../process-safety/spec.md#tests).
   - **Two releases' code** *(Proposed,
     [#3842](https://github.com/epiphany40223/parishkit/issues/3842))*: one more
@@ -1785,6 +1789,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     - Stewardship's preflight leaves out the running release's upgrade
       check once `migrations` began, since the database is no longer
       the running release's.
+  - *(Proposed, #3214)* **Going back by itself** (P-7) changes none of the
+    record's fields: the record goes once the replaced release serves. A run
+    cut short while it goes back, by a signal or a lost power, leaves the
+    record of a failed change, which is marked failed at once or by the next
+    run. It is never taken for undone, since the release did fail.
   - **Finishing by hand,** a person then runs `update --record-running`
     (above). **Going back** (the catastrophic path) is the scripted
     rollback or `pk-restore`, which go on from a failed record and leave
@@ -2448,10 +2457,12 @@ common engine (HT-R-034) to the checks.
     for the copy**), the run is abandoned: the background services start
     again on the release that ran.
   - *A site already down:* when a failed change has left the site down,
-    both ways out need the link: `--resume`, and Stewardship's scripted
-    rollback, each of which makes a new backup with its off-site copy. A
-    bad link then keeps the site down longer. The check would not have
-    helped: it could only have put the resume off.
+    each way out needs the link: `--resume`, Stewardship's scripted
+    rollback, and its updater's going back by itself (P-7), each of which
+    makes a new backup with its off-site copy. A bad link then keeps the site
+    down longer. The check would not have helped: it could only have put the
+    resume off. The scripts alone can do without the link, when a person says
+    so ([HT-R-033](#host-state-and-locks), **Without the internet**).
   - *What stays:* on a night when the copy fails, the background services,
     mail among them, pause for up to about 45 minutes plus the time to stop
     and start them, and the night's turn is used. A check could avoid that
@@ -5364,6 +5375,8 @@ from the timer or by hand with `update --now`
   - Built: the notices
     ([HT-R-031](#logging-and-status)'s **The refusal notified**, and
     **`notify`** below; #3590, #3619, #3623).
+  - Built: going back by itself after a failed change that began nothing
+    (**`rollback`** below; #3214).
   - Not built yet, each tracked on its own issue, or on
     [#3214](https://github.com/epiphany40223/parishkit/issues/3214)
     (Stewardship updates) where it has none:
@@ -5372,8 +5385,7 @@ from the timer or by hand with `update --now`
       [#3591](https://github.com/epiphany40223/parishkit/issues/3591))
       as conditions of an update: they are made and logged, and refuse
       nothing yet (HT-R-042, **Present state**). *Decided (2026-12-22,
-      #3216):* automatic updates may be turned on before they do;
-    - `rollback`'s own work (**`rollback`** below).
+      #3216):* automatic updates may be turned on before they do.
   - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
     The `change` hook waits until none of the project's one-off
     containers is left, before it runs the host half and before it
@@ -5668,9 +5680,90 @@ from the timer or by hand with `update --now`
       as one at the barrier does, for the next run to start.
 - **`start`:** `web` and Caddy. **`resume`:** the background services,
   only after the HTTPS check (P-7).
-- **`rollback`:** P-7's rules, below. *Proposed (#3549):* until they are
-  written it undoes nothing. It logs what a person does next, with the
-  command, and leaves the site held, since a guess could lose data.
+- **`rollback`:** P-7's rules, below. *Proposed (#3214):* it goes back to
+  the replaced release by itself only when the change's own report proves
+  that this is safe. In every other case it undoes nothing, since a guess
+  could lose data: it logs what a person does next, with the command, and
+  leaves the site held.
+  - **The proof** is the host half's progress file, byte for byte
+    `contract=1`, `phase=prepare`, `phase=background`, `phase=stopped`,
+    `phase=offline` and `outcome=failed`, a line each, and the change's
+    record written accordingly. Each line is on disk before what it names,
+    and nothing is written after a line that could not be, so with an
+    `outcome` no line is missing, or what it names never began (HT-R-047):
+    no migration started, and no background service of the new release. The
+    scheduler is the updater's own to start, after `outcome=done` alone.
+    The third condition, the previous image's upgrade check, is the host
+    half's own first step in a rollback.
+    - The report email conversion, which may write to the database, has no
+      line, and is no exception. It runs after the target's upgrade check.
+      Where that finds nothing to migrate, the database already has
+      migration 0171, which refuses one with a digest left to convert, so
+      the conversion has nothing to write. Where there is a migration, its
+      line comes first.
+  - **Left for a person,** so in every doubt:
+
+    | How the change failed | Why |
+    | --- | --- |
+    | `migrations` or `background` in the file | P-7 |
+    | no `outcome` from `phase=offline` on, a damaged file, or a line the updater does not know | a line may be missing, or say more |
+    | `resumed=yes`, or any `--resume` | `web` was down before, or an earlier try may have gone further |
+    | `phase=online` last, also without `background` | the new release serves: going back would take a working site down |
+    | `phase=background` or `phase=stopped` last | nothing was retargeted: the short way back, below |
+    | `outcome=done`, then the scheduler failed | the new release's background services ran |
+    | a wait for one-off containers failed, or a call could not be stopped | part of the change may still work |
+    | the change's record could not be written | the next run would read it as migrated |
+    | `web` still runs after the failure, which the file cannot show | a rollback that then failed might start the new release's services |
+    | the new release moves Valkey to a newer line | the rollback refuses to move its data back |
+    | the new release has a migration of Django's or a library's own, not yet made | the rollback's backup, made in the new image, refuses a database that is so far behind |
+    | a signal, or a later run that finds the change cut short | no call may be made, or nobody saw what happened since |
+
+  - **How.** It waits for the project's one-off containers (HT-R-047,
+    *When to read it*), then runs the target's host half, which this run
+    has already verified and taken out, in its `rollback` mode with the
+    replaced release's image. That is the scripted rollback, so it makes a
+    new backup with its off-site copy first
+    ([HT-R-041](#backups-and-downgrades)). It has the limit, the grace and the
+    held locks of the change itself, and reports in `back-progress`, beside
+    `change-progress`; both are removed while the next change is fetched.
+    Only `outcome=done` counts. Then it starts that release's scheduler
+    anew, unless the update found it stopped (`barrier`), and sees the site
+    serve. `barrier_off` then has nothing left to do, and asks nothing: a
+    failed answer or a signal there would hold a site that runs.
+  - **It needs the internet,** for its backup's off-site copy. If that fails,
+    nothing is started: `web` and every background service stay stopped, the
+    maintenance page is up, the site is held, and the server's own notice
+    needs the same link. The way without the internet
+    ([HT-R-033](#host-state-and-locks)) stays a person's to choose; "What to
+    do next" names the runbook's section on it.
+  - **What is said.** The log says that it goes back, and where to follow it;
+    then that the replaced release runs again. Only at the run's very end,
+    with the mark written and the record gone, does it say that nothing needs
+    doing now, that the failed release is not tried again by itself
+    (HT-R-032), where to read why it failed, and which two settings a
+    rollback does not keep: the export download window and the bulk send
+    batch, which come from the deployment file or its defaults. The run ends
+    failed, the mark says `rolled back`, and nothing is held. No notice goes
+    from the host: the site runs, and its portal tells the Administrators
+    ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)).
+  - **When going back fails,** is stopped by a signal, or loses its power,
+    the site is left for a person as above, the record marked failed, by
+    this run or the next. "What to do next" then says that going back had
+    begun and names its transcript (`/var/log/stewardship-rollback-*.log`)
+    beside the update's. `--resume`, and the scripted rollback followed by
+    `--record-running`, are as safe as after any failed change, however far
+    going back came, since no migration and no background service of the new
+    release ever began. If only the replaced release's scheduler did not
+    start or serve, the log gives the command that starts it. If the host
+    half was done and only the mark or the record could not be written (a full
+    disk), or the power was lost before that, it says that going back had
+    finished, and names `--record-running` first.
+  - *Test:* each row of the table that this side decides, and a report with
+    its lines out of order, repeated, torn or missing; a going back that
+    fails at each phase, at the wait, at the scheduler, at the mark and at the
+    record; a signal and a lost power at each step; what ends the hold after
+    each; and, with the real script, one with a migration still to come and
+    one whose off-site copy fails.
   - **The scheduler left stopped.** *(Proposed,
     [#3664](https://github.com/epiphany40223/parishkit/issues/3664))* A
     change that fails before the updater started the new scheduler leaves
@@ -5690,6 +5783,8 @@ from the timer or by hand with `update --now`
         return or once it was done, only "What to do next" says it, and
         that run sends no notice. The next run's notice, of a change that
         did not finish, does not name the scheduler.
+      - A failure that is then gone back from does not say it; if going
+        back fails, that failure's words do.
       - A resume calls no `rollback`, so it says it in its message alone,
         with no "What to do next". If its wait failed, or its record could
         not be written, it says only that what the barrier stopped may
@@ -6028,9 +6123,11 @@ from the timer or by hand with `update --now`
   the HTTPS check. *Decided (2026-12-19, #3216; written in #3468):*
   under the updater
   the host half starts no background service until `web` is healthy, and
-  makes its HTTPS check after that. Until the automatic rollback is built
-  and the scripted rollback has been rehearsed on a host, every failure
-  from the retarget on is left for a person.
+  makes its HTTPS check after that. *Proposed (#3214), as built:* the
+  updater goes back only where the change's own report proves the first two
+  conditions, and leaves every doubt for a person (**`rollback`** above).
+  The scripted rollback, which it runs, was first rehearsed on a test
+  server on 2026-12-24 and 2026-12-25.
 - **Codes and links unchanged.** No install re-run, repair or update
   regenerates a keyring, the Family-code key or a handoff key, or
   changes a Family code or link already emailed (Stewardship's
@@ -6115,7 +6212,12 @@ is shown.
     whose number the updater need no longer know.
   - **Changing it.**
     - A line with a new name keeps the number, since a reader passes over
-      a name it does not know.
+      a name it does not know. One written before a failure still ends going
+      back by itself, which accepts no line but those it knows (`rollback`).
+    - A new step after `phase=offline` that can write to the database, or
+      start a background service, announces `migrations=started` or
+      `background=started` first. Without it the updater would go back over
+      what that step changed.
     - A changed meaning or order, a new value of a known name, or a
       variable the script asks for takes a new number.
     - A new number ships in the same release as the updater that knows
@@ -6128,6 +6230,11 @@ is shown.
       updater's. Set but empty is refused. Without it the script behaves,
       and prints, as it always did, but on a host with the tools' state
       ([HT-R-033](#host-state-and-locks)).
+    - *(Proposed, #3214)* The mode `rollback` in place of `upgrade`, with the
+      replaced release's image and the schema argument 0, to go back by
+      itself (P-7). It always was a mode of the script and reports in the
+      same lines, so the number stays 1. It is the target's script that
+      runs, as in the change itself.
     - *(Proposed, #3664)* The mode `check` in place of `upgrade`, for a
       resume that needs the last checks alone. The script then refuses if
       `web` does not run or `files=` cannot be written, and otherwise
@@ -6196,7 +6303,8 @@ is shown.
     | `outcome=failed` | last | anything else: left for a person |
 
     The report email conversion, which runs on every upgrade and changes
-    nothing once no digest is left to convert, has no line.
+    nothing once no digest is left to convert, has no line (`rollback`,
+    **The proof**, says why it needs none).
   - **When to read it.** Only once the script has ended: a script that
     still runs has written no `outcome=` either, and the file cannot tell
     the two apart. The core knows it because it waited for its child, or

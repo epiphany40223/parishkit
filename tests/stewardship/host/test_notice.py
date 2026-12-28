@@ -214,6 +214,8 @@ def test_the_release_the_database_fits_is_asked_first_then_the_other(
     """The replaced one's until a migration may have started; the other at
     the next run, with the whole limit."""
     down.docker.reports, down.docker.replies = reports, {first: answer}
+    # Before a migration it would go back by itself (P-7), if that worked.
+    down.docker.back = None
     started(down, "--now")
     assert [image for _, image, _ in down.docker.notices] == [first]
     (line,) = crit(down)

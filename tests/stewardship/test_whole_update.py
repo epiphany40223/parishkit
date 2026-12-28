@@ -51,6 +51,11 @@ That does not do for cosign's calls or its pin's form (``cosign_calls``,
 The test is left out while all that it runs is as that release has it, since
 the third test's run is then the same one.
 
+One update fails, its new web never healthy and no migration made, and goes
+back by itself (P-7, #3214): the host half runs once more, as a rollback. Its
+12 looks at the web are 5 s apart, which would take a run's whole limit, so in
+that test alone those waits are short.
+
 Not covered, though a server's update has it or may come to it:
 
 - **A running release older than the newest one**, which a server that passed
@@ -320,6 +325,9 @@ match args:
         assert given[-1] == "scheduler"
         scheduler.write_text(web_image)
         stopped.write_text("".join(f"{{n}}\\n" for n in down if n != "scheduler"))
+    case ["compose", "-f", _, "-p", _, "up", *given]:
+        # As it is kept: after going back, it runs already.
+        assert given[-1] == "scheduler" and "scheduler" not in down
     case ["rm", "--force", _]:
         pass
     case ["create", *_, image]:  # whose files a copy then takes
@@ -883,6 +891,67 @@ def test_an_update_ends_with_the_new_release_running(server):
     asked = (SITE / "cosign.log").read_text().split()
     assert set(asked) == {str(n) for n in range(len(cosign_calls()))}
     assert not PREVIOUS.exists()
+
+
+@pytest.fixture
+def short_waits(server):
+    """The scripts' waits of 5 s last a twentieth of a second; every other
+    ``sleep`` is the real program's, which is put back afterwards."""
+    sleep, real = Path("/usr/bin/sleep"), SITE / "real-sleep"
+    shutil.copy2(sleep, real)
+    body = f'[ "$*" != 5 ] || set -- 0.05\nexec {real} "$@"\n'
+    try:
+        program(sleep, "/usr/bin/bash", body)
+        yield
+    finally:
+        # Never written over in place: a running copy would refuse that.
+        sleep.unlink(missing_ok=True)
+        shutil.copy2(real, sleep)
+
+
+def test_an_update_that_fails_before_it_began_goes_back_by_itself(short_waits):
+    """P-7: the new web is never healthy, and no migration was to be made. The
+    updater has the same host half put the release before back, starts that
+    one's scheduler, marks the new release failed and holds nothing."""
+    compose = ROOT / "config" / "services" / "compose.json"
+    with (SITE / "host-half.env").open("a") as env:
+        env.write("export FAKE_NOOP=t\n")
+        env.write(f"! grep -qF {NEXT} {compose} || export FAKE_WEB_FAIL=1\n")
+    with update() as process:
+        assert ended(process) == 2, said()
+    unknown = SITE / "unknown.log"
+    assert not unknown.exists(), f"calls no stand-in knows:\n{unknown.read_text()}"
+    old, new = (f"{release.TAG}{version}" for version in (RUNNING, TARGET))
+    # Down for the new release, then back up with the old one; no migration.
+    in_order(
+        SITE / "docker.log",
+        " stop web",
+        " retarget-image ",
+        " 900 web",
+        " stop web",
+        " upgrade-check ",
+        " --rm -T backup-worker",
+        " retarget-image ",
+        " 900 web",
+        " 900 worker mail-dispatch",
+    )
+    assert " --rm -T migration" not in (SITE / "docker.log").read_text(), said()
+    change, back = (STATE_DIR / f"{name}-progress" for name in ("change", "back"))
+    assert change.read_text().endswith("phase=offline\noutcome=failed\n"), said()
+    assert back.read_text().endswith("\noutcome=done\n"), said()
+    assert list(Path("/var/log").glob("stewardship-rollback-*.log")), said()
+    # The old release runs whole, its scheduler too, and nothing is held.
+    web = json.loads(compose.read_text())["services"]["web"]["image"]
+    assert (web, (SITE / "scheduler-image").read_text()) == (OWN, OWN), said()
+    assert (STATE / "stopped").read_text().split() == [], said()
+    assert left_behind() == [], said()
+    state, status = state_json(), status_json()
+    assert (state["release"], state["stewardship_image"]) == (old, OWN), said()
+    marked = (state["failed"]["release"], state["failed"]["outcome"])
+    assert marked == (new, "rolled back"), said()
+    assert (status["running"], status["held_for_person"]) == (old, False), said()
+    said_of_it = ("goes back to", f"runs {old} again", "Rolled back", "Nothing needs")
+    in_order(SITE / "terminal.log", *said_of_it)
 
 
 def reach_the_clean_up(process):

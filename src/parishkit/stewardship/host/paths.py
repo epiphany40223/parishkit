@@ -49,6 +49,8 @@ PROGRESS = STATE_DIR / "change-progress"
 # The same of a run of its last checks alone (#3664), beside the report of the
 # change itself, which stays the proof of how far that got.
 CHECKS_PROGRESS = STATE_DIR / "checks-progress"
+# The same of going back by itself after a change that failed (P-7).
+BACK_PROGRESS = STATE_DIR / "back-progress"
 # What the notice of a failed update is given (``notice``, #3590): its
 # facts, and the one-off's image and mount. They are written for each try
 # and mean nothing after it, so they are in /run, where a full disk, which
@@ -57,6 +59,7 @@ NOTICE_FACTS = PurePosixPath("/run/parishkit-stewardship-notice.json")
 NOTICE_SERVICE = PurePosixPath("/run/parishkit-stewardship-notice-service.json")
 # And its transcripts, as messages name them.
 TRANSCRIPTS = "/var/log/stewardship-upgrade-*.log"
+BACK_TRANSCRIPTS = "/var/log/stewardship-rollback-*.log"
 
 # The deployment, intent and host-command locks (HT-R-018). They live on
 # /run, a tmpfs a reboot empties, and are opened in place, never

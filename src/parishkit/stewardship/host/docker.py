@@ -354,6 +354,12 @@ CALLS = {
         *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),
         *("<yaml>", "<uuid>", "<schema>", "upgrade"),
     ),
+    # The same, going back to the release before (P-7), which never
+    # migrates.
+    "host back": (
+        *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),
+        *("<yaml>", "<uuid>", "0", "rollback"),
+    ),
     # Its last checks alone, which stop and change nothing (#3664).
     "host checks": (
         *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),

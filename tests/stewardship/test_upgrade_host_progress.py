@@ -14,7 +14,9 @@ tested here for both (BOTH). In the last section, the updater's own runs
 fake host half's; their Docker is still host/test_change.py's fake, and the
 script is run by this file's harness, not through the updater's call. Among
 them, a `--resume` runs the real script again after a failed change, and the
-next run starts again what a killed script only stopped (#3577). Last, every
+next run starts again what a killed script only stopped (#3577), and the
+updater has the script go back after a failure that began nothing (#3214).
+Last, every
 script and shell line the updater starts runs as it starts them, beside the
 locks it holds (#3828).
 """
@@ -48,6 +50,7 @@ from hosttools.fakeprogram import Outcome
 from . import test_prune_images_script as prune
 from . import test_updater_recovery as recovery
 from . import test_upgrade_script as host_half
+from .host import fakedocker
 from .host import test_change as updater_run
 from .host import test_docker as pinned
 from .test_upgrade_script import (
@@ -1915,13 +1918,20 @@ def test_without_a_run_id_nothing_of_this_happens(tmp_path, mode):
 site = updater_run.host
 
 
-def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
+def back_file(tmp_path):
+    """Where the real script reports when it goes back."""
+    return tmp_path / "updater" / "back"
+
+
+def run_by_the_updater(site, tmp_path, *arguments, file=None, back=None, **options):
     """Run `parishkit-stewardship-update --now` (or with `arguments`) with
     the real host half in place of its fake; return its status. The script
     reports in `file` (a repeat needs a new one: it refuses one that is
     there), which is copied to where the updater reads it, and the fake
-    services then run as it says."""
+    services then run as it says. Going back (P-7) runs it once more, with
+    the options `back`, or the same ones, which fail it again."""
     pretend, checks = site.docker.host_half, site.docker.host_checks
+    returns = site.docker.host_back
     report = file or progress_file(tmp_path)
 
     def real_checks(argv, call):
@@ -1931,6 +1941,17 @@ def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
         update(tmp_path, argv[-1], schema_change=argv[-2], env=env, **options)
         site.docker.checks = report.read_text().splitlines()
         return checks(argv, call)
+
+    def real_back(argv, call):
+        run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
+        env = {"PARISHKIT_UPDATE_RUN_ID": run}
+        env["PARISHKIT_UPDATE_PROGRESS_FILE"] = str(back_file(tmp_path))
+        given = (options if back is None else back) | {"again": True}
+        given |= {"schema_change": argv[-2], "image": CURRENT, "env": env}
+        update(tmp_path, argv[-1], **given)
+        site.docker.back = back_file(tmp_path).read_text().splitlines()
+        site.docker.back_half = Outcome(given.get("status", 0))
+        return returns(argv, call)
 
     def real(argv, call):
         run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
@@ -1942,10 +1963,12 @@ def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
         return pretend(argv, call)
 
     site.docker.host_half, site.docker.host_checks = real, real_checks
+    site.docker.host_back = real_back
     try:
         return updater_run.started(site, *(arguments or ("--now",)))[0]
     finally:
         site.docker.host_half, site.docker.host_checks = pretend, checks
+        site.docker.host_back = returns
 
 
 @pytest.mark.parametrize(
@@ -1995,6 +2018,51 @@ def test_a_resume_runs_the_real_script_again_whole(site, tmp_path, first, migrat
     assert updater_run.ended(site)["outcome"] == "done"
     assert updater_run.read(site, updater_run.paths.FILES.changing) is None
     assert progress(tmp_path, second)[-1] == "outcome=done"
+
+
+def test_the_updater_goes_back_by_the_real_script(site, tmp_path):
+    """P-7: the new web does not start, with no migration to make, so the
+    script is run once more, as a rollback, and reports just what the fake
+    one of host/test_going_back.py does."""
+    failed = {"web_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, back={}, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+    compose = json.loads(
+        (tmp_path / "root" / "config" / "services" / "compose.json").read_text()
+    )
+    assert compose["services"]["web"]["image"] == CURRENT
+    shown = ["files=SHA256" if "files=" in x else x for x in fakedocker.WENT_BACK]
+    assert progress(tmp_path, back_file(tmp_path)) == shown
+
+
+def test_the_updater_goes_back_with_a_migration_still_to_come(site, tmp_path):
+    """P-7: the new release has a migration, but fails before it begins; the
+    old one's own check then finds the database as it left it."""
+    failed = {"noop": "f", "retarget_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, back={"noop": "t"}, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    for file in (progress_file(tmp_path), back_file(tmp_path)):
+        assert "migrations=" not in file.read_text()
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+
+
+def test_going_back_without_its_off_site_copy_leaves_the_site_held(site, tmp_path):
+    """The internet went away since the change's own copy: the script gives up
+    with everything still stopped, so the way without it is named."""
+    back = {"offsite": "failed", "status": 1}
+    failed = {"web_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, back=back, **failed) == 2
+    assert progress(tmp_path, back_file(tmp_path)) == [
+        *("contract=1", "phase=prepare", "resumed=yes"),
+        *("phase=stopped", "phase=background", "outcome=failed"),
+    ]
+    assert "going back failed too" in updater_run.ended(site)["message"]
+    notes = updater_run.said(site, "note")
+    words = updater_run.change
+    assert words.LOOK_BACK in notes and words.NO_LINK in notes
+    assert "web" not in site.docker.running
+    assert updater_run.read(site, updater_run.paths.FILES.changing)["failed"] is True
 
 
 def test_a_resume_has_the_real_script_make_only_its_last_checks_again(site, tmp_path):

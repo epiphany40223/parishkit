@@ -172,7 +172,7 @@ class Releases:
         """Verify the target's own image, pull it and the images its
         verified record names by digest, and take its host half out of
         it, which must speak a contract this updater knows (HT-R-047)
-        (``before.fetch``). An earlier run's report goes here: the host
+        (``before.fetch``). An earlier run's reports go here: the host
         half makes its own new. Given the ``updater`` the record names,
         for a run that updates itself first (HT-R-048, #3584), only that
         is taken out (``before.fetch_updater``), and where it is returned:
@@ -183,6 +183,7 @@ class Releases:
         if updater is not None:
             return before.fetch_updater(self.run.held_call, target, references, updater)
         self.run.store.remove(paths.PROGRESS)
+        self.run.store.remove(paths.BACK_PROGRESS)
         script = before.fetch(self.run.held_call, target, references)
         numbers = CONTRACT.findall(self.run.store.read(script, SCRIPT_LIMIT))
         said = [number.decode("ascii", "replace") for number in numbers]

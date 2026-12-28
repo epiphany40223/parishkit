@@ -2614,18 +2614,39 @@ site for a person. It ends in one of these ways:
 - **Nothing to do:** no newer release is published, or none newer than one
   that failed here; the lines before then name the failed one.
 - **Done:** the new release runs.
+- **Failed, and rolled back** ("Rolled back to stewardship-vX.Y.Z", then
+  "Nothing needs doing now"): the old release runs again. The updater goes back
+  by itself only when the update failed with the site down, before it began
+  to change the database and before the new release sent mail or ran a task.
+  That makes a new backup with its off-site copy first, so the site stays
+  down that much longer. Follow it in the newest
+  `/var/log/stewardship-rollback-*.log`; the newest
+  `/var/log/stewardship-upgrade-*.log` says why the update failed. The
+  Administrators are told once. The failed release is not tried again by
+  itself: wait for a newer one or, once the cause is gone, run
+  `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
+  As after a rollback by hand, two settings are not kept, and later updates
+  do not bring them back: how long an export can be downloaded (60 minutes
+  now) and the bulk send batch (20 now), unless the deployment YAML sets them.
+  If the site had others, write them there, under `deployment:`, as
+  `export_download_window_minutes` and `bulk_send_batch`. The next update uses
+  them, and a later rollback keeps them.
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
+  If they say that going back was begun but did not finish, two transcripts
+  count: the rollback's and the update's. Going back needs the internet, for
+  its backup's off-site copy: if that is bad and will not be back soon, see
+  [A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
   Read it, then do one of these. (To find those lines again later:
   `sudo grep -A 20 "What to do next" /var/log/parishkit/stewardship-update.log`;
   the last ones shown count. But if a `--resume` was begun after them, they
   no longer hold: read the log's last lines instead, and go on with the
   change or go back, as below.)
   - **Start the services again,** only if "What to do next" gives "The
-    shortest way back", and no `--resume`, restore, rollback or upgrade by
-    hand was begun since. The update had then only stopped services and changed
-    nothing, but could not start them all again (because the disk was full,
-    for example):
+    shortest way back" (or one of the two texts below), and no `--resume`,
+    restore, rollback or upgrade by hand was begun since. The update had then
+    only stopped services and changed nothing, but could not start them all
+    again (because the disk was full, for example):
     1. Put right what failed, such as the full disk.
     2. Wait until `sudo docker ps` shows no one-off container of the
        project, as **Go back** below says.
@@ -2635,6 +2656,11 @@ site for a person. It ends in one of these ways:
        stopped on purpose, mail-dispatch above all, decide about it first.
     4. Run `sudo parishkit-stewardship-update --record-running`. It checks
        that the site serves as before, and ends the hold.
+
+    If the last lines say "The release before runs again, but its scheduler
+    did not start", do steps 1 and 2, run the command they give, which starts
+    the scheduler alone, then step 4. If they say that going back "had
+    finished, but its last steps were not recorded", do step 1, then step 4.
 
     The newer release stays marked as failed here, so the timer does not
     install it. Install it with
@@ -2670,8 +2696,8 @@ site for a person. It ends in one of these ways:
     stopped, the next `--resume` is a whole one, with downtime. If the site
     serves, `--record-running` records the release without it.
   - **Go back:** wait until `sudo docker ps` shows no one-off container of
-    the project (one named `PROJECT-upgrade-…`, or with `run` in its name),
-    since one may still be working. Then follow steps 1 to 6, with the
+    the project (one named `PROJECT-upgrade-…` or `PROJECT-rollback-…`, or
+    with `run` in its name), since one may still be working. Then follow steps 1 to 6, with the
     [scripted rollback](#scripted-rollback) at step 2.
 - **Stopped part-way** (Ctrl-C, a dropped session, or the updater stopped):
   the upgrade is stopped too, and given up to an hour to clean up first. Let
@@ -3234,10 +3260,9 @@ database restore ([Service images](#service-images-3126)).
 A rollback from the release that added PostgreSQL's source rules also
 stops everything but `caddy` once and must run from that release's
 checkout (see [Database connection sources](#database-connection-sources-2111)).
-The rollback has not yet been rehearsed on a host; that is tracked in
-issue #460 and belongs on the
-[local laptop environment](../specs/stewardship/local-environment/spec.md)
-(#476).
+The rollback was first rehearsed on a test server on December 24 and 25,
+2026. The updater runs the same one when it goes back by itself
+([its rules](../specs/host-tooling/spec.md#stewardship)).
 
 ### A site that is down while the internet is bad
 
