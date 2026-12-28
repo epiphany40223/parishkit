@@ -469,11 +469,12 @@ def envelope_shown(facts):
     return (facts.envelope or None) if facts else None
 
 
-def heading(family, subject, census, *, census_on, scope=None, name=""):
+def heading(family, subject, census, *, census_on, leader, scope=None, name=""):
     """The page's header: the Family's line and, on a Member page, the Member's.
 
     "Family: *name* (DUID *n*, envelope *e*)", the envelope only when the
-    Family's ParishSoft record has one other than 0, and on a Member page
+    Family's ParishSoft record has one other than 0 and the reader is not a
+    Ministry leader only (``leader``, #4060), and on a Member page
     "Member: *name* (DUID *n*)" (R52 Part W). ``family`` is the subject's
     ``FamilyCampaign`` and ``census`` the hub's census read
     (``hub_census.read_hub_census``) the section made, or None (then it is
@@ -497,7 +498,7 @@ def heading(family, subject, census, *, census_on, scope=None, name=""):
         "family_id": family.pk,
         "family_name": found.name if found else None,
         "family_duid": family.family_duid,
-        "envelope": envelope_shown(found),
+        "envelope": None if leader else envelope_shown(found),
         "member": None,
     }
     if subject["kind"] == FAMILY:
@@ -578,6 +579,7 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
             subject,
             section.census,
             census_on="census" in modules,
+            leader=is_leader(principal),
             scope=scope,
             name=section.name,
         )

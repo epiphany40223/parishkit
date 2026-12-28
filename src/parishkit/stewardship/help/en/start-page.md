@@ -97,6 +97,14 @@ campaign. **Open the getting-started guide** opens the help centre.
   [go live](help:go-live#check). It shows from three days before the start.
   Without a link, the site is still getting ready: there is nothing to do yet.
   No email goes to Families until you confirm Production.
+- When a line says that the invitation or a reminder was stopped, the other
+  Families don't get it until somebody chooses **Send to the rest** on
+  [Mail queue](page:mail_queue). If the email's text was wrong,
+  [correct it](help:pages-and-emails#edit) first. If the button can't be used
+  yet, the line there says why.
+- If a reminder was stopped on purpose, leave it: later reminders still go out.
+  The line goes once no Family is left without that reminder, or the campaign
+  ends.
 - When a line says that a campaign Ministry is no longer in ParishSoft, choose
   **See which**. If the parish ended the Ministry, remove it in
   [Campaign settings](page:campaign_settings) before the campaign closes. You
@@ -111,10 +119,10 @@ campaign. **Open the getting-started guide** opens the help centre.
   version the last line of Home names. The line says whether to wait or to
   ask your IT person. If it says that off-site backup copies must be set up
   first, choose **Set up off-site backups** there.
-- When a line says that the update settings could not be used, ask your IT
-  person soon. Until they are put right, a change to them doesn't count, or no
-  update is installed at all. The line says which, and
-  [Updates](page:updates) shows the settings.
+- When a line says that the saved update settings can't be used, or that they
+  are gone, save good ones on [Updates](page:updates) soon. Until then the last
+  ones that worked count, or no update is installed at all. The line says which,
+  and when to ask your IT person instead.
 
 > **Ask IT:** For a system problem, a failed task, or a security event nobody
 > planned, ask your IT person. They can look at

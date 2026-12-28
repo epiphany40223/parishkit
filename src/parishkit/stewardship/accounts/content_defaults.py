@@ -26,9 +26,15 @@ _HELP = (
     "<p>If you need help, or your link isn’t working, contact the parish "
     "office at {{ parish_phone }} or {{ parish_email }}.</p>"
 )
+# What stands right after the button of the invitation and the reminder. The
+# address is a real link, since not every mail program makes one of a bare
+# address (#4071).
 _ALTERNATE_ACCESS = (
-    "<p>If the link above doesn’t work, go to {{ generic_family_url }} and enter "
+    "<p>If the button above doesn’t work, go to "
+    '<a href="{{ generic_family_url }}">{{ generic_family_url }}</a> and enter '
     "your household’s code: <strong>{{ family_code }}</strong></p>"
+    "<p>This link and code are for your household only, so please don’t forward "
+    "this email.</p>"
 )
 _SIGNATURE = "<p>In gratitude,<br>The Stewardship Team</p>"
 
@@ -47,8 +53,21 @@ _GIVE_ONLINE_PLEDGE = (
 )
 
 
-def _confirmation(give_online):
-    """The submission confirmation email with one online-giving sentence.
+# The confirmation email's last paragraph: how to change an answer, until when
+# and whom to ask (#4071). The email holds neither the link nor the code, so it
+# points to the invitation. "By", since the form is open on the last day too.
+_CHANGE_AN_ANSWER = (
+    "To change an answer, open the link in your invitation email again by "
+    "{{ campaign_end }} and submit again. Your latest answers count. If you "
+    f"need help, contact {_CONTACT}."
+)
+# The earlier paragraph, frozen. See RETIRED_EMAILS.
+_CHANGE_BY_CONTACT = f"If anything needs to change, please contact {_CONTACT}."
+
+
+def _confirmation(give_online, change):
+    """The submission confirmation email with one online-giving sentence and
+    one last paragraph on changing an answer.
 
     ``{{ online_giving_url }}`` falls back to the parish website when no giving
     page is configured, so the link always has a real target.
@@ -65,7 +84,7 @@ def _confirmation(give_online):
         "<p>Thank you for your continued support of our community!</p>"
         "<p>Peace in Christ,<br>The Stewardship Team</p>"
         # Formerly the separate receipt closing note (#260), still last.
-        f"<p>If anything needs to change, please contact {_CONTACT}.</p>",
+        f"<p>{change}</p>",
     )
 
 
@@ -275,36 +294,41 @@ class DefaultEmail:
     html: str
 
 
-EMAILS = {
-    "initial": DefaultEmail(
-        "{{ parish_name }} {{ campaign_year }} Stewardship Renewal",
-        "<p>Dear {{ head_salutation }}:</p>"
-        "<p>Stewardship is acknowledging God as Creator and Giver of all gifts "
-        "and living each day in gratitude and with generosity of those gifts. It "
-        "is making God’s love visible by imitating Jesus. We do this when we "
-        "spend time in worship and prayer, use our talents to serve our parish, "
-        "share our treasure, and protect our earth.</p>"
-        "<p>Welcome to {{ parish_name }}’s <strong>online</strong> Stewardship "
-        "Renewal for {{ campaign_year }}. Will you help us by making stewardship "
-        "a way of life?</p>"
-        "<p>Even if you already attend Mass, give, and serve in ministries, please "
-        "make a {{ campaign_year }} commitment. A stewardship commitment is a "
-        "voluntary, annual promise, between you and God, to support our parish’s "
-        "mission. It turns giving from an afterthought into an intentional act of "
-        "faith, and it helps the parish plan its budget, ministries, and "
-        "outreach. Commitments can be adjusted if your circumstances change.</p>"
-        "<p>Please look for <strong>new</strong> ministries. They offer new ways "
-        "to serve our community.</p>"
-        "<p><em>Even if you choose to keep everything the same as last year, "
-        "please submit your renewal so we can keep our parish records "
-        # Placeholders have no conditionals, and {{ financial_start }} is empty
-        # for a campaign without a financial period, so this names the
-        # campaign year, which always has a value.
-        "accurate.</em> The commitment you make is for {{ campaign_year }}.</p>"
-        '<p><strong><a href="{{ family_url }}">Begin your household’s renewal'
-        "</a></strong></p>" + _ALTERNATE_ACCESS + _SIGNATURE + _HELP,
-    ),
-    "reminder": DefaultEmail(
+_INVITATION_SUBJECT = "{{ parish_name }} {{ campaign_year }} Stewardship Renewal"
+_BEGIN = (
+    '<p><strong><a href="{{ family_url }}">Begin your household’s renewal'
+    "</a></strong></p>"
+)
+# The invitation's letter, the same words before and after #4071.
+_INVITATION_LETTER = (
+    "<p>Stewardship is acknowledging God as Creator and Giver of all gifts "
+    "and living each day in gratitude and with generosity of those gifts. It "
+    "is making God’s love visible by imitating Jesus. We do this when we "
+    "spend time in worship and prayer, use our talents to serve our parish, "
+    "share our treasure, and protect our earth.</p>"
+    "<p>Welcome to {{ parish_name }}’s <strong>online</strong> Stewardship "
+    "Renewal for {{ campaign_year }}. Will you help us by making stewardship "
+    "a way of life?</p>"
+    "<p>Even if you already attend Mass, give, and serve in ministries, please "
+    "make a {{ campaign_year }} commitment. A stewardship commitment is a "
+    "voluntary, annual promise, between you and God, to support our parish’s "
+    "mission. It turns giving from an afterthought into an intentional act of "
+    "faith, and it helps the parish plan its budget, ministries, and "
+    "outreach. Commitments can be adjusted if your circumstances change.</p>"
+    "<p>Please look for <strong>new</strong> ministries. They offer new ways "
+    "to serve our community.</p>"
+    "<p><em>Even if you choose to keep everything the same as last year, "
+    "please submit your renewal so we can keep our parish records "
+    # Placeholders have no conditionals, and {{ financial_start }} is empty
+    # for a campaign without a financial period, so this names the
+    # campaign year, which always has a value.
+    "accurate.</em> The commitment you make is for {{ campaign_year }}.</p>"
+)
+
+
+def _reminder(alternate_access):
+    """The reminder email with one paragraph (or two) after its button."""
+    return DefaultEmail(
         "Reminder: {{ parish_name }} {{ campaign_year }} Stewardship Renewal",
         "<p>Dear {{ head_salutation }}:</p>"
         "<p><strong>Reminder!</strong> We have not yet received your household’s "
@@ -313,13 +337,29 @@ EMAILS = {
         "committing to stewardship as a way of life!</p>"
         '<p><strong><a href="{{ family_url }}">Complete your household’s '
         "{{ campaign_year }} renewal"
-        "</a></strong></p>" + _ALTERNATE_ACCESS + "<p><strong>On behalf of the "
+        "</a></strong></p>" + alternate_access + "<p><strong>On behalf of the "
         "Stewardship Team, thank you in advance for completing your "
         "{{ campaign_year }} {{ parish_name }} Stewardship Renewal!</strong></p>"
         + _SIGNATURE
         + _HELP,
+    )
+
+
+EMAILS = {
+    # What is asked, by when, and the button come before the letter (#4071): a
+    # phone shows them without scrolling, and an inbox shows the first words.
+    "initial": DefaultEmail(
+        _INVITATION_SUBJECT,
+        "<p>Dear {{ head_salutation }}:</p>"
+        "<p>Please complete your household’s renewal by {{ campaign_end }}.</p>"
+        + _BEGIN
+        + _ALTERNATE_ACCESS
+        + _INVITATION_LETTER
+        + _SIGNATURE
+        + _HELP,
     ),
-    "confirmation": _confirmation(_GIVE_ONLINE),
+    "reminder": _reminder(_ALTERNATE_ACCESS),
+    "confirmation": _confirmation(_GIVE_ONLINE, _CHANGE_AN_ANSWER),
     "daily_digest": DefaultEmail(
         # The compiled report adds the report day and parish (#720):
         # "Annual campaign — daily report, November 2, 2026 (Example Parish)".
@@ -362,6 +402,25 @@ def _older_salutation(email):
         email.subject,
         email.html.replace("{{ head_salutation }}", "{{ family_member_names }}"),
     )
+
+
+# The invitation, reminder and confirmation before #4071, frozen. Every
+# campaign stores its own copy of each email and sends that copy, so one that
+# exists keeps these words, edited or not (Administrator, 2026-12-27).
+_ALTERNATE_ACCESS_BEFORE_4071 = (
+    "<p>If the link above doesn’t work, go to {{ generic_family_url }} and enter "
+    "your household’s code: <strong>{{ family_code }}</strong></p>"
+)
+_INVITATION_BEFORE_4071 = DefaultEmail(
+    _INVITATION_SUBJECT,
+    "<p>Dear {{ head_salutation }}:</p>"
+    + _INVITATION_LETTER
+    + _BEGIN
+    + _ALTERNATE_ACCESS_BEFORE_4071
+    + _SIGNATURE
+    + _HELP,
+)
+_REMINDER_BEFORE_4071 = _reminder(_ALTERNATE_ACCESS_BEFORE_4071)
 
 
 # Earlier page defaults, so a page saved untouched from one still counts as
@@ -422,10 +481,18 @@ RETIRED_PAGES = {
 }
 
 
+# Frozen values, as RETIRED_PAGES: test_the_retired_family_emails_are_frozen
+# pins their digests, so a change to a part they share with today's emails
+# fails there. Give the retired email its own copy of the part then.
 RETIRED_EMAILS = {
-    "initial": (_older_salutation(EMAILS["initial"]),),
-    "reminder": (_older_salutation(EMAILS["reminder"]),),
-    "confirmation": (_confirmation(_GIVE_ONLINE_PLEDGE),),
+    # Before #471 (the placeholder's older name), and before #4071.
+    "initial": (_older_salutation(_INVITATION_BEFORE_4071), _INVITATION_BEFORE_4071),
+    "reminder": (_older_salutation(_REMINDER_BEFORE_4071), _REMINDER_BEFORE_4071),
+    # Before #385, whose giving sentence mentioned a pledge, and before #4071.
+    "confirmation": (
+        _confirmation(_GIVE_ONLINE_PLEDGE, _CHANGE_BY_CONTACT),
+        _confirmation(_GIVE_ONLINE, _CHANGE_BY_CONTACT),
+    ),
     # The report defaults before #720 (subjects and intros), the intro
     # before #1016, which also said Testing responses are never included,
     # and the intro before #1532, which the compiled opening line replaced.

@@ -211,6 +211,26 @@ refusal can be accepted only once, and one that found no Families or no
 Members never. The server operator can still accept one from the server in an
 emergency.
 
+### Fewer Families in the campaign {#families-lost}
+
+A smaller loss goes through. If the campaign then has more than 5 percent and at
+least 10 Families fewer than in the week before, the tile shows a Warning with
+both counts, and one alert goes out. Families that are gone get no email and
+can't sign in.
+
+1. Look in ParishSoft for the missing Families.
+2. If they are missing by mistake, put them back, then choose **Refresh now** on
+   [Refresh from ParishSoft](page:source_refresh). Don't wait for the next
+   scheduled refresh if an email is due soon.
+3. If the loss is right, there is nothing to do.
+
+A Family that returns after the invitation went out gets it then, by itself. Its
+code and link stay the same.
+
+The Warning ends by itself when most of them are back, or after a week. No
+message tells you that it ended. If the campaign loses more Families, another
+alert goes out. Once the campaign is closed, there is no such warning.
+
 ## Backups {#backups}
 
 In Production, [off-site copies](help:off-site-backups) that are not set up
@@ -276,6 +296,9 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 - It says, too, when updates wait until
   [off-site backups](page:integration_settings/backup) are set up, and names a
   new version that isn't installed yet.
+- A notice there says when the server can't use the saved update settings, and
+  what you can do. The tile stays Working. See
+  [Put unusable settings right](help:updates#repair).
 
 ## A Family could not submit {#submit-failed}
 
@@ -424,6 +447,9 @@ The site can't tell whether the cause of these is gone. So look into the first
 alert, and don't wait for another message. Home still lists the problem for 24
 hours, or until you acknowledge it. If it happens again after the six hours, a
 new alert comes at once.
+
+“A ParishSoft refresh left fewer Families in the campaign” comes once and ends
+without a message too: when most of the Families are back, or after a week.
 
 If it happens again soon after an alert, the next message can take a while. It
 covers everything since the last one. System logs shows each failure at once.

@@ -16,10 +16,12 @@ from django.template.loader import render_to_string
 from parishkit.stewardship.accounts import admin_context, admin_navigation
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.accounts.update_settings_form import USUAL
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.jobs.delivery_metadata import mode_split
-from parishkit.stewardship.update_notes import Choice, NewVersion
-from parishkit.stewardship.update_status import Trouble, Updates
+from parishkit.stewardship.update_notes import Choice, NewVersion, settings_fault
+from parishkit.stewardship.update_policy import DAMAGED, Found
+from parishkit.stewardship.update_status import InUse, Trouble, Updates
 
 PATH = "/home-overview"
 # The same Home when updates are not in order, or not set up (#3553).
@@ -30,10 +32,11 @@ UPDATE_STOPPED_PATH = "/home-update-stopped"
 # The updater's policy has checks turned off (#3641).
 UPDATES_OFF_PATH = "/home-updates-off"
 # Updates on hold for the campaign, or waiting for off-site copies (#4014), and
-# settings the updater cannot use (#3214).
+# settings the updater cannot use (#3214): it goes by its good copy, or by none.
 UPDATES_HOLD_PATH = "/home-updates-hold"
 UPDATES_OFFSITE_PATH = "/home-updates-offsite"
 UPDATES_SETTINGS_PATH = "/home-updates-settings"
+UPDATES_BARRED_PATH = "/home-updates-barred"
 UPDATES_MISSING_PATH = "/home-updates-missing"
 UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
 # The same Home with two campaign Ministries nobody leads (#3801).
@@ -41,6 +44,10 @@ LEADERLESS_PATH = "/home-leaderless"
 # The same again with campaign Ministries gone from ParishSoft (#3885): a
 # fourth line of Needs attention, its number at its widest, and the panel.
 MISSING_PATH = "/home-missing-ministries"
+# The same with a stopped invitation instead (#4051): its longest words, as a
+# fourth line. The reminder's has one Family left.
+STOPPED_PATH = "/home-stopped-invitation"
+STOPPED_REMINDER_PATH = "/home-stopped-reminder"
 # A busy Home in the campaign's last week (#527), and once it has closed.
 LAST_WEEK_PATH = "/home-overview-last-week"
 CLOSED_OVERVIEW_PATH = "/home-overview-closed"
@@ -77,6 +84,14 @@ COUNTS = {
 }
 
 
+def unusable(read_at, *, copy, ready):
+    """The real ``Fault`` of a damaged file (#4058), beside a good ``copy`` or
+    none; ``ready`` is whether a save can replace it."""
+    in_use = InUse("last good copy" if copy else "default", USUAL, read_at)
+    report = Updates("known", in_use=in_use)
+    return settings_fault(report, Found(DAMAGED, "mark"), ready)
+
+
 def updates_states(now):
     """Each address, and what the updater's status file says there (#3553)."""
     checked, updated = now - timedelta(hours=5), now - timedelta(days=12)
@@ -84,7 +99,8 @@ def updates_states(now):
     failed = Trouble("failed", checked, "1.62.0", "health")
     held, stale = Trouble("held"), Trouble("stale", old)
     stopped = Trouble("stopped", checked)
-    unused = Trouble("settings_copy", checked)
+    unused = unusable(checked, copy=True, ready=True)
+    barred = unusable(checked, copy=False, ready=False)
     return {
         PATH: Updates("known", None, checked, updated, True),
         LEADERLESS_PATH: Updates("known", None, checked, updated, True),
@@ -97,6 +113,7 @@ def updates_states(now):
         UPDATES_HOLD_PATH: Updates("known", None, checked, updated, True),
         UPDATES_OFFSITE_PATH: Updates("known", None, checked, updated, True, stopped),
         UPDATES_SETTINGS_PATH: Updates("known", None, checked, updated, True, unused),
+        UPDATES_BARRED_PATH: Updates("known", None, checked, updated, True, barred),
         UPDATES_MISSING_PATH: Updates("missing"),
         UPDATES_UNREADABLE_PATH: Updates("unreadable", trouble=Trouble("unreadable")),
     }
@@ -209,6 +226,8 @@ def components(context, admin):
         "update_choice": Choice("offsite", now),
         "new_version": new._replace(kind="found"),
     }
+    invitation = SimpleNamespace(kind="initial", families=1031)
+    reminder = SimpleNamespace(kind="reminder", families=1)
     # The last week's date is the longest an American style writes; a closed
     # campaign has no days left and no next mailing.
     last_week = {"days_left": 6, "extend_until": date(2026, 9, 16)}
@@ -219,6 +238,8 @@ def components(context, admin):
     return {
         path: home(updates, **changes.get(path, {})) for path, updates in states.items()
     } | {
+        STOPPED_PATH: home(states[PATH], stopped_send=invitation, **leaderless),
+        STOPPED_REMINDER_PATH: home(states[PATH], stopped_send=reminder),
         LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
         CLOSED_OVERVIEW_PATH: home(
             states[PATH],

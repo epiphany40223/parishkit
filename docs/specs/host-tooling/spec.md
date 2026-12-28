@@ -4178,7 +4178,10 @@ notices.
       with no good copy. It tells the policy alone: the server's jitter, a
       release not yet old enough, a busy site, a clock not synchronized or
       a site held for a person may each still put an update off. A reader
-      takes one whose `closes` is past as not known.
+      takes one whose `closes` is past as not known. *(Proposed, #4058)* The
+      default itself always has one, so null beside `default` tells the
+      portal that nothing is installed for want of settings that can be used
+      (P-9), and not that nobody ever saved any.
     - A run that reads no policy (`--record-running`, `--install-self`)
       carries `policy` over as it was, these five fields and no others,
       but without `next` when it is the first to find the turn of a change

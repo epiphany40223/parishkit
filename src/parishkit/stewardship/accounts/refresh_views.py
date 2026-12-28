@@ -31,6 +31,7 @@ from parishkit.stewardship.source.errors import (
     SourceOrganizationChanged,
     SourceScopeChanged,
 )
+from parishkit.stewardship.source.families_lost import shown_loss
 from parishkit.stewardship.source.refresh_models import SourceRefreshRequest
 from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
@@ -109,13 +110,16 @@ def read_refresh_page(service):
     It returns the editable configuration too, which the page displays.
     """
     configuration = editable_configuration(service)
+    now = timezone.now()
     return configuration, {
         "pending": _pending(),
         # The same full refresh status the dashboard shows; this page is
         # itself the "run a full refresh now" action, so no link.
         "full_refresh": full_refresh_status(
-            refresh_schedule(configuration), timezone.now(), notice=True
+            refresh_schedule(configuration), now, notice=True
         ),
+        # Families an accepted refresh left out, as System health says (#4052).
+        "families_lost": shown_loss(now),
     }
 
 

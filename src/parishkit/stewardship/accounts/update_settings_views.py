@@ -90,7 +90,9 @@ class Status(NamedTuple):
     """What the status region says. ``title``, ``level`` (its icon) and
     ``note`` are the state line, ``offsite`` False where it is that updates wait for
     off-site backup copies; ``used`` is ``_used``'s answer; ``next`` says why
-    no time is known for the next update, "" when ``updates.in_use`` has one."""
+    no time is known for the next update, "" when ``updates.in_use`` has one.
+    ``do`` and ``ask_it`` follow the note: what an Administrator can do here, and
+    what only the IT person can, each "" for nothing."""
 
     title: str
     level: str
@@ -100,6 +102,8 @@ class Status(NamedTuple):
     updates: update_status.Updates
     saved_at: object
     offsite: bool = True
+    do: str = ""
+    ask_it: str = ""
 
 
 def _same(one, other):
@@ -111,9 +115,11 @@ def _used(found, in_use, now):
     """Whether the updater's last run used the saved settings.
 
     ``OVERDUE`` comes first: what a run of long ago used says nothing of now.
-    "Used" means that the settings are equal, not only that the updater ran
-    after the save: it goes by its last good copy when it cannot take the file.
-    ``WAITING`` is a save that it has not read yet. (A clock put back can make
+    "Used" means that it took them from the file and that they are equal, not only
+    that the updater ran after the save: it goes by its last good copy, or its
+    default, when it cannot take the file, even one that says the same.
+    ``WAITING`` is a save that it has not read yet, or a file put there by hand,
+    whatever its time, beside a default that is not barred. (A clock put back can make
     ``OTHER`` read as that, until the clock passes the save's time.)"""
     if in_use is not None and now - in_use.read_at > LATE:
         return OVERDUE
@@ -121,12 +127,11 @@ def _used(found, in_use, now):
         return UNSAVED
     if in_use is None:
         return UNKNOWN
+    if in_use.source != "file":
+        unbarred = in_use.source == "default" and not in_use.barred
+        return WAITING if unbarred or found.saved_at > in_use.read_at else OTHER
     # Read from the file, but another content: that was before the last change.
-    refused = in_use.read_at > found.saved_at and in_use.source != "file"
-    if _same(found.settings, in_use.settings):
-        # The default, though there is a file: it was not taken, equal or not.
-        return OTHER if refused and in_use.source == "default" else YES
-    return OTHER if refused else WAITING
+    return YES if _same(found.settings, in_use.settings) else WAITING
 
 
 def mode(settings):
@@ -141,11 +146,13 @@ def mode(settings):
 def shown_settings(found, updates):
     """The settings the page shows: the saved ones; or, when there are none that
     can be used, those the updater says it goes by; or None. Not its default
-    beside a file: it then installs nothing, whatever the default says."""
+    beside a file, nor while it is barred: it then installs nothing, whatever the
+    default says."""
     if found.settings is not None:
         return found.settings
     in_use = updates.in_use
-    if in_use and in_use.source == "default" and found.state != update_policy.MISSING:
+    kept = found.state == update_policy.MISSING and in_use and not in_use.barred
+    if in_use and in_use.source == "default" and not kept:
         return None
     return in_use and in_use.settings
 
@@ -168,14 +175,16 @@ def status(found, updates, now, beside_form=False, *, offsite=True):
     This is the page's one order of precedence. A title says what the settings do
     only once the server is known to go by them."""
     in_use, trouble = updates.in_use, updates.trouble
+    # The form is there only where a save can replace the file.
+    fault = update_notes.settings_fault(updates, found, beside_form, here=True)
     used = _used(found, in_use, now)
     source = in_use and in_use.source
     damaged = found.state == update_policy.DAMAGED
     unknown = _("not known")
 
-    def said(title, level, note, reason=unknown):
+    def said(title, level, note, reason=unknown, **more):
         """One ``Status`` of these words."""
-        return Status(title, level, note, used, reason, updates, found.saved_at)
+        return Status(title, level, note, used, reason, updates, found.saved_at, **more)
 
     if updates.state == "missing":
         return said(
@@ -197,6 +206,20 @@ def status(found, updates, now, beside_form=False, *, offsite=True):
             ),
             _("not until the problem is settled"),
         )
+    if fault and (fault.do or used != OVERDUE):
+        # When it was long ago, only if a save here ends it: else that the updater
+        # may be off matters more.
+        reason = _next(in_use, offsite) if used == UNSAVED else unknown
+        if fault.kind == "settings_barred":
+            reason = _("not until the settings are put right")
+        return said(
+            fault.title,
+            fault.level,
+            fault.effect,
+            reason,
+            do=fault.do,
+            ask_it=fault.ask_it,
+        )
     if used == OVERDUE:
         return said(
             _("The server has not looked at its update settings for over an hour"),
@@ -206,53 +229,26 @@ def status(found, updates, now, beside_form=False, *, offsite=True):
                 "timer may be off. If this stays, ask your IT person."
             ),
         )
-    if damaged and source == "file":
+    if source == "file" and found.state in {
+        update_policy.DAMAGED,
+        update_policy.MISSING,
+    }:
+        # Perhaps only since the updater last looked, which then says so itself.
         return said(
             _("This page can’t read the saved settings"),
             "warning",
-            _(
-                "The server could, and uses them. Ask your IT person to let the "
-                "site read them too."
-            ),
+            _("The server could when it last looked, and goes by them."),
+            do=update_notes.SAVE_HERE if beside_form else "",
+            ask_it=""
+            if beside_form
+            else _("Let this site read the settings file on the server."),
         )
-    # ``read`` gives this mark for a directory that the updater does not trust.
-    if damaged and found.mark == update_policy.DAMAGED:
+    if found.untrusted:
         return said(
             _("The server’s update settings need attention"),
             "error",
-            _(
-                "The folder they are in is not one that the server can rely on, so "
-                "it may not use them. Ask your IT person to put the folder right."
-            ),
-        )
-    if source == "default" and (
-        used == OTHER or found.state in {update_policy.DAMAGED, update_policy.NEWER}
-    ):
-        # The updater then installs nothing, though its default says it may.
-        note = _(
-            "Nothing is installed until they are put right. Ask your IT person "
-            "to look at the update log on the server."
-        )
-        if damaged and beside_form:
-            note = _(
-                "Nothing is installed until good settings are saved. Save them "
-                "below. If this stays, ask your IT person to look at the update log "
-                "on the server."
-            )
-        return said(
-            _("The server can’t use the saved settings"),
-            "error",
-            note,
-            _("not until the settings are put right"),
-        )
-    if used == OTHER:
-        return said(
-            _("The server does not use the saved settings"),
-            "error",
-            _(
-                "It could not take them, and goes by earlier ones. Ask your IT "
-                "person to look at the update log on the server."
-            ),
+            _("The server may not trust the folder they are in."),
+            ask_it=update_notes.FOLDER,
         )
     if trouble and trouble.kind != "unreadable":
         return said(
@@ -274,7 +270,9 @@ def status(found, updates, now, beside_form=False, *, offsite=True):
         return said(
             _("The server has not used the saved settings yet"),
             "info",
-            _(
+            _("It looks every 15 minutes, and installs nothing until then.")
+            if in_use.barred
+            else _(
                 "It looks every 15 minutes, and goes by its earlier settings until "
                 "then."
             ),
@@ -286,17 +284,18 @@ def status(found, updates, now, beside_form=False, *, offsite=True):
             note = _(
                 "Nobody has saved settings, and the server has not said which it uses."
             )
-        elif damaged and beside_form:
-            note = _(
-                "The saved settings are damaged, and the server has not said which "
-                "it uses. Save good ones below."
-            )
         elif damaged:
             note = _(
                 "The saved settings are damaged, and the server has not said which "
-                "it uses. Ask your IT person to look at them."
+                "it uses."
             )
-        return said(_("Can’t tell whether automatic updates are on"), "unknown", note)
+        return said(
+            _("Can’t tell whether automatic updates are on"),
+            "unknown",
+            note,
+            do=update_notes.SAVE_HERE if damaged and beside_form else "",
+            ask_it=update_notes.FOLDER if damaged and not beside_form else "",
+        )
 
     # The server goes by these: the saved ones, or without them its own.
     now_mode = mode(in_use.settings)
@@ -313,14 +312,8 @@ def status(found, updates, now, beside_form=False, *, offsite=True):
         )._replace(offsite=False)
     title, level = _MODES[now_mode]
     note = _MODE_NOTES[now_mode]
-    if used == UNSAVED and source == "default":
+    if used == UNSAVED:
         note = _("Nobody has saved settings yet, so the server uses its own.")
-    elif used == UNSAVED:
-        level = "warning"
-        note = _(
-            "The saved settings are damaged or gone, so the server uses the last "
-            "ones that worked."
-        )
     return said(title, level, note, _next(in_use, offsite))
 
 
@@ -342,20 +335,36 @@ def page_context(found, updates, now, offsite, beside_form=False):
     """Both files, read at ``now``, in the page's words (``status``), and the
     version that waits, by the one rule for every page (``update_notes``).
     ``offsite`` is whether off-site backup copies are set up."""
-    settings = shown_settings(found, updates)
+    settings, in_use = shown_settings(found, updates), updates.in_use
+    missing = found.state == update_policy.MISSING
+    # The updater had settings, from the file or a copy, or was barred for them.
+    had = in_use and (in_use.source != "default" or in_use.barred)
     values = settings and update_policy.line_values(update_policy.line(settings))
     return {
         "status": status(found, updates, now, beside_form, offsite=offsite),
-        "new_version": update_notes.home_facts(updates, found, offsite)["new_version"],
+        "new_version": update_notes.home_facts(updates, found, offsite, beside_form)[
+            "new_version"
+        ],
         "beside_form": beside_form,
         "saved": found.settings is not None,
-        "never_saved": found.state == update_policy.MISSING,
+        "no_file": missing,
+        "never_saved": missing and not had,
         "installed": VERSION,
         "facts": values and update_facts(values),
         "hours": settings and _hours(settings, now),
         "hours_label": _("Start between"),
         "poll_interval": POLL_MILLISECONDS,
     }
+
+
+def said_once(context):
+    """The page's context without its notice of why there is no form where the state
+    line says so already: a newer version's settings, or, while none can be used,
+    what the IT person must do first."""
+    said = context["status"]
+    if said.title is CANNOT_SHOW or (said.ask_it and not context["saved"]):
+        return context | {"no_form": ""}
+    return context
 
 
 def _page(request, context, refused):
@@ -394,9 +403,7 @@ def _read(request, *, page):
                     form, response = response, None
             if response is None:
                 context |= change.form_context(*seen, base, now, ready, form)
-                if context["status"].title is CANNOT_SHOW:
-                    # The status says why already.
-                    context["no_form"] = ""
+                context = said_once(context)
                 response = _page(request, context, form)
         else:
             response = HttpResponse(

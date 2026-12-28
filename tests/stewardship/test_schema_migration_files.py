@@ -896,6 +896,9 @@ FROZEN = {
     "0287_update_run_audit.sql": (
         "17921d19deb51548c80d2338bbae7de8108a2e8a4abdabd27919644d8e503b97"
     ),
+    "0288_families_lost.sql": (
+        "6b60be10d8af3ed3d94b5d3ab47987761ad6c1e2f517e22a350d50630746353a"
+    ),
 }
 
 

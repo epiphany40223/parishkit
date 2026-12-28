@@ -27,8 +27,8 @@ LOGIC = frozenset(
         "test_installer.py test_installer_ci_words.py test_notice.py "
         "test_policy_form.py "
         "test_recovery_tools.py test_release.py test_schema.py "
-        "test_status_mount.py test_stewardshiphost.py test_tools.py "
-        "test_update.py"
+        "test_settings_fault.py test_status_mount.py test_stewardshiphost.py "
+        "test_tools.py test_update.py"
     )
 )
 STRUCTURAL = frozenset(words("test_imports.py test_structure.py test_tiers.py"))

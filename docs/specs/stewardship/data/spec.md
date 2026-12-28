@@ -2331,6 +2331,20 @@ an Administrator whose campaign was created before that change reviews its
 Thank You text, edited or not, and drops what the page now shows itself (the
 editor's label says what that is) or resets it to the default text.
 
+The invitation, reminder and confirmation defaults were made clearer
+([#4071](https://github.com/epiphany40223/parishkit/issues/4071)). The
+invitation opens with what is asked and by when, then the button, and the
+letter after it. The invitation and the reminder say that the link and code are
+for one household only and ask not to forward the email, and their sign-in
+address is a link. The confirmation says how to change an answer, until when,
+and whom to ask. An email is never drawn anew: every campaign stores its own
+copy when it is created, and mail is sent from that copy. So a campaign that
+already exists keeps every word, even in an email that was never edited
+(Administrator, 2026-12-27), through an update, going live and any other save,
+and that copy still reads as Default text. The new words reach a campaign
+created afterwards, and an email for which an Administrator chooses the default
+text, which is reviewed or saved like any other edit.
+
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly
 digest templates are kept for the saved copies that name them), have separate subject, sanitized HTML, and generated/edited plain-text

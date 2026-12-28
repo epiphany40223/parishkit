@@ -68,7 +68,7 @@ site: use the bulletin or your usual parish email. For the other Families:
    [Not sure it arrived](help:when-something-goes-wrong#unsure). Until then a new
    text can't be applied, and you can't resume.
 3. Correct the text on [Pages and emails](page:content_catalog), under
-   **Emails**. Wait until the change says Applied.
+   **Emails**. Wait until the change says Applied. If it waits, it says why.
 4. Go back, choose **Preview resume** and confirm. They get the new text.
 
 - **The reply address is wrong:** pause, correct **Reply-to address** on
@@ -127,3 +127,6 @@ choose **Send again**, or those Families get no invitation and no reminder.
   your IT person at once.
 - **A ParishSoft refresh fails or is late:** the campaign goes on with the data from
   before. Look into it once the emails are sent.
+- **An alert says that the campaign has fewer Families:** look in ParishSoft. If
+  they are missing by mistake, put them back, then choose **Refresh now** on
+  [Refresh from ParishSoft](page:source_refresh).

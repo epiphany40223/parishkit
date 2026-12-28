@@ -2844,7 +2844,9 @@ Member Entered by hand also offers Correct (or Add) the ParishSoft Member DUID
 [refresh checks](#refresh-checks)). Each takes the optional note in the
 shared confirmation dialog; Back to review requires it only on a
 [terminal stage](#undoing-a-terminal-stage), whose dialog says where the row
-goes (on an Ignored row the note stays optional, #1889). The Family hub
+goes (on an Ignored row the note stays optional, #1889). On Ministry requests
+a line under the note says
+[who reads it](../admin-portal/spec.md#follow-up-workflows) (#4060). The Family hub
 draws the same buttons and dialogs on its changed rows, posting to the
 stream's page (#2064,
 [hub row actions](../admin-portal/spec.md#hub-row-actions)).
@@ -3290,7 +3292,10 @@ Each page has, top to bottom:
   envelope *e*)", the Family's name opening the Family hub (for Staff and
   Administrators, `family_link`; plain text for a Ministry leader), and
   ", envelope *e*" only when the Family's ParishSoft envelope number is
-  set and not 0. On a Family page that line is the heading. On a Member
+  set and not 0, and never for a Ministry leader, who has no use for it
+  (Staff and Administrators who also lead a Ministry see it;
+  [#4060](https://github.com/epiphany40223/parishkit/issues/4060)).
+  On a Family page that line is the heading. On a Member
   page the heading is "Member: *Member name* (DUID *n*)", the Member
   named as the hub's tab names them, the name opening the hub's tab for
   that Member (for Staff and Administrators; plain text for a Ministry

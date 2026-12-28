@@ -293,11 +293,12 @@ def test_without_saved_settings_the_form_can_be_saved_as_it_is(page, component_o
     available(page.get_by_role("button", name="Save", exact=True))
 
 
-@pytest.mark.parametrize("name", ["attention", "missing"])
+@pytest.mark.parametrize("name", ["on-unready", "attention", "missing"])
 def test_where_it_can_not_be_saved_there_is_no_form(page, component_origin, name):
+    """And one place says why: the state line, unless it says that all is well."""
     open_page(page, component_origin, PAGE + name, width=1280)
     assert page.locator("#updates-form").count() == 0
-    assert page.locator("#updates-no-form").count() == (name == "attention")
+    assert page.locator("#updates-no-form").count() == (name == "on-unready")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

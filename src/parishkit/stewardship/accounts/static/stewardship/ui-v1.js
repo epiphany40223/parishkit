@@ -1940,9 +1940,12 @@
     const match = kept.self ? fresh : heldMatches(fresh, kept)[kept.index];
     match?.focus({preventScroll: true});
   };
-  // A saving POST that got no answer at all may or may not have reached the
-  // server, so it is not sent again; a warning after its buttons says so
-  // instead (showUnreachable, below), until the next attempt.
+  // A saving POST that got no answer at all, or only the proxy's own
+  // (proxyAnswered), may or may not have reached the server, so it is not sent
+  // again; a warning after its buttons says so instead (showUnreachable,
+  // below), until the next attempt. A form whose repeat the server records
+  // once (recordsOnce) says to try again instead (SAVE_UNREACHABLE): a reload
+  // would lose what was typed.
   const UNREACHABLE = "The server could not be reached, so this page was not updated. "
     + "Your change may or may not have been saved: reload the page to check before trying again.";
   // Take away a message a press added, or make room for the next one's. In a
@@ -1953,6 +1956,18 @@
     const slot = note?.closest("[data-grow-only]");
     if (slot) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
   };
+  // Whether ``form`` holds a key that names its save: the same values sent
+  // again return the first save's result, and other values are refused.
+  const recordsOnce = (form) => ["request_key", "command_id"]
+    .some((name) => form.elements.namedItem(name));
+  // Such forms whose save got no answer. A later save of other values is
+  // refused if the first was recorded, so the refusal keeps the form and what
+  // was typed (#4081), and says how to go on (as a typed refusal's JSON).
+  const unansweredOnce = new WeakSet();
+  const EARLIER_SAVED = JSON.stringify({refusal: {
+    message: "This was not saved: your earlier save may have been recorded after all, or someone else made a change.",
+    fix: "Copy what you typed, then reload the page to see what is saved.",
+  }});
   const unreachableNotes = new Map(); // form → its warning, which may sit outside it
   const clearUnreachable = (form) => {
     const note = unreachableNotes.get(form);
@@ -2180,7 +2195,9 @@
     clearRefusal(form);
     const note = document.createElement("div");
     const line = document.createElement("p");
-    line.textContent = UNREACHABLE;
+    const words = recordsOnce(form) ? SAVE_UNREACHABLE : UNREACHABLE;
+    if (recordsOnce(form)) unansweredOnce.add(form);
+    line.textContent = words;
     drawRefusal(note, REFUSAL_WARNING, [line]);
     note.removeAttribute("role");
     note.setAttribute("data-in-place-error", "");
@@ -2196,7 +2213,7 @@
       form.append(note);
     }
     unreachableNotes.set(form, note);
-    if (!note.parentElement.closest("[aria-live=polite], [role=status]")) announce(UNREACHABLE);
+    if (!note.parentElement.closest("[aria-live=polite], [role=status]")) announce(words);
   };
   // An upload that broke off on its way (Create the campaign's starting file, #527):
   // no answer, or one of the proxy's own. The file field says so in its own words
@@ -2656,6 +2673,13 @@
       region.removeAttribute("aria-busy");
       return;
     }
+    // The same for a save: the page and what was typed stay (#4081).
+    if (form && proxyAnswered({response, text})) {
+      region.removeAttribute("aria-busy");
+      if (isBox(control)) failedState.set(control, sentState.get(control));
+      showUnreachable(form, control);
+      return;
+    }
     clearRefusal(noteKey);
     // A redirect chose the answer's address: a refusal that was redirected
     // to another page (the sign-in page) is that page, not this one.
@@ -2667,7 +2691,14 @@
     // error page draws that region too, but a refusal is not an answer
     // about it, so the error page is shown whole, with its own explanation.
     const anywhere = Boolean(owner?.hasAttribute("data-in-place-anywhere"));
+    if (!refused && form) unansweredOnce.delete(form);
     if (refused && (foreign || anywhere || !isRegion(fresh))) {
+      if (!response.ok && form && unansweredOnce.has(form)) {
+        region.removeAttribute("aria-busy");
+        showRefusal(noteKey, control, response.status,
+          [400, 409].includes(response.status) ? EARLIER_SAVED : "");
+        return;
+      }
       leave(() => showAsReturned(text));
       return;
     }
@@ -6847,6 +6878,12 @@
       return false;
     } catch { return !refusalMarkup(text); }
   };
+  // The same for a save outside a dialog, where a page that the application
+  // answers with a 503 is shown with its own words. Every answer of the
+  // application's has X-Frame-Options (web/security.py), and none of the
+  // proxy's own has (runtime_ingress._PAGE_HEADERS): a unit test holds both.
+  const proxyAnswered = (answer) => !answer.response.headers.has("X-Frame-Options")
+    && answerLost(answer);
   const REVIEW_UNREACHABLE = {
     level: REFUSAL_WARNING,
     text: "The server could not be reached, so nothing was reviewed. Try again in a moment.",
@@ -7463,8 +7500,10 @@
     level: refusalLevel(response.status),
     text: refusalMarkup(text) || refusalText(response.status, text),
   });
-  // A change's status page: {state, text} from its data-live-status region
-  // (and ministries, the names an applied change removed and added, or ""),
+  // A change's status page: {state, text, ministries, wait} from its
+  // data-live-status region (``ministries``: the names an applied change
+  // removed and added; ``wait``: why it is not applied yet, change-wait.html;
+  // each or ""),
   // or null for any other page (the change needed no waiting). A region without
   // a state is no change's: a page may watch something else (Updates, #3214).
   const changeStatus = (text) => {
@@ -7476,8 +7515,11 @@
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
         .map((node) => node.textContent).join(" ")),
       ministries: squeeze(region.querySelector("[data-change-ministries]")?.textContent || ""),
+      wait: squeeze(region.querySelector("[data-change-wait]")?.textContent || ""),
     };
   };
+  // ``text`` ("saved but not applied yet") and the reason, when one is known.
+  const withWait = (text, status) => (status.wait ? `${text} ${status.wait}` : text);
   const readPage = async (url, init) => {
     const response = await fetch(url, {...init, credentials: "same-origin",
       headers: inPlaceHeaders(init?.headers)});
@@ -7633,7 +7675,8 @@
       unfollowed ? null : changeStatus(answer.text));
     if (state.left) return false;
     if (outcome === "waiting") {
-      refuseConfirm(state, CONFIRM_WAITING, {href: statusUrl, text: "See the change's status"});
+      refuseConfirm(state, {level: CONFIRM_WAITING.level, text: withWait(CONFIRM_WAITING.text, status)},
+        {href: statusUrl, text: "See the change's status"});
       return false;
     }
     if (outcome === "unread") {
@@ -8792,10 +8835,11 @@
   //   the version they came from and only a new key is taken from the page.
   //   When the page cannot be read again (the sign-in ended), Save and
   //   continue is held (data-save-spent-gated) and the line says to reload.
-  // - A save that gets no answer at all may have been recorded, so the line
-  //   says that it isn't known (#3782). The same values saved again have
-  //   the same request key, so the server answers with the first save's
-  //   status and never records them twice (campaign_wizard.repeated_save).
+  // - A save that gets no answer, or only the proxy's own (proxyAnswered),
+  //   may have been recorded, so the line says that it isn't known (#3782).
+  //   The same values saved again have the same request key, so the server
+  //   answers with the first save's status and never records them twice
+  //   (campaign_wizard.repeated_save).
   //   Other values are a save of their own, refused as out of date if the
   //   first was recorded, so the line says to try again before any change.
   //   An image's upload that gets no answer only stages, so nothing was
@@ -8846,7 +8890,7 @@
       try {
         answer = await readPage(formUrl(upload), {method: "POST", body: new FormData(upload)});
       } catch { /* no answer: said below */ }
-      if (!answer) {
+      if (!answer || proxyAnswered(answer)) {
         finish(UPLOAD_UNREACHABLE, null, REFUSAL_WARNING);
         return false;
       }
@@ -8951,7 +8995,7 @@
     try {
       answer = await readPage(formUrl(form), {method: "POST", body});
     } catch { /* no answer: said below */ }
-    if (!answer) {
+    if (!answer || proxyAnswered(answer)) {
       finish(SAVE_UNREACHABLE, null, REFUSAL_WARNING);
       return;
     }
@@ -8978,7 +9022,7 @@
     const settled = await settleChange(statusUrl, status);
     status = settled.status;
     if (settled.outcome === "waiting") {
-      await keep("Your change is saved but not applied yet.", statusLink, REFUSAL_WARNING);
+      await keep(withWait("Your change is saved but not applied yet.", status), statusLink, REFUSAL_WARNING);
       return;
     }
     if (settled.outcome === "unread") {
@@ -9069,7 +9113,7 @@
     try {
       answer = await readPage(formUrl(form), {method: "POST", body: new URLSearchParams(new FormData(form))});
     } catch { /* no answer: said below */ }
-    if (!answer) {
+    if (!answer || proxyAnswered(answer)) {
       finish(KEEP_UNREACHABLE, null, REFUSAL_WARNING);
       return;
     }

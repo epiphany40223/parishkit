@@ -91,6 +91,9 @@ INCIDENTS = MAIL_INCIDENTS + SOURCE_INCIDENTS + BACKUP_INCIDENTS
 # refresh status already says it): a provider failure opened it, which tells
 # a real outage from an organization mismatch (#1492).
 PROVIDER_FAILURE_INCIDENT = "source_refresh_failed"
+# Read with them too: its problem is listed only with its counts, which are
+# read while it is open (``_families_lost``, #4052).
+FAMILIES_LOST_INCIDENT = "families_lost"
 # The operator runbooks the page links, in the public repository's guides.
 RUNBOOKS = {
     "deployment": (
@@ -157,6 +160,8 @@ REGISTRY = {
     "source_destructive_change": ("source", "error"),
     "source_tenant_mismatch": ("source", "error"),
     "source_retention_failing": ("source", "warning"),
+    # An accepted refresh left many fewer Families in the campaign (#4052).
+    "families_lost": ("source", "warning"),
     # An error while the campaign has Reminders still scheduled (#861),
     # which ``tile_parts`` decides from the problem's ``detail``.
     "workgroup_missing": ("source", "warning"),
@@ -409,7 +414,8 @@ class Problem:
     Slack alert's task (``slack_alert_failed``, #3457), which its sentence
     links. For ``family_pages_slow`` (#3802) ``detail`` is the slow step,
     "form" or "submit", or "both". ``disk`` is the ``DiskSpace`` whose
-    figures the disk's two sentences state (#3768).
+    figures the disk's two sentences state (#3768). ``lost`` is the
+    ``FamiliesLost`` whose counts ``families_lost``'s sentence states (#4052).
     """
 
     kind: str
@@ -426,6 +432,7 @@ class Problem:
     also_kept: bool = False
     task_id: str | None = None
     disk: DiskSpace | None = None
+    lost: object = None
 
     @property
     def names(self):
@@ -487,6 +494,7 @@ class Problem:
             ),
             "source_tenant_mismatch": _("ParishSoft organization does not match"),
             "source_retention_failing": _("old ParishSoft copies kept"),
+            "families_lost": _("fewer Families in the campaign"),
             "backup_rpo_breach": _("backup overdue"),
             # The critical-problems banner's words too (#2548).
             "backup_key_unusable": _("Backup refused: no usable backup encryption key"),
@@ -893,6 +901,7 @@ def find_problems(
     speed=None,
     disk=None,
     backup_bytes=None,
+    families_lost=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -928,6 +937,7 @@ def find_problems(
     which is no problem. ``disk`` is the server's ``DiskSpace`` (#3768), None or
     without figures when it could not be read, which is no problem either, and
     ``backup_bytes`` the newest backup's size, which an update needs room for.
+    ``families_lost`` is the ``FamiliesLost`` while its incident is open (#4052).
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -1045,6 +1055,10 @@ def find_problems(
         for kind in SOURCE_INCIDENTS
         if kind in incidents
     )
+    if families_lost is not None:
+        problems.append(
+            Problem("families_lost", at=families_lost.since, lost=families_lost)
+        )
     if workgroup_missing is not None:
         problems.append(
             Problem(
@@ -1134,8 +1148,10 @@ class SystemHealth:
     holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
     the release a person went back from (``update_status.RolledBack``,
     #3835), or None, ``update_choice`` the ``update_notes.Choice`` that
-    keeps the server from installing updates (#3214), or None, and
-    ``new_version`` the ``update_notes.NewVersion`` that waits. ``speed`` is
+    keeps the server from installing updates (#3214), or None,
+    ``new_version`` the ``update_notes.NewVersion`` that waits, and
+    ``settings_fault`` the ``update_notes.Fault`` of update settings that the
+    updater can't use (#4058), or None. ``speed`` is
     how long the Family form took lately (``family_speed``, #3802), or None
     when that is not known. ``disk`` is the server's ``DiskSpace`` (#3768),
     without figures when it could not be read.
@@ -1176,6 +1192,7 @@ class SystemHealth:
     rolled_back: object = None
     update_choice: object = None
     new_version: object = None
+    settings_fault: object = None
     speed: tuple | None = None
     disk: DiskSpace = DiskSpace()
 
@@ -1979,7 +1996,11 @@ def health_params():
     from .source.workgroups import EVIDENCE_KEY
 
     return {
-        "health_incidents": [*INCIDENTS, PROVIDER_FAILURE_INCIDENT],
+        "health_incidents": [
+            *INCIDENTS,
+            PROVIDER_FAILURE_INCIDENT,
+            FAMILIES_LOST_INCIDENT,
+        ],
         "workgroup_key": EVIDENCE_KEY,
         "source_failures": [event.value for event in FAILURE_EVENTS],
         "refused_statuses": [str(status) for status in sorted(REFUSED_STATUSES)],
@@ -2586,7 +2607,8 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
     already loaded with its settings. Every input comes from the facts or
     from the applied configuration, so none costs a query, but the loaded
     ParishSoft organization's name, read only while a refused organization
-    is open (#1554), and the Family form's speed and the server's disk, which
+    is open (#1554), the counts of Families lost in a refresh, read only while
+    that is (#4052), and the Family form's speed and the server's disk, which
     are not in the database (``_speed``, ``_disk``). A configured
     backup key that cannot be read raises ``ConfigError`` (the page's 503),
     unless ``key_fallback``: Home then lists ``backup_key_unchecked``.
@@ -2624,6 +2646,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "speed": _speed(),
         "disk": _disk(),
         "backup_bytes": facts.backup_bytes,
+        "families_lost": _families_lost(facts.incidents, now),
     }
 
 
@@ -2647,6 +2670,19 @@ def _tenant_organization(incidents):
     if "source_tenant_mismatch" not in incidents:
         return None
     return loaded_organization_label()
+
+
+def _families_lost(incidents, now):
+    """The counts of Families lost while that incident is open, else None.
+
+    One query, and only then (#4052). None too in the minute until the
+    collector ends an incident whose Families are back.
+    """
+    from .source.families_lost import current_loss
+
+    if FAMILIES_LOST_INCIDENT not in incidents:
+        return None
+    return current_loss(now)
 
 
 def offsite_set_up(configuration):
@@ -2783,7 +2819,10 @@ def read_health(store):
         }
     updates = update_status.read(now)
     update_facts = update_notes.home_facts(
-        updates, update_policy.read(), offsite_set_up(configuration)
+        updates,
+        update_policy.read(),
+        offsite_set_up(configuration),
+        update_policy.writable(),
     )
     model = SystemHealth(
         checked_at=now,
@@ -2821,6 +2860,7 @@ def read_health(store):
         rolled_back=updates.rolled_back,
         update_choice=update_facts["update_choice"],
         new_version=update_facts["new_version"],
+        settings_fault=update_facts["settings_fault"],
         speed=inputs["speed"],
         disk=inputs["disk"],
     )

@@ -727,7 +727,11 @@ The change is rejected while an old-revision outbox row is `submitting` or
 resolution; while an old-revision occurrence is `delivery_unknown`, is
 `running` with no message yet, or is `pending` while its task is running or
 abandoned. The Admin must wait for provider submission to finish or resolve
-the unknown result. Otherwise the transaction creates the replacement
+the unknown result. A change confirmed meanwhile, such as a corrected text of
+the email being sent, stays with the configuration installer, which tries it
+again until nothing blocks it; Change status
+[says why it waits](../ui-conventions/spec.md#review-apply-and-change-status).
+Otherwise the transaction creates the replacement
 revision or removal marker, changes every old-revision `pending` or `retry_wait`
 outbox row to `cancelled`, marks every old-revision `pending` or `running`
 occurrence `skipped` with reason `schedule_replaced` or `schedule_removed`,
@@ -1786,7 +1790,8 @@ The cycle:
 7. Records counts and duration and releases the lease.
 
 Unexpected empty/large-loss data fails closed and emits CRITICAL rather than
-making it current. A load failure preserves the prior truth. Cache entries are
+making it current. A smaller loss of Families goes through, and the
+Administrators [are told](#families-lost-in-a-refresh). A load failure preserves the prior truth. Cache entries are
 tenant scoped and cannot substitute for the explicit uncached organization
 guard.
 
@@ -3183,12 +3188,13 @@ acted on never hides one that can:
 2. else one waiting for something else to finish or be resolved first:
    its own Send to the rest being applied, another change waiting, its
    time not come yet, emails still going out or not sure they arrived;
-3. else one with no Family left to email (always so once the campaign's
+3. else an invitation in the campaign's first minute, which can't move a
+   minute earlier (the offer line's rule state; see **The new time**), but
+   whose Families are still left out;
+4. else one with no Family left to email (always so once the campaign's
    end has passed on the campaign clock: planning then emails nobody, as
    the panel's own scope already says, even before the campaign is
-   closed);
-4. else an invitation in the campaign's first minute, which can't move a
-   minute earlier (the offer line's rule state; see **The new time**).
+   closed).
 
 Within each, the invitation comes before a reminder (a Family's reminders
 are held behind its stopped invitation, so the invitation goes first),
@@ -3858,6 +3864,10 @@ by a monitor that asks
 [`/status`](../operations/spec.md#status-for-an-outside-monitor)
 ([#3764](https://github.com/epiphany40223/parishkit/issues/3764)).
 
+One WARNING is told too, once:
+[many Families lost in a refresh](#families-lost-in-a-refresh). Every other
+WARNING is only a line in System logs or on System health.
+
 CRITICAL events create deduplicated notification occurrences to current Admin
 email addresses and optional Slack. Repeated identical events while an episode
 stays open update its occurrence count, and a repeat notification goes out
@@ -3912,6 +3922,7 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
+[Families lost in a refresh](#families-lost-in-a-refresh) are told once as well.
 Every other kind keeps its backed-off repeats, and its resolved notification
 unless it [ends by quiet](#how-an-incident-ends); the two about [the server's updates](#the-servers-updates) and the two about
 [mail that waits for a person](#mail-that-waits-for-a-person) wait a day
@@ -4248,6 +4259,60 @@ state) index, the open occurrences of its current sends by theirs, and one row
 per sending of a report. For each it reads the newest run of its task by index.
 Only a failed one is looked at further, and the first that counts ends the
 query.
+
+### Families lost in a refresh
+
+A full refresh is refused only when a count fell by more than 25 percent
+([full cycle](#full-cycle)). A smaller loss goes through: a real clean-up in
+ParishSoft can look the same, and a refusal would hold back every other
+change. But Families that are gone by mistake get no email and cannot sign in,
+and nobody would notice. So the Administrators are told
+([#4052](https://github.com/epiphany40223/parishkit/issues/4052)), as
+`families_lost`, "A ParishSoft refresh left fewer Families in the campaign".
+
+- **What is counted.** The portal-eligible Families: those that the campaign's
+  [Families rule](../data/spec.md#campaign-families) selects. They can sign in,
+  and those with an address are mailed. Every full refresh records the count
+  already. A Family that only lost its email address still counts: it can sign
+  in, and [Data to fix](../admin-portal/spec.md) lists it.
+- **When it is told.** More than 5 percent and at least 10 Families fewer than
+  the largest count of the last 7 days and of the refresh just before them.
+  That is the refusal's own comparison, so small losses add up: 4 percent a
+  night is told on the second night.
+- **What is not compared**, as for the refusal: counts under another Families
+  rule or of another organization, and counts from before a loss that a person
+  accepted, by [Accept this change
+  once](../admin-portal/spec.md#accept-a-large-parishsoft-change-once) or a
+  raised limit. A first refresh has nothing to compare with. A refused refresh
+  changed nothing. Without a campaign, or once it is closed, nothing is told: no
+  Family is mailed or signs in then, and the office makes Families inactive.
+- **One alert for one loss.** It is a WARNING, by email and in Slack if that is
+  used. It never repeats or escalates, and later refreshes that find the same
+  count say nothing. A further loss beyond both limits, counted from the refresh
+  the incident opened with, ends it silently and opens another.
+- **How it ends.** By itself and silently, at the first check that finds no such
+  loss any more: when most of the Families are back, or a week after the refresh
+  that lost them. Back means that at most half of each limit is still missing, so
+  a count that moves about the limit sends one alert, not many. System logs reads "Ended". No button says "this is right": the
+  line asks for nothing then, and goes away.
+- **Where it shows.** System health's
+  [ParishSoft tile](../admin-portal/spec.md#health-problem-registry) and [Refresh
+  from ParishSoft](../admin-portal/spec.md#manual-parishsoft-refresh) show the two
+  counts and the time while the incident is open. Home counts it among the system
+  problems. The alert has no counts, since its text is fixed, and links the tile.
+- **What it asks for.** To look in ParishSoft, put back the Families missing by
+  mistake, and then choose Refresh now: the next scheduled refresh can be a day
+  away, and the invitation due before it.
+
+**It costs the refresh nothing.** The operational collector (once a minute)
+judges it afterwards, from the counts in the promoted manifests
+(`source/families_lost.py`), so it can neither slow nor fail a refresh. A fault
+in the check is one ERROR entry a minute, in a savepoint, and holds back no
+other alert. During a restore review nothing is judged, so an open incident
+stays as it is.
+
+The state and notice triggers know the kind (frozen migration
+`0288_families_lost.sql`), and the notice table admits a WARNING for it.
 
 ### The server's updates
 

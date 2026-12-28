@@ -242,6 +242,43 @@ def test_a_pledges_page_shows_the_current_pledge(response_service, google):
     assert "$2,000.00" in drawn and str(submission.pk) not in drawn
 
 
+@pytest.mark.parametrize(
+    ("roles", "shown"),
+    [
+        (("ministry_leader",), False),
+        (("staff",), True),
+        (("staff", "ministry_leader"), True),
+        (("administrator",), True),
+    ],
+)
+def test_only_a_leader_is_not_shown_the_envelope_number(
+    response_service, google, roles, shown
+):
+    """The Family line of a request's page names the Family's envelope number for
+    Staff and Administrators, also when they lead its Ministry, and never for a
+    Ministry leader only, who still gets the Family's name and DUID (#4060)."""
+    from .response_builders import ministry_source
+    from .source_builders import promote
+    from .test_ministry_exports_postgresql import leader
+    from .test_ministry_reports_postgresql import prepare, setup
+
+    harness = setup(response_service)
+    data = ministry_source()
+    for family in data.families.values():
+        family["envelopeNumber"] = 31245
+    snapshot, claim = prepare(data)
+    promote(snapshot, claim, harness.campaign, harness.rings)
+    # leader@example.org leads Ministry 9 in ParishSoft, whatever their roles.
+    browser, *_ = leader(harness, google, roles=roles)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        run = location(start(browser, stream="ministry")[0])[1]["run"]
+        markup = page(browser, run)
+    line = second_line(markup)
+    assert line.startswith(FAMILY_LABEL) and "(DUID " in line
+    assert (", envelope 31245)" in line) is shown
+    assert ("31245" in markup) is shown
+
+
 def test_a_leader_who_loses_the_ministry_sees_no_name(response_service, google):
     """A leader's run page names its Member while they lead the request's
     Ministry; once ParishSoft no longer lists them as its leader (they still

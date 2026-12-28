@@ -78,6 +78,14 @@ class OperationalIncident(MutableRecord):
                 )
                 & (
                     models.Q(level="WARNING", last_notice_at__isnull=True)
+                    & ~models.Q(kind=IncidentKind.FAMILIES_LOST.value)
+                    # The one WARNING that is told, when it opens (#4052).
+                    | models.Q(
+                        level="WARNING",
+                        kind=IncidentKind.FAMILIES_LOST.value,
+                        last_notice_at__gte=models.F("first_seen"),
+                    )
+                    & models.Q(last_notice_at__isnull=False)
                     | models.Q(
                         level="CRITICAL", last_notice_at__gte=models.F("first_seen")
                     )
@@ -110,7 +118,7 @@ class OperationalNotice(ImmutableRecord):
                 name="ops_notice_phase",
             ),
             models.CheckConstraint(
-                condition=models.Q(level="CRITICAL")
+                condition=models.Q(level__in=tuple(IncidentLevel))
                 & models.Q(incident_version__gte=1)
                 & models.Q(occurrences__gte=1)
                 & models.Q(observed_at__gte=models.F("first_seen")),

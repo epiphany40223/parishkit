@@ -1,5 +1,6 @@
 """What Home and System health say of the update settings (#3214): which one
-choice holds, and when settings that the updater cannot use are a fault.
+choice holds, and when settings that the updater cannot use are a fault, whose
+words and remedies test_update_settings_fault.py has.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -21,7 +22,14 @@ from parishkit.stewardship.update_status import Available, InUse, Trouble, Updat
 READ = datetime(2054, 10, 2, 3, tzinfo=UTC)
 CHECKED = READ - timedelta(hours=5)
 NOTHING_SAVED = Found(MISSING, MISSING)
-BROKEN = Found(DAMAGED, DAMAGED)
+BROKEN = Found(DAMAGED, "mark")
+
+
+def fault_of(report, file, ready=True):
+    """The kind of the ``Fault`` there is, or None."""
+    found = update_notes.settings_fault(report, file, ready)
+    assert found is None or found.at == READ
+    return found and found.kind
 
 
 def settings(**changes):
@@ -32,9 +40,11 @@ def settings(**changes):
     return Settings(**values | changes)
 
 
-def updates(source="file", trouble=None, allowed=timedelta(days=3), **changes):
+def updates(
+    source="file", trouble=None, allowed=timedelta(days=3), barred=False, **changes
+):
     """A report by an updater that goes by ``settings(**changes)``."""
-    in_use = InUse(source, settings(**changes), READ)
+    in_use = InUse(source, settings(**changes), READ, barred=barred)
     return Updates("known", None, CHECKED, None, False, trouble)._replace(
         allowed=allowed, in_use=in_use
     )
@@ -80,12 +90,11 @@ def test_an_updater_that_reports_no_settings_gives_no_choice():
         assert update_notes.choice(off, copies) == Choice("off", CHECKED)
     for state in ("missing", "unreadable", "newer"):
         assert update_notes.choice(Updates(state), False) is None
-        assert update_notes.unused(Updates(state), BROKEN) is None
-    assert update_notes.unused(known, BROKEN) is None
+        assert fault_of(Updates(state), BROKEN) is None
+    assert fault_of(known, BROKEN) is None
 
 
-COPY = Trouble("settings_copy", READ)
-BARRED = Trouble("settings_barred", READ)
+COPY, BARRED = "settings_copy", "settings_barred"
 BEFORE, AFTER = saved(READ - timedelta(days=1)), saved(READ + timedelta(minutes=1))
 
 
@@ -97,14 +106,26 @@ BEFORE, AFTER = saved(READ - timedelta(days=1)), saved(READ + timedelta(minutes=
         *(("last good copy", file, COPY) for file in (BEFORE, NOTHING_SAVED, BROKEN)),
         # Every server starts with no file: nothing is wrong.
         ("default", NOTHING_SAVED, None),
-        *(("default", file, BARRED) for file in (BEFORE, BROKEN, Found(NEWER, "mark"))),
+        # A good one moved there by hand since, which keeps its older time.
+        ("default", BEFORE, None),
+        *(("default", file, BARRED) for file in (BROKEN, Found(NEWER, "mark"))),
         # Saved since: the updater has not looked at it yet.
         *((source, AFTER, None) for source in ("last good copy", "default")),
     ],
 )
 def test_settings_the_updater_cannot_use_are_a_fault(source, file, found):
     """Its last good copy in use, or nothing installed for want of one (P-9)."""
-    assert update_notes.unused(updates(source), file) == found
+    for ready in (True, False):
+        assert fault_of(updates(source), file, ready) == found
+
+
+def test_settings_that_are_gone_with_no_good_copy_are_a_fault_too():
+    """#4058: the updater installs nothing then, but on a server where nobody ever
+    saved any it says that its default starts updates (``InUse.barred``)."""
+    assert fault_of(updates("default", barred=True), NOTHING_SAVED) == BARRED
+    assert fault_of(updates("default", barred=True), AFTER) is None
+    assert fault_of(updates("default", barred=True), BEFORE) == BARRED
+    assert fault_of(updates("default"), NOTHING_SAVED) is None
 
 
 @pytest.mark.parametrize("kind", ["held", "stale", "stopped", "put_off", "unanswered"])
@@ -112,16 +133,19 @@ def test_home_says_one_trouble_and_the_alerts_see_none_of_it(kind):
     """The settings' fault gives way to what stops updates now, but not to the
     mark of a failed update, which can stay for weeks."""
     report = updates("last good copy", Trouble(kind, READ), **HOLD)
-    facts = update_notes.home_facts(report, BROKEN, False)
+    facts = update_notes.home_facts(report, BROKEN, False, True)
     chosen = Choice("held", READ)
+    # System health and Updates still have it.
+    assert facts.pop("settings_fault").kind == COPY
     assert facts == {"updates": report, "update_choice": chosen, "new_version": None}
     for trouble in (None, Trouble("failed", READ)):
         report = updates("last good copy", trouble)
-        found = update_notes.home_facts(report, BROKEN, True)["updates"]
-        assert found == report._replace(trouble=COPY)
+        facts = update_notes.home_facts(report, BROKEN, True, True)
+        found, fault = facts["updates"], facts["settings_fault"]
+        assert found == report._replace(trouble=fault) and fault.kind == COPY
         assert found.troubles == ()
     failed = updates(trouble=Trouble("failed", READ))
-    assert update_notes.home_facts(failed, BEFORE, True)["updates"] == failed
+    assert update_notes.home_facts(failed, BEFORE, True, True)["updates"] == failed
 
 
 @pytest.mark.parametrize("kind", ["failed", "put_off", "unanswered"])
@@ -129,10 +153,10 @@ def test_settings_that_bar_every_update_are_not_hidden_by_a_lasting_mark(kind):
     """Those marks stay while nothing is tried, and what they promise of the next
     try would be false."""
     report = updates("default", Trouble(kind, READ))
-    facts = update_notes.home_facts(report, BROKEN, True)
-    assert facts["updates"].trouble == BARRED
+    facts = update_notes.home_facts(report, BROKEN, True, True)
+    assert facts["updates"].trouble.kind == BARRED
     # Nobody ever saved any: no fault, so the trouble stays.
-    facts = update_notes.home_facts(report, NOTHING_SAVED, True)
+    facts = update_notes.home_facts(report, NOTHING_SAVED, True, True)
     assert facts["updates"] == report
 
 
@@ -140,7 +164,7 @@ def test_settings_that_bar_every_update_are_not_hidden_by_a_lasting_mark(kind):
 def test_what_stops_everything_comes_before_settings_that_bar_updates(kind):
     """A person must settle it, or the next check replaces it."""
     report = updates("default", Trouble(kind, READ))
-    assert update_notes.home_facts(report, BROKEN, True)["updates"] == report
+    assert update_notes.home_facts(report, BROKEN, True, True)["updates"] == report
 
 
 def test_the_file_is_read_as_the_portal_reads_it(tmp_path):
@@ -161,7 +185,7 @@ def named(available, copies=True, trouble=None, file=BEFORE, **changes):
     kind = trouble and Trouble(trouble, READ)
     report = updates(changes.pop("source", "file"), kind, **changes)
     report = report._replace(available=available)
-    return update_notes.home_facts(report, file, copies)["new_version"]
+    return update_notes.home_facts(report, file, copies, True)["new_version"]
 
 
 @pytest.mark.parametrize(

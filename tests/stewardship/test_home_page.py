@@ -82,6 +82,64 @@ def test_each_attention_count_agrees_with_its_words(key, marker, one, many):
     assert marker not in home({key: 0})
 
 
+def stopped(**values):
+    """Home's page for the stopped send ``values`` describe."""
+    base = {"kind": "initial", "families": 590}
+    return home({"stopped_send": SimpleNamespace(**base | values)})
+
+
+@pytest.mark.parametrize(
+    ("values", "words"),
+    [
+        ({}, "The invitation was stopped. 590 Families have not got it."),
+        ({"families": 1}, "The invitation was stopped. 1 Family has not got it."),
+        ({"families": 1031}, "The invitation was stopped. 1,031 Families have"),
+        (
+            {"families": None},
+            "The invitation was stopped. Some Families may not have got it.",
+        ),
+        (
+            {"kind": "reminder", "families": 2},
+            "A reminder was stopped. 2 Families have not got it.",
+        ),
+    ],
+)
+def test_a_stopped_send_says_who_is_left_out(values, words):
+    """The email and how many Families lack it, with a link to the offer line
+    on Mail queue, where Send to the rest is (#4051): a warning for the
+    invitation, information without a state word for a reminder."""
+    html = stopped(**values)
+    line = text(html, "data-home-stopped-send")
+    reminder = values.get("kind") == "reminder"
+    lead, level = ("", "info") if reminder else ("Warning ", "warning")
+    assert line.startswith(lead + words) and line.endswith("See Mail queue")
+    assert f'<li class="notice notice-{level}" data-home-stopped-send>' in html
+    assert '<a href="/admin/mail/queue/#send-stop">See Mail queue</a>' in html
+    # The line alone is enough to draw the row.
+    assert 'class="home-alerts"' in html
+    assert "data-home-stopped-send" not in home({})
+
+
+@pytest.mark.parametrize("kind", ["initial", "reminder"])
+def test_a_stopped_send_stands_by_its_urgency(kind):
+    """The invitation comes after what failed and before a Ministry that is
+    gone, which costs no Family its email; a reminder comes after the
+    warnings, before the other information lines (#4051)."""
+    html = home(
+        {
+            "failed_tasks": 1,
+            "stopped_send": SimpleNamespace(kind=kind, families=2),
+            "ministry_catalog": gone(1),
+            "automation_pending": 1,
+        }
+    )
+    order = ["failed-tasks", "missing-ministries", "automation"]
+    order.insert(1 if kind == "initial" else 2, "stopped-send")
+    assert html.count("data-home-stopped-send") == 1
+    places = [html.index(f"data-home-{name}") for name in order]
+    assert places == sorted(places)
+
+
 def gone(count, campaign_id="c"):
     """A Ministry catalog notice with ``count`` campaign Ministries missing."""
     names = ("Choir", "Greeters")[:count]
@@ -725,23 +783,6 @@ def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
 @pytest.mark.parametrize(
     ("trouble", "level", "words"),
     [
-        # Settings the updater cannot use (#3214).
-        (
-            ("settings_copy", LOOKED),
-            "warning",
-            f"Warning When the server last looked ( {LOOKED_TEXT} ), its update "
-            "settings were missing or could not be used, so it goes by the last "
-            "ones that worked. Ask your IT person to put the update settings right "
-            "on the server. See Updates",
-        ),
-        (
-            ("settings_barred", LOOKED),
-            "warning",
-            f"Warning When the server last looked ( {LOOKED_TEXT} ), it could not "
-            "use its update settings, so it installs no updates, not even security "
-            "fixes. Ask your IT person to put the update settings right on the "
-            "server. See Updates",
-        ),
         (
             ("held",),
             "danger",
@@ -819,8 +860,9 @@ def test_update_trouble_is_one_needs_attention_line(trouble, level, words):
     found = update_status.Trouble(*trouble)
     html = updates_home("known", None, LOOKED, INSTALLED, True, found)
     assert text(html, "data-home-update-trouble") == words
-    # Only for the settings: the page sends any other trouble back to Home.
-    assert (SEE_UPDATES in html) == trouble[0].startswith("settings_")
+    # Only for the settings (test_update_settings_fault.py): the page sends any
+    # other trouble back to Home.
+    assert SEE_UPDATES not in html
     assert f'<li class="notice notice-{level}" data-home-update-trouble' in html
     assert html.count('class="home-alerts"') == 1
     assert html.count("data-home-updates") == 1

@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.test import RequestFactory
 
@@ -49,7 +50,10 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.refusal_levels import ERROR, WARNING, refusal_level
-from parishkit.stewardship.web.security import login_denial
+from parishkit.stewardship.web.security import (
+    SecurityBoundaryMiddleware,
+    login_denial,
+)
 
 from .test_button_guard import TEMPLATES
 from .test_converted_pages import source
@@ -743,7 +747,9 @@ def test_a_save_without_an_answer_is_a_warning_after_its_buttons():
     assert "row = row.parentElement?.closest(BUTTON_ROWS)) place = row;" in after
     assert "place.after(note);" in show
     assert "prepend" not in show
-    assert show.count("announce(UNREACHABLE);") == 1
+    assert show.count("announce(words);") == 1
+    # A form whose repeat is recorded once is never told to reload (#4081).
+    assert "recordsOnce(form) ? SAVE_UNREACHABLE : UNREACHABLE;" in show
     assert 'closest("[aria-live=polite], [role=status]")) announce(' in show
     # The boxes that lay a form out beside something are rows too.
     rows = UI_SCRIPT.read_text(encoding="utf-8").split("const BUTTON_ROWS = ")[1]
@@ -787,7 +793,7 @@ def test_a_campaign_wizard_steps_refusal_takes_its_level():
     for name in ("saveStep", "keepItem"):
         assert script_function(name).count('sayStep("Saving…");') == 1
     save = script_function("saveStep")
-    assert 'not applied yet.", statusLink, REFUSAL_WARNING);' in save
+    assert 'not applied yet.", status), statusLink, REFUSAL_WARNING);' in save
     assert 'Nothing was changed.", statusLink, REFUSAL_ERROR);' in save
     assert "hold = (text, link = null, level = REFUSAL_ERROR)" in save
 
@@ -874,11 +880,11 @@ def test_every_dialog_refusal_comes_with_a_level():
         "CONFIRM_STATUS_LOST",
         "CONFIRM_UNREACHABLE",
         "CONFIRM_UNREAD",
-        "CONFIRM_WAITING",
         "REVIEW_UNREACHABLE",
         "answerRefusal",
         "refusal",  # openReview's, below, or followChange's answerRefusal
         "{level: CONFIRM_NOT_APPLIED",
+        "{level: CONFIRM_WAITING",
     ]
     assert len(calls) == len(re.findall(r"\brefuseConfirm\(", script))
     reviews = re.findall(
@@ -907,6 +913,28 @@ def test_a_dialogs_answer_is_waited_for_past_the_proxys_limit():
     for name in ("followChange", "acceptKey"):
         assert script_function(name).count("await postChange(state, ") == 1
         assert '"POST"' not in script_function(name)
+
+
+def test_a_save_outside_a_dialog_knows_the_proxys_own_answer():
+    """The maintenance page and a 504 are no answer to a save either (#4081).
+    A 503 of the application's keeps its own words: the header that tells the
+    two apart is one the application always sends and the proxy never does."""
+    known = script_function("proxyAnswered")
+    assert '!answer.response.headers.has("X-Frame-Options")' in known
+    assert "&& answerLost(answer);" in known
+    refresh = script_function("refreshRegions")
+    assert "if (form && proxyAnswered({response, text})) {" in refresh
+    for name in ("stageUploads", "saveStep", "keepItem"):
+        assert "if (!answer || proxyAnswered(answer)) {" in script_function(name)
+    sent = SecurityBoundaryMiddleware(lambda request: HttpResponse(status=503))(
+        RequestFactory().get("/admin/")
+    )
+    assert sent.has_header("X-Frame-Options")
+    # Nowhere in the Caddyfile: a header for the whole site counts too.
+    for name in ("production", "local"):
+        golden = Path(__file__).parent / f"fixtures/{name}-Caddyfile.golden"
+        text = golden.read_text(encoding="utf-8")
+        assert "MAINTENANCE 503" in text and "X-Frame-Options" not in text
 
 
 def test_a_slow_answers_words_claim_no_outcome():

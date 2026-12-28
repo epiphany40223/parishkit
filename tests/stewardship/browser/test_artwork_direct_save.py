@@ -263,12 +263,17 @@ def test_a_removal_keeps_its_confirmation_and_stays_on_the_step(page, component_
     assert failures == []
 
 
-def test_an_upload_with_no_answer_saved_nothing(page, component_origin):
-    """An image's upload only stages it, so with no answer nothing was saved
-    and the line says so, unlike a save's own lost answer (#3782)."""
+@pytest.mark.parametrize("proxy", [False, True], ids=["none", "proxy"])
+def test_an_upload_with_no_answer_saved_nothing(page, component_origin, proxy):
+    """An image's upload only stages it, so with no answer, or only the
+    proxy's 504 (#4081), nothing was saved and the line says so, unlike a
+    save's own lost answer (#3782)."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
-    page.route(component_origin + UPLOAD, lambda route: route.abort())
+    page.route(
+        component_origin + UPLOAD,
+        lambda route: route.fulfill(status=504) if proxy else route.abort(),
+    )
     page.goto(component_origin + STEP)
     _, save, _ = primary(page)
     slot(page, BANNER).get_by_label("Image").set_input_files(png())

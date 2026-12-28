@@ -18,6 +18,8 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.runtime_ingress import MAINTENANCE_PAGE
+
 from .stepper_components import (
     CONTENT,
     DIRECT,
@@ -182,12 +184,14 @@ def test_save_and_continue_saves_and_opens_the_next_step(page, component_origin)
         (409, "error", "error"),
         (503, "warning", "warning"),
         (None, "warning", "warning"),
+        ("proxy", "warning", "warning"),
     ],
 )
 def test_a_refusal_has_its_levels_icon_in_the_reserved_line(
     page, component_origin, axe_source, status, level, icon
 ):
-    """A refused save, or one with no answer, has its level's icon and colour
+    """A refused save, or one with no answer or only the proxy's maintenance
+    page (#4081), has its level's icon and colour
     in the status line's own place (#3806): one line of words keeps the
     line's height, nothing above it moves, and it is written once, in the
     row's one polite live region."""
@@ -201,6 +205,8 @@ def test_a_refusal_has_its_levels_icon_in_the_reserved_line(
             route.continue_()
         elif status is None:
             route.abort()
+        elif status == "proxy":
+            route.fulfill(status=503, content_type="text/html", body=MAINTENANCE_PAGE)
         else:
             route.fulfill(
                 status=status,
@@ -229,7 +235,8 @@ def test_a_refusal_has_its_levels_icon_in_the_reserved_line(
         }"""
     )
     save.click()
-    has_text(line, LOST if status is None else "Not now.")
+    lost = status in (None, "proxy")
+    has_text(line, LOST if lost else "Not now.")
     assert line.get_attribute("role") == "status"
     assert line.locator("[role]").count() == 0
     assert level in line.get_attribute("class").split()
@@ -251,7 +258,7 @@ def test_a_refusal_has_its_levels_icon_in_the_reserved_line(
     )
     after = page.evaluate(places)
     assert same_place(after[:4], before[:4])
-    if status is not None:
+    if not lost:
         # Not its width: the longest line allowed is counted in characters,
         # which the bold words make wider or narrower.
         for side in (4, 5, 7):
