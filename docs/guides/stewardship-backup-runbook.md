@@ -708,9 +708,13 @@ a backup taken while copies were off is not expected on Drive. It resolves
 the incident on the next successful copy or when off-site copies are turned
 off. The page names the cause in plain language. The process log's
 WARNING `task_failed` line with `failure_kind` `backup_offsite_failed`
-carries only the category, as `drive_failure` (`authorization` for a
-missing Drive scope, `api_disabled`, `not_found`, `permission`,
-`credential`, `verification`, `unavailable` or `unexpected`). When Google
+carries only the category, as `drive_failure` (`authorization` when Google
+names a fault of the key or its permissions, most often a missing Drive scope,
+`api_disabled`, `not_found`, `permission`,
+`credential`, `verification`, `unavailable` or `unexpected`). A passing failure
+of Google's token address is `unavailable`, as one of Drive itself is
+([#4105](https://github.com/epiphany40223/parishkit/issues/4105)): the copy is
+tried twice more within about a minute, then with the next backup. When Google
 refused the copy because the server's date and time are wrong, it is
 `unavailable` too, and one more line names `failure_kind`
 `google_refused_for_clock`
