@@ -73,7 +73,19 @@ _CUSTOMER_LIMIT = re.compile(rb"(?i)daily smtp relay (?:sending )?limit exceeded
 # relay limit exceeded for customer. This is a temporary error." 4.2.1 is
 # also one throttled mailbox, but this defers all of the organization's mail.
 _CUSTOMER_PEAK = re.compile(rb"(?i)peak smtp relay (?:sending )?limit exceeded")
-SENDING_LIMITS = frozenset({"daily", "rate", "message"})
+# Google calls itself rate limiting an email under several codes, one of them
+# permanent-looking: "550 5.7.1 This email has been rate limited", and "451
+# 4.7.23" and "451 4.7.24 ... has been temporarily rate limited" beside the 421
+# ones above (its "Gmail SMTP errors and codes" page, read 2026-12-28). 5.7.1 is
+# also spam and policy, so the wording tells (#4093). Its neighbour "550 5.7.28
+# There is an unusual rate of unsolicited email ... has been blocked" is not
+# one: that is a block, which waiting may not lift, so it still counts as a
+# refusal.
+_RATE_LIMITED = re.compile(rb"(?i)\brate[- ]limited\b")
+# "message" holds one email, but may speak of the sender: the same for several
+# Families in a row holds all mail (DeliveryCircuit.note_limit). "recipient" is
+# one mailbox's own limit, and never does.
+SENDING_LIMITS = frozenset({"daily", "rate", "message", "recipient"})
 
 # Google's relay refusals for a sender, address or domain it is not set up
 # to relay for (Google's "SMTP relay service error messages" page). They
@@ -132,7 +144,11 @@ _POLICY_WORDS = re.compile(
 )
 # Google sends 5.2.1 both for an inactive account and for "The user you are
 # trying to contact is receiving email at a rate that prevents additional
-# messages from being delivered", which is a good address.
+# messages from being delivered", which is a good address. 450 4.2.1 has the
+# same words. At RCPT only that address waits, and the Family's others get the
+# email. In answer to the data, or with a 421, which closes the connection, it is
+# the whole email that Google didn't take, so there it is a limit, "recipient"
+# (#4093).
 _BUSY_MAILBOX = re.compile(rb"(?i)receiving e?mail (?:at a rate|too quickly)")
 # Codes about the recipient: the address (5.1.x, but not 5.1.7 and 5.1.8, the
 # sender's), the mailbox (5.2.x) and the way to its server (5.4.x). 5.2.3 is
@@ -159,15 +175,19 @@ def _parts(reply):
 
 
 def sending_limit(reply, *, stage=""):
-    """Return "daily", "rate", "message" or None for one ``(code, message)`` reply.
+    """The limit one ``(code, message)`` reply names (SENDING_LIMITS), or None.
 
     ``stage`` is the SMTP command answered ("auth" admits the login-rate
     limit; "data" makes a rate limit "message"; "rcpt" and "data" admit
     provider trouble as "message"). Only the enhanced status code at the
-    start of a reply line is inspected, with three exceptions, where Google
-    shares one code: a 454 to AUTH also has its text read for the sign-in
-    outage wording (see _AUTH_TROUBLE), a 5xx for the organization's daily
-    limit (_CUSTOMER_LIMIT) and a 4xx for its peak limit (_CUSTOMER_PEAK).
+    start of a reply line is inspected, except where Google shares one code.
+    Then the text is read: a 454 to AUTH for the sign-in outage wording
+    (_AUTH_TROUBLE), a 5xx for the organization's daily limit
+    (_CUSTOMER_LIMIT), a 4xx for its peak limit (_CUSTOMER_PEAK), and either
+    for "rate limited" (_RATE_LIMITED) and for a mailbox receiving too much
+    (_BUSY_MAILBOX). "Rate limited" may be about this email alone, so at RCPT
+    and DATA it is "message", except a 421 4.7.x to RCPT, which is "rate" as
+    ever, and not beside a code that says the address is bad.
     """
     parts = _parts(reply)
     if parts is None:
@@ -179,12 +199,21 @@ def sending_limit(reply, *, stage=""):
         return "daily"
     if 400 <= code <= 499 and _CUSTOMER_PEAK.search(prose):
         return "rate"
+    named = stage in {"rcpt", "data"}
+    if named and 400 <= code <= 599 and _BUSY_MAILBOX.search(prose):
+        return "recipient" if stage == "data" or code == 421 else None
     rate = code == 421 or (
         code == 454 and stage == "auth" and not _AUTH_TROUBLE.search(prose)
     )
     if rate and _RATE_LIMIT.search(text):
         return "message" if stage == "data" else "rate"
-    if stage in {"rcpt", "data"} and (
+    if (
+        400 <= code <= 599
+        and _RATE_LIMITED.search(prose)
+        and _ADDRESS_CODES.isdisjoint(_STATUS_CODE.findall(text))
+    ):
+        return "message" if named else "rate"
+    if named and (
         code == 421 or (400 <= code <= 499 and _PROVIDER_TROUBLE.search(text))
     ):
         return "message"

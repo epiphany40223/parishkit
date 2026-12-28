@@ -47,6 +47,7 @@ from .family_mail_dispatch import (
     CAPPED_RETRY_SECONDS,
     DAILY_SEND_LIMIT,
     LIMIT_RETRY_SECONDS,
+    LIMITED_ROW,
     MAILBOX_LIMITS,
     MAX_ATTEMPTS,
     REPORT_PURPOSES,
@@ -183,6 +184,9 @@ class DeliveryCircuit:
         self.failures = 0
         self.probe_after = 0.0
         self.limit_until = 0.0
+        # The Families whose email met a "message" limit since the last
+        # accepted email (note_limit).
+        self.limited = set()
         self.counted_at = None
         self.counted = 0
         self.capped = False
@@ -387,6 +391,33 @@ class DeliveryCircuit:
             newly = self.limit_until <= now
             self.limit_until = max(self.limit_until, now + seconds)
             return newly
+
+    def note_limit(self, result, family_id=None):
+        """Take one outcome's limit; return the kind of a hold it starts, or None.
+
+        A mailbox-wide limit holds all sending at once. A "message" limit
+        holds only its email, but the same for ``LIMITED_ROW`` different
+        Families with nothing accepted in between is the sender's: all
+        sending then waits as for "rate", instead of every queued email
+        being offered again every 15 minutes (#4093). Only a Family counts,
+        and once, so no one Family's emails can hold the others.
+
+        Families stay counted after the hold, so while the limit lasts, one
+        that wasn't refused before is enough to hold again. Those refused
+        before never are: their emails are due first, and could otherwise
+        keep every other email from being tried. An accepted email ends it.
+        """
+        kind = result.limit
+        with self.lock:
+            if result.status is FamilyDeliveryStatus.ACCEPTED:
+                self.limited.clear()
+            elif kind == "message" and family_id not in self.limited | {None}:
+                self.limited.add(family_id)
+                if len(self.limited) >= LIMITED_ROW:
+                    kind = "rate"
+        if kind in MAILBOX_LIMITS and self.hold(LIMIT_RETRY_SECONDS[kind]):
+            return kind
+        return None
 
     def limit_remaining(self):
         """Seconds left in the current sending-limit hold (0 when none)."""
@@ -1007,7 +1038,7 @@ def _execute(
     drop_unusable()
     status, row = _settle(execution, message, result)
     if row is None:
-        observe_outcome(circuit, result)
+        observe_outcome(circuit, result, message.family_id)
     else:
         halt_refused(circuit, row, execution.claim.run_id)
     if status.state.value == "retry_wait":
@@ -1021,12 +1052,12 @@ def _execute(
         )
 
 
-def observe_outcome(circuit, result):
+def observe_outcome(circuit, result, family_id=None):
     """Let the mail circuit see one provider outcome, and say when it pauses.
 
     Shared by Family messages and their address follow-ups (#806): an
     outage pauses sending, a configuration refusal stops it, and a
-    mailbox-wide sending limit holds every Family send.
+    mailbox-wide sending limit holds every Family send (``observe_limit``).
     """
     if circuit.observe(
         result.health, uncertain=result.status is FamilyDeliveryStatus.UNKNOWN
@@ -1046,15 +1077,19 @@ def observe_outcome(circuit, result):
                 "minutes, then resumes automatically.",
                 OUTAGE_RECOVERY_SECONDS // 60,
             )
-    # A rate limit answering one message's DATA holds that message only.
-    if result.limit in MAILBOX_LIMITS and circuit.hold(
-        LIMIT_RETRY_SECONDS[result.limit]
-    ):
-        # Logged once per hold, not per refused message.
+    observe_limit(circuit, result, family_id)
+
+
+def observe_limit(circuit, result, family_id):
+    """Hold all Family mail when one outcome shows the sender's limit, and say so.
+
+    Shared with the bulk send. Logged once per hold, not per refused message.
+    """
+    if kind := circuit.note_limit(result, family_id):
         LOG.critical(
             "Google Workspace refused mail at its %s sending limit; sending "
             "pauses and resumes automatically.",
-            result.limit,
+            kind,
         )
 
 

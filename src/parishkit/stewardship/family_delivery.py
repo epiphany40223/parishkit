@@ -206,7 +206,7 @@ class FamilyDeliveryResult:
     permanent: tuple[int, ...] = ()
     transient: tuple[int, ...] = ()
     health: ProviderHealth | None = None
-    # A Gmail sending limit ("daily" or "rate") that refused this attempt. It
+    # The sending limit (smtp_replies.SENDING_LIMITS) that refused this attempt. It
     # crosses the helper's output pipe but is never stored as evidence:
     # durably the attempt is an ordinary definitive non-acceptance by a
     # healthy provider. (The optional send statistics may name it for the
@@ -829,7 +829,9 @@ class SmtpSession:
                 stats["conn_end"] = "connect_failed"
             self.drop()
         if result.limit is not None:
-            stats["limit"] = result.limit
+            # The database takes only the words of STAT_WORDS.
+            one = result.limit == "recipient"
+            stats["limit"] = "message" if one else result.limit
         stats["smtp_ms"] = elapsed_ms(started)
         try:
             return replace(result, stats=stats)

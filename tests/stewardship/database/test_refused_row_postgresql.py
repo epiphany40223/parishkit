@@ -149,6 +149,17 @@ class Script(Provider):
         return result
 
 
+def limited(count):
+    """The email held at a limit of its own, as by "550 5.7.1 This email has
+    been rate limited" (#4093; test_smtp_replies.py reads the reply)."""
+    return FamilyDeliveryResult(Status.TRANSIENT, count, limit="message")
+
+
+def busy(count):
+    """The recipient's own mailbox gets too much mail just now."""
+    return FamilyDeliveryResult(Status.TRANSIENT, count, limit="recipient")
+
+
 def accept(count):
     """An accepted email."""
     return FamilyDeliveryResult(Status.ACCEPTED, count)
@@ -252,6 +263,123 @@ def test_a_healthy_send_goes_on(families, monkeypatch, answers):  # noqa: F811
     assert len(provider.calls) == EXTRA + 1
     assert not family_mail_delivery_tasks.FAMILY_CIRCUIT.stopped
     assert not alerts().exists()
+
+
+def told(caplog):
+    """The CRITICAL lines that say that all sending waits at a rate limit."""
+    return [
+        record
+        for record in caplog.records
+        if record.levelname == "CRITICAL" and "its rate" in record.getMessage()
+    ]
+
+
+@pytest.mark.parametrize("bulk", [True, False], ids=["bulk", "per task"])
+def test_a_limit_of_the_sender_holds_the_send_and_then_goes_on(
+    families,  # noqa: F811
+    monkeypatch,
+    caplog,
+    bulk,
+):
+    """Google answers every email with a rate limit (#4093). After three
+    Families all mail waits 15 minutes, and that is said, in the log and as
+    the sender's state. Nothing halts or fails, and no address is set aside.
+    After the wait one Family more is enough to wait again; once Google takes
+    the emails, each Family gets exactly one, with nothing to clear."""
+    harness, path = families
+    _one_batch(monkeypatch)
+    # No try is spent: more limits than tries still fail nothing.
+    monkeypatch.setattr(family_mail_dispatch, "MAX_ATTEMPTS", 1)
+    provider = Script(limited)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        owner = mail_owner(harness, path, *([] if bulk else [None]))
+        circuit = family_mail_delivery_tasks.FAMILY_CIRCUIT
+
+        def send():
+            """Offer every waiting email once, by the path under test."""
+            if bulk:
+                return send_all(harness, path, owner)
+            waiting = OutboxMessage.objects.filter(purpose="initial")
+            for task in list(
+                waiting.exclude(state="delivered").values_list("task_id", flat=True)
+            ):
+                single(harness, path, task, owner)
+
+        def wait():
+            """The hold and every email's own wait are over."""
+            circuit.limit_until = 0.0
+            waits_over()
+
+        send()
+        assert len(provider.calls) == len(set(provider.keys)) == 3
+        assert 0 < circuit.limit_remaining() <= 900
+        assert circuit.sender_state()[0] == "gmail_held"
+        assert len(told(caplog)) == 1
+        wait()
+        send()
+        # The three again at most, and one Family that wasn't refused before.
+        assert 4 <= len(provider.calls) <= 7 and len(set(provider.keys)) == 4
+        assert circuit.limit_remaining() > 0 and len(told(caplog)) == 2
+        assert not circuit.stopped
+        assert not invitations("permanent_failure")
+        provider.answers = (accept,)
+        for _ in range(2):
+            wait()
+            send()
+    assert circuit.limit_remaining() == 0 and len(told(caplog)) == 2
+    assert invitations("delivered") == EXTRA + 1
+    assert len(provider.accepted) == len(set(provider.accepted)) == EXTRA + 1
+    assert not alerts().exists() and not RecipientRefusal.objects.exists()
+
+
+@pytest.mark.parametrize("bulk", [True, False], ids=["bulk", "per task"])
+def test_full_mailboxes_of_recipients_never_hold_the_others(
+    families,  # noqa: F811
+    monkeypatch,
+    caplog,
+    bulk,
+):
+    """Recipients whose own mailboxes get too much mail just now, however many
+    in a row, wait alone: every other email is still offered (#4093)."""
+    harness, path = families
+    _one_batch(monkeypatch)
+    provider = Script(*[busy] * EXTRA, accept)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        owner = mail_owner(harness, path, *([] if bulk else [None]))
+        if bulk:
+            send_all(harness, path, owner)
+        else:
+            for message in list(OutboxMessage.objects.filter(purpose="initial")):
+                single(harness, path, message.task_id, owner)
+    assert len(provider.calls) == len(set(provider.keys)) == EXTRA + 1
+    circuit = family_mail_delivery_tasks.FAMILY_CIRCUIT
+    assert circuit.limit_remaining() == 0 and not circuit.stopped
+    assert not told(caplog)
+    assert invitations("delivered") == 1 and invitations("retry_wait") == EXTRA
+    assert not RecipientRefusal.objects.exists()
+
+
+def test_limits_between_refusals_do_not_hide_a_wall(families, monkeypatch):  # noqa: F811
+    """A limit is no acceptance: three Families refused still halt sending,
+    with rate-limited ones in between, and only those three count."""
+    harness, path = families
+    _one_batch(monkeypatch)
+    provider = Script(at_data, limited, at_data, limited, at_data)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    circuit = family_mail_delivery_tasks.FAMILY_CIRCUIT
+    assert circuit.stopped and len(provider.calls) == 5
+    assert halt_refusal(circuit.current_halt()[0]) == HaltRefusal(3, CODE)
+    assert invitations("permanent_failure") == 3
 
 
 def test_the_row_is_counted_across_batches_and_senders(

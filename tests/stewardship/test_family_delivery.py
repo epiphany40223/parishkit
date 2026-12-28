@@ -22,14 +22,19 @@ from parishkit.stewardship.family_delivery import (
 from parishkit.stewardship.smtp_replies import message_refusal
 
 from .test_smtp_replies import (
+    BUSY,
+    BUSY_FOR_NOW,
+    BUSY_WITHOUT_CODE,
     CUSTOMER_DAILY,
     CUSTOMER_PEAK,
     DAILY,
+    EMAIL_RATE,
     LOGINS,
     POLICY,
     RATE,
     REFUSALS,
     SENDING_DENIED,
+    SPF_RATE,
     TROUBLE,
 )
 
@@ -469,7 +474,13 @@ def test_unobserved_result_cannot_claim_a_recipient_refusal():
     + [(step, RATE, "rate") for step in ("mail", "rcpt0", "rcpt1")]
     + [(step, CUSTOMER_PEAK, "rate") for step in ("mail", "rcpt0", "rcpt1", "data")]
     + [("data", RATE, "message")]
-    + [(step, TROUBLE, "message") for step in ("rcpt0", "rcpt1", "data")],
+    + [(step, TROUBLE, "message") for step in ("rcpt0", "rcpt1", "data")]
+    + [
+        (step, reply, "rate" if step == "mail" else "message")
+        for reply in (EMAIL_RATE, SPF_RATE)
+        for step in ("mail", "rcpt0", "rcpt1", "data")
+    ]
+    + [("data", BUSY, "recipient"), ("data", BUSY_FOR_NOW, "recipient")],
 )
 def test_a_sending_limit_defers_without_blaming_any_address(
     monkeypatch, step, reply, kind
@@ -520,7 +531,8 @@ def test_a_refusal_at_the_other_steps_blames_no_address(
     monkeypatch, reply, speaks_of, raised
 ):
     """MAIL halts and DATA fails the email alone, naming a refusal of the email
-    by its code (#3744), except that a daily limit is a limit at every step."""
+    by its code (#3744), except that a daily limit is a limit at every step and
+    a busy mailbox is one at DATA (#4093)."""
     limit = FamilyDeliveryResult(Status.TRANSIENT, 2, limit="daily")
     at_mail, _ = delivery(monkeypatch, replies={"mail": reply})
     assert at_mail == (
@@ -533,6 +545,8 @@ def test_a_refusal_at_the_other_steps_blames_no_address(
     )
     if speaks_of == "limit":
         assert at_data == limit
+    elif reply in (BUSY, BUSY_WITHOUT_CODE):
+        assert at_data == replace(limit, limit="recipient")
     elif speaks_of == "sender" and reply is not SENDING_DENIED:
         assert at_data == FamilyDeliveryResult(Status.SYSTEMIC, 2)
     else:
