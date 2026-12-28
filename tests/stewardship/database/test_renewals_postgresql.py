@@ -17,6 +17,7 @@ import io
 import re
 from copy import deepcopy
 from dataclasses import replace
+from datetime import date
 from uuid import uuid4
 
 import pytest
@@ -62,12 +63,13 @@ EXPORT = ROUTE + "exports/"
 CSV = {"status": "to_renew", "ministry": "", "format": "csv", "timezone": "UTC"}
 
 
-def refresh(harness, end, *, lapsed=False, pantry=False, **member):
+def refresh(harness, end, *, lapsed=False, pantry=False, as_of=None, **member):
     """Promote the Ministry fixture with Member 3's Choir end date ``end``.
 
     With ``pantry`` the Member is in Food pantry (9) too, to the same date.
     ``lapsed`` drops that membership, as ParishSoft does once its end date
-    has passed; ``member`` changes Member 3's ParishSoft record.
+    has passed; ``as_of`` is the refresh's own day, which the snapshot then
+    records; ``member`` changes Member 3's ParishSoft record.
     """
     data = ministry_source()
     data.ministry_type_memberships[4]["membership"][0]["endDate"] = end
@@ -76,7 +78,7 @@ def refresh(harness, end, *, lapsed=False, pantry=False, **member):
     if lapsed:
         data.ministry_type_memberships[4]["membership"] = []
     data.members[3].update(member)
-    snapshot, claim = prepare(data)
+    snapshot, claim = prepare(data, as_of=as_of)
     return promote(snapshot, claim, harness.campaign, harness.rings)
 
 
@@ -104,11 +106,11 @@ def keep(harness, *, join=(), leave=(), unable=False):
         return respond(harness, form, answers)
 
 
-def answered(harness, *, pantry=False, commitment=False, **choices):
-    """The Family's live response: Member 3 keeps Choir, and Food pantry with
-    ``pantry``, unless ``choices`` (``keep``) say otherwise. With
+def answered(harness, *, end="2099-12-31", pantry=False, commitment=False, **choices):
+    """The Family's live response: Member 3 keeps Choir, until ``end``, and Food
+    pantry with ``pantry``, unless ``choices`` (``keep``) say otherwise. With
     ``commitment`` the campaign has a commitment period, from 2055-01-01."""
-    harness.snapshot = refresh(harness, "2099-12-31", pantry=pantry)
+    harness.snapshot = refresh(harness, end, pantry=pantry)
     configure(harness)
     if commitment:
         store, campaign = harness.service.store, str(harness.campaign.pk)
@@ -336,6 +338,77 @@ def test_a_member_who_came_back_after_a_confirmed_leave(response_service, google
     # Not renewed in time, it is still to renew.
     refresh(home.harness, "2099-12-31", lapsed=True)
     assert home.listed() == {"Choir": "To renew"}
+
+
+def test_a_date_correction_brings_back_a_confirmed_leave(
+    response_service, google, settings
+):
+    """The parish's new end date also lands on the membership Staff ended: that is
+    no renewal, on the page, in the counts and in the download, until the Family
+    says that the Member continues (#4156)."""
+    settings.STEWARDSHIP_DOWNLOAD_POOL = None
+    home = Reviewed(response_service, google, pantry=True, leave=[4])
+    home.leave_and_confirm(lapsed=True, pantry=True)
+    assert home.listed() == {"Food pantry": "To renew"}
+    waits = {"Choir": "Leave to review", "Food pantry": "Renewed"}
+    for end in ("2100-12-31", None):
+        refresh(home.harness, end, pantry=True)
+        assert home.listed() == waits
+    with restricted_download_pool(settings):
+        _, body = search(home.browser, EXPORT, CSV | {"status": "leave_to_review"})
+    assert b",3,Choir,Leave to review," in body and b"Food pantry" not in body
+    keep(home.harness)
+    assert home.listed() == {"Choir": "Renewed", "Food pantry": "Renewed"}
+
+
+def test_a_confirmed_leave_back_without_an_end_date(response_service, google):
+    """The same for a membership that never had an end date (#4156)."""
+    home = Reviewed(response_service, google, end=None, leave=[4])
+    assert home.listed() == {"Choir": "No end date"}
+    home.leave_and_confirm(None, lapsed=True)
+    assert home.listed() == {}
+    refresh(home.harness, None)
+    assert home.listed() == {"Choir": "Leave to review"}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "No end date"}
+
+
+def test_a_leave_confirmed_on_its_last_day_is_not_back(response_service, google):
+    """ParishSoft still sends the membership on the day it ends, when a refresh
+    already Confirms the leave: nobody brought it back (#4156)."""
+    home = Reviewed(response_service, google, end=None, leave=[4])
+    day = date(2026, 9, 11)
+    home.leave_and_confirm(day.isoformat(), as_of=day)
+    assert home.listed() == {}
+
+
+def test_a_member_who_left_and_joined_again_stays_renewed(response_service, google):
+    """The leave is Confirmed, then the Family's later join is too: its request
+    says why the Member is back (#4156)."""
+    home = Reviewed(response_service, google, leave=[4])
+    home.leave_and_confirm(lapsed=True)
+    keep(home.harness, join=[4])
+    join = MinistryRequest.objects.get(action="join")
+    for action in ("accept", "entered_by_hand"):
+        join.refresh_from_db()
+        decide(home.harness, home.staff, action, join)
+    refresh(home.harness, "2100-12-31")
+    assert checks(request=join) == ["confirmed"]
+    # The latest answer's form did not show the Ministry; the next one does.
+    assert home.listed() == {}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "Renewed"}
+
+
+def test_a_date_correction_after_an_answer_that_said_nothing(response_service, google):
+    """Confirmed ahead of its end date, the membership is still on the form when
+    the Family answers again. Leaving it alone there is no wish to stay, so the
+    correction that extends it is for Staff to look at (#4156)."""
+    home = Reviewed(response_service, google, leave=[4], commitment=True)
+    home.leave_and_confirm("2054-12-31")
+    keep(home.harness)
+    refresh(home.harness, "2100-12-31")
+    assert home.listed() == {"Choir": "Leave to review"}
 
 
 def test_a_leave_confirmed_before_its_end_date(response_service, google):

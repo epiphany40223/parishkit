@@ -64,7 +64,7 @@ before memberships end: the form doesn't show one that has ended.
 Renew those on [Memberships to renew](page:memberships_to_renew) before their
 end date. After the next full refresh they say **Renewed**. A leader renewed
 before their Family answered stays at **To renew**: leave that row. Decide those
-at **Leave to review** before their end date too.
+at **Leave to review** too.
 
 The list leaves out Families that didn't answer, Ministries the campaign
 didn't ask about and [roles that don't count](help:memberships-to-renew#which).
@@ -106,7 +106,9 @@ the [Report emails](page:report_emails), don't come along, so write them down to
 ### A change stays at Not seen in ParishSoft {#not-seen}
 
 Check that it was typed for the right Family or Member. See
-[When ParishSoft doesn't match](help:census-changes#mismatch).
+[When ParishSoft doesn't match](help:census-changes#mismatch). For a request to
+join a Ministry, also check
+[its dates and role](help:ministry-requests#not-seen).
 
 ### Report emails still arrive {#reports}
 
