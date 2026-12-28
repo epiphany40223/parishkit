@@ -782,9 +782,9 @@ def test_export_downloads_filtered_entries_as_csv_or_json_lines(auth_service, go
         "outcome": "failed",
     }
     assert list(
-        AuditContext.objects.filter(
-            event__event_type="system_logs_exported"
-        ).values_list("context", flat=True)
+        AuditContext.objects.filter(event__event_type="system_logs_exported")
+        .order_by("event__created_at")
+        .values_list("context", flat=True)
     ) == [
         {"outcome": "succeeded", "count": len(lines) - 1},
         {"outcome": "succeeded", "count": 1},
