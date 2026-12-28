@@ -475,7 +475,9 @@ def download(browser, tab, **values):
 def file_rows(response):
     """The downloaded CSV's rows, under its headings."""
     assert response.status_code == 200, response.content
-    return list(csv.DictReader(io.StringIO(response.content.decode(), newline="")))
+    return list(
+        csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"), newline=""))
+    )
 
 
 def test_the_tabs_and_their_downloads_agree(deployment):  # noqa: F811

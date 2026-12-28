@@ -2,6 +2,7 @@
 
 import io
 import json
+from codecs import BOM_UTF8
 from uuid import uuid4
 
 import pytest
@@ -311,7 +312,7 @@ def test_native_leader_exports_worker_and_download(
             response, body = search(browser, export_action(job_route, "download"), {})
             assert response.status_code == 200
             assert body.startswith(
-                {"csv": b"Member,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
+                {"csv": BOM_UTF8 + b"Member,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
             )
             if format == "csv":
                 assert b"Not published" not in body and b"valid@example.org" in body

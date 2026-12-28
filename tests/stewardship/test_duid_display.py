@@ -69,7 +69,7 @@ def test_ministry_export_duid_columns_have_no_commas(action):
     report = ministry_document(action=action, count=3)
     output = io.BytesIO()
     render_information(report, output, format="csv")
-    rows = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    rows = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     header = rows[0]
     columns = [index for index, name in enumerate(header) if "DUID" in name]
     assert columns

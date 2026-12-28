@@ -46,7 +46,7 @@ def published_csv(scenario, request):  # noqa: F811
         request.campaign_id,
         ArtifactReceipt(publication.attempt_id, publication.size, publication.sha256),
     ) as stream:
-        body = stream.read().decode()
+        body = stream.read().decode("utf-8-sig")
     # The file's header block (R59 on #2324) names the population the
     # request captured; the table follows its blank row.
     header, table = body.split("\r\n\r\n", 1)

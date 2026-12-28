@@ -180,7 +180,7 @@ def test_the_downloads_hold_what_the_page_lists(
             'filename="stewardship-answers-to-your-questions-testing-'
             in response["Content-Disposition"]
         )
-        text = body.decode()
+        text = body.decode("utf-8-sig")
         assert "Family,Family DUID,Question,Answer,Submitted" in text
         assert ",I want a visit,Ticked," in text and f",'=1+1 {SECRET}," in text
         one = FORM | {"question": "2", "answer": "2-2"}

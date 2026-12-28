@@ -3,6 +3,7 @@
 import csv
 import io
 import re
+from codecs import BOM_UTF8
 from datetime import UTC, date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -37,7 +38,7 @@ HEAD = 5
 
 def csv_table(output):
     """The CSV's table (heading row first), after its header block."""
-    records = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    records = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert [row[0] for row in records[:3]] == [
         "Report",
         "Families counted",
@@ -267,7 +268,7 @@ def test_every_format_heads_its_file_with_the_captured_population(
     source_as_of = dict(built.metadata)["Source as of"]
     output = io.BytesIO()
     render_information(built, output, format="csv")
-    records = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    records = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert records[:4] == [
         ["Report", "Financial stewardship detail"],
         ["Families counted", counted],
@@ -414,9 +415,11 @@ def test_every_format_renders_from_one_document(format):
     output = io.BytesIO()
     render_information(document([row()]), output, format=format)
     body = output.getvalue()
-    assert body.startswith({"csv": b"Report,", "xlsx": b"PK", "pdf": b"%PDF"}[format])
+    assert body.startswith(
+        {"csv": BOM_UTF8 + b"Report,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
+    )
     if format == "csv":
-        text = body.decode()
+        text = body.decode("utf-8-sig")
         # CSV money is the canonical amount (#388 L5).
         assert "Example <Family>" in text and ",1234.50," in text
         assert ",1200.00," in text

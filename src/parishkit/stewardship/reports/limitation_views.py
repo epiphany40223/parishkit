@@ -430,7 +430,7 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
     """
     mark_left(campaign_id, result)
     if fmt == "csv":
-        return testing_files.marked_csv(limitations_csv(result, zone), testing)
+        return limitations_csv(result, zone, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()

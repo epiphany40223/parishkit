@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from codecs import BOM_UTF8
 from datetime import timedelta
 from uuid import uuid4
 
@@ -325,7 +326,8 @@ def test_native_directory_exports_render_and_download(
             assert body.startswith(
                 {
                     "csv": (
-                        b"Family,ParishSoft status,Family DUID,Envelope number,"
+                        BOM_UTF8
+                        + b"Family,ParishSoft status,Family DUID,Envelope number,"
                         b"Family code,Family head emails\r\n"
                     ),
                     "xlsx": b"PK",
@@ -580,7 +582,7 @@ def test_postal_mail_merge_leaves_out_families_without_a_mailing_address(
             browser, export_action(response["Location"], "download"), {}
         )
     assert response.status_code == 200
-    rows = list(csv.reader(io.StringIO(body.decode())))
+    rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
     assert rows[0][:4] == ["ParishSoft DUID", "Family", "Addressee", "Family heads"]
     assert [row[:2] for row in rows[1:]] == [["1", "Example"]]
     assert "40000" in ",".join(rows[1]) and harness.code in rows[1]
@@ -673,7 +675,7 @@ def test_mail_merge_always_lists_by_postal_mail_only(
             browser, export_action(response["Location"], "download"), {}
         )
     assert response.status_code == 200
-    lines = body.decode().splitlines()
+    lines = body.decode("utf-8-sig").splitlines()
     assert lines[0].startswith("ParishSoft DUID,Family,Addressee,Family heads,")
     assert len(lines) == 2 and lines[1].startswith("1,Example,Member Example,")
     assert "1 Example Street" in lines[1] and harness.code in lines[1]

@@ -1,14 +1,12 @@
 """Safe complete-text exports shared by information and Family-directory reports."""
 
-import csv
-import io
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import chain
 from unicodedata import category
 
 from parishkit.stewardship.web import dates
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 
 from .money import MoneyAmount
 
@@ -157,9 +155,7 @@ def information_csv(document, output):
     ``header_rows`` (a report with the Families counted choice, R59 on
     #2324): label/value rows, then a blank row, above the table.
     """
-    wrapper = io.TextIOWrapper(output, encoding="utf-8", newline="", write_through=True)
-    try:
-        writer = csv.writer(wrapper, lineterminator="\r\n")
+    with csv_writer(output) as writer:
         header = tuple(getattr(document, "header_rows", ()))
         for label, value in header:
             writer.writerow((label, csv_cell_value(value)))
@@ -168,9 +164,6 @@ def information_csv(document, output):
         writer.writerow(document.headings)
         for row in document.rows:
             writer.writerow(tuple(csv_cell_value(value) for value in row))
-        wrapper.flush()
-    finally:
-        wrapper.detach()
 
 
 def information_xlsx(document, output):

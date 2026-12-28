@@ -5,8 +5,6 @@ export/digest service loads one retained ready generation under its guards and
 passes a complete immutable document. Missing observations remain missing.
 """
 
-import csv
-import io
 import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -18,7 +16,7 @@ from django.utils.translation import gettext_lazy
 
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.web import dates
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.presentation import out_of
 
 from . import testing_files
@@ -365,11 +363,7 @@ def participation_csv(document, output):
     rows = participation_table(document)
     zone = ZoneInfo(document.browser_timezone)
     columns = participation_columns(document)
-    # A newline-neutral wrapper gives canonical CRLF on every developer host.
-    # Detach it so this function never closes the caller-owned artifact stream.
-    wrapper = io.TextIOWrapper(output, encoding="utf-8", newline="", write_through=True)
-    try:
-        writer = csv.writer(wrapper, lineterminator="\r\n")
+    with csv_writer(output) as writer:
         for label, value in document.header_rows:
             writer.writerow([label, csv_cell(value)])
         writer.writerow([])
@@ -392,6 +386,3 @@ def participation_csv(document, output):
             writer.writerow(
                 [DAILY, *blank_summary, *(csv_cell(row[key]) for key, _ in columns)]
             )
-        wrapper.flush()
-    finally:
-        wrapper.detach()

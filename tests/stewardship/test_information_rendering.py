@@ -157,7 +157,7 @@ def test_csv_full_results_and_formula_safety(history):
     stream = io.BytesIO()
     information_csv(report, stream)
     assert not stream.closed and b"\r\n" in stream.getvalue()
-    reader = csv.DictReader(io.StringIO(stream.getvalue().decode()))
+    reader = csv.DictReader(io.StringIO(stream.getvalue().decode("utf-8-sig")))
     rows = list(reader)
     # Exactly the table (#966): the headings, then one row per record, with
     # no report-information columns or row.
@@ -228,7 +228,9 @@ def test_replacement_is_named_by_its_submission_time():
     )
     stream = io.BytesIO()
     information_csv(report, stream)
-    old, new, older = list(csv.DictReader(io.StringIO(stream.getvalue().decode())))
+    old, new, older = list(
+        csv.DictReader(io.StringIO(stream.getvalue().decode("utf-8-sig")))
+    )
     assert old["Disposition"] == "Superseded by a later response"
     assert old["Replaced by request submitted"] == new["Submitted"]
     assert new["Replaced by request submitted"] == ""
@@ -305,7 +307,7 @@ def test_empty_reports_still_include_source_and_request_provenance():
     report = document(count=0)
     stream = io.BytesIO()
     information_csv(report, stream)
-    assert stream.getvalue().decode() == ",".join(HEADINGS) + "\r\n"
+    assert stream.getvalue().decode("utf-8-sig") == ",".join(HEADINGS) + "\r\n"
     stream = io.BytesIO()
     information_xlsx(report, stream)
     book = load_workbook(io.BytesIO(stream.getvalue()))

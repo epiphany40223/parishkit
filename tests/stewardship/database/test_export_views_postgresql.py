@@ -5,6 +5,7 @@ drive the export pages' own create, cancel and download actions.
 """
 
 import socket
+from codecs import BOM_UTF8
 from contextlib import contextmanager
 from copy import deepcopy
 from uuid import uuid4
@@ -218,7 +219,8 @@ def test_complete_download_holds_guard_and_streams_with_private_headers(
             assert "X-Accel-Redirect" not in response
             assert b"".join(response.streaming_content).startswith(
                 {
-                    "csv": b"Report,Family participation\r\nFamilies counted,",
+                    "csv": BOM_UTF8
+                    + b"Report,Family participation\r\nFamilies counted,",
                     "xlsx": b"PK\x03\x04",
                     "pdf": b"%PDF",
                     "png": b"\x89PNG",

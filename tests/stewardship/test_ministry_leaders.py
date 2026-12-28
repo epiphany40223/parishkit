@@ -778,7 +778,9 @@ def body(tab, fmt, rows):
 
 def csv_rows(tab, rows):
     """The CSV's rows, its heading row first."""
-    return list(csv.reader(io.StringIO(body(tab, "csv", rows).decode(), newline="")))
+    return list(
+        csv.reader(io.StringIO(body(tab, "csv", rows).decode("utf-8-sig"), newline=""))
+    )
 
 
 def test_the_leaders_file_holds_the_tabs_rows_in_its_words():

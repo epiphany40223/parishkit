@@ -459,7 +459,7 @@ def test_default_order_keeps_a_family_together():
 def test_csv_has_the_page_columns_and_local_times():
     """One header row, the page's columns, the Answered time in the zone."""
     body = renewals.renewals_csv([row(), row(in_parishsoft=False, end_date=None)], ZONE)
-    lines = list(csv.reader(io.StringIO(body.decode())))
+    lines = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
     assert lines[0] == list(renewals.HEADINGS)
     assert lines[1] == [
         "Smith, Ann and Bob",

@@ -13,8 +13,8 @@ assembly; everything after it is real.
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
-
 import json
+from codecs import BOM_UTF8
 from dataclasses import asdict
 from uuid import uuid4
 
@@ -155,7 +155,7 @@ def test_a_financial_export_through_post_needs_yes(
     render(auth_service, reports_root, export.pk)
     body = saved(run, secret, export)
     assert body.startswith(
-        b"Report,Financial stewardship detail\r\n"
+        BOM_UTF8 + b"Report,Financial stewardship detail\r\n"
         b"Families counted,In this campaign today\r\n"
     )
 

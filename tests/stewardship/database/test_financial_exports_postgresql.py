@@ -2,6 +2,7 @@
 
 import json
 import re
+from codecs import BOM_UTF8
 from dataclasses import asdict
 from datetime import timedelta
 from io import BytesIO
@@ -276,7 +277,7 @@ def test_native_financial_exports_use_real_worker_and_guarded_downloads(
             response, body = search(browser, export_action(job_route, "download"), {})
             assert response.status_code == 200
             assert body.startswith(
-                {"csv": b"Report,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
+                {"csv": BOM_UTF8 + b"Report,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
             )
             assert "financial." + format in response["Content-Disposition"]
             if format == "csv":
@@ -290,7 +291,8 @@ def test_native_financial_exports_use_real_worker_and_guarded_downloads(
                 # #2324); then exactly the table, with no report-information
                 # columns (#966).
                 assert body.startswith(
-                    b"Report,Financial stewardship detail\r\n"
+                    BOM_UTF8
+                    + b"Report,Financial stewardship detail\r\n"
                     + f"Families counted,{counted}\r\n".encode()
                     + b"Source as of,"
                 )
