@@ -65,6 +65,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.source.leases import (
     acquire_source,
+    follow_clock,
     release_source,
     reserve_source_request,
     verify_source,
@@ -436,6 +437,7 @@ def publish_plan(execution, plan_id, gateway, *, enabled):
     ``parishsoft_publication`` setting. Returns the run's ``RunResult``.
     """
     check_publishable(plan_id, enabled=enabled)
+    follow_clock(execution.claim)
     with execution.effect():
         claim = acquire_source(
             task_id=execution.claim.run_id,
