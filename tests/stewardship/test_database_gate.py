@@ -535,6 +535,8 @@ sed() {
   case "$*" in
     *"[$SED_FAILING] "*) cat > /dev/null; return 2 ;;
   esac
+  # A Mac's `sed -u` writes a line in pieces, so two lanes could mix (#4130).
+  if test "$1" = -u && test "$(uname)" = Darwin; then shift; set -- -l "$@"; fi
   command sed "$@"
 }
 """
@@ -787,6 +789,8 @@ sed() {
   case "$*" in
     *"[$SED_FAILING] "*) cat > /dev/null; return 2 ;;
   esac
+  # A Mac's `sed -u` writes a line in pieces, so two lanes could mix (#4130).
+  if test "$1" = -u && test "$(uname)" = Darwin; then shift; set -- -l "$@"; fi
   command sed "$@"
 }
 """
