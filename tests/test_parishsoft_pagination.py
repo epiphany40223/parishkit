@@ -191,6 +191,24 @@ def test_identical_repeat_still_counts_toward_provider_totals():
     assert result == records(1, 2)
 
 
+def test_kept_repeats_are_those_of_one_page_only():
+    """#4157: a caller that joins repeats gets every row of one page, equal or
+    not; a repeat from an earlier page is still a shifted scan."""
+    rows = [{"id": 1, "value": 1}, {"id": 1, "value": 2}, {"id": 1, "value": 2}]
+    size = {"page_size": 3, "keep_repeats": True}
+    result, _ = load({1: envelope(rows, size=3, total=3)}, contract=ENVELOPE, **size)
+    assert result == rows
+    with pytest.raises(ShiftedSourceScan, match="repeats"):
+        load(
+            {
+                1: envelope(rows, size=3, total=4),
+                2: envelope([rows[2]], page=2, size=3, total=4),
+            },
+            contract=ENVELOPE,
+            **size,
+        )
+
+
 def test_embedded_total_and_ordinal_prove_contiguous_array_scan():
     """Family/member search metadata can validate a bare array without an envelope."""
     contract = replace(ARRAY, total_field="total", ordinal_field="row")

@@ -1139,6 +1139,50 @@ compared, matched or used to choose an organization.
   tenant mismatch the organization check already reports; the name shown
   stays the last one recorded.
 
+#### Doubled Ministry memberships
+
+A roster row's identity is its Member, Ministry, role (its ID, else its
+name), event and start date. ParishSoft can hold one such membership twice,
+for example after a bulk correction gave two rows the same start date. Two
+rows with one identity are joined into one membership; they never fail the
+load ([#4157](https://github.com/epiphany40223/parishkit/issues/4157)).
+Before, every refresh failed on them, so no Family's data came in.
+
+- **Which row is kept.** The one that ends last, where no end date is last.
+  Rows that end on the same day are compared by their canonical JSON text
+  and the greatest is kept, so the result never depends on the order in
+  which ParishSoft sends them. The kept row is kept whole: no field is taken
+  from another one. Rows without a start date have one exception: a current
+  row is kept before one that has no date at all, which counts as not
+  current. So a current membership is never lost to one that is not.
+- **Counts.** The load's roster count is the number of memberships after
+  joining, which is what is stored, what the snapshot's guards count and
+  what the [drop check](../background-processing/spec.md#full-cycle)
+  compares.
+- **Unchanged.** Every other repeated identity (a Family, Member, contact,
+  address, Ministry, fund or gift) still fails the load. So does a membership
+  repeated on *another page* of a roster, as a
+  [shifted scan](../background-processing/spec.md#full-cycle): ParishSoft
+  pages by position, so there a repeat can mean that another row was missed.
+  A page holds 500 rows, so this concerns only a roster longer than that.
+
+**Evidence.** The load's evidence records them under `doubled_memberships`,
+only when there is at least one (a load with none records nothing new):
+`count`, how many Members and Ministries, each pair counted once, and
+`records`, the first 20 by Ministry ID and Member DUID, each with the
+Member's DUID and the Ministry's ID and name. No schema change: the evidence
+is part of the existing cursor.
+
+**Log.** The worker logs one WARNING `task_started` line per load carrying
+`source_doubled_memberships`: the count and, for each described record, the
+Member's DUID and the Ministry's ID. Numbers only, never a name. No System
+log entry is written.
+
+**Page.** System health's
+[ParishSoft refresh panel](../admin-portal/spec.md#parishsoft-refresh-panel)
+says how many and lists the described ones, read from the current snapshot's
+evidence, so that staff can delete the extra rows.
+
 #### Giving that names an unlisted Family
 
 A full load reads the campaign's in-period pledges and contributions after

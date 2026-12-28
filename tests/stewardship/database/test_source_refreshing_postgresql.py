@@ -30,7 +30,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..source_samples import with_contact_list
+from ..source_samples import minister, with_contact_list, with_roster
 from .campaign_builders import add_draft
 from .source_builders import command, fake_provider, pages, permit
 from .test_source_attempts_postgresql import setup
@@ -649,6 +649,54 @@ def test_ordinary_contact_list_variation_promotes_and_becomes_the_baseline(
     assert SourceCurrent.objects.get().snapshot_id == result.pk != first.pk
     current = SourceSnapshot.objects.get(pk=result.pk)
     assert loading.recorded_contact_missing(current.cursor) == 1
+
+
+def test_a_doubled_membership_is_staged_once_and_the_refresh_promotes(
+    tmp_path, monkeypatch, caplog
+):
+    """#4157: ParishSoft holds one membership twice, once ended and once open.
+    The open one is staged, SQL's own count of the stored rows agrees with
+    the manifest, the refresh promotes, the worker logs one WARNING without
+    a name, and System health's reader names the Member and the Ministry.
+    Before, every attempt failed and no Family's data came in."""
+    import logging
+
+    from parishkit.stewardship.observability import SafeJsonFormatter
+    from parishkit.stewardship.source.loading import (
+        DOUBLED_MEMBERSHIPS_KEY,
+        snapshot_doubled_memberships,
+    )
+    from parishkit.stewardship.source.snapshots import reconstruct_snapshot
+
+    credential, execution, lease, *_ = setup(tmp_path)
+    ended = minister(endDate="2026-03-01T00:00:00")
+    remaining, _ = fake_provider(monkeypatch, with_roster(pages(), ended, minister()))
+    with caplog.at_level(logging.WARNING, logger="parishkit.stewardship"):
+        result = run(credential, execution, lease)
+    assert not remaining and result.state == "ready"
+    assert result.counts["roster"] == 1
+    assert result.cursor["load"][DOUBLED_MEMBERSHIPS_KEY] == {
+        "count": 1,
+        "records": [{"member": 1, "ministry": 4, "ministry_name": "Choir"}],
+    }
+    logged = [
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records
+        if record.name == "parishkit.stewardship"
+    ]
+    assert [line.get("source_doubled_memberships") for line in logged] == [
+        {"count": 1, "records": [{"member": 1, "ministry": 4}]}
+    ]
+    assert snapshot_doubled_memberships() is None
+    with execution.effect():
+        promote_snapshot(result.pk, lease, admit=permit, reconcile=permit)
+    assert snapshot_doubled_memberships() == {
+        "count": 1,
+        "limit": 20,
+        "records": [{"member": 1, "ministry": "Choir"}],
+    }
+    (stored,) = reconstruct_snapshot(result.pk, kinds=("roster",))["roster"].values()
+    assert stored["endDate"] is None
 
 
 def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(

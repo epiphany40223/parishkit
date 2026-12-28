@@ -675,6 +675,18 @@ one:
   `shifted_scan`, since it could be another parish's; correct it in
   ParishSoft.
 
+  A Ministry membership that ParishSoft holds twice (same Member, Ministry,
+  role, event and start date) no longer fails the refresh either
+  ([#4157](https://github.com/epiphany40223/parishkit/issues/4157)): the one
+  that ends last is used, and System health's ParishSoft refresh panel lists
+  the Member DUID and Ministry, so that staff can delete the extra row. The
+  worker's WARNING line (`docker compose ... logs worker | grep
+  source_doubled_memberships`) carries the same as numbers. One case still
+  fails: in a Ministry with more than 500 roster rows, the two rows can fall
+  on two pages. The refresh then fails as `shifted_scan` with
+  `repeated_identity` and `ministry_roster`, at night too. Find the doubled
+  membership in ParishSoft's largest Ministries and delete one of its rows.
+
   If full refreshes keep failing with `shifted_scan`, look for a WARNING
   `source_provider_failed` line carrying
   `source_contact_coverage`

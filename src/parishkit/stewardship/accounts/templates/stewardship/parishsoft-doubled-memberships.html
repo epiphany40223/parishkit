@@ -1,0 +1,15 @@
+{% load i18n stewardship %}{% comment %}
+  Ministry memberships ParishSoft holds more than once (#4157): the same
+  Member, Ministry, role, event and start date. The load used one of each, the
+  one that ends last. Says how many, then lists the first by Member DUID and
+  Ministry, so that staff can delete the extra row in ParishSoft.
+  ``doubled_memberships`` is source.loading.snapshot_doubled_memberships's
+  answer (its ``limit`` is how many are listed); the caller includes this only
+  when it is set, so a load without any draws nothing. A neutral information
+  notice (ui-conventions, Notices), drawn with the page, so nothing moves when
+  it is read.
+{% endcomment %}<div class="notice notice-info" data-parishsoft-doubled-memberships>{% include "stewardship/components/level-icon.html" with level="info" %}<div class="notice-body">
+<p>{% blocktranslate trimmed with shown=doubled_memberships.count|number %}Ministry memberships that ParishSoft holds more than once ({{ shown }}): the site uses the one that ends last. Delete the extra one in ParishSoft.{% endblocktranslate %}</p>
+<ul>{% for record in doubled_memberships.records %}<li>{% blocktranslate trimmed with member=record.member|duid ministry=record.ministry %}Member DUID {{ member }} in {{ ministry }}{% endblocktranslate %}</li>{% endfor %}</ul>
+{% if doubled_memberships.count > doubled_memberships.records|length %}<p>{% blocktranslate trimmed with limit=doubled_memberships.limit|number %}Only the first {{ limit }} are listed.{% endblocktranslate %}</p>{% endif %}
+</div></div>

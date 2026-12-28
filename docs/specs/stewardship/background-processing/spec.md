@@ -1692,7 +1692,9 @@ only), so an operator can tell a short read from a real change; see the
 Each of these shifted reads is logged as `shifted_scan` with the check
 that found it and the collection it was reading ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)), closed
 words in the failure context: `shift` is `repeated_identity` (a record
-came back on two pages), `total_changed` (the collection's total moved
+came back on two pages; one Ministry membership twice on one page is
+[joined](../data/spec.md#doubled-ministry-memberships) instead),
+`total_changed` (the collection's total moved
 between pages), `order_discontinuous` (a row's position number was not
 the next one), `count_mismatch` (the scan ended short of, or past, an
 unchanged total), `contact_list_short`, `dangling_reference` (a record

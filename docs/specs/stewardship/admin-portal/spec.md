@@ -15984,6 +15984,16 @@ might be held back:
   more. It is information, not a problem: the gift is still parish income,
   attached to no Family. Only Administrators see the page, so the amounts
   are shown; the worker log carries numbers and dates only.
+- **Ministry memberships ParishSoft holds more than once**
+  ([doubled Ministry memberships](../data/spec.md#doubled-ministry-memberships),
+  [#4157](https://github.com/epiphany40223/parishkit/issues/4157)): a static
+  information notice, drawn with the page and only while the current data's
+  load recorded at least one, "Ministry memberships that ParishSoft holds
+  more than once (N): the site uses the one that ends last. Delete the extra
+  one in ParishSoft.", then one list item each, "Member DUID 34 in Choir" (a
+  Ministry ParishSoft gave no name is "an unnamed Ministry", never its ID).
+  At most 20 are listed, and a line says so when there are more. It is
+  information, not a problem: the refresh used every other row as it is.
 - **A refused organization** (`source_tenant_mismatch`): no button. The
   tile's problem says to stop and check with the parish before changing
   anything, and the panel links the
