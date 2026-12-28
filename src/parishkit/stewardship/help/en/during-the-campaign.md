@@ -223,6 +223,10 @@ email, a letter or neither.
 [Why a Family gets no email](help:how-campaign-mail-works#none) lists the
 other reasons, such as an address the mail service refused.
 
+If the email was sent, ask the Family to look in its spam folder. If several
+Families find it there, tell your IT person: a setting of the parish's domain may
+be missing.
+
 ### A Family answered, and still got a reminder {#answered}
 
 The reminder may have been on its way when the Family submitted: its

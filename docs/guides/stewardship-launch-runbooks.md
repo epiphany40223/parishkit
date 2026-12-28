@@ -447,7 +447,8 @@ The mailbox smoke check and a new key don't help, since signing in works.
    [Gmail SMTP errors and codes](https://support.google.com/a/answer/3726730).
    A code such as `550 5.7.1` can mean that the text is taken for spam, or a
    policy against the sender. `550 5.7.26`, `5.7.27` and `5.7.30` mean that
-   the email didn't pass the sending domain's DMARC, SPF or DKIM.
+   the email didn't pass the sending domain's DMARC, SPF or DKIM: see
+   [Set up SPF, DKIM and DMARC](stewardship-google-setup.md#set-up-spf-dkim-and-dmarc).
 2. Change what is wrong **before** you clear the halt: the email's text on
    Pages and emails, or the sender's settings and domain records. Otherwise
    the emails to three to six more Families are refused before sending halts
