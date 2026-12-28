@@ -58,11 +58,11 @@ def note(testing):
     return NOTE if testing else ""
 
 
-def marked_csv(body, testing):
-    """A CSV's bytes, opened in Testing by the "Testing mode" row and a blank."""
-    if not testing:
-        return body
-    return f'{DETAIL},"{NOTE}"\r\n\r\n'.encode() + body
+def open_csv(writer, testing):
+    """Open a CSV in Testing with the "Testing mode" row and a blank one."""
+    if testing:
+        writer.writerow((DETAIL, NOTE))
+        writer.writerow(())
 
 
 def download_name(stem, stamp, fmt, testing):

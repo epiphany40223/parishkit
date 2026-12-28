@@ -17,7 +17,6 @@ A campaign that doesn't ask about Ministries has the Families' answers only
 ``no_ministries``, and the page and its files then say nothing about them.
 """
 
-import csv
 import io
 import json
 import logging
@@ -42,7 +41,7 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 
 from . import testing_files
 from .information_rendering import xlsx_cell
@@ -435,21 +434,22 @@ def export_tables(result, zone, *, time_text=iso_time):
     return members, families
 
 
-def limitations_csv(result, zone):
+def limitations_csv(result, zone, *, testing=False):
     """One CSV: the Member table, a blank line, then the Family table.
 
     Only the Family table in a campaign without Ministries (#3895).
     """
     members, families = export_tables(result, zone)
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    if not result.get("no_ministries"):
-        writer.writerow(MEMBER_HEADINGS)
-        writer.writerows([csv_cell(value) for value in row] for row in members)
-        writer.writerow([])
-    writer.writerow(FAMILY_HEADINGS)
-    writer.writerows([csv_cell(value) for value in row] for row in families)
-    return buffer.getvalue().encode("utf-8")
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        if not result.get("no_ministries"):
+            writer.writerow(MEMBER_HEADINGS)
+            writer.writerows([csv_cell(value) for value in row] for row in members)
+            writer.writerow([])
+        writer.writerow(FAMILY_HEADINGS)
+        writer.writerows([csv_cell(value) for value in row] for row in families)
+    return buffer.getvalue()
 
 
 def report_information(

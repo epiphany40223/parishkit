@@ -1,5 +1,6 @@
 """Requester scope, pinned input and actual compiled export-worker integration."""
 
+from codecs import BOM_UTF8
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -172,7 +173,7 @@ def test_real_worker_publishes_complete_artifact_then_one_use_download(
         value = stream.read()
     assert value.startswith(
         {
-            "csv": b"Report,",
+            "csv": BOM_UTF8 + b"Report,",
             "xlsx": b"PK\x03\x04",
             "pdf": b"%PDF",
             "png": b"\x89PNG",
@@ -183,7 +184,8 @@ def test_real_worker_publishes_complete_artifact_then_one_use_download(
         # #2324), then the table follows a blank row.
         counted = str(SCOPE_LABELS[request.parameters["population_scope"]])
         assert value.startswith(
-            b"Report,Family participation\r\n"
+            BOM_UTF8
+            + b"Report,Family participation\r\n"
             + f"Families counted,{counted}\r\n".encode()
             + b"Source as of,"
         )

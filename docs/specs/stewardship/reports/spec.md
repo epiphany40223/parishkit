@@ -111,7 +111,11 @@ Admin recovery of expired-file housekeeping is a separate operational workflow
 defined by [export cleanup recovery](../background-processing/spec.md#export-cleanup-recovery),
 not a permission granted by ordinary report access.
 
-CSV is UTF-8 with CRLF-compatible output, and is exactly the report's
+CSV is UTF-8 with CRLF-compatible output. Every CSV download starts with UTF-8's
+byte-order mark, once, before anything else (`web/exports.py`, `csv_writer`): without
+it Excel on Windows garbles accented names when the file is opened by double-click. A
+program reads the file as `utf-8-sig`. A stored export made earlier stays as it is
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). A CSV is exactly the report's
 table: one header row, then one row per record, with the same columns as the
 XLSX table and the PDF
 ([#966](https://github.com/epiphany40223/parishkit/issues/966)). Report

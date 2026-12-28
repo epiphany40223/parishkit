@@ -214,7 +214,7 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert response.status_code == 200 and response["Content-Type"] == "text/csv"
         assert "stewardship-census-changes-" in response["Content-Disposition"]
         assert b"Requested" in body and b"How it reaches ParishSoft" in body
-        table = list(csv.reader(io.StringIO(body.decode())))
+        table = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
         # The page's order (#932): ParishSoft status after Family (#1216),
         # the Member's (#1752) and Member DUID right after Who, then
         # Submitted and the latest resolution's three columns (#528).

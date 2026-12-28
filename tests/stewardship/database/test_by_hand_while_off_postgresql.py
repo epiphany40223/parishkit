@@ -250,6 +250,6 @@ def test_counts_the_wizard_and_the_download_follow_the_setting(
         )
     assert (str(name.pk) in items) is not updates
     assert response.status_code == 200
-    heading, *listed = csv.reader(io.StringIO(body.decode()))
+    heading, *listed = csv.reader(io.StringIO(body.decode("utf-8-sig")))
     route = heading.index("How it reaches ParishSoft")
     assert [row[route] for row in listed] == ([] if updates else ["By hand"])

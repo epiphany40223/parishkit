@@ -69,7 +69,7 @@ def test_the_file_lists_every_reviewed_family_in_order():
     assert metadata["Captured at"].isoformat().startswith("2054-10-06T11:30")
     output = io.BytesIO()
     render_information(document, output, format="csv")
-    lines = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    lines = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert lines[0] == ["Family", "Family DUID"]
     assert lines[1:] == [
         ["Squyres, Tracy and Jeff", "1234"],
@@ -131,7 +131,7 @@ def test_xlsx_and_pdf_carry_the_csvs_columns():
     document = names_document(request(rows))
     output = io.BytesIO()
     render_information(document, output, format="csv")
-    table = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    table = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     output = io.BytesIO()
     render_information(document, output, format="xlsx")
     book = load_workbook(io.BytesIO(output.getvalue()))

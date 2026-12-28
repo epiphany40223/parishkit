@@ -26,7 +26,6 @@ pledges (the answers that count now, #3151), each To review, read-only under
 the shared Testing answers notice, and the download is refused.
 """
 
-import csv
 import io
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -83,6 +82,7 @@ from parishkit.stewardship.web.contracts import (
 from parishkit.stewardship.web.exports import (
     DEFAULT_EXPORT_FORMAT,
     csv_cell,
+    csv_writer,
     download_headers,
     page_download,
 )
@@ -671,15 +671,16 @@ def export_rows(rows, zone, *, time_text=iso_time):
     return lines
 
 
-def pledges_csv(rows, zone):
+def pledges_csv(rows, zone, *, testing=False):
     """One CSV with the page's columns."""
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(HEADINGS)
-    writer.writerows(
-        [csv_cell(value) for value in row] for row in export_rows(rows, zone)
-    )
-    return buffer.getvalue().encode("utf-8")
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        writer.writerow(HEADINGS)
+        writer.writerows(
+            [csv_cell(value) for value in row] for row in export_rows(rows, zone)
+        )
+    return buffer.getvalue()
 
 
 def pledges_xlsx(rows, zone, *, parish, campaign, as_of, testing=False):
@@ -794,7 +795,7 @@ def export_body(campaign_id, rows, fmt, zone, *, testing=False):
     (``testing_files``).
     """
     if fmt == "csv":
-        return testing_files.marked_csv(pledges_csv(rows, zone), testing)
+        return pledges_csv(rows, zone, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()

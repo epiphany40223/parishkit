@@ -17,7 +17,6 @@ filtering, sorting and wording happen here, in memory, as the Limitations report
 does, so they are plain functions a unit test can call.
 """
 
-import csv
 import io
 import json
 from collections import Counter
@@ -85,7 +84,7 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
 from . import testing_files
@@ -1573,15 +1572,16 @@ def export_rows(result, zone, *, time_text=iso_time):
     ]
 
 
-def census_csv(result, zone):
+def census_csv(result, zone, *, testing=False):
     """One CSV of the filtered rows: the page's columns in the page's order."""
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(HEADINGS)
-    writer.writerows(
-        [csv_cell(value) for value in row] for row in export_rows(result, zone)
-    )
-    return buffer.getvalue().encode("utf-8")
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        writer.writerow(HEADINGS)
+        writer.writerows(
+            [csv_cell(value) for value in row] for row in export_rows(result, zone)
+        )
+    return buffer.getvalue()
 
 
 def report_information(count, zone, *, parish, campaign, as_of, testing=False):

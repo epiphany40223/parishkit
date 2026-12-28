@@ -134,7 +134,9 @@ def test_a_family_no_longer_in_parishsoft_has_a_blank_name_and_its_status():
     raw["members"][0]["family_name"] = None
     raw["families"][0]["family_name"] = None
     rows = list(
-        csv.reader(io.StringIO(limitations_csv(shape_result(raw), UTC).decode()))
+        csv.reader(
+            io.StringIO(limitations_csv(shape_result(raw), UTC).decode("utf-8-sig"))
+        )
     )
     assert rows[1][2:4] == ["", "Not in ParishSoft"]
     assert rows[4][:2] == ["", "Not in ParishSoft"]
@@ -151,7 +153,9 @@ def test_downloads_match_the_page_columns():
         | {"member_name": "New Example", "member_duid": None, "proposed": True}
     )
     shaped = shape_result(raw)
-    rows = list(csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode())))
+    rows = list(
+        csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
+    )
     assert rows[0] == MEMBER_HEADINGS
     member = ["Alex Example", "3", "Example", "", "10", "Yes", WHEN, "To review"]
     assert rows[1] == member
@@ -201,7 +205,9 @@ def test_pdf_prints_both_tables_with_the_csv_columns_and_rows(monkeypatch):
     )
     # Two pages: the Families table does not share the Members' page.
     assert body.startswith(b"%PDF-") and b"/Count 2" in body
-    csv_rows = list(csv.reader(io.StringIO(limitations_csv(shaped, zone).decode())))
+    csv_rows = list(
+        csv.reader(io.StringIO(limitations_csv(shaped, zone).decode("utf-8-sig")))
+    )
     (members, member_rows, frame), (families, family_rows, _) = drawn
     assert list(members.headings) == csv_rows[0] == MEMBER_HEADINGS
     assert list(families.headings) == csv_rows[3] == FAMILY_HEADINGS
@@ -260,7 +266,9 @@ def test_exports_keep_formula_text_literal():
     """A parish-typed name such as =cmd is never a spreadsheet formula."""
     shaped = shape_result(result())
     shaped["members"][0]["member_name"] = "=cmd"
-    rows = list(csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode())))
+    rows = list(
+        csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
+    )
     assert rows[1][0] == "'=cmd"
     book = workbook(shaped)
     value = book["Members"]["A2"]
@@ -519,7 +527,9 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
     from parishkit.stewardship.reports.limitations import row_count, summary_line
 
     shaped = with_contribution()
-    rows = list(csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode())))
+    rows = list(
+        csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
+    )
     assert rows[3] == FAMILY_HEADINGS
     assert [row[3] for row in rows[4:]] == [
         "Cannot attend Mass or prayer services",
@@ -546,7 +556,9 @@ def test_without_ministries_the_files_hold_only_the_families(monkeypatch):
     from parishkit.stewardship.reports.limitations import at_stage, summary_line
 
     shaped = with_contribution() | {"members": [], "no_ministries": True}
-    rows = list(csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode())))
+    rows = list(
+        csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
+    )
     assert rows[0] == FAMILY_HEADINGS and len(rows) == 3
     book = workbook(shaped)
     assert book.sheetnames == ["Families", "Report information"]

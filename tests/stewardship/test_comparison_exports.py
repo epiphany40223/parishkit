@@ -203,7 +203,7 @@ def test_outside_tiles_withhold_the_average_pledge_comparisons():
 def test_csv_is_the_table_with_plain_amounts_and_blank_unknowns():
     """One header row and one row per year; money canonical; no "—"."""
     found = document()
-    rows = list(csv.reader(io.StringIO(render(found, "csv").decode())))
+    rows = list(csv.reader(io.StringIO(render(found, "csv").decode("utf-8-sig"))))
     assert rows[0] == list(found.headings)
     assert len(rows) == 1 + 5
     current = dict(zip(rows[0], rows[1], strict=True))
@@ -212,7 +212,7 @@ def test_csv_is_the_table_with_plain_amounts_and_blank_unknowns():
     assert current["Median"] == PAGE_ONLY
     old = dict(zip(rows[0], rows[5], strict=True))
     assert old["Renewal on the day"] == ""
-    body = render(found, "csv").decode()
+    body = render(found, "csv").decode("utf-8-sig")
     assert "—" not in body and NOTE not in body
 
 

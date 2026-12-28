@@ -162,7 +162,7 @@ def file_rows(browser, route, fields):
     response, body = search(browser, reverse(route), fields | {"format": "csv"})
     assert response.status_code == 200
     tables = [[]]
-    for line in csv.reader(io.StringIO(body.decode())):
+    for line in csv.reader(io.StringIO(body.decode("utf-8-sig"))):
         tables[-1].append(line) if line else tables.append([])
     response, body = search(browser, reverse(route), fields | {"format": "xlsx"})
     assert response.status_code == 200

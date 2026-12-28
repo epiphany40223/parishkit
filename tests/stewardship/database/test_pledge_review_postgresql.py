@@ -542,7 +542,7 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
             {"stage": "to_enter_by_hand", "search": "", "format": "csv"},
         )
         assert response.status_code == 200
-        rows = list(csv.reader(io.StringIO(body.decode())))
+        rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
         assert rows[0][:3] == ["Family", "ParishSoft status", "Family DUID"]
         assert len(rows) == 2
         # ParishSoft annual pledge (#1704) is blank before any refresh check;

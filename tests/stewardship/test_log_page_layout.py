@@ -807,7 +807,7 @@ def test_downloads_keep_the_authors_identifier():
     [record] = map(json.loads, body.splitlines())
     assert record["details"] == {"author_id": str(AUTHOR)}
     assert record["actor_email"] == "bob@example.org"
-    csv = log_reads.export_body([row], "csv", UTC, as_of=NOW).decode()
+    csv = log_reads.export_body([row], "csv", UTC, as_of=NOW).decode("utf-8-sig")
     assert f"author_id={AUTHOR}" in csv and "Smith, Ann" not in csv
 
 

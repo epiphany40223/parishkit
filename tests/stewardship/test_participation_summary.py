@@ -284,7 +284,7 @@ def test_every_format_heads_its_file_with_the_captured_population(
     source = value.source_as_of.astimezone(ZoneInfo(value.browser_timezone))
     stream = io.BytesIO()
     participation_csv(value, stream)
-    records = list(csv.reader(io.StringIO(stream.getvalue().decode())))
+    records = list(csv.reader(io.StringIO(stream.getvalue().decode("utf-8-sig"))))
     assert records[:4] == [
         ["Report", "Family participation"],
         ["Families counted", counted],

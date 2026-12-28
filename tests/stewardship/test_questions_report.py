@@ -167,12 +167,14 @@ CONTEXT = dict(parish="P", campaign="C", as_of=SUBMITTED)
 def test_the_csv_neutralises_and_keeps_an_answer():
     """An answer that a spreadsheet would run is text; its lines stay."""
     rows = report.answer_rows([WISH], [family(answers={"3": "=1+1\nTea, please"})])
-    [head, line] = csv.reader(io.StringIO(report.answers_csv(rows, ZONE).decode()))
+    [head, line] = csv.reader(
+        io.StringIO(report.answers_csv(rows, ZONE).decode("utf-8-sig"))
+    )
     assert head == list(report.HEADINGS)
     assert line[:4] == ["Smith, Ann", "7", "A wish?", "'=1+1\nTea, please"]
     assert line[4].startswith("2026-11-03")
     gone = report.answer_rows([VISIT], [family(name=None)])
-    assert "Not in ParishSoft,7," in report.answers_csv(gone, ZONE).decode()
+    assert "Not in ParishSoft,7," in report.answers_csv(gone, ZONE).decode("utf-8-sig")
 
 
 def test_the_xlsx_holds_text_and_names_the_filters():

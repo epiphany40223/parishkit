@@ -122,7 +122,7 @@ def csv_rows(report):
     """Render CSV and parse it back."""
     output = io.BytesIO()
     render_directory(report, output, format="csv")
-    return list(csv.reader(io.StringIO(output.getvalue().decode())))
+    return list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
 
 
 @pytest.mark.parametrize(
@@ -744,7 +744,7 @@ def test_response_columns_and_checks_follow_the_page():
     )
     output = io.BytesIO()
     render_directory(report, output, format="csv")
-    lines = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    lines = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert lines[1][:9] == [
         "Williams, Aaron and Isabelle",
         "",

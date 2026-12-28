@@ -82,7 +82,7 @@ def export(browser, *, format="csv", **filters):
 
 def table(body):
     """A CSV download's rows as dicts by heading."""
-    return list(csv.DictReader(io.StringIO(body.decode())))
+    return list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
 
 
 def exported():
