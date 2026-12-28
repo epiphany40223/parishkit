@@ -375,7 +375,30 @@ STAYS, LEAVES = {"join": [], "leave": []}, {"join": [], "leave": [4]}
         ([made("ignored", was_confirmed=True)], "2028-01-31", {}, RENEWED),
         ([made("ignored", was_confirmed=True)], "out", {}, TO_RENEW),
         # A newer join says why; a leave no refresh Confirmed is not looked for.
-        ([made("confirmed", joined_since=True, **LEFT)], "2028-01-31", {}, None),
+        (
+            [made("confirmed", joined_since=frozenset({4}), **LEFT)],
+            "2028-01-31",
+            {},
+            None,
+        ),
+        # Sent back, then edited into Ministry 5: the Member stays in this one,
+        # and a join is looked at for each of the two.
+        ([made("accepted", 4, 5, was_confirmed=True)], "2028-01-31", {}, RENEWED),
+        ([made("accepted", 4, 5, was_confirmed=True)], "2027-01-31", {}, TO_RENEW),
+        (
+            [made("accepted", 4, 5, was_confirmed=True, joined_since=frozenset({5}))],
+            "2028-01-31",
+            {},
+            RENEWED,
+        ),
+        (
+            [made("accepted", 4, 5, was_confirmed=True, joined_since=frozenset({4}))],
+            "2028-01-31",
+            {},
+            None,
+        ),
+        # The other way round: made for 5, edited into this one and Confirmed.
+        ([made("confirmed", 5, 4, **LEFT)], "2028-01-31", {}, LEAVE_TO_REVIEW),
         ([made("ignored")], "2028-01-31", {}, None),
         ([], "2028-01-31", {}, None),
         # The Member left the Family, or the last answer reports that they did.

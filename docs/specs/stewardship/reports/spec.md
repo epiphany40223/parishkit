@@ -5463,9 +5463,11 @@ that only an earlier form showed is therefore listed too if a refresh once
 Confirmed a leave of it: the table applies, with the last answer whose form
 showed it. So it is at Leave to review once ParishSoft has the Member there
 again, and follows the request when Staff send it back and decide it anew.
-There is no row with a newer request to join that Ministry, or for a Member
-gone. Any other membership that the latest form did not show stays out: most are
-new ones, which nobody has to decide.
+Edited into another Ministry then, it keeps the row of the first one. There is no
+row with a newer request to join that Ministry, which says why the Member is
+back, or for a Member gone. A join that Staff ignored, or edited into another
+Ministry, says nothing of the kind. Any other membership that the latest form did
+not show stays out: most are new ones, which nobody has to decide.
 
 A Member the Family reports as moved or deceased has no Ministry part in that
 answer, so their memberships go by the report

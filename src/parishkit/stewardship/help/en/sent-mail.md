@@ -159,8 +159,8 @@ sure it arrived". "Failed" lists both kinds.
 
 Send again and Try again now wait while a change to the campaign's emails, their
 dates or the sender's settings is waiting to be applied, or the emails would go out
-without it. The message names the change. If it still isn't applied after 20
-minutes, you are warned and can go on.
+without it. The message names the change. If nothing holds the change and it
+still isn't applied after 20 minutes, you are warned and can go on.
 
 They leave out a report email if a waiting change to the report or to Users takes
 its recipient off the report, or deletes it. The message says how many.
@@ -183,8 +183,9 @@ question, such as **What did you find?** or **Send it again?**. Each answer
 saves your note under **Admin evidence and decisions** and does one thing.
 
 A failed email can't be sent again while a change to the campaign's emails is
-waiting to be applied, such as a corrected text. Its page names the change. If it
-still isn't applied after 20 minutes, the page warns you and lets you send it.
+waiting to be applied, such as a corrected text. Its page names the change. If
+nothing holds the change and it still isn't applied after 20 minutes, the page
+warns you and lets you send it.
 
 Once that is applied, open the email's page again. If the change was to this
 email's own text or date, Families still owed it get the new one by themselves. If

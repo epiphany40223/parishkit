@@ -25,6 +25,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
+from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.finish_campaign import read_renewals
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
@@ -432,6 +433,23 @@ def test_a_leave_that_came_back_after_the_family_answered_again(
     assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
 
 
+@pytest.mark.parametrize("action, value", [("ignore", None), ("edit", "9")])
+def test_a_join_staff_turned_away_explains_no_return(
+    response_service, google, action, value
+):
+    """While the Family's join waits, it says why the Member is in the Ministry
+    again. Ignored, or edited into another one, it no longer does (#4159)."""
+    home = Reviewed(response_service, google, leave=[4])
+    home.leave_and_confirm(lapsed=True)
+    keep(home.harness, join=[4])
+    refresh(home.harness, "2100-12-31")
+    assert home.listed() == {}
+    join = MinistryRequest.objects.get(action="join")
+    fields = {"value": [value]} if value else {}
+    decide(home.harness, home.staff, action, join, fields=fields)
+    assert home.listed() == {"Choir": "Leave to review"}
+
+
 def test_a_later_answer_explains_a_leave_that_came_back(response_service, google):
     """The third form has the Ministry again, and the Family keeps it (#4159)."""
     home = Reviewed(response_service, google, end=None, leave=[4])
@@ -444,9 +462,11 @@ def test_a_later_answer_explains_a_leave_that_came_back(response_service, google
     assert home.listed() == {"Choir": "No end date"}
 
 
-def test_more_leaves_cost_no_more_statements(response_service, google):
+def test_more_leaves_cost_no_more_statements(response_service, google, monkeypatch):
     """The page runs as many statements for one leave that came back as for
     several, in two Ministries and with a history (#4159)."""
+    # Cached for seconds per process: its expiry would add an unrelated read.
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 3600)
     home = Reviewed(response_service, google, pantry=True, leave=[4])
     home.leave_and_confirm(lapsed=True, pantry=True)
     keep(home.harness)
