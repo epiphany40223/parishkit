@@ -410,6 +410,7 @@ def test_no_says_what_still_sends_an_invitation_or_reminder(
             None,
             "If it doesn't once mail is running, send it again",
         ),
+        ("admin_report", "report_paused", "usually comes again by itself."),
         ("admin_report", "not_admitted", "“No”: at worst, the report didn't"),
         (
             "admin_report_test",
@@ -454,6 +455,17 @@ def test_no_for_a_report_says_how_it_comes_again():
     html = unknown_panel("admin_report")
     assert "a scheduled report usually comes again; else you can send it" in html
     assert "failed and not sent again" not in html
+
+
+def test_a_report_that_a_resume_makes_again_asks_for_no():
+    """While mail is paused Yes is unavailable for a scheduled report, whose
+    reason says to choose No, and No says that the report comes again (#4123)."""
+    html = unknown_panel("admin_report", "report_paused")
+    assert 'value="yes" disabled aria-describedby="reason-again"' in html
+    assert "made again once mail is resumed, so choose No." in html
+    assert "recorded as failed, and the report is made again" in html
+    assert "If it doesn't come, send it again here." in html
+    assert "not sent again; no address" not in html and "Send it again<" not in html
 
 
 def test_what_to_check_names_where_it_was_sent_and_when():

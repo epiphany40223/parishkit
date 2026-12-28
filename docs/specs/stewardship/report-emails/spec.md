@@ -674,7 +674,11 @@ Report sends use the shared machinery unchanged:
   is recorded once per message, as an evidence note and a
   `ReportEmailCoverageDecision`
   (`stewardship_report_email_coverage_decision`, frozen file 0164)
-  with the note's id, which the comparison reads. Its insert
+  with the note's id, which the comparison reads. Sending an unsure email
+  again while mail is paused would lead here, since the resume cancels it, so
+  its page [doesn't offer that](../admin-portal/spec.md#resolution-questions)
+  (`report_paused`, #4123). An email sent again before the pause can still end
+  here. The decision's insert
   guard admits it only from an Administrator, for a cancelled report email
   whose history includes `delivery_unknown`, at the email's current
   version, with that note.

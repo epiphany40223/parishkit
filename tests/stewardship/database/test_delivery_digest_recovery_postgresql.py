@@ -8,22 +8,35 @@ cohort, sent by the real report producer, worker and mail dispatch role.
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
+from django.http import QueryDict
 
 from parishkit.stewardship import mail_halt_clear
 from parishkit.stewardship.accounts import delivery_control_commands as commands
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.delivery_control_models import (
     DeliveryControlCommand,
 )
 from parishkit.stewardship.campaigns.recovery_coverage import covered_dates
-from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
+from parishkit.stewardship.campaigns.schedule_models import (
+    ScheduleDefinition,
+    ScheduleOccurrence,
+)
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
+from parishkit.stewardship.jobs.delivery_reads import (
+    read_detail,
+    resume_replaces_report,
+)
+from parishkit.stewardship.jobs.delivery_resolution import ReportPaused
+from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolution
 from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.reports.report_email_manual import request_send_now
 from parishkit.stewardship.reports.report_email_models import ReportEmailRecipient
 from parishkit.stewardship.storage import StaleRecordError
 
@@ -208,8 +221,7 @@ def test_an_unsure_report_settled_as_not_sent_frees_the_resume_and_the_halt(
 ):
     """Nobody can tell whether a report arrived (#4118): "It was not sent"
     and No let mail resume and no longer hold a halt, and the resume makes
-    the report again. After Yes it would wait: the resume cancels an email
-    that was once unknown, which its successor waits on (#1872)."""
+    the report again. Yes isn't offered then (#4123, below)."""
     item = scheduled
     add_digest(item.arguments[1].store, item.campaign)
     due = item.campaign.active_configuration.starts_at + timedelta(days=1, hours=12)
@@ -244,3 +256,136 @@ def test_an_unsure_report_settled_as_not_sent_frees_the_resume_and_the_halt(
     assert {message.state for message in again.values()} == {"pending"}
     old = {message.pk for message in reports.values()}
     assert old.isdisjoint(message.pk for message in again.values())
+
+
+def control(item, action):
+    """Preview and confirm a pause or a resume of campaign mail."""
+    preview = {"pause": commands.preview_pause, "resume": commands.preview_resume}
+    with web_login():
+        _, token = preview[action](*item.arguments, reason=f"{action} mail")
+        commands.confirm(*item.arguments, token=token)
+
+
+def yes_unavailable(message):
+    """Why an unsure email's page offers no Yes to "Send it again?", or None."""
+    with task_login(ServiceRole.WEB, exact=True):
+        choices = read_detail(message.pk, QueryDict())["choices"]
+    return {row["choice"]: row["unavailable"] for row in choices}["resend"]
+
+
+def settle(item, message, action):
+    """Answer an unsure report email's question as an Administrator."""
+    harness = SimpleNamespace(
+        service=item.arguments[1], rings=SimpleNamespace(general=None, public=None)
+    )
+    return resolve(harness, user("admin@example.org"), message, action)
+
+
+def test_an_unsure_report_is_not_sent_again_during_a_pause_but_by_the_resume(
+    scheduled,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """One recipient's report is unsure, the others have it. A resend held by
+    the pause would be cancelled by the resume, and the report made again
+    would wait on it (#1872), so nobody got it (#4123). So during a pause the
+    page and the server refuse Yes; after No the resume makes the report
+    again for that recipient alone."""
+    item = scheduled
+    store = item.arguments[1].store
+    add_digest(store, item.campaign)
+    set_user(store, SECOND, "administrator", name="Second, Admin")
+    due = item.campaign.active_configuration.starts_at + timedelta(days=1, hours=12)
+    with campaign_clock(due):
+        prepare_due()
+        reports = latest_recipients()
+        unsure = submit(reports.pop(SECOND).outbox, Status.UNKNOWN)
+        for row in reports.values():
+            accept(row.outbox)
+        # Without a pause Yes is offered (a halt is not read).
+        assert yes_unavailable(unsure) is None
+        control(item, "pause")
+        assert yes_unavailable(unsure) == "report_paused"
+        with pytest.raises(ReportPaused) as refused:
+            settle(item, unsure, "resend")
+        assert refused.value.refusal.reason == "report_paused"
+        assert not DeliveryResolution.objects.exists()
+        # Once the campaign has ended no resume replaces it, so Yes is offered.
+        with campaign_clock(item.campaign.active_configuration.ends_at):
+            assert not resume_replaces_report(unsure.pk, unsure.purpose, unsure.state)
+        settle(item, unsure, "confirm_unsent")
+        accepted_sender_check(item, monkeypatch, tmp_path)
+        control(item, "resume")
+        prepare_due()
+    again = latest_recipients()
+    assert again.keys() == reports.keys() | {SECOND}
+    new = again.pop(SECOND).outbox
+    assert new.state == "pending" and new.pk != unsure.pk
+    # The others have it already, so they get no second one.
+    assert {(row.disposition, row.outbox_id) for row in again.values()} == {
+        ("covered", None)
+    }
+
+
+def test_an_unsure_report_to_a_removed_recipient_keeps_its_own_refusal(
+    scheduled,  # noqa: F811
+):
+    """The resume makes no report for somebody who no longer gets it, so
+    neither the page nor the server says that it does (#4123)."""
+    item = scheduled
+    store = item.arguments[1].store
+    add_digest(store, item.campaign)
+    set_user(store, SECOND, "administrator", name="Second, Admin")
+    due = item.campaign.active_configuration.starts_at + timedelta(days=1, hours=12)
+    with campaign_clock(due):
+        prepare_due()
+        unsure = submit(latest_recipients()[SECOND].outbox, Status.UNKNOWN)
+        control(item, "pause")
+        assert yes_unavailable(unsure) == "report_paused"
+        set_user(store, SECOND, "staff")
+        assert yes_unavailable(unsure) == "not_admitted"
+        with pytest.raises(PermissionError, match="not currently admitted"):
+            settle(item, unsure, "resend")
+        assert not DeliveryResolution.objects.exists()
+
+
+def test_an_unsure_send_now_can_be_sent_again_during_a_pause(
+    scheduled,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """The resume only releases a Send now, so Yes during the pause sends that
+    same email afterwards (#4123)."""
+    item = scheduled
+    store = item.arguments[1].store
+    definition = add_digest(store, item.campaign)
+    due = item.campaign.active_configuration.starts_at + timedelta(days=1, hours=12)
+    with campaign_clock(due):
+        prepare_due()
+        for row in latest_recipients().values():
+            accept(row.outbox)
+        with web_login():
+            task = request_send_now(
+                store,
+                user("admin@example.org").pk,
+                item.campaign.pk,
+                definition,
+                ScheduleDefinition.objects.get(pk=definition).current_revision_id,
+                command_id=uuid4(),
+                configuration_id=(
+                    SystemConfiguration.objects.get().active_configuration_id
+                ),
+            )
+        execute(task)
+        sent = [row.outbox for row in latest_recipients().values()]
+        for message in sent:
+            submit(message, Status.UNKNOWN)
+        control(item, "pause")
+        for message in sent:
+            assert yes_unavailable(message) is None
+            settle(item, message, "resend")
+        accepted_sender_check(item, monkeypatch, tmp_path)
+        control(item, "resume")
+        for message in sent:
+            message.refresh_from_db()
+            assert message.state == "pending" and message.pause_hold_id is None

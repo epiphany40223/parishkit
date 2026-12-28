@@ -247,6 +247,9 @@ def test_a_report_email_is_not_tried_again_while_a_change_is_applied(
     )
     for check in ("message_send_stopped", "message_invitation_after_reminder"):
         monkeypatch.setattr(delivery_resolution, check, lambda pk: False)
+    monkeypatch.setattr(
+        delivery_resolution, "resume_replaces_report", lambda *message: False
+    )
     monkeypatch.setattr(delivery_resolution, "_change_pending", lambda: pending)
     monkeypatch.setattr(delivery_resolution, "_prepare", lambda message, **keys: {})
     monkeypatch.setattr(
