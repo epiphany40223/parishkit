@@ -10,7 +10,10 @@ from django.db import DatabaseError, transaction
 from django.urls import reverse
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.accounts.configuration_installation import install_request
+from parishkit.stewardship.accounts.configuration_installation import (
+    DatabaseMaterializer,
+    install_request,
+)
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditContext
@@ -25,7 +28,13 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change, close_campaign, command
 from .packet_projection import packet, sections
-from .response_builders import answers_for, respond, start
+from .response_builders import (
+    activate_response_service,
+    answers_for,
+    configure,
+    respond,
+    start,
+)
 from .task_logins import task_login
 from .test_ministry_followup_postgresql import member_gone
 from .test_ministry_followup_postgresql import read as followup
@@ -33,6 +42,7 @@ from .test_ministry_reports_postgresql import actor, page, setup
 from .test_ministry_responses_postgresql import revisit
 from .test_parish_views_postgresql import digest
 from .test_policy_postgresql import user
+from .test_renewals_postgresql import keep, refresh
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -360,6 +370,40 @@ def test_campaign_settings_reviews_a_ministry_change_with_its_impact(
     refused = live_post(browser, page, ["4", "123"])
     assert refused.status_code == 400
     assert "Select a valid choice." in unescape(refused.content.decode())
+
+
+@pytest.mark.parametrize("end", ["2099-12-31", None])
+def test_adding_a_ministry_says_whose_renewals_are_left_out(
+    response_service, google, end
+):
+    """Member 3 is in Choir (4), which the campaign adds later (#4079). The
+    review says that Memberships to renew leaves out Families that submitted
+    without it, but not before one has, nor when the membership has no end
+    date, nor when the Family's latest response did have it."""
+    harness = response_service
+    harness.snapshot = refresh(harness, end)
+    configure(harness, selected=(9,))
+    harness = activate_response_service(harness)
+    browser, _ = signed_in()
+    url = reverse("admin:campaign_settings")
+
+    def said():
+        """Whether the review of adding Choir names what is left out."""
+        review = live_post(browser, browser.get(url), ["4", "9"])
+        assert review.status_code == 200, review.content
+        body = unescape(review.content.decode())
+        assert "Ministries to add" in body
+        return "is left out of Memberships to renew for it" in body
+
+    assert not said()
+    keep(harness)
+    assert said() is (end is not None)
+    if end is None:
+        return
+    assert applied(select(harness, [4, 9]))
+    keep(harness)
+    assert applied(select(harness, [9]))
+    assert not said()
 
 
 def test_a_live_campaign_keeps_a_ministry(response_service, google):
@@ -765,15 +809,26 @@ def test_editor_never_offers_a_ministry_parishsoft_no_longer_lists(
 def test_checkpoint_refusal_needs_a_structurally_locked_campaign(
     response_service, monkeypatch
 ):
-    """The activation refusal a live change may record is refused for a draft."""
+    """The activation refusal a live change may record is refused for a draft,
+    once its request stands at yaml_activated, as a release before #4091 left it."""
     harness = response_service
     start(harness)
     harness.campaign.refresh_from_db()
     assert not harness.campaign.structural_locked
     monkeypatch.setattr(live_ministries, "live_selection_admitted", lambda *a: False)
+    prepare = DatabaseMaterializer.prepare
+
+    def left_behind(materializer, version):
+        """Prepare, and record the switch as the older release did."""
+        prepare(materializer, version)
+        materializer.checkpoint("yaml_activated")
+
+    monkeypatch.setattr(DatabaseMaterializer, "prepare", left_behind)
+    before = harness.service.store.active()
     result = select(harness, [4])
     assert not applied(result)
     assert "Invalid configuration installer transition" in str(result)
+    assert harness.service.store.active() == before
     assert not ConfigurationChangeRequest.objects.filter(
         checkpoints__state="failed"
     ).exists()

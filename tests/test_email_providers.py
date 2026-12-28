@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import smtplib
 import ssl
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 import pytest
 
@@ -29,6 +31,17 @@ def test_build_message_with_text_html_and_attachment(tmp_path):
     assert message["Subject"] == "Subject"
     assert message["To"] == "to@example.org"
     assert message.is_multipart()
+
+
+def test_every_message_says_when_it_was_built():
+    """RFC 5322 requires one Date header: now, with its time zone."""
+    message = build_message(
+        Email(subject="S", sender="a@example.org", to=["b@example.org"], text="Plain")
+    )
+    (date,) = message.get_all("Date")
+    age = datetime.now(UTC) - parsedate_to_datetime(date)
+    assert timedelta(0) <= age < timedelta(minutes=1)
+    assert b"\nDate: " in message.as_bytes()
 
 
 def test_build_message_rejects_invalid_attachment_mime_type(tmp_path):

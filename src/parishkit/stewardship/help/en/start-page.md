@@ -110,6 +110,11 @@ campaign. **Open the getting-started guide** opens the help centre.
   [Campaign settings](page:campaign_settings) before the campaign closes. You
   can't add it back unless ParishSoft lists it again. If it should still be
   there, check it in ParishSoft first.
+- When a line says that new Ministry leaders can't sign in yet, choose **See
+  Leaders to add** and import them there. It counts leaders whom a refresh
+  brought, or whose email address changed in ParishSoft, in the past 7 days.
+- If you leave a new leader out on purpose, there is nothing to do: the line goes
+  by itself. After a longer absence, look at Leaders to add yourself.
 - Read **ParishSoft Ministry changes**, when it shows. It names those
   Ministries, also after the campaign closes, and the other changes of the past
   7 days. Families can't see a Ministry that is no longer in ParishSoft, and its
@@ -119,10 +124,10 @@ campaign. **Open the getting-started guide** opens the help centre.
   version the last line of Home names. The line says whether to wait or to
   ask your IT person. If it says that off-site backup copies must be set up
   first, choose **Set up off-site backups** there.
-- When a line says that the update settings could not be used, ask your IT
-  person soon. Until they are put right, a change to them doesn't count, or no
-  update is installed at all. The line says which, and
-  [Updates](page:updates) shows the settings.
+- When a line says that the saved update settings can't be used, or that they
+  are gone, save good ones on [Updates](page:updates) soon. Until then the last
+  ones that worked count, or no update is installed at all. The line says which,
+  and when to ask your IT person instead.
 
 > **Ask IT:** For a system problem, a failed task, or a security event nobody
 > planned, ask your IT person. They can look at

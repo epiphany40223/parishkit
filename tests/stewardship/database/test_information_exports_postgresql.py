@@ -1,5 +1,6 @@
 """Real-role complete information captures, immutable inputs and export ownership."""
 
+from codecs import BOM_UTF8
 from uuid import uuid4
 
 import pytest
@@ -282,7 +283,7 @@ def test_native_information_exports_use_real_worker_and_guarded_downloads(
             response, body = search(browser, export_action(job_route, "download"), {})
             assert response.status_code == 200
             assert body.startswith(
-                {"csv": b"Family,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
+                {"csv": BOM_UTF8 + b"Family,", "xlsx": b"PK", "pdf": b"%PDF"}[format]
             )
             assert "additional_information." + format in response["Content-Disposition"]
             if format == "csv":

@@ -105,6 +105,10 @@ def test_closed_facts_roundtrip_and_generated_mime():
     assert mime["Cc"] is mime["Bcc"] is None
     assert mime["Subject"].startswith("[TESTING] CRITICAL:")
     assert mime["Message-ID"] == sample.message()["Message-ID"]
+    assert len(mime.get_all("Date")) == 1
+    # An address that opens tickets may drop what calls itself automatic
+    # (automatic_mail.py).
+    assert mime["Auto-Submitted"] is mime["X-Auto-Response-Suppress"] is None
     assert not list(mime.iter_attachments())
     assert "1,234" in mime.get_body(preferencelist=("plain",)).get_content()
     html = mime.get_body(preferencelist=("html",)).get_content()

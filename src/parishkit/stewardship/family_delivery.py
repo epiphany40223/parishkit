@@ -23,9 +23,11 @@ from google.auth.exceptions import RefreshError, TransportError
 from parishkit.config import ConfigError
 from parishkit.email.base import Email, build_message
 from parishkit.email.google_workspace import xoauth2_string
+from parishkit.google.auth import refused_request_times
 
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.policy_schema import normalized_email
+from .automatic_mail import ask_for_no_automatic_reply
 from .jobs.outbox_validation import mailbox, recipients
 from .mail_catcher import (
     MailTransport,
@@ -204,7 +206,7 @@ class FamilyDeliveryResult:
     permanent: tuple[int, ...] = ()
     transient: tuple[int, ...] = ()
     health: ProviderHealth | None = None
-    # A Gmail sending limit ("daily" or "rate") that refused this attempt. It
+    # The sending limit (smtp_replies.SENDING_LIMITS) that refused this attempt. It
     # crosses the helper's output pipe but is never stored as evidence:
     # durably the attempt is an ordinary definitive non-acceptance by a
     # healthy provider. (The optional send statistics may name it for the
@@ -442,7 +444,7 @@ class FamilyDeliveryMail:
         result["Message-ID"] = (
             f"<stewardship-{self.semantic_key.hex}@parishkit.invalid>"
         )
-        return result
+        return ask_for_no_automatic_reply(result)
 
 
 def delivery_settings(value):
@@ -827,7 +829,9 @@ class SmtpSession:
                 stats["conn_end"] = "connect_failed"
             self.drop()
         if result.limit is not None:
-            stats["limit"] = result.limit
+            # The database takes only the words of STAT_WORDS.
+            one = result.limit == "recipient"
+            stats["limit"] = "message" if one else result.limit
         stats["smtp_ms"] = elapsed_ms(started)
         try:
             return replace(result, stats=stats)
@@ -895,6 +899,10 @@ class SmtpSession:
         Token failures map exactly as a one-shot helper's always have: an
         interrupted or temporary exchange is UNAVAILABLE, a refused or
         malformed credential is SYSTEMIC. No SMTP command has been sent yet.
+        A request refused for its times is UNAVAILABLE too (#4066): this
+        server's clock is wrong, not the key, and sending goes on by itself
+        once it is right. The statistic ``clock_refused`` says so to the
+        parent, which logs it; the outage's own alert tells the Administrators.
         """
         if self.credentials is not None and not _expiring(self.credentials):
             return None
@@ -922,9 +930,12 @@ class SmtpSession:
         ):
             return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
         except RefreshError as error:
+            clock = refused_request_times(error)
+            if clock:
+                self.stats["clock_refused"] = True
             return FamilyDeliveryResult(
                 FamilyDeliveryStatus.UNAVAILABLE
-                if error.retryable
+                if clock or error.retryable
                 else FamilyDeliveryStatus.SYSTEMIC,
                 count,
             )

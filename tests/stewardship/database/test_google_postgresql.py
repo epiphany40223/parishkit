@@ -152,6 +152,36 @@ def test_future_google_authentication_is_denied(auth_service, google):
     assert response.status_code == 403
 
 
+@pytest.mark.parametrize(
+    "issued,expires,status",
+    [(20, 3620, 302), (-3630, -30, 302), (300, 3900, 403), (-3900, -300, 403)],
+)
+def test_a_clock_a_little_off_still_signs_in(
+    auth_service, google, issued, expires, status
+):
+    """#4066: a minute's difference from Google's clock is tolerated; more is
+    refused with its own reason, and however often, locks nobody out."""
+    from parishkit.stewardship.accounts.sessions import database_now
+
+    now = int(database_now().timestamp())
+    google[0].update(iat=now + issued, exp=now + expires, auth_time=OMIT)
+    # One failed callback would already lock this network out.
+    limiter = auth_service.limiter
+    limiter.limits = replace(limiter.limits, admin_callbacks=1)
+    for _ in range(1 if status == 302 else 2):
+        _, response = signed_in()
+        assert response.status_code == status
+    assert PortalSession.objects.count() == (status == 302)
+    if status == 302:
+        assert PortalSession.objects.get().authenticated_at <= database_now()
+        return
+    assert b"date and time on this site's server" in response.content
+    assert AuditEvent.objects.filter(event_type="admin_login_denied").count() == 1
+    # The clock is right again: the same network signs in at once.
+    google[0].update(iat=now, exp=now + 3600)
+    assert signed_in()[1].status_code == 302
+
+
 def test_google_callback_configuration_gap_is_retryable(
     auth_service, google, monkeypatch
 ):

@@ -208,6 +208,7 @@ def test_mailbox_sends_one_fixed_message_only_after_a_valid_check(
     (message,) = sent
     assert message["To"] == "operator@parish.example"
     assert message["Subject"] == smoke.SUBJECT
+    assert message["From"] == "mail@parish.example" and message["Date"]
     assert "smoke test" in message.get_content()
     # A mailbox that refuses the send-time authentication sends nothing.
     auth_code[0] = 535

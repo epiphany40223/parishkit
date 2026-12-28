@@ -18,6 +18,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods
 
+from parishkit.stewardship.activation_hold import refuse_while_changing
 from parishkit.stewardship.campaigns.cleanup_preview import (
     TESTING_FAMILY_SORTING,
     cleanup_families,
@@ -255,11 +256,15 @@ def check(request, campaign_id):
             # No sources: an unknown action value, not an unexpected field.
             raise unexpected_fields()
         _closed(request, {"action", *_CHECK_FIELDS[action]})
-        if action in {"review", "confirm"}:
-            return _start(request, service, campaign_id, action)
+        if action == "confirm":
+            return _apply_start(request, service, campaign_id)
+        if action == "review":
+            with refuse_while_changing():
+                return _review_start(request, service, campaign_id)
         if action == "verify":
-            actor = principal(request, service)
-            inputs, verified, _token = verify_preview(request, service, campaign_id)
+            with refuse_while_changing():
+                actor = principal(request, service)
+                inputs, verified, _token = verify_preview(request, service, campaign_id)
             origin, profile = configured_origin()
             remember_check(
                 request,
@@ -271,7 +276,9 @@ def check(request, campaign_id):
                 profile.value,
             )
         else:
-            _retry_stop(request, service, campaign_id, request.POST.get("control", ""))
+            with refuse_while_changing():
+                control = request.POST.get("control", "")
+                _retry_stop(request, service, campaign_id, control)
         return _checked(
             request, service, HttpResponseRedirect(reverse("admin:go_live"), status=303)
         )
@@ -567,8 +574,8 @@ def _rendered_subject(version, row):
         return None
 
 
-def _start(request, service, campaign_id, action):
-    """The Start go-live dialog's Review (``review``) or Apply (``confirm``).
+def _review_start(request, service, campaign_id):
+    """The Start go-live dialog's Review; its Apply is ``_apply_start``.
 
     Review re-reads readiness and answers the dialog's review with a signed
     preview of these exact inputs, or a refusal; Apply re-reads readiness,
@@ -582,8 +589,6 @@ def _start(request, service, campaign_id, action):
     dialog may stay open as long as nothing it shows changes.
     ``start_cleanup`` then repeats every check under the work lock.
     """
-    if action == "confirm":
-        return _apply_start(request, service, campaign_id)
     try:
         actor = principal(request, service)
         stage = go_live_check.progress(request, service, campaign_id)
@@ -639,14 +644,15 @@ def _apply_start(request, service, campaign_id):
             request, campaign_id, actor.identity, inputs, False, origin, profile.value
         )
 
-    refusal = start_reviewed(
-        request,
-        service,
-        campaign_id,
-        request.POST.get("preview_token", ""),
-        kept=kept,
-        failed=failed,
-    )
+    with refuse_while_changing():
+        refusal = start_reviewed(
+            request,
+            service,
+            campaign_id,
+            request.POST.get("preview_token", ""),
+            kept=kept,
+            failed=failed,
+        )
     if refusal is None:
         # Started now, or already by this Administrator: the step in
         # progress, which is always Prepare.

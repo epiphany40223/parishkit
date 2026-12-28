@@ -7,8 +7,9 @@ from the file it reports in (HT-R-047, "How to read it"), and then starts
 and checks the new release's scheduler, which the host half leaves to the
 updater. Before the host half, and before its file is judged when it
 ended without its own word, the project's one-off containers are waited
-for (``settled``, HT-R-047's "When to read it"). ``rollback`` says what a
-person does next, since nothing goes back by itself yet. ``schema_read``
+for (``settled``, HT-R-047's "When to read it"). ``rollback`` goes back to
+the release before, where P-7 allows it (``unbegun``), and else says what a
+person does next. ``schema_read``
 reads the live database's schema for the comparisons before and after the
 change, which only report yet (#3591). ``notice`` tells the
 Administrators.
@@ -24,7 +25,10 @@ is only logged:
   abandoned; but in a resume nothing is started, and it has failed
   (#3834), since an earlier try may have changed the database, on which
   the old release must not run;
-- ``failed``, or cut short later: left for a person.
+- ``failed`` once the site was down, the file proving that no migration and
+  no background service of the new release had begun: the same host half
+  puts the release before back (``go_back``, P-7);
+- ``failed`` otherwise, or cut short later: left for a person.
 
 A signal to the updater while the host half runs (Ctrl-C, a dropped
 session, TERM) stops it, and its clean-up runs to its end first
@@ -58,7 +62,7 @@ from parishkit.hosttools.hooks import ABANDONED, DONE, FAILED, HookFailed, Uncha
 from parishkit.hosttools.output import error_words, shown
 from parishkit.hosttools.supervise import Interrupted, Unfinished
 
-from . import before, docker, paths, schema
+from . import before, docker, notice, paths, schema
 
 # The names the host half's file may hold (contract 1), and their values.
 PHASES = ("prepare", "background", "stopped", "offline", "online")
@@ -82,10 +86,17 @@ STOPS = ("background", "stopped")
 PROGRESS_LIMIT = 1 << 16
 # A damaged file reads as one cut short past the point of no return.
 DAMAGED = {"phase": "offline"}
+# The one report after which it goes back by itself (``unbegun``, P-7), byte
+# for byte.
+UNBEGUN = (
+    b"contract=1\nphase=prepare\nphase=background\nphase=stopped\nphase=offline\n"
+    b"outcome=failed\n"
+)
 # What ``change`` may take: the one-off containers waited for, before the
 # host half and after it, the host half and its clean-up, the services
 # started again, or the scheduler's start, and the questions about it.
-# ``undo`` (the next run's) waits, starts them again and asks.
+# ``rollback`` runs it once more. ``undo`` (the next run's) waits, starts
+# them again and asks.
 LIMITS = {
     "change": docker.HOST_HALF_LIMIT
     + docker.HOST_HALF_GRACE
@@ -93,7 +104,11 @@ LIMITS = {
     + docker.LIMITS["start all"]
     + docker.LIMITS["start new"]
     + 25 * docker.QUERY,
-    "rollback": docker.QUERY,
+    "rollback": docker.HOST_HALF_LIMIT
+    + docker.HOST_HALF_GRACE
+    + 2 * docker.ONE_OFF_WAIT
+    + docker.LIMITS["start new"]
+    + 25 * docker.QUERY,
     "undo": docker.ONE_OFF_WAIT + docker.LIMITS["start all"] + 5 * docker.QUERY,
     "recheck": docker.HOST_CHECKS_LIMIT
     + docker.HOST_HALF_GRACE
@@ -129,14 +144,40 @@ RECORD_RUNNING = f"{UPDATE} --record-running"
 # on its own: copied from the terminal or the log, it has no word or full
 # stop after it.
 LOOK = f"What to do next: read the last lines of the newest {paths.TRANSCRIPTS}."
+# The same once going back by itself was begun, by whichever run says it.
+LOOK_BACK = (
+    "What to do next: going back to the release before was begun, but did not "
+    f"finish. Read the last lines of the newest {paths.BACK_TRANSCRIPTS}; why the "
+    f"update itself failed is in the newest {paths.TRANSCRIPTS}."
+)
+# The same where only the last steps were left: said by the run whose record of
+# it failed (``ending``), or by the next one after a power cut, when that
+# release's scheduler may not have been started.
+LOOK_DONE = (
+    "What to do next: going back to the release before had finished, but its last "
+    "steps were not recorded."
+)
+WENT_UNSAID = (
+    "Once what failed, such as a full disk, is put right, this checks the site, "
+    "keeps that release recorded and ends the hold:",
+    RECORD_RUNNING,
+    "If it ends refused, it says why; while the scheduler is stopped, refreshes, "
+    "reminders and other tasks wait. Then do one of these.",
+)
+# Going back makes a second off-site copy, and so do both ways on.
+NO_LINK = (
+    "If the server's internet connection is bad and will not be back soon: the "
+    "deployment runbook, A site that is down while the internet is bad."
+)
 OTHERWISE = (
     "To go on with the change, once what failed is put right:",
     f"{UPDATE} --resume",
     "Or, to a newer release that carries a fix:",
     f"{UPDATE} --resume --to TAG",
     "To go back to the release before: once sudo docker ps shows no one-off "
-    "container of the project (named PROJECT-upgrade-..., or with run in its "
-    "name), since one may still be working, do the scripted rollback (the "
+    "container of the project (named PROJECT-upgrade-... or PROJECT-rollback-..., "
+    "or with run in its name), since one may still be working, do the scripted "
+    "rollback (the "
     "deployment runbook, On a server with the updater), then:",
     RECORD_RUNNING,
     "Until then every update is refused.",
@@ -176,6 +217,42 @@ FIND_OUT = (
     "guess. This says which do not run, and starts nothing:",
     RECORD_RUNNING,
     "If all run as before, it ends the hold. If not, do one of these.",
+)
+# Said when it goes back by itself (``go_back``, P-7); once the release before
+# runs; and, once that is recorded too, that nobody need act (``ending``).
+GOING_BACK = (
+    "Nothing of {new} had begun to change the database, to send mail or to run "
+    "tasks, so the site goes back to {old} by itself: a new backup with its "
+    "off-site copy, then the release before, with the site down until it runs. It "
+    f"may take an hour or more. Follow it in the newest {paths.BACK_TRANSCRIPTS}. "
+    "Let it end by itself: stopped from here, it leaves the site for a person."
+)
+RUNS_AGAIN = "The site runs {old} again{but}."
+WENT_BACK = (
+    "Nothing needs doing now: {new} is not tried again by itself, and a newer "
+    "release is offered as always. Why it failed is in the last lines of the newest "
+    f"{paths.TRANSCRIPTS}."
+)
+# The host half carries the site's two settings over unless it cannot read them
+# (#4082), which only its transcript says; so this claims neither.
+NOT_KEPT = (
+    f"One thing to look at: if the newest {paths.BACK_TRANSCRIPTS} says that a "
+    'setting "is not kept", set it again as the deployment runbook says, On a '
+    "server with the updater."
+)
+STILL_STOPPED = ", its scheduler stopped as it was before the update"
+# The way on where only the old release's scheduler is missing: no migration and
+# no background service of the new one ever began, so it may be started.
+# ``{start}`` is the command.
+ALL_BUT = (
+    "The release before runs again, but its scheduler did not start, or did not "
+    "pass its checks. Refreshes, reminders and other tasks may wait until you act.",
+    "Once what failed is put right, start the scheduler:",
+    "{start}",
+    "Then check that the site serves as before, which ends the hold. The timer "
+    "does not try the failed release again by itself.",
+    RECORD_RUNNING,
+    "If that does not help, do one of these.",
 )
 # What ``--record-running`` says when a service does not run (``missing``).
 NOT_RUNNING = "No container runs for: {names}."
@@ -322,6 +399,21 @@ def only_stopped(found, failed):
     return not failed and not more and found.get("phase") in STOPS
 
 
+def unbegun(data, failed):
+    """Whether a failed change whose file is ``data`` may be undone by going
+    back to the release before (P-7): the site is down and the images may be
+    the new ones, but no migration and no background service of the new
+    release ever began. The host half writes a line before what it names, and
+    none after one it could not write, so its own ``outcome=`` proves that no
+    line is missing, or that what it names never began. This alone acts by
+    itself, so the file is compared whole: a line more, less or elsewhere is
+    a doubt, so a person's. Not in a resume (``failed``, the record's), whose
+    earlier try may have gone further; nor once ``web`` was healthy
+    (``online``), when the new release serves and going back would only take
+    it down."""
+    return not failed and data == UNBEGUN
+
+
 def command(name, files):
     """The call ``name``, whole, as a person types it after ``sudo``."""
     return " ".join(docker.argv(name, **files))
@@ -333,11 +425,14 @@ class Change:
     the scheduler is known to be stopped since this run's host half,
     ``back`` the lines of a change that only stopped services (``way_back``),
     none for any other, and ``waits`` how a failure's own message says that
-    the scheduler is stopped."""
+    the scheduler is stopped. ``undoes`` is whether ``rollback`` goes back
+    (``unbegun``), ``went`` whether that is done, and ``look`` the first line
+    of what a person does next."""
 
     def __init__(self, releases):
         self.releases = releases
         self.idle, self.back, self.waits = False, (), WAITS
+        self.undoes, self.went, self.look = False, False, LOOK
 
     def hooks(self):
         """The hooks, by name."""
@@ -348,7 +443,10 @@ class Change:
         """``Before``'s hooks ``found``, by name, whose two that
         ``--record-running`` asks say there, when a service has no running
         container, which do not and where to read what to do (``missing``,
-        #3832); their answers and failures are unchanged."""
+        #3832); their answers and failures are unchanged. And its
+        ``barrier_off``, which has nothing left to do after ``go_back``: that
+        started the scheduler and saw the site serve, and a second look could
+        only fail, or be stopped, over a site that runs."""
 
         def telling(hook):
             """``hook``, with that."""
@@ -364,8 +462,38 @@ class Change:
 
             return told
 
+        def barrier_off(context):
+            """``Before``'s, but after going back."""
+            if not self.went:
+                found["barrier_off"](context)
+
         names = ("running_release", "serving")
-        return found | {name: telling(found[name]) for name in names}
+        told = {name: telling(found[name]) for name in names}
+        return found | told | {"barrier_off": barrier_off}
+
+    def ending(self, found):
+        """The notice's hooks ``found``, by name, which after going back first
+        say what is left to do. They run once the engine has recorded how the
+        run ended, or could not: only a run whose record is gone may say that
+        nothing needs doing. No signal ends a run between ``go_back`` and
+        them, since nothing in between asks for one."""
+
+        def saying(hook):
+            """``hook``, with that."""
+
+            def said(context, given):
+                """Say it, then tell."""
+                if self.went and notice.trouble(context.store) is None:
+                    new = context.target.tag
+                    context.note(WENT_BACK.format(new=new))
+                    context.note(NOT_KEPT)
+                elif self.went:
+                    self.advise(context)
+                return hook(context, given)
+
+            return said
+
+        return found | {name: saying(hook) for name, hook in found.items()}
 
     def missing(self, context):
         """Name every service that does not run, if Docker says, and where
@@ -428,18 +556,21 @@ class Change:
         context.report(**record(found))
         if how == FAILED:
             said = f"the upgrade did not finish (its last phase: {phase})"
-            raise HookFailed(f"{said}. {self.waits}" if self.idle else said)
+            # Only now that the record says that nothing began.
+            self.undoes = unbegun(self.read(), context.record["failed"])
+            waits = self.idle and not self.undoes
+            raise HookFailed(f"{said}. {self.waits}" if waits else said)
         self.idle = False  # from its start on, nobody knows
         self.scheduler(context, target, files)
 
-    def judged(self, context, files):
-        """The host half's file, once it can be judged: when the host half
+    def judged(self, context, files, file=paths.PROGRESS):
+        """The host half's ``file``, once it can be judged: when the host half
         wrote its contract but not its own word, a one-off container it
         made may still be working, so they are waited for first."""
-        found = progress(self.read())
+        found = progress(self.read(file))
         if found and "outcome" not in found:
             self.settled(context, files)
-            found = progress(self.read())
+            found = progress(self.read(file))
         return found
 
     def settled(self, context, files):
@@ -520,6 +651,10 @@ class Change:
             self.start_all(context, files)
             return
         context.report(**record(found))
+        if back := self.read(paths.BACK_PROGRESS):  # it was going back (P-7)
+            done = outcome(progress(back)) == DONE
+            self.look = LOOK_DONE if done else LOOK_BACK
+            self.back = WENT_UNSAID if done else ()
         self.way_back(context, None, found)
         self.advise(context)
         if how == DONE:
@@ -596,11 +731,14 @@ class Change:
     ):
         """The call ``name`` of the target's host half, which reports in
         ``file``. Its record may not say whether the schema changes, which
-        then counts as yes."""
+        then counts as yes. Going back (``host back``, which never takes
+        that), ``target`` is the release before; the script is still the
+        new one's."""
         root, project, yaml, uuid = before.site(
             context, "root", "project", "yaml", "install_id"
         )
-        changes = "0" if target.record.schema_change is False else "1"
+        stays = target.record and target.record.schema_change is False
+        changes = "0" if stays else "1"
         fields = {"image": target.image, "root": root, "project": project}
         fields |= {"yaml": yaml, "uuid": uuid, "schema": changes}
         given = (context.run_id, str(file))
@@ -620,10 +758,10 @@ class Change:
         except FileNotFoundError:
             return b""
 
-    def scheduler(self, context, target, files):
-        """Start the new release's scheduler, made anew, then see that the
-        site serves as the target (``before.check_serving``)."""
-        starting = "starting the new release's scheduler"
+    def scheduler(self, context, target, files, whose="the new release's"):
+        """Start the scheduler of the release ``target``, made anew, then see
+        that the site serves as that one (``before.check_serving``)."""
+        starting = f"starting {whose} scheduler"
         docker.answer(context.run, "start new", starting, **files)
         before.check_serving(context, target)
 
@@ -648,19 +786,78 @@ class Change:
         """Say what a person does next, a message a line: the way back of a
         change that only stopped services, then the others (``OTHERWISE``);
         for any other change these alone, and that work waits until then
-        (``NEXT_WAITS``), or may (``MAY_WAIT``)."""
+        (``NEXT_WAITS``), or may (``MAY_WAIT``). Where going back did not put
+        the site back, also the way without the internet, which that needs."""
         last = () if self.back else (NEXT_WAITS if self.idle else MAY_WAIT,)
-        for line in (LOOK, *self.back, *OTHERWISE, *last):
+        if self.look is LOOK_BACK and not self.back:
+            last = (NO_LINK, *last)
+        for line in (self.look, *self.back, *OTHERWISE, *last):
             context.note(line)
 
     def rollback(self, context, failure, report):
-        """Nothing goes back by itself yet: say what a person does, and
-        that the scheduler is stopped if the failure itself did not: that
-        first, since the e-mail cuts a cause's end off."""
+        """Go back to the release before if the change's own report proved
+        that this is safe (``undoes``, P-7). Else, or if that fails, is stopped
+        by a signal or leaves a call that could not be stopped, say what a
+        person does, and that the scheduler is stopped if the failure itself
+        did not: that first, since the e-mail cuts a cause's end off."""
+        if self.undoes:
+            try:
+                return self.go_back(context)
+            except (HookFailed, OSError, ValueError) as why:
+                context.note(f"Going back failed: {why}.")
+                self.advise(context)
+                if self.idle:
+                    raise HookFailed(f"going back failed too. {WAITS}") from None
+                said = f"the release before runs again, but {why}"
+                raise HookFailed(said) from None
+            except (Interrupted, Unfinished):
+                self.advise(context)
+                raise
         self.advise(context)
         if self.idle and self.waits not in failure.message:
             raise HookFailed(f"{self.waits}. Nothing is undone by itself")
         raise HookFailed("nothing is undone by itself; the message before says more")
+
+    def go_back(self, context):
+        """Put the release before back (P-7): the target's host half in its
+        rollback mode, which first asks that release's own upgrade check and
+        makes a new backup, judged by its own report as ``change`` judges the
+        upgrade; then that release's scheduler, unless the update found it
+        stopped. ``HookFailed`` says why it did not, with ``idle`` still set
+        until the scheduler's start."""
+        old, new = context.running, context.target.tag
+        files = before.compose(context)
+        self.settled(context, files)
+        # The file cannot say this. A signal may come between the healthy web
+        # and its line ``phase=online``, and stopping an unhealthy one may fail;
+        # each leaves the same file with web up. A rollback that then failed
+        # would start the background services again, from the new release's
+        # Compose file. With web down it starts nothing.
+        if before.runs(context, "web"):
+            raise HookFailed("web still runs, though the failed update stopped it")
+        context.note(GOING_BACK.format(new=new, old=old.tag))
+        context.store.remove(paths.BACK_PROGRESS)
+        self.look = LOOK_BACK
+        call = self.host_half(context, old, "host back", paths.BACK_PROGRESS)
+        ended = context.run(call)
+        found = self.judged(context, files, paths.BACK_PROGRESS)
+        how, phase = outcome(found), found.get("phase", "nothing")
+        context.note(
+            f"Going back ended after {ended.ended.elapsed:.0f} s "
+            f"({docker.why(ended) or 'status 0'}): {how}, its last phase {phase}."
+        )
+        if how != DONE:
+            raise HookFailed(f"it did not finish (its last phase: {phase})")
+        stopped = context.record.get("barrier") is False
+        if not stopped:
+            self.idle = False  # from its start on, nobody knows
+            start = f"sudo {command('start new', files)}"
+            self.back = tuple(line.format(start=start) for line in ALL_BUT)
+            self.scheduler(context, old, files, "the old release's")
+        but = STILL_STOPPED if stopped else ""
+        context.note(RUNS_AGAIN.format(old=old.tag, but=but))
+        # What a person does if the engine cannot record it (``ending``).
+        self.went, self.look, self.back = True, LOOK_DONE, WENT_UNSAID
 
     def schema_read(self, context, release_of):
         """The live schema's fingerprint (``schema.document``), read by the

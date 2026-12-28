@@ -133,8 +133,8 @@ def test_the_page_names_a_version_a_person_went_back_from(
 def test_home_and_the_page_say_that_updates_are_on_hold(
     auth_service, google, monkeypatch, tmp_path
 ):
-    """#3214: from the updater's file, with every tile Working; and Home alone
-    warns that the settings' file is not what the updater goes by."""
+    """#3214: from the updater's file, with every tile Working; and both warn that
+    the settings' file is not what the updater goes by (#4058)."""
     running_services()
     time = "2026-10-01T03:00:00Z"
     window = {"start": "02:00", "end": "05:00", "time_zone": "America/New_York"}
@@ -171,6 +171,9 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
             assert "Updates were on hold for the campaign" in body
             # Not "ready": there are no off-site copies either.
             assert "The server found version 99.1.0 (" in body
+            assert 'data-health-update-settings="settings_copy"' in body
+            # Nor is there the folder to look in.
+            assert "The saved update settings can’t be read or found." in body
             assert "All working" in body
         home = browser.get("/admin/").content.decode()
     assert 'data-home-update-choice="held"' in home
@@ -209,6 +212,7 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
             pages = [browser.get(url).content.decode() for url in (PAGE, STATUS)]
             home = browser.get("/admin/").content.decode()
         assert "data-home-update-trouble" not in home
+        assert "data-health-update-settings" not in pages[0]
         found = [waits in body for body in pages]
         found.append('data-home-update-choice="offsite"' in home)
         return [*found, *named("found", pages[0], home)]

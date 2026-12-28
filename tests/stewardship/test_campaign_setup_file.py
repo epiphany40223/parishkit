@@ -20,6 +20,7 @@ from parishkit.stewardship.accounts import (
     content_schema,
 )
 from parishkit.stewardship.accounts import campaign_setup_file as setup_file
+from parishkit.stewardship.accounts.content_defaults import EMAILS, RETIRED_EMAILS
 from parishkit.stewardship.accounts.content_forms import default_values
 from parishkit.stewardship.campaigns import (
     campaign_families,
@@ -29,7 +30,11 @@ from parishkit.stewardship.campaigns import (
     report_values,
 )
 from parishkit.stewardship.reports.report_blocks import REGISTRY
-from parishkit.stewardship.web.content import LOGO_SIZES, MAX_TEXT_BYTES
+from parishkit.stewardship.web.content import (
+    LOGO_SIZES,
+    MAX_TEXT_BYTES,
+    prepare_content,
+)
 
 from . import campaign_setup_example as example
 from .campaign_setup_example import CAMPAIGN, MADE, PRIVATE, document, planned
@@ -341,6 +346,34 @@ def test_default_texts_are_only_marked():
         "removed": False,
         "default": True,
     }
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_an_earlier_default_is_marked_like_todays(index):
+    """An improved default doesn't turn an untouched email into the parish's own
+    words, and the setup's digest stays, so the row on Finish the campaign doesn't
+    ask for a new download after an update (#4071)."""
+    earlier, today = document(), document()
+    retired = RETIRED_EMAILS["confirmation"][index]
+    for changed, email in ((earlier, retired), (today, EMAILS["confirmation"])):
+        # The example's retired closing note would be folded into the email.
+        changed["sections"]["content"] = [
+            row
+            for row in changed["sections"]["content"]
+            if row["values"]["slot"] != "submission_confirmation"
+        ]
+        row = next(
+            row["values"]
+            for row in changed["sections"]["content"]
+            if (row["values"]["kind"], row["values"]["slot"])
+            == ("email", "confirmation")
+        )
+        prepared = prepare_content(email.html)
+        row.update(subject=email.subject, html=prepared.html, text=prepared.text)
+    _body, made = written(planned(earlier))
+    entry = next(one for one in made["texts"] if one["key"] == "email.confirmation")
+    assert entry["default"] and "html" not in entry
+    assert planned(earlier).fingerprint == planned(today).fingerprint
 
 
 def test_a_page_whose_text_was_taken_away_says_so():

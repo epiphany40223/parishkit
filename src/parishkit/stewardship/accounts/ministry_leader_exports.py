@@ -10,7 +10,6 @@ nothing is stored. There is no PDF, no Ministry DUID and no open requests
 column (Administrator, 2026-12-02).
 """
 
-import csv
 import io
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
@@ -32,6 +31,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import (
     DEFAULT_EXPORT_FORMAT,
     csv_cell,
+    csv_writer,
     download_headers,
     page_download,
 )
@@ -109,11 +109,11 @@ def export_body(tab, rows, fmt, zone, *, parish, campaign, as_of):
     """
     headings, lines = HEADINGS[tab], table(tab, rows, zone)
     if fmt == "csv":
-        buffer = io.StringIO()
-        writer = csv.writer(buffer, lineterminator="\r\n")
-        writer.writerow(headings)
-        writer.writerows([csv_cell(value) for value in line] for line in lines)
-        return buffer.getvalue().encode("utf-8")
+        buffer = io.BytesIO()
+        with csv_writer(buffer) as writer:
+            writer.writerow(headings)
+            writer.writerows([csv_cell(value) for value in line] for line in lines)
+        return buffer.getvalue()
     # Imported here, like the other export writers, to keep web startup light.
     from parishkit.stewardship.reports.xlsx_design import table_workbook
 

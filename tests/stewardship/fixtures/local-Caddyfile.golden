@@ -117,7 +117,7 @@ localhost {
             <main style="max-width:34rem;margin:12vh auto;padding:2rem 1.5rem;background:#fff;border:1px solid #dfe3e2;border-radius:.75rem;box-shadow:0 1px 2px rgb(16 24 40 / 5%), 0 4px 16px rgb(16 24 40 / 6%)">
             <h1 style="margin:0 0 .75rem;font-size:1.5rem">We&rsquo;re updating the site</h1>
             <p style="margin:0 0 .75rem">Please try again in a couple of minutes. This page will reload by itself.</p>
-            <p style="margin:0;color:#4f5e66">Thank you for your patience.</p>
+            <p style="margin:0;color:#4f5e66">If this lasts more than an hour, contact the parish office. Thank you for your patience.</p>
             </main>
             </body>
             </html>

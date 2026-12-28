@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, localcontext
+from itertools import pairwise
 from uuid import UUID
 
 import pytest
@@ -36,7 +37,7 @@ HEADER_LINES = 4
 
 def csv_table(data):
     """A participation CSV's text after its header block: the table."""
-    lines = data.decode().split("\r\n")
+    lines = data.decode("utf-8-sig").split("\r\n")
     assert [line.split(",")[0] for line in lines[:3]] == [
         "Report",
         "Families counted",
@@ -658,6 +659,69 @@ def test_the_static_chart_marks_nothing_up_to_the_end_date():
         with participation_figure(value) as figure:
             assert all(closed_lines(axes) == [] for axes in figure.axes)
             assert not any(charts.CLOSED_LABEL in text for text in figure_text(figure))
+
+
+def drawn_corners(label, renderer):
+    """A rotated label's four corners as drawn, in pixels."""
+    box, angle = label.get_window_extent(renderer), math.radians(label.get_rotation())
+    label.set_rotation(0)
+    flat = label.get_window_extent(renderer)
+    label.set_rotation(math.degrees(angle))
+    cos, sin = math.cos(angle), math.sin(angle)
+    x, y = box.x0 + flat.height * sin, box.y0
+    return [
+        (x + right * cos - up * sin, y + right * sin + up * cos)
+        for right in (0, flat.width)
+        for up in (0, flat.height)
+    ]
+
+
+def apart(one, two, degrees=30):
+    """The pixels between two labels at the same angle; negative if they overlap."""
+    gaps = []
+    for angle in (math.radians(degrees), math.radians(degrees + 90)):
+        first, second = (
+            [x * math.cos(angle) + y * math.sin(angle) for x, y in corners]
+            for corners in (one, two)
+        )
+        gaps += [min(second) - max(first), min(first) - max(second)]
+    return max(gaps)
+
+
+@pytest.mark.parametrize("target", [{"email": True}, {}, {"pdf": True}])
+# The lengths whose last two dates overlapped, and the tightest one left.
+@pytest.mark.parametrize("count", [1, 2, 22, 34, 38, 58, 67, 75, 83, 90])
+def test_no_two_date_labels_overlap(target, count):
+    """The first and last days are always labelled, and every label is apart
+    from the next, in the email's picture, the page PNG and the PDF (#4087)."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    value = document()
+    days = tuple(
+        replace(value.days[0], local_date=date(2026, 9, 20) + timedelta(days=index))
+        for index in range(count)
+    )
+    value = replace(
+        value, days=days, first_date=days[0].local_date, last_date=days[-1].local_date
+    )
+    with participation_figure(value, **target) as figure:
+        renderer = FigureCanvasAgg(figure).get_renderer()
+        labels = figure.axes[-1].get_xticklabels()
+        texts = [label.get_text() for label in labels]
+        corners = [drawn_corners(label, renderer) for label in labels]
+    assert texts[0] == "Sep 20, 2026"
+    assert texts[-1] == charts.format_date(days[-1].local_date, compact=True)
+    assert all(apart(one, two) > 0 for one, two in pairwise(corners))
+
+
+def test_date_labels_keep_even_steps_and_the_last_day():
+    """Only a regular label nearer than half a step to the last day goes."""
+    assert charts.date_ticks(1) == [0]
+    assert charts.date_ticks(3) == [0, 1, 2]
+    assert charts.date_ticks(34) == [0, 4, 8, 12, 16, 20, 24, 28, 33]
+    assert charts.date_ticks(58) == [0, 7, 14, 21, 28, 35, 42, 49, 57]
+    # 61 days: day 56 is far enough from day 60.
+    assert charts.date_ticks(61) == [0, 7, 14, 21, 28, 35, 42, 49, 56, 60]
 
 
 def render_export_page(parameters):

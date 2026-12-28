@@ -1,28 +1,32 @@
-"""When Home counts the Ministries with no leader (#3801), without a database.
+"""When Home counts the Ministries with no leader (#3801) and the new leaders
+without a user (#4064), without a database.
 
-The count itself is SQL (``database/test_ministries_without_leader_postgresql``
-holds it to the Leaders by Ministry tab); these are the times it is not asked,
-which cost Home no query, and what it is asked with.
+The counts themselves are SQL (``database/test_ministries_without_leader_postgresql``
+holds them to Leaders by Ministry and Leaders to add); these are the times they
+are not asked, which cost Home no query, and what they are asked with.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from parishkit.stewardship.accounts import ministries_without_leader as counting
 from parishkit.stewardship.accounts.ministries_without_leader import (
-    ministries_without_leader,
+    home_leader_counts,
     roles_nobody_holds,
 )
+
+NOW = datetime(2054, 10, 8, 12, tzinfo=UTC)
 
 
 class Database:
     """A stand-in connection and transaction that records each statement and
-    answers 3."""
+    answers 3 and 2."""
 
     def __init__(self):
-        self.answer = (3,)
+        self.answer = (3, 2)
         self.asked = []
         self.statements = []
 
@@ -48,7 +52,7 @@ class Database:
             self.asked.append(parameters)
 
     def fetchone(self):
-        """The count, or a test's own row."""
+        """The counts, or a test's own row."""
         return self.answer
 
 
@@ -73,17 +77,25 @@ def campaign(state="active", **values):
 def test_a_campaign_whose_requests_can_wait_is_counted_in_one_query(database, state):
     """Its Ministries, and no saved leader roles: SQL has the default. A closed
     campaign's requests are still being decided. JIT is off for the count."""
-    assert ministries_without_leader(campaign(state)) == 3
+    assert home_leader_counts(campaign(state), NOW) == (3, 2)
     (asked,) = database.asked
     assert asked["ministries"] == ["4", "9"]
     assert json.loads(asked["asks"]) == [{"roles": {}, "ministries": ["4", "9"]}]
-    assert database.statements == ["SET LOCAL jit = off", counting.COUNT_SQL]
+    assert database.statements == ["SET LOCAL jit = off", counting.HOME_SQL]
+
+
+def test_a_draft_counts_only_its_new_leaders(database):
+    """The parish enters its leaders then; its Ministries are still being chosen.
+    New is the week that Home's Ministry changes show."""
+    assert home_leader_counts(campaign("draft"), NOW) == (0, 2)
+    (asked,) = database.asked
+    assert asked["new_since"] == NOW - timedelta(days=7)
 
 
 def test_the_campaigns_own_leader_roles_are_sent_alone(database):
     """The campaign's saved list decides; its other settings stay here."""
-    ministries_without_leader(
-        campaign(ministry_leader_roles=["Coordinator"], name="Example")
+    home_leader_counts(
+        campaign(ministry_leader_roles=["Coordinator"], name="Example"), NOW
     )
     (ask,) = json.loads(database.asked[0]["asks"])
     assert ask["roles"] == {"ministry_leader_roles": ["Coordinator"]}
@@ -94,16 +106,15 @@ def test_the_campaigns_own_leader_roles_are_sent_alone(database):
     "current",
     [
         None,
-        campaign("draft"),
         campaign("archived"),
         campaign(modules=["census"]),
         campaign(ministry_duids=[]),
     ],
-    ids=["none", "draft", "archived", "no module", "no Ministries"],
+    ids=["none", "archived", "no module", "no Ministries"],
 )
 def test_nothing_is_read_when_nobody_is_missing(database, current):
-    """No fact and no query between campaigns, or without Ministries."""
-    assert ministries_without_leader(current) == 0
+    """No fact, line or query between campaigns, or without Ministries."""
+    assert home_leader_counts(current, NOW) == (0, 0)
     assert database.statements == []
 
 

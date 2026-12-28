@@ -7,6 +7,7 @@ recreates one), and the report must neither list nor count them.
 """
 
 import io
+from codecs import BOM_UTF8
 from uuid import uuid4
 
 import pytest
@@ -258,7 +259,7 @@ def test_native_page_and_downloads(response_service, google, settings):
             b"Submitted,Stage\r\n" in body
         )
         assert body.startswith(
-            b"Member,Member DUID,Family,ParishSoft status,Family DUID,"
+            BOM_UTF8 + b"Member,Member DUID,Family,ParishSoft status,Family DUID,"
             b"Cannot participate in Ministries,Submitted,Stage\r\n"
         )
         assert b",Ignored\r\n" in body and b",To handle\r\n" in body

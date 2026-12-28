@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,30 @@ class _TransientGoogleAPIError(TransientRetryError):
         super().__init__(message)
         self.status_code = status_code
         self.message = message
+
+
+def refused_request_times(error: BaseException) -> bool:
+    """Whether Google refused a token request for the times in it.
+
+    ``error`` is google-auth's ``RefreshError``. A service account signs each
+    request with this machine's time, so a wrong clock makes Google refuse a
+    good key with ``invalid_grant``, the same code as for a deleted key or a
+    withdrawn delegation. Only the description differs: "Invalid JWT: Token
+    must be a short-lived token ... Check your iat and exp values in the JWT
+    claim." (Google's words from general knowledge; it documents no code.)
+
+    So this is true only for ``invalid_grant`` whose description names both
+    ``iat`` and ``exp``. Any other wording is an ordinary refusal: if Google
+    changes its words, callers fall back to treating the key as refused.
+    google-auth keeps the answer's JSON as the error's second argument.
+    """
+    answer = error.args[1] if len(error.args) > 1 else None
+    if not isinstance(answer, Mapping) or answer.get("error") != "invalid_grant":
+        return False
+    description = answer.get("error_description")
+    return isinstance(description, str) and all(
+        re.search(rf"\b{claim}\b", description) for claim in ("iat", "exp")
+    )
 
 
 def _import_google_auth() -> tuple[Any, Any]:

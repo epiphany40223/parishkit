@@ -5,10 +5,13 @@ from contextlib import contextmanager
 from threading import Event, Thread, Timer
 from uuid import uuid4
 
-from django.db import connections
+from django.db import connection, connections
 
 from parishkit.stewardship.accounts.authority import parse_version
-from parishkit.stewardship.accounts.installation_lock import installation_lock
+from parishkit.stewardship.accounts.installation_lock import (
+    INSTALLER_LOCK,
+    installation_lock,
+)
 
 
 @contextmanager
@@ -99,3 +102,35 @@ def recorded_holds(monkeypatch):
 
     monkeypatch.setattr(runtime_background, "matching_authority", matching)
     return holds
+
+
+@contextmanager
+def installer_busy():
+    """Hold the installer's lock in another session, file and database equal.
+
+    That is a settings change before its switch, or another Administrator's
+    action that takes the same lock, such as a pause (#4099).
+    """
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_lock(%s,%s)", INSTALLER_LOCK)
+        yield
+    finally:
+        other.close()
+
+
+def assert_site_busy(answer):
+    """A dialog's or an in-place control's refusal in the one wording (#4099)."""
+    assert answer.status_code == 409, answer.content
+    body = answer.json()
+    assert [error["code"] for error in body["errors"]] == ["not_available"]
+    assert body["refusal"] == {
+        "message": (
+            "Another change is being applied at this moment, so nothing was done."
+        ),
+        "fix": "Try again in a few seconds.",
+        "link": None,
+        "again": True,
+    }
+    assert answer.stewardship_reason == "site_busy"

@@ -51,7 +51,9 @@ def short_limits(monkeypatch):
 
 @contextmanager
 def held(statement=WORK_LOCK, *, seconds=None):
-    """Another connection holds the lock for the block, or for ``seconds``."""
+    """Another connection holds the lock for the block, or for ``seconds``.
+
+    Yields the event that lets it go sooner."""
     taken, release = Event(), Event()
 
     def hold():
@@ -71,7 +73,7 @@ def held(statement=WORK_LOCK, *, seconds=None):
     if timer:
         timer.start()
     try:
-        yield
+        yield release
     finally:
         release.set()
         holder.join(10)
@@ -335,9 +337,12 @@ def test_a_change_that_outlasts_the_wait_refuses_and_saves_nothing(
     assert submit(harness, form).json()["accepted"]
 
 
-def test_a_real_change_behind_a_send_lets_a_family_sign_in(live_response_service):
-    """The new file is selected while the change still waits for the lock that a
-    send holds; the code waits until both are done."""
+def test_a_real_change_behind_a_send_lets_a_family_sign_in(
+    live_response_service, monkeypatch
+):
+    """The change waits for the lock that a send holds, with the old file still
+    selected (#4091); the code waits behind both."""
+    monkeypatch.setattr(family_waits, "LOCK_SECONDS", 10)
     harness = live_response_service
     store = harness.service.store
     base = store.active()
@@ -367,13 +372,15 @@ def test_a_real_change_behind_a_send_lets_a_family_sign_in(live_response_service
 
     client = Client(enforce_csrf_checks=True)
     assert client.get("/").status_code == 200
-    with held(seconds=1.5):
+    with held() as release:
         installer = Thread(target=apply, daemon=True)
         installer.start()
-        deadline = family_waits.monotonic() + 1.2
-        while store.active().digest == base.digest:
-            assert family_waits.monotonic() < deadline, "The file was not selected."
+        deadline = family_waits.monotonic() + 10
+        while not waiting():
+            assert family_waits.monotonic() < deadline, "The change does not wait."
             Event().wait(0.02)
+        assert store.active() == base
+        Timer(0.3, release.set).start()
         _, signed_in = login(harness.code)
         installer.join(10)
     assert outcome == ["applied"]

@@ -76,6 +76,10 @@ requests](page:ministry_report), **Edit** the old one's open requests to the new
 one. Its rows in [Memberships to renew](help:memberships-to-renew) stay: ignore
 them once the Members are in the new one.
 
+That list leaves out the new one for Families that submitted before you added
+it. If your Ministry memberships end each year,
+[look for those in ParishSoft](help:memberships-to-renew#added).
+
 ## Leaders with no usable email {#email}
 
 A leader whose ParishSoft contact record has no usable email address can't

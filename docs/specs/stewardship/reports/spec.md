@@ -111,7 +111,11 @@ Admin recovery of expired-file housekeeping is a separate operational workflow
 defined by [export cleanup recovery](../background-processing/spec.md#export-cleanup-recovery),
 not a permission granted by ordinary report access.
 
-CSV is UTF-8 with CRLF-compatible output, and is exactly the report's
+CSV is UTF-8 with CRLF-compatible output. Every CSV download starts with UTF-8's
+byte-order mark, once, before anything else (`web/exports.py`, `csv_writer`): without
+it Excel on Windows garbles accented names when the file is opened by double-click. A
+program reads the file as `utf-8-sig`. A stored export made earlier stays as it is
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). A CSV is exactly the report's
 table: one header row, then one row per record, with the same columns as the
 XLSX table and the PDF
 ([#966](https://github.com/epiphany40223/parishkit/issues/966)). Report
@@ -124,6 +128,11 @@ counted choice is the exception: its CSV opens with the file's
 formula-significant characters are neutralized, except canonical money
 amounts (below). XLSX uses freeze panes,
 filters, meaningful widths, types, repeated print headings, and no macros.
+XLSX dates and times are
+[native dates](../ui-conventions/spec.md#date-format), except
+[System logs'](../ui-conventions/spec.md#downloaded-files), and a column is wide enough for
+every number and date in it, which Excel would otherwise show as `####`
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
 XLSX money is a number cell with the dollar format `"$"#,##0.00`, so staff can
 sum it, and a negative amount shows as `-$50.00`. Each value is built exactly
 from whole cents and stored as a spreadsheet number (an IEEE double), which is
@@ -134,7 +143,10 @@ money is the
 canonical amount: a plain signed decimal with two places, such as `1234.50`
 or `-50.00`, with no dollar sign, thousands separator or formula-guard
 apostrophe, so spreadsheets and scripts read it as a number; unavailable
-money stays the word and an absent amount stays blank (#388 L5). PDF money
+money stays the word and an absent amount stays blank (#388 L5). The
+[Pledges](#pledges) list's CSV is a recorded exception: its amounts are the page's
+text, such as `$1,200.00`
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). PDF money
 is the page's text, such as `$1,234.50`. PDF
 uses parish branding, report-request/data-as-of time, page numbers, repeated
 table headings, and legible landscape layout where needed. The participation
@@ -251,7 +263,7 @@ sheet still says whom it is about (#1841). Styling never changes a cell's
 value or type. Every report workbook's document properties (Excel's File > Info) name its report as its
 PDF's page title does and "ParishKit Stewardship" as its author. Its
 creation time is a queued report's request time, or the download time of
-Limitations and Census changes, as its PDF's is, so a retried rendering
+Pledges, Limitations and Census changes, as its PDF's is, so a retried rendering
 states the same time; System logs, which has no PDF, also states its
 download time. The
 [past-campaign archive workbook](../campaign-history/spec.md#archive-workbook-format) is not a
@@ -618,7 +630,9 @@ zero. It is scaled to that panel's own values, with a top at the largest value
 plus about 10% headroom, and its ticks step by round 1, 2 or 5 multiples. No
 axis stretches to the eligible Family total, which would flatten the bars and
 line; the eligible total is not drawn (the table's participation column still
-states it per day). The date labels appear once, under the last panel.
+states it per day). The date labels appear once, under the last panel: at even
+steps and always the last day, without a regular one so close to it that the
+two would overlap ([#4087](https://github.com/epiphany40223/parishkit/issues/4087)).
 
 The chart image draws no source snapshot, request time or other provenance
 text. By Administrator decision
@@ -3050,7 +3064,11 @@ State, ZIP (with its +4 extension when present), Family code and Family head
 emails (as in the [Campaign Family directory](#campaign-family-directory) export). Addressee and
 Family heads join the active heads' names naturally ("Aaron and Isabelle
 Williams" when they share a surname, "Aaron Williams and Isabelle Smith"
-otherwise); Addressee falls back to the Family name. The file has exactly the
+otherwise); Addressee falls back to the Family name. For a Family with no name
+at all in ParishSoft, Addressee is "Family", as email greets it ("Dear Family:"),
+never the Family column's "Name not recorded in ParishSoft"
+([#4077](https://github.com/epiphany40223/parishkit/issues/4077)); the file's
+report details count such rows when there are any. The file has exactly the
 rows the filters list on the page. In a file captured before #951, a Family
 without a usable mailing address keeps its row: its Addressee, Address line
 1–3, City, State and ZIP are blank (never a partial address), and the file's
@@ -3777,7 +3795,8 @@ the changes the parish added among their Family's, every format with the page's 
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)), audited with
 a count like the other report downloads. The PDF has a
 [record card](#file-design) for each change, titled by its Family, its times in
-the parish's date format; CSV and XLSX give them in ISO 8601. A card gives, in this
+the parish's date format; the CSV gives them in ISO 8601 and the XLSX as native
+dates. A card gives, in this
 order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
 Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
 decision, then the ParishSoft statuses.
@@ -5003,8 +5022,12 @@ section is the page.
   enter, Share methods to enter, ParishSoft annual pledge, Stage, Decision,
   Entered by, Entered at, Submitted, Last decision, Last decision at and
   Note (#2177 added the two share-method columns). Money keeps
-  its cents. The three "to enter" columns are filled only for To enter by hand,
-  Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
+  its cents. In the XLSX the four amounts are number cells, blank where there is no
+  amount; a Family that cannot contribute has those words in Annual pledge. Its
+  "Report information" sheet states what the PDF's page frame does, with the time
+  zone of its times
+  ([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). The three
+  "to enter" columns are filled only for To enter by hand, Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
   nothing is to be entered. ParishSoft annual pledge is the latest refresh
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's
@@ -5196,9 +5219,9 @@ The export pane below the table downloads the filtered list immediately as
 CSV (Members, then Families),
 XLSX (one sheet each, then a "Report information" sheet stating what the
 PDF's page frame states: parish, campaign, download time and zone, both
-counts and the privacy line) or PDF (one table each under the table's
-heading, the Families table starting on a new page, in the shared page frame
-with both counts), with times in the browser's zone
+counts and the privacy line) or PDF (one table each under a heading that
+says what it lists, the Families table starting on a new page, in the shared
+page frame with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
 Stage filter too. Each table lists its rows in the
 [order](../ui-conventions/spec.md#default-row-order) of the page's one
@@ -5212,7 +5235,10 @@ Pledges stage. Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
-Ministries column, which reads Yes on every row. ParishSoft status splits out the page's
+Ministries column, which reads Yes on every row. The PDF's heading over the
+Families names Cannot contribute financially only while such a row is listed
+([#4077](https://github.com/epiphany40223/parishkit/issues/4077)).
+ParishSoft status splits out the page's
 [badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
@@ -5361,13 +5387,27 @@ no membership after its end date). In order:
 - **Member gone:** the current data no longer has the Member as an active
   Member of that Family (moved to another Family, died, made inactive, or
   the Family is no longer in ParishSoft). This also keeps a Member who
-  moved between Families during the campaign from being renewed twice.
+  moved between Families during the campaign from being renewed twice. A Member
+  who moved, as when two Family records are merged, has rows under the new
+  Family only once it answers for them. Until then nothing at To renew stands
+  for their memberships, so the help says how to renew them from the rows at
+  Member gone, or from ParishSoft alone when the Family reported the move and
+  Staff accepted it, which leaves no row (**Leaves**, below)
+  ([#4079](https://github.com/epiphany40223/parishkit/issues/4079)).
 - **Role no longer counts:** ParishSoft still sends the membership, but only
   in roles that no longer count as active. Its End date cell and Role show
   that membership.
 - **No end date:** it had no end date at the reference, so there is nothing
   to renew.
-- **Renewed:** the current data holds a later end date, or none.
+- **Renewed:** the current data holds a later end date, or none. So is a
+  membership that the Family's first counted response did not show, if it now
+  ends on or after the last day of the
+  [commitment period](../data/spec.md#commitment-period)
+  ([#4077](https://github.com/epiphany40223/parishkit/issues/4077)): one that
+  Staff entered during the campaign, for a join or a New Member, has its new
+  end date from the start, so no later one will come. With an earlier end, or
+  in a campaign without a commitment period, nothing tells the new year's date
+  from the old one's, and the row stays To renew.
 - **Leave to review:** it would be To renew, but whether the Member leaves is
   still to be decided.
 - **To renew:** the end date is not later yet. A membership ParishSoft no
@@ -5413,7 +5453,8 @@ Member leaves by the table above, read from the last answer that had them;
 accepted, or entered since, they have no row. A report a refresh Confirmed, of a
 Member ParishSoft has in the Family again, is Leave to review.
 
-A request to join never changes a row. The downloads and the count on
+A request to join never changes a row; only the membership entered for it does.
+The downloads and the count on
 [Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
 rows. Finish the campaign counts To renew and Leave to review apart: an entered or
 confirmed leave that waits here is in none of its review counts.

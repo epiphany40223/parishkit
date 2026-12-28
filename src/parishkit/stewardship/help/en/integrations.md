@@ -70,6 +70,10 @@ service-account key (JSON)** takes the whole key file.
 **From name** defaults to the Parish name. **Reply-to address** should be one
 someone reads, such as the parish office.
 
+Families' pages and emails also give the Reply-to address as the parish's email
+address (Parish email where you edit them), so a new one changes there too. An
+address you typed yourself in a page or email stays as it is.
+
 ## Try a changed address {#try-address}
 
 An address changed without pasting a key isn't checked. A changed **Delegated

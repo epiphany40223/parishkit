@@ -87,7 +87,10 @@ def observe(actor, store):
         # one is one of its answers, never an error.
         result["installed"] = VERSION
         result |= update_notes.home_facts(
-            update_status.read(now), update_policy.read(), offsite_set_up(config)
+            update_status.read(now),
+            update_policy.read(),
+            offsite_set_up(config),
+            update_policy.writable(),
         )
     return config, result, now
 
@@ -221,12 +224,14 @@ def summary(actor, configuration, now):
             configuration, campaign, now, promoted=refreshed_at is not None
         )
         if refreshed_at is not None and allows(actor, Capability.MANAGE_USERS):
-            from .ministries_without_leader import ministries_without_leader
+            from .ministries_without_leader import home_leader_counts
 
-            # The campaign's Ministries nobody leads in ParishSoft (#3801),
-            # for those who may open Leaders by Ministry, which the fact
-            # links. One count, none for a draft.
-            result["leaderless"] = ministries_without_leader(campaign)
+            # The campaign's Ministries nobody leads in ParishSoft (#3801), and
+            # the new leaders there who aren't users yet (#4064), for those who
+            # may open Leaders by Ministry and import on Leaders to add, which
+            # the two link. One query for both, and none without a campaign
+            # that asks about Ministries.
+            result |= home_leader_counts(campaign, now)._asdict()
         # A hold exists only after a restore, which leaves its id on the
         # runtime row already loaded; a deployment never restored skips the
         # query, so Home's query budget is unchanged for it.

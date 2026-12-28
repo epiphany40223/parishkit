@@ -76,14 +76,19 @@ sending mailbox, its key, or the SMTP relay rule.
 1. Choose **Clear the halt** to see whether the mailbox still signs in. Nothing
    starts until you confirm. If the button stays greyed, ask the server
    operator.
-2. Fix the cause. If you can't find it, ask the server operator.
+2. Fix the cause. Before anybody replaces the key, ask the server operator to
+   check the server's date and time: if they are wrong, Google can refuse a good
+   key. If you can't find the cause, ask the server operator.
 3. Then confirm. If the cause is still there, sending stops again.
 
 While the alert "Email sending failed" is open, waiting emails are tried again
 by themselves, unless a sender is halted, none is running, or mail is
 [paused](page:delivery_control). An email marked Failed on
-[Sent mail](page:deliveries) is not. If emails still wait after an hour, ask the
-server operator.
+[Sent mail](page:deliveries) is not.
+
+If emails still wait after an hour, ask the server operator, who should first
+check the server's date and time: if they are wrong, Google can refuse every
+email until they are corrected.
 
 The error ends by itself after emails go through again, so it can stay a while
 when none is due. After a halt, only a Family or report email counts.
@@ -291,6 +296,9 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 - It says, too, when updates wait until
   [off-site backups](page:integration_settings/backup) are set up, and names a
   new version that isn't installed yet.
+- A notice there says when the server can't use the saved update settings, and
+  what you can do. The tile stays Working. See
+  [Put unusable settings right](help:updates#repair).
 
 ## A Family could not submit {#submit-failed}
 

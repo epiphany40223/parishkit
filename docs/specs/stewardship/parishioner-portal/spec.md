@@ -1935,7 +1935,9 @@ submission time rendered in the campaign timezone snapshot with its timezone
 abbreviation as one compact block, but no census, Ministry, additional-text,
 pledge, code, or secure-token values. Contact and help information comes from
 the parish-authored confirmation email (see [data](../data/spec.md)), whose
-default text ends with the parish office phone and email. Browser confirmation/history pages
+default text ends with how to change an answer (open the invitation's link again and
+submit again, by the end of the campaign's last day) and the parish office phone and email.
+Browser confirmation/history pages
 still render timestamps in the browser timezone; email uses campaign time
 because no browser context exists when the worker renders it.
 

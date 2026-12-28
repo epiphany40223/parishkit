@@ -522,6 +522,9 @@ PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
 # step that builds it hands to the later ones.
 INSTALLER = f"parishkit-stewardship-install-{TAG.removeprefix('stewardship-v')}.pyz"
 INSTALLER_NAME = "${{ steps.installer.outputs.name }}"
+# The same of the one-command script (#3215).
+SCRIPT = INSTALLER.replace(".pyz", ".sh")
+SCRIPT_NAME = "${{ steps.script.outputs.name }}"
 
 
 def sync_release():
@@ -711,6 +714,7 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
         ("Attest the release record's build provenance", "release.json"),
         ("Attest the schema fingerprint's build provenance", "schema-fingerprint.json"),
         ("Attest the installer's build provenance", INSTALLER_NAME),
+        ("Attest the one-command script's build provenance", SCRIPT_NAME),
         ("Attest the checksums' build provenance", "SHA256SUMS"),
     ):
         step = steps[name]
@@ -722,10 +726,12 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
         keep = steps["Keep each bundle beside what it attests"]
         (variable,) = [name for name, value in keep["env"].items() if bundle in value]
         kept = asset.replace(INSTALLER_NAME, "${INSTALLER}")
+        kept = kept.replace(SCRIPT_NAME, "${SCRIPT}")
         copied = f"${{RUNNER_TEMP}}/release-record/{kept}.sigstore.json"
         assert f'cp "${{{variable}}}" "{copied}"\n' in keep["run"]
     for name in ("Keep each bundle beside what it attests", "Verify as a host will"):
         assert steps[name]["env"]["INSTALLER"] == INSTALLER_NAME
+        assert steps[name]["env"]["SCRIPT"] == SCRIPT_NAME
     upload = steps["Upload the release record"]["with"]
     assert upload["name"] == "release-record"
     assert upload["if-no-files-found"] == "error"
@@ -963,6 +969,51 @@ def build_installer(tmp_path, **env):
     return result, dict(line.split("=") for line in output.read_text().splitlines())
 
 
+def stamp_script(tmp_path, **env):
+    """Run the signing job's own step that makes the one-command script
+    (#3215) for the installer in tmp_path; return its result and outputs."""
+    step = steps_of(release()["jobs"]["sign-release"])["Stamp the one-command script"]
+    output = tmp_path / "script-output"
+    output.write_text("")
+    env = {**step["env"], "GITHUB_OUTPUT": str(output), "INSTALLER": INSTALLER, **env}
+    result = run_step(tmp_path, step, cwd=ROOT, **env)
+    return result, dict(line.split("=") for line in output.read_text().splitlines())
+
+
+def test_the_signing_job_stamps_the_one_command_script_before_it_signs(tmp_path):
+    """For the installer it has just built, with its own sha256 as a job
+    output for the publish job (HT-R-008, #3215)."""
+    assert build_installer(tmp_path)[0].returncode == 0
+    result, outputs = stamp_script(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = (tmp_path / SCRIPT).read_bytes()
+    assert outputs == {"name": SCRIPT, "sha256": hashlib.sha256(data).hexdigest()}
+    built = hashlib.sha256((tmp_path / INSTALLER).read_bytes()).hexdigest()
+    assert f"installer_sha256='{built}'" in data.decode("ascii")
+    jobs = release()["jobs"]
+    job = jobs["sign-release"]
+    step = steps_of(job)["Stamp the one-command script"]
+    assert (step["id"], step["env"]["INSTALLER"]) == ("script", INSTALLER_NAME)
+    names = [each.get("name") for each in job["steps"]]
+    assert (
+        names.index("Build the installer")
+        < names.index("Stamp the one-command script")
+        < names.index("Sign the image")
+    )
+    publish = steps_of(jobs["publish"])["Publish GitHub release"]
+    assert publish["env"]["SCRIPT_SHA256"] == (
+        "${{ needs.sign-release.outputs.script-sha256 }}"
+    )
+
+
+def test_a_script_that_is_not_made_stops_the_release(tmp_path):
+    """Before anything is signed: here no installer was built (#3215)."""
+    result, outputs = stamp_script(tmp_path)
+    assert result.returncode == 1 and outputs == {}
+    assert "::error::The one-command script could not be made" in result.stdout
+    assert "Nothing was signed" in result.stdout
+
+
 def test_the_signing_job_builds_the_installer_before_it_signs(tmp_path):
     """From the tagged checkout, the same bytes each time, with its sha256 as
     a job output for the publish job (#3689)."""
@@ -982,7 +1033,8 @@ def test_the_signing_job_builds_the_installer_before_it_signs(tmp_path):
     job = jobs["sign-release"]
     assert steps_of(job)["Build the installer"]["id"] == "installer"
     assert job["outputs"] == {
-        "installer-sha256": "${{ steps.installer.outputs.sha256 }}"
+        "installer-sha256": "${{ steps.installer.outputs.sha256 }}",
+        "script-sha256": "${{ steps.script.outputs.sha256 }}",
     }
     names = [step.get("name") for step in job["steps"]]
     assert names.index("Build the installer") < names.index("Sign the image")
@@ -1009,6 +1061,7 @@ def verify(tmp_path, **env):
     folder.mkdir()
     built, _ = build_installer(tmp_path)
     assert built.returncode == 0, built.stdout + built.stderr
+    assert stamp_script(tmp_path)[0].returncode == 0
     answer = tmp_path / "service-images.json"
     answer.write_text(
         json.dumps(dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64))
@@ -1031,6 +1084,8 @@ def verify(tmp_path, **env):
                 str(fingerprint_file(tmp_path)),
                 "--installer",
                 str(tmp_path / INSTALLER),
+                "--script",
+                str(tmp_path / SCRIPT),
                 "--out",
                 str(folder),
             ]
@@ -1053,6 +1108,7 @@ def verify(tmp_path, **env):
             "REFERENCE": IMAGE,
             "UPDATER_SHA256": UPDATER_SHA256,
             "INSTALLER": INSTALLER,
+            "SCRIPT": SCRIPT,
             **env,
         },
         capture_output=True,
@@ -1111,6 +1167,14 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
             *exact,
             INSTALLER,
         ],
+        [
+            blob,
+            "--bundle",
+            f"{SCRIPT}.sigstore.json",
+            *provenance,
+            *exact,
+            SCRIPT,
+        ],
         ["verify", *exact, IMAGE],
         ["verify-attestation", *provenance, *exact, IMAGE],
         [
@@ -1139,13 +1203,14 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
         # A bundle that does not verify: nothing of the record is read.
         ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
         # The record names another image than the one pushed.
-        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 4, "not the pushed"),
+        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 5, "not the pushed"),
         # Or another updater than the one taken out of it (#3582).
-        ({"UPDATER_SHA256": "e" * 64}, 4, "but the pushed image's updater"),
+        ({"UPDATER_SHA256": "e" * 64}, 5, "but the pushed image's updater"),
         ({"FAIL_ON": "schema-fingerprint.json.sigstore.json"}, 3, None),
         ({"FAIL_ON": f"{INSTALLER}.sigstore.json"}, 4, None),
-        ({"FAIL_ON": "spdx"}, 7, None),
-        ({"ACCEPT_WRONG": "1"}, 8, "accepted another release's identity"),
+        ({"FAIL_ON": f"{SCRIPT}.sigstore.json"}, 5, None),
+        ({"FAIL_ON": "spdx"}, 8, None),
+        ({"ACCEPT_WRONG": "1"}, 9, "accepted another release's identity"),
     ],
 )
 def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
@@ -1270,13 +1335,16 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
     # The same file then goes into the release.
     answer = dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64)
     assert build_installer(tmp_path)[0].returncode == 0
+    assert stamp_script(tmp_path)[0].returncode == 0
     writing = steps_of(signing)["Write the release record"]
     assert writing["env"]["INSTALLER"] == INSTALLER_NAME
+    assert writing["env"]["SCRIPT"] == SCRIPT_NAME
     result = run_step(
         tmp_path,
         writing,
         cwd=ROOT,
         INSTALLER=INSTALLER,
+        SCRIPT=SCRIPT,
         REFERENCE=IMAGE,
         SERVICES=json.dumps(answer),
         UPDATER_SHA256=UPDATER_SHA256,
@@ -1289,19 +1357,23 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
 
 # Stand in for gh and curl after a release (#3689): record each call, answer
 # with ASSETS (none: as for a release that is not there), and "download" the
-# installer, changed if CHANGED is set, with the checksums of a whole release.
+# installer, changed if CHANGED is set, with the checksums of a whole release,
+# or the one-command script (#3215), which here has the same content.
 FAKE_FETCH = """
 gh() {
     echo "gh $*" >>"$CALLS"
     case "$1" in
         release) [ -n "$ASSETS" ] && echo "$ASSETS" ;;
-        attestation) [ -z "${FORGED-}" ] ;;
+        attestation) [ "${FORGED-}" != "$3" ] ;;
     esac
 }
 curl() {
     echo "curl $*" >>"$CALLS"
+    case "$*" in
+        *.sh) printf 'the installer%s' "${CHANGED_SCRIPT-}" >"$SCRIPT"; return ;;
+    esac
     printf 'the installer%s' "${CHANGED-}" >"$INSTALLER"
-    printf '%s  %s\\n' "$SHA256" "$INSTALLER" "$SHA256" release.json >SHA256SUMS
+    printf '%s  %s\\n' "$SHA256" "$INSTALLER" "$SHA256" "$SCRIPT" >SHA256SUMS
 }
 """
 
@@ -1331,8 +1403,9 @@ def fetch_published(tmp_path, tag=TAG, **env):
         GITHUB_OUTPUT=str(output),
         CALLS=str(calls),
         INSTALLER=INSTALLER,
+        SCRIPT=SCRIPT,
         SHA256=hashlib.sha256(b"the installer").hexdigest(),
-        **{"ASSETS": f"release.json\n{INSTALLER}", **env},
+        **{"ASSETS": f"release.json\n{INSTALLER}\n{SCRIPT}", **env},
     )
     return result, calls.read_text().splitlines(), output.read_text()
 
@@ -1349,7 +1422,12 @@ def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_pa
         ["gh", "release"],
         ["curl", "-fsSL"],
         ["gh", "attestation"],
+        # Then the one-command script (#3215).
+        ["curl", "-fsSL"],
+        ["gh", "attestation"],
     ]
+    assert f"{SCRIPT}: OK" in result.stdout
+    assert (tmp_path / "install.sh").read_text() == "the installer"
     guide = (ROOT / "docs/guides/stewardship-install.md").read_text()
     version = TAG.removeprefix("stewardship-v")
     typed = [line.strip().replace("X.Y.Z", version) for line in guide.splitlines()]
@@ -1357,10 +1435,12 @@ def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_pa
     assert f"U={url.replace(version, '$V')}" in typed
     assert calls[1].replace(url, "$U").replace(version, "$V") in typed
     assert calls[2] in typed
+    assert calls[4] in typed
     step = steps_of(install_workflow()[1])[
         "Fetch the installer that the release published"
     ]
-    (check,) = [line for line in step["run"].splitlines() if "sha256sum" in line]
+    lines = step["run"].splitlines()
+    (check,) = {line.strip() for line in lines if "sha256sum" in line}
     assert check in typed
 
 
@@ -1376,7 +1456,7 @@ def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_pa
         ({"ASSETS": "withheld"}, 1, "is a prerelease"),
         ({"ASSETS": "release.json\nSHA256SUMS"}, 1, "before releases published one"),
         ({"CHANGED": "!"}, 2, f"{INSTALLER}: FAILED"),
-        ({"FORGED": "1"}, 3, f"{INSTALLER}: OK"),
+        ({"FORGED": INSTALLER}, 3, f"{INSTALLER}: OK"),
     ],
 )
 def test_no_other_installer_is_tested(tmp_path, env, calls_made, said):
@@ -1387,6 +1467,60 @@ def test_no_other_installer_is_tested(tmp_path, env, calls_made, said):
     assert said in result.stdout and "::notice::" not in result.stdout
     assert len(calls) == calls_made
     assert not (tmp_path / "install.pyz").exists()
+
+
+def test_a_release_without_a_script_is_tested_without_one(tmp_path):
+    """One from before #3215: its installer alone, and the log says so."""
+    result, calls, output = fetch_published(tmp_path, ASSETS=f"x\n{INSTALLER}")
+    assert result.returncode == 0 and output == f"tag={TAG}\n"
+    assert len(calls) == 3 and "::notice::" in result.stdout
+    assert not (tmp_path / "install.sh").exists()
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made"), [({"CHANGED_SCRIPT": "!"}, 4), ({"FORGED": SCRIPT}, 5)]
+)
+def test_a_changed_script_is_not_tested(tmp_path, env, calls_made):
+    """Its checksum, then who made it; the step fails, so no other one runs."""
+    result, calls, _ = fetch_published(tmp_path, **env)
+    assert result.returncode != 0 and len(calls) == calls_made
+    assert not (tmp_path / "install.sh").exists()
+
+
+# Stand in for gh with the newest release's files, and for its python3.
+FAKE_NEWEST = """
+gh() {
+    case "$2" in
+        view) echo "$ASSETS" ;;
+        download) mkdir -p "$7" && printf 'the installer' >"$7/$5" ;;
+    esac
+}
+"""
+
+
+def test_a_branchs_script_is_stamped_for_the_newest_release(tmp_path):
+    """And for the installer that release published, which is signed (#3215);
+    for a release without one, none is made."""
+    step = steps_of(install_workflow()[1])[
+        "Stamp the one-command script for the newest release"
+    ]
+    assert step["if"] == "${{ steps.published.outcome == 'skipped' }}"
+    run = step["run"].replace("/usr/bin/python3", shlex.quote(sys.executable))
+    for assets, made in (("release.json", False), (f"x\n{INSTALLER}", True)):
+        result = run_step(
+            tmp_path,
+            {"run": FAKE_NEWEST + run},
+            cwd=ROOT,
+            PYTHONPATH="src",
+            TAG=TAG,
+            ASSETS=assets,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (tmp_path / "install.sh").exists() == made
+        assert ("::notice::" in result.stdout) != made
+    text = (tmp_path / "install.sh").read_text()
+    built = hashlib.sha256(b"the installer").hexdigest()
+    assert f"installer_sha256='{built}'" in text and f"/{TAG}/" in text
 
 
 def test_the_end_of_a_release_starts_the_whole_install_test():

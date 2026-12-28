@@ -264,6 +264,20 @@ class WorklistQuery:
         return replace(self.selection(), state="unresolved")
 
 
+# Who reads a request's notes, said under each (#4060). Its Ministry's leaders
+# read all but one kind: Staff's undo of an entry or a confirmation that keeps
+# the decision (``KEPT_UNDO``). A leader is never offered that undo, nor told of
+# the mark (#1160).
+NOTE_READERS = "The Ministry's leaders can read this note."
+UNDO_NOTE_READERS = (
+    "The Ministry's leaders can read this note, unless it only undoes Entered by "
+    "hand or Confirmed."
+)
+LEADER_NOTE_READERS = (
+    "Staff, Administrators and the Ministry's other leaders can read this note."
+)
+
+
 def is_leader(principal):
     """Whether the reader is a Ministry leader only (not Staff)."""
     return not allows(principal, Capability.MINISTRY_FOLLOWUP)
@@ -1203,6 +1217,8 @@ def worklist_context(
         # A roster tick records no note, so its dialog shows none.
         silent=SILENT,
         add_body=ADD_BODY,
+        note_readers=LEADER_NOTE_READERS if leader else NOTE_READERS,
+        undo_note_readers=LEADER_NOTE_READERS if leader else UNDO_NOTE_READERS,
         testing=testing,
         # A leader sees only published contact details in Testing.
         testing_template="stewardship/components/testing-contacts.html"

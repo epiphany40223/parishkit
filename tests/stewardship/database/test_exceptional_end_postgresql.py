@@ -286,6 +286,9 @@ def test_unapplied_exceptional_abort_recovers_after_file_failure(
     )
     from parishkit.stewardship.campaigns.models import CampaignConfigurationAbort
 
+    class Killed(BaseException):
+        """The installer's process ends here: no handler of its own runs."""
+
     store, campaign, actor = draft_campaign(tmp_path)
     original = store.active()
     with campaign_clock(campaign.active_configuration.starts_at):
@@ -295,7 +298,7 @@ def test_unapplied_exceptional_abort_recovers_after_file_failure(
         def interrupted(materializer, digest):
             """Crash after durable YAML selection, before database activation."""
             materializer.checkpoint("yaml_activated")
-            raise RuntimeError("synthetic interruption")
+            raise Killed("synthetic interruption")
 
         original_checkpoint = DatabaseMaterializer.checkpoint
 
@@ -312,7 +315,7 @@ def test_unapplied_exceptional_abort_recovers_after_file_failure(
                 )
             else:
                 patch.setattr(DatabaseMaterializer, "activate", interrupted)
-            with pytest.raises(RuntimeError, match="synthetic interruption"):
+            with pytest.raises((RuntimeError, Killed), match="synthetic interruption"):
                 install_request(
                     store,
                     request_id=request.request_id,

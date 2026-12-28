@@ -306,6 +306,54 @@ def test_a_refused_apply_names_the_change_inside_the_dialog(
     assert page.url == component_origin + "/production-scheduled"
 
 
+def test_a_busy_site_keeps_the_reason_and_apply(page, component_origin):
+    """Another change is being applied at that moment (#4099): the dialog says
+    so, Apply stays available, and choosing it again sends the same reason."""
+    from playwright.sync_api import expect
+
+    from parishkit.stewardship.web.refusals import SiteBusy, unavailable_response
+
+    page.goto(component_origin + "/production-scheduled")
+    posts = posted(page)
+    refused = []
+
+    def busy_once(route):
+        """Refuse the first Apply as the view does; pass everything else."""
+        body = route.request.post_data or ""
+        if route.request.method != "POST" or "action=cancel" not in body or refused:
+            route.continue_()
+            return
+        refused.append(body)
+        route.fulfill(
+            status=409,
+            body=unavailable_response(SiteBusy()).content.decode(),
+            content_type="application/json",
+        )
+
+    page.route(component_origin + PRODUCTION, busy_once)
+    page.get_by_role("button", name="Cancel go-live").click()
+    dialog = page.get_by_role("dialog", name="Cancel go-live?")
+    reason = dialog.get_by_label("Reason for cancelling go-live")
+    reason.fill("Fix dates")
+    apply = dialog.get_by_role("button", name="Apply")
+    apply.click()
+    expect(dialog.get_by_role("alert")).to_have_text(
+        "Another change is being applied at this moment, so nothing was done. "
+        "Try again in a few seconds."
+    )
+    expect(apply).to_be_enabled()
+    focused(apply)
+    expect(reason).to_have_value("Fix dates")
+    # Apply still waits for a reason while the refusal shows.
+    reason.fill("  ")
+    expect(apply).to_be_disabled()
+    reason.fill("Fix dates")
+    expect(apply).to_be_enabled()
+    with page.expect_navigation(url=component_origin + GO_LIVE):
+        apply.click()
+    assert len(posts) == 3 and posts[2] == posts[1] == refused[0]
+
+
 def answer_reads(page, component_origin, status, body):
     """Answer every later GET of /production-scheduled (the region's status
     read) with ``status`` and the JSON ``body``; the first load goes

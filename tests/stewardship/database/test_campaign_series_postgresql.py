@@ -19,7 +19,6 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 
-from parishkit.config import ConfigError
 from parishkit.stewardship.accounts import integration_selection, request_patch
 from parishkit.stewardship.accounts import users_upgrade as upgrade
 from parishkit.stewardship.accounts.authority import parse_version
@@ -365,9 +364,8 @@ def test_an_activation_dropping_the_series_section_is_refused(tmp_path, monkeypa
                 }
             ],
         )
-    # As for a refused conversion, the deployment fails closed on v11.
-    with pytest.raises(ConfigError):
-        coherent_configuration(store)
+    # As for a refused conversion, the file is taken back: the site stays on v11.
+    assert coherent_configuration(store) and store.active() == version
     assert active_schema() == SCHEMA
 
 

@@ -12,13 +12,16 @@ service would never write, and who may see the page.
 import csv
 import io
 from dataclasses import asdict
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
+from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
@@ -31,6 +34,7 @@ from parishkit.stewardship.reports.pledge_review import (
     read_items,
     version_of,
 )
+from parishkit.stewardship.reports.pledge_review_views import HEADINGS
 from parishkit.stewardship.web.review_worklist import StaleDecision, WorklistDecision
 
 from ..policy_factory import address
@@ -538,7 +542,7 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
             {"stage": "to_enter_by_hand", "search": "", "format": "csv"},
         )
         assert response.status_code == 200
-        rows = list(csv.reader(io.StringIO(body.decode())))
+        rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
         assert rows[0][:3] == ["Family", "ParishSoft status", "Family DUID"]
         assert len(rows) == 2
         # ParishSoft annual pledge (#1704) is blank before any refresh check;
@@ -552,6 +556,24 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
             "To enter by hand",
             "Accepted",
         ]
+        # The XLSX holds the amount as a number and the time as a date, and
+        # names the parish, campaign and time zone (#4067).
+        response, body = search(
+            browser,
+            reverse("admin:pledges_to_enter_export"),
+            {"stage": "to_enter_by_hand", "format": "xlsx", "timezone": "Asia/Tokyo"},
+        )
+        assert response.status_code == 200
+        book = load_workbook(io.BytesIO(body))
+        cells = dict(zip(HEADINGS, list(book["Pledges"].iter_rows())[1], strict=True))
+        assert cells["Annual pledge to enter"].value == 1234.5
+        clock = submission.submitted_at.astimezone(ZoneInfo("Asia/Tokyo"))
+        # A cell holds whole milliseconds.
+        apart = cells["Submitted"].value - clock.replace(tzinfo=None)
+        assert abs(apart) <= timedelta(milliseconds=1)
+        details = dict(book["Report information"].iter_rows(values_only=True))
+        assert details["Display time zone"] == "Asia/Tokyo"
+        assert details["Parish"] and details["Campaign"]
     # An Edit value the server refuses is answered at its field.
     decide(harness, staff, "back_to_review", [submission])
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):

@@ -1504,7 +1504,10 @@ The view's answer maps in this order, and the first match wins:
   are `invalid`; the page's out-of-date refusal, or an expired or stale
   preview token, is `stale_version`; a page or record not available now
   (an unknown task or campaign, no current campaign, a 404) is
-  `not_available`. After a `post`, a page that draws its refusal in place
+  `not_available`, and so is an action that met another change being
+  applied and did nothing (`error.reason` `site_busy`,
+  [#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
+  After a `post`, a page that draws its refusal in place
   also gives its own reason in `error.reason`, such as `stale_page`. A
   refused `get` takes its code from its status, as a `post` does (400
   `invalid`, 409 `stale_version`), but three pages that are unavailable

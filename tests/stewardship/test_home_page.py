@@ -61,6 +61,12 @@ def text(html, marker):
             "2 background tasks failed in the past 24 hours.",
         ),
         (
+            "new_leaders",
+            "data-home-new-leaders",
+            "1 new Ministry leader in ParishSoft can't sign in yet.",
+            "2 new Ministry leaders in ParishSoft can't sign in yet.",
+        ),
+        (
             "automation_pending",
             "data-home-automation",
             "1 automation notice to acknowledge.",
@@ -138,6 +144,21 @@ def test_a_stopped_send_stands_by_its_urgency(kind):
     assert html.count("data-home-stopped-send") == 1
     places = [html.index(f"data-home-{name}") for name in order]
     assert places == sorted(places)
+
+
+def test_new_leaders_are_information_that_leads_to_their_import():
+    """A parish may leave a leader out on purpose (#4064), so the line is no
+    warning: it comes after the warnings, first of what waits for a decision,
+    and links the tab that imports them. It alone draws the row."""
+    html = home(
+        {"ministry_catalog": gone(1), "new_leaders": 2, "automation_pending": 1}
+    )
+    assert '<li class="notice notice-info" data-home-new-leaders>' in html
+    assert '<a href="/admin/users/?tab=leaders">See Leaders to add</a>' in html
+    order = ("missing-ministries", "new-leaders", "automation")
+    places = [html.index(f"data-home-{name}") for name in order]
+    assert places == sorted(places)
+    assert 'class="home-alerts"' in home({"new_leaders": 1})
 
 
 def gone(count, campaign_id="c"):
@@ -783,23 +804,6 @@ def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
 @pytest.mark.parametrize(
     ("trouble", "level", "words"),
     [
-        # Settings the updater cannot use (#3214).
-        (
-            ("settings_copy", LOOKED),
-            "warning",
-            f"Warning When the server last looked ( {LOOKED_TEXT} ), its update "
-            "settings were missing or could not be used, so it goes by the last "
-            "ones that worked. Ask your IT person to put the update settings right "
-            "on the server. See Updates",
-        ),
-        (
-            ("settings_barred", LOOKED),
-            "warning",
-            f"Warning When the server last looked ( {LOOKED_TEXT} ), it could not "
-            "use its update settings, so it installs no updates, not even security "
-            "fixes. Ask your IT person to put the update settings right on the "
-            "server. See Updates",
-        ),
         (
             ("held",),
             "danger",
@@ -877,8 +881,9 @@ def test_update_trouble_is_one_needs_attention_line(trouble, level, words):
     found = update_status.Trouble(*trouble)
     html = updates_home("known", None, LOOKED, INSTALLED, True, found)
     assert text(html, "data-home-update-trouble") == words
-    # Only for the settings: the page sends any other trouble back to Home.
-    assert (SEE_UPDATES in html) == trouble[0].startswith("settings_")
+    # Only for the settings (test_update_settings_fault.py): the page sends any
+    # other trouble back to Home.
+    assert SEE_UPDATES not in html
     assert f'<li class="notice notice-{level}" data-home-update-trouble' in html
     assert html.count('class="home-alerts"') == 1
     assert html.count("data-home-updates") == 1

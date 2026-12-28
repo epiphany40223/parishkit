@@ -76,6 +76,12 @@ has one fixed page; the reason within a kind is never shown:
    [isn't counted as a failed one](../architecture/spec.md#identity-and-session-security)
    for about five minutes more
    ([#4025](https://github.com/epiphany40223/parishkit/issues/4025)).
+   When the token's times are
+   [too far from the server's clock](../architecture/spec.md#identity-and-session-security)
+   ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)), the same
+   heading has the one true reason instead: "The date and time on this site's
+   server don't match Google's, so signing in with Google didn't complete. Tell
+   the parish office: the server operator needs to correct them."
 3. A sign-in `429` says how long to wait
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a
@@ -2254,8 +2260,9 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ParishSoft" links, with "See which", the panel of
    [Ministry catalog changes](#catalog-change-notice) lower on Home, only
    while the campaign's Ministries can still change
-   ([#3885](https://github.com/epiphany40223/parishkit/issues/3885)); "N
-   automation notices to acknowledge" links the
+   ([#3885](https://github.com/epiphany40223/parishkit/issues/3885)); "N new
+   Ministry leaders in ParishSoft can't sign in yet." links Leaders to add
+   (below); "N automation notices to acknowledge" links the
    notices on [Automation access](../admin-automation/spec.md) (each
    Administrator's own); and undecided held emails link
    [Held emails](#restore-release). An integration
@@ -2263,7 +2270,7 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, a campaign not live near its
    start, a stopped invitation, missing campaign Ministries, an unfinished key
-   switch) shows its state word and icon; the notices and
+   switch) shows its state word and icon; the new-leader, notices and
    held-email lines are information notices, with no state word or icon
    (#2757).
    **Not live near its start**
@@ -2314,6 +2321,36 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    - **Cost.** A campaign where no send was ever stopped costs Home no further
      query. With several stopped sends, the offer reads each until one can be
      sent.
+
+   **New Ministry leaders**
+   ([#4064](https://github.com/epiphany40223/parishkit/issues/4064)): "3 new
+   Ministry leaders in ParishSoft can't sign in yet." ("1 new Ministry leader
+   …"), with "See Leaders to add", which links
+   [that tab](#parishsoft-ministry-leaders-without-a-user), for those who may
+   import there.
+   - **Who counts.** A person on that tab whom a refresh brought there in the
+     past 7 days, the time for which Home shows
+     [Ministry catalog changes](#catalog-change-notice) too: every leader role
+     they hold in the campaign's Ministries became current in that time; or they
+     had no usable email before; or their email changed, and only the old one is
+     a user's, so that they no longer see their Ministries. A leader who gets
+     one more Ministry isn't new, nor is one whose role is only edited, such as
+     given an end date. A role with another start date is another role.
+   - **People, not rows.** Somebody who is a user by any of their addresses
+     isn't counted, though the tab keeps a row for the other address. Two
+     people who share an address count as two.
+   - **It ends** once they are imported, or by itself after the 7 days. The
+     site has no way to record that a leader is left out on purpose, and
+     the tab lists such a leader for good. A count of the whole tab would
+     then stand on Home every day, so the line tells of what is new and the
+     tab's own number keeps the total. For the same reason it is an
+     information line, never a warning.
+   - **Not counted:** leaders who come with a change of the campaign's
+     Ministries or leader roles, as the Administrator who makes it sees them on
+     the tab; and somebody whose Member or Family record became active again,
+     since their roles and address are older.
+   - **When.** In a draft, scheduled, open or closed campaign that asks about
+     Ministries.
 
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
@@ -2453,12 +2490,12 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    a newer one runs. A report that cannot be used is a warning as well.
    *Proposed (#3214):* so are update settings that the updater cannot use
    ([P-9](../../host-tooling/spec.md#timer-and-policy)): it goes by its last
-   good copy, or without one installs nothing. That comes before a failed
+   good copy, or without one installs nothing, which is an error (the danger
+   notice), since a person must act. That comes before a failed
    update, whose mark can stay for weeks, and after all else; but when nothing
    is installed, also before an update put off or without an answer, whose
-   marks then stay as well. It is not said
-   of a server whose settings nobody ever wrote, nor of good ones saved since
-   the updater last looked, and it sends no alert. It links
+   marks then stay as well. It sends no alert. Its words, and when it is said,
+   are [the same on every page](#settings-the-server-cannot-use), and it links
    [Updates](#updates). *Proposed (#4014):* where
    updates wait until off-site copies are set up, the line of a server that
    could not install updates says that it installs none until then, with the
@@ -2680,11 +2717,12 @@ the 24-hour count and the campaign Families with a response ride on the
 Responses statement; the days left are computed from the campaign's dates
 and the snapshot's clock; the failed-task line is one count where the list
 was one query; and the automation notice line is one count where the panel
-was two. The Ministries without a leader (#3801) are one count, read only
-when their fact may show. It reads the records itself rather than through
-the tab's function, whose audit event would be written at every view of
-Home; a PostgreSQL test holds the count to the tab. It turns JIT off first,
-for the rest of Home's snapshot, as the
+was two. The Ministries without a leader (#3801) and the new Ministry leaders
+(#4064) are one query, read only while the current campaign asks about
+Ministries. It reads the records itself rather than through the tabs'
+functions, whose audit events would be written at every view of Home;
+PostgreSQL tests hold both counts to their tabs. It turns JIT off first, for
+the rest of Home's snapshot, as the
 [leaders definition](../data/spec.md#ministry-leaders) does. Home no longer
 reads the unreachable-Family count or the off-site copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
@@ -3870,6 +3908,12 @@ behind it are applied. The page then says in red that the key change did not
 finish within an hour and is not undone yet, for Google Workspace mail and
 Slack that nothing saved with the key was applied, and to ask the server
 operator to check the part of Stewardship that installs keys. The line has no Dismiss and stays until the change is undone.
+Once a Google Workspace change is undone, the line says that Google may not
+have been reached or that the server's date and time may be wrong, and to have
+them checked before trying again: with a wrong clock, Google's answer
+[says nothing about the key](../background-processing/spec.md#sending-through-the-workspace-smtp-relay),
+so the check is repeated until the deadline
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
 Settings can be changed meanwhile; a line in the key field's place says that a
 new key can't be saved, and a Review from another tab is refused with that
 reason. If the new key may already be in place, the line also says what is
@@ -5133,7 +5177,14 @@ of a removed Ministry is left out, and the Family is told on the Thank You page
 sent. With a Ministry to remove, the review also says "A Family that submits
 while a Ministry is removed is left out of Memberships to renew for it, even if
 you add it back.": [that report](../reports/spec.md#memberships-to-renew) reads
-a Family's latest response under the configuration it was submitted with.
+a Family's latest response under the configuration it was submitted with. For the
+same reason, the review of a Ministry to add says "A Family that submitted while a
+Ministry was not on the form is left out of Memberships to renew for it, until it
+submits again. Look up those memberships in ParishSoft, and decide which to renew."
+([#4079](https://github.com/epiphany40223/parishkit/issues/4079)). It says so only
+when some Family's latest response came without an added Ministry in which the
+current ParishSoft data has a membership with an end date, by the roles that
+count: otherwise there is nothing to renew.
 
 The last Ministry can't be removed. With Ministry stewardship on, Campaign
 settings refuses an empty list at the field, on a draft and on a live campaign,
@@ -7214,6 +7265,9 @@ switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
 sent: Families who already got it are not sent it again. A schedule whose
 send failed for every Family stays with the others, since nobody got it.
+The section says that the change waits while an email of one of them is still
+being sent or marked Not sure it arrived. After Apply, Change status
+[says so too](../ui-conventions/spec.md#review-apply-and-change-status).
 When the new text of an email whose send time has passed goes out to the
 Families still owed it, the review
 [says so first](#a-send-time-already-past).
@@ -7537,7 +7591,8 @@ while shut:
 **The whole text.** Two quiet buttons stand after the form on Pages and emails:
 
 - **Reset to the default text** (or **Start from the default text**) fills in
-  the default, unsaved. While the form holds typing it asks first, "Replace
+  this release's default, unsaved, also where the saved text is an
+  [earlier default](../data/spec.md#content-and-email-templates). While the form holds typing it asks first, "Replace
   what you have typed?", with **Keep what I typed** taking focus.
 - **Delete this email**, or **Remove this page's text** on a page, is a form of
   its own that posts only the removal, never what was typed or the banner
@@ -9123,7 +9178,12 @@ digest the page or dialog was built from. The final confirmation token,
 which the SQL confirmation guard requires to be at most 5 minutes old, is
 minted at the Confirm Production dialog's Apply from that re-checked
 preview, so the guard's limit never reaches the Administrator however long
-the dialog stays open. A real change is refused with a message that names
+the dialog stays open. An action on any of these steps that meets another
+change being applied at that very moment does nothing and
+[says so](../ui-conventions/spec.md#accessibility-and-client-behavior); a
+dialog's Apply can then be chosen again with what was typed
+([#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
+A real change is refused with a message that names
 it and shows the updated step, never "Check this value.":
 
 - "People or settings changed since this preview, so nothing was confirmed."
@@ -9547,7 +9607,15 @@ unavailable with that reason, as the
 [prerequisite gates](../ui-conventions/spec.md#prerequisite-gates) convention
 requires. A preview or confirmation the server refuses because the check is
 missing or has run out draws the page again with that reason, never the
-generic "This information changed" page. Resume is refused
+generic "This information changed" page. So does a preview or confirmation
+of a pause, a resume or a held-message resolution that meets another change
+being applied at that very moment: nothing was done, the page
+[says so](../ui-conventions/spec.md#accessibility-and-client-behavior), and
+the form keeps its reason and choices to be previewed again
+([#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
+No page can be drawn between the installer's switch of the settings file and
+its activation, so the drawing is tried again for at most 3 seconds; after that
+the error page says the same. Resume is refused
 while any message is still being handed to the mail service or not sure it
 arrived (resolve those first, as above), while a Family group is blocked or a
 report is still being prepared, and, after a direct activation, until the
@@ -10134,7 +10202,10 @@ send moves; the outcome line says how many emails it cancelled. A preview
 lasts five minutes. An expired preview, a send that changed (a schedule
 edit made a new revision, the mode changed or the send finished) or a
 stop already made is refused in place with its error code, and the preview
-must be requested again. A preview made by another Administrator is refused
+must be requested again. So is a stop confirmed at the very moment another
+change is being applied
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)); it says
+so. A preview made by another Administrator is refused
 in place as theirs; any other permission refusal is the usual closed
 refusal. A sign-in that ended before the stop was recorded, including one
 the database's own check finds ended after the page's checks passed, is
@@ -12410,7 +12481,9 @@ case-insensitive, as sign-in matches). When several leader Members list one
 address, it is one row: the Member that the
 [Name default order](#name-from-parishsoft) puts first gives the Name and
 Member DUID, and Ministries led is the union, as their sign-in scope would
-be. Leaders with no usable email are not rows; a muted line under the table
+be. The tab has no way to leave somebody out for good;
+[Home](#home-page) counts only those who are new. Leaders with no usable email
+are not rows; a muted line under the table
 counts them, since they cannot sign in or be imported, and says that the
 Ministries page's [Leaders tab](#ministry-leaders-tabs) names them.
 
@@ -13790,8 +13863,19 @@ Confirmed, which keeps the decision, and its note are left out of a leader's
 Last decision, which stays the decision it kept, and of the request's
 history, whose pages stay full
 ([#3751](https://github.com/epiphany40223/parishkit/issues/3751)); one that
-opens the request again is shown. Their page help and the Contact status
-field's help say Staff enter roster changes in ParishSoft, where Staff and Admin read
+opens the request again is shown. Leaders read every other note on their
+Ministries' requests, with its writer, so each place that takes one says who
+reads it, in a line under the note that is always there and that its field is
+described by ([#4060](https://github.com/epiphany40223/parishkit/issues/4060)).
+Staff and Administrators read "The Ministry's leaders can read this note." in
+Edit's and Add's dialogs, with ", unless it only undoes Entered by hand or
+Confirmed" in the decision and bulk dialogs, which also undo those; "The Ministry's leaders
+can't read this note." in the request page's undo of the tick; and "The
+Ministry's leaders can read Notes and What happened." on the request page's
+form. A leader reads there that Staff, Administrators and the Ministry's other
+leaders can. The Family hub and Review one at a time draw the same dialogs. The
+other review lists, which leaders can't open, say nothing. Leaders' page help
+and the Contact status field's help say Staff enter roster changes in ParishSoft, where Staff and Admin read
 "enter the change in ParishSoft by hand". Ministry leaders never see the roster rows
 either. A Family's response never ends a ticked request
 ([Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)),
@@ -15491,6 +15575,9 @@ reason ends (if known), and a link to act on it:
 - **Held at Gmail's sending limit**, until the time shown.
 - **Paused after a mail outage**, until the time shown, linking the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage).
+  Its toggletip, and the `sender_outage` problem's sentence, say that if it
+  keeps happening the server operator should first check the server's date and
+  time ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
 - **The mail sender is halted** or **not running:** see the
   [mail sender panel](#mail-sender-panel).
 - **The Family links are not made yet:** the Testing draft campaign has no
@@ -15880,6 +15967,11 @@ This panel answers "what is running?" (ADM-40):
   ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). Then the
   version that waits, when Home names one, in a sentence. No problem of this
   tile's either;
+- *Proposed ([#4058](https://github.com/epiphany40223/parishkit/issues/4058)):*
+  a notice, warning or error, that the server can't use the saved update
+  settings, in [the words of every page](#settings-the-server-cannot-use). It is
+  there even while Home's one line about updates says something graver. The
+  tile stays Working, since Home would else count a problem beside its own line;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
 - the server's [free disk space](#free-disk-space);
@@ -16270,8 +16362,14 @@ and stores the helper's outcome, which is one of three:
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.
-- **Unavailable:** an outage, the time limit, or a failure the check could
-  not explain.
+  The page's first advice is to check the server's date and time, since a wrong clock
+  can make Google refuse a good key.
+- **Unavailable:** an outage, the time limit, a failure the check could not
+  explain, or a sign-in that Google refused only for its times, because
+  [the server's clock is wrong](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
+  The three outcomes are fixed in the database, so the page's words for this one
+  name the server's date and time among the causes, to be checked first.
 
 The check sends nothing, so it runs while the consumers are halted, and
 only then: the main process claims a request only while a mail consumer in
@@ -16907,26 +17005,29 @@ holds no settings. An Administrator changes the settings here too.
   the settings do unless the server is known to go by them.
   1. Automatic updates are not set up.
   2. An update waits for a person, so nothing more is installed.
-  3. The server last read its settings more than an hour ago. This comes before
+  3. The server [cannot use the saved settings](#settings-the-server-cannot-use),
+     and goes by earlier ones or installs nothing; but if it last looked more
+     than an hour ago, only where a save here ends that.
+  4. The server last read its settings more than an hour ago. This comes before
      any comparison, since a run of long ago says nothing of now.
-  4. The settings file cannot be read here, though the server read it.
-  5. The settings' directory is not one that the updater trusts.
-  6. The server cannot use the settings and has no earlier ones: it installs
-     nothing until they are put right.
-  7. The server goes by earlier settings, not the saved ones.
-  8. Updates have another problem, which Home names.
-  9. The settings are of a newer version's form.
-  10. The server has not read the last save yet.
-  11. The server has not said which settings it uses.
-  12. Updates would be installed, but wait until off-site backup copies are set
+  5. The settings file cannot be read here, or is not found, though the server
+     read it when it last looked.
+  6. The settings' directory is not one that the updater trusts, and the server
+     has not said which settings it uses.
+  7. Updates have another problem, which Home names.
+  8. The settings are of a newer version's form.
+  9. The server has not read the last save yet, also when it says the same as
+     the settings the server goes by.
+  10. The server has not said which settings it uses.
+  11. Updates would be installed, but wait until off-site backup copies are set
       up ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)), with
       Home's link.
-  13. What the settings do: updates are installed, not installed by the server
-      itself, held, or not looked for; and, if so, that nobody saved them, or
-      that the saved ones are damaged or gone.
+  12. What the settings do: updates are installed, not installed by the server
+      itself, held, or not looked for; and, if so, that nobody saved them.
 
-  Where the saved settings are damaged and the form is below, 6 and 11 say to
-  save good ones there; without the form, they name the IT person.
+  Where the form is below and a save there helps, 3, 5 and 10 say to save good
+  settings; what is left for the IT person follows under Ask IT. So nothing
+  that cannot be used ever reads as "updates are on".
 - **The facts** are the installed version, the version that waits, in the words
   and by the rule of [Home's updates line](#home-page) ("none to show" where
   Home names none), the last check, the last update,
@@ -16977,6 +17078,43 @@ holds no settings. An Administrator changes the settings here too.
 - **See past updates in System logs**, a link below the status part, opens
   System logs with [Server updates](#activity-groups) chosen. It is always
   there, also where nothing was recorded yet.
+
+### Settings the server cannot use
+
+*Proposed ([#4058](https://github.com/epiphany40223/parishkit/issues/4058)).*
+[Home](#home-page), System health's Version and services and
+[Updates](#updates) say it by one function (`update_notes.settings_fault`), in
+one order: what is so, what an Administrator can do, and last, under **Ask IT**,
+what only somebody at the server can.
+
+- **What is so:** "The server can't use the saved update settings", or that they
+  are gone, or, where the site has no directory it can write in to look, that they
+  "can't be read or found"; and either "The server goes by the last ones that worked" (a
+  warning) or, with no good copy, "The server installs no updates, not even
+  security fixes" (an error). Home and System health add when it last looked,
+  which Updates has among its facts.
+- **What to do:**
+
+  | What is at the file's place | An Administrator | Ask IT |
+  |---|---|---|
+  | Nothing, though settings were saved; or a file that is damaged, empty or too large, of the wrong owner or rights, or a link | Saves good settings on Updates, which replaces it | If it comes back, the update log says why |
+  | Any of these, but the site can't write there: the directory has the wrong owner or rights or is missing, or another directory has the file's name | Nothing | The deployment guide's steps |
+  | Settings of a newer version's form | Nothing: they are never replaced here | Update the site, or write them again |
+  | Settings that this site finds good, which the updater still refuses, such as for a directory above, or a time zone that the server lacks | Nothing | The update log says why |
+
+- **When it is not said.** Not of a server without the updater, nor of one whose
+  updater has not reported settings, such as a new one; not of a server where
+  nobody ever saved settings, which the updater's `next` tells from one that
+  installs nothing
+  ([The settings in force](../../host-tooling/spec.md#logging-and-status)); and
+  not of good settings that the updater has not looked at yet, for up to 15
+  minutes, of which Updates says only that they are not used yet: ones saved since
+  it last looked, or a file put there by hand, whatever its time, where the
+  updater's default was not barred.
+- **Accepted:** with no time-zone database the updater reports no settings, so
+  Updates can't tell whether updates are on, and Home's line about missing checks
+  comes after three days
+  ([P-6](../../host-tooling/spec.md#timer-and-policy)).
 
 ## Logs
 

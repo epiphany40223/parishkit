@@ -205,8 +205,26 @@ dedicated installer renders and schema/cross-reference-validates a candidate,
 writes/fsyncs an immutable version document, prepares its database
 materialization, atomically switches the active YAML manifest, and then
 activates the matching database snapshot. Only after both sides report the same
-digest does the UI call the request applied. A crash is recovered idempotently
-from the request, prepared snapshot, and active-manifest digest. While they
+digest does the UI call the request applied.
+
+From just before the switch until the activation has ended, the installer's
+session holds the [work-order lock](#work-order-lock-scope), and it checks the
+candidate once more under it
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)). So no
+batch of emails can begin in between that would make the database refuse to
+replace its schedule; a change that finds an email being sent waits, with the
+manifest untouched. If the activation fails for any other reason, the
+installer selects the previous manifest again, and the request stays
+`prepared` and is tried again, unless the refusal is recorded as final. When
+the database goes on refusing a change that passes every check for 15 minutes,
+the installer records it as failed, so that it no longer holds up later
+changes; waiting for an email and a database that can't be reached don't
+count. In each case the site goes on with the settings it had.
+
+A crash is recovered idempotently
+from the request, prepared snapshot, and active-manifest digest: the next pass
+activates the selected version or, when the database refuses it, selects the
+previous one again. While they
 differ, readiness and configuration-dependent mutations/background work fail
 closed; no process silently chooses one copy. Rollback creates and applies a
 new YAML version derived from a prior version rather than mutating history.
@@ -334,7 +352,12 @@ Administration authentication uses Google through django-allauth with OAuth
 authorization code flow, state, nonce, and PKCE. Only a Google-verified email is
 accepted. The stable Google `sub` identifies the external account; normalized
 email is re-evaluated against the current Admin portal users on every login
-and privileged request. Password, recovery, signup, and non-Google authentication endpoints
+and privileged request. Google's identity token must carry Google's RS256
+signature, this site's client as its audience, Google as its issuer and the
+sign-in's own nonce. Its times (`iat`, `exp`, and `nbf` if present) may differ
+from the server's clock by up to 60 seconds, as in Sync
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)): the library
+allows no difference, so that a clock one second slow refused everybody. Password, recovery, signup, and non-Google authentication endpoints
 are disabled. The only exception is the
 [local test sign-in](../local-environment/spec.md#local-test-sign-in), which
 exists only in the LOCAL deployment profile. An
@@ -379,6 +402,16 @@ an address that reached its ten gets no callback through, whoever sends it. A
 callback reaches Google only with the one-use state of an initiation, so each
 account tried uses up one initiation, counted at the address that made it. The
 deployment-wide detector counts signed-but-denied callbacks too.
+
+A callback refused only for the time in its token counts nowhere
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)): neither
+toward its address's ten nor in the detector. The server's clock is at fault,
+and with it off every sign-in is refused, so ten tries would lock the network
+out as well. This opens no way to guess: the signature is checked before the
+times, so only a token that Google signed gets there, and each try used up one
+counted initiation. It leaves the anonymous `admin_login_denied` sample and one
+WARNING in the process log, `sign_in_refused_for_clock`
+([categories](../../../guides/stewardship-operational-alerts.md#process-log-warning-categories)).
 
 Somebody who goes Back to Google's list of accounts and chooses again sends a
 state that is already used up
@@ -1581,6 +1614,12 @@ switch back since #2520: one hold of the lock covers several messages and aims
 to stay within 0.75 seconds. The per-message steps above remain for a message
 that a batch cannot finish, and for all sending (not planning or preparing)
 while the operator's `per_message` transport fallback is on.
+
+The configuration installer holds the lock once for each change, from its last
+check before the YAML switch until the activation has ended
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)). In
+a test with one prepared email it lasted under 0.1 seconds; it grows with the
+emails still waiting, which the activation cancels one by one.
 
 #### Invariants
 

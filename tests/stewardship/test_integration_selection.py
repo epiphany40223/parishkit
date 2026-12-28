@@ -568,6 +568,28 @@ def test_the_page_says_when_a_key_change_was_given_up_on(
     assert "abandoned" not in credentials.DISMISSIBLE
 
 
+@pytest.mark.parametrize("target", sorted(SETTINGS))
+def test_an_undone_google_key_change_names_the_servers_clock(monkeypatch, target):
+    """Google gives no verdict on a key while the clock is wrong (#4066), so
+    the change runs out of time; no other key has that cause."""
+    now = timezone.now()
+    row = pending_change(target, "expired", None, now=now, late=True)
+    row.updated_at = now
+    rows = Rows([row])
+    monkeypatch.setattr(rows, "order_by", lambda *names: rows, raising=False)
+    monkeypatch.setattr(rows, "filter", lambda **wanted: rows, raising=False)
+    monkeypatch.setattr(credentials, "SecretReplacementRequest", rows)
+    monkeypatch.setattr(credentials, "_dismissed", lambda row: False)
+    record = {
+        "id": str(uuid4()),
+        "values": {"kind": target, "credential_fingerprint": KEY, "settings": {}},
+    }
+    line = credentials.summary(target, record)
+    words = str(line.message)
+    assert line.kind == "failed" and "so it was undone" in words
+    assert ("date and time" in words) == (target == "google_workspace")
+
+
 @pytest.mark.parametrize(
     ("late", "installed", "logged"),
     [(True, True, 1), (True, False, 0), (False, True, 0)],

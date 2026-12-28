@@ -65,11 +65,21 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   starts a reply line, never by prose elsewhere in it: `5.4.5` on a 5xx
   reply (the daily user sending limit, at any stage), `421 4.7.x` (Gmail
   closing the connection for a sending rate) and `454 4.7.x` in reply to
-  AUTH (login rate). Three exceptions read Google's wording, because it shares
+  AUTH (login rate). Some exceptions read Google's wording, because it shares
   one code. `550 5.7.1 Daily SMTP relay sending limit exceeded for this
   customer` is the organization's daily limit, treated as the user's (#3747).
   `450 4.2.1 Peak SMTP relay limit exceeded for customer` is its peak rate,
   treated as a rate limit at any stage.
+  Any 4xx or 5xx that says "rate limited", such as `550 5.7.1 This email has
+  been rate limited` or `451 4.7.24`, is a rate limit too (#4093): of the
+  mailbox before `RCPT`, and of that one message (`"message"`, below) in reply
+  to RCPT or DATA, except a `421 4.7.x` to RCPT, which holds all mail. A reply
+  to DATA that the recipient is receiving too much mail (`450 4.2.1`, `550
+  5.2.1`) is that mailbox's own limit (`"recipient"`, kept as `message` in the
+  send statistics): only that message waits. In reply to RCPT it stays that
+  address's temporary refusal, and the Family's other addresses get the
+  email. `550 5.7.28`, which says that mail "has been blocked", stays
+  a refusal.
   And `454 4.7.0 Cannot
   authenticate due to a temporary system problem` (Gmail) or `454
   4.7.0 Cannot sign in due to a temporary problem or too many sign-in
@@ -94,6 +104,9 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   message: it still closes the session, so it is a limit rather than a
   content refusal (which would be 5.7.x or 552), but pausing all Family mail
   at every retry of one message Gmail keeps refusing would stall the queue.
+  When three different Families met a `"message"` limit with nothing accepted
+  in between (`LIMITED_ROW`), it is the sender's, so all Family mail pauses as
+  for a rate limit (`DeliveryCircuit.note_limit`, #4093).
   Any other `421`, and any `4.3.x` or `4.4.x` reply (such as `451 4.3.0
   Temporary System Problem`), in reply to RCPT or DATA is the provider's
   temporary trouble and is a `"message"` limit too, so a partial Google
@@ -192,7 +205,10 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   outage spends one probe per pause. The first pause since a healthy result
   is logged CRITICAL and later ones WARNING. An observed healthy provider
   result resets the consecutive-failure count; local unobserved outcomes do
-  not. No result can shorten an existing pause. Deterministic shared
+  not. No result can shorten an existing pause. A token request that Google
+  refuses only for its times, because the server's clock is wrong, is such an
+  outage too ([rule](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay),
+  [#4066](https://github.com/epiphany40223/parishkit/issues/4066)). Deterministic shared
   TLS/configuration/protocol faults (SYSTEMIC) stop the run immediately and
   stay stopped until the mail worker restarts or an Administrator clears the
   halt, since waiting cannot fix them.

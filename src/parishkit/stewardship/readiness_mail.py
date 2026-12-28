@@ -11,6 +11,7 @@ from uuid import UUID
 from parishkit.email.base import Email, build_message
 
 from .accounts.policy_schema import normalized_email
+from .automatic_mail import ask_for_no_automatic_reply
 from .mail_layout import email_document
 from .sender_name import apply_sender_name, clean_sender_name
 from .web.content import prepare_content, validate_template, without_email_banner
@@ -148,4 +149,4 @@ class ReadinessMail:
         result["Message-ID"] = (
             f"<stewardship-readiness-{self.delivery_id.hex}@parishkit.invalid>"
         )
-        return result
+        return ask_for_no_automatic_reply(result)

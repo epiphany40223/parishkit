@@ -118,7 +118,10 @@ def test_a_directory_that_can_not_be_written_has_no_form_and_no_save(
     try:
         with web():
             page = browser.get(ROUTE)
-        assert page.status_code == 200 and b"updates-no-form" in page.content
+        assert page.status_code == 200
+        # The state line says why, once (#4058).
+        assert "Follow “The update policy”" in page.content.decode()
+        assert b"updates-no-form" not in page.content
         assert b'id="updates-in-logs"' in page.content
         assert b'id="updates-form"' not in page.content
         for body in (data, {"action": "confirm", "preview": signed}):
@@ -211,13 +214,28 @@ def test_settings_of_a_newer_version_are_explained_once(auth_service, google, pl
     assert 'id="updates-form"' not in page and "updates-no-form" not in page
 
 
-def test_a_damaged_file_is_put_right_in_the_form_below(auth_service, google, place):
-    """Page and poll say the same of it."""
+def test_a_damaged_file_is_put_right_in_the_form_below(
+    auth_service, google, place, monkeypatch
+):
+    """Page and poll say the same of it; and the save that they ask for ends it,
+    before the updater has looked again (#4058)."""
     browser, _ = signed_in()
+    used = update_status.InUse("default", SETTINGS, timezone.now(), barred=True)
+    report = update_status.Updates("known", checked=timezone.now(), in_use=used)
+    monkeypatch.setattr(update_status, "read", lambda now=None: report)
     (place / update_policy.NAME).write_text("{")
     with web():
         page = browser.get(ROUTE).content.decode()
         polled = browser.get(ROUTE + "status/?form=yes").content.decode()
     assert "saving replaces the saved ones" in page
     assert 'id="updates-in-logs"' in page
-    assert "Save good ones below" in page and "Save good ones below" in polled
+    for said in (page, polled):
+        assert "The server can’t use the saved update settings" in said
+        assert "Save good settings below." in said
+    signed = preview(sent(browser, values()))
+    assert sent(browser, {"action": "confirm", "preview": signed}).status_code == 302
+    assert saves() == 1
+    with web():
+        polled = browser.get(ROUTE + "status/?form=yes").content.decode()
+    assert "The server has not used the saved settings yet" in polled
+    assert "installs nothing until then" in polled

@@ -2,7 +2,7 @@
 
 import csv
 import io
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -20,6 +20,7 @@ from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from ..policy_factory import address as rule_address
+from ..spreadsheet_rows import assert_same_rows
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import change
 from .family_link_checks import link_reads, timeline_link
@@ -213,7 +214,7 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert response.status_code == 200 and response["Content-Type"] == "text/csv"
         assert "stewardship-census-changes-" in response["Content-Disposition"]
         assert b"Requested" in body and b"How it reaches ParishSoft" in body
-        table = list(csv.reader(io.StringIO(body.decode())))
+        table = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
         # The page's order (#932): ParishSoft status after Family (#1216),
         # the Member's (#1752) and Member DUID right after Who, then
         # Submitted and the latest resolution's three columns (#528).
@@ -261,13 +262,9 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert dict(named.iter_rows(values_only=True))["Display time zone"] == (
             "America/Chicago"
         )
-        sheet = [
-            ["" if value is None else value for value in values]
-            for values in book["Census changes"].iter_rows(values_only=True)
-        ]
         # One column set and the same rows in both files (#966).
-        assert sheet == table
-        assert "Requested" in [values[8] for values in sheet[1:]]
+        assert_same_rows(book["Census changes"], table, UTC)
+        assert "Requested" in [values[8] for values in table[1:]]
         response, body = search(
             browser, export, {"format": "pdf", "timezone": "UTC", "stage": "all"}
         )

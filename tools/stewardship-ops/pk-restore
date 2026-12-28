@@ -695,7 +695,9 @@ finish() {
                         *) echo "==> The load did not commit: the database holds its previous contents." ;;
                     esac
                 fi
-                echo "==> Stopped in step $current with the online services stopped. Fix the cause, then $(resume_hint "$at"). Moved-aside trees are kept."
+                left="the online services stopped"
+                [ "$current" -ne 8 ] || left="web and caddy perhaps running and the other online services stopped"
+                echo "==> Stopped in step $current with $left. Fix the cause, then $(resume_hint "$at"). Moved-aside trees are kept."
                 ;;
         esac
     fi

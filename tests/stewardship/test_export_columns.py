@@ -208,7 +208,7 @@ def render(renderer, document, format):
 def csv_headers(body):
     """Every header row of a CSV: its first row, plus any later row equal
     to it."""
-    rows = list(csv.reader(io.StringIO(body.decode())))
+    rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
     # A report with the Families counted choice opens with its header block
     # (R59 on #2324): label/value rows, then a blank row, then the table.
     if rows and rows[0][:1] == ["Report"] and [] in rows:
@@ -440,7 +440,11 @@ def case_pledges_to_enter(monkeypatch):
     zone = ZoneInfo("America/Chicago")
     rows = [pledge_row()]
     headers = csv_headers(pledge_review_views.pledges_csv(rows, zone))
-    sheets, labels = xlsx_headers(pledge_review_views.pledges_xlsx(rows, zone))
+    sheets, labels = xlsx_headers(
+        pledge_review_views.pledges_xlsx(
+            rows, zone, parish="P", campaign="C", as_of=SUBMITTED
+        )
+    )
     seen = pdf_capture(
         monkeypatch,
         lambda: pledge_review_views.pledges_pdf(
@@ -467,7 +471,7 @@ def case_limitations(monkeypatch):
     """
     zone = ZoneInfo("America/Chicago")
     result = limitations.shape_result(limitations_result())
-    body = limitations.limitations_csv(result, zone).decode()
+    body = limitations.limitations_csv(result, zone).decode("utf-8-sig")
     rows = list(csv.reader(io.StringIO(body)))
     blank = rows.index([])
     sheets, labels = xlsx_headers(

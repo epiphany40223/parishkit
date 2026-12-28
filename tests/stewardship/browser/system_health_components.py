@@ -46,6 +46,7 @@ from parishkit.stewardship.system_health import (
 
 from .automation_components import canonical
 from .go_live_components import RESAVE
+from .home_overview_components import unusable
 
 PAGE = "/system-health"
 HEALTHY = "/system-health-healthy"
@@ -136,6 +137,9 @@ SLACK = "/system-health-slack"
 # could not read them.
 SPEED = "/system-health-speed-"
 SPEED_STATES = ("figures", "none", "unread", "slow")
+# Update settings that the updater can't use (#4058), with its good copy or none:
+# a notice in Version and services, whose tile stays Working.
+UPDATE_SETTINGS = "/system-health-update-settings-"
 # The server's disk (#3768), in each state; the roomy one's next poll could not
 # read it.
 DISK = "/system-health-disk-"
@@ -812,6 +816,12 @@ def components(context, admin):
         "low": DiskSpace(80 * GB, 9 * GB),
         "full": DiskSpace(80 * GB, 2 * GB),
     }
+    for state in ("copy", "barred"):
+        copy = state == "copy"
+        fault = unusable(now - timedelta(minutes=5), copy=copy, ready=copy)
+        model = replace(health(now, troubled=False), settings_fault=fault)
+        shown = {"health": model, "dashboard": dashboard(model, loaded={})}
+        extra[UPDATE_SETTINGS + state] = page(values(False) | shown)
     measured = {}
     for state, disk in disks.items():
         kind = disk.state()

@@ -15,8 +15,9 @@ from django.utils import timezone
 
 from parishkit.stewardship.audit.schemas import Action, ActorKind
 from parishkit.stewardship.audit.services import record_action
-from parishkit.stewardship.responses.models import FamilyFormBaseline
-from parishkit.stewardship.source.version_models import SnapshotMinistry
+from parishkit.stewardship.campaigns.active_roles import inactive_keys
+from parishkit.stewardship.responses.models import FamilyFormBaseline, Submission
+from parishkit.stewardship.source.version_models import SnapshotMinistry, SnapshotRoster
 from parishkit.stewardship.workflows.followup import set_aside
 from parishkit.stewardship.workflows.models import MinistryRequest
 
@@ -87,14 +88,52 @@ def impact(campaign, duids):
     return open_forms, counts
 
 
+def renewals_missed(campaign, added, source):
+    """Whether Memberships to renew leaves out answers for an ``added`` Ministry.
+
+    That report reads a Family's latest response under the configuration it
+    was submitted with, so a Family whose form didn't have the Ministry gets no
+    row for it (#4079). True when some Family's latest live response lacks one
+    that has a membership with an end date in the current ParishSoft data
+    (``source``): a parish whose memberships never end has none to renew.
+    """
+    from parishkit.stewardship.reports.renewals import form_settings, held
+
+    if not added or source is None or source.snapshot_id is None:
+        return False
+    latest = (
+        Submission.objects.filter(campaign_id=campaign.pk, mode="live")
+        .order_by("family_id", "-family_version")
+        .distinct("family_id")
+        .values_list("configuration_id", flat=True)
+    )
+    forms = form_settings(campaign.pk, set(latest)).values()
+    lacking = [
+        str(duid) for duid in added if any(str(duid) not in shown for shown, _ in forms)
+    ]
+    if not lacking:
+        return False
+    rows = SnapshotRoster.objects.filter(
+        snapshot_id=source.snapshot_id, payload__ministry_key__in=lacking
+    ).select_related("payload")
+    memberships = held(
+        [row.payload.payload for row in rows],
+        inactive_keys(campaign.active_configuration.values),
+        upcoming=True,
+    )
+    return any(membership.end is not None for membership in memberships.values())
+
+
 def review(campaign, names, before, after, source):
     """The impact review of changing ``before`` to ``after`` (sorted DUIDs).
 
     ``names`` maps each offered DUID (a string) to its display name, and
     ``source`` is the promoted ParishSoft data the configuration can use, or
     None. Returns the Ministries to add and to remove, each with its counts,
-    whether one to remove can't be added back (``listed``), the Families
-    with a form open now, and the audit companion the signed preview carries.
+    whether one to remove can't be added back (``listed``), whether one to add
+    has memberships that Memberships to renew leaves out (``renewals_missed``),
+    the Families with a form open now, and the audit companion the signed
+    preview carries.
     """
     added = sorted(set(after) - set(before))
     removed = sorted(set(before) - set(after))
@@ -111,6 +150,7 @@ def review(campaign, names, before, after, source):
         "added": rows(added),
         "removed": rows(removed),
         "no_way_back": bool(removed) and not {*map(str, removed)} <= listed(source),
+        "renewals_missed": renewals_missed(campaign, added, source),
         "open_forms": open_forms,
     }, {
         "campaign_id": str(campaign.pk),

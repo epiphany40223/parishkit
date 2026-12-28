@@ -87,8 +87,9 @@ an identity row ever waits on the work lock, so no cycle can close. A change
 that landed between the two checks is refused by the activation transaction
 itself, which records the failure under the very lock that judged it, so no
 crash can leave a refusal undecided for a later pass, the actor authorized
-again by then, to judge afresh; the transition from `yaml_activated` to that
-failure is one the checkpoint trigger admits for this code alone and never
+again by then, to judge afresh. The failure follows `prepared`, or
+`yaml_activated` for a request that a release before #4091 left there; the
+checkpoint trigger admits the latter for this code alone and never
 from the web role, whose own checkpoint grant must not be able to strand a
 selected candidate. Only then is the base YAML selected again, as an
 exceptional abort does. A crash before that restore leaves the failed

@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from parishkit.stewardship.family_delivery import FamilyDeliveryResult
+from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.family_delivery import ProviderHealth as Health
 from parishkit.stewardship.jobs import family_mail_delivery_tasks as worker
 
@@ -145,6 +147,56 @@ def test_a_failed_probe_pauses_again_at_once(monkeypatch):
         clock[0] += 60
     # A new outage after a healthy result is reported as new again.
     assert health.halted.is_set() and not health.repeated
+
+
+def limited(kind="message"):
+    """One email refused at a limit."""
+    return FamilyDeliveryResult(Status.TRANSIENT, 1, limit=kind)
+
+
+def test_a_limit_of_three_families_holds_all_mail_and_then_ends(monkeypatch):
+    """While it lasts, one Family more holds again; those refused before never
+    do, so their emails, due first, can't keep the others waiting (#4093)."""
+    clock = [100.0]
+    monkeypatch.setattr(worker, "monotonic", lambda: clock[0])
+    circuit = worker.DeliveryCircuit()
+    assert [circuit.note_limit(limited(), name) for name in "abc"] == [
+        None,
+        None,
+        "rate",
+    ]
+    assert circuit.sender_state() == ("gmail_held", 900)
+    # Reported once a hold.
+    assert circuit.note_limit(limited(), "d") is None
+    clock[0] += 900
+    assert circuit.limit_remaining() == 0 and not circuit.blocks_new_send()
+    assert [circuit.note_limit(limited(), name) for name in "abcd"] == [None] * 4
+    assert circuit.limit_remaining() == 0
+    assert circuit.note_limit(limited(), "e") == "rate"
+    clock[0] += 900
+    # Google takes one: the count starts afresh.
+    circuit.note_limit(FamilyDeliveryResult(Status.ACCEPTED, 1), "f")
+    assert circuit.note_limit(limited(), "g") is None
+    assert circuit.note_limit(limited(), "a") is None
+    assert circuit.note_limit(limited(), "h") == "rate"
+
+
+@pytest.mark.parametrize(
+    "outcomes",
+    [
+        [("message", "a")] * 9,
+        [("message", None)] * 9,
+        [("recipient", name) for name in "abcdefghi"],
+        [("message", "a"), ("message", "b"), ("recipient", "c"), ("message", "a")],
+    ],
+    ids=["one Family", "no Family", "mailboxes' own", "mixed"],
+)
+def test_no_limit_of_a_few_holds_everybody(outcomes):
+    """One Family's emails, reports, and mailboxes that get too much mail."""
+    circuit = worker.DeliveryCircuit()
+    for kind, family in outcomes:
+        assert circuit.note_limit(limited(kind), family) is None
+    assert circuit.limit_remaining() == 0
 
 
 def test_sender_state_names_each_state_and_when_it_ends(monkeypatch, tmp_path):

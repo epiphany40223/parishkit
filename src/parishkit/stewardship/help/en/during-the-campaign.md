@@ -54,7 +54,7 @@ before. In short:
   takes, and warns when many Families wait.
 - The invitation's text is wrong: [pause mail](page:delivery_control), settle
   any email marked Not sure it arrived, correct the text, wait until the change
-  is applied, then resume. If you chose **Stop this send** on
+  is applied (if it waits, it says why), then resume. If you chose **Stop this send** on
   [Mail queue](page:mail_queue) instead, end with **Send to the rest** there.
   Until then the other Families get nothing.
 - Many emails of a send failed before they were sent: once the cause is fixed,
@@ -120,8 +120,10 @@ has its own Family code, link, answers and emails. Answers don't move when
 you merge the records.
 
 Merge them before the campaign opens if you can. Otherwise wait until it ends
-and every answer of both is decided and entered. Meanwhile, an Administrator
-can [stop the reminders](help:no-reminders-workgroup) to one of them.
+and every answer of both is decided and entered. If your Ministry memberships
+end each year, also renew both records' memberships before you merge. Meanwhile,
+an Administrator can [stop the reminders](help:no-reminders-workgroup) to one of
+them.
 
 If you must merge them during the campaign:
 
@@ -151,6 +153,10 @@ or if the records are already merged:
   DUID. [Undo](help:pledges#undo) any decision until it is at To review. Then
   **Edit** it to $0 and choose **Entered by hand**; type nothing. Don't
   choose Ignore, which keeps its money in the totals.
+- If your Ministry memberships end each year, the Members who came over may
+  still have some to renew. Unless the record you kept has answered for them
+  since, they aren't at To renew:
+  [find them under the old record](help:memberships-to-renew#moved).
 
 Open form and Pledges need an Administrator, or Staff designated to see
 pledges.
@@ -222,6 +228,10 @@ On [Campaign Family directory](page:family_directory), find the Family:
 email, a letter or neither.
 [Why a Family gets no email](help:how-campaign-mail-works#none) lists the
 other reasons, such as an address the mail service refused.
+
+If the email was sent, ask the Family to look in its spam folder. If several
+Families find it there, tell your IT person: a setting of the parish's domain may
+be missing.
 
 ### A Family answered, and still got a reminder {#answered}
 

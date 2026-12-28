@@ -77,6 +77,8 @@ GOOD = (
 )
 # And of a good run of its last checks alone (#3664).
 CHECKED = (*GOOD[:2], GOOD[-2], "outcome=done")
+# And of a good going back, which finds web down (P-7).
+WENT_BACK = (*GOOD[:2], "resumed=yes", "phase=stopped", *GOOD[2:5], *GOOD[7:])
 
 
 @dataclass
@@ -134,6 +136,8 @@ class FakeDocker:
         self.uploader = f"5 * * * * docker compose -p {PROJECT} run backup-uploader\n"
         self.reports, self.given, self.half = GOOD, None, None
         self.checks = CHECKED
+        # The same of going back, how that one ends, and its call.
+        self.back, self.back_half, self.given_back = WENT_BACK, None, None
         # What systemd says of Docker's unit, and a stopped scheduler's image.
         self.unit, self.had = "active", None
         # Whether Caddy runs, where credentials are kept, and the notices.
@@ -188,6 +192,8 @@ class FakeDocker:
         a file of the working directory."""
         if argv[1].endswith(docker.HOST_HALF) and argv[-1] == "check":
             return self.act("host checks", lambda: self.host_checks(argv, call), call)
+        if argv[1].endswith(docker.HOST_HALF) and argv[-1] == "rollback":
+            return self.act("host back", lambda: self.host_back(argv, call), call)
         if argv[1].endswith(docker.HOST_HALF):
             return self.act("host half", lambda: self.host_half(argv, call), call)
         if argv[1] != "-c":
@@ -304,6 +310,25 @@ class FakeDocker:
             if "web" in self.running:
                 self.down["web"] = self.running.pop("web")
         return self.half or Outcome(0 if "outcome=done" in said else 1)
+
+    def host_back(self, argv, call):
+        """The host half going back to the release of the image given (P-7),
+        with web down, the scheduler stopped and no report there; it starts
+        every service but the scheduler, once it reports that web is up."""
+        assert "scheduler" not in self.running and "web" not in self.running
+        self.given_back = (argv, call)
+        if self.back is None:
+            return Outcome(2)
+        path = dict(call.env)["PARISHKIT_UPDATE_PROGRESS_FILE"]
+        assert self.host.read(path) is None
+        written = "".join(f"{line}\n" for line in self.back)
+        self.host.place(path, written.encode(), fresh=True)
+        if "phase=online" in self.back:
+            for name in (*self.down, *self.running):
+                if name != "postgres":
+                    self.running[name] = argv[3]
+            self.down = {}
+        return self.back_half or Outcome(0 if "outcome=done" in self.back else 1)
 
     def host_checks(self, argv, call):
         """The host half's last checks alone, of a site that is up and

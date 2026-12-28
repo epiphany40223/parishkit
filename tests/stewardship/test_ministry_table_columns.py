@@ -7,6 +7,7 @@ name, and no Ministry DUID (#1123).
 
 from datetime import UTC, datetime
 
+import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.pipeline import Stream
@@ -143,9 +144,35 @@ def test_campaign_ministries_review_names_ministries_without_duids():
     assert "DUID" not in html
 
 
+@pytest.mark.parametrize("missed", [False, True])
+def test_an_added_ministry_says_what_memberships_to_renew_leaves_out(missed):
+    """Only when Families answered without it and it has memberships that end
+    (#4079, ``renewals_missed``), right after what Families see."""
+    choir = {"name": "Choir", "duid": 8, "answers": 0, "open": 0}
+    html = render_to_string(
+        "stewardship/campaign-ministries-review.html",
+        {
+            "ministries": {
+                "added": [choir],
+                "removed": [],
+                "renewals_missed": missed,
+                "open_forms": 0,
+            }
+        },
+    )
+    words = (
+        "<p>A Family that submitted while a Ministry was not on the form is left "
+        "out of Memberships to renew for it, until it submits again. Look up "
+        "those memberships in ParishSoft, and decide which to renew.</p>"
+    )
+    assert (words in html) is missed
+    if missed:
+        assert in_order(html, "get no email.</p>", words, "<li>Choir</li>")
+
+
 def test_only_a_removed_ministry_warns_about_memberships_to_renew():
     """The review of removed Ministries says what Memberships to renew leaves
-    out (#3787); one that only adds has nothing to say."""
+    out (#3787); an added one has its own words."""
     words = (
         "A Family that submits while a Ministry is removed is left out of "
         "Memberships to renew for it, even if you add it back."

@@ -83,16 +83,22 @@ class Refusal:
     # browser-error middleware sends such a page load to the sign-in page
     # instead of showing an error page.
     signed_out: bool = False
+    # Whether the very same request may succeed in a moment (#4099): a review
+    # dialog then keeps its Apply available, with what was typed.
+    again: bool = False
 
     def as_dict(self):
-        """JSON-safe fields for scripts; the link is a same-origin path."""
+        """JSON-safe fields for scripts; the link is a same-origin path.
+
+        ``again`` is there only when it is true.
+        """
         return {
             "message": str(self.message),
             "fix": str(self.fix) if self.fix else None,
             "link": (
                 {"url": self.link, "label": str(self.link_label)} if self.link else None
             ),
-        }
+        } | ({"again": True} if self.again else {})
 
 
 class TypedRefusal:
@@ -124,6 +130,8 @@ class UserFacing(TypedRefusal):
     offers_sign_in = True
     # Copied to ``Refusal.signed_out``: True only for ``UserFacingSignedOut``.
     ends_session = False
+    # Copied to ``Refusal.again``: True only for ``SiteBusy``.
+    may_repeat = False
     # What the refusal log adds (#1403): the number of submitted field names
     # the form does not have, and its own fields sent more than once
     # (``unexpected_fields``); never shown.
@@ -170,6 +178,7 @@ class UserFacing(TypedRefusal):
             reason,
             self.offers_sign_in,
             self.ends_session,
+            self.may_repeat,
         )
 
     @property
@@ -260,6 +269,27 @@ class UserFacingUnavailable(UserFacing, StaleRecordError):
     explanation; ``unavailable_response`` and the handlers that call it use
     the ``not_available`` code.
     """
+
+
+class SiteBusy(UserFacingUnavailable):
+    """An action met another change being applied, and did nothing (#4099).
+
+    Raised only by ``activation_hold.refuse_while_changing``, so its words are
+    the same wherever it is met. Only for an action that surely changed
+    nothing: its words say so.
+    """
+
+    default_reason = "site_busy"
+    may_repeat = True
+
+    def __init__(self):
+        """The one wording; an error page can't send the refused form again."""
+        super().__init__(
+            _("Another change is being applied at this moment, so nothing was done."),
+            fix=_("Try again in a few seconds."),
+            page_fix=_("Open the page again in a few seconds, then try again."),
+            title=_("Another change is being applied"),
+        )
 
 
 def unavailable_response(error):

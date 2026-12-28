@@ -75,8 +75,9 @@ LIMIT, GRACE = 270.0, 20.0
 # well under the command's 16 KiB, and it keeps 300 characters at most.
 CAUSE_LIMIT, LOG_LIMIT = 1000, 4000
 QUIET = (
-    "Nothing is sent from here: the site runs as before this update, and tells its "
-    "Administrators itself if this lasts."
+    "Nothing is sent from here: the site runs the release from before this update, "
+    "and tells its Administrators itself, from the status file: of an update that "
+    "failed at once, of anything else if it lasts."
 )
 # The engine's event of a hand-off cut short that this run cleared
 # (HT-R-051, #3635), by its outcome and step, and what is said of it.

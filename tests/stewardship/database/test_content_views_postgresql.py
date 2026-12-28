@@ -573,6 +573,94 @@ def test_configured_content_editor_can_reset_to_the_default(auth_service, google
     assert "Family welcome</a> — Default text" in browser.get(catalog).content.decode()
 
 
+def test_an_update_leaves_a_campaigns_untouched_emails_until_a_reset(
+    auth_service, google
+):
+    """Emails stored before the defaults changed keep every word (#4071): when
+    they are opened and when another text is saved. Only Reset to the default
+    text, reviewed and applied, brings the new words, to that one email."""
+    from parishkit.stewardship.accounts.content_defaults import (
+        RETIRED_EMAILS,
+        default_data,
+        retired_data,
+    )
+    from parishkit.stewardship.web.content import prepare_content
+
+    store = auth_service.store
+    campaign, catalog, _ = setup(store)
+    planted = {}
+    for slot in ("initial", "reminder", "confirmation"):
+        email = RETIRED_EMAILS[slot][-1]
+        prepared = prepare_content(email.html)
+        planted[slot] = content(
+            str(campaign.pk),
+            kind="email",
+            slot=slot,
+            subject=email.subject,
+            html=prepared.html,
+            text=prepared.text,
+        )
+    patch = [
+        {"operation": "add", "section": "content", **row} for row in planted.values()
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+
+    def stored():
+        """Each email's words in the configuration that mail is sent from."""
+        rows = SystemConfiguration.objects.get().active_configuration.content_versions
+        return {
+            row.slot: (row.subject, row.html, row.text)
+            for row in rows.filter(kind="email")
+        }
+
+    before = stored()
+    assert before == {
+        slot: tuple(row["values"][name] for name in ("subject", "html", "text"))
+        for slot, row in planted.items()
+    }
+    browser, _ = signed_in()
+    listing = browser.get(catalog + EMAILS).content.decode()
+    assert "Edited" not in re.sub(r"<script.*?</script>", "", listing, flags=re.S)
+    confirmation = catalog + "email/confirmation/"
+    paths = {
+        slot: f"{catalog}email/{slot}/{planted[slot]['id']}/"
+        for slot in ("initial", "reminder")
+    } | {"confirmation": confirmation}
+    for slot, path in paths.items():
+        opened = unescape(browser.get(path).content.decode())
+        old = "If anything needs" if slot == "confirmation" else "If the link above"
+        assert old in opened and "forward this email" not in opened
+        assert "To change an answer" not in opened
+    welcome = catalog + "page/welcome/"
+    mine = post(browser, welcome, values(store, html="<p>Mine</p>"))
+    apply(store, post(browser, welcome, {"action": "confirm", "preview": token(mine)}))
+    assert stored() == before
+
+    # The editor fills in today's default; nothing changes before Apply.
+    reset = unescape(browser.get(confirmation + "?start=default").content.decode())
+    assert "To change an answer, open the link" in reset
+    assert stored() == before
+    preview = post(
+        browser,
+        confirmation,
+        default_data("email", "confirmation")
+        | {"base_digest": store.active().digest, "action": "preview"},
+    )
+    assert preview.status_code == 200, preview.content
+    # The review shows the old words beside the new ones.
+    review = unescape(preview.content.decode())
+    assert "If anything needs to change" in review and "To change an answer" in review
+    apply(
+        store,
+        post(browser, confirmation, {"action": "confirm", "preview": token(preview)}),
+    )
+    after = stored()
+    assert "To change an answer, open the link" in after.pop("confirmation")[1]
+    del before["confirmation"]
+    assert after == before
+    assert len(retired_data("email", "confirmation")) == 2
+
+
 def test_removing_a_scheduled_template_explains_the_fix_inline(auth_service, google):
     """The refusal names the schedule problem and its fix, for the review
     dialog to show (#750), and records nothing."""

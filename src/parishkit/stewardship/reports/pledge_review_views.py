@@ -26,7 +26,6 @@ pledges (the answers that count now, #3151), each To review, read-only under
 the shared Testing answers notice, and the download is refused.
 """
 
-import csv
 import io
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -83,6 +82,7 @@ from parishkit.stewardship.web.contracts import (
 from parishkit.stewardship.web.exports import (
     DEFAULT_EXPORT_FORMAT,
     csv_cell,
+    csv_writer,
     download_headers,
     page_download,
 )
@@ -122,6 +122,7 @@ from .financial import (
     share_text,
     share_wording,
 )
+from .information_rendering import plain
 from .money import MoneyAmount
 from .pledge_refresh import display, pledge_check_states
 from .pledge_review import (
@@ -427,8 +428,8 @@ def reviewed_shares(row):
     return worded_shares(row, review.reviewed_shares)
 
 
-def reviewed_parts(row):
-    """The reviewer's annual pledge and frequency, or blanks without an Edit.
+def reviewed_amount(row):
+    """The reviewer's annual pledge as a ``MoneyAmount``, or None without an Edit.
 
     An Edit counts only while it is in force: a pledge the Family changed
     since is To review again, with its own answer alone.
@@ -436,9 +437,16 @@ def reviewed_parts(row):
     item = row["item"]
     review = item.review
     if not (item.in_force and review and review.decision == "accepted_edited"):
+        return None
+    return MoneyAmount(int(review.reviewed_annual_pledge * 100))
+
+
+def reviewed_parts(row):
+    """The reviewer's annual pledge and frequency, or blanks without an Edit."""
+    amount = reviewed_amount(row)
+    if amount is None:
         return "", ""
-    amount = MoneyAmount(int(review.reviewed_annual_pledge * 100))
-    return amount.display, frequency_label(review.reviewed_frequency)
+    return amount.display, frequency_label(row["item"].review.reviewed_frequency)
 
 
 def reviewed_installment(row):
@@ -448,12 +456,22 @@ def reviewed_installment(row):
     (``responses.financial.installment``), so the Family hub can word the
     reviewer's frequency as it words the Family's (#2064).
     """
-    item = row["item"]
-    review = item.review
-    if not reviewed_parts(row)[0] or review.reviewed_frequency not in FREQUENCIES:
+    review = row["item"].review
+    amount = reviewed_amount(row)
+    if amount is None or review.reviewed_frequency not in FREQUENCIES:
         return ""
-    amount = MoneyAmount(int(review.reviewed_annual_pledge * 100))
     return installment(amount, review.reviewed_frequency).display
+
+
+def amount_to_enter(row):
+    """The annual pledge to type into ParishSoft, as a ``MoneyAmount``.
+
+    The reviewer's, else the Family's; $0.00 for a Family that cannot give.
+    """
+    reviewed = reviewed_amount(row)
+    if reviewed is not None:
+        return reviewed
+    return MoneyAmount(0) if row["cannot_give"] else row["annual"]
 
 
 def to_enter(row):
@@ -463,17 +481,17 @@ def to_enter(row):
     Edit's when it changed them, none for an edited zero pledge (the
     Family form clears them), else the Family's own (#2177).
     """
-    reviewed = reviewed_parts(row)
-    amount, frequency, shares = answer_parts(row)
-    if reviewed[0]:
+    amount = amount_to_enter(row).display
+    _answer, frequency, shares = answer_parts(row)
+    if reviewed_amount(row) is not None:
         edited = reviewed_shares(row)
         if edited is not None:
             shares = share_text(edited)
         elif row["item"].review.reviewed_annual_pledge == 0:
             shares = ""
-        return (*reviewed, shares)
+        return amount, reviewed_parts(row)[1], shares
     if row["cannot_give"]:
-        return MoneyAmount(0).display, NO_FREQUENCY, ""
+        return amount, NO_FREQUENCY, ""
     return amount, frequency, shares
 
 
@@ -565,6 +583,24 @@ def parishsoft_amount(row):
     return display(observed) if observed is not None else ""
 
 
+def amount_cells(row):
+    """The four amount columns' values: ``MoneyAmount``, words, or None.
+
+    In ``HEADINGS``' order: Annual pledge, Reviewer's annual pledge, Annual
+    pledge to enter and ParishSoft annual pledge. None is an amount there
+    isn't (no Edit, nothing to enter, no check yet): a blank cell, never a
+    zero. A Family that cannot contribute gave no amount, and the file says
+    so in no other column, so its first cell keeps those words.
+    """
+    observed = row["item"].observed
+    return (
+        CANNOT_GIVE if row["cannot_give"] else row["annual"],
+        reviewed_amount(row),
+        amount_to_enter(row) if row["stage"] in ENTERING else None,
+        None if observed is None else MoneyAmount(int(observed * 100)),
+    )
+
+
 def stage_text(row):
     """The row's stage as a file words it, with the Not seen flag."""
     label = row["placement"].stage.label
@@ -577,19 +613,32 @@ def iso_time(moment):
 
 
 def export_rows(rows, zone, *, time_text=iso_time):
-    """The list as plain text, times placed in ``zone``.
+    """The list's cells in ``HEADINGS``' order, times placed in ``zone``.
 
-    ``time_text`` words a time: ISO 8601 for CSV and XLSX, the parish's
-    compact date format for the PDF. Money keeps its cents.
+    ``time_text`` words a time: ISO 8601 for the CSV, the parish's compact
+    date format for the PDF; money is then its text, with its cents. None (the
+    XLSX) keeps times and amounts as values, which ``xlsx_cell`` writes as
+    date and number cells, and a missing one as None, a truly empty cell.
     """
+    blank = None if time_text is None else ""
 
     def instant(value):
         """One time in the display zone, or blank."""
-        return time_text(value.astimezone(zone)) if value else ""
+        if not value:
+            return blank
+        local = value.astimezone(zone)
+        return local if time_text is None else time_text(local)
+
+    def money(value):
+        """One amount cell (``amount_cells``), or blank."""
+        if value is None:
+            return blank
+        return value if time_text is None else plain(value)
 
     lines = []
     for row in rows:
-        amount, frequency, shares = answer_parts(row)
+        amount, reviewed, entering, held = map(money, amount_cells(row))
+        _amount, frequency, shares = answer_parts(row)
         decision = row["placement"].decision
         entered_by, entered_at = mark(row)
         in_force = row["item"].in_force
@@ -603,49 +652,63 @@ def export_rows(rows, zone, *, time_text=iso_time):
                 amount,
                 frequency,
                 shares,
-                *reviewed_parts(row),
+                reviewed,
+                reviewed_parts(row)[1],
                 share_text(reviewed_shares(row) or ()),
-                *(to_enter(row) if row["stage"] in ENTERING else ("", "", "")),
-                parishsoft_amount(row),
+                entering,
+                *(to_enter(row)[1:] if row["stage"] in ENTERING else ("", "")),
+                held,
                 stage_text(row),
                 decision.label if decision else "",
                 actor_text(entered_by),
                 instant(entered_at),
                 instant(row["submitted_at"]),
                 actor_text(row["decided_by"]) if in_force else "",
-                instant(row["decided_at"]) if in_force else "",
+                instant(row["decided_at"] if in_force else None),
                 row["note"] if in_force else "",
             )
         )
     return lines
 
 
-def pledges_csv(rows, zone):
+def pledges_csv(rows, zone, *, testing=False):
     """One CSV with the page's columns."""
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(HEADINGS)
-    writer.writerows(
-        [csv_cell(value) for value in row] for row in export_rows(rows, zone)
-    )
-    return buffer.getvalue().encode("utf-8")
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        writer.writerow(HEADINGS)
+        writer.writerows(
+            [csv_cell(value) for value in row] for row in export_rows(rows, zone)
+        )
+    return buffer.getvalue()
 
 
-def pledges_xlsx(rows, zone, *, testing=False):
-    """A workbook with one literal-text sheet of the list.
+def pledges_xlsx(rows, zone, *, parish, campaign, as_of, testing=False):
+    """A workbook of the list, then its "Report information" sheet.
 
-    Only a Testing rehearsal's has a "Report information" sheet, which says
-    so (#3151).
+    Its amounts are number cells and its times date cells (#4067), whose
+    time zone a cell can't hold, so the second sheet states it, with what the
+    PDF's page frame says.
     """
     # Imported here, like the other export writers, to keep web startup light.
     from .xlsx_design import table_workbook
 
     return table_workbook(
         HEADINGS,
-        export_rows(rows, zone),
+        export_rows(rows, zone, time_text=None),
         sheet_title="Pledges",
         freeze_first_column=True,
-        information=testing_files.details(testing),
+        information=(
+            ("Report", "Pledges"),
+            ("Parish", parish),
+            ("Campaign", campaign),
+            ("Downloaded at", as_of.astimezone(zone)),
+            ("Display time zone", zone.key),
+            ("Pledges in this file", f"{len(rows):,}"),
+            ("Privacy", PRIVACY),
+            *testing_files.details(testing),
+        ),
+        created=as_of,
     )
 
 
@@ -726,15 +789,13 @@ def export_file_name(fmt, now, *, testing=False):
 def export_body(campaign_id, rows, fmt, zone, *, testing=False):
     """The shown rows as the chosen file's bytes, times in ``zone``.
 
-    The PDF names the parish and campaign in its page header and dates
-    itself in the parish's date format, lent explicitly. ``testing`` says
+    The XLSX and the PDF name the parish and campaign and state the download
+    time, the PDF in the parish's date format, lent explicitly. ``testing`` says
     the rows are a Testing rehearsal's, which the file then says
     (``testing_files``).
     """
     if fmt == "csv":
-        return testing_files.marked_csv(pledges_csv(rows, zone), testing)
-    if fmt == "xlsx":
-        return pledges_xlsx(rows, zone, testing=testing)
+        return pledges_csv(rows, zone, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -743,15 +804,16 @@ def export_body(campaign_id, rows, fmt, zone, *, testing=False):
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
     )
+    details = {
+        "parish": parish.name,
+        "campaign": campaign.active_configuration.name,
+        "as_of": dates.download_instant(database_now()),
+        "testing": testing,
+    }
+    if fmt == "xlsx":
+        return pledges_xlsx(rows, zone, **details)
     with dates.using(parish.date_format):
-        return pledges_pdf(
-            rows,
-            zone,
-            parish=parish.name,
-            campaign=campaign.active_configuration.name,
-            as_of=database_now(),
-            testing=testing,
-        )
+        return pledges_pdf(rows, zone, **details)
 
 
 def _error(*, status):

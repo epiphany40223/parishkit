@@ -2043,8 +2043,8 @@ def test_a_signal_stops_a_conversion_left_outside_the_tree_by_its_mark(host):
         (
             "pk-stewardship health",
             8,
-            "==> Stopped in step 8 with the online services stopped. "
-            "Fix the cause, then run again with --from 7.",
+            "==> Stopped in step 8 with web and caddy perhaps running and the other "
+            "online services stopped. Fix the cause, then run again with --from 7.",
         ),
     ],
     ids=["pull", "health check"],

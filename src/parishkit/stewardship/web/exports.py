@@ -1,7 +1,10 @@
 """Safe export cells and filenames; authorization belongs to the report owner."""
 
+import csv
+import io
 import re
 import unicodedata
+from contextlib import contextmanager
 from urllib.parse import quote
 
 from . import dates
@@ -56,6 +59,27 @@ def csv_cell(value):
     ):
         return "'" + text
     return text
+
+
+@contextmanager
+def csv_writer(output):
+    """A ``csv.writer`` over the binary stream ``output``: every CSV's one way out.
+
+    The file opens with UTF-8's byte-order mark, once: without it Excel on
+    Windows reads a double-clicked CSV in the PC's old code page and garbles
+    accented names (#4067). A program that reads a file decodes it as
+    ``utf-8-sig``. Newlines are CRLF on every host. ``output`` stays open and
+    is the caller's; each row is written through, so a long file is never held
+    here.
+    """
+    wrapper = io.TextIOWrapper(
+        output, encoding="utf-8-sig", newline="", write_through=True
+    )
+    try:
+        yield csv.writer(wrapper, lineterminator="\r\n")
+        wrapper.flush()
+    finally:
+        wrapper.detach()
 
 
 def download_headers(filename, *, content_type):

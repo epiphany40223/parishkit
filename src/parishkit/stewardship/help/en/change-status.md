@@ -13,6 +13,18 @@ status”. It updates by itself, and the change is not saved until the page says
 it is applied, usually within a few seconds. When a change to the campaign's
 Ministries is applied, the page names those it removed and added.
 
+A change to a mail schedule, or to an email that one sends, waits while an email it
+affects is still being sent, or is marked
+[Not sure it arrived](help:glossary#not-sure). The page says which it is.
+
+- Still being sent: this ends by itself, but in a large send perhaps only when
+  the send ends. To have the rest go out corrected,
+  [pause mail](page:delivery_control) until the change is applied.
+- Not sure it arrived: choose the link and settle the email.
+
+If an earlier change waits like that, a later one can't be applied after it. The page
+says so: once the earlier one is applied, make the later one again.
+
 When it says **Not applied**, it says why, and nothing was changed. The reason
 can be that your account may no longer make the change. If the change did not
 pass its checks, start it again.

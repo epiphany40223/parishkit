@@ -21,15 +21,18 @@ from .home_overview_components import (
     LAST_WEEK_PATH,
     LEADERLESS_PATH,
     MISSING_PATH,
+    NEW_LEADERS_PATH,
     PATH,
     STOPPED_PATH,
     STOPPED_REMINDER_PATH,
     UPDATE_FAILED_PATH,
+    UPDATES_BARRED_PATH,
     UPDATES_HOLD_PATH,
     UPDATES_OFF_PATH,
     UPDATES_OFFSITE_PATH,
     UPDATES_SETTINGS_PATH,
 )
+from .home_start_components import DRAFT_LEADERS_PATH
 from .home_steps_components import HEALTH_PATH
 from .review_work_components import HOME_LATER_PATH as REVIEW_HOME_LATER
 from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
@@ -68,6 +71,7 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
         (MISSING_PATH, 4),
         (STOPPED_PATH, 4),
         (STOPPED_REMINDER_PATH, 4),
+        (NEW_LEADERS_PATH, 4),
         (LAST_WEEK_PATH, 4),
         (CLOSED_OVERVIEW_PATH, 3),
     ],
@@ -78,9 +82,9 @@ def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path,
     started, before it (#2994), is one compact row (#3028). So it does with
     the no-leader fact (#3801), which may stay all campaign, and with a
     fourth line of Needs attention, campaign Ministries gone from ParishSoft
-    (#3885) or a stopped send (#4051); in the campaign's last week, with
-    the fact, the missing Ministries and its own line; and after the close,
-    with its eight cards (#527)."""
+    (#3885), a stopped send (#4051) or new leaders (#4064); in the campaign's
+    last week, with the fact, the missing Ministries and its own line; and
+    after the close, with its eight cards (#527)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + path)
     assert page.locator(".admin-nav, nav").first.is_visible()
@@ -219,6 +223,31 @@ def test_a_stopped_send_leads_to_mail_queue(
     expect(line).to_have_text(words)
     expect(line.get_by_role("link", name="See Mail queue")).to_have_attribute(
         "href", "/admin/mail/queue/#send-stop"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", [NEW_LEADERS_PATH, DRAFT_LEADERS_PATH])
+def test_new_leaders_lead_to_their_import(
+    page, component_origin, axe_source, path, width, scheme
+):
+    """The line (#4064) stands after what failed, or a draft's late start, without
+    a state word, and links Leaders to add, in a draft too; nothing scrolls sideways, in
+    either scheme."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(component_origin + path)
+    lines = page.get_by_role("list", name="Needs attention").locator("> li")
+    line = lines.nth(2) if path == NEW_LEADERS_PATH else lines.last
+    expect(line).to_have_text(
+        "71 new Ministry leaders in ParishSoft can't sign in yet. See Leaders to add"
+    )
+    expect(line.get_by_role("link", name="See Leaders to add")).to_have_attribute(
+        "href", "/admin/users/?tab=leaders"
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
@@ -367,7 +396,8 @@ def test_updates_on_hold_are_quiet_and_unused_settings_are_not(
     page, component_origin, axe_source, width
 ):
     """The hold (#3214) is one more fact of the quiet row, as of a time in the
-    browser's own zone. Settings that the updater cannot use are a warning."""
+    browser's own zone. Settings that the updater cannot use are a warning, or
+    an error while nothing is installed (#4058)."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + UPDATES_HOLD_PATH)
     expect(page.locator("[data-home-updates]")).to_contain_text(
@@ -382,14 +412,33 @@ def test_updates_on_hold_are_quiet_and_unused_settings_are_not(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
-    page.goto(component_origin + UPDATES_SETTINGS_PATH)
-    alerts = page.get_by_role("list", name="Needs attention")
-    expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
-        "Warning When the server last looked (September 10, 2026"
+    alert = page.get_by_role("list", name="Needs attention").locator(
+        "[data-home-update-trouble]"
     )
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.evaluate(axe_source)
-    assert page.evaluate(AXE) == []
+    for path, first, last in (
+        (
+            UPDATES_SETTINGS_PATH,
+            "Warning The server can’t use the saved update settings. The server goes "
+            "by the last ones that worked. It last looked at September 10, 2026",
+            "Save good settings on Updates. See Updates. Ask IT: If this comes back, "
+            "the update log on the server says why.",
+        ),
+        (
+            UPDATES_BARRED_PATH,
+            "Error The server can’t use the saved update settings. The server "
+            "installs no updates, not even security fixes. It last looked at",
+            "See Updates. Ask IT: Follow “The update policy” in the deployment guide.",
+        ),
+    ):
+        page.goto(component_origin + path)
+        expect(alert).to_contain_text(first)
+        expect(alert).to_contain_text(last)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            page.evaluate(axe_source)
+            assert page.evaluate(AXE) == [], (path, scheme)
+    page.emulate_media(color_scheme="light")
 
 
 @pytest.mark.parametrize("width", [320, 1366])

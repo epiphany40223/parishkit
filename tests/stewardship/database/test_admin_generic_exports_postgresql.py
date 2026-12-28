@@ -15,9 +15,9 @@ it is real.
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
-
 import hashlib
 import socket
+from codecs import BOM_UTF8
 
 import pytest
 from django.urls import reverse
@@ -134,7 +134,8 @@ def test_an_export_is_followed_and_its_file_saved_through_get_and_post(
     body = page_download(http_scenario, settings, request)
     code, payload, err = download(run, secret, request)
     assert code == 0, err
-    assert payload == body and payload.startswith(b"Report,Family participation\r\n")
+    assert payload == body
+    assert payload.startswith(BOM_UTF8 + b"Report,Family participation\r\n")
     assert f'"sha256": "{hashlib.sha256(body).hexdigest()}"' in err
     # The page's opening and closing events, twice: the browser's, then the
     # session's.

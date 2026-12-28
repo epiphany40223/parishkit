@@ -5,6 +5,8 @@
   clearing the mark is Back to review of Entered by hand, which needs a
   reason, as on Ministry requests. Record waits for it, saying why in the
   reserved line below (the dialog's accept_hint), and it goes back to
-  empty whenever the dialog opens (data-confirm-reset).
-{% endcomment %}<div class="dialog-fields" data-missing-hint="{% translate 'Say why the mark is cleared.' %}"><label for="{{ dialog_id }}-note">{% translate "Note (required)" %}</label><input id="{{ dialog_id }}-note" name="note" maxlength="2000" value="" required data-confirm-reset></div>
+  empty whenever the dialog opens (data-confirm-reset). A ticked request
+  keeps its decision here, so its leaders never see this step or its note
+  (ministry_followup.KEPT_UNDO), and the line under it says so (#4060).
+{% endcomment %}<div class="dialog-fields" data-missing-hint="{% translate 'Say why the mark is cleared.' %}"><label for="{{ dialog_id }}-note">{% translate "Note (required)" %}</label><input id="{{ dialog_id }}-note" name="note" maxlength="2000" value="" required data-confirm-reset aria-describedby="{{ dialog_id }}-note-readers"><p class="help" id="{{ dialog_id }}-note-readers">{% translate "The Ministry's leaders can't read this note." %}</p></div>
 <p class="help" id="{{ accept_hint }}" data-complete-hint="reserve"></p>

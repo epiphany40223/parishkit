@@ -1367,6 +1367,9 @@ pk-admin post --from failures.json --form table-export --submit format=jsonl \
   such as `correlation_id`) and `timezone` the file's times. The view
   answers with the file itself, the newest 10,000 matching entries at most,
   which `--out` writes owner-only, checked against its size and SHA-256.
+  Every CSV starts with UTF-8's byte-order mark
+  ([shared report behavior](../specs/stewardship/reports/spec.md#shared-report-behavior)),
+  so read it as `utf-8-sig`.
   It holds actor email addresses and Family DUIDs, as the page's download
   does: delete it once used.
 

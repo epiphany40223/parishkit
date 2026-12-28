@@ -1596,6 +1596,23 @@ def test_a_terminal_that_is_not_ready_refuses_and_a_failed_flush_changes_nothing
         sup.read_answer(WHAT, FD, prompt, 5)
 
 
+@pytest.mark.parametrize("refusal", [None, NoTerminal("run it in the foreground")])
+def test_a_signal_while_the_terminal_is_made_ready_ends_it_unasked(refusal):
+    """Ready or not: the tool may have been stopped there for long (#4080)."""
+    sup, keyboard, prompt = asking([(START + 1, b"yes\n")], not_ready=refusal)
+    ready = keyboard.ready_input
+
+    def signalled(what, fd):
+        """The signal comes first."""
+        sup.interrupts.handle(signal.SIGTERM, None)
+        ready(what, fd)
+
+    keyboard.ready_input = signalled
+    with pytest.raises(supervise.Interrupted):
+        sup.read_answer(WHAT, FD, prompt)
+    assert keyboard.events[1:] == [("ready", "the confirmation", 7)]
+
+
 @pytest.mark.parametrize("limit", [0, -1, math.inf, math.nan, True])
 def test_an_answers_limit_must_be_a_positive_finite_number(limit):
     # B-30, R-REF-14: no wait without a bound.

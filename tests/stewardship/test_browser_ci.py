@@ -261,17 +261,23 @@ def test_partition_limit_is_the_named_constant():
         "webkit",
         "webkit:",
         "other:1/1",
-        "webkit:1/2 webkit:2/2",
+        "webkit:1/2 webkit:1/2",  # The same partition twice.
+        "webkit:1/2 webkit:2/3",  # Two different splits of one engine.
+        "webkit:1/2 webkit:2/2 chromium:1/1",  # Side by side and in turn.
         "webkit:0/2",
     ],
 )
 def test_invalid_browser_job_rejected(value):
-    """A job names each supported engine at most once, each with a valid partition."""
+    """A job names several engines once each, or several partitions of one."""
     with pytest.raises(ValueError, match="Invalid browser"):
         parse_browser_runs(value)
     assert parse_browser_runs("webkit:1/2 chromium:1/1") == [
         ("webkit", 1, 2),
         ("chromium", 1, 1),
+    ]
+    assert parse_browser_runs("webkit:1/2 webkit:2/2") == [
+        ("webkit", 1, 2),
+        ("webkit", 2, 2),
     ]
 
 
@@ -283,7 +289,7 @@ def test_browser_jobs_run_every_partition_exactly_once(jobs, engines):
     """Together the jobs run each engine's partitions 1..COUNT once, one COUNT each.
 
     The full run's jobs cover every engine; a pull request's (#2788) cover
-    Chromium alone, one partition per job rather than idle pairs.
+    Chromium alone.
     """
     runs = [run for job in jobs for run in parse_browser_runs(job)]
     assert len(runs) == len(set(runs))
@@ -642,7 +648,9 @@ def test_browser_workflow_contract():
     install, run, name, upload = job["steps"][-4:]
     assert 'read -ra runs <<<"$BROWSER_RUNS"' in install["run"]
     # The container image has the OS packages, so nothing installs them (#2053).
-    assert 'python -m playwright install "${runs[@]%%:*}"' in install["run"]
+    # Each engine once, though a job may name one twice (#4090).
+    assert "printf '%s\\n' \"${runs[@]%%:*}\" | sort -u" in install["run"]
+    assert 'python -m playwright install "${engines[@]}"' in install["run"]
     assert "--with-deps" not in install["run"]
     assert run["env"]["PARISHKIT_RUN_BROWSER_TESTS"] == "1"
     assert run["run"] == (
@@ -687,7 +695,7 @@ def test_only_a_pull_request_narrows_the_browser_engines(event, all_engines):
 
 
 def test_a_pull_request_tests_chromium_unless_labelled():
-    """A pull request runs Chromium's fifths; the label restores every engine."""
+    """A pull request runs Chromium's sixths; the label restores every engine."""
     assert browser_jobs("pull_request") == BROWSER_PR_JOBS
     assert browser_job_engines(BROWSER_PR_JOBS) == ("chromium",)
     assert browser_jobs("pull_request", all_engines=True) == BROWSER_JOBS
@@ -1368,9 +1376,13 @@ def test_job_summary_puts_failed_tests_first_and_kills_apart(
         raise next(errors)
 
     monkeypatch.setattr(quality_browser, "run_engine", run_engine)
-    runs = [("webkit", n, 4) for n in range(1, 5)]
+    # Two engines, so they run in turn and meet the errors in this order.
+    runs = [("webkit", 1, 4), ("webkit", 2, 4), ("webkit", 3, 4), ("firefox", 4, 4)]
     assert quality_browser.run_job(ROOT, runs) == [
-        f"webkit {n}/4" for n in (1, 2, 3, 4)
+        "webkit 1/4",
+        "webkit 2/4",
+        "webkit 3/4",
+        "firefox 4/4",
     ]
     out = capfd.readouterr().out
     assert (
@@ -1379,7 +1391,7 @@ def test_job_summary_puts_failed_tests_first_and_kills_apart(
     ) in out
     assert "CI_BROWSER_FAILED webkit 2/4: hung\n" in out
     assert "CI_BROWSER_FAILED webkit 3/4: " in out
-    assert "CI_BROWSER_BUDGET_KILLED webkit 4/4: running no test yet after 5 s" in out
+    assert "CI_BROWSER_BUDGET_KILLED firefox 4/4: running no test yet after 5 s" in out
     assert summary.read_text() == (
         "### Failed browser tests\n\n"
         "- `t.py::c` (webkit 2/4)\n"
@@ -1387,7 +1399,7 @@ def test_job_summary_puts_failed_tests_first_and_kills_apart(
         "### Browser partitions killed by their time budget with no failed test "
         "(likely a slow runner)\n\n"
         "- webkit 1/4: running t.py::b after 1,727 s (budget 1,727 s)\n"
-        "- webkit 4/4: running no test yet after 5 s (budget 900 s)\n\n"
+        "- firefox 4/4: running no test yet after 5 s (budget 900 s)\n\n"
         "### Other failed browser partitions\n\n"
         "- webkit 2/4: hung\n"
         f"- webkit 3/4: {failed}\n\n"
@@ -1406,7 +1418,7 @@ def test_job_summary_survives_an_interrupt_in_a_later_partition(monkeypatch, tmp
 
     monkeypatch.setattr(quality_browser, "run_engine", run_engine)
     with pytest.raises(KeyboardInterrupt):
-        quality_browser.run_job(ROOT, [("webkit", 1, 2), ("webkit", 2, 2)])
+        quality_browser.run_job(ROOT, [("webkit", 1, 2), ("firefox", 1, 2)])
     assert "- `t.py::c` (webkit 1/2)\n" in summary.read_text()
 
 

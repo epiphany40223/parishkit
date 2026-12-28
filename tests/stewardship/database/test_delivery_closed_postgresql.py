@@ -43,6 +43,7 @@ from parishkit.stewardship.responses.models import (
 )
 from parishkit.stewardship.storage import StaleRecordError
 
+from .activation_builders import installer_busy
 from .campaign_builders import campaign_clock, close_campaign
 from .family_mail_builders import claim
 from .outbox_builders import change as change_delivery
@@ -60,7 +61,11 @@ from .response_builders import login as family_login
 from .response_builders import post as family_post
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login, web_login
-from .test_delivery_control_postgresql import accepted_sender_check, sender_check
+from .test_delivery_control_postgresql import (
+    accepted_sender_check,
+    assert_busy_page,
+    sender_check,
+)
 from .test_home_next_steps_postgresql import CLOSED_STEPS, panel, steps
 from .test_outbox_postgresql import provider_evidence
 from .test_setup_views_postgresql import post
@@ -115,6 +120,13 @@ def test_closed_while_paused_leads_home_with_the_held_messages(scheduled):
         _, token = commands.preview_resolution(
             *item.arguments, reason="Nothing is held", decision="clear", types=[]
         )
+        # Beside another change (#4099) it says so and resolves nothing.
+        path = reverse("admin:delivery_control")
+        with installer_busy():
+            busy = post(item.browser, path, {"action": "confirm", "preview": token})
+        assert_busy_page(busy, "resolution-reason", "Nothing is held")
+        item.campaign.refresh_from_db()
+        assert item.campaign.delivery_paused
         commands.confirm(*item.arguments, token=token)
         body = item.browser.get("/admin/").content
     assert "Resolve held messages" not in panel(body)

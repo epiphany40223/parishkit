@@ -107,7 +107,8 @@ says which Families get each.
 
 Tick **Include mailing columns** and choose **Apply filters**. The list keeps
 only the Families that get their invitation by post, with each one's addressee
-and mailing address. The export is then a mail-merge file.
+and mailing address. The export is then a mail-merge file. Choose XLSX for
+the mail merge: when Excel opens a CSV, it drops the zeros at the start of a ZIP code.
 
 These are the campaign Families that no Family head's valid email reaches and
 that have a usable mailing address. While the box is ticked,
@@ -116,6 +117,9 @@ that have a usable mailing address. While the box is ticked,
 ParishSoft gives this site only the Home address. Before you send letters, look
 in ParishSoft for Families with a separate mailing address, and use that one. A
 Family without a usable Home address isn't on the postal list.
+
+Before you print, look for "Family" alone in the **Addressee** column. ParishSoft
+has no name for that Family: add it there, or in the file.
 
 ## List the Families behind a count {#response}
 

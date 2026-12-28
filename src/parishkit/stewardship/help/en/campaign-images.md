@@ -13,7 +13,8 @@ empty to show no image there. You can change them while the campaign runs.
 
 - The banner shows only at the top of the invitation, reminder and
   confirmation emails. Each email's editor can turn it off. The Family pages
-  never show it.
+  never show it. A banner with a solid background is safest: dark lettering on
+  a transparent one can be hard to read in some phones' dark mode.
 - Each icon shows small above the heading of its Family page.
 
 ## Add or remove an image {#upload}

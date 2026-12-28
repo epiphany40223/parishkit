@@ -381,6 +381,15 @@ def test_counts_and_unavailable_sections_are_worded():
     assert "Nothing counted here right now." not in html
 
 
+def test_the_fix_for_an_unreachable_family_names_the_record_that_counts():
+    """An address on the Family's own record, or an inactive head's, does
+    nothing (#4070)."""
+    text = " ".join(render([_row("unreachable_families", count=2)]).split())
+    assert "the record of an active Member who is Head, Husband or Wife" in text
+    assert "complete the Family's Home address" in text.replace("&#x27;", "'")
+    assert "mailing address" not in text
+
+
 def test_testing_answers_are_not_to_be_entered_in_parishsoft():
     """While a section counts a Testing rehearsal's answers (#3151), its Fix
     line says instead that they are not to be entered in ParishSoft."""

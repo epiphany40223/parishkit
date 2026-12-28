@@ -40,6 +40,8 @@ Every review list works this way, such as
    Additional information and Limitations have no Edit.
 2. Add a note if you like. Choose **Record**, or **Save** after an edit.
 
+On Ministry requests, the Ministry's leaders can read your note.
+
 ## Decide several at once {#several}
 
 1. Tick the rows on a list, such as [Pledges](page:pledges_to_enter).

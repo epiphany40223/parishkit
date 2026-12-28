@@ -17,6 +17,7 @@ from parishkit.stewardship.accounts.authority import (
     AuthorityChanging,
     authority_mismatch,
 )
+from parishkit.stewardship.accounts.installation_lock import ConfigurationBusy
 from parishkit.stewardship.jobs import dispatch, lifetime
 from parishkit.stewardship.jobs.dispatch import Execution, Handler, WorkQueue
 from parishkit.stewardship.jobs.ownership import TaskClaim
@@ -26,6 +27,7 @@ from parishkit.stewardship.source.errors import (
     local_read_admission,
 )
 from parishkit.stewardship.source.failures import classify_read_failure
+from parishkit.stewardship.web.refusals import SiteBusy, UserFacingStale
 
 BASE, NEXT, OTHER = "a" * 64, "b" * 64, "c" * 64
 
@@ -214,6 +216,28 @@ def test_activating_names_only_a_running_activation(installer_running):
     assert not activation_hold.activating(ConfigError("synthetic"))
     installer_running["running"] = False
     assert not activation_hold.activating(AuthorityChanging("synthetic"))
+
+
+def test_an_action_that_meets_a_change_is_refused_in_one_wording(installer_running):
+    """The lock taken, or the file ahead while the installer runs (#4099); a
+    file left ahead with nothing running, and any other error, stay as they are."""
+    for error in (ConfigurationBusy("synthetic"), AuthorityChanging("synthetic")):
+        with pytest.raises(SiteBusy), activation_hold.refuse_while_changing():
+            raise error
+    installer_running["running"] = False
+    for error in (AuthorityChanging("synthetic"), ConfigError("synthetic")):
+        with (
+            pytest.raises(ConfigError) as caught,
+            activation_hold.refuse_while_changing(),
+        ):
+            raise error
+        assert caught.value is error
+
+
+def test_only_a_busy_site_may_be_asked_the_same_again():
+    """What keeps a review dialog's Apply available (#4099, ui-v1.js)."""
+    assert SiteBusy().refusal.as_dict()["again"] is True
+    assert "again" not in UserFacingStale("Reviewed").refusal.as_dict()
 
 
 def test_wait_never_holds_an_open_transaction(monkeypatch):

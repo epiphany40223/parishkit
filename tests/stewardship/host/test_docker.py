@@ -281,6 +281,17 @@ PINNED = {
             *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "upgrade"),
         ),
     ),
+    # Going back to the release before (P-7).
+    "host back": (
+        {
+            **{"image": NEXT, "root": "/srv/app", "project": "parish"},
+            **{"yaml": "/srv/d.yaml", "uuid": UUID},
+        },
+        (
+            *("/usr/bin/bash", f"{WORK}/target-stewardship-upgrade-host.sh", "-"),
+            *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "0", "rollback"),
+        ),
+    ),
     # Its last checks alone (#3664).
     "host checks": (
         {
@@ -334,7 +345,9 @@ ENV = (
     ("PARISHKIT_UPDATE_PROGRESS_FILE", "/x"),
 )
 GIVEN = {
-    **dict.fromkeys(("host half", "host checks"), {"env": ENV, "silent": True}),
+    **dict.fromkeys(
+        ("host half", "host back", "host checks"), {"env": ENV, "silent": True}
+    ),
     "prune": {"env": ENV[:1]},
 }
 
@@ -415,7 +428,8 @@ def test_each_call_is_exactly_this_and_is_one_the_holder_accepts(name):
             part.replace("target=/srv/app", "target=/etc")
             for part in PINNED["render"][1]
         ),
-        # The host half as a rollback, and as the running release's copy.
+        # The host half as a rollback that may migrate, and as the running
+        # release's copy.
         (*PINNED["host half"][1][:-1], "rollback"),
         (D, *PINNED["host half"][1][1:]),
         # The clean-up without the option that spares the build cache.

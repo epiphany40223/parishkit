@@ -261,6 +261,7 @@ def _stop_step(action, request, service):
     from parishkit.stewardship.accounts import family_send_rest_commands as rests
     from parishkit.stewardship.accounts import family_send_stop_commands as stops
     from parishkit.stewardship.accounts.admin_editing import principal
+    from parishkit.stewardship.accounts.installation_lock import ConfigurationBusy
 
     if action == "rest_preview":
         return {"rest_preview": rests.preview(request, service)}
@@ -288,6 +289,10 @@ def _stop_step(action, request, service):
             if getattr(error.__cause__, "sqlstate", None) in {"23514", "23505"}:
                 raise StaleRecordError(stops.SEND_CHANGED) from error
             raise
+        except ConfigurationBusy as error:
+            # The installer applies a change, or another Administrator pauses
+            # mail, at this very moment (#4091).
+            raise StaleRecordError(stops.SITE_BUSY) from error
         return {"stopped": stop, "created": created}
     principal(request, service)
     return None
@@ -336,6 +341,10 @@ def _act(request):
     from parishkit.stewardship.accounts.integration_views import ERRORS
     from parishkit.stewardship.accounts.sessions import SignInEnded
     from parishkit.stewardship.accounts.setup_views import _closed
+    from parishkit.stewardship.activation_hold import (
+        WEB_HOLD_SECONDS,
+        wait_out_activation,
+    )
     from parishkit.stewardship.web.refusals import unexpected_fields
 
     action = request.POST.get("action", "")
@@ -386,8 +395,13 @@ def _act(request):
             # The region draws its refusal at the level this status gives
             # (components/refusal-notice.html, #3186).
             result["status"] = status
-            # The page itself is still only for an Administrator.
-            _principal(request, service.store)
+            # The page itself is still only for an Administrator. The change that
+            # refused a stop may be activating still: its answer waits for it.
+            wait_out_activation(
+                lambda: _principal(request, service.store),
+                limit=WEB_HOLD_SECONDS,
+                durable=False,
+            )
         context = _load()
         if context is None:
             return _error(ErrorCode.UNAVAILABLE, 503)

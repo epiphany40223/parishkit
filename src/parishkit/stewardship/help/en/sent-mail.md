@@ -85,7 +85,9 @@ A line marked Warning lasts until a person acts:
 - Another email to the Family may not have arrived: open that email and
   settle it.
 - The Family has no email address, or is no longer in this campaign:
-  correct the Family in ParishSoft. The next refresh brings that in.
+  correct the Family in ParishSoft
+  ([How mail reaches a Family](help:families-and-codes#reach)). The next refresh
+  brings that in.
 - Every address of the Family is set aside: correct the address in
   ParishSoft, or clear it on [Refused addresses](page:delivery_refusals).
 - A decision after the restore: decide on

@@ -478,13 +478,14 @@ def test_refused_fields_are_marked_at_the_field(code):
             contact = name.startswith("contact")
             target = "contact-error" if contact else f"{element}-error"
             # The contact fields keep their zone note (#558) and How's tip
-            # (#1014) before the error; Outcome keeps its tip (#1014).
+            # (#1014) before the error; Outcome keeps its tip (#1014), and
+            # Notes the line that says who reads it (#4060).
             described = (
                 f"contact-zone-help contact-details-help {target}"
                 if contact
                 else f"followup-outcome-tip {target}"
                 if name == "outcome"
-                else target
+                else f"{element}-readers {target}"
             )
             assert f'aria-invalid="true" aria-describedby="{described}"' in tag
             assert re.search(

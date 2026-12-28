@@ -14,7 +14,9 @@ tested here for both (BOTH). In the last section, the updater's own runs
 fake host half's; their Docker is still host/test_change.py's fake, and the
 script is run by this file's harness, not through the updater's call. Among
 them, a `--resume` runs the real script again after a failed change, and the
-next run starts again what a killed script only stopped (#3577). Last, every
+next run starts again what a killed script only stopped (#3577), and the
+updater has the script go back after a failure that began nothing (#3214).
+Last, every
 script and shell line the updater starts runs as it starts them, beside the
 locks it holds (#3828).
 """
@@ -48,6 +50,7 @@ from hosttools.fakeprogram import Outcome
 from . import test_prune_images_script as prune
 from . import test_updater_recovery as recovery
 from . import test_upgrade_script as host_half
+from .host import fakedocker
 from .host import test_change as updater_run
 from .host import test_docker as pinned
 from .test_upgrade_script import (
@@ -671,10 +674,125 @@ def test_a_session_dropped_during_the_clean_up_keeps_its_end_in_the_log(
     assert last_logged(tmp_path).endswith(end)
 
 
+GONE = "connection that showed this output is gone"
+
+
+def without_a_reader(monkeypatch, tmp_path, run, call, *, knows_p=True, **options):
+    """A run whose output loses its reader during `call`: calls, log, tee's options.
+
+    ``knows_p`` False is a `tee` that has no -p, as the Mac's.
+    """
+    refuses = "" if knows_p else '[ "$1" != -p ] || exit 1; '
+    asked = '[ "$1" != -p ] || echo p >>"$FAKE_STATE/tee"; '
+    real = shutil.which("tee")
+    executable_stub(tmp_path / "bin", "tee", f'{asked}{refuses}exec {real} "$@"')
+    signalled(monkeypatch, tmp_path, group=False)
+    calls, _, _ = run(
+        tmp_path, hold=call, interrupt=(call, 0), drop_output=True, **options
+    )
+    (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+    return calls, log.read_text(), (tmp_path / "state" / "tee").exists()
+
+
+@pytest.mark.parametrize(
+    ("call", "options"),
+    [(" retarget-image ", {}), ("-T backup-worker", {"web_down": 1})],
+    ids=["after the retarget", "web was down already"],
+)
+def test_a_run_by_hand_goes_on_without_a_reader_while_the_site_is_down(
+    tmp_path, monkeypatch, call, options
+):
+    """#4086: ending there would leave the maintenance page up until somebody
+    comes back. The log has every line, the last one too."""
+    calls, log, _ = without_a_reader(monkeypatch, tmp_path, by_hand, call, **options)
+    assert log.count(GONE) == 1 and "the run goes on" in log
+    assert "all 5 online services healthy" in log and "INTERRUPTED" not in log
+    assert last_logged(tmp_path).startswith("    Record in the operators' notes.")
+    assert any(call.endswith(" up --detach --wait web") for call in calls)
+
+
+@pytest.mark.parametrize("call", ["-T backup-worker", " stop web"])
+def test_a_run_by_hand_without_a_reader_ends_before_the_retarget(
+    tmp_path, monkeypatch, call
+):
+    """Ctrl-C at another computer looks the same, and an end changes nothing.
+    Also when it comes at the last long call before the retarget."""
+    calls, log, _ = without_a_reader(monkeypatch, tmp_path, by_hand, call, status=141)
+    assert GONE in log and "nothing was retargeted: ending the run." in log
+    assert not any(" retarget-image " in call for call in calls)
+    assert last_logged(tmp_path).startswith("==> Started again, on the release")
+    assert services_down(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("run", "knows_p"),
+    [(by_hand, False), (update, True)],
+    ids=["a tee without -p", "the updater's"],
+)
+def test_other_runs_without_a_reader_end_as_ever(tmp_path, monkeypatch, run, knows_p):
+    """At their next output; the updater's own run never asks `tee` for -p."""
+    _, log, asked = without_a_reader(
+        monkeypatch, tmp_path, run, " retarget-image ", knows_p=knows_p, status=141
+    )
+    assert asked is (run is by_hand)
+    assert "INTERRUPTED: SIGPIPE received in phase offline" in log and GONE not in log
+    assert last_logged(tmp_path) == REPEAT
+
+
+def test_a_terminal_that_closes_ends_a_run_by_hand_in_every_phase(
+    tmp_path, monkeypatch
+):
+    """On the server itself (or `ssh -t`): HUP to the whole group, the tee and
+    its reader included, and nobody reads the output. A signal always ends it."""
+    signalled(monkeypatch, tmp_path, group=True)
+    call = " retarget-image "
+    by_hand(
+        tmp_path,
+        status=128 + signal.SIGHUP,
+        hold=call,
+        interrupt=(call, signal.SIGHUP),
+        drop_output=True,
+    )
+    (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+    assert "INTERRUPTED: SIGHUP received in phase offline" in log.read_text()
+    assert last_logged(tmp_path) == REPEAT
+
+
+def test_a_run_by_hand_refuses_beside_another_that_goes_on(tmp_path):
+    """That one may be unseen and past its backup: this one touches nothing.
+
+    Not under the updater, whose locks keep a second run away.
+    """
+    held = {"flock_fail": 75, "flock_fail_on": " 11"}
+    calls, output, _ = by_hand(tmp_path / "hand", status=1, web_down=1, **held)
+    assert "Another upgrade or rollback still runs on this server; refusing." in output
+    assert "Failed before anything stopped; nothing changed." in output
+    assert not any(" stop " in call or " run " in call for call in calls)
+    update(tmp_path / "updater", **held)
+
+
+@BOTH
+def test_a_rollback_that_cannot_collect_changes_nothing(tmp_path, run):
+    """A full disk, say. By hand on a site that is up; the updater goes back
+    with web down already, and the site stays so."""
+    down = {} if run is by_hand else {"web_down": 1}
+    calls, output, root = run(tmp_path, "rollback", status=3, collect_fail=3, **down)
+    assert not any(" stop " in call or " up --detach " in call for call in calls)
+    assert not any(" retarget-image " in call for call in calls)
+    assert [p.name for p in (root / "cache" / "static").iterdir()] == ["old.js"]
+    if run is by_hand:
+        assert "Failed before anything stopped; nothing changed." in output
+    else:
+        assert progress(tmp_path)[-1] == "outcome=failed"
+
+
 REPEAT = "    Re-run with the same digest, or roll back (runbook, Rollback)."
 ALL = "web worker scheduler mail-dispatch caddy"
 BACKGROUND = "worker scheduler mail-dispatch"
 QUESTION = "ps --services --status running"
+# Step 1 and step 2 ask this too (#4091). So a good run asks QUESTION before step
+# 1, in it and for its last list (the third), and ALIVE in steps 1 and 2.
+ALIVE = "ps --services --status restarting --status running"
 
 
 @pytest.mark.parametrize(
@@ -692,11 +810,12 @@ QUESTION = "ps --services --status running"
             (BACKGROUND, "none, but not all of them are healthy. Web runs."),
         ),
         (
-            {"refused": f"3 {QUESTION}", "up_fail": "caddy"},
+            {"refused": f"2 {ALIVE}", "up_fail": "caddy"},
             (ALL, f"web {BACKGROUND}. The site is down."),
         ),
         (
-            {"refused": f"3,4 {QUESTION}", "up_fail": "caddy"},
+            # Step 2's question, and then the clean-up's own.
+            {"refused": "4,5 --status running", "up_fail": "caddy"},
             (
                 ALL,
                 "not known. Nor is it known whether web runs: Docker does not answer.",
@@ -738,6 +857,73 @@ def test_the_last_line_says_where_a_failed_run_left_the_site(tmp_path, fake, las
             )
     assert output.splitlines()[-1] == last
     assert last_logged(tmp_path) == last
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("fake", "last"),
+    [
+        ({"digests": CURRENT}, "==> Failed before anything stopped; nothing changed."),
+        (
+            {"backup_fail": 1},
+            "==> Failed before web stopped; no background service ran, so none is "
+            "started.",
+        ),
+    ],
+    ids=["nothing stopped", "at the backup"],
+)
+def test_a_repeat_names_what_a_killed_run_left_stopped(tmp_path, run, fake, last):
+    """#4086: web alone looks like a site that works. By hand only: the updater
+    starts again what its own killed run had stopped."""
+    backup = "-T backup-worker"
+    run(
+        tmp_path,
+        status=-signal.SIGKILL,
+        pause=backup,
+        interrupt=(backup, signal.SIGKILL),
+        drop_output=True,
+    )
+    (tmp_path / "state" / "release").touch()
+    if run is update:
+        fake = {"backup_fail": 1}  # it pulls nothing
+        env = {"PARISHKIT_UPDATE_PROGRESS_FILE": str(tmp_path / "updater" / "second")}
+        _, output, _ = run(tmp_path, again=True, status=1, env=env, **fake)
+        assert "but not:" not in output and "Not running since" not in output
+        return
+    calls, output, root = run(tmp_path, again=True, status=1, **fake)
+    compose = root / "config" / "services" / "compose.json"
+    assert f"    web runs, but not: {BACKGROUND}. " in output
+    assert output.splitlines()[-3:] == [
+        f"==> Not running since before this run: {BACKGROUND}. Email and alerts may "
+        "wait for them.",
+        "    If nobody stopped them on purpose, start them: docker compose "
+        f"-f {compose} -p stewardship up --detach --wait {BACKGROUND}",
+        last,
+    ]
+    assert not any(" up --detach " in call for call in calls)
+
+
+def test_a_service_that_was_idle_is_not_started_with_the_others(tmp_path):
+    """Named, and left alone, while what this run stopped starts again."""
+    by_hand(tmp_path, status=1, digests=CURRENT)
+    (tmp_path / "state" / "stopped").write_text("mail-dispatch\n")
+    _, output, _ = by_hand(tmp_path, again=True, status=1, backup_fail=1)
+    idle, start, failed, last = output.splitlines()[-4:]
+    assert idle.startswith("==> Not running since before this run: mail-dispatch. ")
+    assert start.endswith(" up --detach --wait mail-dispatch")
+    assert failed.endswith("; restarting the background services.")
+    assert last == (
+        "==> Started again, on the release they ran before: worker scheduler."
+    )
+    assert services_down(tmp_path) == ["mail-dispatch"]
+
+
+def test_the_runbook_looks_for_lines_the_script_prints():
+    """What decides, after a kill, whether services may be started by hand."""
+    script, runbook = HOST.read_text(), " ".join(RUNBOOK.read_text().split())
+    for line in ("3. Retargeting the image", "web is not running: repeating a run"):
+        assert f'"{line}' in script or f'"    {line}' in script
+        assert f'"{line}"' in runbook
 
 
 def test_a_signal_as_a_call_ends_does_not_change_its_status(tmp_path):
@@ -1256,9 +1442,10 @@ def test_docker_not_answering_is_a_refusal(tmp_path, question, said, run, slow):
 
 
 @BOTH
-def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run):
+@pytest.mark.parametrize("question", [f"2 {QUESTION}", f"1 {ALIVE}"])
+def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run, question):
     """Asked again minutes after the first time: refused, with nothing stopped."""
-    calls, output, _ = run(tmp_path, status=1, refused=f"2 {QUESTION}")
+    calls, output, _ = run(tmp_path, status=1, refused=question)
     assert "Docker did not say which services run; refusing." in output
     assert "Failed before anything stopped; nothing changed." in output
     assert not any(" stop " in call for call in calls)
@@ -1267,12 +1454,72 @@ def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run):
 @BOTH
 def test_what_runs_is_not_known_before_the_retarget(tmp_path, run):
     """An old service could run on through a migration: all is started again."""
-    calls, output, _ = run(tmp_path, status=1, refused=f"3 {QUESTION}")
+    calls, output, _ = run(tmp_path, status=1, refused=f"2 {ALIVE}")
     assert "Docker did not say which services run; refusing." in output
     assert not any(" retarget-image " in call for call in calls)
     assert calls[-1].endswith(f" up --detach --wait web {background_of(run)} caddy")
     if run is update:
         assert progress(tmp_path) == [*STOPS, "undone=yes", "outcome=abandoned"]
+
+
+@BOTH
+def test_a_service_that_keeps_restarting_is_stopped_with_the_others(tmp_path, run):
+    """#4091: it could start, and take the interlock, just before the offline
+    step. The new release starts it like every other service."""
+    calls, output, _ = run(tmp_path, looping="worker")
+    stop = calls[first(calls, " stop ")].partition(" stop ")[2].split()
+    assert sorted(stop) == sorted(background_of(run).split())
+    assert "restarted meanwhile" not in output
+    assert services_down(tmp_path) == []
+
+
+@BOTH
+def test_one_that_restarts_beside_webs_stop_is_stopped_too(tmp_path, run):
+    """Something started it between the two stops, and it keeps failing."""
+    calls, output, _ = run(tmp_path, looping="worker", restart_worker=1)
+    assert "Online services restarted meanwhile (worker); stopping them too." in output
+    stopped = [i for i, call in enumerate(calls) if call.endswith(" stop worker")]
+    assert stopped and stopped[-1] < first(calls, " retarget-image ")
+
+
+@BOTH
+@pytest.mark.parametrize("starts", [True, False], ids=["starts", "does not"])
+def test_an_abandoned_run_starts_it_again_without_a_wait(tmp_path, run, starts):
+    """It may never be healthy; the healthy ones are waited for as ever."""
+    calls, output, _ = run(
+        tmp_path,
+        status=1,
+        looping="worker",
+        backup_fail=1,
+        **({} if starts else {"start_fail": 1}),
+    )
+    others = " ".join(x for x in background_of(run).split() if x != "worker")
+    assert first(calls, " start worker") < first(calls, " up --detach ")
+    assert calls[-1].endswith(f" up --detach --wait {others}")
+    said = "started again" if starts else "NOT started again"
+    assert f"==> Kept restarting before this run, and {said}: worker." in output
+    assert "Not running since before this run" not in output
+    assert services_down(tmp_path) == ([] if starts else ["worker"])
+    if run is update:
+        ended = ["undone=yes", "outcome=abandoned"] if starts else ["outcome=failed"]
+        assert progress(tmp_path)[-len(ended) :] == ended
+
+
+@BOTH
+def test_a_run_abandoned_with_web_stopped_does_not_wait_for_it_either(tmp_path, run):
+    """Something holds the interlock (#4091): web and the others are back, and
+    the run is abandoned, not failed."""
+    calls, output, _ = run(
+        tmp_path, status=1, looping="worker", flock_fail=75, flock_fail_on=" 10"
+    )
+    others = " ".join(x for x in background_of(run).split() if x != "worker")
+    assert first(calls, " stop web") < first(calls, " start worker")
+    assert calls[-1].endswith(f" up --detach --wait web {others} caddy")
+    assert "Kept restarting before this run, and started again: worker." in output
+    assert "NOT everything started again" not in output
+    assert services_down(tmp_path) == []
+    if run is update:
+        assert progress(tmp_path)[-2:] == ["undone=yes", "outcome=abandoned"]
 
 
 # ---------------------------------------------------------------------------
@@ -1351,7 +1598,7 @@ CHECKS = {
     ),
     "running": (
         QUESTION,
-        4,
+        3,
         "listing the running services",
         "could not check the database sources from web worker migration: not listed",
     ),
@@ -1473,13 +1720,13 @@ def test_a_web_that_fails_after_its_start_is_not_said_to_serve(tmp_path, run, nt
     assert "caddy serves the maintenance page" not in output
 
 
-def test_a_web_that_never_started_is_not_said_to_be_up(tmp_path):
-    """By hand, with no list of services either: the maintenance page shows."""
+def test_a_web_that_was_never_healthy_is_not_said_to_be_up(tmp_path):
+    """By hand, with no list of services either: nor is it said to be stopped."""
     _, output, _ = by_hand(
         tmp_path, status=1, web_fail=1, refused="2,3  config --services"
     )
     assert CHECKS["services"][3] in output
-    assert "Failed with web stopped: caddy serves the maintenance page." in output
+    assert "Failed: web was started, but was not seen healthy." in output
     assert "web started healthy" not in output
 
 
@@ -1521,7 +1768,7 @@ def test_a_one_off_is_not_taken_for_its_service(tmp_path, run, one_off, own, pro
 def test_no_answer_hides_no_problem_that_was_found(tmp_path, run):
     """Each is in the closing list, the problem and what was not checked."""
     _, output, _ = run(
-        tmp_path, status=1, hba_rules=1, debug_on=1, refused=f"4,5 {QUESTION}"
+        tmp_path, status=1, hba_rules=1, debug_on=1, refused=f"3,4 {QUESTION}"
     )
     closing = output[output.index("but NOT healthy:") :]
     assert "    /stewardship-id-worker: PARISHKIT_DEBUG_LOGGING=1\n" in closing
@@ -1532,9 +1779,9 @@ def test_no_answer_hides_no_problem_that_was_found(tmp_path, run):
 def test_a_service_missing_from_the_list_is_not_passed_over(tmp_path, run):
     """An answer without web and worker: both are named, the rest is checked."""
     calls, output, _ = run(
-        tmp_path, status=1, hba_rules=1, refusal="short", refused=f"4 {QUESTION}"
+        tmp_path, status=1, hba_rules=1, refusal="short", refused=f"3 {QUESTION}"
     )
-    assert len([call for call in calls if QUESTION in call]) == 4
+    assert len([call for call in calls if QUESTION in call]) == 3
     assert UNCHECKED + "web worker: not listed" in output
     assert len([call for call in calls if "database-sources --config" in call]) == 1
 
@@ -1603,7 +1850,7 @@ def test_the_commands_to_look_by_hand_are_the_runbooks(tmp_path):
     for name, refused, fragment in (
         ("states", "1,2  ps --all --format json", "Could not check the services"),
         ("containers", "1,2  ps --quiet", "could not check debug logging"),
-        ("running", f"4,5 {QUESTION}", UNCHECKED),
+        ("running", f"3,4 {QUESTION}", UNCHECKED),
     ):
         path = tmp_path / name
         _, output, root = by_hand(path, status=1, hba_rules=1, refused=refused)
@@ -1915,13 +2162,20 @@ def test_without_a_run_id_nothing_of_this_happens(tmp_path, mode):
 site = updater_run.host
 
 
-def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
+def back_file(tmp_path):
+    """Where the real script reports when it goes back."""
+    return tmp_path / "updater" / "back"
+
+
+def run_by_the_updater(site, tmp_path, *arguments, file=None, back=None, **options):
     """Run `parishkit-stewardship-update --now` (or with `arguments`) with
     the real host half in place of its fake; return its status. The script
     reports in `file` (a repeat needs a new one: it refuses one that is
     there), which is copied to where the updater reads it, and the fake
-    services then run as it says."""
+    services then run as it says. Going back (P-7) runs it once more, with
+    the options `back`, or the same ones, which fail it again."""
     pretend, checks = site.docker.host_half, site.docker.host_checks
+    returns = site.docker.host_back
     report = file or progress_file(tmp_path)
 
     def real_checks(argv, call):
@@ -1931,6 +2185,17 @@ def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
         update(tmp_path, argv[-1], schema_change=argv[-2], env=env, **options)
         site.docker.checks = report.read_text().splitlines()
         return checks(argv, call)
+
+    def real_back(argv, call):
+        run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
+        env = {"PARISHKIT_UPDATE_RUN_ID": run}
+        env["PARISHKIT_UPDATE_PROGRESS_FILE"] = str(back_file(tmp_path))
+        given = (options if back is None else back) | {"again": True}
+        given |= {"schema_change": argv[-2], "image": CURRENT, "env": env}
+        update(tmp_path, argv[-1], **given)
+        site.docker.back = back_file(tmp_path).read_text().splitlines()
+        site.docker.back_half = Outcome(given.get("status", 0))
+        return returns(argv, call)
 
     def real(argv, call):
         run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
@@ -1942,10 +2207,12 @@ def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
         return pretend(argv, call)
 
     site.docker.host_half, site.docker.host_checks = real, real_checks
+    site.docker.host_back = real_back
     try:
         return updater_run.started(site, *(arguments or ("--now",)))[0]
     finally:
         site.docker.host_half, site.docker.host_checks = pretend, checks
+        site.docker.host_back = returns
 
 
 @pytest.mark.parametrize(
@@ -1995,6 +2262,157 @@ def test_a_resume_runs_the_real_script_again_whole(site, tmp_path, first, migrat
     assert updater_run.ended(site)["outcome"] == "done"
     assert updater_run.read(site, updater_run.paths.FILES.changing) is None
     assert progress(tmp_path, second)[-1] == "outcome=done"
+
+
+def test_the_updater_goes_back_by_the_real_script(site, tmp_path):
+    """P-7: the new web does not start, with no migration to make, so the
+    script is run once more, as a rollback, and reports just what the fake
+    one of host/test_going_back.py does."""
+    failed = {"web_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, back={}, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+    compose = json.loads(
+        (tmp_path / "root" / "config" / "services" / "compose.json").read_text()
+    )
+    assert compose["services"]["web"]["image"] == CURRENT
+    shown = ["files=SHA256" if "files=" in x else x for x in fakedocker.WENT_BACK]
+    assert progress(tmp_path, back_file(tmp_path)) == shown
+
+
+def test_the_updater_goes_back_with_a_migration_still_to_come(site, tmp_path):
+    """P-7: the new release has a migration, but fails before it begins; the
+    old one's own check then finds the database as it left it."""
+    failed = {"noop": "f", "retarget_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, back={"noop": "t"}, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    for file in (progress_file(tmp_path), back_file(tmp_path)):
+        assert "migrations=" not in file.read_text()
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+
+
+# What the retarget is given for the two settings that going back keeps.
+KEPT = re.compile(r"PARISHKIT_STEWARDSHIP_(EXPORT\w+|BULK\w+)=(\d+)")
+NOT_KEPT = "    the {} is not kept: "
+
+
+def settings(**values):
+    """A `prepare` that has worker.yaml say these of the deployment too."""
+
+    def prepare(root):
+        """Add them to the document."""
+        path = root / "config" / "services" / "worker.yaml"
+        document = json.loads(path.read_text())
+        document["deployment"].update(values)
+        path.write_text(json.dumps(document))
+
+    return prepare
+
+
+@pytest.mark.parametrize("fails", ["web_fail", "retarget_fail"])
+def test_going_back_by_itself_keeps_both_settings(site, tmp_path, fails):
+    """#4082: also once the failed release's documents are in place, and where
+    its retarget never wrote any."""
+    prepare = settings(export_download_window_minutes=240)
+    failed = {fails: 1, "status": 1, "batch": 25, "prepare": prepare}
+    assert run_by_the_updater(site, tmp_path, back={}, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    given = [KEPT.findall(call) for call in calls if " retarget-image " in call]
+    both = [("BULK_SEND_BATCH", "25"), ("EXPORT_DOWNLOAD_WINDOW_MINUTES", "240")]
+    assert given == [both, both]
+    for role in ("worker", "scheduler"):
+        file = tmp_path / "root" / "config" / "services" / f"{role}.yaml"
+        rendered = json.loads(file.read_text())["deployment"]
+        assert rendered["bulk_send_batch"] == 25
+        assert rendered["export_download_window_minutes"] == 240
+
+
+def written(text):
+    """A `prepare` that writes `text` as worker.yaml; None removes it."""
+
+    def prepare(root):
+        """Do it."""
+        path = root / "config" / "services" / "worker.yaml"
+        path.unlink() if text is None else path.write_text(text)
+
+    return prepare
+
+
+@pytest.mark.parametrize("yaml", [{}, {"retarget_window": 240}], ids=["", "in YAML"])
+@pytest.mark.parametrize("text", [None, "", '{"deployment": {"bulk_s', "{}", "[]"])
+def test_settings_that_cannot_be_read_never_stop_going_back(tmp_path, text, yaml):
+    """The document is missing, torn or not one: both settings are left out,
+    which the transcript says, and the release before is put back, with the
+    window of the deployment YAML if that has one."""
+    calls, output, _ = update(tmp_path, "rollback", prepare=written(text), **yaml)
+    assert not KEPT.search(calls[host_half.first(calls, " retarget-image ")])
+    for what in ("bulk send batch", "export download window"):
+        assert output.count(NOT_KEPT.format(what)) == 1
+    assert progress(tmp_path)[-1] == "outcome=done"
+
+
+@pytest.mark.parametrize(
+    ("batch", "window", "kept", "lost"),
+    [
+        (101, 240, ("EXPORT_DOWNLOAD_WINDOW_MINUTES", "240"), "bulk send batch"),
+        (25, 241, ("BULK_SEND_BATCH", "25"), "export download window"),
+        ("x", 15, ("EXPORT_DOWNLOAD_WINDOW_MINUTES", "15"), "bulk send batch"),
+        (100, 14, ("BULK_SEND_BATCH", "100"), "export download window"),
+    ],
+)
+def test_a_value_the_release_before_would_refuse_is_left_out(
+    tmp_path, batch, window, kept, lost
+):
+    """Outside the limits: its loader would refuse it with the site down."""
+    prepare = settings(bulk_send_batch=batch, export_download_window_minutes=window)
+    calls, output, _ = update(tmp_path, "rollback", prepare=prepare)
+    call = calls[host_half.first(calls, " retarget-image ")]
+    assert KEPT.findall(call) == [kept]
+    assert output.count(" is not kept: ") == output.count(NOT_KEPT.format(lost)) == 1
+
+
+def test_the_defaults_are_neither_passed_nor_called_lost(tmp_path):
+    """Nor does a window set in the deployment YAML since fail the checks."""
+    calls, output, _ = update(tmp_path, "rollback", batch=None, retarget_window=240)
+    assert not KEPT.search(calls[host_half.first(calls, " retarget-image ")])
+    assert "not kept" not in output and "keeping it" not in output
+
+
+def test_going_back_still_fails_when_the_documents_disagree(tmp_path):
+    """Also when no window is passed."""
+    fake = {"retarget_window": 240, "retarget_web_window": 30}
+    _, output, _ = update(tmp_path, "rollback", batch=None, status=1, **fake)
+    assert "    web: export download window is 30 minutes, not 240\n" in output
+
+
+def test_a_rollback_by_hand_keeps_neither_setting(tmp_path):
+    """It may go to a release from before them, whose loader would refuse
+    them; and it still refuses at once without the document."""
+    prepare = settings(export_download_window_minutes=240)
+    calls, output, _ = by_hand(tmp_path / "a", "rollback", batch=25, prepare=prepare)
+    assert not KEPT.search(calls[host_half.first(calls, " retarget-image ")])
+    assert "window (240 minutes) is not carried into a rollback" in output
+    _, output, _ = by_hand(tmp_path / "b", "rollback", status=1, prepare=written(None))
+    assert "worker.yaml; refusing." in output
+
+
+def test_going_back_without_its_off_site_copy_leaves_the_site_held(site, tmp_path):
+    """The internet went away since the change's own copy: the script gives up
+    with everything still stopped, so the way without it is named."""
+    back = {"offsite": "failed", "status": 1}
+    failed = {"web_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, back=back, **failed) == 2
+    assert progress(tmp_path, back_file(tmp_path)) == [
+        *("contract=1", "phase=prepare", "resumed=yes"),
+        *("phase=stopped", "phase=background", "outcome=failed"),
+    ]
+    assert "going back failed too" in updater_run.ended(site)["message"]
+    notes = updater_run.said(site, "note")
+    words = updater_run.change
+    assert words.LOOK_BACK in notes and words.NO_LINK in notes
+    assert "web" not in site.docker.running
+    assert updater_run.read(site, updater_run.paths.FILES.changing)["failed"] is True
 
 
 def test_a_resume_has_the_real_script_make_only_its_last_checks_again(site, tmp_path):

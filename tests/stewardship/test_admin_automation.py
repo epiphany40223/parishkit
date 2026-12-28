@@ -729,6 +729,44 @@ def test_an_out_of_date_page_drawn_in_place_is_stale_version():
         assert adapter.refusal_code(code) == code
 
 
+@pytest.mark.parametrize("drawn", [False, True])
+def test_a_post_that_met_another_change_is_not_available(drawn):
+    """Not ``stale_version``, "read it again" (#4099): as the page itself drawn
+    again (Pause and resume mail), and as the typed answer's error page."""
+    from django.http import HttpResponse
+
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Response
+    from parishkit.stewardship.accounts.admin_editing import error_response
+    from parishkit.stewardship.web.error_pages import _page_response
+    from parishkit.stewardship.web.refusals import (
+        SiteBusy,
+        UserFacingStale,
+        annotate,
+    )
+
+    def outcome(error):
+        """The adapter's reading of the answer that ``error`` gives."""
+        answer = (
+            annotate(HttpResponse(status=409), error)
+            if drawn
+            else _page_response(error_response(error), "page")
+        )
+        landed = {"name": "delivery_control", "args": {}, "query": {}}
+        return adapter.read_outcome(
+            "post", Response(409, landed, False, answer, answer), {}
+        )
+
+    adapter = admin_automation.StewardshipAdapter()
+    busy = outcome(SiteBusy())
+    assert (busy["result"], busy["reason"]) == ("refused", "site_busy")
+    assert adapter.refusal_code(busy["reason"]) == "not_available"
+    assert adapter.exit_of("not_available") == errors.REFUSED
+    # A page that is out of date stays so.
+    stale = outcome(UserFacingStale("Changed", reason="stale_page"))
+    assert adapter.refusal_code(stale["reason"]) == "stale_version"
+
+
 def test_an_unknown_campaign_a_view_leaves_uncaught_is_not_available(monkeypatch):
     """``admin_changes.NotAvailable`` (an unknown campaign, which Send to the
     rest's review can raise) reaches the adapter because the dispatcher

@@ -8,17 +8,15 @@ cards when its columns don't fit the page), and one address block per Family
 for the postal mail merge.
 """
 
-import csv
-import io
-
 from parishkit.stewardship.web import dates
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 
 from .directory_documents import (
     ADDRESS_DETAIL,
     COUNTED_DETAIL,
     HEAD_EMAILS_DETAIL,
     UNADDRESSED_DETAIL,
+    UNNAMED_DETAIL,
 )
 from .information_rendering import information_xlsx
 
@@ -54,15 +52,10 @@ LIST_COLUMNS = frozenset({"Phone numbers", "Family head emails"})
 
 def directory_csv(document, output):
     """One header row and one row per Family; no metadata row or record column."""
-    wrapper = io.TextIOWrapper(output, encoding="utf-8", newline="", write_through=True)
-    try:
-        writer = csv.writer(wrapper, lineterminator="\r\n")
+    with csv_writer(output) as writer:
         writer.writerow(document.headings)
         for row in document.rows:
             writer.writerow(tuple(map(csv_cell, row)))
-        wrapper.flush()
-    finally:
-        wrapper.detach()
 
 
 def directory_table(document):
@@ -144,6 +137,8 @@ def directory_frame(document):
             f" · {details[UNADDRESSED_DETAIL]} with no usable mailing address "
             "(address left blank)"
         )
+        if UNNAMED_DETAIL in details:
+            counts += f" · {UNNAMED_DETAIL}: {details[UNNAMED_DETAIL]}"
     lines = [f"{counts} · Filters: {details['Filters applied']}"]
     if document.postal:
         lines.append(details[ADDRESS_DETAIL])

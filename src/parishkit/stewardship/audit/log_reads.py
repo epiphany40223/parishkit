@@ -7,7 +7,6 @@ get``/``post`` on the screen). Admission, form parsing, rendering and
 auditing stay with each caller.
 """
 
-import csv
 import io
 import json
 from contextlib import contextmanager
@@ -27,7 +26,7 @@ from parishkit.stewardship.campaigns.read_guards import DEFAULT_LIMITS
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.observability import Event
 from parishkit.stewardship.schema_primitives import timezone_names
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.tables import bounded_count
 
 from .log_rows import (
@@ -462,6 +461,8 @@ def export_body(rows, fmt, zone, *, as_of):
     """
     records = [
         {
+            # Text in the XLSX too: Excel's own date format, which every other
+            # list's times have, shows no seconds, and a log needs them.
             "time": row["created_at"].astimezone(zone).isoformat(),
             "source": str(row["source"]),
             "level": row["level"] or "",
@@ -499,8 +500,8 @@ def export_body(rows, fmt, zone, *, as_of):
             information=report_information(len(records), zone, as_of=as_of),
             created=as_of,
         )
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(EXPORT_HEADINGS.values())
-    writer.writerows([csv_cell(value) for value in values] for values in table)
-    return buffer.getvalue().encode("utf-8")
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        writer.writerow(EXPORT_HEADINGS.values())
+        writer.writerows([csv_cell(value) for value in values] for values in table)
+    return buffer.getvalue()

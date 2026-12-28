@@ -141,6 +141,7 @@ class ContainerOnlyGate:
     # developer's machine unless it carries the marker (see the docstring).
     FILES = (
         "stewardship/test_dev_deploy_guard.py",
+        "stewardship/test_install_script_terminal.py",
         "stewardship/test_local_script.py",
         # Runs functions cut from the scripts with kill stubbed; the
         # maintainers' standing rules still treat it as container-only.

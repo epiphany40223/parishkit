@@ -495,6 +495,11 @@ def test_ingress_serves_a_self_contained_maintenance_page_only_when_web_is_down(
     assert "/static/" not in MAINTENANCE_PAGE
     assert "{" not in MAINTENANCE_PAGE and "}" not in MAINTENANCE_PAGE
     assert "We&rsquo;re updating the site" in MAINTENANCE_PAGE
+    # A failed update leaves the page up: it says whom to ask (#4081).
+    assert (
+        "If this lasts more than an hour, contact the parish office."
+        in MAINTENANCE_PAGE
+    )
 
 
 @pytest.mark.parametrize("page", [MAINTENANCE_PAGE, TOO_LARGE_PAGE])

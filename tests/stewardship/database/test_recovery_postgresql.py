@@ -166,7 +166,8 @@ def test_recovery_replay_rejects_changed_binding(tmp_path, field, value):
 
 
 def test_recovery_activation_failure_retries_same_candidate(tmp_path):
-    """A failed revocation rolls back activation; the YAML checkpoint is resumable."""
+    """A failed revocation rolls back activation, YAML included; the same operation
+    then resumes with the candidate it had (#4091)."""
     store, initial, _ = initialized(tmp_path)
     portal = session()
     kwargs = arguments()
@@ -182,6 +183,7 @@ def test_recovery_activation_failure_retries_same_candidate(tmp_path):
             SystemConfiguration.objects.get().active_configuration_id
             == initial.version_id
         )
+        assert store.active() == initial
         portal.refresh_from_db()
         assert portal.revoked_at is None
         assert not PolicySecurityEvent.objects.filter(
@@ -193,7 +195,9 @@ def test_recovery_activation_failure_retries_same_candidate(tmp_path):
                 "ALTER TABLE stewardship_admin_revocation "
                 "DROP CONSTRAINT synthetic_recovery_failure"
             )
-    prepared = store.active().version_id
+    prepared = ConfigurationChangeRequest.objects.get(
+        authority="operator_recovery"
+    ).candidate_version_id
     result = recover_admin(store, **kwargs)
     assert result.state == "applied" and result.applied_version_id == prepared
     assert (

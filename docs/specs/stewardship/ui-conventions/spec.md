@@ -460,6 +460,25 @@ and the Admin sign-in refusals take the same levels:
   level of its own: "The server could not be reached" and "saved but not
   applied yet" are warnings, since only waiting clears them; a status that
   can no longer be checked and a change that was not applied are errors.
+- **Another change being applied.** An action on Pause and resume mail, the
+  Go live page or Production activation that meets another change being
+  applied at that very moment does nothing and says so in one wording,
+  "Another change is being applied at this moment, so nothing was done. Try
+  again in a few seconds."
+  ([#4099](https://github.com/epiphany40223/parishkit/issues/4099);
+  `web/refusals.py` `SiteBusy`, raised by `activation_hold.py`
+  `refuse_while_changing`). Confirming Stop this send says the same with its
+  own button's name. Any other action that finds the settings file ahead of
+  the database still gets the general "temporarily unavailable" answer (503).
+  - It is a 409 and so the error notice, an exception to
+    [UI-R-025](../../ui-conventions/spec.md#buttons-and-status), under which
+    a refusal that only waiting clears is a warning: the site is up, and the
+    action was refused and must be chosen again, so it is said at once, at
+    the level Stop this send has.
+  - Unlike any other refusal it leaves a review dialog's Apply available and
+    gives it focus, since the same request works a moment later, so nothing
+    typed there is typed again. Apply still waits for the dialog's required
+    fields.
 - A campaign wizard step's save, and its Keep as is and go back, say a
   refusal in the action row's reserved status line, with the icon and colour
   of the same levels, so nothing moves
@@ -1138,7 +1157,18 @@ never scrolls to show it (Administrator, pk-local review of
   sweep relies on browsers numbering timers in sequence, as current engines
   do. A saving POST that got no answer at all may have been saved, so a
   warning notice says the server could not be reached and to reload the page
-  to check. It comes after the whole row that holds the pressed button (its
+  to check. The proxy's own answer for a silent or stopped server (a 504, or
+  the maintenance page) counts as none, as in
+  [the dialogs](#review-dialog), so what was typed stays on the page
+  ([#4081](https://github.com/epiphany40223/parishkit/issues/4081)). It is
+  told from a 503 of the application's by `X-Frame-Options`, which every
+  answer of the application's has and none of the proxy's own.
+  A form that holds a `request_key` or `command_id` promises that the server
+  records the same save once, so its warning says to try again before changing
+  anything else, as campaign setup's does, and not to reload, which would lose
+  what was typed. If a later save of it is refused with another page, the form
+  stays, and the refusal after its buttons says to copy what was typed and then
+  reload. The warning comes after the whole row that holds the pressed button (its
   row of buttons, its panel's foot, or the notice whose action it is), so
   the button and what is above it stay where they are
   ([no layout shift](#no-layout-shift)); two forms in one row share one
@@ -2449,6 +2479,42 @@ running indicator with a plain final "Status unavailable" message
 (`template[data-live-refused]`, `live-status-v1.js`), and a table's Delete
 dialog says the change was saved but its status can't be checked (#952).
 
+A change that an email holds says so
+([#4055](https://github.com/epiphany40223/parishkit/issues/4055)). A change
+that replaces a mail schedule (an email's text, a send date, the campaign's
+dates, a report email's settings) waits while an email of that schedule
+[blocks it](../background-processing/spec.md#schedule-replacement-and-removal).
+Change status then says "Waiting to apply…" and, in place of how
+long a change usually takes, one of these reasons:
+
+- Emails are still being sent, which ends by itself. In a large send some email
+  is being sent at nearly every try of the installer, so while live mail is not
+  paused the page links Pause and resume mail, for the change to be applied
+  before the rest go out.
+- An email is Not sure it arrived, with a link to it (to Sent mail's list of
+  them when there are several). A reader who may not settle it is told to ask an
+  Administrator.
+- An earlier change, made from the same settings, waits for such an email. The
+  installer takes changes in order and refuses one made from settings that have
+  changed since, so this one can't be applied after it: the page says to make it
+  again then, with a link to the earlier change if the reader may see it. No
+  reason is given behind a change that nothing holds, which takes seconds.
+
+The dialog that stops following the change adds the same reason to "saved but
+not applied yet".
+
+- The reason is the installer's own rule (`admission.schedules_in_flight`) on
+  the same candidate, for the change the installer would take next. It goes with
+  the poll that finds nothing blocking. A reason that can't be read is left out
+  and logged; the page still answers.
+- During a send the reason can come and go; its words are read out only the first
+  time (`data-live-once`).
+- Its room is reserved while a change is pending, so its coming and going
+  moves nothing ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+- Rejected: applying the text anyway, which would replace the schedule under
+  an email whose result nobody knows; and guessing the reason from any
+  unsettled email on the site, which need not be what holds the change.
+
 Review and Apply happen in the shared [review dialog](#review-dialog)
 (Administrator decision, 2026-10-11), which says how every editor's Review
 opens, applies, refuses and follows its change.
@@ -2837,7 +2903,10 @@ directly, without the dialog (rule 5).
   other refusal that is not about a field's value is shown inside the
   dialog, below its buttons so they never move, with the server's
   explanation and fix (such as reloading to start from the current
-  settings); the dialog can then be closed. The page behind is not redrawn,
+  settings); the dialog can then be closed. Apply is then unavailable, except
+  when [another change was being
+  applied](#accessibility-and-client-behavior) at that moment. The page
+  behind is not redrawn,
   and the form keeps the reader's values at the version they came from,
   never the current one, so a stale page can never quietly propose undoing a
   change made elsewhere. The words for a form of typed values say to copy them
@@ -4804,7 +4873,15 @@ The portals and the emails share one visual style
   In Family mail, a paragraph that holds only one bold link to such an
   address is a button and draws as the primary
   email button, with the same label and link; every other link stays a
-  link, and Admin mail is drawn as compiled. Content, links and codes never
+  link, and Admin mail is drawn as compiled. The campaign banner stands on the
+  card's own white, which light mode doesn't show, so that dark lettering on a
+  transparent banner stays readable when a mail program darkens the card
+  ([#4093](https://github.com/epiphany40223/parishkit/issues/4093)). It is a
+  background colour and a one-colour gradient, since many programs darken only
+  the first; one that darkens both draws the banner as before. Outlook for
+  Windows draws no gradient, so nothing changes there. With pictures blocked,
+  a program that lightens text may show the banner's alt text white on white.
+  The layout adds the ground, never the stored email. Content, links and codes never
   change for styling, and the plain-text alternative is unaffected. Every
   sender says whether it sends Family mail; there is no default. A change
   to Family mail's look ships after a Testing send to real mail programs,
@@ -5279,8 +5356,9 @@ without scrolling. **Exception:** Home after a close while mail is paused
   line that reports a problem is a [status indicator](#status-indicators)
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for
-  someone's decision rather than a problem (notices to acknowledge, held
-  emails) is an information notice, with no state word or icon
+  someone's decision rather than a problem (new Ministry leaders to import,
+  notices to acknowledge, held emails) is an information notice, with no
+  state word or icon
   ([Home page](../admin-portal/spec.md#home-page)). The lines sit
   together in one compact row under the page heading, wrapping on a phone,
   and are left out when there is nothing to count. They are page-load
@@ -7511,7 +7589,10 @@ Recorded exceptions to the rule above:
   (Administrator decision, 2026-10-11, on
   [#966](https://github.com/epiphany40223/parishkit/issues/966)). Its CSV
   and XLSX headings are still plain names; JSON Lines
-  keeps program keys.
+  keeps program keys. Its XLSX keeps each Time as ISO 8601 text, where every other
+  list has [native dates](#date-format), because Excel's built-in date format shows no
+  seconds and a log needs them
+  ([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
 - **Ministry requests, Export these requests:** the worklist's columns and
   the roster-entry ones, then each request's contact details from its request
   page (Email, Phones, Known primary Family address, Gender, Age, Current

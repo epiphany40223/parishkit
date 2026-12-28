@@ -3,6 +3,7 @@ it was (#3151; reports spec, "Testing answers in an export")."""
 
 import csv
 import io
+from codecs import BOM_UTF8
 from dataclasses import replace
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -32,7 +33,6 @@ from parishkit.stewardship.reports.testing_files import (
     audit_mode,
     details,
     download_name,
-    marked_csv,
     marker,
     rehearsal_of,
 )
@@ -66,10 +66,11 @@ def written(write, document):
 def test_a_marked_csv_opens_with_the_note_then_the_table():
     """The note, a blank row, then the Production CSV byte for byte."""
     body = census_csv({"rows": [shape(row())]}, UTC)
-    assert marked_csv(body, False) == body
-    marked = marked_csv(body, True)
-    assert marked.endswith(body)
-    lines = list(csv.reader(io.StringIO(marked.decode())))
+    marked = census_csv({"rows": [shape(row())]}, UTC, testing=True)
+    # Excel's mark (#4067) stays the file's first bytes, before the note.
+    assert body.startswith(BOM_UTF8) and marked.startswith(BOM_UTF8 + b"Testing mode")
+    assert marked.endswith(b"\r\n\r\n" + body.removeprefix(BOM_UTF8))
+    lines = list(csv.reader(io.StringIO(marked.decode("utf-8-sig"))))
     assert lines[:3] == [[DETAIL, NOTE], [], list(HEADINGS)]
 
 
@@ -97,11 +98,13 @@ def test_a_census_file_says_testing_in_each_format(monkeypatch):
     assert "Testing" in " ".join(text for _kind, text in frames[1].footer_lines)
 
 
-def test_a_pledges_workbook_gains_a_sheet_only_in_testing():
-    """Its Production workbook is the list alone, so Testing adds the sheet."""
-    assert list(cells(pledge_review_views.pledges_xlsx([], UTC))) == ["Pledges"]
-    marked = cells(pledge_review_views.pledges_xlsx([], UTC, testing=True))
-    assert marked["Report information"] == [[DETAIL, NOTE]]
+def test_a_pledges_workbook_says_testing_in_its_report_information():
+    """The Production workbook with one more detail."""
+    plain = cells(pledge_review_views.pledges_xlsx([], UTC, **PLACE))
+    marked = cells(pledge_review_views.pledges_xlsx([], UTC, **PLACE, testing=True))
+    assert DETAIL not in {label for label, _value in plain["Report information"]}
+    assert marked["Report information"].pop() == [DETAIL, NOTE]
+    assert marked == plain
 
 
 @pytest.mark.parametrize("lean", [False, True])
@@ -127,7 +130,7 @@ def test_a_ministry_file_says_testing_for_every_reader(lean):
     if not lean:
         assert "only published values" in dict(marked.metadata)["Contacts"]
         assert "who asked to join" in dict(plain.metadata)["Contacts"]
-    opening = written(information_csv, marked).decode().split("\r\n")[:2]
+    opening = written(information_csv, marked).decode("utf-8-sig").split("\r\n")[:2]
     assert opening == [f'{DETAIL},"{NOTE}"', ""]
 
 
@@ -138,8 +141,8 @@ def test_a_testing_timeline_says_so_in_each_format():
     assert plain.header_rows == () and PdfFrame.for_document(plain).note == ""
     assert PdfFrame.for_document(marked).note == NOTE
     body = written(information_csv, marked)
-    assert body.startswith(f'{DETAIL},"{NOTE}"\r\n\r\nWhen,'.encode())
-    assert body.endswith(written(information_csv, plain))
+    assert body.startswith(BOM_UTF8 + f'{DETAIL},"{NOTE}"\r\n\r\nWhen,'.encode())
+    assert body.endswith(written(information_csv, plain).removeprefix(BOM_UTF8))
     sheet = cells(written(information_xlsx, marked))["Timeline"]
     assert ["Mode", "Testing rehearsal"] in [line[:2] for line in sheet]
 

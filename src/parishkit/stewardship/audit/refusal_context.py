@@ -98,6 +98,9 @@ REASONS = frozenset(
         # send work in progress blocks (#1404 PR 4b): INFO, the reader waits
         # for it or resolves it on Sent mail, then saves again.
         "send_work_blocks",
+        # An action that met another change being applied (#4099): INFO, the
+        # same action works a few seconds later.
+        "site_busy",
         # Sent mail's resend of a Family email whose send an Administrator
         # stopped (#531): INFO, Send to the rest (#2546) emails the
         # Families the stop skipped.

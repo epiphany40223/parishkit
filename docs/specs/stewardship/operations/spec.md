@@ -80,8 +80,8 @@ spec's [release assets](../../host-tooling/spec.md#release-assets)
 (HT-R-007) require (#3216); a failure of any of them publishes no release
 (#392). The release helper and the upgrade runbook verify the provenance
 with `gh attestation verify` before the digest is deployed. Besides the
-image, a release ships only its record and *(Proposed, #3689)* the installer:
-its GitHub Release has notes, which name the digest, and those assets, and no
+image, a release ships only its record, *(Proposed, #3689)* the installer and
+*(Proposed, #3215)* its one-command script: its GitHub Release has notes, which name the digest, and those assets, and no
 Python wheel or sdist
 (Administrator, 2026-12-15, #3241: nothing used them; those of releases up
 to 1.48.0 stay).
@@ -323,7 +323,10 @@ memory), whose 502 is shown as this 503 page and recorded as 503 in the access
 log. An application response, including an application 500, passes through
 unchanged, and an upstream timeout (504) is not treated as an upgrade. (A later
 refinement could match only the connection-refused error.) A failed upgrade
-leaves the page up until the upgrade is re-run or rolled back. Caddy holds no startup interlock, so it keeps running through offline
+leaves the page up until the upgrade is re-run or rolled back, so the page
+also says to contact the parish office if this lasts more than an hour. It
+gives no telephone number: the proxy's configuration holds no parish details
+([#4081](https://github.com/epiphany40223/parishkit/issues/4081)). Caddy holds no startup interlock, so it keeps running through offline
 upgrade work; web still holds the interlock, so nothing behind Caddy runs
 during that work.
 
@@ -1452,7 +1455,9 @@ and a person who must can install the new updater by hand with its
 the same runbook section).
 
 A production upgrade pulls the pinned image while the site is up, then
-stops the background services and takes a backup, abandoning the upgrade
+stops the background services, including one that keeps restarting
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)), and takes
+a backup, abandoning the upgrade
 if that backup has no recorded off-host copy (in Production only the
 [copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
 counts, never the operator's own copy job; one exception is below); only
@@ -1495,6 +1500,18 @@ that name or at the copy, names the variable at its end. *Rejected:* going on
 without being told, since a person should know that the only backup is on the
 server; and trying the copy first, which on a slow link can take four hours
 with the site down.
+
+*A connection that breaks*
+([#4086](https://github.com/epiphany40223/parishkit/issues/4086)). A run by
+hand whose output nobody sees any more goes on to its end from the retarget
+on, or when web was down as it began: ending would leave the maintenance page
+up until somebody comes back. Before that it ends at its next step, and its
+clean-up leaves the site as it was, because Ctrl-C at the computer it was
+started from looks the same on the server, and a run nobody watches must not
+take the site down. A signal ends it in every phase. A run by hand refuses,
+before it touches any service, beside another that holds the upgrade lock,
+since that one may go on unseen. None of this holds for the updater's runs
+([HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater)).
 
 After the services have started, no check passes without an answer
 ([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Four
@@ -2394,7 +2411,8 @@ is an interrupted save that outlasts the wait and the whole pass: its set
 holds the same disagreement as the site. A restore of such a set, or of one
 made before this rule, is repaired by hand: the operator makes `active.yaml`
 name the restored database's active version, never the reverse. A set whose
-save already stands at `yaml_activated` is not repaired, because the installer
+save already stands at `yaml_activated` (initial setup's, or one made by a
+release before #4091) is not repaired, because that release's installer
 could then finish neither that save nor a later one; another set is restored
 ([runbook](../../../guides/stewardship-backup-runbook.md#when-the-settings-file-and-the-database-disagree)).
 

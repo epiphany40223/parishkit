@@ -178,13 +178,16 @@ class InUse(NamedTuple):
     when it read them (``read_at``); and the window in which an update may next
     start, from ``opens`` to ``closes``, both None while the settings start
     none, or once that window is past. Until ``read_at`` is later than a save,
-    the updater has not seen what was saved."""
+    the updater has not seen what was saved. ``barred`` is whether the default
+    installs nothing, since settings were there and neither they nor a good copy
+    could be used (P-9 of the host-tooling spec, *Proposed, #4058*)."""
 
     source: str
     settings: update_policy.Settings
     read_at: datetime
     opens: datetime | None = None
     closes: datetime | None = None
+    barred: bool = False
 
 
 class Updates(NamedTuple):
@@ -373,9 +376,13 @@ def _in_use(fields, now):
         if settings is None:
             return None
         found = InUse(source, settings, _when(policy.get("read_at"), now))
+        if source == "default" and "next" not in policy:
+            # Whether it is barred is not told, so nor is whether updates are on.
+            return None
         span = policy.get("next")
         if span is None:
-            return found
+            # The default itself always has a next window (HT-R-031).
+            return found._replace(barred=source == "default")
         opens, closes = (
             _time(_typed(span, dict).get(name)) for name in ("opens", "closes")
         )

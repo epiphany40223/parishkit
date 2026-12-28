@@ -116,6 +116,7 @@ INTRO_ALLOWED = {
         "unavailable": 0,
         "no_access": 41,
         "unfinished": 0,
+        "clock": 0,
         "busy": 0,
         "rate_limited": 0,
         "": 0,

@@ -548,6 +548,18 @@ def test_the_settings_the_updater_goes_by(answer):
     # A window that is past says nothing of the next one.
     after = answer({**REPORT, "policy": POLICY}, now=IN_USE.closes)
     assert after.in_use == none
+    # Only the default is said to be barred: a file or a copy may be on hold. One
+    # that leaves the window out, as a run cut short may, tells nothing.
+    default = {**POLICY, "source": "default"}
+    barred = {**default, "next": None}
+    left_out = {name: value for name, value in default.items() if name != "next"}
+    for policy, expected in ((default, False), (barred, True)):
+        assert answer({**REPORT, "policy": policy}).in_use.barred == expected
+    assert answer({**REPORT, "policy": left_out}).in_use is None
+    kept = answer({**REPORT, "policy": {**left_out, "source": "last good copy"}})
+    assert kept.in_use.source == "last good copy" and not kept.in_use.barred
+    past = answer({**REPORT, "policy": default}, now=IN_USE.closes)
+    assert past.in_use.opens is None and not past.in_use.barred
     copy = {**POLICY, "source": "last good copy", "later": 1}
     assert answer({**REPORT, "policy": copy}).in_use.source == "last good copy"
 

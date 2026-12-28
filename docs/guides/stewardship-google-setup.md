@@ -38,6 +38,7 @@ this repository.
 | Domain-wide delegation for that service account | Workspace Admin console only |
 | The sending mailbox, From address and Reply-to address | The setup wizard's **Outgoing email settings** step |
 | The SMTP relay service, for the host's fixed public IP address | Workspace Admin console only (step 5) |
+| SPF, DKIM and DMARC for the From address's domain | The domain's DNS records, and Gmail's settings in the Workspace Admin console (step 5) |
 | Optional: a Google Drive folder for off-site backups | The setup wizard's **Off-site backups (optional)** step, or later under Integrations |
 
 Nothing here involves GitHub: the release image is public (since
@@ -46,7 +47,7 @@ Nothing here involves GitHub: the release image is public (since
 You need three kinds of access: **Owner** (or Editor) of the Google Cloud
 project, **super administrator** of the parish's Google Workspace (for
 domain-wide delegation), and control of the parish domain's DNS records
-(for Search Console). One person can hold all three; if not, line the
+(for Search Console and for [email authentication](#set-up-spf-dkim-and-dmarc)). One person can hold all three; if not, line the
 others up before you start. The server also needs a **fixed public IP
 address**: Stewardship sends all its mail through the Workspace SMTP
 relay service, which accepts mail only from the addresses listed for it
@@ -575,6 +576,86 @@ describes.
 [SMTP relay service error messages](https://knowledge.workspace.google.com/admin/gmail/advanced/smtp-relay-service-error-messages);
 [Set up comprehensive mail storage](https://knowledge.workspace.google.com/admin/gmail/advanced/set-up-comprehensive-mail-storage).)
 
+### Set up SPF, DKIM and DMARC
+
+These three records in the DNS of the From address's domain let Gmail, Yahoo
+and Outlook check that an email really comes from the parish. Without them
+many invitations can land in spam folders, and Stewardship can't see it: it
+shows each email as sent once Google takes it.
+
+**When to do this:** at least a week before the first invitations. Each
+change can take up to 48 hours to work, and DMARC comes 48 hours after the
+other two. Much of it may be there already, so look first. Do it for the
+domain after the `@` of the **From address**, `example.org` here.
+
+1. **SPF**, at the domain's DNS provider. Look for a **TXT** record on the
+   domain itself (host `@`) that starts with `v=spf1`.
+   - If there is one, it must contain `include:_spf.google.com`. If it
+     doesn't, add that to the same record, before its last part (`~all` or
+     `-all`), and keep the rest: it names the other services that send the
+     parish's email. Never add a second `v=spf1` record; two make SPF fail.
+     The whole record may need at most 10 DNS lookups, counting those inside
+     each `include:`, or SPF fails for all of the parish's email. If it names
+     several services, check it with Google's
+     [Check MX](https://toolbox.googleapps.com/apps/checkmx/).
+   - If there is none, and only Google sends the parish's email, add
+     `v=spf1 include:_spf.google.com ~all`. A newsletter or donation service
+     that sends as the parish needs its own part too; its help pages give it.
+2. **DKIM**, in the Google Admin console, as a super administrator: **Menu** →
+   **Apps** → **Google Workspace** → **Gmail** → **Authenticate email**.
+   Choose the domain under **Selected domain**.
+   - If the status is **Authenticating email with DKIM**, it is done.
+   - Otherwise, if the page already shows a host name and a value, use those.
+     If not, select **Generate New Record**, keep **2048** and the prefix
+     `google`, and select **Generate**. (Choose 1024 only if the DNS provider
+     can't take the longer key, and another prefix only if another service
+     already uses `google`.) At the DNS provider, add a **TXT** record with the
+     host name and the value the page shows. Then come back and select **Start
+     authentication**. The status can take up to 48 hours to change. Until
+     then the page may still say that you must update the DNS records; don't
+     generate another key.
+   - A new Workspace gives no key for the first 24 to 72 hours.
+3. **DMARC**, at the DNS provider, once SPF and DKIM have worked for 48 hours.
+   Look for a **TXT** record with the host `_dmarc`.
+   - If there is one, leave it.
+   - If there is none, add `v=DMARC1; p=none; rua=mailto:dmarc@example.org`,
+     where the address is a group or mailbox made for the daily reports.
+     **Begin with `p=none`:** it asks for reports and changes nothing about
+     what is delivered. `p=quarantine` and `p=reject` send to spam, or refuse,
+     whatever fails the check. That includes the parish's own email from any
+     service that isn't set up, so don't use them before the reports have
+     been clean for some weeks, and don't change them during a campaign.
+
+**Check a real email.** The setup wizard's Test email goes to a parish
+mailbox, where the check may show nothing, since the email never leaves the
+parish's Google Workspace. Send one to a personal Gmail address of your own
+instead, with the `google_workspace` check and `--send-to` of the
+[smoke tools](stewardship-smoke-tools.md#scope). Open it in Gmail on a
+computer and select **More** (the three dots) → **Show original**. The table
+at the top must say:
+
+| Line | What it must say |
+| --- | --- |
+| SPF | PASS |
+| DKIM | PASS, with the parish's own domain. A name that ends in `gappssmtp.com` means that step 2 isn't finished |
+| DMARC | PASS |
+
+That email comes from the delegated mailbox. If the From address is in another
+domain, that domain needs the three records too, and only an email from
+Stewardship itself shows whether they work.
+
+If a line is missing or says anything else, wait until 48 hours have passed
+since the last change and send another. Then use Google's troubleshooting
+pages, linked from those below. See whether the email came to the inbox or to
+spam, too: the three records help, but don't promise the inbox.
+
+(Google, read on December 28, 2026:
+[Set up SPF](https://knowledge.workspace.google.com/admin/security/set-up-spf);
+[Troubleshoot SPF issues](https://knowledge.workspace.google.com/admin/security/troubleshoot-spf-issues);
+[Set up DKIM](https://knowledge.workspace.google.com/admin/security/set-up-dkim);
+[Set up DMARC](https://knowledge.workspace.google.com/admin/security/set-up-dmarc);
+[Email sender guidelines](https://support.google.com/mail/answer/81126).)
+
 ### Where each value is entered
 
 After the [first installation](stewardship-deployment-runbook.md#first-installation)
@@ -611,6 +692,9 @@ field: the operator gives it to the bootstrap command
   [smoke tools guide](stewardship-smoke-tools.md#scope), as the runbook's
   [Validation in Testing mode](stewardship-deployment-runbook.md#validation-in-testing-mode)
   lists.
+- **Email authentication:** in that test message, **Show original** says PASS
+  for SPF, DKIM and DMARC
+  ([Set up SPF, DKIM and DMARC](#set-up-spf-dkim-and-dmarc)).
 - **Failures:** the wizard's Test email and the off-site backups' **Test
   access** name the cause in plain language. A delegation or scope problem
   usually means the Unique ID or scope list in step 5 is wrong, or Google

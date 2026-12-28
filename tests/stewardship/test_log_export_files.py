@@ -46,7 +46,11 @@ def test_log_csv_and_xlsx_carry_the_same_columns_and_cells():
     as_of = datetime(2054, 10, 5, 15, tzinfo=UTC)
     table = list(
         csv.reader(
-            io.StringIO(log_reads.export_body(rows, "csv", zone, as_of=as_of).decode())
+            io.StringIO(
+                log_reads.export_body(rows, "csv", zone, as_of=as_of).decode(
+                    "utf-8-sig"
+                )
+            )
         )
     )
     book = load_workbook(

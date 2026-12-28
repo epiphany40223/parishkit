@@ -11,6 +11,7 @@ from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
+from parishkit.stewardship.accounts import delivery_control_views as views
 from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
@@ -34,6 +35,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from ..campaign_factory import schedule
 from ..content_factory import content
 from . import test_setup_preview_postgresql as preview_inputs
+from .activation_builders import activation_window, assert_site_busy, installer_busy
 from .auth_builders import unguarded
 from .campaign_builders import advance, campaign_clock, change
 from .preview_builders import assert_out_of_date, previews_aged
@@ -329,6 +331,79 @@ def test_pause_is_atomic_exact_and_keeps_delivery_payload(
     assert held.sealed_substitutions == original.sealed_substitutions
     assert item.campaign.state == "scheduled"
     assert_family_resume(item, monkeypatch, tmp_path)
+
+
+BUSY = (
+    "Another change is being applied at this moment, so nothing was done. "
+    "Try again in a few seconds."
+)
+
+
+def assert_busy_page(answer, field, typed):
+    """The page itself, saying that the site is busy, with ``typed`` kept."""
+    body = answer.content.decode()
+    assert answer.status_code == 409, body
+    assert answer.stewardship_reason == "site_busy"
+    assert body.count(BUSY) == 1 and 'data-mail-refused="busy"' in body
+    assert "This information changed" not in body
+    area = body.split(f'id="{field}"', 1)[1].split("</textarea>", 1)[0]
+    assert area.split(">", 1)[1] == typed
+    # The preview is gone with its Confirm button: it is previewed again.
+    assert "preview" not in answer.context and 'value="confirm"' not in body
+
+
+def test_pause_and_resume_beside_another_change_say_so(scheduled, monkeypatch):
+    """The installer's lock is taken, or the settings file is ahead of the
+    database (#4099): the page says so and keeps the reason; nothing is
+    paused or resumed until it is asked again."""
+    item = scheduled
+    path = reverse("admin:delivery_control")
+    store = item.arguments[1].store
+
+    def previewed(action, reason):
+        """The confirmation that ``action``'s preview offers."""
+        page = post(item.browser, path, {"action": action, "reason": reason})
+        assert page.status_code == 200, page.content
+        return {"action": "confirm", "preview": page.context["control_token"]}
+
+    with web_login():
+        assert item.browser.get(path).status_code == 200
+        for number, (action, field) in enumerate(
+            (("preview_pause", "pause-reason"), ("preview_resume", "resume-reason"))
+        ):
+            typed = {"action": action, "reason": f"Check & look {number}"}
+            kept = f"Check &amp; look {number}"
+            values = previewed(action, typed["reason"])
+            with installer_busy():
+                assert_busy_page(post(item.browser, path, values), field, kept)
+            # Drawn once the change is applied, whichever step met it.
+            for met in (values, typed):
+                with activation_window(store, closes_after=0.5):
+                    assert_busy_page(post(item.browser, path, met), field, kept)
+            # A change that takes longer: the same words, without the page.
+            with monkeypatch.context() as patch:
+                patch.setattr(views, "WEB_HOLD_SECONDS", 0.1)
+                with activation_window(store):
+                    assert_site_busy(post(item.browser, path, values))
+            assert DeliveryControlCommand.objects.count() == number
+            again = previewed(action, typed["reason"])
+            assert post(item.browser, path, again).status_code == 302
+            assert DeliveryControlCommand.objects.count() == number + 1
+
+
+def test_a_reason_for_pausing_is_not_offered_for_resuming(scheduled):
+    """Another Administrator's pause was the other change (#4099): the page
+    then offers Resume, whose reason is still to be given."""
+    item = scheduled
+    path = reverse("admin:delivery_control")
+    with web_login():
+        assert item.browser.get(path).status_code == 200
+        _, mine = commands.preview_pause(*item.arguments, reason="Mine")
+        _, other = commands.preview_pause(*item.arguments, reason="Other")
+        commands.confirm(*item.arguments, token=other)
+        with installer_busy():
+            answer = post(item.browser, path, {"action": "confirm", "preview": mine})
+        assert_busy_page(answer, "resume-reason", "")
 
 
 def assert_family_resume(item, monkeypatch, tmp_path):

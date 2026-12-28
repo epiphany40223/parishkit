@@ -20,8 +20,7 @@
 # schema and every runtime grant already match that image. Anything else
 # (a release that migrated or added a grant) needs the runbook's
 # database-restore rollback, which this script never attempts. The previous
-# release's static tree comes from the copy an upgrade kept at
-# cache/static.<digest>, or is collected again in the previous image.
+# release's static tree is collected again in the previous image.
 #
 # Usage: tools/stewardship-upgrade.sh [--rollback]
 #
@@ -237,12 +236,12 @@ record_timeout() {
 }
 # Both ssh calls send a keepalive every 60 s and give up after 60 unanswered
 # ones (PS-R-012): a session whose network has gone ends after about an
-# hour. That is deliberately long: a dropped session during a quiet offline
-# step-4 one-off would end the host half at its next output and leave the
-# maintenance page up, so slower detection of a dead network is the cheaper
-# cost. On the host the run then goes on as after any dropped session (the
-# deployment runbook's "dropped ssh session"), and its log there says how it
-# ended. The options are written out in each call, where the ssh key exchange
+# hour. That is deliberately long: a dropped session ends the view, and with
+# it a run that has not begun to change the site; one that has goes on to its
+# end on the host (#4086; `step` there), as long as the host's `tee` has -p.
+# Its log there says how it ended, and a new run refuses beside it (the
+# deployment runbook's "If an upgrade was interrupted").
+# The options are written out in each call, where the ssh key exchange
 # test (test_ops_ssh_kex.py) reads them.
 
 # As in the dev deploy tool: upload the host half
@@ -276,6 +275,11 @@ set -e
 elapsed=$(( $(date -u +%s) - started ))
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ "$elapsed" -ge "$upgrade_timeout" ]; then
     record_timeout "TIMEOUT: the $mode's ssh to $host killed after ${elapsed}s (limit ${upgrade_timeout}s); the host half may still be running, so check its log in /var/log on the host"
+fi
+# 255 is ssh's own, also for a connection that broke in the middle.
+if [ "$rc" -eq 255 ] || { [ "$elapsed" -ge "$upgrade_timeout" ] && [ "$rc" -ne 0 ]; }; then
+    echo "If the $mode had begun, it may still go on, on the host. Before you repeat it, see" >&2
+    echo "docs/guides/stewardship-deployment-runbook.md, \"If an upgrade was interrupted\"." >&2
 fi
 [ "$rc" -eq 0 ] || stewardship_ssh_failed "$rc" || exit "$rc"
 [ "$prune" != off ] || exit 0

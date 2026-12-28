@@ -291,6 +291,7 @@ REFUSAL_TEXT = {
         "the reviewed send time had passed; review it again"
     ),
     "send_work_blocks": gettext_lazy("sending in progress blocked the change"),
+    "site_busy": gettext_lazy("another change was being applied"),
     "send_stopped": gettext_lazy("the email's send was stopped"),
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"
