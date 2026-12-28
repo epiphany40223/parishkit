@@ -72,6 +72,9 @@ class IncidentKind(StrEnum):
     # (#2548), and a refused address that could not be set aside (#1201).
     BACKUP_KEY_UNUSABLE = "backup_key_unusable"
     RETRY_REFUSAL_UNRECORDED = "retry_refusal_unrecorded"
+    # An accepted refresh left many fewer Families in the campaign (#4052;
+    # source.families_lost). The one WARNING that is told, once.
+    FAMILIES_LOST = "families_lost"
 
 
 class IncidentLevel(StrEnum):
@@ -188,6 +191,9 @@ TITLES = MappingProxyType(
         ),
         IncidentKind.RETRY_REFUSAL_UNRECORDED: gettext_noop(
             "A refused email address could not be set aside"
+        ),
+        IncidentKind.FAMILIES_LOST: gettext_noop(
+            "A ParishSoft refresh left fewer Families in the campaign"
         ),
     }
 )
@@ -316,6 +322,16 @@ INSTRUCTIONS = MappingProxyType(
             "not set the address aside, so later emails still go to it. Open System "
             "health: its Mail tile links the email and says what to do."
         ),
+        # No apostrophe here either. System health has the two counts.
+        IncidentKind.FAMILIES_LOST: (
+            "The campaign has noticeably fewer Families than before. Those that "
+            "are gone get no email and cannot sign in. Look in ParishSoft. If "
+            "they are missing by mistake, put them back, then choose Refresh now on "
+            "Refresh from ParishSoft. Otherwise they return only with the next "
+            "scheduled refresh. If this is right, there is nothing to do. Open "
+            "System health: its ParishSoft refresh tile says how many there are "
+            "and were."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -371,6 +387,11 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
         IncidentKind.PRODUCTION_CLEANUP_FAILED: gettext_noop(
             "The cleanup has finished, or the go-live was stopped. Go live shows which."
         ),
+        # Its end sends no message, so only System logs shows this (#4052).
+        IncidentKind.FAMILIES_LOST: gettext_noop(
+            "This warning ends when most of the Families are back, or after a "
+            "week. If the campaign loses more Families, a new warning starts."
+        ),
         **dict.fromkeys(
             (
                 IncidentKind.TASK_FAILED,
@@ -418,6 +439,7 @@ PAGES = MappingProxyType(
         IncidentKind.SOURCE_TENANT_MISMATCH: _SOURCE_TILE,
         IncidentKind.SOURCE_DESTRUCTIVE_CHANGE: _SOURCE_TILE,
         IncidentKind.SOURCE_RETENTION_FAILING: _SOURCE_TILE,
+        IncidentKind.FAMILIES_LOST: _SOURCE_TILE,
         IncidentKind.MAIL_PROVIDER_UNAVAILABLE: _MAIL_TILE,
         # System health lists no late work; the entry says what is late.
         IncidentKind.SCHEDULER_LAG: _LOGS,

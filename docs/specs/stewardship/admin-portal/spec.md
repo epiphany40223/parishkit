@@ -2244,7 +2244,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    notice when any problem is an error, else the warning notice); "N
    background tasks failed in the past 24 hours" links Background work
    filtered to failed tasks; a Testing draft close to its start says that it
-   isn't live (below); "N campaign Ministries are no longer in
+   isn't live (below); a stopped send that leaves Families without the email
+   says so (below); "N campaign Ministries are no longer in
    ParishSoft" links, with "See which", the panel of
    [Ministry catalog changes](#catalog-change-notice) lower on Home, only
    while the campaign's Ministries can still change
@@ -2256,7 +2257,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, a campaign not live near its
-   start, missing campaign Ministries, an unfinished key switch) shows its state word and icon; the notices and
+   start, a stopped invitation, missing campaign Ministries, an unfinished key
+   switch) shows its state word and icon; the notices and
    held-email lines are information notices, with no state word or icon
    (#2757).
    **Not live near its start**
@@ -2273,6 +2275,41 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    link, since the campaign is late and there is nothing to press. Next
    steps then leaves out "Continue campaign setup: Go live", which would ask
    for the same thing twice; its Go live card stays.
+   **A stopped send**
+   ([#4051](https://github.com/epiphany40223/parishkit/issues/4051)): after
+   [Stop this send](#stop-this-send) the other Families get nothing of it
+   until somebody chooses [Send to the rest](#send-to-the-rest), also once the
+   text is corrected. So in Production, while a stopped send leaves Families
+   out, one line says "The invitation was stopped. 590 Families have not got
+   it." ("1 Family has not got it."; "A reminder was stopped." for a
+   reminder), with "See Mail queue", which links the offer line.
+   - **Which send, and when.** Mail queue's offer decides
+     (`jobs/send_reads.py`, `read_stopped`), so the two name the same send,
+     one of several, and count alike. While the offer has no number (emails
+     of the send still going out or not sure they arrived, another change
+     waiting, its time not come yet, the Family list being refreshed), the
+     line says "Some Families may not have got it." There is no line once
+     Send to the rest is chosen (it is back if that change fails), once no
+     Family is left, or once the campaign no longer sends that email.
+   - **An invitation in the campaign's first minute** keeps its line, although
+     Send to the rest can't be used: its Families are left out all the same.
+     Home gives their number; the offer line doesn't, and says why the
+     button can't be used.
+   - **The invitation is a warning**, since its stop also holds back every
+     reminder. It stands after what has failed and before missing Ministries,
+     which cost no Family its email. **A reminder is an information line**,
+     below the warnings, with no state word or icon: one may be stopped for
+     good while later reminders still go out. It can be left alone, and goes
+     once no Family is left without it or the campaign ends.
+   - **In Testing there is no line**: a rehearsal's stop keeps no email from a
+     Family, and is a way to end a rehearsal.
+   - **A [pause](#live-delivery-pause) changes nothing in it.** Resuming mail
+     doesn't send a stopped send, so the pause's notice and this line are both
+     true. The notices at the top of every page don't repeat the line.
+   - **Cost.** A campaign where no send was ever stopped costs Home no further
+     query. With several stopped sends, the offer reads each until one can be
+     sent.
+
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
@@ -10204,6 +10241,10 @@ being applied there is no button.
   reached: not known yet." while the Family list is being refreshed),
   with the button available.
 
+[Home](#home-page) says in Needs attention, by this same offer, that a
+stopped send leaves Families out
+([#4051](https://github.com/epiphany40223/parishkit/issues/4051)).
+
 The Families not reached are the ones the new send would be owed, counted
 with the panel's own rules for Families not reached yet: active, able to be
 emailed, not responded, no fulfillment or restore hold of the schedule and,
@@ -12808,6 +12849,10 @@ through the task's passive status read, with a link to that Background task
 page for the history. When the run ends, the page
 re-reads itself in place, so the data age above and the request key are
 fresh. The breadcrumb is the way back; the page has no Cancel link.
+Under the data's age the page shows the same sentence as System health while
+[a refresh left many fewer Families in the
+campaign](../background-processing/spec.md#families-lost-in-a-refresh), with
+both counts.
 While the current campaign is a Testing draft being prepared, the page is
 also step 2 of the campaign wizard, Load ParishSoft data, which shows
 the campaign's load in one state instead of this page's panels and
@@ -14807,7 +14852,7 @@ Working with a summary that says so ("No current campaign").
 | Tile | Error when | Warning when | Working summary (examples) | Show details reveals | Action regions, in their fixed order after the problems |
 | --- | --- | --- | --- | --- | --- |
 | **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); go-live's mail preparation failed (`mail_preparation_failed`, [#3724](https://github.com/epiphany40223/parishkit/issues/3724)); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`); email of a send failed before it was sent (`send_emails_failed`, [#3734](https://github.com/epiphany40223/parishkit/issues/3734)) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **[Clear the halt](#clear-a-halted-mail-sender)**, drawn while a mail sender is halted. The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
-| **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached, or refused the API key (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (Refresh from ParishSoft, Replace the ParishSoft key while ParishSoft refuses it, Check the No-reminders WorkGroup setting) and name the ParishSoft outage runbook, which the panel links, and Refresh from ParishSoft ends the panel content. |
+| **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached, or refused the API key (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); accepted refreshes left many fewer Families in the campaign (`families_lost`, [#4052](https://github.com/epiphany40223/parishkit/issues/4052)); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (Refresh from ParishSoft, Replace the ParishSoft key while ParishSoft refuses it, Check the No-reminders WorkGroup setting) and name the ParishSoft outage runbook, which the panel links, and Refresh from ParishSoft ends the panel content. |
 | **Backups** | a backup is overdue (`backup_rpo_breach`); a backup was refused because no usable backup encryption key is installed (`backup_key_unusable`, new with [#2548](https://github.com/epiphany40223/parishkit/issues/2548): its CRITICAL operational entry, which the operations specification's [sealed backup files](../operations/spec.md#sealed-backup-files) defines, is newer than the newest completed backup, "Backup refused: no usable backup encryption key") | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
@@ -14971,6 +15016,18 @@ in registry order, so the page and Home cannot disagree.
   - A speed that could not be read is no problem, and neither is one with too
     few requests to judge. No last answer is kept, so one failed read takes
     the warning away until the next read.
+- **Families lost in a refresh**
+  ([#4052](https://github.com/epiphany40223/parishkit/issues/4052)).
+  `families_lost` ("fewer Families in the campaign") is a warning while its
+  [incident](../background-processing/spec.md#families-lost-in-a-refresh) is
+  open, listed after `source_retention_failing`. The sentence gives how many
+  are gone, since when, both counts, and what to do: look in ParishSoft, put
+  back those that are missing by mistake, then choose Refresh now on Refresh
+  from ParishSoft, which the line links. It says too that nothing is to be
+  done when the loss is right, and that it goes away after a week.
+  - The counts are read when the page is drawn, with one query, and only while
+    the incident is open. If they show no loss any more, the line is already
+    gone, up to a minute before the incident ends.
 - **A disk that is low or nearly full**
   ([#3768](https://github.com/epiphany40223/parishkit/issues/3768)).
   `disk_low` ("The server's disk is filling up") is a warning and

@@ -43,11 +43,13 @@ INSIDE = (
     stepper.LOAD_FAILED_CHANGED,
 )
 # The stand-alone full refresh: idle, with a run waiting, late with
-# ParishSoft failing, with this sign-in's run requested, and finished.
+# ParishSoft failing, after a refresh that lost many Families (#4052), with
+# this sign-in's run requested, and finished.
 OUTSIDE = (
     "/source-refresh",
     "/source-refresh-running",
     "/source-refresh-late",
+    "/source-refresh-families-lost",
     live.REFRESH_REQUESTED,
     "/live-refresh-finished",
 )

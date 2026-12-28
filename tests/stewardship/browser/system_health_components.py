@@ -22,6 +22,7 @@ from parishkit.stewardship.mail_halt_clear import (
 )
 from parishkit.stewardship.runtime_health import StepSpeed
 from parishkit.stewardship.source.data_age import Connection
+from parishkit.stewardship.source.families_lost import FamiliesLost
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
     AcceptPreview,
@@ -143,6 +144,8 @@ UPDATE_SETTINGS = "/system-health-update-settings-"
 # read it.
 DISK = "/system-health-disk-"
 DISK_STATES = ("roomy", "unread", "elsewhere", "low", "full")
+# Accepted refreshes left many fewer Families in the campaign (#4052).
+FAMILIES_LOST = "/system-health-families-lost"
 # Take a backup now's line in each state a request can leave it in, besides
 # held (BACKUP_HELD), each on a page of its own.
 BACKUP_LINE = "/system-health-backup-line-"
@@ -834,6 +837,12 @@ def components(context, admin):
         extra[f"{DISK}{state}/status"] = status(
             measured[after] | {"status_url": f"{DISK}{state}/status"}
         )
+    lost = FamiliesLost(1500, 1380, now - timedelta(hours=7))
+    fewer = Problem("families_lost", at=lost.since, lost=lost)
+    model = replace(health(now, troubled=False), problems=(fewer,))
+    extra[FAMILIES_LOST] = page(
+        values(False) | {"health": model, "dashboard": dashboard(model, loaded={})}
+    )
     for state in BACKUP_LINES:
         extra[BACKUP_LINE + state] = page(values(False, request=state))
     for reason in ACCEPT_REFUSALS:

@@ -143,6 +143,27 @@ def read_mail_queue():
         }
 
 
+def read_stopped(configuration):
+    """The stopped send Home names, or None while none leaves Families out (#4051).
+
+    Mail queue's own offer (``read_offer``), so the two never disagree:
+    which send, whether it is still stopped and how many Families it has not
+    reached. None once Send to the rest is chosen (the offer says it is being
+    applied; should that change fail, the offer and the line are back) and
+    once no Family is left. ``families`` is None while it can't be known, as
+    Mail queue then names no number either. None in Testing: a rehearsal's
+    stop keeps no email from a Family. Runs in the caller's snapshot.
+    """
+    if configuration.mode != "production":
+        return None
+    campaign = configuration.current_campaign
+    cycle = campaign.production_cycle
+    offer = read_offer(campaign, "production", cycle, campaign_now())
+    if offer is None or offer.state in ("pending", "nobody"):
+        return None
+    return offer
+
+
 def audited_count(queue):
     """The emails an audited Mail queue view showed: the operating mode's queued."""
     return queue.total

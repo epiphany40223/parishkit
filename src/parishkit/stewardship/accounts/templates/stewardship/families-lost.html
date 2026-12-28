@@ -1,0 +1,5 @@
+{% load i18n stewardship %}{% comment %}
+  An accepted ParishSoft refresh left many fewer Families in the campaign
+  (#4052): the sentence of System health's problem and of the notice on
+  Refresh from ParishSoft. ``lost`` is a source.families_lost.FamiliesLost.
+{% endcomment %}{% blocktranslate with fewer=lost.fewer|number trimmed %}After a ParishSoft refresh, the campaign has {{ fewer }} fewer Families{% endblocktranslate %} ({% translate "since" %} <time datetime="{{ lost.since|instant }}" data-local-instant>{{ lost.since|instant }}</time>): {% blocktranslate with after=lost.after|number before=lost.before|number trimmed %}{{ after }} now, {{ before }} before. Those that are gone get no email and can't sign in. Look in ParishSoft. If they are missing by mistake, put them back, then choose Refresh now on Refresh from ParishSoft. Otherwise they return only with the next scheduled refresh. If this is right, there is nothing to do: this message goes away after a week.{% endblocktranslate %}

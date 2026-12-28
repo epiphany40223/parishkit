@@ -303,6 +303,7 @@ sections:
     "A response kept without its Ministry changes": [BG-10, FAM-06]
     "How an incident ends": [BG-10]
     "Mail that waits for a person": [BG-10]
+    "Families lost in a refresh": [BG-10]
     "The server's updates": [BG-10]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]

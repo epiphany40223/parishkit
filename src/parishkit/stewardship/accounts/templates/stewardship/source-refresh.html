@@ -45,6 +45,7 @@ they were on the classic base.
 </div></section>
 {% else %}{# A region of its own, so the in-place re-read once the requested run ends shows the new data age too; data-keep-height keeps that re-read from moving the button or the status below it if the panel shrinks. #}<div id="refresh-latest" data-in-place-region data-keep-height><section class="panel">
   {% if full_refresh %}{% include "stewardship/full-refresh-status.html" with status=full_refresh can_view_task=True on_refresh_page=True %}{% endif %}
+  {% if families_lost %}<div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% include "stewardship/families-lost.html" with lost=families_lost %}</p></div></div>{% endif %}
   {% if pending.running %}<p class="notice">{% translate "A refresh is running now. No second refresh starts beside it; the one you request will follow it as soon as it finishes." %}</p>
   {% elif pending.waiting %}<p class="notice">{% translate "A full refresh is already waiting to run. Your request may join that run rather than adding one; this page then shows whichever run carries it." %}</p>
   {% endif %}

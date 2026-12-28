@@ -44,7 +44,12 @@ def _utc(value):
 
 @dataclass(frozen=True)
 class IncidentPolicy:
-    """Bounded configuration defaults; active state never lives in this policy."""
+    """Bounded configuration defaults; active state never lives in this policy.
+
+    Two kinds have rules of their own in the triggers alone, which this module
+    does not model: ``backup_key_changed`` is told once (#2637), and so is
+    ``families_lost``, as a WARNING, when it opens (#4052).
+    """
 
     suppression_seconds: int = 900
     escalation_seconds: int = 900

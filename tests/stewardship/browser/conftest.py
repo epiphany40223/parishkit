@@ -84,6 +84,7 @@ from parishkit.stewardship.jobs.delivery_metadata import mode_split
 from parishkit.stewardship.jobs.views import EVENT_SORTING, TASK_SORTING
 from parishkit.stewardship.reports.chart_assets import VENDORED
 from parishkit.stewardship.source.data_age import Connection
+from parishkit.stewardship.source.families_lost import FamiliesLost
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.static_assets import shipped_bytes
 from parishkit.stewardship.web.contracts import PageWindow
@@ -1801,6 +1802,24 @@ def component_responses():
                     None, None, True, connection=Connection("unknown")
                 ),
                 "pending": {"running": True, "waiting": False},
+                "request_key": uuid4(),
+            },
+        ),
+        (
+            # Accepted refreshes left many fewer Families in the campaign (#4052).
+            "/source-refresh-families-lost",
+            "source-refresh",
+            {
+                "full_refresh": FullRefreshStatus(
+                    NOW,
+                    None,
+                    False,
+                    full_started_at=NOW - timedelta(minutes=7),
+                    data_as_of=NOW - timedelta(minutes=7),
+                    connection=Connection("working", NOW),
+                ),
+                "families_lost": FamiliesLost(1500, 1380, NOW),
+                "pending": {"running": False, "waiting": False},
                 "request_key": uuid4(),
             },
         ),

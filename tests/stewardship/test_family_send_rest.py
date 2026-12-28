@@ -16,7 +16,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import family_send_rest_commands as rests
 from parishkit.stewardship.accounts.actor_names import Actor
-from parishkit.stewardship.jobs import send_rest_offer
+from parishkit.stewardship.jobs import send_reads, send_rest_offer
 from parishkit.stewardship.jobs.send_rest_offer import RestOffer, pick
 from parishkit.stewardship.storage import StaleRecordError
 
@@ -398,6 +398,45 @@ def test_the_outcome_says_it_is_recorded_not_sent():
     assert "and once mail resumes." in html and "live delivery" not in html
 
 
+@pytest.mark.parametrize(
+    ("values", "named"),
+    [
+        ({}, True),
+        ({"families": None}, True),
+        ({"rule": True}, True),
+        ({"early": True}, True),
+        ({"remaining": 3}, True),
+        ({"uncertain": 1}, True),
+        ({"request_id": uuid4()}, True),
+        ({"request_id": uuid4(), "own": True}, False),
+        ({"families": 0}, False),
+        (None, False),
+    ],
+)
+@pytest.mark.parametrize("mode", ["testing", "production"])
+def test_home_names_the_offers_send_while_it_leaves_families_out(
+    monkeypatch, values, named, mode
+):
+    """Home's reading (#4051) is the offer's own, for the Production cycle:
+    nothing once Send to the rest is chosen, once nobody is left or without an
+    offer. In Testing it asks nothing."""
+    found = None if values is None else offer(**values)
+    asked = []
+
+    def read_offer(*args):
+        """The offer, noting what it was asked for."""
+        asked.append(args)
+        return found
+
+    monkeypatch.setattr(send_reads, "read_offer", read_offer)
+    monkeypatch.setattr(send_reads, "campaign_now", lambda: NOW)
+    campaign = SimpleNamespace(production_cycle=4)
+    configuration = SimpleNamespace(current_campaign=campaign, mode=mode)
+    live = mode == "production"
+    assert send_reads.read_stopped(configuration) is (found if named and live else None)
+    assert asked == ([(campaign, mode, 4, NOW)] if live else [])
+
+
 def offer_line(rest, **extra):
     """The offer markup for the offer ``rest``."""
     send = SimpleNamespace(counts=SimpleNamespace(stoppable=False))
@@ -443,14 +482,14 @@ def test_the_offer_line_keeps_its_space_and_says_its_state():
 def test_a_send_that_cant_be_acted_on_never_hides_one_that_can():
     """The offer names the first send in the best tier: ready, then waiting
     (being applied, another change, not due, going out, not sure), then
-    nobody left, then an invitation in the campaign's first minute (#2563);
-    within one, the first in the statement's order (the invitation, then
-    the most recently stopped). It reads no further than the first ready
-    one."""
+    an invitation in the campaign's first minute (#2563), whose Families are
+    left out all the same (#4051), then nobody left; within one, the first in
+    the statement's order (the invitation, then the most recently stopped). It
+    reads no further than the first ready one."""
     nobody, rule = offer(families=0), offer(rule=True)
     sending, ready = offer(remaining=3), offer(kind="reminder")
     assert pick([nobody, ready]) is ready
-    assert pick([rule, nobody]) is nobody
+    assert pick([rule, nobody]) is rule and pick([nobody, rule]) is rule
     assert pick([rule, sending]) is sending
     assert pick([sending, ready]) is ready
     first, second = offer(), offer(kind="reminder")

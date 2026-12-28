@@ -5,7 +5,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django.db import connection
-from django.db.models import Count, Exists, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.utils.translation import gettext as _
 
 from parishkit.stewardship import update_notes, update_policy, update_status
@@ -42,8 +42,10 @@ def observe(actor, store):
     installer. ``now`` is read inside the snapshot, so the page's chrome can
     reuse it instead of another clock query.
     """
+    from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
+    from parishkit.stewardship.jobs.send_reads import read_stopped
     from parishkit.stewardship.system_health import offsite_set_up
 
     from .configuration_installation import coherent_configuration
@@ -55,12 +57,29 @@ def observe(actor, store):
             return None
         if config.current_campaign_id is not None:
             # The summary and the page both read the campaign's settings;
-            # load them together once rather than lazily twice.
-            config.current_campaign = Campaign.objects.select_related(
-                "active_configuration"
-            ).get(pk=config.current_campaign_id)
+            # load them together once rather than lazily twice. Whether any
+            # send of it was ever stopped rides on the same statement (#4051).
+            config.current_campaign = (
+                Campaign.objects.select_related("active_configuration")
+                .annotate(
+                    ever_stopped=Exists(
+                        FamilySendStop.objects.filter(campaign_id=OuterRef("pk"))
+                    )
+                )
+                .get(pk=config.current_campaign_id)
+            )
         now = database_now()
         result = summary(actor, config, now)
+        if (
+            config.current_campaign_id is not None
+            and config.current_campaign.ever_stopped
+            and allows(actor, Capability.BACKGROUND_WORK)
+        ):
+            # A stopped send with Families left (#4051), for those who may
+            # open Mail queue, which the line links. Mail queue's own rule
+            # decides; only a campaign with a stop, past or present, pays for
+            # its queries, so Home's query budget is unchanged for any other.
+            result["stopped_send"] = read_stopped(config)
     if allows(actor, Capability.SYSTEM_LOGS):
         # What the server's updater last did (#3553), for those who may see
         # System health's facts, and whether it can use its settings (#3214).

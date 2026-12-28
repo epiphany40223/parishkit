@@ -1,0 +1,8 @@
+{% load i18n stewardship %}{% comment %}
+  Home's line about a stopped send that leaves Families out (#4051;
+  admin-portal spec, "Home page"). ``stopped`` is Mail queue's own offer
+  (send_reads.read_stopped), so both name the same send; the link leads to
+  the line there that has Send to the rest. The invitation is a warning. A
+  reminder may be stopped for good, and later ones still go out, so it is an
+  information notice, with no state word or icon.
+{% endcomment %}<li class="notice notice-{% if stopped.kind == 'initial' %}warning{% else %}info{% endif %}" data-home-stopped-send>{% if stopped.kind == "initial" %}{% include "stewardship/components/status-lead.html" with level="warning" %} {% translate "The invitation was stopped." %}{% else %}{% translate "A reminder was stopped." %}{% endif %} {% if stopped.families is None %}{% translate "Some Families may not have got it." %}{% else %}{% blocktranslate with number=stopped.families|number count count=stopped.families trimmed %}{{ number }} Family has not got it.{% plural %}{{ number }} Families have not got it.{% endblocktranslate %}{% endif %} {% menu_link "mail_queue" _("See Mail queue") "#send-stop" %}</li>

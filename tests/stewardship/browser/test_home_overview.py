@@ -22,6 +22,8 @@ from .home_overview_components import (
     LEADERLESS_PATH,
     MISSING_PATH,
     PATH,
+    STOPPED_PATH,
+    STOPPED_REMINDER_PATH,
     UPDATE_FAILED_PATH,
     UPDATES_BARRED_PATH,
     UPDATES_HOLD_PATH,
@@ -65,6 +67,8 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
         (PATH, 3),
         (LEADERLESS_PATH, 3),
         (MISSING_PATH, 4),
+        (STOPPED_PATH, 4),
+        (STOPPED_REMINDER_PATH, 4),
         (LAST_WEEK_PATH, 4),
         (CLOSED_OVERVIEW_PATH, 3),
     ],
@@ -75,8 +79,9 @@ def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path,
     started, before it (#2994), is one compact row (#3028). So it does with
     the no-leader fact (#3801), which may stay all campaign, and with a
     fourth line of Needs attention, campaign Ministries gone from ParishSoft
-    (#3885); in the campaign's last week, with both and its own line; and
-    after the close, with its eight cards (#527)."""
+    (#3885) or a stopped send (#4051); in the campaign's last week, with
+    the fact, the missing Ministries and its own line; and after the close,
+    with its eight cards (#527)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + path)
     assert page.locator(".admin-nav, nav").first.is_visible()
@@ -182,6 +187,40 @@ def test_the_gone_ministries_line_leads_to_its_panel(
         "Other changes in the past 7 days"
     )
     expect(panel.get_by_role("alert")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 390, 1366])
+@pytest.mark.parametrize(
+    ("path", "words"),
+    [
+        (
+            STOPPED_PATH,
+            "Warning The invitation was stopped. 1,031 Families have not got it. "
+            "See Mail queue",
+        ),
+        (
+            STOPPED_REMINDER_PATH,
+            "A reminder was stopped. 1 Family has not got it. See Mail queue",
+        ),
+    ],
+)
+def test_a_stopped_send_leads_to_mail_queue(
+    page, component_origin, axe_source, path, words, width, scheme
+):
+    """The line (#4051) stands third, after what failed, and links the place
+    that has Send to the rest; nothing scrolls sideways, in either scheme."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(component_origin + path)
+    line = page.get_by_role("list", name="Needs attention").locator("> li").nth(2)
+    expect(line).to_have_text(words)
+    expect(line.get_by_role("link", name="See Mail queue")).to_have_attribute(
+        "href", "/admin/mail/queue/#send-stop"
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []

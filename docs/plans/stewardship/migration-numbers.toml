@@ -452,3 +452,9 @@ number = 287
 issue = 3214
 branch = "pr/update-run-in-logs"
 status = "reserved"
+
+[[reservation]]
+number = 288
+issue = 4052
+branch = "pr/families-lost-warning"
+status = "reserved"

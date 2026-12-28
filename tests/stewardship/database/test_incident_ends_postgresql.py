@@ -514,7 +514,15 @@ def before_upgrade():
     try:
         yield lambda: execute(FROZEN)
     finally:
-        execute(CONSTRAINTS, *OWN)
+        # What a fresh install has: a later file (0288) admits one more kind,
+        # and any later file may replace a function.
+        later = (SCHEMA_FILES / "migrations/0288_families_lost.sql").read_text("utf-8")
+        start = later.index("ALTER TABLE public.")
+        execute(
+            CONSTRAINTS,
+            later[start : later.index("-- The state trigger, copied")],
+            *(definition_before("9999", name) for name in FUNCTIONS),
+        )
 
 
 def test_incidents_open_at_the_upgrade_end_without_a_flood(

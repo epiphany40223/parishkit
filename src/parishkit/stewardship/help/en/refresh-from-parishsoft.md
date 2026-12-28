@@ -40,6 +40,9 @@ refresh waits to run may join that run.
 - When a full refresh did not finish, **See what went wrong** opens its
   Background task. Changes made in ParishSoft since the last full refresh that
   finished appear after the next one.
+- “fewer Families” means that the campaign has noticeably fewer Families than in
+  the week before. The message gives both counts and says what to do. [More about this
+  warning](help:system-health#families-lost).
 
 ## Load a new campaign's data {#load}
 
