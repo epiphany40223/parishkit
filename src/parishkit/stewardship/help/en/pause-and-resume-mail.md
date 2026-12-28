@@ -47,6 +47,9 @@ If nothing holds the change and it still isn't applied after 20 minutes, the pag
 lets you resume, but warns you that email then goes out without it. Ask your IT
 person first.
 
+If a change to the email ended as Not applied since mail was paused, the page
+names it. Make it again before you resume, if it is still needed.
+
 A reminder still to come keeps its time, even if held invitations go out just
 before it. The preview says so when one is due within two days. If that is too
 soon, move it on [Campaign calendar](page:schedule_calendar) before you resume.
@@ -59,7 +62,9 @@ shows progress.
 
 Held invitations and reminders are no longer sent. Under
 **Resolve held messages**, release or cancel the held receipts and report
-emails; when the last is resolved, the pause ends.
+emails; when the last is resolved, the pause ends. A change that is still waiting
+to be applied holds the release as it holds a
+[resume](help:pause-and-resume-mail#resume). Cancel doesn't wait.
 
 ## Related {#related}
 

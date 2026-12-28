@@ -883,12 +883,24 @@ INVITATION_AFTER_REMINDER_TEXT = _(
     "This Family's invitation reached it after this reminder's time, so the "
     "Family skips this reminder and it is not sent again."
 )
+# Why a failed email is not tried again while a confirmed change to the
+# campaign's email waits to be applied (#4122): resolve_delivery's refusal and a
+# bulk action's reason. The page names the change instead (resume-change.html).
+CHANGE_WAITING_TEXT = _(
+    "A change to the campaign's emails, their dates or the sender's settings is "
+    "waiting to be applied, and email sent now would go out without it. Settle any "
+    "email marked Not sure it arrived, wait until the change is applied, then try "
+    "again."
+)
+# The actions that a waiting change refuses. Never the resend of an email that is
+# Not sure it arrived: that email may be what holds the change.
+CHANGE_WAITS_FOR = frozenset({"retry_failed", "retry_unsent"})
 # The actions that send the email again, whose refusal the page explains by
 # the admission condition that failed (retry_refusal).
 SENDING_ACTIONS = frozenset({"resend", "retry_failed", "retry_unsent"})
 # Why an answer is unavailable, in the order the codes are checked (#1563;
-# admin-portal spec, Resolution questions). The last six explain a refused
-# send only.
+# admin-portal spec, Resolution questions). From ``send_stopped`` on they
+# explain a refused send only.
 UNAVAILABLE_REASONS = {
     "archived": _("The campaign is archived, so its email can't be changed."),
     "held": _(
@@ -931,6 +943,7 @@ UNAVAILABLE_REASONS = {
         "to be open, campaign email not paused, up-to-date ParishSoft data, "
         "and no other email already covering this one."
     ),
+    "change_waiting": CHANGE_WAITING_TEXT,
 }
 
 
@@ -992,6 +1005,15 @@ def question_choices(
             reason = refusal or "not_admitted"
         rows.append(dict(choice=choice, action=action, unavailable=reason))
     return rows
+
+
+def overtaken_change(campaign_id, reader_id=None):
+    """The confirmed change that an email of the campaign sent again now would go
+    out without (``change_waits.mail_change``), or None (#4122)."""
+    from parishkit.stewardship.accounts.change_waits import mail_change
+    from parishkit.stewardship.campaigns.models import Campaign
+
+    return mail_change(Campaign.objects.get(pk=campaign_id), reader_id)
 
 
 def retry_refusal(message):
@@ -1293,7 +1315,9 @@ def read_detail(message_id, parameters, actor=None):
     (``question_choices``): nothing can be changed on an archived campaign
     (``archived``), or while other campaign work holds it (``held``, the
     export admission refusing, #1331); a
-    refused send is named by ``retry_refusal``. ``paused`` says campaign
+    refused send is named by ``retry_refusal``. ``change`` is the change that
+    a failed email tried again now would miss (``overtaken_change``): until it is
+    overdue the email can't be (``change_waiting``). ``paused`` says campaign
     email is paused and ``last_attempt_at`` is when the provider was last
     asked to send it (None before any attempt). Raises
     ``OutboxMessage.DoesNotExist`` for an unknown message. The delivery's
@@ -1378,6 +1402,17 @@ def read_detail(message_id, parameters, actor=None):
         can_retry=can_retry,
         countable=countable,
     )
+    # Read only for an email that could be tried again otherwise, and for a report
+    # that can be sent again, which the change may then cancel.
+    held_back = CHANGE_WAITS_FOR.intersection(actions)
+    change = (
+        overtaken_change(message["campaign_id"], actor)
+        if held_back or ("resend" in actions and message["purpose"] == "admin_report")
+        else None
+    )
+    change_holds = bool(held_back) and change is not None and not change.overdue
+    if change_holds:
+        actions = [action for action in actions if action not in CHANGE_WAITS_FOR]
     notes, notes_following = window.rows(
         DeliveryResolution.objects.filter(message_id=message_id)
         .order_by("-created_at", "-id")
@@ -1408,7 +1443,9 @@ def read_detail(message_id, parameters, actor=None):
     # or a reminder the Family skips (#2563), is the cause whatever the
     # admission said.
     refusal = (
-        (
+        "change_waiting"
+        if change_holds
+        else (
             "send_stopped"
             if stopped
             else "invitation_after_reminder"
@@ -1442,6 +1479,7 @@ def read_detail(message_id, parameters, actor=None):
             countable=countable,
             notice=notice,
         ),
+        change=change,
         notice=notice,
         # The report sends waiting on this email (#1872), read for the
         # admitted Administrator; none for any other email, or without one.

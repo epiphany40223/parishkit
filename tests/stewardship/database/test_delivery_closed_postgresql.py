@@ -61,6 +61,7 @@ from .response_builders import login as family_login
 from .response_builders import post as family_post
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login, web_login
+from .test_change_waits_postgresql import recorded
 from .test_delivery_control_postgresql import (
     accepted_sender_check,
     assert_busy_page,
@@ -68,6 +69,7 @@ from .test_delivery_control_postgresql import (
 )
 from .test_home_next_steps_postgresql import CLOSED_STEPS, panel, steps
 from .test_outbox_postgresql import provider_evidence
+from .test_resume_waits_postgresql import aged, plain, reply_to
 from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
@@ -1052,3 +1054,68 @@ def test_closed_skip_counts_only_a_removed_recipients_failed_report(
             occurrence_id=occurrence_id
         ).exists()
         assert ScheduleOccurrence.objects.get(pk=occurrence_id).state == "pending"
+
+
+def test_a_release_waits_for_a_confirmed_change(scheduled):
+    """After the campaign's end, held reports would go out with the old Reply-to
+    address. Release waits for the change as Resume does; Cancel, which sends
+    nothing, doesn't. After 20 minutes the page only warns (#4122)."""
+    item = scheduled
+    store = item.arguments[1].store
+    harness = SimpleNamespace(campaign=item.campaign, service=item.arguments[1])
+    due = item.campaign.active_configuration.starts_at + timedelta(days=2, hours=12)
+    with campaign_clock(due):
+        allocated(harness)
+        with web_login():
+            _, token = commands.preview_pause(*item.arguments, reason="Hold mail")
+            commands.confirm(*item.arguments, token=token)
+        close_campaign(item.campaign, uuid4())
+    path = reverse("admin:delivery_control")
+    release = dict(reason="Let them go", decision="release", types=["admin_report"])
+    posted = {
+        "action": "preview_resolve",
+        "reason": "Let them go",
+        "decision": "release",
+        "admin_report": "yes",
+    }
+    waits = (
+        "A change to the campaign's emails, their dates or the sender's settings, "
+        "which you made at TIME, is waiting to be applied. Email sent now would go "
+        "out without it. Wait until Change status says Applied, then open this page "
+        "again."
+    )
+    offered = '<option value="release">'
+    with campaign_clock(
+        item.campaign.active_configuration.ends_at + timedelta(hours=1)
+    ):
+        with web_login():
+            assert offered in item.browser.get(path).content.decode()
+            _, token = commands.preview_resolution(*item.arguments, **release)
+        change = recorded(
+            store,
+            reply_to(store),
+            actor_id=item.arguments[0].portal_session.principal_id,
+        )
+        with web_login():
+            with pytest.raises(commands.ResumeRefused):
+                commands.confirm(*item.arguments, token=token)
+            page = item.browser.get(path).content.decode()
+            assert offered not in page and waits in plain(page)
+            assert reverse("admin:configuration_request", args=[change]) in page
+            refused = post(item.browser, path, posted)
+            assert refused.status_code == 409
+            assert f"Nothing was released. {waits}" in plain(refused.content.decode())
+            commands.preview_resolution(
+                *item.arguments, **(release | {"decision": "cancel"})
+            )
+        aged(21)
+        with web_login():
+            for page in (item.browser.get(path), post(item.browser, path, posted)):
+                assert page.status_code == 200
+                text = page.content.decode()
+                assert offered in text and text.count("data-resume-change") == 1
+                assert "Email sent now goes out without it." in plain(text)
+            _, token = commands.preview_resolution(*item.arguments, **release)
+            commands.confirm(*item.arguments, token=token)
+        item.campaign.refresh_from_db()
+        assert not item.campaign.delivery_paused

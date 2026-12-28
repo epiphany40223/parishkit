@@ -9635,11 +9635,27 @@ that email was settled.
   left it half done
   ([#4098](https://github.com/epiphany40223/parishkit/issues/4098)). So one that
   is not applied 20 minutes after the last moment an email can have held it (it was
-  recorded, mail was paused, or an email was sent or settled) holds Resume no
-  more. The page and the preview then warn that email goes out without the change,
+  recorded, mail was paused, or an email that a schedule sends was sent or settled)
+  holds Resume no more. A failed email that was tried again after that doesn't start
+  the 20 minutes again, or only one could go in each
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)). The page and the preview then warn that email goes out without the change,
   and the person decides. The installer itself fails a change that the database
   keeps refusing after 15 minutes. While an email still holds the change there is
   no such limit, since a person can settle that email.
+- The same check, with the same limit, holds two other ways to send the old
+  text: the release of a closed campaign's held messages (below) and
+  [sending a failed email again](#resolution-questions)
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+- A change that ended Not applied since mail was paused holds nothing, but the
+  page and the preview name it, with its Change status: such as the second of two
+  corrections made from the same settings, whose text would otherwise be taken for
+  the one in use. One that the installer is yet to refuse for that reason is named
+  too. One that a person cancelled is not, nor one that was made again (a later
+  change, which was applied, still waits or is named itself, sets the same fields),
+  nor one of a reminder or report that was removed since. A reminder or report that
+  was added again counts as the same one by its date or name. The preview of a
+  release names it as well
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
 - Rejected: applying the change as part of Resume, since only the installer applies
   changes and the person confirmed the numbers they saw; and a hint without a
   refusal, since an email can't be called back.
@@ -9690,7 +9706,11 @@ atomic workflow clears the durable pause control; closed campaigns do not use
 the ordinary Resume action. Reopen readiness is blocked until the prior pause
 and held-message state is resolved. The form offers only choices the server's
 rules accept (#563): a message type appears only while it has held messages;
-Release only while no sender check is needed or it has passed; Cancel only for
+Release only while no sender check is needed or it has passed, and no change to
+the campaign's email is [not applied yet](#live-delivery-pause), which the page
+then names, with the same words and limit as for Resume
+([#4122](https://github.com/epiphany40223/parishkit/issues/4122));
+Cancel only for
 types with no email still being handed to the mail service or not sure it
 arrived; Clear only when the pause would clear with no type selected; and the
 types only for Release or Cancel, which need at least one ticked. With no
@@ -11201,7 +11221,12 @@ signed preview that binds every selected email's identity and version and
 the Administrator, and expires after 15 minutes. The server refuses the
 whole review, changing nothing, when any selected email no longer
 qualifies for the action (it changed since the list was drawn), when the
-matching emails mix kinds, or when nothing qualifies any more;
+matching emails mix kinds, or when nothing qualifies any more. Send again and Try
+again now are also refused while a change to the campaign's email
+[is not applied yet](#live-delivery-pause), which the refusal names; once that
+change holds nothing back any more, the review warns of it instead, and Apply and
+Continue send every reviewed email without that change
+([#4122](https://github.com/epiphany40223/parishkit/issues/4122));
 the dialog says so, and closing it leaves the page as it was. A page
 selection holds at most one page (100 emails); Select all N matching has
 no such limit.
@@ -11625,9 +11650,24 @@ that applies:
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
+| `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-The last seven apply only to the two send-again answers. `send_stopped`
+From `send_stopped` on they apply only to the send-again answers.
+`change_waiting` never applies to an email that is Not sure it arrived: Yes to
+"Send it again?" is one way to settle the email that holds the change. The server
+looks again under the work order and refuses the retry with those words (409;
+`not_available` with the reason `change_waiting` on the command line). After the
+[20 minutes](#live-delivery-pause) in which nothing held the change, the email can
+be sent again and the panel warns that it goes out without the change. A change of
+the email's own schedule (its text or its date) replaces the failed email once it
+is applied, and a Family still owed that email gets the new one. After any other
+change, such as a new Reply-to address, the email stays Failed and can be sent
+again. Yes for a report's email says while a change waits that the change may
+cancel that email. This replaces the refusal of a report's
+email while any settings change was being applied, which had no limit
+([#3734](https://github.com/epiphany40223/parishkit/issues/3734),
+[#4122](https://github.com/epiphany40223/parishkit/issues/4122)). `send_stopped`
 applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
 whole send, so a resend would only be cancelled. The server refuses one
 too, with the same words (409; `stale_version` with the reason
@@ -11641,7 +11681,7 @@ The words name the control in quotation marks, since the reason is
 plain text on the page and on the command line.
 `invitation_after_reminder` is refused the same way, with its own words
 and reason ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)):
-the Family is not owed that reminder. The other five apply only after
+the Family is not owed that reminder. The others but `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already

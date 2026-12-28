@@ -518,6 +518,7 @@ NOTICE_PARTS = {
     "parishsoft-organizations.html",
     "report-email-preview.html",
     "resume-change-notice.html",
+    "resume-lost-notice.html",
     "review-earlier-change.html",
     "schedule-changes.html",
     "schedule-review.html",

@@ -6,6 +6,9 @@ waits for that email. Once it is settled the installer applies the change at its
 next try, up to a minute later: a resume before then would send the old text.
 The mail sender, the installer, the pages and the commands are the real ones;
 only the mail service is a stand-in.
+
+Nor does an email that is tried again, or a correction that was not applied, go
+unsaid (#4122).
 """
 
 # ruff: noqa: F811 -- imported fixtures are injected by pytest name.
@@ -13,11 +16,13 @@ only the mail service is a stand-in.
 import re
 from datetime import timedelta
 from html import unescape
+from uuid import uuid4
 
 import pytest
 from django.db import connection
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import change_waits
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.campaigns.admission import CampaignAdmissionUnavailable
@@ -26,6 +31,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import family_mail_delivery_tasks
+from parishkit.stewardship.jobs.delivery_resolution import ChangePending
 from parishkit.stewardship.jobs.family_mail_dispatch import (
     begin_submission,
     finish_submission,
@@ -35,6 +41,9 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.storage import _status as task_status
 
+from ..campaign_factory import schedule
+from ..content_factory import content
+from ..test_content_forms import fields as text_fields
 from .auth_builders import (  # noqa: F401
     auth_service,
     google,
@@ -47,7 +56,13 @@ from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login
 from .taskrun_builders import act
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_change_waits_postgresql import corrected_text, install, recorded
+from .test_change_waits_postgresql import (
+    confirmed,
+    corrected_text,
+    install,
+    recorded,
+    reviewed,
+)
 from .test_configuration_service_postgresql import config_role  # noqa: F401
 from .test_delivery_resolution_postgresql import resolve
 from .test_family_mail_bulk_postgresql import (
@@ -60,6 +75,7 @@ from .test_family_mail_bulk_postgresql import (
     single,
 )
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
+from .test_family_mail_prepare_ahead_postgresql import add_reminder
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_family_send_stop_postgresql import production, retry_now
 from .test_go_live_cleanup_postgresql import ready_cleanup  # noqa: F401
@@ -95,10 +111,11 @@ class Texts(Provider):
     def __init__(self):
         """Nothing sent yet."""
         super().__init__()
-        self.sent = []
+        self.sent, self.texts = [], []
 
     def __call__(self, value, settings, mail, **options):
         """Accept the email and note its text."""
+        self.texts.append(mail.text)
         self.sent.append("new" if "Corrected" in mail.text else "old")
         return super().__call__(value, settings, mail, **options)
 
@@ -120,22 +137,42 @@ class Send:
         plan()
         prepare_all(self.harness)
         self.unsure, following, *_ = OutboxMessage.objects.filter(purpose="initial")
+        self.lose(self.unsure, Status.UNKNOWN)
+        # An accepted email after it, so that no sender check is needed.
+        single(self.harness, self.path, following.task_id)
+        assert self.provider.sent == ["old"]
+
+    def lose(self, message, status):
+        """Hand ``message`` to the mail service, which answers ``status``."""
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
-            run = claim(self.unsure)
+            run = claim(message)
             begin_submission(
-                self.unsure.pk,
+                message.pk,
                 run.claim,
                 private=self.harness.rings.private,
                 public_origin="http://localhost:8000",
             )
-            finish_submission(
-                self.unsure.pk, run.claim, FamilyDeliveryResult(Status.UNKNOWN, 1)
-            )
-        failed = TaskRun.objects.get(pk=self.unsure.task_id)
+            finish_submission(message.pk, run.claim, FamilyDeliveryResult(status, 1))
+        failed = TaskRun.objects.get(pk=message.task_id)
         act(task_status(failed), "permanent_failure")
-        # An accepted email after it, so that no sender check is needed.
-        single(self.harness, self.path, following.task_id)
-        assert self.provider.sent == ["old"]
+        message.refresh_from_db()
+
+    def refused(self):
+        """Another email of the send, which the mail service refused: Failed."""
+        message = OutboxMessage.objects.filter(state="pending").first()
+        self.lose(message, Status.PERMANENT)
+        assert message.state == "permanent_failure"
+        return message
+
+    def retry(self, message, action="retry_failed"):
+        """Send ``message`` again and let the mail sender have it; False when
+        the server refuses."""
+        try:
+            receipt = resolve(self.harness, self.admin, message, action)
+        except ChangePending:
+            return False
+        single(self.harness, self.path, receipt.retry_task_id)
+        return True
 
     def get(self, path=PAUSE):
         """A page under the restricted web login."""
@@ -481,3 +518,310 @@ def test_clear_the_halt_waits_for_the_change_too(send):
     cleared = send.post(HEALTH, action="clear_confirm", token=token)
     assert cleared.status_code in {200, 302, 303}
     assert MailHaltClear.objects.count() == 1
+
+
+NOT_APPLIED = (
+    "A change to the campaign's emails, their dates or the sender's settings, which "
+    "you made at TIME, was not applied. Change status says why. If it is still "
+    "needed, make it again first: otherwise email goes out without it."
+)
+
+
+def test_a_correction_that_was_not_applied_is_named(send):
+    """Two corrections made from the same settings: the first is applied, and the
+    second never can be. Resume is offered and would send the first text, so the
+    page and the preview name the second, until it was made again (#4122)."""
+    send.pause()
+    first, second = send.correct(), send.correct()
+    send.settle()
+    assert "data-resume-lost" not in send.get().content.decode()
+    assert send.installed(first) == "applied"
+
+    def named():
+        """The page and the preview name the second change alone, once."""
+        for page in (send.get(), send.preview()):
+            text = page.content.decode()
+            assert page.status_code == 200, text
+            assert text.count("data-resume-lost") == 1
+            assert NOT_APPLIED in words(page)
+            assert status_link(second) in text and status_link(first) not in text
+            assert 'id="preview_resume"' in text
+
+    # Before the installer has refused it, and after.
+    named()
+    assert send.installed(second) == "failed"
+    named()
+
+    # Made again: the page says that this one waits, and no more that one is lost.
+    again = send.correct()
+    text = send.get().content.decode()
+    assert "data-resume-lost" not in text and status_link(again) in text
+    assert send.installed(again) == "applied"
+    shown = send.preview()
+    assert "data-resume-lost" not in shown.content.decode()
+    assert send.confirm(shown).status_code == 302
+    assert set(send.run()) == {"new"}
+
+
+WAITS_TO_SEND = (
+    "A change to the campaign's emails, their dates or the sender's settings, which "
+    "you made at TIME, is waiting to be applied. Email sent now would go out without "
+    "it. {held}Wait until Change status says Applied, then open this page again."
+)
+
+
+def bulk(send, *messages):
+    """The review of Send again for ``messages``, ticked on Sent mail."""
+    return send.post(
+        reverse("admin:deliveries"),
+        action="preview",
+        kind="retry_failed",
+        scope="page",
+        delivery=[str(message.pk) for message in messages],
+    )
+
+
+def test_a_lost_reminder_is_named_until_it_is_added_again_or_removed(send):
+    """A reminder added again has a new id, and a lost correction of a reminder that
+    was removed since is of no use: neither is called lost (#4122)."""
+    send.pause()
+    send.settle()
+
+    def added(campaign_id=str(send.harness.campaign.pk)):
+        """The patch of a new reminder, as the calendar makes it."""
+        text = content(campaign_id, kind="email", slot="reminder")
+        row = schedule(
+            campaign_id,
+            kind="reminder",
+            date="2054-10-03",
+            template_version=text["id"],
+            subject=text["values"]["subject"],
+        )
+        return [
+            {"operation": "add", "section": "content", **text},
+            {"operation": "add", "section": "schedules", **row},
+        ]
+
+    def lost(patch):
+        """Record ``patch`` behind another change, which is applied; its status."""
+        first = recorded(send.store, reply_to(send.store))
+        second = recorded(send.store, patch)
+        assert send.installed(first) == "applied"
+        assert send.installed(second) == "failed"
+        return status_link(second)
+
+    link = lost(added())
+    assert link in send.get().content.decode()
+    again = added()
+    assert send.installed(recorded(send.store, again)) == "applied"
+    assert link not in send.get().content.decode()
+
+    identifier = again[1]["id"]
+    link = lost(
+        [
+            {
+                "operation": "update",
+                "section": "schedules",
+                "id": identifier,
+                "values": {"date": "2054-10-04"},
+            }
+        ]
+    )
+    assert link in send.get().content.decode()
+    removal = [{"operation": "remove", "section": "schedules", "id": identifier}]
+    assert send.installed(recorded(send.store, removal)) == "applied"
+    assert link not in send.get().content.decode()
+
+
+def test_a_failed_email_is_not_sent_again_with_the_old_text(send):
+    """Mail isn't paused. An email that the mail service refused waits for the
+    corrected text, on its page, in the review of many and in the command itself;
+    then its Family gets the new one (#4122)."""
+    failed = send.refused()
+    change = send.correct()
+    send.settle()
+    send.retry(failed)
+    assert send.provider.sent == ["old"], "the old text went out again"
+    failed.refresh_from_db()
+    assert failed.state == "permanent_failure"
+
+    path = reverse("admin:delivery", args=[failed.pk])
+    page = send.get(path)
+    assert WAITS_TO_SEND.format(held="") in words(page)
+    assert status_link(change) in page.content.decode()
+    assert 'disabled aria-describedby="reason-retry-change_waiting"' in (
+        page.content.decode()
+    )
+    refused = send.post(
+        reverse("admin:delivery_resolve", args=[failed.pk]),
+        command_id=str(uuid4()),
+        expected_version=str(failed.version),
+        action="retry_failed",
+        note="Try it again",
+    )
+    assert refused.status_code == 409
+    assert "is waiting to be applied, and email sent now would go out" in plain(
+        refused.content.decode()
+    )
+    review = bulk(send, failed)
+    assert review.status_code == 409
+    assert "Nothing was sent. " + WAITS_TO_SEND.format(held="") in plain(
+        review.content.decode()
+    )
+
+    assert send.installed(change) == "applied"
+    texts = send.run()
+    assert texts and set(texts) == {"new"}
+    assert OutboxMessage.objects.filter(
+        family_id=failed.family_id, state="delivered"
+    ).exists()
+
+
+def test_send_it_again_is_never_refused_for_a_change(send):
+    """The unsure email holds the change, so answering Yes to "Send it again?" is
+    one way to let the change go; a failed one names that email (#4122)."""
+    failed = send.refused()
+    change = send.correct()
+    assert send.installed(change) == "waits"
+    page = send.get(reverse("admin:delivery", args=[failed.pk]))
+    held = "An email it affects is marked Not sure it arrived. Open the email. "
+    assert WAITS_TO_SEND.format(held=held) in words(page)
+    unsure = send.get(reverse("admin:delivery", args=[send.unsure.pk]))
+    assert "is waiting to be applied" not in words(unsure)
+    receipt = resolve(send.harness, send.admin, send.unsure, "resend")
+    assert receipt.action == "resend"
+    assert send.installed(change) == "applied"
+    assert set(send.run()) == {"new"}
+
+
+def test_a_change_that_is_never_applied_does_not_hold_a_failed_email(send):
+    """Nothing has held it for 20 minutes: the email's page and the review of many
+    warn, and the person decides (#4122)."""
+    failed = send.refused()
+    change = send.correct()
+    send.settle()
+    aged(21)
+    warning = (
+        "has still not been applied. Email sent now goes out without it. To have it "
+        "go out with the change, ask the server operator why it is not applied, and "
+        "wait until Change status says Applied."
+    )
+    page = send.get(reverse("admin:delivery", args=[failed.pk]))
+    assert warning in words(page) and status_link(change) in page.content.decode()
+    review = bulk(send, failed)
+    assert review.status_code == 200
+    assert warning in plain(review.content.decode())
+    # One after another: the first doesn't start the 20 minutes again.
+    another = send.refused()
+    aged(21)
+    assert send.retry(failed) and send.retry(another)
+    assert send.provider.sent == ["old"] * 3
+
+
+def test_every_reviewed_email_goes_without_an_overdue_change(send):
+    """The installer is stopped and several emails failed. The review warns of the
+    change once, and one confirmation sends them all, even if something holds the
+    change again meanwhile (#4122)."""
+    failed = [send.refused() for _ in range(3)]
+    send.correct()
+    send.settle()
+    aged(21)
+    review = bulk(send, *failed)
+    assert review.status_code == 200, plain(review.content.decode())
+    # An email settled since the review starts the 20 minutes again.
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_delivery_resolution SET created_at=clock_timestamp()"
+        )
+    assert bulk(send, *failed).status_code == 409
+    answer = send.post(
+        reverse("admin:deliveries"),
+        action="confirm",
+        preview=review.context["review"]["token"],
+        note="The change never comes",
+    )
+    result = answer.context["bulk_result"]
+    assert (result.newly, result.skipped, result.remaining) == (3, 0, 0)
+    send.run()
+    states = {OutboxMessage.objects.get(pk=message.pk).state for message in failed}
+    assert states == {"delivered"}
+
+
+def test_only_a_schedules_email_starts_the_20_minutes_again(send, monkeypatch):
+    """Families answer all day, and each gets a confirmation. It never holds a
+    change, so one sent now is not counted: here the invitation stands for an email
+    that no schedule sends (#4122)."""
+    failed = send.refused()
+    send.correct()
+    send.settle()
+    aged(21)
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_outbox_message SET finished_at=clock_timestamp() "
+            "WHERE state='delivered'"
+        )
+        assert cursor.rowcount == 1
+    assert bulk(send, failed).status_code == 409
+    monkeypatch.setattr(change_waits, "_SCHEDULED", ("reminder",))
+    assert bulk(send, failed).status_code == 200
+
+
+def test_a_change_of_the_address_leaves_the_failed_email_to_be_sent(send):
+    """The new Reply-to address replaces no schedule, so the email stays Failed once
+    it is applied, and is sent again by hand, as the help says (#4122)."""
+    failed = send.refused()
+    send.settle()
+    change = recorded(send.store, reply_to(send.store))
+    assert not send.retry(failed)
+    assert send.installed(change) == "applied"
+    assert OutboxMessage.objects.get(pk=failed.pk).state == "permanent_failure"
+    assert send.retry(failed)
+
+
+PAUSE_FIRST = (
+    "If it changes an email that could go out before then, pause mail (new tab) "
+    "first: otherwise that email goes out as it is now."
+)
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_a_reminders_correction_behind_an_earlier_one(send, paused):
+    """An unsure invitation holds the invitation's correction, and that one holds
+    the reminder's. The reminder is due: it goes out with its old text, unless mail
+    was paused first, as the correction's review says (#4122)."""
+    due = add_reminder(send.harness)
+    reminder = ScheduleDefinition.objects.get(kind="reminder")
+    path = "/admin/campaign/content/email/reminder/{}/".format(
+        reminder.current_revision.values["template_version"]
+    )
+
+    def correction():
+        """The email editor's form with the reminder's corrected text."""
+        return text_fields(
+            base_digest=send.store.active().digest,
+            subject="Reminder",
+            html="<p>Corrected reminder {{ family_code }} {{ family_url }}</p>",
+        )
+
+    first = send.correct()
+    assert send.installed(first) == "waits"
+    answer, notice = reviewed(send.browser, path, correction())
+    assert notice.endswith(PAUSE_FIRST)
+    if paused:
+        send.pause()
+        answer, notice = reviewed(send.browser, path, correction())
+        assert PAUSE_FIRST not in notice
+    second = confirmed(send.browser, path, answer)
+    before = len(send.provider.texts)
+    with campaign_clock(due):
+        send.run()
+        texts = send.provider.texts[before:]
+        old = [text for text in texts if text.startswith("Reminder")]
+        assert bool(old) is not paused
+        if not paused:
+            return
+        assert texts == []
+        send.settle()
+        assert send.installed(first) == "applied"
+        assert send.installed(second) == "failed"
+        assert status_link(second) in send.get().content.decode()

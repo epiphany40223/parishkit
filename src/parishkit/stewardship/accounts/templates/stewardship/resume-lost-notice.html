@@ -1,0 +1,7 @@
+{% load i18n static %}{% comment %}
+  The changes to the campaign's email that ended Not applied since mail was
+  paused (#4122, change_waits.not_applied), on Pause and resume mail: mail let go
+  now goes out without them, and nothing else there says so. ``lost_changes`` are
+  EarlierChanges, each with its status for who may see it.
+{% endcomment %}<div class="notice notice-warning" data-resume-lost><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body">{% for change in lost_changes %}<p>{% translate "A change to the campaign's emails, their dates or the sender's settings," %} {% include 'stewardship/change-made.html' %} {% translate "was not applied." %}{% if change.url %} {% blocktranslate trimmed with url=change.url %}<a href="{{ url }}">Change status</a> says why.{% endblocktranslate %}{% endif %}</p>
+{% endfor %}<p>{% blocktranslate trimmed count counter=lost_changes|length %}If it is still needed, make it again first: otherwise email goes out without it.{% plural %}If one is still needed, make it again first: otherwise email goes out without it.{% endblocktranslate %}</p></div></div>

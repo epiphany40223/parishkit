@@ -1918,6 +1918,11 @@ automation session named.
 
 - `pk-help/1` (#3805): additive. `topics` lists the help centre's topics, which
   was empty, beside `usage`, and `help TOPIC` prints one, which was exit 2.
+- `pk-page/1` (#4122): a change of meaning, kept on version 1. A `post` that
+  sends a failed email again while a change to the campaign's email waits to be
+  applied is refused as `not_available`, with the new reason `change_waiting`;
+  for a report's email it was `stale_version`. A report's email that is Not sure
+  it arrived is no longer refused for such a change.
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name

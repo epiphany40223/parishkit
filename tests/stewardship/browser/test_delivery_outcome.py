@@ -102,6 +102,23 @@ def test_an_unavailable_answer_stays_with_its_reason(page, component_origin):
     assert page.locator("#answer-send_again").count() == 0
 
 
+def test_a_failed_email_waits_for_a_change(page, component_origin):
+    """Yes is unavailable, and its reason names the change and the email that holds
+    it; once the change is overdue Yes is back, under a warning (#4122)."""
+    page.goto(component_origin + "/delivery-failed-change")
+    yes = page.get_by_role("radio", name="Yes", exact=True)
+    assert yes.is_disabled()
+    reason = page.locator("#" + yes.get_attribute("aria-describedby"))
+    visible(reason)
+    assert "Email sent now would go out without it." in reason.inner_text()
+    names = reason.get_by_role("link").all_text_contents()
+    assert names == ["Open the email", "Change status"]
+    page.goto(component_origin + "/delivery-failed-change-late")
+    visible(page.locator("[data-resume-change]"))
+    choose(page, ("Yes",))
+    visible(page.locator("#answer-send_again"))
+
+
 def test_question_groups_are_named_by_their_question(page, component_origin):
     """Each radio group is a fieldset named by its question, so a screen
     reader says the question with each answer; a nested question is named

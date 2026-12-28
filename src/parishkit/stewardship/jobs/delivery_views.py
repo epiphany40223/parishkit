@@ -73,12 +73,14 @@ from .delivery_metadata import (
 )
 from .delivery_reach import cancelled_next, refusal_unreached, unreached
 from .delivery_reads import (
+    CHANGE_WAITING_TEXT,
     LISTING_FILTERS,
     REFUSAL_SORTING,
     UNAVAILABLE_REASONS,
     bounce_panel,
     current_snapshot,
     email_recipients,
+    overtaken_change,
     parse_window,
     read_detail,
     read_listing,
@@ -93,7 +95,7 @@ from .delivery_reads import (
     with_user_links,
     with_waits,
 )
-from .delivery_resolution import SendStopped, resolve_delivery
+from .delivery_resolution import ChangePending, SendStopped, resolve_delivery
 from .models import TaskRun
 from .outbox_models import OutboxMessage
 from .recipient_models import RecipientRefusal
@@ -734,6 +736,17 @@ def _bulk(request):
         return _bulk_answer(request, dict(refused="mixed"), 409, error)
     except _BadSelection as error:
         return _bulk_answer(request, dict(refused="selection"), 400, error)
+    except ChangePending as error:
+        # Its words name the change (#4122), so the fragment draws them.
+        return _bulk_answer(
+            request,
+            dict(
+                refused="change_waiting",
+                text=CHANGE_WAITING_TEXT,
+                change=error.change,
+            ),
+            409,
+        )
     except (StaleRecordError, TaskRetryConflict, signing.BadSignature) as error:
         return _bulk_answer(request, dict(refused="changed"), 409, error)
     except SHARED_REFUSALS as error:
@@ -769,8 +782,10 @@ def _bulk_preview(request, actor):
     A page selection posts its ticked rows' ids (at most one page,
     ``delivery_bulk.SELECTION_LIMIT``); Select all N matching posts
     ``scope=matching`` with the view's filters, and the emails are read
-    again from them, refused when they mix kinds. Runs inside the
-    caller's transaction; returns ``delivery_bulk.preview``'s answer.
+    again from them, refused when they mix kinds. An action that sends is refused
+    while a change to the campaign's email waits (``ChangePending``, #4122).
+    Runs inside the caller's transaction; returns ``delivery_bulk.preview``'s
+    answer, with an overdue ``change`` to warn of.
     """
     available = delivery_bulk.selectable()
     kind, scope = request.POST["kind"], request.POST["scope"]
@@ -800,9 +815,21 @@ def _bulk_preview(request, actor):
             raise _BadSelection("Invalid email in the bulk selection.") from error
     else:
         raise _BadSelection("Invalid bulk selection.")
-    return delivery_bulk.preview(
-        actor.identity, kind=kind, ids=ids, available=available
+    change = None
+    if kind in delivery_bulk.RETRIES:
+        change = overtaken_change(
+            SystemConfiguration.objects.get().current_campaign_id, actor.identity
+        )
+    review = delivery_bulk.preview(
+        actor.identity,
+        kind=kind,
+        ids=ids,
+        available=available,
+        change=change and change.request_id,
     )
+    if change is not None and not change.overdue:
+        raise ChangePending(change)
+    return review | {"change": change}
 
 
 def _bulk_answer(request, context, status=200, error=None):
@@ -872,6 +899,8 @@ def outcome_context(data):
         paused=data["paused"],
         # What a still-waiting Family email waits for, if anything (#3734).
         wait=data.get("wait"),
+        # The change that a failed email tried again now would miss (#4122).
+        change=data.get("change"),
         last_attempt_at=data["last_attempt_at"],
         note_command=uuid4() if "note" in data["actions"] and not asks_note else None,
         report_waiting=bool(data.get("report_waiting")),

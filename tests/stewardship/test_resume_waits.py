@@ -284,3 +284,73 @@ def test_a_refused_change_fails_before_it_is_overdue():
     ``REFUSED_SECONDS``, tried again within a minute: Change status then says so,
     and Resume never went ahead before."""
     assert change_waits.OVERDUE_SECONDS >= REFUSED_SECONDS + 2 * 60
+
+
+@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize("previewed", [False, True])
+def test_changes_that_were_not_applied_are_named(count, previewed):
+    """Each by name, and once what to do; in the preview once there is one. Resume
+    stays offered: they will never be applied (#4122)."""
+    lost = [EarlierChange(AT, url="/it"), EarlierChange(AT, Actor("Example, Pat"))]
+    preview = {
+        "action": "resume",
+        "reason": "Fixed",
+        "selection": {"plan": "before_start"},
+        "inventory": {"held": 0},
+    }
+    html = page(
+        lost_changes=lost[:count], **({"preview": preview} if previewed else {})
+    )
+    [notice] = re.findall(r"(?s)data-resume-lost>(.*?)</div></div>", html)
+    own = f"{MADE} was not applied. Change status says why."
+    other = MADE.replace("you made", "Example, Pat made") + " was not applied."
+    needed = "If it is" if count == 1 else "If one is"
+    assert plain(notice) == " ".join(
+        [own, other][:count]
+        + [
+            f"{needed} still needed, make it again first: otherwise email goes out "
+            "without it."
+        ]
+    )
+    assert 'value="preview_resume"' in html
+    assert "data-resume-lost" not in page(lost_changes=[])
+
+
+@pytest.mark.parametrize(
+    ("wait", "words"),
+    [
+        (MailWait(known=False, earlier=EarlierChange(AT, url="/it")), APPLIED),
+        (
+            MailWait(known=False, earlier=EarlierChange(AT)),
+            "Wait until it is applied, then open this page again.",
+        ),
+        (
+            MailWait(1, "/email", earlier=EarlierChange(AT, url="/it")),
+            "An email it affects is marked Not sure it arrived. Open the email. "
+            f"{APPLIED}",
+        ),
+    ],
+)
+def test_a_release_says_which_change_it_waits_for(wait, words):
+    """Release is left out, with the reason, in the form or in its place; Cancel
+    stays. The refusal of one sent anyway says the same (#4122)."""
+    held = {"queued": 0, "held": 3, "submitting": 0, "unknown": 0, "stranded": 0}
+    blocks = [{"kind": "change", "wait": wait, "alone": True, "release": True}]
+    said = f"{MADE} is waiting to be applied. Email sent now would go out without it."
+    for unsure in (0, 1):
+        types = {"receipt": held | {"unknown": unsure}}
+        choices = commands.resolution_choices(
+            held | {"types": types}, {"ready": True}, waits=True
+        )
+        assert not choices["release"] and bool(choices["cancel"]) is not bool(unsure)
+        html = page(
+            resume_available=False,
+            resolve_available=True,
+            release_change=wait,
+            resolution=choices,
+            resume_refused=blocks,
+        )
+        assert '<option value="release">' not in html
+        [notice] = re.findall(r'(?s)data-mail-refused="resume">(.*?)</div></div>', html)
+        assert plain(notice) == f"Nothing was released. {said} {words}"
+        assert plain(html).count(f"{said} {words}") == 2

@@ -1507,9 +1507,12 @@ The view's answer maps in this order, and the first match wins:
   `not_available`, and so is an action that met another change being
   applied and did nothing (`error.reason` `site_busy`,
   [#4099](https://github.com/epiphany40223/parishkit/issues/4099)), or a
-  resume of mail that something has to be done for first (`resume_refused`,
-  whose notice says what,
-  [#4111](https://github.com/epiphany40223/parishkit/issues/4111)).
+  resume of mail, or a release of held messages, that something has to be done
+  for first (`resume_refused`, whose notice says what,
+  [#4111](https://github.com/epiphany40223/parishkit/issues/4111)), or a failed
+  email sent again while a change to the campaign's email waits to be applied
+  (`change_waiting`,
+  [#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
   After a `post`, a page that draws its refusal in place
   also gives its own reason in `error.reason`, such as `stale_page`. A
   refused `get` takes its code from its status, as a `post` does (400

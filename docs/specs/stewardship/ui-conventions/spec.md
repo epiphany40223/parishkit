@@ -2523,7 +2523,11 @@ that one is applied, whoever made either. The pages say so in three places:
   now, and what to do: Cancel, copy what was entered, and make the change again
   once the earlier one is finished. It never says that this change can't be
   applied: many reviews can still be applied after an earlier change that
-  touched something else. Links open a new tab, so nothing typed is lost.
+  touched something else. While live mail is not paused it also says to pause mail
+  first if this change is to an email that could go out before then: a reminder's
+  correction, behind a change that an invitation holds, doesn't hold the reminder
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+  Links open a new tab, so nothing typed is lost.
   The `reviewapply` tag draws it, with `change=True`, for every review whose
   Apply records a settings change, and the `earlierchange` tag for a new key
   and [Send to the rest](../admin-portal/spec.md#send-to-the-rest);
@@ -2545,6 +2549,10 @@ change's own dialog says "not applied yet".
 
 - Apply stays available. The earlier change may itself fail, and this one is then
   applied.
+- Rejected: holding a reminder's start for a correction that is behind another
+  change, since that would be a second rule for when a send starts, in its
+  planning, its early preparation and its dispatch
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
 - Rejected: applying the second change on top of the first, since the person
   confirmed a review made against other settings; and refusing every second
   change, which would refuse one made during the usual seconds.

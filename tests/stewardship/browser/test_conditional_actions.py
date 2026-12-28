@@ -233,3 +233,36 @@ def test_resume_waits_for_emails_to_settle(page, component_origin, width):
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_a_release_waits_for_a_change_to_the_email(page, component_origin, width):
+    """Release is left out and its reason names the change and the email that holds
+    it; once the change is overdue Release is back, with a warning (#4122)."""
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(component_origin + "/delivery-resolve-waits")
+    assert options(page) == ["cancel"]
+    reason = page.get_by_text("Email sent now would go out without it.")
+    visible(reason)
+    names = reason.get_by_role("link").all_text_contents()
+    assert names == ["Open the email", "Change status"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.goto(component_origin + "/delivery-resolve-late")
+    assert options(page) == ["release", "cancel"]
+    visible(page.locator("[data-resume-change]"))
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_resume_names_a_change_that_was_not_applied(page, component_origin, width):
+    """Above the form, which stays: two warnings, and no page that scrolls
+    sideways (#4122)."""
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(component_origin + "/delivery-resume-lost")
+    notice = page.locator("[data-resume-lost]")
+    visible(notice.get_by_text("was not applied"))
+    visible(page.locator("[data-resume-change]"))
+    assert "+00:00" not in notice.locator("time").inner_text()
+    field = page.get_by_label("Reason for resuming live delivery")
+    visible(field)
+    assert notice.bounding_box()["y"] < field.bounding_box()["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

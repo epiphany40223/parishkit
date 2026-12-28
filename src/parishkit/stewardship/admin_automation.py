@@ -947,12 +947,15 @@ class StewardshipAdapter(SessionAdapter):
         ``STATUS_REASONS`` already reads so. An action that met another change
         being applied (``site_busy``, #4099) is ``not_available``: reading the
         page again would not help, only a few seconds do. So is a resume that
-        waits for something else to be done first (``resume_refused``, #4111).
+        waits for something else to be done first, or a release of held messages
+        that does (``resume_refused``, #4111, #4122), and a retry of a failed
+        email that waits for a change (``change_waiting``, #4122).
         """
         codes = {
             "stale_page": "stale_version",
             "site_busy": "not_available",
             "resume_refused": "not_available",
+            "change_waiting": "not_available",
         }
         return codes.get(reason) or super().refusal_code(reason)
 

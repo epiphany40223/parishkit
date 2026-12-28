@@ -56,7 +56,9 @@ whole.{% endcomment %}
 {% elif outcome == "stuck" %}{# It waits to be sent, but its delivery task failed for good (stuck_mail, #3734): it reads as Failed, and only Try again now sends it. A notice or Ministry leader email has no such answer. #}
 <div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-error" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% translate "Failed" %}</h2></div><div class="panel-body">
 <p>{% translate "This email was not sent: something went wrong before the mail service accepted it, and the automatic tries have ended." %} {% if delivery.purpose == "leader_email" %}{% translate "It is not sent again from here; to send a new one, apply the Email Ministry leaders review again on the Users page." %}{% elif notice %}{% translate "A notice is never sent again." %}{% else %}{% translate "Nothing sends it unless an Administrator chooses Try again now." %}{% endif %}</p>
-{% with row=choices.try_again %}{% if row %}{% if row.unavailable %}<p class="mail-reason" id="reason-try_again">{{ row.reason }}</p>
+{# A change to the email that this one would go out without (#4122): it is not tried again until then, or, once the change is overdue, with this warning. #}
+{% if change.overdue %}{% include 'stewardship/resume-change-notice.html' with wait=change send_now=True %}
+{% endif %}{% with row=choices.try_again %}{% if row %}{% if row.unavailable %}<p class="mail-reason" id="reason-try_again">{% if row.unavailable == 'change_waiting' and change %}{% include 'stewardship/resume-change.html' with wait=change alone=True send_now=True %}{% else %}{{ row.reason }}{% endif %}</p>
 <p>{% button type="button" aria-disabled=True aria-describedby="reason-try_again" %}{% translate "Try again now" %}{% endbutton %}</p>
 {% else %}{% translate "Why try again now?" as prompt %}{% translate "Trying again." as message %}{% translate "Try again now" as label %}{% include "stewardship/delivery-answer.html" with panel="" prompt=prompt message=message label=label  extra="" %}
 <p>{% url 'admin:deliveries' as sent_url %}{% blocktranslate trimmed with mode=delivery.mode %}To try many again at once, select them on <a href="{{ sent_url }}?state=stuck&amp;mode={{ mode }}">Sent mail</a>.{% endblocktranslate %}</p>{% endif %}{% endif %}{% endwith %}
@@ -95,7 +97,7 @@ whole.{% endcomment %}
 </fieldset>
 <div class="choice-slot">
 <p class="help" data-choice-panel="again=">{% translate "Choose whether to send it again." %}</p>
-{% if not choices.resend.unavailable %}{% translate "Why send it again?" as prompt %}{% translate "Sending it again." as message %}{% translate "Send it again" as label %}{% include "stewardship/delivery-answer.html" with row=choices.resend panel="again=yes" prompt=prompt message=message label=label acknowledge=True  extra="" %}{% endif %}
+{% if not choices.resend.unavailable %}{% if change %}{% translate "A change to the campaign's emails is waiting to be applied, and may cancel this email then." as cancels %}{% endif %}{% translate "Why send it again?" as prompt %}{% translate "Sending it again." as message %}{% translate "Send it again" as label %}{% include "stewardship/delivery-answer.html" with row=choices.resend panel="again=yes" prompt=prompt message=message label=label acknowledge=True extra=cancels %}{% endif %}
 {% translate "Where did you see that it was not sent?" as prompt %}{% translate "Recorded as not sent." as message %}{% translate "Record as not sent" as label %}{% translate "It is recorded as failed and not sent again; no address is set aside." as extra %}{% include "stewardship/delivery-answer.html" with row=choices.not_sent panel="again=no" prompt=prompt message=message label=label extra=extra %}
 </div>
 </div>{% endif %}
@@ -105,13 +107,14 @@ whole.{% endcomment %}
 <div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-error" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% translate "Failed" %}</h2></div><div class="panel-body">
 <p>{% translate "The mail service refused this email, or it could not be sent after every automatic try; the attempt history below says which." %} {% if delivery.purpose == "leader_email" %}{% translate "It is not sent again from here; to send a new one, apply the Email Ministry leaders review again on the Users page." %}{% elif notice %}{% translate "A notice is never sent again." %}{% else %}{% translate "It is not tried again on its own." %}{% endif %}</p>
 {% if refused %}<p>{% translate "Refused addresses (check each with the Family, then clear it on its page so email reaches it again):" %} {% for refusal in refused %}<a href="{% url 'admin:delivery_refusal' refusal.id %}">{{ refusal.address }}</a>{% if refusal.kind == 'reported_bounce' %} ({% translate "bounce reported" %}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-{% if choices %}<fieldset class="choice-question">
+{% if change.overdue %}{% include 'stewardship/resume-change-notice.html' with wait=change send_now=True %}
+{% endif %}{% if choices %}<fieldset class="choice-question">
 <legend>{% translate "Send it again?" %}</legend>
 <div class="choice-options">
 <label><input type="radio" name="retry" value="yes"{% if choices.send_again.unavailable %} disabled aria-describedby="reason-retry-{{ choices.send_again.unavailable }}"{% endif %}> {% translate "Yes" %}</label>
 <label><input type="radio" name="retry" value="no"{% if choices.keep_failed.unavailable %} disabled aria-describedby="reason-retry-{{ choices.keep_failed.unavailable }}"{% endif %}> {% translate "No" %}</label>
 </div>
-{% for row in choice_rows %}{% if row.unavailable %}{% ifchanged row.unavailable %}<p class="help" id="reason-retry-{{ row.unavailable }}">{{ row.reason }}</p>{% endifchanged %}{% endif %}{% endfor %}
+{% for row in choice_rows %}{% if row.unavailable %}{% ifchanged row.unavailable %}<p class="help" id="reason-retry-{{ row.unavailable }}">{% if row.unavailable == 'change_waiting' and change %}{% include 'stewardship/resume-change.html' with wait=change alone=True send_now=True %}{% else %}{{ row.reason }}{% endif %}</p>{% endifchanged %}{% endif %}{% endfor %}
 </fieldset>
 {% if not choices.send_again.unavailable or not choices.keep_failed.unavailable %}<div class="choice-slot">
 <p class="help" data-choice-panel="retry=">{% translate "Choose whether to send it again." %}</p>

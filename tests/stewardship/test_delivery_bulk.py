@@ -157,6 +157,7 @@ def token(**binding):
         note_digest=delivery_bulk.note_digest("Evidence"),
         items=[[str(uuid4()), 3]],
         skipped=[],
+        change=None,
         issued=int(time.time()),
     )
     return signing.dumps(values | binding, salt=delivery_bulk.SALT, compress=True)
@@ -266,6 +267,7 @@ def binding(count):
         note_digest=None,
         items=[[str(uuid4()), 2] for _ in range(count)],
         skipped=[],
+        change=None,
         issued=int(time.time()),
         note="Evidence",
     )

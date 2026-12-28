@@ -17,8 +17,10 @@ earlier change counts as waiting when an email holds it now, or when it was
 recorded ``WAITING_SECONDS`` ago and is still not applied, whatever the reason.
 The second test can't come and go: a change only gets older.
 
-An action that lets held email go asks ``mail_change`` first (#4111): it would
-overtake a change that the installer has not applied yet.
+An action that lets held email go, or sends a failed one again, asks
+``mail_change`` first (#4111, #4122): it would overtake a change that the
+installer has not applied yet. ``not_applied`` names the changes that never will
+be, so that nobody takes the text in use for the corrected one.
 
 The web login only reads: the queue, the configuration, the schedules' counts
 (``stewardship_schedule_work_summary``), and the ids, modes and states of the
@@ -33,7 +35,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Max
+from django.db.models import Max, OuterRef, Q, Subquery
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
@@ -58,6 +60,10 @@ OVERDUE_SECONDS = 20 * 60
 _DATES = frozenset({"timezone", "start_date", "end_date"})
 # The Google Workspace settings that an email takes when it is sent.
 _SENDER = frozenset({"sender", "reply_to", "delegated_email"})
+# The emails that a mail schedule sends: only these can hold a change of it.
+_SCHEDULED = ("initial", "reminder", "daily_digest", "weekly_digest", "admin_report")
+# The answers that settle an email Not sure it arrived, and so let a change go.
+_SETTLES = ("accept", "confirm_unsent", "resend")
 
 # The emails of these schedules' current revisions whose result is unknown: a
 # Family email is its occurrence's own, a report email one per recipient.
@@ -100,7 +106,11 @@ class MailWait:
     ``pausable`` says that pausing mail would end it sooner. ``earlier`` is for
     a change behind another: that ``EarlierChange``, which the emails hold.
     ``known`` is False when it waits for something that can't be named.
-    ``overdue`` (``mail_change`` alone): it should have been applied by now.
+    ``overdue`` (``mail_change`` alone): it should have been applied by now;
+    ``request_id`` is then the change's, for an action that binds which change its
+    reviewer was warned of.
+    ``outgoing`` (a change behind another alone): live mail is not paused, so an
+    email that the change behind corrects can still go out as it is (#4122).
     """
 
     unsettled: int = 0
@@ -109,6 +119,8 @@ class MailWait:
     earlier: EarlierChange | None = None
     known: bool = True
     overdue: bool = False
+    request_id: object = None
+    outgoing: bool = False
 
 
 def mail_wait(status, reader_id):
@@ -160,19 +172,21 @@ def changes_mail(patch):
     """Whether a change's ``patch`` changes the campaign's email: a schedule (its
     date, its text, a report's settings), an email's text, the dates, or the
     From, Reply-to or sending mailbox's address."""
-    for item in patch:
-        values = item.get("values") or {}
-        if (
-            item["section"] == "schedules"
-            or (item["section"] == "content" and values.get("kind") == "email")
-            or (item["section"] == "campaigns" and _DATES & values.keys())
-            or (
-                item["section"] == "integrations"
-                and _SENDER & (values.get("settings") or {}).keys()
-            )
-        ):
-            return True
-    return False
+    return any(_changes_mail(item) for item in patch)
+
+
+def _changes_mail(item):
+    """``changes_mail`` for one item of a patch."""
+    values = item.get("values") or {}
+    return bool(
+        item["section"] == "schedules"
+        or (item["section"] == "content" and values.get("kind") == "email")
+        or (item["section"] == "campaigns" and _DATES & values.keys())
+        or (
+            item["section"] == "integrations"
+            and _SENDER & (values.get("settings") or {}).keys()
+        )
+    )
 
 
 def mail_change(campaign, reader_id=None):
@@ -205,17 +219,133 @@ def mail_change(campaign, reader_id=None):
     wait = _optional(_held, change, runtime) if change.pk == queue[0] else None
     if wait is None:
         wait = MailWait(known=False, overdue=_overdue(change, campaign))
+    wait = replace(wait, request_id=change.pk)
     if reader_id is None:
         return wait
     return replace(wait, earlier=_named(change, reader_id))
+
+
+def not_applied(campaign, reader_id):
+    """The changes to ``campaign``'s email that ended Not applied since mail was
+    paused, as ``EarlierChange``s for ``reader_id``, oldest first (#4122).
+
+    Such as the second of two corrections made from the same settings: the first
+    is applied, and mail let go now has its text. One that the installer is yet to
+    refuse for that is named too. One that somebody made again since is not: a
+    later change sets the same fields. That one was applied, or still waits
+    (``mail_change``), or is itself named here. Nor is one of schedules that were
+    removed since. It only informs, so a failed read names none.
+    """
+    return _optional(_not_applied, campaign, reader_id) or []
+
+
+def _not_applied(campaign, reader_id):
+    """``not_applied``, letting a failed read out."""
+    from parishkit.stewardship.campaigns.delivery_control_models import (
+        DeliveryControlCommand,
+    )
+
+    from .request_models import (
+        ConfigurationChangeRequest,
+        ConfigurationRequestCheckpoint,
+    )
+    from .runtime_models import SystemConfiguration
+
+    # Not ``paused_at``, which is on the campaign's own clock in a rehearsal.
+    paused = DeliveryControlCommand.objects.filter(
+        campaign_id=campaign.pk, action="pause"
+    ).aggregate(at=Max("created_at"))["at"]
+    if paused is None:
+        return []
+    active = SystemConfiguration.objects.get().active_configuration_id
+    latest = ConfigurationRequestCheckpoint.objects.filter(
+        request_id=OuterRef("pk")
+    ).order_by("-sequence")
+    requests = ConfigurationChangeRequest.objects.filter(authority="admin").annotate(
+        current_state=Subquery(latest.values("state")[:1]),
+        current_since=Subquery(latest.values("created_at")[:1]),
+    )
+    ended = requests.filter(
+        Q(current_state="failed", current_since__gte=paused)
+        | Q(current_state__in=UNFINISHED) & ~Q(base_id=active)
+    ).order_by("created_at", "pk")
+    lost = [change for change in ended if changes_mail(change.patch)]
+    if not lost:
+        return []
+    later = list(
+        requests.exclude(current_state="cancelled").filter(
+            created_at__gt=lost[0].created_at
+        )
+    )
+    return [
+        _named(change, reader_id)
+        for change in lost
+        if _still_lost(
+            change.patch,
+            [each.patch for each in later if each.created_at > change.created_at],
+            # What a removal that never came removed is still there.
+            [
+                each.patch
+                for each in later
+                if each.created_at > change.created_at
+                and (
+                    each.current_state == "applied"
+                    or (each.current_state in UNFINISHED and each.base_id == active)
+                )
+            ],
+        )
+    ]
+
+
+def _still_lost(patch, later, effective):
+    """Whether what ``patch`` changes in the campaign's email was neither changed
+    again by the ``later`` patches nor removed by the ``effective`` ones."""
+    removed = {
+        item["id"]
+        for each in effective
+        for item in each
+        if item["section"] == "schedules" and item["operation"] == "remove"
+    }
+    schedules = {item["id"] for item in patch if item["section"] == "schedules"}
+    if schedules and schedules <= removed:
+        # Its emails' texts are of no use without them.
+        patch = [item for item in patch if item["section"] != "content"]
+    left = [item for item in patch if item["id"] not in removed]
+    return bool(_fields(left) - {field for each in later for field in _fields(each)})
+
+
+def _fields(patch):
+    """The fields of the campaign's email that a change's ``patch`` sets, each with
+    its record. A record that is new each time it is made is named by what it is: a
+    corrected text by its email's slot, an added schedule by its kind and its
+    report's name or its date."""
+    found = set()
+    for item in filter(_changes_mail, patch):
+        values = item.get("values") or {}
+        record = item["id"]
+        if item["section"] == "content":
+            record = values.get("slot")
+        elif item["section"] == "schedules" and item["operation"] == "add":
+            record = (
+                "added",
+                values.get("kind"),
+                values.get("name"),
+                values.get("date"),
+            )
+        fields = values.keys() & _DATES if item["section"] == "campaigns" else values
+        found |= {(item["section"], record, field) for field in fields or [None]}
+    return found
 
 
 def _overdue(change, campaign):
     """Whether ``change``, which no email holds, should have been applied by now.
 
     Counted from the last moment at which an email can still have held it: when
-    it was recorded, mail was paused, or an email was sent or settled. A time
-    still to come (a rehearsal's clock) says nothing.
+    it was recorded, mail was paused, or an email of a schedule was sent or
+    settled. An email that failed and was tried again since then was let go
+    because the change was overdue already, so it doesn't start the count again:
+    otherwise only one failed email could go every 20 minutes (#4122). A time still
+    to come (a rehearsal's clock) says nothing.
     """
     from parishkit.stewardship.jobs.delivery_resolution_models import (
         DeliveryResolution,
@@ -225,13 +355,19 @@ def _overdue(change, campaign):
     from .admin_editing import database_now
 
     now = database_now()
+    scheduled = OutboxMessage.objects.filter(
+        campaign_id=campaign.pk, purpose__in=_SCHEDULED
+    )
+    again = DeliveryResolution.objects.filter(
+        action__in=("retry_failed", "retry_unsent"), created_at__gt=change.created_at
+    )
     moments = (
         change.created_at,
         campaign.paused_at,
-        DeliveryResolution.objects.exclude(action="note").aggregate(
-            at=Max("created_at")
-        )["at"],
-        OutboxMessage.objects.filter(campaign_id=campaign.pk).aggregate(
+        DeliveryResolution.objects.filter(
+            action__in=_SETTLES, message_id__in=scheduled.values("pk")
+        ).aggregate(at=Max("created_at"))["at"],
+        scheduled.exclude(pk__in=again.values("message_id")).aggregate(
             at=Max("finished_at")
         )["at"],
     )
@@ -309,7 +445,21 @@ def _behind(first, runtime, reader_id):
         if database_now() - first.created_at < timedelta(seconds=WAITING_SECONDS):
             return None
         held = MailWait(known=False)
-    return replace(held, earlier=_named(first, reader_id))
+    return replace(
+        held,
+        earlier=_named(first, reader_id),
+        outgoing=_goes_out(runtime, runtime.current_campaign),
+    )
+
+
+def _goes_out(runtime, campaign):
+    """Whether ``campaign``'s live mail goes out: nobody has paused it."""
+    return (
+        campaign is not None
+        and runtime.mode == "production"
+        and campaign.state in {"scheduled", "active"}
+        and not campaign.delivery_paused
+    )
 
 
 def _named(request, reader_id):
@@ -409,13 +559,7 @@ def _held(request, runtime):
         return None
     if not definitions:
         return None
-    campaign = campaigns[owner]
-    return _wait(definitions) or MailWait(
-        # Live mail that nobody has paused yet.
-        pausable=runtime.mode == "production"
-        and campaign.state in {"scheduled", "active"}
-        and not campaign.delivery_paused
-    )
+    return _wait(definitions) or MailWait(pausable=_goes_out(runtime, campaigns[owner]))
 
 
 def _wait(definitions):

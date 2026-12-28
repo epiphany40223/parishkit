@@ -115,7 +115,8 @@ def _typed(request):
 
 def _refused(request, service, campaign_id, error, **refusal):
     """Draw the page again when a post met another change being applied (#4099),
-    or a resume met something that has to be done first (#4111).
+    or a resume or a release met something that has to be done first (#4111,
+    #4122).
 
     Nothing was done. The page says so (``refusal`` is the context of its words)
     and its form, if it is still offered, keeps what was typed, but not the
