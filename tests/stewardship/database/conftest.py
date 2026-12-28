@@ -96,7 +96,7 @@ def django_db_keepdb(request):
 
 
 @pytest.fixture(scope="session")
-def django_db_setup(django_db_setup, django_db_blocker):
+def django_db_setup(request, django_db_setup, django_db_blocker):
     """Verify fresh-install sentinels before any test flush or repair fixture.
 
     Override pytest-django's setup fixture while depending on its parent setup;
@@ -106,6 +106,8 @@ def django_db_setup(django_db_setup, django_db_blocker):
     inspect that template's fresh migration, copied byte for byte.
     """
     from django.db import connection
+
+    from .quick_flush import autovacuum_off
 
     with django_db_blocker.unblock(), connection.cursor() as cursor:
         cursor.execute("SELECT id,capacity,version FROM stewardship_download_policy")
@@ -123,6 +125,10 @@ def django_db_setup(django_db_setup, django_db_blocker):
         assert cursor.fetchall() == [
             (True, 0, None, 0, "idle", None, None, None, None, None, 1)
         ]
+    with django_db_blocker.unblock():
+        reason = autovacuum_off(connection)
+    if reason:
+        _say(request.config, reason)
 
 
 def pytest_collection_modifyitems(items):
@@ -167,6 +173,15 @@ def _flush_without_post_migrate():
     from django.core.management.commands import flush
 
     with mock.patch.object(flush, "emit_post_migrate_signal", lambda *a, **k: None):
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _quick_flush():
+    """Empty only the tables a test filled (``quick_flush``, #4089)."""
+    from .quick_flush import installed
+
+    with installed():
         yield
 
 

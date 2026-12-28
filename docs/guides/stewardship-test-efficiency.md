@@ -2473,6 +2473,12 @@ what it replaces, not by a run's time. The longest database test is now the
 closure one, hinted at 182 s since #3334; the longest test of all is a 214 s
 baseline case.
 
+[#4089](https://github.com/epiphany40223/parishkit/issues/4089) took on the
+teardown. In runs of 245 transactional tests on a developer's Mac, emptying the
+tables took 137 ms a test, and 13 since only
+[the tables that hold rows](stewardship-database-tests.md#emptying-the-tables-after-a-test)
+are emptied.
+
 ### Refitting the hints
 
 After #3365 and #3374 the scheduling hints in `quality_sharding` no longer
