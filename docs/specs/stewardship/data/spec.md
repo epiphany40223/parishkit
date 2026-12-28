@@ -49,7 +49,15 @@ fail-closed until the installer's next pass activates the prepared matching
 database snapshot or selects the previous YAML again
 ([configuration](../architecture/spec.md#configuration-and-secrets)). An
 ordinary change's `yaml_activated` commits with its activation, so a request
-whose activation failed is still `prepared`.
+whose activation failed is still `prepared`. A release before
+[#4091](https://github.com/epiphany40223/parishkit/issues/4091) could leave an
+Administrator's request at `yaml_activated`. Once the YAML agrees with the
+database again, the installer finishes it, or records it as failed when its base
+has changed, it no longer passes its checks, or the database has refused it for
+15 minutes ([#4098](https://github.com/epiphany40223/parishkit/issues/4098)). A
+refusal recorded during the activation itself comes first, and the previous YAML
+is selected right after it. The database allows these failures to the
+installer's login alone.
 
 Even without a crash, applying a request selects the new YAML a moment
 before its database activation commits. While the selected YAML is exactly

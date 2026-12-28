@@ -109,18 +109,15 @@ SKIP_REASONS = UNAVAILABLE_REASONS | {
         "It changed since the review, for example because somebody else already "
         "handled it."
     ),
-    "change_pending": _(
-        "A settings change that may cancel it is being applied. Look at it again "
-        "once the change is applied."
-    ),
     "failed": _(
         "Something went wrong while it was prepared, so nothing was done with it. "
         "Open it and try it alone. If that fails too, look at System health."
     ),
 }
 # Its number goes up when the binding's shape changes, so that a review made
-# before an update is refused as expired (``skipped`` holds reasons since #3916).
-SALT = "parishkit.stewardship.delivery-bulk-2"
+# before an update is refused as expired (``skipped`` holds reasons since #3916,
+# ``change`` is bound since #4122).
+SALT = "parishkit.stewardship.delivery-bulk-3"
 PREVIEW_SECONDS = 15 * 60
 # The most rows one page selection may post: Sent mail's largest page
 # (``web.tables.WINDOW_SIZES``). Select all N matching has no such limit;
@@ -157,6 +154,7 @@ BINDING = {
     "note_digest",
     "items",
     "skipped",
+    "change",
     "issued",
 }
 
@@ -235,7 +233,9 @@ def candidates(kind):
     was ever ``delivery_unknown``. A person who sent such an email again
     accepted the risk of a second copy for that one email, on its page, and
     an earlier try may have arrived, so no bulk action repeats it (#3916).
-    Only this read applies that rule: the SQL guard can't tell a bulk action
+    A settings change that waits to be applied is not looked at here, so the
+    boxes don't come and go with it: the review says it (#4122).
+    Only this read applies the rule above: the SQL guard can't tell a bulk action
     from the page's. What keeps it true until the email is handled is the
     version read here, which every change of the email raises and both
     ``resolve_delivery`` and the guard compare. Never apply without it.
@@ -361,7 +361,7 @@ def matching_ids(values, *, snapshot, actor, among):
     return [message_id for message_id in among if message_id in listed]
 
 
-def preview(actor_id, *, kind, ids, available):
+def preview(actor_id, *, kind, ids, available, change=None):
     """Bind the selected messages to a signed preview.
 
     ``ids`` are the selected message ids (a page's ticked rows, or every
@@ -373,7 +373,9 @@ def preview(actor_id, *, kind, ids, available):
     Returns ``kind``, ``count``, ``purposes`` (``(purpose, count)`` pairs
     in ``PURPOSES`` order) and ``token``. The binding has no note yet:
     the review dialog asks for it, and Apply posts it
-    (``load_preview``).
+    (``load_preview``). ``change`` is the id of the overdue change that the review
+    warns of (#4122): Apply sends every email without it, also those that it would
+    hold again by then.
     """
     if kind not in KINDS:
         raise ValueError("Invalid bulk resolution choice.")
@@ -397,6 +399,7 @@ def preview(actor_id, *, kind, ids, available):
             "note_digest": None,
             "items": [[str(item["id"]), item["version"]] for item in items],
             "skipped": [],
+            "change": None if change is None else str(change),
             "issued": int(time.time()),
         }
     )
@@ -408,6 +411,13 @@ def preview(actor_id, *, kind, ids, available):
         ],
         token=token,
     )
+
+
+def bind_change(binding, change):
+    """``binding``'s preview, signed again for the overdue ``change`` that
+    Continue's review warns of (#4129)."""
+    fields = {name: value for name, value in binding.items() if name in BINDING}
+    return sign(fields | {"change": str(change)})
 
 
 def load_preview(token, actor_id, note, *, checked=False):
@@ -440,6 +450,7 @@ def load_preview(token, actor_id, note, *, checked=False):
         or type(binding["skipped"]) is not list
         or type(binding["issued"]) is not int
         or not (binding["note_digest"] is None or type(binding["note_digest"]) is str)
+        or not (binding["change"] is None or type(binding["change"]) is str)
     ):
         raise ValueError("Invalid bulk resolution preview.")
     # Continue re-signs the preview, so its own signature is fresh; the
@@ -502,7 +513,7 @@ def skip_reason(message_id, kind, error):
     from parishkit.stewardship.campaigns.family_send_stop import message_send_stopped
 
     if isinstance(error, ChangePending):
-        return "change_pending"
+        return "change_waiting"
     try:
         with transaction.atomic():
             choices = read_detail(message_id, QueryDict())["choices"]
@@ -564,6 +575,7 @@ def apply_preview(
                         expected_version=version,
                         action=kind,
                         note=binding["note"],
+                        despite=binding["change"],
                         preparation_inputs=preparation_inputs,
                     )
             except (

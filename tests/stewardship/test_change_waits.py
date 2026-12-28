@@ -404,3 +404,45 @@ def test_the_content_review_names_both_reasons():
         "If an email of one is still being sent or marked Not sure it arrived, the "
         "change waits until it is sent or settled."
     ) in html
+
+
+@pytest.mark.parametrize(
+    ("may_settle", "words"),
+    [
+        (
+            True,
+            "If it changes an email that could go out before then, pause mail (new "
+            "tab) first: otherwise that email goes out as it is now.",
+        ),
+        (
+            False,
+            "If it changes an email that could go out before then, ask an "
+            "Administrator to pause mail first: otherwise that email goes out as it "
+            "is now.",
+        ),
+    ],
+)
+def test_the_review_says_to_pause_mail_first(may_settle, words):
+    """While live mail goes out, an email corrected behind another change can go out
+    with its old text before the correction is made again (#4122)."""
+
+    def review(outgoing):
+        """The warning's words, with mail going out or not."""
+        wait = MailWait(known=False, earlier=OWN, outgoing=outgoing)
+        return plain(
+            render_to_string(
+                "stewardship/review-earlier-change.html",
+                {"wait": wait, "may_settle": may_settle},
+            )
+        )
+
+    assert review(True).endswith(f"make this change again. {words}")
+    # One link to the pause, though pausing would also end the wait sooner.
+    wait = MailWait(earlier=OWN, pausable=True, outgoing=True)
+    html = render_to_string(
+        "stewardship/review-earlier-change.html",
+        {"wait": wait, "may_settle": may_settle},
+    )
+    assert "To have it applied sooner" not in plain(html)
+    assert html.count("pause mail") == 1
+    assert review(False).endswith("make this change again.")

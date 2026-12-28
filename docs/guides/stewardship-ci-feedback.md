@@ -38,9 +38,10 @@ a non-admin protected merge or a fork pull request needs the required checks
 attached to the pull request, push again, convert it to draft and mark it
 ready again, or close and reopen it. For multi-commit corrections, return to
 draft first; the merge evidence must be a full run of the current head, not
-evidence from an earlier commit. Full suite coverage, all scenario matrices,
-DCO, three dual-source review rounds and normal protected merge remain
-mandatory.
+evidence from an earlier commit. Every job the change can affect (with
+[two of the eight operational scenarios](stewardship-test-efficiency.md#two-operational-scenarios-on-pull-requests)
+where that rule allows it), DCO, three dual-source review rounds and normal
+protected merge remain mandatory.
 
 The `converted_to_draft` and `ready_for_review` events are explicit.
 Superseded PR runs cancel, including a draft run that a ready conversion
@@ -60,7 +61,10 @@ see
 dispatch also runs only the database tests the newest full run's coverage
 ties to the change. Neither a pull request nor such a dispatch measures
 coverage ([#4088](https://github.com/epiphany40223/parishkit/issues/4088)), so
-a change meets the coverage floor first at the next full run; see
+a change meets the coverage floor first at the next full run. A pull request
+that changes only pages, help, documents and tests runs
+[two of the eight operational scenarios](stewardship-test-efficiency.md#two-operational-scenarios-on-pull-requests)
+([#4127](https://github.com/epiphany40223/parishkit/issues/4127)). See
 [database test selection](stewardship-test-efficiency.md#database-test-selection)
 ([#858](https://github.com/epiphany40223/parishkit/issues/858)). An
 `affected` run is never release evidence.

@@ -23,16 +23,18 @@
   The server still answers a later Download with the 410 page.
   While the export's task is still queued (not yet claimed by a worker),
   ``wait`` says why it has not started and how long it has waited (#340).
+  An abandoned export's worker died: it is tried again too, once its
+  campaign's work is no longer held (#4121), so it is no failure.
 {% endcomment %}
-<div id="export-status" data-in-place-region><section class="panel panel-body export-live" aria-live="polite" data-live-status="export" data-export-state="{{ status.state }}"{% if status.state == 'queued' or status.state == 'running' or status.state == 'retry_wait' %} data-live-pending data-live-running{% endif %}>
+<div id="export-status" data-in-place-region><section class="panel panel-body export-live" aria-live="polite" data-live-status="export" data-export-state="{{ status.state }}"{% if status.state == 'queued' or status.state == 'running' or status.state == 'retry_wait' or status.state == 'abandoned' %} data-live-pending data-live-running{% endif %}>
 {% if status.state == 'ready' %}
   <p class="export-state export-state-ready" role="status">{% translate "Your file is ready." %}</p>
   <form id="export-download" method="post" action="{% url 'admin:report_export_download' job.pk %}" data-live-autosubmit{% if status.expires_at %} data-download-until="{{ status.expires_at }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="large" %}{% translate "Download export" %}{% endbutton %}</form>
   {% if status.expires_at %}<p class="help export-window" data-download-window><span data-window-open>{% translate "Ready to download until" %} <time datetime="{{ status.expires_at }}" data-local-instant>{{ status.expires_at }}</time>.</span><span id="export-expired" data-window-ended data-window-off>{% translate "This download expired at" %} <time datetime="{{ status.expires_at }}" data-local-instant>{{ status.expires_at }}</time>. {% blocktranslate trimmed %}Export it again from <a href="{{ report_url }}">{{ report_name }}</a>.{% endblocktranslate %}</span></p>{% endif %}
-{% elif status.state == 'queued' or status.state == 'running' or status.state == 'retry_wait' %}
-  <p class="export-state export-state-pending" role="status">{% include "stewardship/components/spinner.html" %} {% if status.state == 'retry_wait' %}{% translate "Trying again in a moment…" %}{% elif wait %}{% include 'stewardship/queue-wait.html' %}{% else %}{% translate "Preparing your file…" %}{% endif %}</p>
+{% elif status.state == 'queued' or status.state == 'running' or status.state == 'retry_wait' or status.state == 'abandoned' %}
+  <p class="export-state export-state-pending" role="status">{% include "stewardship/components/spinner.html" %} {% if status.state == 'retry_wait' or status.state == 'abandoned' %}{% translate "Trying again in a moment…" %}{% elif wait %}{% include 'stewardship/queue-wait.html' %}{% else %}{% translate "Preparing your file…" %}{% endif %}</p>
   <p class="help">{% translate "This usually takes a few seconds. This page updates by itself and the download starts when the file is ready." %}</p>
-{% elif status.state == 'failed' or status.state == 'abandoned' %}
+{% elif status.state == 'failed' %}
   <p class="notice notice-danger export-state" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span class="notice-body">{% translate "The file could not be created. Try again; if it fails again, check System logs or ask whoever runs the server." %}</span></p>
   <form id="export-retry" method="post" action="{% url 'admin:report_export_retry' job.pk %}#export-status" data-in-place="export-retry" data-in-place-message="{% translate 'Export retry started.' %}">{% csrf_token %}<input type="hidden" name="request_key" value="{{ retry_key }}">{% button type="submit" enabled=mutable aria-describedby=mutable|yesno:",export-locked" %}{% translate "Retry export" %}{% endbutton %}</form>
 {% endif %}

@@ -71,7 +71,8 @@ site: use the bulletin or your usual parish email. For the other Families:
 3. Correct the text on [Pages and emails](page:content_catalog), under
    **Emails**. Wait until the change says Applied. If it waits, it says why.
    Another mistake? Correct it only after that.
-4. Go back, choose **Preview resume** and confirm. They get the new text.
+4. Go back, choose **Preview resume** and confirm. They get the new text. If the
+   button is unavailable, the page says what is still missing.
 
 - **The reply address is wrong:** pause, correct **Reply-to address** on
   [Outgoing email addresses](page:integration_settings/email), send the test
@@ -104,9 +105,10 @@ Family gets no reminder.
    answered or can't be emailed, if the campaign has ended, or for a report while
    mail is paused. For any other reason, call your IT person.
 7. If nobody can tell about a report, a test, a notice or a leader's email, leave
-   it, unless mail is halted. A report also holds up paused mail. Then answer "It
-   was not sent". For a report or a test, choose No; its page says more. For a
-   leader, once mail is running, apply Email Ministry leaders again on
+   it, unless mail is halted. A report also holds up paused mail or a waiting
+   change. Then answer "It was not sent". For a report or a test, choose No. For
+   a leader, once mail is running, apply Email Ministry leaders
+   again on
    [Users](page:users).
 
 If there are many, call your IT person first. For those that Google's log shows

@@ -20,19 +20,13 @@
 {% endif %}
 {% if family_preparation_retry_key %}
 <section class="panel"><h2>{% translate "Retry Family mail preparation" %}</h2>
-<p>{% translate "After fixing the email content or campaign settings problem, try preparing the Family emails again. The failed attempt stays in the history, and retrying does not send any email right away." %}</p>
-<form method="post" action="{% url 'admin:retry_family_preparation' task.id %}">
-{% csrf_token %}<input type="hidden" name="command_id" value="{{ family_preparation_retry_key }}">
-{% button type="submit" %}{% translate "Retry preparation" %}{% endbutton %}
-</form></section>
+<p>{% if retry_change %}{% translate "After fixing the email content or campaign settings problem, try preparing the Family emails again. The failed attempt stays in the history." %}{% else %}{% translate "After fixing the email content or campaign settings problem, try preparing the Family emails again. The failed attempt stays in the history, and retrying does not send any email right away." %}{% endif %}</p>
+{% url 'admin:retry_family_preparation' task.id as retry_url %}{% translate "Retry preparation" as retry_label %}{% include 'stewardship/background-retry.html' with action=retry_url key=family_preparation_retry_key label=retry_label change=retry_change %}</section>
 {% endif %}
 {% if digest_retry_key %}
 <section class="panel"><h2>{% translate "Retry report work" %}</h2>
 <p>{% translate "After fixing the problem, try again using the same report data as the original. The failed attempt stays in the history. A report email whose delivery is uncertain is never sent a second time by this retry." %}</p>
-<form method="post" action="{% url digest_retry_route task.id %}">
-{% csrf_token %}<input type="hidden" name="command_id" value="{{ digest_retry_key }}">
-{% button type="submit" %}{% translate "Retry report work" %}{% endbutton %}
-</form></section>
+{% url digest_retry_route task.id as retry_url %}{% translate "Retry report work" as retry_label %}{% include 'stewardship/background-retry.html' with action=retry_url key=digest_retry_key label=retry_label change=retry_change removed=retry_removed %}</section>
 {% endif %}
 {% if boundary.key %}{% comment %}The campaign's failed start or close (#4074). Families are let in and shut out by the clock whatever this task does, so the words say what waits instead.{% endcomment %}{% if boundary.kind == "start" %}{% translate "Retry starting the campaign" as retry_label %}{% else %}{% translate "Retry closing the campaign" as retry_label %}{% endif %}
 <section class="panel"><h2>{{ retry_label }}</h2>

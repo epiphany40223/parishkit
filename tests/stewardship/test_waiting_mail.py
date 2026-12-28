@@ -11,12 +11,15 @@ import pytest
 from parishkit.stewardship.deployment import ServiceRole, ValkeyConfiguration
 from parishkit.stewardship.jobs import broker, family_mail_bulk, waiting_mail
 from parishkit.stewardship.jobs.dispatch import Handler
-from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.queues import ROLE_QUEUES, SOURCE_QUEUES, WorkQueue
+
+# What the worker's main process takes while the other takes ParishSoft's jobs.
+GENERAL_QUEUES = ROLE_QUEUES[ServiceRole.WORKER] - SOURCE_QUEUES
 
 
 @pytest.fixture
-def beside(monkeypatch):
-    """A WaitingMail on a hand-set clock, with a queue of due emails.
+def beside():
+    """A process's Turns on a hand-set clock, with a queue of due emails.
 
     ``due`` holds the waiting ids, oldest first, and ``seconds`` what each
     email takes; one in ``refused`` stays due. ``kinds`` names an id's kind.
@@ -48,10 +51,9 @@ def beside(monkeypatch):
             for place, _, run_id, kind in rows[: waiting_mail.TURN_EMAILS]
         ]
 
-    monkeypatch.setattr(waiting_mail, "waiting", waiting)
     state.failed = []
-    state.mail = waiting_mail.WaitingMail(
-        send, state.failed.append, clock=lambda: state.now
+    state.mail = waiting_mail.Turns(
+        waiting, send, state.failed.append, clock=lambda: state.now
     )
 
     def beat():
@@ -144,7 +146,7 @@ def test_a_long_backlog_of_other_kinds_holds_up_no_receipt(beside, batch, email)
     assert beside.now - asked <= 3 * (2 * email + batch)
 
 
-def test_a_lookup_that_fails_costs_no_batch(beside, monkeypatch):
+def test_a_lookup_that_fails_costs_no_batch(beside):
     """It is reported once a minute, and the send goes on."""
     error = RuntimeError("synthetic")
 
@@ -152,13 +154,12 @@ def test_a_lookup_that_fails_costs_no_batch(beside, monkeypatch):
         """The query alone fails."""
         raise error
 
-    waiting = waiting_mail.waiting
-    monkeypatch.setattr(waiting_mail, "waiting", fail)
+    waiting, beside.mail.lookup = beside.mail.lookup, fail
     beside.due = [1]
     for _ in range(3):
         assert beside.batch(10) == (1, ())
     assert beside.failed == [error] and beside.sent == []
-    monkeypatch.setattr(waiting_mail, "waiting", waiting)
+    beside.mail.lookup = waiting
     beside.now += waiting_mail.REFUSED_SECONDS
     beside.batch(10)
     assert beside.sent == [1]
@@ -168,14 +169,14 @@ def test_a_stop_ends_the_turn_and_starts_no_batch(beside):
     """The email under way is finished, nothing new begins."""
     stop = Event()
     beside.due = [1, 2]
-    send = beside.mail.send
+    send = beside.mail.run
 
     def stopping(run_id):
         """The container is told to stop during the first email."""
         stop.set()
         return send(run_id)
 
-    beside.mail.send = stopping
+    beside.mail.run = stopping
     assert beside.batch(10, stop=stop) == (0, ())
     assert beside.sent == [1] and beside.now == 1
 
@@ -202,7 +203,7 @@ def test_a_batch_ends_soon_enough_for_the_emails_behind_it():
     assert family_mail_bulk.MAX_DEADLINE_SECONDS <= 90
 
 
-def drained(monkeypatch, service, queue):
+def drained(monkeypatch, service, queue, **options):
     """Take one hint of a batching handler twice; what its drain was given."""
     given = []
     handler = Handler(
@@ -216,6 +217,7 @@ def drained(monkeypatch, service, queue):
         password="synthetic-password",
         service=service,
         handlers={"probe": handler},
+        **options,
     )
     rows = SimpleNamespace(
         filter=lambda **_: SimpleNamespace(
@@ -232,17 +234,36 @@ def drained(monkeypatch, service, queue):
     return given
 
 
-def test_only_a_mail_process_sends_beside_its_batches(monkeypatch):
-    """One WaitingMail serves all of its hints; the worker's drain gets none."""
-    first, second = drained(monkeypatch, ServiceRole.MAIL_DISPATCH, WorkQueue.MAIL)
-    assert first is second and isinstance(first, waiting_mail.WaitingMail)
-    assert drained(monkeypatch, ServiceRole.WORKER, WorkQueue.GENERAL) == [None, None]
+@pytest.mark.parametrize(
+    "service,queue,queues",
+    [
+        (ServiceRole.MAIL_DISPATCH, WorkQueue.MAIL, None),
+        (ServiceRole.WORKER, WorkQueue.GENERAL, None),
+        (ServiceRole.WORKER, WorkQueue.GENERAL, GENERAL_QUEUES),
+    ],
+)
+def test_one_process_keeps_its_turns_from_hint_to_hint(
+    monkeypatch, service, queue, queues
+):
+    """What the others may still take outlasts one drain."""
+    first, second = drained(monkeypatch, service, queue, queues=queues)
+    assert first is second and isinstance(first, waiting_mail.Turns)
+    # Each process runs only the Tasks of the queue its drain belongs to.
+    assert first.run.args[0] is queue
 
 
-def test_a_failing_email_is_reported_and_ends_no_drain(monkeypatch):
-    """The next email and the batch go on; a fatal failure still stops all.
+def test_the_parishsoft_process_gives_no_turns(monkeypatch):
+    """Its queue has no drain, and the general jobs are not its own."""
+    options = {"queues": SOURCE_QUEUES}
+    given = drained(monkeypatch, ServiceRole.WORKER, WorkQueue.SOURCE, **options)
+    assert given == [None, None]
 
-    Either line names this email, not the one that was hinted.
+
+@pytest.mark.parametrize("queue", [WorkQueue.MAIL, WorkQueue.GENERAL])
+def test_a_failing_task_is_reported_and_ends_no_drain(monkeypatch, queue):
+    """The next Task and the batch go on; a fatal failure still stops all.
+
+    Either line names this email or job, not the one that was hinted.
     """
     reported, email = [], uuid4()
     monkeypatch.setattr(
@@ -258,11 +279,11 @@ def test_a_failing_email_is_reported_and_ends_no_drain(monkeypatch):
         raise error
 
     monkeypatch.setattr(broker, "execute_hint", fail)
-    assert broker.send_waiting({}, None, email) is False
+    assert broker.run_waiting(queue, {}, None, email) is False
     assert reported == [(error, logging.ERROR, email)]
     error = broker.RenewalDrainFailure("synthetic")
     with pytest.raises(broker.RenewalDrainFailure):
-        broker.send_waiting({}, None, email)
+        broker.run_waiting(queue, {}, None, email)
     assert reported[1:] == [(error, logging.CRITICAL, email)]
 
 
@@ -288,7 +309,7 @@ def test_every_kind_of_mail_task_is_decided():
         "setup_mail_tasks.py",  # setup_mail_test: before any campaign
         "queue_wait.py",  # this one and the next only name queues
         "queues.py",
-        "broker.py",  # the default queue, and send_waiting itself
+        "broker.py",  # the default queue, and turns_beside itself
     }, "Decide in waiting_mail.WAITING_SQL whether it goes beside a send."
     for name in ("campaign_mail_test", "outbox_delivery"):
         assert name in waiting_mail.WAITING_SQL

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.change_waits import EarlierChange, MailWait
 from parishkit.stewardship.accounts.delivery_control_commands import (
     CAUTIONS,
     COVERAGE_LABELS,
@@ -54,11 +55,32 @@ def components(context, admin):
     # mail before the check: nothing can be resolved yet in the last two.
     counts = {"queued": 0, "held": 0, "submitting": 0, "unknown": 0}
     stranded = counts | {"held": 3, "stranded": 3, "types": {}}
+    made = EarlierChange(context["server_now"], url="/configuration/requests/1/")
+    waiting = MailWait(1, "/mail/sent/1/", earlier=made)
+    late = MailWait(known=False, earlier=made, overdue=True)
+    ready = {
+        "health": {"ready": True},
+        "inventory": inventory | {"types": {"receipt": counts | {"held": 5}}},
+    }
     variants = {
         # An ordinary pause needs no sender check (#1288); after a provider
         # failure Resume waits for one, shown unavailable with its reason.
         "resume": {"health": {"ready": True, "required": False}},
         "resume-check": {},
+        # Emails to settle first (#4111): unavailable, with the reason and a link.
+        "resume-blocked": {
+            "health": {"ready": True, "required": False},
+            "resume_blocks": [{"kind": "unknown", "count": 2}],
+        },
+        # A correction that was not applied, and one that still isn't (#4122).
+        "resume-lost": {
+            "health": {"ready": True, "required": False},
+            "lost_changes": [made],
+            "resume_change": late,
+        },
+        # A release waits for a change to the email; Cancel stays (#4122).
+        "resolve-waits": ready | {"release_change": waiting},
+        "resolve-late": ready | {"release_change": late},
         "resolve-ready": {
             "health": {"ready": True},
             "inventory": inventory
@@ -85,7 +107,9 @@ def components(context, admin):
     for variant in (values, *variants.values()):
         current = variant.get("inventory", inventory)
         proof = variant.get("health", values["health"])
-        variant["resolution"] = resolution_choices(current, proof)
+        change = variant.get("release_change")
+        waits = change is not None and not change.overdue
+        variant["resolution"] = resolution_choices(current, proof, waits=waits)
     # A Testing pause and resume (#531): no sender check (ready exactly while
     # paused), no recovery panels, and a Resume that releases everything.
     testing = {"testing": True, "health": {"ready": True, "required": False}}

@@ -453,7 +453,9 @@ The mailbox smoke check and a new key don't help, since signing in works.
    the email didn't pass the sending domain's DMARC, SPF or DKIM: see
    [Set up SPF, DKIM and DMARC](stewardship-google-setup.md#set-up-spf-dkim-and-dmarc).
 2. Change what is wrong **before** you clear the halt: the email's text on
-   Pages and emails, or the sender's settings and domain records. Otherwise
+   Pages and emails, or the sender's settings and domain records. Wait until
+   **Change status** says Applied: Confirm of Clear the halt waits for it too,
+   but a restart of the mail sender doesn't. Otherwise
    the emails to three to six more Families are refused before sending halts
    again. If fewer than three waiting emails were never tried, nothing halts
    again, so look at Sent mail and Mail queue afterwards.
@@ -878,7 +880,11 @@ only for the current Production campaign.
       the unknown count also includes messages awaiting an idempotent
       retry), report preparation must reach its safe point, and any blocked
       Family group on the **Overdue Family email** panel must be
-      resolved. The resume controls are hidden entirely while an activation
+      resolved. A change to an email, a date or the sender's settings that is
+      not applied yet holds it too: wait until **Change status** says Applied.
+      Once nothing has held that change for 20 minutes, the page only warns
+      that email goes out without it. Preview resume is
+      unavailable while an activation
       catch-up is incomplete, including one whose preparation has failed: if
       the **Production activation** page shows a failure, choose
       **Retry** there and wait for **Campaign active. Initial campaign
@@ -1022,8 +1028,8 @@ the top what happened and what to check, and asks one question
 
      The same holds for an email that is not to a Family
      ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)), while
-     mail is halted or, for a report, paused in Production. Write in the
-     note that nobody could tell:
+     mail is halted or, for a report, paused in Production or a change to the
+     emails waits. Write in the note that nobody could tell:
      - **A report:** **It was not sent** and **No**. After a pause in an
        open campaign, the resume makes a scheduled report again, unless the
        report itself is paused. If it doesn't come, send it again from its

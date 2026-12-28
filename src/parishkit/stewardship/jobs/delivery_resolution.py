@@ -3,7 +3,6 @@
 from uuid import UUID
 
 from django.db import connection
-from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts.cryptography import (
     GeneralKeyring,
@@ -20,17 +19,20 @@ from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
 from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.web.refusals import UserFacingStale
+from parishkit.stewardship.web.refusals import UserFacingStale, stale_page
 
 from .delivery_admin import authorize, evidence_note
 from .delivery_metadata import EVIDENCE_PURPOSES, NOTICE_ACTIONS, PURPOSES
 from .delivery_reads import (
+    CHANGE_WAITING_TEXT,
+    CHANGE_WAITS_FOR,
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
     LATER_REMINDER_TEXT,
     REPORT_PAUSED_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
+    overtaken_change,
     resume_replaces_report,
 )
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
@@ -109,40 +111,53 @@ class ReportPaused(SendStopped):
         UserFacingStale.__init__(self, REPORT_PAUSED_TEXT, reason="report_paused")
 
 
-CHANGE_PENDING_TEXT = _(
-    "A settings change is being applied, and it may cancel this email, so the "
-    "email was not tried again. Wait until the change is applied, then open "
-    "this page again."
-)
-
-
 class ChangePending(SendStopped):
-    """A report email tried again while a settings change is being applied.
+    """A failed email tried again while a confirmed change to the campaign's email
+    waits to be applied (#3734, #4122).
 
-    An edit or deletion of the report cancels its emails that failed before
-    they were sent when the change is applied, a moment after Apply records
-    it (#3734). An email set going in between could go out with the old
-    content, or be cancelled although the Administrator was told that it is
-    being sent. A subclass of ``SendStopped``, so its own words are shown
-    (HTTP 409).
+    The email would go out with the old text or address, or be cancelled when the
+    change is applied although the Administrator was told that it is being sent.
+    Only a change of the email's own schedule replaces the failed email; after any
+    other it can be tried again. ``change`` is the ``MailWait``, for a page that can
+    name it. A subclass of ``SendStopped``, so its own words are shown (HTTP 409).
     """
 
-    def __init__(self):
-        """The one refusal; it has no closed reason of its own."""
-        UserFacingStale.__init__(self, CHANGE_PENDING_TEXT)
+    def __init__(self, change=None, text=CHANGE_WAITING_TEXT):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(self, text, reason="change_waiting")
+        self.change = change
 
 
-def _change_pending():
-    """Whether a change to the applied configuration waits to be applied.
+def refuse_overtaking(campaign_id, despite=None):
+    """Refuse to have an email of the campaign made or sent by hand now while a
+    confirmed change to its email waits (``ChangePending``, #4129).
+
+    ``despite`` is the id of the overdue change that the page warned of: that one
+    holds nothing back. Another overdue one doesn't either, but the person was not
+    told of it, so the page is out of date. The caller holds the work lock, which
+    recording a change and applying it both take.
+    """
+    change = overtaken_change(campaign_id)
+    if change is None or str(change.request_id) == despite:
+        return
+    if not change.overdue:
+        raise ChangePending(change)
+    raise stale_page()
+
+
+def _change_holds(message, despite=None):
+    """Whether a waiting change holds back a retry of ``message``: not one that
+    nothing holds and that still isn't applied after 20 minutes, which may never be,
+    nor ``despite``, the change that the person was warned of and went on without.
 
     Read under the work lock, which recording a change and applying it both
     take, so the answer holds until the caller commits.
     """
-    from parishkit.stewardship.accounts.go_live_inputs import _configuration_pending
-    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-
-    return _configuration_pending(
-        SystemConfiguration.objects.get().active_configuration_id
+    change = overtaken_change(message.campaign_id)
+    return (
+        change is not None
+        and not change.overdue
+        and (despite is None or str(change.request_id) != despite)
     )
 
 
@@ -296,6 +311,7 @@ def resolve_delivery(
     public=None,
     public_origin=None,
     preparation_inputs=None,
+    despite=None,
 ):
     """Bind one explicit command and all of its domain effects in a short commit.
 
@@ -318,6 +334,9 @@ def resolve_delivery(
     email comes from applying the Email Ministry leaders review again), so
     any other action is refused (``PermissionError``) before anything is
     prepared; the guard (frozen files 0190 and 0191) refuses it too.
+
+    ``despite`` is the id of an overdue change to the campaign's email that a
+    bulk review warned of (#4122): it doesn't hold these retries again.
     """
     if any(not isinstance(value, UUID) for value in (user_id, message_id, command_id)):
         raise ValueError("Resolution requires canonical identities.")
@@ -430,9 +449,10 @@ def resolve_delivery(
         # Nor a report email that resuming the paused mail replaces (#4123).
         if retry and resume_replaces_report(message.pk, message.purpose, message.state):
             raise ReportPaused()
-        # Nor a report email while a change that may cancel it is being
-        # applied (#3734). Settling one from evidence stays possible.
-        if retry and message.purpose == "admin_report" and _change_pending():
+        # Nor a failed one while a change to the campaign's email waits (#3734,
+        # #4122). Settling one that is Not sure it arrived stays possible, also
+        # by a resend: it may be what the change waits for.
+        if action in CHANGE_WAITS_FOR and _change_holds(message, despite):
             raise ChangePending()
         correlation_id = command_id
         if retry:

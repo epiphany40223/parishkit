@@ -30,7 +30,7 @@ from parishkit.stewardship.jobs import (
 )
 from parishkit.stewardship.jobs.broker import HINT_TASK, build_broker
 from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
-from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
 from parishkit.stewardship.jobs.operational_content import IncidentKind, IncidentLevel
 from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
 from parishkit.stewardship.jobs.operational_storage import record_observation
@@ -45,6 +45,7 @@ from parishkit.stewardship.jobs.scheduler import (
 
 from .auth_builders import unguarded
 from .campaign_builders import campaign_clock
+from .family_mail_builders import claim
 from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import (  # noqa: F401
     EXTRA,
@@ -65,7 +66,7 @@ from .test_leader_email_bulk_postgresql import (  # noqa: F401
     prepared,
 )
 from .test_operational_fanout_postgresql import consume, schedule
-from .test_receipt_dispatch_postgresql import receipt
+from .test_receipt_dispatch_postgresql import begin, receipt
 
 pytestmark = pytest.mark.django_db(transaction=True)
 UNKNOWN = FamilyDeliveryStatus.UNKNOWN
@@ -121,6 +122,46 @@ def take(runtime, run_id):
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
         runtime.app.tasks[HINT_TASK].run(str(run_id))
     connections.close_all()
+
+
+def behind(statement, *values):
+    """Change the database from another connection, as somebody else would."""
+    other = connections["default"].copy(alias="somebody-else")
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+            cursor.execute("SET session_replication_role = replica")
+            cursor.execute(statement, values)
+    finally:
+        other.close()
+
+
+def together(harness, path, hints):
+    """As many processes as there are ``hints`` take one each, all at once."""
+    start, errors = Barrier(len(hints)), []
+
+    def run(runtime, hint):
+        """One process takes its hint, together with the others."""
+        try:
+            start.wait(60)
+            runtime.app.tasks[HINT_TASK].run(str(hint))
+        except Exception as error:  # noqa: BLE001
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    store = harness.service.store
+    threads = [
+        Thread(target=run, args=(process(store, path, harness.rings.private), hint))
+        for hint in hints
+    ]
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
+        connections.close_all()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(120)
+    assert not errors
 
 
 def purposes(hints):
@@ -197,15 +238,11 @@ def test_an_email_that_comes_during_the_send_goes_before_the_next_batch(
     def arrive(count):
         """The Family submits while the first invitation is being sent."""
         if count == 1:
-            other = connections["default"].copy(alias="submitting-family")
-            with other.cursor() as cursor:
-                cursor.execute("RESET SESSION AUTHORIZATION")
-                cursor.execute("SET session_replication_role = replica")
-                cursor.execute(
-                    "UPDATE stewardship_task_run SET not_before=%s WHERE id=%s",
-                    [due_at, message.task_id],
-                )
-            other.close()
+            behind(
+                "UPDATE stewardship_task_run SET not_before=%s WHERE id=%s",
+                due_at,
+                message.task_id,
+            )
 
     provider.on_call = arrive
     monkeypatch.setattr(family_mail_bulk._Size, "limit", lambda self: 2)
@@ -308,27 +345,7 @@ def test_three_processes_send_every_email_once(send):
     store = harness.service.store
     hints = published(store)
     hint = hints[purposes(hints).index("initial")]
-    runtimes = [process(store, path, harness.rings.private) for _ in range(3)]
-    start, errors = Barrier(3), []
-
-    def run(runtime):
-        """One process takes the hint, together with the others."""
-        try:
-            start.wait(60)
-            runtime.app.tasks[HINT_TASK].run(str(hint))
-        except Exception as error:  # noqa: BLE001
-            errors.append(error)
-        finally:
-            connections.close_all()
-
-    with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
-        connections.close_all()
-        threads = [Thread(target=run, args=(runtime,)) for runtime in runtimes]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(120)
-    assert not errors
+    together(harness, path, [hint] * 3)
     message.refresh_from_db()
     assert message.state == "delivered"
     sent_once(provider)
@@ -336,6 +353,98 @@ def test_three_processes_send_every_email_once(send):
         OutboxEvent.objects.filter(message=message, previous_state="submitting").count()
         == 1
     )
+
+
+def taken(message, *, submitted, lease):
+    """A mail process claimed this email; its lease ends ``lease`` from now.
+
+    ``submitted``: it had also recorded that it hands the email to Gmail.
+    """
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+        execution = claim(message)
+        if submitted:
+            begin(message, execution)
+    behind(
+        "UPDATE stewardship_task_run SET lease_expires_at=clock_timestamp()+%s"
+        " WHERE id=%s",
+        lease,
+        message.task_id,
+    )
+
+
+DEAD, ALIVE = timedelta(seconds=-1), timedelta(minutes=10)
+
+
+@pytest.mark.parametrize(
+    "submitted,lease,deadline_over,state,task_state,sent",
+    [
+        # Never handed over: it is recovered, waits, and goes out.
+        (False, DEAD, True, "delivered", "succeeded", 1),
+        # Gmail may have it: nobody knows, so it never goes out again.
+        (True, DEAD, True, "delivery_unknown", "failed", 0),
+        # The helper may still be at work: nothing is decided yet.
+        (True, DEAD, False, "submitting", "abandoned", 0),
+        # The process lives, in either state.
+        (False, ALIVE, True, "pending", "running", 0),
+        (True, ALIVE, True, "submitting", "running", 0),
+    ],
+)
+def test_an_email_whose_process_died_is_settled_during_the_send(
+    send, monkeypatch, submitted, lease, deadline_over, state, task_state, sent
+):
+    """By the rules of its own hint, and never twice (#4121)."""
+    harness, path, provider, message = send
+    monkeypatch.setattr(family_mail_bulk._Size, "limit", lambda self: 1)
+    taken(message, submitted=submitted, lease=lease)
+    if submitted and deadline_over:
+        behind(
+            "UPDATE stewardship_outbox_message SET provider_deadline=submitted_at"
+            " WHERE id=%s",
+            message.pk,
+        )
+
+    def pass_time(count):
+        """The recovered receipt's half minute passes during an invitation."""
+        behind(
+            "UPDATE stewardship_task_run SET not_before=clock_timestamp()"
+            " WHERE id=%s AND state='retry_wait'",
+            message.task_id,
+        )
+
+    provider.on_call = pass_time
+    store = harness.service.store
+    hints = published(store)
+    take(
+        process(store, path, harness.rings.private),
+        hints[purposes(hints).index("initial")],
+    )
+    message.refresh_from_db()
+    assert message.state == state
+    assert TaskRun.objects.get(pk=message.task_id).state == task_state
+    assert provider.keys.count(message.semantic_key) == sent
+    assert states("initial")["delivered"] >= EXTRA
+    sent_once(provider)
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_processes_recovering_one_email_at_once_do_it_once(send, own):
+    """All three in their turns, or one of them by the email's ``own`` hint."""
+    harness, path, provider, message = send
+    taken(message, submitted=False, lease=DEAD)
+    hints = published(harness.service.store)
+    assert message.task_id in hints
+    hint = hints[purposes(hints).index("initial")]
+    together(harness, path, [message.task_id if own else hint, hint, hint])
+    events = Counter(
+        TaskRunEvent.objects.filter(run_id=message.task_id).values_list(
+            "action", flat=True
+        )
+    )
+    assert events["lease_expired"] == events["recovery_retry"] == 1
+    # Its half minute is not over, so nobody took it again.
+    assert events["claim"] == 1
+    assert message.semantic_key not in provider.keys
+    sent_once(provider)
 
 
 def test_a_leader_send_lets_an_alert_go_first_too(leaders, monkeypatch):  # noqa: F811

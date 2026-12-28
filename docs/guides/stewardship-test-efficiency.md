@@ -75,6 +75,10 @@ output per group:
 | CI, deployment and test infrastructure (see below) | all |
 | Anything else | all |
 
+When the `operational` group runs in a pull request's run, it may run two of
+its eight scenarios (see
+[Two operational scenarios](#two-operational-scenarios-on-pull-requests)).
+
 When the `browser` group runs in a pull request's run, it tests Chromium
 alone; every dispatch, and a pull request labelled `ci: all-engines`, tests
 every engine (#2788, see
@@ -258,6 +262,57 @@ If a part nears its limit again, add a job (`quality_ci.ALONE_JOBS`) and name
 it in the gate's check of the halves ("Require every part of the non-database
 suite once"). More parts (`BASELINE_PARTS`) alone would put more processes on
 each of the two jobs.
+
+### Two operational scenarios on pull requests
+
+Decided by the Administrator on December 28, 2026
+([#4127](https://github.com/epiphany40223/parishkit/issues/4127)). The eight
+start-up scenarios of `stewardship-operational` cost about 18 runner minutes
+for each pull request that ran them, and in three weeks found no fault that
+came from application code. A pull request that changes only the paths in this
+list (`quality_paths.FEWER_SCENARIOS`) therefore runs two of them:
+
+- page templates (`.html`) and static files (`.css`, `.js`, `.svg`) under
+  `src/`;
+- help topics;
+- documentation, as [above](#path-based-job-skipping);
+- test Python (`tests/`), except what the scenarios load.
+
+The job then takes about 8 minutes instead of 18, an estimate from job logs
+until CI measures it. By the same list, about 53 of the 344 pull requests
+merged from December 17 to 28, 2026 that ran the job would have qualified, so
+the average saving is about 1.5 minutes.
+
+Everything else runs all eight, so a new kind of file does until someone adds
+it to the list: all Python outside `tests/`, the image and its inputs,
+settings, schema, migrations, scripts, workflows, tools and test data. So do a
+deleted test file, a deleted page or document that a scenario file names, an
+empty or unreadable list of changes, and every run that is not a pull
+request's, an `affected` dispatch included. When none of the changed paths
+needs the group (pages, help or documents without a test), the job is still
+skipped whole, as before.
+
+What the scenarios load is computed from the checkout
+(`quality_paths.scenario_files`): the import closure of
+`test_operational_compose.py` and its conftests, imports inside functions
+included, with the scripts those files read by name. A new helper joins the
+set by being used. `test_quality_paths.py` compares the set with what pytest
+really loads.
+
+The two scenarios are `complete-True`, the one that covers the most: it
+completes the setup wizard in the Production topology and rehearses backup and
+restore, and `configured-False`, a configured development site. They run side
+by side, each in a lane of its own. `decide`'s log says `operational_scenarios=two` or `all`
+and `operational_reason=`; the job's own log says which scenarios it ran, and
+why.
+
+The accepted risk: a start-up fault that shows only in one of the other six
+is found in the next full run, not in the pull request. Every full run of
+Stewardship has all eight, so no release ships without them. The job runs two
+only in a pull request's run, whatever `decide` said, and the
+`stewardship-compose` gate fails any other run that did not run all eight,
+which refuses it as
+[release evidence](#release-evidence).
 
 ### Deciding first
 
@@ -1773,7 +1828,10 @@ or was skipped on purpose: a ready (non-draft) `pull_request`, an
 `affected` dispatch or a `product=sync` dispatch of `main` (#2208), that
 job's group classified `false`, and the job `skipped`.
 `stewardship-compose` judges compose-core and the operational scenarios
-separately, so a template change can run one and skip the other.
+separately, so a template change can run one and skip the other. It accepts an
+operational job that ran two of its eight scenarios only in a ready pull
+request ([#4127](https://github.com/epiphany40223/parishkit/issues/4127)), and
+fails any run that does not say which it ran.
 `stewardship-browser` also fails any run but a pull request's whose browser
 plan lacks an engine (#2788), and any run whose plan is empty, so a
 dispatch's browser success always means every engine passed.
@@ -2486,6 +2544,19 @@ wall clock varied more than that from run to run, so measure a change here by
 what it replaces, not by a run's time. The longest database test is now the
 closure one, hinted at 182 s since #3334; the longest test of all is a 214 s
 baseline case.
+
+[#4125](https://github.com/epiphany40223/parishkit/issues/4125) took on the
+teardown: only
+[the tables that hold rows](stewardship-database-tests.md#emptying-the-tables-after-a-test)
+are emptied. On a developer's Mac that took 13 ms a test instead of 137, but CI's
+machines gain more. In the full trial run 52288257261, which also checked every
+flush, the teardown of 11,705 tests took 2,415 s. In six runs before it, it took
+4,413 to 5,384 s, always 16 to 17.5 % of the time of set-up and tests; in the trial
+it was 8 %. At the trial's speed that is about 2,700 s, or 15 machine minutes a
+run. Compare the shares, not a run's total: the trial had slow machines, and its
+396 tests that never flush were slower by the same factor as the others. Without
+coverage measurement about 12 to 14 minutes should remain: the teardown is mostly
+PostgreSQL's work, so it hardly gets shorter. No run has had both yet.
 
 ### Refitting the hints
 

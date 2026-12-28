@@ -440,7 +440,8 @@ def detail(request, request_id):
                 # crumb's link, that is when it keeps the export's filters
                 # (#1345).
                 "report_name": admin_navigation.page_label(source, principal),
-                "can_cancel": state["state"] in {"queued", "running", "retry_wait"},
+                "can_cancel": state["state"]
+                in {"queued", "running", "retry_wait", "abandoned"},
                 # Why a still-queued export has not started (#340). Ministry
                 # leaders may open their own exports but not background work,
                 # so only a reader who may see that work learns what runs ahead.

@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from django.template.loader import render_to_string
 
 from parishkit.stewardship import mail_halt_clear
 from parishkit.stewardship.family_delivery import ProviderHealth
@@ -237,3 +238,26 @@ def test_the_reasons_come_in_order(halt, mailbox, unsettled, expected):
     assert reason(halt, mailbox, unsettled, NOW) == expected
     if expected is not None:
         assert mail_halt_clear.REASONS[expected]
+
+
+def test_a_waiting_change_is_read_last_and_only_when_all_else_is_ready():
+    """Email let go now would miss a corrected text (#4111); a poll that has
+    another reason to give reads nothing more."""
+
+    def unread():
+        """The read that must not be made."""
+        raise AssertionError("read for nothing")
+
+    ready = (HALT, check("passed"), 0, NOW)
+    assert reason(*ready, lambda: True) == "change_waiting"
+    assert reason(*ready, lambda: False) is None
+    assert reason(HALT, check("passed"), 2, NOW, unread) == "unsettled"
+    assert reason(HALT, None, 0, NOW, unread) == "check_needed"
+    html = render_to_string(
+        "stewardship/system-health-clear-halt-check.html",
+        {"clear_halt": {"check": check("passed"), "reason": "change_waiting"}},
+    )
+    assert (
+        "Confirm waits until the change to the campaign's email is applied."
+    ) in html
+    assert 'data-clear-reason="change_waiting"' in html

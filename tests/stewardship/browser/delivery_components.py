@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.change_waits import EarlierChange, MailWait
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.jobs.delivery_bulk import BulkResult
 from parishkit.stewardship.jobs.delivery_metadata import (
@@ -1052,9 +1053,27 @@ def email_components(now):
     # The outcome panel's other states (#1563), each a Production email.
     production_email = page_message | dict(mode="production")
     head = [dict(id=REFUSAL_ID, address="head@example.org", kind="provider")]
+    made = EarlierChange(now, url="/configuration/requests/1/")
     for path, state, actions, extra in (
         # Failed, with a refused address; Send it again offered.
         ("/delivery-failed", "permanent_failure", ("note", "retry_failed"), {}),
+        # Failed while a change to the email waits, held by another email, and
+        # once that change is overdue (#4122).
+        (
+            "/delivery-failed-change",
+            "permanent_failure",
+            ("note",),
+            dict(
+                refusal="change_waiting",
+                change=MailWait(1, "/mail/sent/1/", earlier=made),
+            ),
+        ),
+        (
+            "/delivery-failed-change-late",
+            "permanent_failure",
+            ("note", "retry_failed"),
+            dict(change=MailWait(known=False, earlier=made, overdue=True)),
+        ),
         # Failed, and the Family has responded, so it is not sent again.
         (
             "/delivery-failed-responded",
