@@ -1223,7 +1223,8 @@ and counts). Earlier events of the retired commands keep their
 ## Task retries
 
 A failed task's **Retry** on its Background work page (Family mail
-preparation, report email work, or export file cleanup) runs through
+preparation, report email work, the campaign's start or close, or export
+file cleanup) runs through
 `post`; `task retry` is retired
 ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Fix the
 cause first, as the page says.
@@ -1235,8 +1236,8 @@ pk-admin post --from task.json --form FORM_ID
 ```
 
 The page offers its retry form only when the task can be retried; the
-form posts to `retry_family_preparation`, `retry_report_email` or
-`retry_export_cleanup` (its `target.page`) and carries the page's request
+form posts to `retry_family_preparation`, `retry_report_email`,
+`retry_campaign_boundary` or `retry_export_cleanup` (its `target.page`) and carries the page's request
 key, so posting the same saved form again returns the same retry and
 changes nothing. It asks for no confirmation, as the page asks for none,
 and needs a full-scope session. The answer is the new retry's task page;
@@ -1918,6 +1919,11 @@ automation session named.
 
 - `pk-help/1` (#3805): additive. `topics` lists the help centre's topics, which
   was empty, beside `usage`, and `help TOPIC` prints one, which was exit 2.
+- `pk-page/1` (#4123): a change of meaning, kept on version 1. While
+  Production mail is paused, a scheduled report's email that is Not sure it
+  arrived can't be sent again: its page draws that answer unavailable, and a
+  `post` of it is refused (`stale_version`, with the new reason
+  `report_paused`). Record it as not sent; the resume makes the report again.
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name

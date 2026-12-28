@@ -40,6 +40,12 @@ from .test_export_jobs_postgresql import (  # noqa: F401
 pytestmark = pytest.mark.django_db(transaction=True)
 
 TEXT = (MIGRATIONS / "0271_drop_exact_exports.sql").read_text(encoding="utf-8")
+# Newer files that replace a function of 0271 again: 0290 (#4074), the task types'
+# creators. They run after it, so that a test leaves the installed schema.
+NEWER = [
+    (MIGRATIONS / name).read_text(encoding="utf-8")
+    for name in ("0290_boundary_retry.sql",)
+]
 SAVED = "".join(re.findall(r"^SELECT set_config\(.*?, true\);\n", TEXT, re.M | re.S))
 CHECK = re.search(r"^DO \$check\$.*?^\$check\$;", TEXT, re.M | re.S)[0]
 TABLES = [f"stewardship_exact_export_{n}" for n in ("resolution", "cancel", "request")]
@@ -82,6 +88,9 @@ def older_release():
                 for table in TABLES:
                     run(f"DELETE FROM {table}")
             upgrade()
+        for text in NEWER:
+            with transaction.atomic():
+                run(text)
 
 
 def task(like, **changes):

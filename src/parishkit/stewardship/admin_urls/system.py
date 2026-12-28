@@ -17,6 +17,7 @@ from ..accounts import integration_views, update_settings_views
 from ..audit import log_views
 from ..jobs import delivery_views
 from ..jobs import views as job_views
+from ..jobs.task_retries import CAMPAIGN_BOUNDARY, REPORT_EMAIL
 from ..reports import export_views
 
 patterns = [
@@ -70,8 +71,14 @@ patterns = [
     path(
         "system/background/<uuid:task_id>/report-email-retry/",
         delivery_views.preparation_retry,
-        {"report": True},
+        {"kind": REPORT_EMAIL},
         name="retry_report_email",
+    ),
+    path(
+        "system/background/<uuid:task_id>/campaign-boundary-retry/",
+        delivery_views.preparation_retry,
+        {"kind": CAMPAIGN_BOUNDARY},
+        name="retry_campaign_boundary",
     ),
     path(
         "system/background/<uuid:task_id>/export-cleanup-retry/",

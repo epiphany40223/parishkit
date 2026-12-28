@@ -10,7 +10,7 @@ reason (UI-R-013).
 import pytest
 
 from .conftest import NOW
-from .finish_campaign_components import LATER, PATH, RUNNING
+from .finish_campaign_components import CLOSE_FAILED, LATER, PATH, RUNNING
 from .test_admin_notices import open_page
 from .test_auto_refresh import HIDE, SHOW
 from .test_components import axe_violations
@@ -221,9 +221,23 @@ def test_nothing_moves_on_hover_or_focus(page, component_origin):
         assert same_place(page.evaluate(BOXES), before)
 
 
-def test_the_menu_entry_is_greyed_until_the_campaign_closes(page, component_origin):
-    """While the campaign runs: no address, and the reason in view."""
-    open_page(page, component_origin, RUNNING, width=1366)
+@pytest.mark.parametrize(
+    ("path", "words"),
+    [
+        (RUNNING, "The campaign has not closed yet"),
+        (
+            CLOSE_FAILED,
+            "The task that closes the campaign failed; open it on Background work "
+            "to retry it",
+        ),
+    ],
+)
+def test_the_menu_entry_is_greyed_until_the_campaign_closes(
+    page, component_origin, path, words
+):
+    """While the campaign runs, or its close failed (#4074): no address, and the
+    reason in view."""
+    open_page(page, component_origin, path, width=1366)
     entry = page.get_by_role("navigation", name="Administration").get_by_role(
         "link", name="Finish the campaign"
     )
@@ -234,4 +248,4 @@ def test_the_menu_entry_is_greyed_until_the_campaign_closes(page, component_orig
         page.locator("#nav-campaign").click()
     reason = page.locator("#" + entry.get_attribute("aria-describedby"))
     visible(reason)
-    assert reason.inner_text() == "The campaign has not closed yet"
+    assert reason.inner_text() == words

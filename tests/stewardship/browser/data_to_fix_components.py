@@ -37,7 +37,9 @@ CAMPAIGN = SimpleNamespace(
     ever_active=True,
     structural_locked=True,
     active_configuration=SimpleNamespace(
-        values={"modules": ["financial", "ministry"]}, name="Stewardship 2027"
+        values={"modules": ["financial", "ministry"]},
+        name="Stewardship 2027",
+        ends_at=datetime(2154, 11, 10, tzinfo=UTC),
     ),
 )
 # What each section shows: two counted, two at zero, and census greyed out

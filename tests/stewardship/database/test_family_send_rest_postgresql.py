@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection, connections
+from django.urls import reverse
 from django.utils.html import escape
 
 from parishkit.stewardship.accounts import change_waits, configuration_models
@@ -53,6 +54,7 @@ from .campaign_builders import campaign_clock
 from .role_grants import web_login
 from .task_logins import task_login
 from .taskrun_builders import act
+from .test_delivery_resolution_postgresql import resolve
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -621,10 +623,12 @@ def test_an_email_not_sure_it_arrived_blocks_the_preview_and_the_confirmation(
     """The stopped send's first email is not sure it arrived: the line and
     the preview say to resolve it on Sent mail first, linked to its view.
     A confirmation of a preview made before an email became unsure is
-    refused, and nothing is recorded."""
+    refused, and nothing is recorded. The email's page names the way on when
+    nobody can tell (#4113): recorded as not sent with No, its Family gets
+    the new send too."""
     harness, path = families
     admin, _ = signed_in()
-    _, _, later = stopped_after_first(
+    provider, reached, later = stopped_after_first(
         harness, path, monkeypatch, provider=Provider(Status.UNKNOWN)
     )
     words = "1 email of this send is not sure it arrived. Resolve it on"
@@ -635,7 +639,28 @@ def test_an_email_not_sure_it_arrived_blocks_the_preview_and_the_confirmation(
         body = post(admin, action="rest_preview").content.decode()
         assert 'data-rest-blocked="unknown"' in body and words in body
         assert 'name="token"' not in body
-    assert not requested().exists()
+        assert not requested().exists()
+        unsure = emails_of(invitation()).get(state="delivery_unknown")
+        shown = admin.get(reverse("admin:delivery", args=[unsure.pk]))
+        assert "“No”: Send to the rest emails this Family too" in shown.content.decode()
+        resolve(
+            harness,
+            PortalUser.objects.get(email="admin@example.org"),
+            unsure,
+            "confirm_unsent",
+        )
+        token = token_of(post(admin, action="rest_preview"))
+        assert rests.binding(token)["families"] == EXTRA + 1
+        assert post(admin, action="rest_confirm", token=token).status_code == 200
+        assert install(harness, requested().get().pk).state == "applied"
+    provider.status = Status.ACCEPTED
+    with campaign_clock(later + timedelta(minutes=1)):
+        send_everything(harness, path)
+    again = emails_of(invitation())
+    assert again.count() == EXTRA + 1
+    assert again.get(family_id=reached).state == "delivered"
+    unsure.refresh_from_db()
+    assert unsure.state == "permanent_failure"
 
 
 def test_a_confirmation_after_an_email_became_unsure_is_refused(

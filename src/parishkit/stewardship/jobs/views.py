@@ -477,6 +477,23 @@ def task_status(request, task_id):
     return _finish_html(request, result, response, task_id, audit=False)
 
 
+def _boundary_retry(task):
+    """What a failed start or close of the campaign offers on its task's page.
+
+    ``kind`` is "start" or "close" (None if its record is gone), ``refusal`` why
+    it can't be retried now, and ``key`` the retry's command id otherwise.
+    """
+    from parishkit.stewardship.campaigns.boundary_retry import boundary_of, refusal
+
+    row = boundary_of(task["root_id"])
+    why = refusal(row)
+    return {
+        "kind": row.kind if row else None,
+        "refusal": why,
+        "key": str(uuid4()) if why is None else None,
+    }
+
+
 @require_safe
 def task_page(request, task_id):
     """Render bounded chronological task history without exposing worker payloads."""
@@ -494,6 +511,7 @@ def task_page(request, task_id):
         sort=work["sort"],
     )
     kinds = refresh_kinds([task["root_id"]]) if task["type"] == REFRESH else {}
+    retryable = task["state"] == "failed" and work["latest_run_id"] == task["id"]
     response = render(
         request,
         "stewardship/background-task.html",
@@ -518,6 +536,10 @@ def task_page(request, task_id):
             and work["latest_run_id"] == work["task"]["id"]
             else None,
             "digest_retry_route": "admin:retry_report_email",
+            # A failed start or close of the campaign (#4074), or why not.
+            "boundary": _boundary_retry(task)
+            if retryable and task["type"] == "campaign_boundary"
+            else None,
             "history": history,
         },
     )

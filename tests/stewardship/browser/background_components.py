@@ -165,6 +165,19 @@ def components(context, admin):
         ``anchor`` (its top when None)."""
         return admin | {"page_help": rendering.topic_url("background-work", anchor)}
 
+    def boundary(kind, refusal):
+        """The failed start or close, as ``views._boundary_retry`` words it."""
+        lost = [
+            ("lease_expired", "abandoned", "starting", 0, 0),
+            ("recovery_retry", "retry_wait", "starting", 0, 0),
+            ("claim", "running", "starting", 0, 0),
+        ]
+        steps = [*HISTORY[:2], *lost, lost[0]]
+        steps.append(("recovery_fail", "failed", "starting", 0, 0))
+        key = None if refusal else str(UUID(int=4))
+        found = {"kind": kind, "refusal": refusal, "key": key}
+        return task("campaign_boundary", "failed", steps, boundary=found)
+
     mail, refresh = "family_mail_prepare", "source_refresh"
     failed = [*HISTORY, ("permanent_failure", "failed", "preparing", 1000, 1031)]
     downloading = [
@@ -234,6 +247,17 @@ def components(context, admin):
             failed,
             digest_retry_key=str(UUID(int=3)),
             digest_retry_route="admin:retry_report_email",
+        ),
+        # The campaign's failed start or close (#4074): its Retry, or why not.
+        "/background-task-retry-start": boundary("start", None),
+        "/background-task-retry-close": boundary("close", None),
+        "/background-task-close-done": boundary("close", "done"),
+        "/background-task-close-replaced": boundary("close", "replaced"),
+        "/background-task-close-held": boundary("close", "held"),
+        "/background-task-close-queued": task(
+            "campaign_boundary",
+            "queued",
+            [("explicit_retry", "queued", "unspecified", 0, 0)],
         ),
         # The delivery commands' refusal as their views answer it: no Admin
         # chrome, since an unavailable database must not be read again to

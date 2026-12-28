@@ -107,7 +107,10 @@ def _too_early(state):
     reason = admin_navigation.MENU_REASONS[PAGE](state)
     if reason is None:
         return None
-    greyed = admin_navigation.Greyed(admin_navigation.PAGES[PAGE].label, reason, None)
+    greyed = admin_navigation.failed_close_link(
+        admin_navigation.Greyed(admin_navigation.PAGES[PAGE].label, reason, None),
+        state,
+    )
     return mark_not_input(unavailable_response(greyed.refusal()))
 
 

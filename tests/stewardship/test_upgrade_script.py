@@ -1438,7 +1438,7 @@ def run_host(
         bin_dir,
         "flock",
         'echo "$*" >>"$FAKE_STATE/flock"; '
-        '[ -z "$FAKE_FLOCK_FAIL" ] || '
+        '[ -z "$FAKE_FLOCK_FAIL" ] || [ -e "$FAKE_STATE/unlocked" ] || '
         '[[ -n "${FAKE_FLOCK_FAIL_ON-}" && "$*" != *"$FAKE_FLOCK_FAIL_ON" ]] || '
         'exit "$FAKE_FLOCK_FAIL"',
     )

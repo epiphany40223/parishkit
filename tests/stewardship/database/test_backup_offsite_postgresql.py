@@ -26,6 +26,7 @@ from parishkit.stewardship.accounts.backup_destination import (
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import OperationalLog
+from parishkit.stewardship.backup import set_started
 from parishkit.stewardship.backup_drive import PROBE_WAIT, DriveFailure
 from parishkit.stewardship.backup_offsite import CATCH_UP_SETS, SEALED_FILES
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -446,10 +447,8 @@ def new_set(offsite, name):
 
 def record_run(directory):
     """Record the completed backup run for one local set, as the backup does."""
-    with transaction.atomic():
-        started = database_now()
     run = BackupRun.objects.create(
-        started_at=started,
+        started_at=set_started(directory.name),
         database_bytes=1,
         files_bytes=1,
         manifest_digest=backup_offsite._digest(directory),
@@ -476,6 +475,30 @@ def test_a_copy_that_records_nothing_still_alerts(offsite):
     # Once the next copy records that set's outcome, the silence is over.
     assert copy(offsite) == {"state": "uploaded", "sets": 1}
     assert not backup_health.offsite_failing(run.completed_at + grace * 2)
+
+
+def test_a_newest_backup_without_any_copy_is_said_to_wait(offsite):
+    """#4116: an update that goes back may leave the newest backup without its
+    copy; the pages never say that it was copied, and the uploader makes it."""
+    from parishkit.stewardship.uploader_commands import uploader_pending
+
+    record_run(offsite.directory)
+    assert copy(offsite)["state"] == "uploaded"
+    copied = offsite_status()
+    assert copied.kind == "uploaded"
+    newer = new_set(offsite, "20260928T020000Z")
+    record_run(newer)
+    # As the site reads it: this role may not read every column.
+    with task_login(ServiceRole.WEB, exact=True):
+        status = offsite_status()
+    assert (status.kind, status.at) == ("waiting", None)
+    assert "not copied off-site yet" in str(status.message)
+    assert (status.last_copy_at, status.folder_id) == (copied.last_copy_at, FOLDER)
+    backups = offsite.configuration.paths["backups"]
+    pending = [each[0] for each in uploader_pending(backups, FOLDER)]
+    assert pending == [newer]
+    assert copy(offsite) == {"state": "uploaded", "sets": 1}
+    assert offsite_status().kind == "uploaded"
 
 
 def configured_at(monkeypatch, instant):
@@ -563,6 +586,8 @@ def test_a_catch_up_killed_during_the_newest_set_still_alerts(offsite, monkeypat
     assert list(rows) == [("uploaded", offsite.directory.name)]
     grace = backup_health.OFFSITE_GRACE
     assert backup_health.offsite_failing(run.completed_at + grace * 2)
+    # Nor does the page say that the newest was copied (#4116).
+    assert offsite_status().kind == "waiting"
 
 
 def test_an_unexpected_failure_is_still_recorded_and_alerted(offsite, monkeypatch):

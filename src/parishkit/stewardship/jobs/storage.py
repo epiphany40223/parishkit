@@ -220,6 +220,7 @@ def retry_failed(*, run_id, command_id, actor_id, correlation_id, admit):
         _uuid(value)
     original = TaskRun.objects.get(pk=run_id)
     if original.task_type in (
+        "campaign_boundary",
         "outbox_delivery",
         "production_cleanup",
         "production_tokens",
