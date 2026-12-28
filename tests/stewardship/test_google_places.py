@@ -120,9 +120,9 @@ def test_a_hanging_google_keeps_only_the_places(callback, monkeypatch, caplog):
 
 def test_a_room_that_signs_in_together_is_never_turned_away(rf, monkeypatch):
     """The 20 that a network's token bucket lets through at once, all in one
-    process, two requests each. In order of arrival nobody waits longer than
-    one request takes, here 0.1 seconds, so half a second is plenty."""
-    monkeypatch.setattr(google_places, "WAIT_SECONDS", 0.5)
+    process, two requests each. The limit is only for a test that hangs: that
+    nobody waits long is what the order of arrival ensures (the test below)."""
+    monkeypatch.setattr(google_places, "WAIT_SECONDS", 30)
     busiest, now, lock = 0, 0, threading.Lock()
     answer_tokens(monkeypatch, (200, GOOD_TOKEN))
     send = requests.adapters.HTTPAdapter.send
@@ -147,6 +147,36 @@ def test_a_room_that_signs_in_together_is_never_turned_away(rf, monkeypatch):
     with ThreadPoolExecutor(RuntimeBudget().web_threads) as threads:
         assert list(threads.map(sign_in, range(20))) == ["synthetic-token"] * 20
     assert busiest == google_places.PLACES
+
+
+def test_places_go_in_order_of_arrival():
+    """Whoever gives a place back can't take it again before those who wait."""
+    places, served, leave = google_places.Places(1), [], threading.Event()
+
+    def wait(number):
+        """Wait for the place, note the turn, and keep it until ``leave``."""
+        assert places.acquire(20)
+        served.append(number)
+        assert leave.wait(20)
+        places.release()
+
+    assert places.acquire(0)
+    with ThreadPoolExecutor(3) as threads:
+        try:
+            waiting = []
+            for number in range(3):
+                waiting.append(threads.submit(wait, number))
+                while len(places.queue) <= number:
+                    assert not waiting[-1].done()
+                    sleep(0.001)
+            places.release()
+            assert not places.acquire(0)
+        finally:
+            leave.set()
+        for each in waiting:
+            each.result(timeout=20)
+    assert served == [0, 1, 2]
+    assert places.free == 1 and not places.queue
 
 
 @pytest.mark.parametrize(
