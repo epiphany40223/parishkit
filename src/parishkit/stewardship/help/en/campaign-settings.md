@@ -168,6 +168,10 @@ A Family that submits while a Ministry is removed is left out of
 [Memberships to renew](help:memberships-to-renew) for it, even if you add it
 back, until it submits again.
 
+The same goes for a Family that submitted before you added a Ministry. If your
+Ministry memberships end each year,
+[look for those in ParishSoft](help:memberships-to-renew#added).
+
 ## Other choices on this page {#more}
 
 - **Try the Family form as a chosen Family**: in Testing mode, once the

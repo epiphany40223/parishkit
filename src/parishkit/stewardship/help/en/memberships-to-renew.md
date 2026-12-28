@@ -23,7 +23,8 @@ memberships have no end date, nearly every row says **No end date**.
 - Only the Ministries on the form. A membership in a Ministry the campaign
   does not ask about is not listed, though it may lapse too. Nor is one in a
   Ministry that was removed from the campaign when the Family last submitted,
-  even if it was added back.
+  even if it was added back, or that
+  [was added later](help:memberships-to-renew#added).
 - Only the roles that count as active in
   [Campaign settings](help:campaign-settings#active-roles). A membership the
   form did not show, because its role doesn't count, is not listed.
@@ -98,6 +99,19 @@ Family, send the request back to To review, then decide it again.
 If there is no request, ask the Family. Then add the leave on
 [Ministry requests](page:ministry_report): the row goes away. If the Member
 stays, send that leave back to To review and ignore it.
+
+## A Ministry added while the campaign was open {#added}
+
+A Family that submitted before the Ministry was on the form wasn't asked about
+it. The list has no row for its Members in that Ministry, until it submits again.
+Before the end date:
+
+1. Renew that Ministry's rows on this list, and decide those at **Leave to
+   review**.
+2. Look at the Ministry's Members in ParishSoft. Those who still have the old
+   end date are the ones the list left out, or are leaving.
+3. For each one who isn't leaving, ask the Family or decide yourself, and set
+   the new end date.
 
 ## A Member moved to another Family {#moved}
 
