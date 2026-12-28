@@ -82,7 +82,7 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
 
     from .operational_mail_tasks import _channels_configured
 
-    batch = settings.send_batch
+    size = bulk._Size(settings.send_batch)
 
     def begin_item(run_id, position, context, current):
         """Claim one email's Task and commit its "submitting" state.
@@ -132,6 +132,7 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
 
     def begin(exclude, candidate, current, first):
         """One lock transaction: up to B emails committed as "submitting"."""
+        batch = size.limit()
         ids = bulk._candidates(
             TASK_TYPE, batch * 2, exclude, purposes=(leader.purpose,), first=first
         )
@@ -260,6 +261,7 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
                         item.result.limit,
                         wait_seconds,
                     )
+        size.sent(context["items"], monotonic() - claimed)
         held = [item for item in context["items"] if item.held]
         if held:
             bulk.DEBUG.debug(
@@ -350,11 +352,13 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
             ).exists()
         )
 
-    def run(run_id, *, stop=None, owner=None, pulse=None):
+    def run(run_id, *, stop=None, owner=None, pulse=None, waiting=None):
         """Drain due leader emails in batches, then return to the hint path.
 
         ``owner`` is the registered MAIL handler, whose admission (with the
-        runtime's authority checks) every claim uses.
+        runtime's authority checks) every claim uses. ``waiting`` sends the
+        other due emails before each batch, as in the bulk Family send; the
+        invitations and reminders are left to their own drain.
         """
         if connection.in_atomic_block:
             raise RuntimeError("Leader email batches must own their transactions.")
@@ -395,6 +399,9 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
             if not hinted(run_id):
                 return 0
             # No idle wait: every email of a request is prepared at once.
+            if waiting is not None:
+                drained = (*bulk.BULK_PURPOSES, leader.purpose)
+                step = waiting.beside(step, drained, stop=stop, pulse=pulse)
             return bulk._drain(step, stop, pulse, idle_seconds=0)
         finally:
             release()

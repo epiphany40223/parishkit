@@ -475,6 +475,12 @@ on a `docker compose ... up` does nothing: the Compose file does not pass it
 to any service. The [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)
 keeps the deployment's B.
 
+While Gmail is slow a batch takes fewer than B emails, so that it ends within
+about a minute. Between the batches each mail consumer sends the other emails
+that are due, such as receipts and alerts; the
+[bulk Family send](../specs/stewardship/background-processing/spec.md#bulk-family-send)
+says how the two share its time.
+
 At startup the worker and mail worker each log one INFO line naming B. With
 debug logging on, each batch transaction logs one `bulk timing: {...}` line:
 what it did (`prepare`, `commit` or `outcome`), how many items it finished

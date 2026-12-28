@@ -36,6 +36,7 @@ from .queues import BROKER_PREFIX, HINT_TASK, ROLE_QUEUES, exchange
 from .scanning import ExecutionHint
 from .scheduler import HintPublicationUnavailable
 from .storage import TaskNotAdmitted
+from .waiting_mail import WaitingMail
 
 # Failures that leave this process unable to prove its last task's helpers or
 # lease renewal stopped (#386, M5). Each is a BaseException so that no task
@@ -82,7 +83,7 @@ def stop_consumer(error, args, stop):
     emit_failure(error, level=logging.CRITICAL, name_class=True, task_id=task_id)
 
 
-def report_failure(error):
+def report_failure(error, task_id=None):
     """Log one consumer failure; a refused claim or effect is INFO (#1659).
 
     A handler that refuses new work on purpose (Family mail while paused or
@@ -90,9 +91,11 @@ def report_failure(error):
     the pause or stop has its own entries, so the refusal itself is
     routine. Any other refused transition (TransitionNotAdmitted) is an
     invariant violation and stays ERROR, like every other exception.
+    ``task_id`` names the failed Task where the line's reader can't tell.
     """
     refused = isinstance(error, TaskNotAdmitted)
-    emit_failure(error, level=logging.INFO if refused else logging.ERROR)
+    level = logging.INFO if refused else logging.ERROR
+    emit_failure(error, level=level, task_id=task_id)
 
 
 def exit_if_fatal(status):
@@ -274,6 +277,12 @@ def build_broker(
 
     busy = Lock()
     consumed = ROLE_QUEUES[service] if queues is None else queues
+    # Kept for the process's lifetime: what the emails beside a send may still
+    # take, and which were just refused, outlast one hint (#4104).
+    options = {}
+    if service is ServiceRole.MAIL_DISPATCH:
+        send = functools.partial(send_waiting, registry, stop)
+        options["waiting"] = WaitingMail(send, failed_beside)
 
     @app.task(
         name=HINT_TASK, ignore_result=True, typing=False, shared=False, lazy=False
@@ -318,6 +327,7 @@ def build_broker(
                     handlers=registry,
                     stop=stop,
                     queues=consumed,
+                    **options,
                 )
                 if heartbeat is not None:
                     heartbeat()
@@ -398,11 +408,54 @@ def record_sql_timeout(error, args):
     record_timeout(Event.TASK_TIMED_OUT, what=kind, task_id=task_id)
 
 
-def consume_hint(args, kwargs, *, service, handlers, stop=None, queues=None):
+def send_waiting(handlers, stop, run_id):
+    """Run one email beside a send, as its own hint would; whether it ran.
+
+    A failure is this email's own and never ends the drain it runs in. A fatal
+    one stops the process as ever; ``stop_consumer`` then names the hinted
+    email, so this one is named here.
+    """
+    try:
+        return execute_hint(
+            run_id,
+            queue=WorkQueue.MAIL,
+            worker_id=uuid4(),
+            handlers=handlers,
+            stop=stop,
+        )
+    except FATAL_FAILURES as error:
+        emit_failure(error, level=logging.CRITICAL, name_class=True, task_id=run_id)
+        raise
+    except Exception as error:
+        failed_beside(error, run_id)
+        return False
+
+
+def failed_beside(error, run_id=None):
+    """Report what failed beside a send, as after a hint, and go on.
+
+    The connections are closed, as after any failed hint; the drain opens a new
+    one. ``run_id`` is None if the lookup of the waiting emails failed.
+    """
+    from django.db import connections
+
+    if isinstance(error, AuthorityChanging):
+        emit_failure(error, level=logging.WARNING, task_id=run_id)
+    else:
+        report_failure(error, task_id=run_id)
+        record_sql_timeout(error, () if run_id is None else (str(run_id),))
+    connections.close_all()
+
+
+def consume_hint(
+    args, kwargs, *, service, handlers, stop=None, queues=None, waiting=None
+):
     """Resolve service/queue from trusted startup and durable type, never headers.
 
     ``queues`` is this process's admitted subset; a hint for a task type bound
-    to another of the role's queues is refused rather than run here.
+    to another of the role's queues is refused rather than run here. ``waiting``
+    (a mail process's WaitingMail) sends the other due emails between the
+    batches a hint starts.
     """
     if service not in ROLE_QUEUES or not ROLE_QUEUES[service]:
         raise PermissionError("This service is not an execution consumer.")
@@ -436,7 +489,10 @@ def consume_hint(args, kwargs, *, service, handlers, stop=None, queues=None):
         try:
             # This registered handler's admission (with the runtime's
             # authority checks) and heartbeat serve every batch.
-            handler.bulk(run_id, stop=stop, owner=handler, pulse=handler.pulse)
+            options = {} if waiting is None else {"waiting": waiting}
+            handler.bulk(
+                run_id, stop=stop, owner=handler, pulse=handler.pulse, **options
+            )
         except Exception as error:
             # A failed batch rolled back what it had not committed; the
             # hinted task still gets the ordinary path.
