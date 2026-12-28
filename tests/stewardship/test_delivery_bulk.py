@@ -169,8 +169,10 @@ def test_a_preview_binds_its_administrator_and_shape():
     assert loaded["kind"] == "confirm_unsent" and loaded["note"] == "Evidence"
     with pytest.raises(PermissionError):
         delivery_bulk.load_preview(token(), uuid4(), "Evidence")
+    signed = token()
+    altered = signed[:-1] + ("A" if signed[-1] != "A" else "E")
     with pytest.raises(signing.BadSignature):
-        delivery_bulk.load_preview(token()[:-3] + "abc", ACTOR, "Evidence")
+        delivery_bulk.load_preview(altered, ACTOR, "Evidence")
     for binding in (
         dict(kind="resend"),
         dict(items=[]),
