@@ -29,11 +29,11 @@ from .delivery_reads import (
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
     LATER_REMINDER_TEXT,
-    REPORT_PAUSED_TEXT,
+    RECIPIENT_LEAVING_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
     overtaken_change,
-    resume_replaces_report,
+    recipient_leaving,
 )
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
 from .family_dispatch_grants import METADATA_FIELDS
@@ -96,21 +96,6 @@ class LaterReminder(SendStopped):
         UserFacingStale.__init__(self, LATER_REMINDER_TEXT, reason="later_reminder")
 
 
-class ReportPaused(SendStopped):
-    """A resend of a scheduled report's email that the resume replaces (#4123).
-
-    The report is made again once mail is resumed, so the answer is "It was
-    not sent" and No (``resume_replaces_report``). Refused with
-    ``REPORT_PAUSED_TEXT`` (HTTP 409, ``stale_version`` with the reason
-    ``report_paused``). A subclass, so every place that answers a stopped
-    send's refusal answers this one too.
-    """
-
-    def __init__(self):
-        """The one refusal, with its closed reason."""
-        UserFacingStale.__init__(self, REPORT_PAUSED_TEXT, reason="report_paused")
-
-
 class ChangePending(SendStopped):
     """A failed email tried again while a confirmed change to the campaign's email
     waits to be applied (#3734, #4122).
@@ -126,6 +111,23 @@ class ChangePending(SendStopped):
         """The one refusal, with its closed reason."""
         UserFacingStale.__init__(self, text, reason="change_waiting")
         self.change = change
+
+
+class RecipientLeaving(SendStopped):
+    """A report email sent again by hand although a change not applied yet takes its
+    recipient away (#4137, #4144): out of the report, by a removal from Users or a new
+    role there, or with the report.
+
+    That person must not get it, however long the change waits, and nothing can call
+    an email back. The report's other recipients' emails can be sent again. A
+    subclass of ``SendStopped``, so its own words are shown (HTTP 409).
+    """
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(
+            self, RECIPIENT_LEAVING_TEXT, reason="recipient_leaving"
+        )
 
 
 def refuse_overtaking(campaign_id, despite=None):
@@ -446,9 +448,12 @@ def resolve_delivery(
         # the mail service under this lock too, so none slips in between.
         if retry and overtaken_reminder(message.pk).exists():
             raise LaterReminder()
-        # Nor a report email that resuming the paused mail replaces (#4123).
-        if retry and resume_replaces_report(message.pk, message.purpose, message.state):
-            raise ReportPaused()
+        # Nor a report email to somebody whom a waiting change takes out of the report
+        # (#4137), also one that is Not sure it arrived (#4144): the other answers
+        # settle that. Read here as well as on the page, since the change may have been
+        # recorded after the page was drawn.
+        if retry and recipient_leaving(message.pk, message.purpose):
+            raise RecipientLeaving()
         # Nor a failed one while a change to the campaign's email waits (#3734,
         # #4122). Settling one that is Not sure it arrived stays possible, also
         # by a resend: it may be what the change waits for.

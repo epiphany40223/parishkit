@@ -411,9 +411,13 @@ def queued_documents():
     """The configuration in use, then what each unfinished change would make of it.
 
     Nothing without such a change. One that can't be built is never applied, and is
-    left out.
+    left out. The mail sender asks too (#4144), and its login may not read the
+    parish's settings: so the configuration in use is its own stored document,
+    checked by its digest, and not the tables made from it.
     """
-    from .request_admission import intake_base
+    from .authority import parse_version
+    from .configuration_schema import validator_for
+    from .content_trust import trusted_content
     from .request_models import ConfigurationChangeRequest
     from .request_patch import build_candidate
     from .runtime_models import SystemConfiguration
@@ -422,7 +426,15 @@ def queued_documents():
     queue = [] if runtime is None else list(_queue(runtime))
     if not queue:
         return []
-    _, base = intake_base(runtime.active_configuration.digest)
+    active = runtime.active_configuration
+    # Its texts were checked under the rules in force when it was applied.
+    with trusted_content():
+        base = parse_version(
+            active.canonical_document,
+            validate_sections=validator_for(active.validation_schema),
+        )
+    if base.digest != active.digest:
+        raise ConfigError("The configuration in use differs from its digest.")
     documents = [base.document()]
     for request in ConfigurationChangeRequest.objects.filter(pk__in=queue):
         try:

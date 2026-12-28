@@ -1937,6 +1937,15 @@ automation session named.
   arrived can't be sent again: its page draws that answer unavailable, and a
   `post` of it is refused (`stale_version`, with the new reason
   `report_paused`). Record it as not sent; the resume makes the report again.
+  Gone since #4128: that `post` is accepted again, and nothing gives the reason
+  `report_paused` any more.
+- `pk-page/1` (#4137): a change of meaning, kept on version 1. In Production a
+  `post` that sends a failed report email again is refused as `not_available`, with
+  the new reason `recipient_leaving`, while a change to the report or to Users that
+  takes its recipient off the report, or deletes it, waits to be applied. A bulk review
+  leaves such emails out and says how many; with no other email it is refused in the
+  same way. Since #4144 the same holds for sending again a report email that is Not
+  sure it arrived; the answers that settle it are accepted as before.
 - `pk-page/1` (#4139): a change of meaning, kept on version 1. The Mail queue
   offers `stop_preview` too while all that is left of a send are emails still
   tried at an address that refused them for now, and the preview counts them.

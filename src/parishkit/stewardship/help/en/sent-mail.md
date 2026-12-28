@@ -57,11 +57,11 @@ Not sent), and Still sending those still on their way.
   many at once](help:sent-mail#bulk).
 - Still sending: on its way. Nothing is needed unless its line says Warning.
   The words in brackets say where it is: queued, waiting to retry, or being
-  handed to the mail service. A Family email that waits for something else
+  handed to the mail service. An email that waits for something else often
   [says what](help:sent-mail#held).
 - Not sent (cancelled): cancelled before it was sent. Its page says when the
   Family was missing from ParishSoft or had no working address, and what it
-  gets next.
+  gets next, or why a report email was cancelled.
 
 A mark such as "1 address refused" means the mail service refused one of the
 Family's addresses for good, or that one was reported bounced. The email can
@@ -71,7 +71,7 @@ The mark opens the Family's [refused addresses](page:delivery_refusals). The
 Review refused addresses link under the heading counts the ones not yet
 resolved. [How campaign mail works](help:how-campaign-mail-works#results) says more.
 
-## When a Family email waits {#held}
+## When an email waits {#held}
 
 A confirmation, invitation or reminder can stay Still sending because something
 holds it. Its row and its page say what, and link where to act.
@@ -100,6 +100,12 @@ being sent, usually end by themselves within a minute or two. While
 [mail is paused](page:delivery_control), every campaign email waits. After going
 live, [Production activation](page:production_progress) shows whether the mail
 already due is still being prepared.
+
+A report email waits while a change to the report or to Users that takes its
+recipient off the report, or deletes it, is still to be applied. Then it is
+cancelled. The other recipients' emails go out as usual.
+
+If it still waits after 20 minutes, ask your IT person why the change isn't applied.
 
 If a Family calls about a missing confirmation, find the Family here and read the
 line under Delivery. The Family's answers are saved whether or not the email has
@@ -155,6 +161,9 @@ Send again and Try again now wait while a change to the campaign's emails, their
 dates or the sender's settings is waiting to be applied, or the emails would go out
 without it. The message names the change.
 
+They leave out a report email if a waiting change to the report or to Users takes
+its recipient off the report, or deletes it. The message says how many.
+
 Each action shows how many emails it covers and asks for a note. Nothing
 changes until you confirm it. Each email is then checked on its own. One that
 changed since, or whose Family has answered, is skipped, and the page says why.
@@ -179,7 +188,12 @@ Once that is applied, open the email's page again. If the change was to this
 email's own text or date, Families still owed it get the new one by themselves. If
 you can still choose Yes, send it again.
 
-An email marked Not sure it arrived never waits for a change.
+A report email can't be sent again while a waiting change to the report or to Users
+takes its recipient off the report, or deletes it. The emails to recipients who stay
+still can.
+
+An email marked Not sure it arrived waits for no other change, and you can still
+say whether it was sent.
 
 [One email goes to all of a Family's addresses at
 once](help:how-campaign-mail-works#send), so each address shows what the
