@@ -433,6 +433,13 @@ def test_cannot_tell_yet_names_the_way_out_when_others_wait(purpose, refusal, wa
     assert html.count("It stays Not sure it arrived.") == 1
     assert ("Leave it so, unless" in html) is (way_out is not None)
     assert way_out is None or way_out in html
+    # A failed email, or a release after the campaign, may wait for the change
+    # that this one holds (#4122).
+    holds_a_change = purpose == "admin_report" or refusal in {
+        "campaign_ended",
+        "invitation_after_reminder",
+    }
+    assert ("halted or a change to the emails waits." in html) is holds_a_change
 
 
 @pytest.mark.parametrize(

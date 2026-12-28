@@ -14,13 +14,33 @@ from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.delivery_admin import authorize
+from parishkit.stewardship.jobs.delivery_resolution import (
+    ChangePending,
+    refuse_overtaking,
+)
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status, enqueue
 
+from .report_email_cohort import losing_recipients
 from .report_email_models import ReportEmailManualRequest
 from .report_email_ownership import TASK_TYPE, refuse_during_go_live
 
 GOING_LIVE = _("Go-live is in progress, so this report email was not sent.")
+
+RECIPIENT_REMOVED_TEXT = _(
+    "A change that deletes this report or takes a recipient out of it is waiting to "
+    "be applied, and the report would still go out as it was. Wait until the change "
+    "is applied, then try again. If it still waits after 20 minutes, ask the server "
+    "operator why."
+)
+
+
+def refuse_removed(definition_id):
+    """Refuse to send the report by hand while a change that takes one of its
+    recipients away is not applied, however old it is: that person must not get it,
+    and nothing can call the email back (#4129)."""
+    if str(definition_id) in losing_recipients():
+        raise ChangePending(text=RECIPIENT_REMOVED_TEXT)
 
 
 def request_send_now(
@@ -32,13 +52,16 @@ def request_send_now(
     *,
     command_id,
     configuration_id,
+    despite=None,
 ):
     """Record one actor-bound Send now and allocate its preparation's task.
 
     ``revision_id`` is the report revision the confirmation named; a
     changed report refuses the request in the database as stale. A new
     request is refused while go-live is in progress
-    (``refuse_during_go_live``).
+    (``refuse_during_go_live``), and while a change to the campaign's email waits,
+    but for the overdue one ``despite`` that the page warned of
+    (``refuse_overtaking``, ``refuse_removed``, #4129).
     """
     identities = (
         user_id,
@@ -64,6 +87,8 @@ def request_send_now(
                 raise ValueError("Send now command is already bound.")
             return _status(TaskRun.objects.get(pk=previous.task_id))
         refuse_during_go_live(campaign_id, GOING_LIVE)
+        refuse_overtaking(campaign_id, despite)
+        refuse_removed(definition_id)
         task = enqueue(
             task_type=TASK_TYPE,
             domain_request_id=command_id,

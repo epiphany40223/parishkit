@@ -4,4 +4,4 @@
   accounts.change_waits.EarlierChange; it is linked when the reader may see its
   status, in a new tab with ``new_tab`` (a review, whose page holds what was
   typed). The name is plain text, since the words are repeated in dialogs.
-{% endcomment %}{% if change.url %}<a href="{{ change.url }}"{% if new_tab %} target="_blank" rel="noopener"{% endif %}>{% translate "An earlier change" %}{% if new_tab %}<span class="visually-hidden"> {% translate "(new tab)" %}</span>{% endif %}</a>{% else %}{% translate "An earlier change" %}{% endif %}, {% if change.author %}{% blocktranslate with name=change.author %}which {{ name }} made at{% endblocktranslate %}{% else %}{% translate "which you made at" %}{% endif %} <time datetime="{{ change.made_at|instant }}" data-local-instant>{{ change.made_at|instant }}</time>,
+{% endcomment %}{% if change.url %}<a href="{{ change.url }}"{% if new_tab %} target="_blank" rel="noopener"{% endif %}>{% translate "An earlier change" %}{% if new_tab %}<span class="visually-hidden"> {% translate "(new tab)" %}</span>{% endif %}</a>{% else %}{% translate "An earlier change" %}{% endif %}, {% include 'stewardship/change-made.html' %}

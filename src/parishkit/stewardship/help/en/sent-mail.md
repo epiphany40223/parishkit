@@ -151,6 +151,10 @@ page. They must all need the same action, so first choose one kind under
 Delivery: "Failed (before it was sent)", "Failed (when it was sent)" or "Not
 sure it arrived". "Failed" lists both kinds.
 
+Send again and Try again now wait while a change to the campaign's emails, their
+dates or the sender's settings is waiting to be applied, or the emails would go out
+without it. The message names the change.
+
 Each action shows how many emails it covers and asks for a note. Nothing
 changes until you confirm it. Each email is then checked on its own. One that
 changed since, or whose Family has answered, is skipped, and the page says why.
@@ -163,6 +167,15 @@ An email's page says at the top whether anything is left to do. A delivered
 email needs nothing. A failed one, or one Not sure it arrived, usually asks a
 question, such as **What did you find?** or **Send it again?**. Each answer
 saves your note under **Admin evidence and decisions** and does one thing.
+
+A failed email can't be sent again while a change to the campaign's emails is
+waiting to be applied, such as a corrected text. Its page names the change.
+
+Once that is applied, open the email's page again. If the change was to this
+email's own text or date, Families still owed it get the new one by themselves. If
+you can still choose Yes, send it again.
+
+An email marked Not sure it arrived never waits for a change.
 
 [One email goes to all of a Family's addresses at
 once](help:how-campaign-mail-works#send), so each address shows what the

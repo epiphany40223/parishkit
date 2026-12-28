@@ -1919,6 +1919,18 @@ automation session named.
 
 - `pk-help/1` (#3805): additive. `topics` lists the help centre's topics, which
   was empty, beside `usage`, and `help TOPIC` prints one, which was exit 2.
+- `pk-page/1` (#4122): a change of meaning, kept on version 1. A `post` that
+  sends a failed email again while a change to the campaign's email waits to be
+  applied is refused as `not_available`, with the new reason `change_waiting`;
+  for a report's email it was `stale_version`. A report's email that is Not sure
+  it arrived is no longer refused for such a change.
+- `pk-page/1` (#4129): a change of meaning, kept on version 1. A report's Send
+  now, and the retry of a failed Family or report preparation, are refused in the
+  same way (`not_available`, reason `change_waiting`), and so is a bulk
+  Continue. Once the change is overdue, the forms of Send now and of the retries
+  have a new field, `despite`, which names it; a saved page without it is refused
+  (`stale_version`). Send now of a report that is about to lose a recipient is
+  refused for as long as that change waits, in Production.
 - `pk-page/1` (#4123): a change of meaning, kept on version 1. While
   Production mail is paused, a scheduled report's email that is Not sure it
   arrived can't be sent again: its page draws that answer unavailable, and a

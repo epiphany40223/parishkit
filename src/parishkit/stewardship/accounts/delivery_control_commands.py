@@ -16,16 +16,19 @@ from parishkit.stewardship.campaigns.family_send_stop import stop_waits
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.jobs.delivery_reads import waiting_emails
 from parishkit.stewardship.jobs.stuck_mail import STUCK_SQL
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
     CONTROL_PREVIEW_MAX_AGE,
+    UserFacingUnavailable,
     load_preview,
     return_link,
 )
 
 from .admin_editing import editable_configuration, principal
+from .change_waits import mail_change, not_applied
 from .content_models import ContentVersion
 from .delivery_forecast import next_due
 from .sessions import sign_in_instant
@@ -158,6 +161,31 @@ class SenderCheckRequired(StaleRecordError):
     reason in place, instead of the generic "This information changed"
     refusal its parent class would get.
     """
+
+
+class ResumeRefused(UserFacingUnavailable):
+    """Resume waits for something that a person can see and act on (#4111), or a
+    release of held messages does (#4122).
+
+    ``blocks`` says what (``_resume_blocks``, ``_release_blocks``). The Pause and
+    resume mail page catches this and draws itself again with those words, which its
+    unavailable Preview resume has too, instead of "This information changed". Its
+    own words are for the plain error page, when that page can't be drawn.
+    """
+
+    default_reason = "resume_refused"
+
+    def __init__(self, blocks):
+        """Keep what stands in the way beside the plain words."""
+        release = any(block.get("release") for block in blocks)
+        super().__init__(
+            _("Nothing was released: something has to be done first.")
+            if release
+            else _("Mail was not resumed: something has to be done first."),
+            fix=_("Open Pause and resume mail to see what."),
+            title=_("Nothing was released") if release else _("Mail was not resumed"),
+        )
+        self.blocks = blocks
 
 
 def _current(request, service, campaign_id, *, passive=False):
@@ -385,6 +413,80 @@ def _resume_available(campaign):
     return _prestart_resume(campaign) or _family_resume(campaign)
 
 
+# What ends by itself, so that the page says to wait a minute.
+_PASSING = frozenset({"submitting", "family"})
+
+
+def _resume_blocks(campaign, current, reader_id, recovery=None):
+    """What stands in the way of Resume now, and the waiting change if any.
+
+    Each block is a ``kind`` that ``resume-blocks.html`` has the words for, with
+    their values. ``current`` is the inventory: Production waits for every email
+    still being sent or Not sure it arrived. A confirmed change to the campaign's
+    email that is not applied yet is one too, also in Testing: the held email
+    would go out without it. One that is ``overdue`` may never be applied, so it
+    blocks nothing; the page warns of it instead. ``recovery`` holds the overdue
+    plans' impacts (``family``, ``digests``), which wait while an email or a report
+    is still being prepared; an email named already explains theirs. The reports'
+    block has its own words for how long (#4132): its ``waits`` are the earlier
+    emails that a report waits for until a person settles them. ``minute``
+    marks the last block to wait a minute for, so the page says that once: also a
+    change whose status this reader can't watch.
+    """
+    blocks = []
+    if not _testing(campaign):
+        blocks = [
+            {"kind": kind, "count": current[kind]}
+            for kind in ("submitting", "unknown")
+            if current[kind]
+        ]
+    settled = not blocks
+    change = mail_change(campaign, reader_id)
+    if change is not None and not change.overdue:
+        # An email that is counted above needs no second sentence.
+        blocks.append({"kind": "change", "wait": change, "alone": settled})
+    if settled:
+        blocks += [
+            {"kind": kind, "count": impact["blocked"]}
+            for kind, impact in (recovery or {}).items()
+            if impact["blocked"]
+        ]
+        if blocks and blocks[-1]["kind"] == "digests" and reader_id is not None:
+            blocks[-1]["waits"] = waiting_emails(reader_id)
+    passing = [
+        block
+        for block in blocks
+        if block["kind"] in _PASSING
+        or (block["kind"] == "change" and not block["wait"].earlier.url)
+    ]
+    if passing:
+        passing[-1]["minute"] = True
+    return blocks, change
+
+
+def _release_blocks(campaign, reader_id):
+    """``_resume_blocks`` for the release of a closed campaign's held messages:
+    only a confirmed change to its email, which they would go out without (#4122)."""
+    change = mail_change(campaign, reader_id)
+    if change is None or change.overdue:
+        return [], change
+    return [{"kind": "change", "wait": change, "alone": True, "release": True}], change
+
+
+def _recovery(selection):
+    """The overdue plans' impacts in a resume's ``selection``, if it has any."""
+    return {
+        name: selection[name] for name in ("family", "digests") if name in selection
+    }
+
+
+def _refuse_blocked(blocks):
+    """Refuse a preview or a confirmation of Resume, or of a release, while
+    something blocks it."""
+    if blocks:
+        raise ResumeRefused(blocks)
+
+
 def _action_available(campaign, action):
     """Keep post-close resolution separate from ordinary live resume."""
     if action == "pause":
@@ -410,13 +512,14 @@ def _clears_pause(current, types):
     )
 
 
-def resolution_choices(current, proof, failed=None):
+def resolution_choices(current, proof, failed=None, waits=False):
     """The held-message resolutions the page offers, as the server decides them.
 
     The Resolve held messages form offers only what ``_closed_selection``
     would accept for this inventory (#563), so an available Preview means
     the server accepts the choice: a type is listed only while it holds
-    messages; Release needs a passed provider and sender check; Cancel
+    messages; Release needs a passed provider and sender check, and no change
+    to the campaign's email that ``waits`` to be applied (#4122); Cancel
     leaves out types with mail still being handed to the mail service or
     not sure it arrived (``cancellable``); Clear needs a pause that clears
     with no type selected (``_clears_pause``). Report preparation is known
@@ -446,7 +549,8 @@ def resolution_choices(current, proof, failed=None):
             )
     return {
         "types": types,
-        "release": bool(types) and bool(proof and proof.get("ready")),
+        "release": bool(types) and bool(proof and proof.get("ready")) and not waits,
+        "waits": waits,
         "cancel": any(item["cancellable"] for item in types),
         "uncancellable": [item["label"] for item in types if not item["cancellable"]],
         "clear": _clears_pause(current, []),
@@ -533,12 +637,12 @@ def digest_recovery_impact(campaign_id):
 def page(request, service, campaign_id):
     """Passive status does not refresh idle expiry or perform provider requests."""
     with work_transaction():
-        _, runtime, campaign = _current(request, service, campaign_id, passive=True)
+        actor, runtime, campaign = _current(request, service, campaign_id, passive=True)
         return {
             "campaign": campaign,
             "cautions": CAUTIONS,
             "coverage_labels": COVERAGE_LABELS,
-            **controls(campaign, runtime),
+            **controls(campaign, runtime, actor.identity),
             "test_template": ContentVersion.objects.filter(
                 configuration_id=runtime.active_configuration_id,
                 campaign_id=campaign_id,
@@ -551,7 +655,7 @@ def page(request, service, campaign_id):
         }
 
 
-def controls(campaign, runtime):
+def controls(campaign, runtime, reader_id=None):
     """The page's count-only status of the current campaign's mail.
 
     Request-free: the page (``page``) reads the inventory, sender check,
@@ -560,25 +664,53 @@ def controls(campaign, runtime):
     the transaction; the recovery impacts are read only while paused, as the
     page shows them only then. ``inventory`` is the shown one
     (``shown_inventory``); the choices come from the inventory itself.
+    ``resume_blocks`` and ``resume_change`` are ``_resume_blocks`` for
+    ``reader_id``, read only while Resume is offered; ``release_change`` is the
+    change that a release of held messages would miss, read only while they can be
+    resolved; ``lost_changes`` are those that ended Not applied since the pause
+    (``not_applied``, #4122).
     """
     current, failed = read_inventory(campaign.pk)
     # Testing (#531) has no sender check and no overdue recovery: its resume
     # is ready exactly while paused and releases every held message.
     testing = runtime.mode == "testing"
     proof = _testing_health(campaign) if testing else health(campaign.pk)
-    recovery = campaign.delivery_paused and not testing
+    recovery = {}
+    if campaign.delivery_paused and not testing:
+        recovery = {
+            "family": family_recovery_impact(campaign.pk),
+            "digests": digest_recovery_impact(campaign.pk),
+        }
+    resume, blocks, change = _resume_available(campaign), [], None
+    if resume:
+        # Before the start nothing is overdue, so no plan can wait.
+        plans = {} if _prestart_resume(campaign) else recovery
+        blocks, change = _resume_blocks(campaign, current, reader_id, plans)
+    resolve, waits, release_change = _action_available(campaign, "resolve"), [], None
+    if resolve:
+        waits, release_change = _release_blocks(campaign, reader_id)
     return {
         "available": _available(campaign, runtime),
         "testing": testing,
-        "resume_available": _resume_available(campaign),
+        "resume_available": resume,
+        "resume_blocks": blocks,
+        # The same reason for the page's "Overdue report emails" (#4132).
+        "report_block": next(
+            (block for block in blocks if block["kind"] == "digests"), None
+        ),
+        "resume_change": change,
         "resume_waits": _resume_waits(campaign),
-        "resolve_available": _action_available(campaign, "resolve"),
+        "resolve_available": resolve,
+        "release_change": release_change,
+        "lost_changes": not_applied(campaign, reader_id)
+        if campaign.delivery_paused
+        else [],
         "inventory": shown_inventory(current, failed),
-        "resolution": resolution_choices(current, proof, failed),
+        "resolution": resolution_choices(current, proof, failed, bool(waits)),
         "next_due": next_due(campaign, _now()),
         "health": proof,
-        "family_recovery": family_recovery_impact(campaign.pk) if recovery else None,
-        "digest_recovery": digest_recovery_impact(campaign.pk) if recovery else None,
+        "family_recovery": recovery.get("family"),
+        "digest_recovery": recovery.get("digests"),
     }
 
 
@@ -634,33 +766,29 @@ def _preview(
         raise ValueError("Enter a delivery-control reason of at most 1,024 characters.")
     with work_transaction():
         actor, runtime, campaign = _current(request, service, campaign_id)
+        if action == "resume" and _resume_waits(campaign):
+            raise ResumeRefused([{"kind": "catchup"}])
         if not _available(campaign, runtime) or not _action_available(campaign, action):
             raise StaleRecordError("This delivery control is not currently available.")
         selected = {}
         current = inventory(campaign_id)
-        if action == "resume" and _testing(campaign):
+        if action == "resume":
+            selected = _resume_selection(campaign)
+            _refuse_blocked(
+                _resume_blocks(campaign, current, actor.identity, _recovery(selected))[
+                    0
+                ]
+            )
             # A Testing resume (#531) needs no sender check, and email still
             # being sent or not sure it arrived keeps its own handling.
-            selected = _resume_selection(campaign)
-        elif action == "resume":
-            if current["submitting"] or current["unknown"]:
-                raise StaleRecordError(
-                    "Resume requires resolved delivery: resolve email still being sent "
-                    "or not sure it arrived first."
-                )
-            if not health(campaign_id)["ready"]:
+            if not _testing(campaign) and not selected["health"]["ready"]:
                 raise SenderCheckRequired("Send a test email first.")
-            selected = _resume_selection(campaign)
-            if selected.get("family", {}).get("blocked"):
-                raise StaleRecordError("Resolve blocked Family groups before resuming.")
-            if selected.get("digests", {}).get("blocked"):
-                raise StaleRecordError(
-                    "Wait for report preparation and resolve uncertain digests first."
-                )
         elif action == "resolve":
             selected = _closed_selection(
                 campaign, current, decision=decision, types=types
             )
+            if decision == "release":
+                _refuse_blocked(_release_blocks(campaign, actor.identity)[0])
         now = _now()
         binding = {
             "key": str(uuid4()),
@@ -776,12 +904,22 @@ def confirm(request, service, campaign_id, *, token):
             max_age=CONTROL_PREVIEW_MAX_AGE,
         )
         current_inventory = inventory(campaign_id)
-        # A sender check that expired or was overtaken by new trouble since
-        # the preview is said in place, not as a changed preview (#1288).
-        releases = binding["action"] == "resume" or (
+        # Under the work order, which recording and applying a change take too:
+        # one confirmed since the preview is seen here, and none can follow
+        # before this commits (#4111).
+        if binding["action"] == "resume" and _resume_available(campaign):
+            _refuse_blocked(
+                _resume_blocks(campaign, current_inventory, actor.identity)[0]
+            )
+        released = (
             binding["action"] == "resolve"
             and binding["selection"].get("decision") == "release"
         )
+        if released and _action_available(campaign, "resolve"):
+            _refuse_blocked(_release_blocks(campaign, actor.identity)[0])
+        # A sender check that expired or was overtaken by new trouble since
+        # the preview is said in place, not as a changed preview (#1288).
+        releases = binding["action"] == "resume" or released
         if (
             releases
             and campaign.delivery_paused

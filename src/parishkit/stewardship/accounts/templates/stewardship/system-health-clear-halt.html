@@ -12,8 +12,8 @@
 
   ``clear`` holds the step's result: ``preview`` (a
   mail_halt_clear.ClearPreview: when the halt began and its kind, the
-  waiting and unsettled emails, whether delivery is also paused, and the
-  signed binding), ``cleared`` (the clear signal just recorded, or the
+  waiting and unsettled emails, whether delivery is also paused, a change to
+  the email that is not applied yet, and the signed binding), ``cleared`` (the clear signal just recorded, or the
   first one when Confirm was repeated; its line carries the outcome marker
   data-pk-outcome="saved", since the answer is not a redirect,
   AUTO-R-018), or ``refused`` (``busy``: a check
@@ -34,6 +34,7 @@
 <li>{% blocktranslate count count=preview.waiting trimmed %}{{ count }} email is waiting to be sent.{% plural %}{{ count }} emails are waiting to be sent.{% endblocktranslate %}</li>
 {% if preview.paused %}<li><strong>{% translate "Mail is also paused by an Administrator." %}</strong> {% translate "Clearing the halt does not resume it; use Pause and resume mail for that." %}</li>{% endif %}
 <li data-clear-unsettled="{{ preview.unsettled }}">{% if preview.unsettled %}{% blocktranslate count count=preview.unsettled trimmed %}{{ count }} email may have arrived and is not settled yet.{% plural %}{{ count }} emails may have arrived and are not settled yet.{% endblocktranslate %} <a href="{% url 'admin:deliveries' %}?state=delivery_unknown">{% translate "Settle them on Sent mail" %}</a>{% else %}{% translate "No email is waiting to be settled." %}{% endif %}</li>
+{% if preview.change %}<li data-clear-change>{% include 'stewardship/system-health-halt-change.html' with wait=preview.change %}</li>{% endif %}
 </ul>
 <p class="reserve-lines-wrap" role="status" data-live-stale-note="{% translate 'This changed since you looked; review it again.' %}"></p>
 <form id="clear-halt-check-form" method="post" action="{% url 'admin:system_health' %}#clear-halt" data-in-place="clear-check" data-in-place-message="{% translate 'Checking the mailbox again.' %}">{% csrf_token %}<input type="hidden" name="token" value="{{ preview.token }}"></form>

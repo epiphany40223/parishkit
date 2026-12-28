@@ -144,8 +144,16 @@ def _choices(**choices):
             f"invitation on the {OUTGOING} page, or the restore hold",
         ),
         (
+            {
+                "available": True,
+                "digest_recovery": _counts(DIGEST, blocked=1),
+                "report_block": {"kind": "digests", "count": 1, "waits": [{}, {}]},
+            },
+            f"{OUTGOING} lists them under",
+        ),
+        (
             {"available": True, "digest_recovery": _counts(DIGEST, blocked=1)},
-            f"deliveries on the {OUTGOING} page, before resuming.",
+            f"deliveries on the {OUTGOING} page.",
         ),
         (
             {

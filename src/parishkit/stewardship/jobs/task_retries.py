@@ -73,7 +73,7 @@ def command_scope(caller, service, actor, *, admit=background_principal):
         raise
 
 
-def retry_preparation_task(store, actor, task_id, *, command_id, kind):
+def retry_preparation_task(store, actor, task_id, *, command_id, kind, despite=None):
     """Retry one selected failed preparation, report email, or start or close.
 
     Runs inside ``command_scope``. ``kind`` is the route's
@@ -81,7 +81,8 @@ def retry_preparation_task(store, actor, task_id, *, command_id, kind):
     task of another type is missing (``TaskRun.DoesNotExist``). A Family
     preparation that is no longer the chain's latest run, other than a replay
     of this command, is stale; the other two services check that themselves.
-    Returns the retry's ``TaskStatus``.
+    ``despite`` is the overdue change that the page warned of
+    (``refuse_overtaking``, #4129). Returns the retry's ``TaskStatus``.
     """
     from parishkit.stewardship.reports.report_email_retry import (
         TASK_TYPES,
@@ -114,6 +115,7 @@ def retry_preparation_task(store, actor, task_id, *, command_id, kind):
         actor.identity,
         task.pk if digest else task.domain_request_id,
         command_id=command_id,
+        despite=despite,
     )
 
 
