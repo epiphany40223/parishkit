@@ -831,8 +831,9 @@ def test_confirmed_unsent_initial_clears_the_real_resume_guard(
             commands.confirm(*item.arguments, token=token)
         accepted_sender_check(item, monkeypatch, tmp_path)
         assert unknown_inventory(item.campaign) == 1
-        with web_login(), pytest.raises(StaleRecordError):
+        with web_login(), pytest.raises(commands.ResumeRefused) as refused:
             commands.preview_resume(*item.arguments, reason="Too early")
+        assert refused.value.blocks == [{"kind": "unknown", "count": 1}]
         message = OutboxMessage.objects.get(pk=status.message_id)
         # Resolution is keyless for confirm_unsent, so no key rings are needed.
         harness = SimpleNamespace(

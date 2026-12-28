@@ -59,6 +59,11 @@ def components(context, admin):
         # failure Resume waits for one, shown unavailable with its reason.
         "resume": {"health": {"ready": True, "required": False}},
         "resume-check": {},
+        # Emails to settle first (#4111): unavailable, with the reason and a link.
+        "resume-blocked": {
+            "health": {"ready": True, "required": False},
+            "resume_blocks": [{"kind": "unknown", "count": 2}],
+        },
         "resolve-ready": {
             "health": {"ready": True},
             "inventory": inventory

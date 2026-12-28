@@ -408,19 +408,58 @@ def _resume_available(campaign):
     return _prestart_resume(campaign) or _family_resume(campaign)
 
 
-def _resume_blocks(campaign, reader_id):
+# What ends by itself, so that the page says to wait a minute.
+_PASSING = frozenset({"submitting", "family", "digests"})
+
+
+def _resume_blocks(campaign, current, reader_id, recovery=None):
     """What stands in the way of Resume now, and the waiting change if any.
 
     Each block is a ``kind`` that ``resume-blocks.html`` has the words for, with
-    their values. A confirmed change to the campaign's email that is not applied
-    yet (#4111) is one, in Testing too: the held email would go out without it.
-    One that is ``overdue`` may never be applied, so it blocks nothing; the page
-    warns of it instead.
+    their values. ``current`` is the inventory: Production waits for every email
+    still being sent or Not sure it arrived. A confirmed change to the campaign's
+    email that is not applied yet is one too, also in Testing: the held email
+    would go out without it. One that is ``overdue`` may never be applied, so it
+    blocks nothing; the page warns of it instead. ``recovery`` holds the overdue
+    plans' impacts (``family``, ``digests``), which wait while an email or a report
+    is still being prepared; an email named already explains theirs. ``minute``
+    marks the last block to wait a minute for, so the page says that once: also a
+    change whose status this reader can't watch.
     """
+    blocks = []
+    if not _testing(campaign):
+        blocks = [
+            {"kind": kind, "count": current[kind]}
+            for kind in ("submitting", "unknown")
+            if current[kind]
+        ]
+    settled = not blocks
     change = mail_change(campaign, reader_id)
-    if change is None or change.overdue:
-        return [], change
-    return [{"kind": "change", "wait": change}], change
+    if change is not None and not change.overdue:
+        # An email that is counted above needs no second sentence.
+        blocks.append({"kind": "change", "wait": change, "alone": settled})
+    if settled:
+        blocks += [
+            {"kind": kind, "count": impact["blocked"]}
+            for kind, impact in (recovery or {}).items()
+            if impact["blocked"]
+        ]
+    passing = [
+        block
+        for block in blocks
+        if block["kind"] in _PASSING
+        or (block["kind"] == "change" and not block["wait"].earlier.url)
+    ]
+    if passing:
+        passing[-1]["minute"] = True
+    return blocks, change
+
+
+def _recovery(selection):
+    """The overdue plans' impacts in a resume's ``selection``, if it has any."""
+    return {
+        name: selection[name] for name in ("family", "digests") if name in selection
+    }
 
 
 def _refuse_blocked(blocks):
@@ -612,9 +651,17 @@ def controls(campaign, runtime, reader_id=None):
     # is ready exactly while paused and releases every held message.
     testing = runtime.mode == "testing"
     proof = _testing_health(campaign) if testing else health(campaign.pk)
-    recovery = campaign.delivery_paused and not testing
-    resume = _resume_available(campaign)
-    blocks, change = _resume_blocks(campaign, reader_id) if resume else ([], None)
+    recovery = {}
+    if campaign.delivery_paused and not testing:
+        recovery = {
+            "family": family_recovery_impact(campaign.pk),
+            "digests": digest_recovery_impact(campaign.pk),
+        }
+    resume, blocks, change = _resume_available(campaign), [], None
+    if resume:
+        # Before the start nothing is overdue, so no plan can wait.
+        plans = {} if _prestart_resume(campaign) else recovery
+        blocks, change = _resume_blocks(campaign, current, reader_id, plans)
     return {
         "available": _available(campaign, runtime),
         "testing": testing,
@@ -627,8 +674,8 @@ def controls(campaign, runtime, reader_id=None):
         "resolution": resolution_choices(current, proof, failed),
         "next_due": next_due(campaign, _now()),
         "health": proof,
-        "family_recovery": family_recovery_impact(campaign.pk) if recovery else None,
-        "digest_recovery": digest_recovery_impact(campaign.pk) if recovery else None,
+        "family_recovery": recovery.get("family"),
+        "digest_recovery": recovery.get("digests"),
     }
 
 
@@ -684,31 +731,23 @@ def _preview(
         raise ValueError("Enter a delivery-control reason of at most 1,024 characters.")
     with work_transaction():
         actor, runtime, campaign = _current(request, service, campaign_id)
+        if action == "resume" and _resume_waits(campaign):
+            raise ResumeRefused([{"kind": "catchup"}])
         if not _available(campaign, runtime) or not _action_available(campaign, action):
             raise StaleRecordError("This delivery control is not currently available.")
         selected = {}
         current = inventory(campaign_id)
         if action == "resume":
-            _refuse_blocked(_resume_blocks(campaign, actor.identity)[0])
-        if action == "resume" and _testing(campaign):
+            selected = _resume_selection(campaign)
+            _refuse_blocked(
+                _resume_blocks(campaign, current, actor.identity, _recovery(selected))[
+                    0
+                ]
+            )
             # A Testing resume (#531) needs no sender check, and email still
             # being sent or not sure it arrived keeps its own handling.
-            selected = _resume_selection(campaign)
-        elif action == "resume":
-            if current["submitting"] or current["unknown"]:
-                raise StaleRecordError(
-                    "Resume requires resolved delivery: resolve email still being sent "
-                    "or not sure it arrived first."
-                )
-            if not health(campaign_id)["ready"]:
+            if not _testing(campaign) and not selected["health"]["ready"]:
                 raise SenderCheckRequired("Send a test email first.")
-            selected = _resume_selection(campaign)
-            if selected.get("family", {}).get("blocked"):
-                raise StaleRecordError("Resolve blocked Family groups before resuming.")
-            if selected.get("digests", {}).get("blocked"):
-                raise StaleRecordError(
-                    "Wait for report preparation and resolve uncertain digests first."
-                )
         elif action == "resolve":
             selected = _closed_selection(
                 campaign, current, decision=decision, types=types
@@ -832,7 +871,9 @@ def confirm(request, service, campaign_id, *, token):
         # one confirmed since the preview is seen here, and none can follow
         # before this commits (#4111).
         if binding["action"] == "resume" and _resume_available(campaign):
-            _refuse_blocked(_resume_blocks(campaign, actor.identity)[0])
+            _refuse_blocked(
+                _resume_blocks(campaign, current_inventory, actor.identity)[0]
+            )
         # A sender check that expired or was overtaken by new trouble since
         # the preview is said in place, not as a changed preview (#1288).
         releases = binding["action"] == "resume" or (

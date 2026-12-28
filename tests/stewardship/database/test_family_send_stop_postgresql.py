@@ -1433,6 +1433,12 @@ def test_live_delivery_can_be_paused_during_go_lives_catch_up(
         page = admin.get(path)
         assert page.context["resume_waits"] and not page.context["resume_available"]
         assert 'id="resume-unavailable-reason"' in page.content.decode()
+        # Sent anyway, the preview is refused in the same words (#4111).
+        refused = step(action="preview_resume", reason="Too early")
+        assert refused.status_code == 409
+        said = "Resume is available once all mail is prepared after going live."
+        assert refused.content.decode().count(said) == 2
+        assert "This information changed" not in refused.content.decode()
         finish()
         page = admin.get(path)
         assert page.context["resume_available"] and not page.context["resume_waits"]

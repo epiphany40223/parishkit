@@ -903,8 +903,9 @@ def test_confirmed_unsent_receipt_clears_the_resume_guard(
         assert unknown_inventory(item.campaign) == 1
         if not closed:
             accepted_sender_check(item, monkeypatch, tmp_path)
-            with web_login(), pytest.raises(StaleRecordError):
+            with web_login(), pytest.raises(commands.ResumeRefused) as refused:
                 commands.preview_resume(*item.arguments, reason="Too early")
+            assert refused.value.blocks == [{"kind": "unknown", "count": 1}]
     clock = starts + timedelta(hours=2)
     if closed:
         close_campaign(item.campaign, uuid4())

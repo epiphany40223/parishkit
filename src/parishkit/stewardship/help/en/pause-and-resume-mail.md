@@ -29,8 +29,12 @@ once mail is resumed, [try them again](help:sent-mail#bulk) on Sent mail.
 
 ## Resume {#resume}
 
-Choose **Preview resume**. In Testing mode it releases everything held to the
-Testing recipient, with no test email first. In Production, first settle any
+Choose **Preview resume**. If it is unavailable, the page says what to do first.
+If it keeps saying that a report is being prepared, look for a failed report on
+[Background work](page:background) and choose "Retry report work".
+
+In Testing mode it releases everything held to the Testing recipient, with no
+test email first. In Production, first settle any
 email marked Not sure it arrived on [Sent mail](page:deliveries). If the page
 asks for a sender check, send a test email first: once it is accepted, you
 have 30 minutes to resume.

@@ -10,8 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 from django.template.loader import render_to_string
+from django.urls import reverse
 
 from parishkit.stewardship.accounts import change_waits
+from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.accounts.change_waits import (
     EarlierChange,
@@ -69,7 +71,8 @@ def reason(html):
 
 def change(wait):
     """The block that a waiting change makes."""
-    return {"kind": "change", "wait": wait}
+    block = {"kind": "change", "wait": wait, "alone": True}
+    return block | ({} if wait.earlier.url else {"minute": True})
 
 
 @pytest.mark.parametrize(
@@ -118,6 +121,82 @@ def test_the_reason_joins_a_missing_sender_check():
     )
 
 
+MINUTE = "Wait a minute, then open this page again."
+FAILED = (
+    "If it still says so, look for a failed report on Background work and choose "
+    "Retry report work."
+)
+
+
+@pytest.mark.parametrize(
+    ("kind", "one", "many"),
+    [
+        (
+            "unknown",
+            "1 email is marked Not sure it arrived. Settle it on Sent mail before you "
+            "resume.",
+            "1,234 emails are marked Not sure it arrived. Settle them on Sent mail "
+            "before you resume.",
+        ),
+        (
+            "submitting",
+            f"1 email is still being handed to the mail service. {MINUTE}",
+            f"1,234 emails are still being handed to the mail service. {MINUTE}",
+        ),
+        (
+            "family",
+            f"The email of 1 Family is still being prepared or sent. {MINUTE}",
+            f"The emails of 1,234 Families are still being prepared or sent. {MINUTE}",
+        ),
+        (
+            "digests",
+            f"1 report is still being prepared. {MINUTE} {FAILED}",
+            f"1,234 reports are still being prepared. {MINUTE} {FAILED}",
+        ),
+    ],
+)
+def test_each_known_refusal_is_said_before_the_button_is_pressed(kind, one, many):
+    """With a count, and where to act: Sent mail's list of the emails to settle."""
+    for count, words in ((1, one), (1234, many)):
+        block = {"kind": kind, "count": count, "minute": kind != "unknown"}
+        html = page(resume_blocks=[block])
+        assert reason(html) == words
+        again = f'<a href="{reverse("admin:delivery_control")}">open this page again'
+        assert (again in html) == (kind != "unknown")
+        failed = f"{reverse('admin:background')}?state=failed"
+        assert (failed in html) == (kind == "digests")
+        link = f"{reverse('admin:deliveries')}?state=needs_review&amp;mode=production"
+        assert (link in html) == (kind == "unknown")
+
+
+def test_the_page_says_to_wait_a_minute_once(monkeypatch):
+    """After the last thing that ends by itself, however many there are."""
+    wait = MailWait(known=False, earlier=EarlierChange(AT))
+    monkeypatch.setattr(commands, "mail_change", lambda campaign, reader_id: wait)
+    monkeypatch.setattr(commands, "_testing", lambda campaign: False)
+    none = {"submitting": 0, "unknown": 0}
+    plans = {"family": {"blocked": 2}, "digests": {"blocked": 1}}
+    blocks, _ = commands._resume_blocks(None, none, "reader", plans)
+    assert reason(page(resume_blocks=blocks)) == (
+        f"{WAITS} The emails of 2 Families are still being prepared or sent. "
+        f"1 report is still being prepared. {MINUTE} {FAILED}"
+    )
+    blocks, _ = commands._resume_blocks(None, none | {"submitting": 1}, "reader", plans)
+    assert reason(page(resume_blocks=blocks)) == (
+        f"1 email is still being handed to the mail service. {WAITS} {MINUTE}"
+    )
+
+
+def test_an_email_that_holds_the_change_is_named_once():
+    """Counted in its own sentence, it is not the change's reason again."""
+    wait = MailWait(1, "/email", earlier=EarlierChange(AT, url="/it"))
+    blocks = [{"kind": "unknown", "count": 1}, change(wait) | {"alone": False}]
+    assert reason(page(resume_blocks=blocks)) == (
+        "1 email is marked Not sure it arrived. Settle it on Sent mail before you "
+        f"resume. {WAITS} {APPLIED}"
+    )
+
+
 @pytest.mark.parametrize("previewed", [False, True])
 @pytest.mark.parametrize("url", ["/it", ""])
 def test_an_overdue_change_warns_and_lets_mail_go(previewed, url):
@@ -138,7 +217,8 @@ def test_an_overdue_change_warns_and_lets_mail_go(previewed, url):
     assert plain(notice) == (
         "A change to the campaign's emails, their dates or the sender's settings, "
         "which Example, Pat made at TIME, has still not been applied. If you resume "
-        "now, email goes out without it. To have it go out with the change, ask the server operator why it is not "
+        "now, email goes out without it. To have it go out with the change, ask the "
+        "server operator why it is not "
         f"applied, and {until}"
     )
     before, _, after = html.partition("Resume preview")

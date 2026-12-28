@@ -70,7 +70,8 @@ site: use the bulletin or your usual parish email. For the other Families:
 3. Correct the text on [Pages and emails](page:content_catalog), under
    **Emails**. Wait until the change says Applied. If it waits, it says why.
    Another mistake? Correct it only after that.
-4. Go back, choose **Preview resume** and confirm. They get the new text.
+4. Go back, choose **Preview resume** and confirm. They get the new text. If the
+   button is unavailable, the page says what is still missing.
 
 - **The reply address is wrong:** pause, correct **Reply-to address** on
   [Outgoing email addresses](page:integration_settings/email), send the test

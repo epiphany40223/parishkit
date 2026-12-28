@@ -23,7 +23,6 @@ from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.reports.report_email_models import ReportEmailRecipient
-from parishkit.stewardship.storage import StaleRecordError
 
 from .campaign_builders import campaign_clock
 from .family_mail_builders import claim
@@ -90,8 +89,10 @@ def test_prepared_report_resume_keeps_accepted_recipient_delivery(
             )
             commands.confirm(*item.arguments, token=token)
         accepted_sender_check(item, monkeypatch, tmp_path)
-        with web_login(), pytest.raises(StaleRecordError, match="report preparation"):
+        with web_login(), pytest.raises(commands.ResumeRefused) as early:
             commands.preview_resume(*item.arguments, reason="Too early")
+        [block] = early.value.blocks
+        assert block["kind"] == "digests" and block["count"]
         for status in statuses:
             execute(status)
         with web_login():
@@ -188,9 +189,10 @@ def test_prepared_report_resume_keeps_accepted_recipient_delivery(
         accepted_sender_check(item, monkeypatch, tmp_path)
         with web_login():
             assert commands.digest_recovery_impact(item.campaign.pk)["blocked"] == 1
-            with pytest.raises(StaleRecordError, match="resolved delivery"):
+            with pytest.raises(commands.ResumeRefused) as unsure:
                 commands.preview_resume(
                     *item.arguments, reason="Must not resend uncertain mail"
                 )
+            assert unsure.value.blocks == [{"kind": "unknown", "count": 1}]
         replacement = OutboxMessage.objects.get(pk=replacement.pk)
         assert replacement.state == "delivery_unknown" and replacement.attempt == 1

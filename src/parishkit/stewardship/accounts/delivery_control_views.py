@@ -118,11 +118,11 @@ def _refused(request, service, campaign_id, error, **refusal):
     or a resume met something that has to be done first (#4111).
 
     Nothing was done. The page says so (``refusal`` is the context of its words)
-    and its form keeps what was typed, but not the preview: the change being
-    applied may be one that a preview does not outlive. No page can be drawn
-    while the settings file is ahead of the database, so the drawing (never the
-    action) is tried again for at most ``WEB_HOLD_SECONDS``; then the plain
-    error page says the same.
+    and its form, if it is still offered, keeps what was typed, but not the
+    preview: the change being applied may be one that a preview does not
+    outlive. No page can be drawn while the settings file is ahead of the
+    database, so the drawing (never the action) is tried again for at most
+    ``WEB_HOLD_SECONDS``; then the plain error page says the same.
     """
 
     def drawn():

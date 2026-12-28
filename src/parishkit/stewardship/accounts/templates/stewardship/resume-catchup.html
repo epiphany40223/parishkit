@@ -1,0 +1,3 @@
+{% load i18n %}{% comment %}
+  Why mail can't be resumed while go-live's catch-up is unfinished (#3722).
+{% endcomment %}{% url 'admin:production_progress' as progress_url %}{% blocktranslate trimmed %}Resume is available once all mail is prepared after going live. <a href="{{ progress_url }}">Production activation</a> shows progress.{% endblocktranslate %}

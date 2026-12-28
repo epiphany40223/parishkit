@@ -213,3 +213,23 @@ def test_resume_waits_for_a_needed_sender_check(page, component_origin):
     assert (
         "A sender check is needed" in page.locator("#sender-check-reason").inner_text()
     )
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_resume_waits_for_emails_to_settle(page, component_origin, width):
+    """The unavailable Preview resume says what to settle, and links where, without
+    a reason field to fill in for nothing or a page that scrolls sideways (#4111)."""
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(component_origin + "/delivery-resume-blocked")
+    control = page.get_by_role("button", name="Preview resume")
+    visible(control)
+    assert control.get_attribute("aria-disabled") == "true"
+    assert page.locator('input[value="preview_resume"]').count() == 0
+    reason = page.locator("#" + control.get_attribute("aria-describedby"))
+    visible(reason)
+    assert "2 emails are marked Not sure it arrived." in reason.inner_text()
+    link = reason.get_by_role("link", name="Sent mail")
+    assert link.get_attribute("href").endswith("?state=needs_review&mode=production")
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )

@@ -9644,15 +9644,21 @@ that email was settled.
   changes and the person confirmed the numbers they saw; and a hint without a
   refusal, since an email can't be called back.
 
-Resume is refused
+In Production Resume is also refused
 while any message is still being handed to the mail service or not sure it
-arrived (resolve those first, as above), while a Family group is blocked or a
+arrived (resolve those first, as above), while a Family's email or a
 report is still being prepared, and, after a direct activation, until the
 [activation catch-up](../background-processing/spec.md#activation-catch-up)
-has finished. Until then Preview resume is shown unavailable, with that
-reason and a link to Production activation, which shows the catch-up's
-progress and offers its Retry
-([#3722](https://github.com/epiphany40223/parishkit/issues/3722)). Resuming
+has finished
+([#3722](https://github.com/epiphany40223/parishkit/issues/3722)). Preview
+resume is unavailable for each of these too, with every reason that is known,
+with where to act if a person can: Sent mail's list of the emails to settle,
+Background work, where a report whose preparation failed for good is retried, or
+Production activation, which shows the catch-up's progress and offers its
+Retry. The others end by themselves, so the page says to wait a minute. A preview sent anyway is refused with the same words, never with "This
+information changed"
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). That answer
+stays for a confirmation whose numbers did change. Resuming
 before the campaign starts has no recovery plan,
 because no campaign email is due yet. Under Campaign and
 affected-work locks, it applies the normal overdue Family-mail/report-email coalescing
