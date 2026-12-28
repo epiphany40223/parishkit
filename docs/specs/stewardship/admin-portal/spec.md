@@ -183,7 +183,8 @@ sign-in's retry opens the Admin home, unless only its callback was busy. Only a
 GET is redirected, so nothing
 posted is ever replayed. Scripts and in-place controls keep the typed 403
 refusal, which the Admin base's session-ended dialog answers with its single
-Sign in again button. A form POST's page that shows the refusal offers
+Sign in again button, which opens a new tab; the page behind the dialog is
+[hidden meanwhile](../architecture/spec.md#identity-and-session-security). A form POST's page that shows the refusal offers
 exactly one sign-in link, returning to the page the form was posted from
 (its same-origin Referer, else the Admin home), and no "Return to the
 previous page" or "Go to Home" button, since every other page would
@@ -3300,7 +3301,8 @@ The Background work poll also carries what the
 needs. Family heartbeat and Admin background-indicator polling are presence-only
 requests: neither refreshes the authenticated session's idle-expiry timestamp.
 When the Admin session has ended, an indicator poll is refused and the page
-stops polling rather than repeating the refused request. Any Admin request made
+stops polling rather than repeating the refused request, until the same person
+is signed in again. Any Admin request made
 without a current session is refused with a plain explanation that the sign-in
 has ended and a link to sign in again, never a missing-capability message.
 The distinct Family activity-keepalive behavior is defined by the

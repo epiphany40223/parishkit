@@ -70,8 +70,12 @@ def portal_chrome(request):
     if configuration is None:
         return {}
     admin = allows(actor, Capability.CONFIGURE)
-    # Whether the page says once whose session this is (#4024).
-    still = {"still_signed_in": still_signed_in(request)}
+    # Whether the page says once whose session this is (#4024), and whose page
+    # it is, which its session dialog compares with later answers (#4061).
+    still = {
+        "still_signed_in": still_signed_in(request),
+        "user": str(actor.identity),
+    }
     if configuration.restore_review_required and admin:
         # Before setup's: the access gate checks a restore review first too.
         chrome = _review_chrome(request, actor, configuration, session)

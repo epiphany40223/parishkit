@@ -253,6 +253,8 @@ from .weekly_components import components as weekly_components
 # The default Ministry leader roles a new campaign starts with (#922).
 LEADER_ROLES = ["Chairperson", "Staff"]
 NOW = datetime(2026, 9, 10, 12, tzinfo=UTC)
+# Whose session the ordinary Admin component pages are drawn for (#4061).
+PAGE_USER = "00000000-0000-4000-8000-000000004061"
 # A scheduled full refresh two hours past due, with none running (#510).
 LATE_REFRESH = FullRefreshStatus(
     NOW - timedelta(hours=4),
@@ -680,6 +682,7 @@ def component_responses():
         # The person at the sidebar's foot, as every signed-in page has it
         # (#2663).
         "account": {"name": "Example, Morgan", "initial": "E", "role": "Administrator"},
+        "user": PAGE_USER,
         "server_now": NOW,
         "idle_deadline": NOW + timedelta(hours=1),
         "absolute_deadline": NOW + timedelta(hours=12),
@@ -2734,6 +2737,12 @@ def component_origin(component_responses):
             answer with a redirect.
             """
             path = self.path if self.path in responses else canonical(self.path)
+            if path == "/admin/session/status":
+                # Every Admin page may ask (#4061). It says nothing here, so
+                # the page keeps its own deadlines, and is no failed request.
+                self.send_response(204)
+                self.end_headers()
+                return
             if path in SETUP_ORDER_REDIRECTS:
                 # A page address the real view redirects (#1505); Playwright
                 # cannot fulfil a redirect from a route on every engine.

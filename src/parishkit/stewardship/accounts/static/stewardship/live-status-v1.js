@@ -260,6 +260,10 @@
   // The regions a watcher is following now, so a settled region's re-check
   // when shown (data-live-recheck-shown) never starts a second watcher.
   const watched = new WeakSet();
+  // The regions whose check was refused, each with what a
+  // data-live-refused template took the place of (or null): all go on when
+  // the same person signs in again (session-v1.js, #4061).
+  const denied = new Map();
   const announcerFor = (name) => [...document.querySelectorAll("[data-live-announcer]")]
     .find((node) => node.getAttribute("data-live-announcer") === name);
   // Read out ``region``'s coarse status when it differs from the last one.
@@ -277,6 +281,7 @@
   const watch = (region, now = false, once = false) => {
     if (!region || (!once && !region.hasAttribute("data-live-pending"))) return;
     watched.add(region);
+    denied.delete(region);
     // This watcher's page-wide listeners, removed when it stops.
     const listening = new AbortController();
     const signal = listening.signal;
@@ -965,6 +970,8 @@
 
     async function check() {
       if (stopped || gone() || inFlight || document.visibilityState !== "visible") return;
+      // The page is hidden; parishkit:signed-in checks at once.
+      if (document.documentElement.hasAttribute("data-signed-out")) return;
       inFlight = true;
       asked = Date.now();
       const { url: source, slow } = address();
@@ -1028,6 +1035,9 @@
           // Signed out, no longer allowed, gone, or refused as a bad request
           // (such as Slack turned off): retrying cannot help.
           const settled = region.querySelector("template[data-live-refused]");
+          denied.set(region, settled && {
+            nodes: [...region.childNodes], state: region.getAttribute("data-live-state") });
+          document.dispatchEvent(new Event("parishkit:session-doubt"));
           if (settled) {
             region.replaceChildren(settled.content.cloneNode(true));
             region.removeAttribute("data-live-pending");
@@ -1110,6 +1120,10 @@
         check();
       }
     }, { signal });
+    document.addEventListener("parishkit:signed-in", () => {
+      window.clearTimeout(timer);
+      check();
+    }, { signal });
     // Check again at once (``now``), or watch from the region's first
     // delay: a stopped watcher hands over to a fresh one. Only a check at
     // once disturbs a watcher that is still running.
@@ -1134,6 +1148,19 @@
       .find((node) => node.getAttribute("data-live-status") === name);
     if (region) restarts.get(region)?.();
   };
+  document.addEventListener("parishkit:signed-in", () => {
+    const regions = [...denied];
+    denied.clear();
+    regions.forEach(([region, before]) => {
+      if (before) {
+        region.replaceChildren(...before.nodes);
+        region.setAttribute("data-live-pending", "");
+        if (before.state === null) region.removeAttribute("data-live-state");
+        else region.setAttribute("data-live-state", before.state);
+      }
+      restarts.get(region)();
+    });
+  });
   // The id of the [data-live-recheck] region whose form was last submitted,
   // until its answer is swapped in.
   let answering = null;

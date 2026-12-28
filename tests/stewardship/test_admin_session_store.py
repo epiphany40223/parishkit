@@ -131,6 +131,27 @@ def test_an_automatic_read_on_an_old_session_sends_no_cookie(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "method, mark, deleted",
+    [("get", "passive", False), ("get", None, True), ("post", "passive", True)],
+)
+def test_an_automatic_read_never_deletes_an_ended_sessions_cookie(
+    method, mark, deleted
+):
+    """A page left open goes on asking after its session's end (#4061); a slow
+    answer must not take away the cookie of the next sign-in."""
+    headers = {"HTTP_X_PARISHKIT_READ": mark} if mark else {}
+    request = getattr(RequestFactory(), method)("/admin/", **headers)
+    request.COOKIES["pk_admin"] = "abcdefghijklmnopqrstuvwxyz012345"
+
+    def view(request):
+        request.session = SessionStore()  # its row is gone
+        return HttpResponse(status=401)
+
+    response = NamespacedSessionMiddleware(view)(request)
+    assert ("pk_admin" in response.cookies) is deleted
+
+
+@pytest.mark.parametrize(
     "method, mark, held, sent",
     [
         ("get", "passive", "same", False),

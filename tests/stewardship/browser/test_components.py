@@ -470,7 +470,7 @@ def test_admin_dialog_treats_signed_out_status_as_ended(page, component_origin):
     expect(page.locator('[data-session-ended="idle"]')).to_be_hidden()
     # The dialog is described by the cause it shows.
     expect(page.locator("dialog.session-dialog")).to_have_attribute(
-        "aria-describedby", "session-ended-other"
+        "aria-describedby", "session-ended-other session-ended-next"
     )
     # The countdown stops: later ticks never reopen the warning.
     page.clock.fast_forward(60 * 60 * 1000)
@@ -976,7 +976,7 @@ def test_admin_dialog_names_the_time_limit_when_it_ends(page, component_origin):
     expect(page.locator('[data-session-ended="idle"]')).to_be_hidden()
     expect(page.locator('[data-session-ended="other"]')).to_be_hidden()
     expect(page.locator("dialog.session-dialog")).to_have_attribute(
-        "aria-describedby", "session-ended-limit"
+        "aria-describedby", "session-ended-limit session-ended-next"
     )
 
 

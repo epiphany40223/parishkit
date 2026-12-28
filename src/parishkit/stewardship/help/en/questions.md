@@ -52,6 +52,10 @@ No. Opening or watching [Sent mail](page:deliveries), an email's page,
 so after 60 minutes with nothing else you are signed out. Watching them
 doesn't slow a send down either.
 
+When you are signed out, an open page is hidden. Sign in again with the same
+account in another tab and come back: the page shows again, with anything you
+typed and had not saved.
+
 > **Ask IT:** If you are signed out sooner than you expect, ask your IT
 > person. [Signed-in sessions](help:signed-in-sessions) says when a session
 > ends.
