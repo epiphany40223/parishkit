@@ -63,8 +63,8 @@ def test_send_again_accepts_with_the_send(count, continuing, send):
     ("left_out", "words"),
     [
         (0, None),
-        (1, "1 selected email is left out: a change that removes its recipient"),
-        (2, "2 selected emails are left out: a change that removes their recipients"),
+        (1, "1 selected email is left out: a change to the report or to Users"),
+        (2, "2 selected emails are left out: a change to the report or to Users"),
     ],
 )
 def test_the_review_says_which_emails_it_leaves_out(left_out, words):

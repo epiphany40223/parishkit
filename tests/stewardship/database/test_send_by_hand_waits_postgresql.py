@@ -551,12 +551,12 @@ def test_a_bulk_send_again_leaves_out_who_is_being_removed(failed):
     )
     answer = review(*emails)
     assert (answer.context["review"]["count"], answer.status_code) == (2, 200)
-    assert "1 selected email is left out: a change that removes its recipient" in (
+    assert "1 selected email is left out: a change to the report or to Users" in (
         plain(answer.content.decode())
     )
     alone = review(SECOND)
     assert alone.status_code == 409
-    assert "Nothing was sent. A change that removes the recipient" in (
+    assert "Nothing was sent. A change to the report or to Users that takes" in (
         plain(alone.content.decode())
     )
     # Reviewed before the removal.

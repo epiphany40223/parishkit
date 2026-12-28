@@ -47,6 +47,8 @@ whole.{% endcomment %}
 {% if not choices.not_reached.unavailable %}{% translate "Why count it as not delivered?" as prompt %}{% translate "Counted as not delivered." as message %}{% translate "Count as not delivered" as label %}{% translate "This counts every try to send it, including any before a resend, as not delivered: the report's later sends then send the recipient their own copy." as extra %}{% include "stewardship/delivery-answer.html" with row=choices.not_reached panel="reached=no" prompt=prompt message=message label=label extra=extra %}{% endif %}
 </div>{% endif %}
 {% elif cancelled %}{% include "stewardship/delivery-cancelled.html" with next=cancelled %}
+{% elif cancel_reason == "recipient_revoked" %}{# Why a report email was cancelled (#4144). #}<p>{% translate "This email was cancelled before it was sent, because this person is no longer a recipient of the report. Nothing is left to do." %}</p>
+{% elif cancel_reason == "schedule_replaced" or cancel_reason == "schedule_removed" %}<p>{% translate "This email was cancelled before it was sent, because the report was changed or deleted. If this send is still in the report's schedule, the report is sent again with the change." %}</p>
 {% else %}<p>{% translate "This email was cancelled before it was sent, so nothing is left to do." %}</p>{% endif %}
 {% elif outcome == "still_sending" %}
 <div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-info" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg>{% translate "Still sending" %}</h2></div><div class="panel-body">

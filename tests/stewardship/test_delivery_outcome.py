@@ -379,6 +379,7 @@ def test_the_question_radios_are_in_no_form():
         ("reminder", "invitation_after_reminder", False),
         ("receipt", None, False),
         ("admin_report", "not_admitted", False),
+        ("admin_report", "recipient_leaving", False),
     ],
 )
 def test_no_says_what_still_sends_an_invitation_or_reminder(
@@ -411,6 +412,7 @@ def test_no_says_what_still_sends_an_invitation_or_reminder(
             "If it doesn't once mail is running, send it again",
         ),
         ("admin_report", "not_admitted", "“No”: at worst, the report didn't"),
+        ("admin_report", "recipient_leaving", "“No”: at worst, the report didn't"),
         (
             "admin_report_test",
             "not_admitted",
@@ -468,8 +470,40 @@ def test_a_failed_report_to_a_removed_recipient_says_why_it_stays():
     html = panel(fixture_page("/delivery-failed-leaving"))
     said = 'value="yes" disabled aria-describedby="reason-retry-recipient_leaving"'
     assert said in html
-    assert "removes this recipient from the report or from Users" in html
+    assert "to Users that takes this recipient off the report" in html
     assert 'id="answer-send_again"' not in html and 'id="answer-keep_failed"' in html
+
+
+def test_an_unsure_report_to_a_removed_recipient_can_only_be_settled():
+    """Yes is unavailable with its reason, and No records it as not sent (#4144)."""
+    html = panel(fixture_page("/delivery-unknown-leaving"))
+    assert 'name="again" value="yes" disabled aria-describedby="reason-again"' in html
+    assert "to Users that takes this recipient off the report" in html
+    assert 'id="answer-resend"' not in html and 'id="answer-not_sent"' in html
+
+
+def test_a_report_to_a_removed_recipient_waits_and_promises_no_next_try():
+    """It says what follows, and whom to ask if nothing does (#4144)."""
+    html = panel(fixture_page("/delivery-waiting-leaving"))
+    assert "Once it is applied, this email is cancelled." in html
+    assert "Next attempt" not in html and "Warning:" not in html
+    assert "after 20 minutes, ask the server operator why." in html
+
+
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        ("recipient_revoked", "because this person is no longer a recipient"),
+        ("schedule_replaced", "because the report was changed or deleted. If this"),
+        ("schedule_removed", "because the report was changed or deleted. If this"),
+        ("scope_replaced", "was cancelled before it was sent, so nothing is left"),
+    ],
+)
+def test_a_cancelled_report_email_says_why(reason, words):
+    """An unnamed reason keeps the general sentence (#4144)."""
+    pages = {name: context for name, _, context in components(NOW)}
+    context = pages["/delivery-cancelled-leaving"] | dict(cancel_reason=reason)
+    assert words in panel(render_to_string("stewardship/delivery.html", context))
 
 
 def test_what_to_check_names_where_it_was_sent_and_when():

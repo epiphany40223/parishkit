@@ -1081,6 +1081,26 @@ def email_components(now):
             ("note",),
             dict(refusal="recipient_leaving"),
         ),
+        # The same for one that is Not sure it arrived, for one that the mail
+        # sender would try again, and once the removal cancelled it (#4144).
+        (
+            "/delivery-unknown-leaving",
+            "delivery_unknown",
+            ("note", "accept", "confirm_unsent"),
+            dict(refusal="recipient_leaving"),
+        ),
+        (
+            "/delivery-waiting-leaving",
+            "retry_wait",
+            ("note",),
+            dict(task="running", wait=wait(page_message, Hold.LEAVING)),
+        ),
+        (
+            "/delivery-cancelled-leaving",
+            "cancelled",
+            ("note",),
+            dict(cancel_reason="recipient_revoked"),
+        ),
         # Failed, and the Family has responded, so it is not sent again.
         (
             "/delivery-failed-responded",
@@ -1139,12 +1159,20 @@ def email_components(now):
         if path == "/delivery-failed-responded":
             refused = []
         paused = path in {"/delivery-unknown-paused", "/delivery-queued"}
+        # The emails to a recipient whom a change takes away are a report's.
+        no_family = dict(family_id=None, family__family_duid=None, family_name=None)
+        kind = (
+            dict(purpose="admin_report") | no_family
+            if path.endswith("-leaving")
+            else {}
+        )
         yield (
             path,
             "delivery",
             delivery
             | dict(
                 delivery=production_email
+                | kind
                 | dict(
                     state=state,
                     finished_at=now,

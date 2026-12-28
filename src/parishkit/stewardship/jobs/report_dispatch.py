@@ -21,7 +21,10 @@ from parishkit.stewardship.campaigns.schedule_models import (
 )
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.digest_delivery import DigestDeliveryMail
-from parishkit.stewardship.reports.report_email_cohort import still_recipient
+from parishkit.stewardship.reports.report_email_cohort import (
+    leaving_recipients,
+    still_recipient,
+)
 from parishkit.stewardship.reports.report_email_fanout import recipient_render
 from parishkit.stewardship.reports.report_email_models import (
     ReportEmailPreparation,
@@ -32,6 +35,7 @@ from parishkit.stewardship.reports.report_email_ownership import report_scope
 from parishkit.stewardship.web.digest_content import CHART_ID, SERVER_CHART_IDS
 from parishkit.stewardship.weekly_delivery import WeeklyDeliveryMail
 
+from .mail_holds import FamilyDeliveryHeld, Hold
 from .ownership import database_now
 
 PURPOSE = "admin_report"
@@ -70,9 +74,15 @@ def report_disposition(message, *, check_recipient=False):
     Staff member) is "recipient_revoked". Restore review, the work gates,
     the live delivery pause and a retry not yet due hold the message.
     Scheduler hints leave the private recipient check to mail dispatch.
-    """
-    from .family_mail_dispatch import FamilyDeliveryHeld
 
+    So does a change not applied yet that takes this recipient away (#4144): a
+    person who was just removed must not get the report, and nothing can call an
+    email back. Nothing else is held, and no try is spent. Once the change is
+    applied the email is cancelled by the checks above; if it never is, the email
+    goes out. A change is recorded and applied under the lock held here, so none
+    can come between this check and the commit that hands the email over. It is
+    asked last, so a pause still records its hold.
+    """
     preparation = bound_report(message)
     runtime = SystemConfiguration.objects.get()
     if (
@@ -125,6 +135,11 @@ def report_disposition(message, *, check_recipient=False):
         return "delivery_paused"
     if message.not_before > database_now():
         raise FamilyDeliveryHeld("Report delivery retry is not due.")
+    if check_recipient and leaving_recipients([message.pk]):
+        raise FamilyDeliveryHeld(
+            "Report delivery awaits a change that removes its recipient.",
+            Hold.LEAVING,
+        )
     return None
 
 

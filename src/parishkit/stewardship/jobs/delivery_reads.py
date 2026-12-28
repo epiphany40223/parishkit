@@ -934,12 +934,13 @@ CHANGE_WAITING_TEXT = _(
     "email marked Not sure it arrived, wait until the change is applied, then try "
     "again."
 )
-# Why a failed report email is not tried again while a change that takes its own
+# Why a report email is not sent again by hand while a change that takes its own
 # recipient away waits to be applied, however long (#4137): its page's reason, a
-# bulk action's, and resolve_delivery's refusal.
+# bulk action's, and resolve_delivery's refusal. A change to Users does so by
+# removing the person or by a new role.
 RECIPIENT_LEAVING_TEXT = _(
-    "A change that removes this recipient from the report or from Users, or deletes "
-    "the report, is waiting to be applied, so this email is not sent again."
+    "A change to the report or to Users that takes this recipient off the report, or "
+    "deletes it, is waiting to be applied, so this email is not sent again."
 )
 # The warning once such a change is overdue, where the page can't name it: a
 # report's Send now dialog (#4129).
@@ -1328,28 +1329,50 @@ def _hint(read):
         return None
 
 
-def with_waits(rows):
-    """Each listed email with ``wait``: what a waiting Family email waits for.
+def _reasons(emails):
+    """``{id: (Hold, other email or None)}`` for these waiting emails of the campaign.
 
-    It is mail dispatch's own decision, read without its locks
-    (``hold_facts.read_waits``), for the page's rows together: the number of
-    queries does not grow with the rows, and a page with no waiting Family
-    email takes none. None for every other email, for one that waits only for
-    its turn, and for all of them if the reasons could not be read (``_hint``).
+    A Family email's is mail dispatch's own decision (``hold_facts.read_waits``).
+    Of a report email's only one is named: a change not applied yet takes its
+    recipient away (``leaving_recipients``, #4144). If that can't be read, the
+    Family emails keep theirs.
     """
-    from .hold_facts import FAMILY_PURPOSES, read_waits
+    from parishkit.stewardship.reports.report_email_cohort import leaving_recipients
 
+    from .hold_facts import read_waits
+    from .mail_holds import Hold
+
+    reports = [row["id"] for row in emails if row["purpose"] == "admin_report"]
+    found = read_waits([row["id"] for row in emails if row["id"] not in reports])
+    if reports:
+        leaving = _hint(lambda: leaving_recipients(reports)) or ()
+        found |= {each: (Hold.LEAVING, None) for each in leaving}
+    return found
+
+
+def with_waits(rows):
+    """Each listed email with ``wait``: what a waiting email waits for.
+
+    It is mail dispatch's own decision, read without its locks (``_reasons``),
+    for the page's rows together: the number of queries does not grow with the
+    rows, and a page with no waiting Family or report email takes none. None for
+    every other email, for one that waits only for its turn, and for all of them
+    if the reasons could not be read (``_hint``).
+    """
+    from .hold_facts import FAMILY_PURPOSES
+
+    named = FAMILY_PURPOSES | {"admin_report"}
     waiting = {
         row["id"]: row
         for row in rows
-        if row["shown_state"] in WAITING_STATES and row["purpose"] in FAMILY_PURPOSES
+        if row["shown_state"] in WAITING_STATES and row["purpose"] in named
     }
 
     def read():
         """Each waiting email's reason, in words."""
         return {
             identifier: _wait_context(waiting[identifier], *found)
-            for identifier, found in read_waits(list(waiting)).items()
+            for identifier, found in _reasons(list(waiting.values())).items()
         }
 
     waits = (_hint(read) if waiting else None) or {}
@@ -1359,19 +1382,20 @@ def with_waits(rows):
 def email_wait(message):
     """What one still-waiting email waits for, for its page, or None.
 
-    Its own reason (``with_waits``); for one that waits only for its turn,
-    why the mail sender sends nothing (``_sender_hold``). None as well if the
-    reason could not be read (``_hint``).
+    Its own reason (``with_waits``); for a Family email that waits only for its
+    turn, why the mail sender sends nothing (``_sender_hold``). None as well if
+    the reason could not be read (``_hint``).
     """
-    from .hold_facts import FAMILY_PURPOSES, read_waits
+    from .hold_facts import FAMILY_PURPOSES
 
-    if message["purpose"] not in FAMILY_PURPOSES:
+    family = message["purpose"] in FAMILY_PURPOSES
+    if not family and message["purpose"] != "admin_report":
         return None
 
     def read():
         """The email's reason, in words."""
-        reason, other = read_waits([message["id"]]).get(message["id"], (None, None))
-        if reason is None:
+        reason, other = _reasons([message]).get(message["id"], (None, None))
+        if reason is None and family:
             reason = _sender_hold(message["purpose"])
         return _wait_context(message, reason, other)
 
@@ -1400,7 +1424,8 @@ def read_detail(message_id, parameters, actor=None):
     ``OutboxMessage.DoesNotExist`` for an unknown message. The delivery's
     ``shown_state`` is the state it reads as (``STUCK`` for one that nothing
     will send without a person, #3734), and ``wait`` what a still-waiting
-    Family email waits for (``email_wait``).
+    email waits for (``email_wait``). ``cancel_reason`` is why a report email was
+    cancelled (#4144).
 
     ``actor`` is the admitted Administrator, for whom ``report_waiting``
     (the report sends waiting on this email, #1872) is read; without one it
@@ -1483,17 +1508,24 @@ def read_detail(message_id, parameters, actor=None):
     # that can be sent again, which the change may then cancel.
     held_back = CHANGE_WAITS_FOR.intersection(actions)
     # Looked at first (#4137): once that change is applied, or overdue, the email is
-    # still not for this recipient.
-    leaving = bool(held_back) and recipient_leaving(message_id, message["purpose"])
+    # still not for this recipient. So with one that is Not sure it arrived (#4144),
+    # whose other answers still settle it: so if this can't be read, the page is
+    # shown without a way to send it.
+    leaving = bool(SENDING_ACTIONS.intersection(actions)) and (
+        _hint(lambda: recipient_leaving(message_id, message["purpose"])) is not False
+    )
     change = (
         overtaken_change(message["campaign_id"], actor)
-        if (held_back and not leaving)
-        or ("resend" in actions and message["purpose"] == "admin_report")
+        if not leaving
+        and (
+            held_back or ("resend" in actions and message["purpose"] == "admin_report")
+        )
         else None
     )
     change_holds = bool(held_back) and change is not None and not change.overdue
     if leaving or change_holds:
-        actions = [action for action in actions if action not in CHANGE_WAITS_FOR]
+        refused_now = SENDING_ACTIONS if leaving else CHANGE_WAITS_FOR
+        actions = [action for action in actions if action not in refused_now]
     notes, notes_following = window.rows(
         DeliveryResolution.objects.filter(message_id=message_id)
         .order_by("-created_at", "-id")
@@ -1553,6 +1585,7 @@ def read_detail(message_id, parameters, actor=None):
         # campaign email is paused (a still-sending email waits for
         # resume) and when the provider was last asked to send it.
         outcome=email_outcome(shown, bool(refused)),
+        cancel_reason=_cancel_reason(message),
         choices=question_choices(
             message["state"],
             task_state,
@@ -1576,6 +1609,22 @@ def read_detail(message_id, parameters, actor=None):
         .order_by("-version")
         .values_list("created_at", flat=True)
         .first(),
+    )
+
+
+def _cancel_reason(message):
+    """Why this report email was cancelled (#4144), or None for any other: mail
+    dispatch's ``recipient_revoked``, say, or the ``schedule_replaced`` or
+    ``schedule_removed`` of a change to the report itself."""
+    from .outbox_models import OutboxEvent
+
+    if message["purpose"] != "admin_report" or message["state"] != "cancelled":
+        return None
+    return (
+        OutboxEvent.objects.filter(message_id=message["id"], action="cancel_unsent")
+        .order_by("-version")
+        .values_list("reason", flat=True)
+        .first()
     )
 
 

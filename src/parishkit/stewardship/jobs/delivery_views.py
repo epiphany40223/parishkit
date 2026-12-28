@@ -622,9 +622,9 @@ BULK_REFUSALS = {
         "arrived. Then select again."
     ),
     "recipient_leaving": _(
-        "Nothing was sent. A change that removes the recipient of each selected "
-        "email from its report or from Users, or deletes the report, is waiting to be "
-        "applied."
+        "Nothing was sent. A change to the report or to Users that takes the "
+        "recipient of each selected email off its report, or deletes it, is waiting "
+        "to be applied."
     ),
     "selection": _(
         "The selected emails could not be read, or more than one page of "
@@ -928,8 +928,10 @@ def outcome_context(data):
         choices=choices,
         choice_rows=list(choices.values()),
         paused=data["paused"],
-        # What a still-waiting Family email waits for, if anything (#3734).
+        # What a still-waiting email waits for, if anything (#3734).
         wait=data.get("wait"),
+        # Why a report email was cancelled (#4144).
+        cancel_reason=data.get("cancel_reason"),
         # The change that a failed email tried again now would miss (#4122).
         change=data.get("change"),
         last_attempt_at=data["last_attempt_at"],

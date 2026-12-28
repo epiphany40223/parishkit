@@ -1940,10 +1940,11 @@ automation session named.
   `report_paused` any more.
 - `pk-page/1` (#4137): a change of meaning, kept on version 1. In Production a
   `post` that sends a failed report email again is refused as `not_available`, with
-  the new reason `recipient_leaving`, while a change that takes its recipient out of
-  the report or off Users, or deletes the report, waits to be applied. A bulk review
+  the new reason `recipient_leaving`, while a change to the report or to Users that
+  takes its recipient off the report, or deletes it, waits to be applied. A bulk review
   leaves such emails out and says how many; with no other email it is refused in the
-  same way.
+  same way. Since #4144 the same holds for sending again a report email that is Not
+  sure it arrived; the answers that settle it are accepted as before.
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name

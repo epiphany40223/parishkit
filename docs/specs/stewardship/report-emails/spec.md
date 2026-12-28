@@ -771,6 +771,28 @@ Administrator recheck does
   (Administrator decision, December 27, 2026, #4032): an Administrator put
   it there knowingly.
 
+A removal that is confirmed but not applied yet counts too
+([#4144](https://github.com/epiphany40223/parishkit/issues/4144)): in
+Production, while a change to the report or to Users that takes a recipient off
+the report (a removal, or a new role), or deletes it, is not applied, the email to
+that person is not sent, however long that lasts, since nothing can call an email
+back. This
+is one rule, by the email's own address, and mail dispatch asks it before every
+submission, so it doesn't matter what makes the email go out: the send's own
+first try, a later try after a temporary refusal, **Retry report work** or
+Resume. The removal itself refuses none of these; a change to the report still
+holds Retry report work and Resume until it is applied or overdue, as
+[any change to the campaign's email](../admin-portal/spec.md#live-delivery-pause)
+does. The other recipients' emails go out. The email waits without spending a
+try, and Sent mail says
+[what it waits for](../admin-portal/spec.md#what-a-waiting-email-waits-for).
+Until then the report shows Sending and can't be changed, as during any send.
+Once the change is applied, the recheck above cancels it, or, when the report
+itself was changed or deleted, the email is cancelled with the report's other
+unsent emails; its page says which. If the change is refused or withdrawn, the
+email goes out. In Testing every report email goes to the Testing recipient, so
+nothing waits for it there.
+
 What follows a failed recheck (the `recipient_revoked` cancellation, a
 `permanent_failure` that can no longer be retried, completion, reopening
 and the `report_email_no_current_recipients` outcome with an `empty`
@@ -1878,12 +1900,15 @@ overdue, the dialog warns in a notice of its own and the person decides
 ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). A line under the
 list, or once it is overdue a warning there, names the change and links its status;
 it stands last, so that a re-read that draws it moves no row. In Production one
-change has no such limit: while one that deletes this report, or takes a recipient
-out of it or off the Users page, is not applied, the report is not sent by hand,
-since that person would still get it and nothing can call an email back. A failed
-email of a report is not tried again either while such a change takes its own
+change has no such limit: while one to the report or to Users that takes a
+recipient off the report, or deletes it, is not applied, the report is not sent by hand,
+since that person would still get it and nothing can call an email back. An
+email of a report that failed, or is Not sure it arrived, is not sent again by hand
+either while such a change takes its own
 recipient away ([`recipient_leaving`](../admin-portal/spec.md#resolution-questions),
-[#4137](https://github.com/epiphany40223/parishkit/issues/4137)). In Testing
+[#4137](https://github.com/epiphany40223/parishkit/issues/4137),
+[#4144](https://github.com/epiphany40223/parishkit/issues/4144)), and
+one still to be sent [waits](#resolving-recipients). In Testing
 every report email goes to the Testing recipient, so there neither rule
 applies. The row's last send then shows the manual send, and
 the status line links its saved copy once it is made.

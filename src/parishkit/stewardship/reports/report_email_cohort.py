@@ -99,7 +99,8 @@ def leaving_recipients(message_ids):
     """Those of the report emails ``message_ids`` whose own recipient a change not
     applied yet takes away (``losing_recipients``, #4137).
 
-    Such an email is not tried again; the report's other recipients' emails can be.
+    Such an email waits at mail dispatch and is not sent again by hand; the report's
+    other recipients' emails go out.
     """
     losing = losing_recipients()
     if not losing:

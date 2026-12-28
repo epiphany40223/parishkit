@@ -1,4 +1,4 @@
-"""What a waiting Family email waits for: its reasons and their words (#3734).
+"""What a waiting email waits for: its reasons and their words (#3734).
 
 The decision itself is read on real rows in
 database/test_mail_waits_postgresql.py; here each reason has words, a link
@@ -27,6 +27,7 @@ from parishkit.stewardship.jobs.mail_holds import (
     Hold,
 )
 from parishkit.stewardship.jobs.service_status_models import SENDER_STATES
+from parishkit.stewardship.reports import report_email_cohort
 
 from .browser.delivery_components import components, wait
 
@@ -142,9 +143,63 @@ def test_a_page_without_a_waiting_email_reads_nothing():
         for state in ("delivered", "stuck", "submitting", "delivery_unknown")
     ] + [
         dict(id=2, shown_state="pending", purpose=purpose)
-        for purpose in ("admin_report", "leader_email")
+        for purpose in ("operational", "leader_email")
     ]
     assert [row["wait"] for row in delivery_reads.with_waits(rows)] == [None] * 6
+
+
+def test_a_report_email_waits_only_for_its_recipients_removal(monkeypatch):
+    """Sent mail and the email's page name it, for all of a page in one read; an
+    email of the same report to somebody else waits only for its turn (#4144)."""
+    asked = []
+
+    def leaving(message_ids):
+        """The first email's recipient is being removed."""
+        asked.append(list(message_ids))
+        return {1} & set(message_ids)
+
+    monkeypatch.setattr(report_email_cohort, "leaving_recipients", leaving)
+    monkeypatch.setattr(
+        delivery_reads, "transaction", SimpleNamespace(atomic=nullcontext)
+    )
+    rows = [
+        MESSAGE | dict(id=key, shown_state="pending", purpose="admin_report")
+        for key in (1, 2)
+    ]
+    waits = [row["wait"] for row in delivery_reads.with_waits(rows)]
+    assert (waits[0]["reason"], waits[1]) == ("leaving", None)
+    assert asked == [[1, 2]]
+    assert delivery_reads.email_wait(rows[0])["reason"] == "leaving"
+    assert delivery_reads.email_wait(rows[1]) is None
+
+
+def test_a_failed_check_of_the_reports_leaves_the_family_emails_reasons(monkeypatch):
+    """It costs only the reports' own hint, and is logged (#4144)."""
+
+    def broken(message_ids):
+        """The stored settings can't be read."""
+        raise KeyError("sections")
+
+    logged = []
+    monkeypatch.setattr(report_email_cohort, "leaving_recipients", broken)
+    monkeypatch.setattr(
+        hold_facts,
+        "read_waits",
+        lambda ids: {each: (Hold.SOURCE, None) for each in ids},
+    )
+    monkeypatch.setattr(
+        delivery_reads, "transaction", SimpleNamespace(atomic=nullcontext)
+    )
+    monkeypatch.setattr(
+        delivery_reads, "emit_failure", lambda error, **_: logged.append(error)
+    )
+    rows = [
+        MESSAGE | dict(id=1, shown_state="pending", purpose="receipt"),
+        MESSAGE | dict(id=2, shown_state="pending", purpose="admin_report"),
+    ]
+    waits = [row["wait"] for row in delivery_reads.with_waits(rows)]
+    assert (waits[0]["reason"], waits[1]) == ("source", None)
+    assert [type(error) for error in logged] == [KeyError]
 
 
 def test_a_failed_reason_leaves_the_emails_shown(monkeypatch):

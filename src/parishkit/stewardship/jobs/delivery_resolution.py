@@ -98,11 +98,12 @@ class ChangePending(SendStopped):
 
 
 class RecipientLeaving(SendStopped):
-    """A failed report email tried again although a change not applied yet takes its
-    recipient away (#4137): out of the report, off the Users page, or with the report.
+    """A report email sent again by hand although a change not applied yet takes its
+    recipient away (#4137, #4144): out of the report, by a removal from Users or a new
+    role there, or with the report.
 
     That person must not get it, however long the change waits, and nothing can call
-    an email back. The report's other recipients' emails can be tried again. A
+    an email back. The report's other recipients' emails can be sent again. A
     subclass of ``SendStopped``, so its own words are shown (HTTP 409).
     """
 
@@ -427,12 +428,11 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
-        # Nor a failed report email to somebody whom a waiting change takes out of the
-        # report (#4137). Read here as well as on the page, since the change may have
-        # been recorded after the page was drawn.
-        if action in CHANGE_WAITS_FOR and recipient_leaving(
-            message.pk, message.purpose
-        ):
+        # Nor a report email to somebody whom a waiting change takes out of the report
+        # (#4137), also one that is Not sure it arrived (#4144): the other answers
+        # settle that. Read here as well as on the page, since the change may have been
+        # recorded after the page was drawn.
+        if retry and recipient_leaving(message.pk, message.purpose):
             raise RecipientLeaving()
         # Nor a failed one while a change to the campaign's email waits (#3734,
         # #4122). Settling one that is Not sure it arrived stays possible, also

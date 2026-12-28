@@ -11077,11 +11077,15 @@ Mail dispatch holds an unsent Family email (an invitation, reminder,
 confirmation or chosen-Family test) while something keeps it from going out,
 and looks at it again every 30 seconds for as long as that lasts. Its page and
 its row on Sent mail say what it waits for, with a link to where a person can
-act ([#3734](https://github.com/epiphany40223/parishkit/issues/3734)).
+act ([#3734](https://github.com/epiphany40223/parishkit/issues/3734)). So do
+those of a report email that waits because its recipient
+[is being removed](../report-emails/spec.md#resolving-recipients)
+([#4144](https://github.com/epiphany40223/parishkit/issues/4144)).
 
 **One decision.** The reason is dispatch's own: the code that holds an email
 names a reason (`jobs/mail_holds.py`), and the pages run that same code
-without its locks (`jobs/hold_facts.py`). The words belong to the reason
+without its locks (`jobs/hold_facts.py`, and for a report email
+`report_email_cohort.leaving_recipients`). The words belong to the reason
 (`mail_holds.WORDS`), so a new reason without words fails a test. A page
 changes nothing about whether or when an email is sent.
 
@@ -11098,6 +11102,7 @@ changes nothing about whether or when an email is sent.
 | The campaign isn't open for sending | Mail queue | No |
 | The Families are being brought up to date with ParishSoft | Refresh from ParishSoft | No |
 | Another email to the Family is being handed to the mail service | none | No |
+| A report email: a change that takes its recipient off the report is not applied yet | none | Only if the change is stuck; the page says whom to ask after 20 minutes |
 
 - **Tone.** A wait that lasts until a person acts is a warning, with its icon
   and the word Warning
@@ -11125,12 +11130,12 @@ changes nothing about whether or when an email is sent.
   Family first. No page names these. An email's page says only that it is queued
   while no mail sender runs, or while a confirmation, which may go out past the
   limit on Family email, waits at the server's full daily limit; System health
-  shows both. A report email's own waits are in the
+  shows both. A report email's other waits are in the
   [report emails spec](../report-emails/spec.md#catch-up-recovery-and-holds).
 
 The list judges a page's waiting emails together: the number of queries does not
-grow with the emails, and is zero when no Family email on the page waits. No
-lock is taken.
+grow with the emails, and is zero when no Family or report email on the page
+waits. No lock is taken.
 
 #### Sending limit note
 
@@ -11560,6 +11565,12 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     When an earlier email reached the Family, it says that instead.
 - **Not sent (cancelled)** (`cancelled`): the email was cancelled before it
   was sent; nothing is left to do.
+  - **A report email** says why
+    ([#4144](https://github.com/epiphany40223/parishkit/issues/4144)): this
+    person is no longer a recipient of the report (`recipient_revoked`), or the
+    report was changed or deleted (`schedule_replaced`, `schedule_removed`), and
+    is sent again with the change if this send is still in its schedule. For any
+    other reason it says only that the email was cancelled.
   - **A Family that could not be emailed**
     ([#4056](https://github.com/epiphany40223/parishkit/issues/4056),
     `delivery_reach.cancelled_next`). A Production invitation or reminder
@@ -11736,7 +11747,7 @@ that applies:
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
-| `recipient_leaving` | A failed report email, or one that failed before it was sent, in Production; a change that is not applied yet takes its recipient out of the report or off the Users page, or deletes the report | A change that removes this recipient from the report or from Users, or deletes the report, is waiting to be applied, so this email is not sent again. |
+| `recipient_leaving` | A report email that failed, also before it was sent, or that is Not sure it arrived, in Production; a change to the report or to Users (a removal, or a new role) that is not applied yet takes its recipient off the report, or deletes it | A change to the report or to Users that takes this recipient off the report, or deletes it, is waiting to be applied, so this email is not sent again. |
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
@@ -11759,10 +11770,13 @@ email while any settings change was being applied, which had no limit
 the report, however long the change waits, and nothing can call an email back
 ([#4137](https://github.com/epiphany40223/parishkit/issues/4137)). It goes by the
 email's own address, so the report's other recipients' emails can be tried again as
-above, and it is read before `change_waiting`. In Testing every report email goes to
-the Testing recipient, so there it doesn't apply. It is refused like `change_waiting`
-(409; `not_available` with the reason `recipient_leaving` on the command line), and
-like it never applies to an email that is Not sure it arrived. `send_stopped`
+above, and it is read before `change_waiting`. It applies to an email that is Not
+sure it arrived too: Yes is unavailable, and No still settles the email, which the
+change may wait for
+([#4144](https://github.com/epiphany40223/parishkit/issues/4144)). In Testing
+every report email goes to the Testing recipient, so there it doesn't apply. It is
+refused like `change_waiting` (409; `not_available` with the reason
+`recipient_leaving` on the command line). `send_stopped`
 applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
 whole send, so a resend would only be cancelled. The server refuses one
 too, with the same words (409; `stale_version` with the reason
