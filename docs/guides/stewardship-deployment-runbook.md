@@ -1219,6 +1219,27 @@ A new run refuses with "Another upgrade or rollback still runs on this server"
 beside one that is past its backup. It does not see one that is not yet that
 far, so look first.
 
+**After a `kill -9`, or if the server restarted during an upgrade,** there is
+no last line, and the site may work while the services that send email, refresh
+the data and report problems stay stopped: Docker starts nothing again that was
+stopped on purpose. Look in the run's log for "3. Retargeting the image" and
+for "web is not running: repeating a run". If it has one of them, start nothing
+by hand: run the same command again. Only if it has neither, see what runs, and
+start what is stopped:
+
+```sh
+sudo docker compose ls --all
+sudo docker compose -f COMPOSE_FILE -p PROJECT config --services
+sudo docker compose -f COMPOSE_FILE -p PROJECT ps
+sudo docker compose -f COMPOSE_FILE -p PROJECT up --detach --wait SERVICES
+```
+
+The first shows the project and its file. SERVICES are the names that the
+second lists and the third does not show as running. A run that finds `web` running but other
+services stopped names them, and names them again with the command if it fails
+before it stops `web`. It starts them only at its own good end. If somebody
+stopped one on purpose, leave that one out.
+
 ### Database connection sources (#2111)
 
 The release that adds PostgreSQL's per-login source rules (operations
@@ -1760,7 +1781,8 @@ did not, what is still stopped and the command that starts it. (When the
 updater ran it, that line gives no command. The updater's own last lines say
 what to do, on its screen and in
 `/var/log/parishkit/stewardship-update.log`.) Never use `kill -9`: it ends
-the run at once, with the services still stopped and no last line. The host
+the run at once, with the services still stopped and no last line
+([what to do then](#if-an-upgrade-was-interrupted)). The host
 half refuses to start (exit 2) when one of HUP, INT, TERM or CHLD was
 ignored when it started (under `nohup`, for example), since an interrupt
 could then not stop it cleanly. A dropped ssh session, or a

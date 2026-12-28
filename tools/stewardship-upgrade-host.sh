@@ -187,6 +187,8 @@ resumed=0
 without_internet=0
 stuck_on_internet=0
 copy_missing=0
+# By hand: the online services that did not run although web did (step 1).
+idle=()
 # Where the last lines send whoever rolls back a run that left web down.
 roll_back="runbook, Rollback"
 # What those lines say of a web that started healthy.
@@ -340,6 +342,12 @@ finish() {
             tell "    is on this server, where this release must be already ($runbook,"
             tell "    \"A site that is down while the internet is bad\")."
         fi
+        case "$phase:${#idle[@]}" in
+            prepare:0 | background:0) ;;
+            prepare:* | background:*)
+                tell "==> Not running since before this run: ${idle[*]}. Email and alerts may wait for them."
+                tell "    If nobody stopped them on purpose, start them: ${dc[*]} up --detach --wait ${idle[*]}" ;;
+        esac
         case "$phase" in
             prepare) tell "==> Failed before anything stopped; nothing changed." ;;
             background | stopped) if [ "$resumed" = 1 ]; then
@@ -350,6 +358,8 @@ finish() {
                 tell "    nothing is started; caddy serves the maintenance page. Re-run with the same"
                 tell "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
                 tell "    the users upgrade)$beside_again, or roll back ($roll_back)."
+            elif [ "$phase${background:-none}$under_update" = backgroundnone0 ]; then
+                tell "==> Failed before web stopped; no background service ran, so none is started."
             elif [ "$phase" = background ]; then
                 tell "==> Failed before web stopped; restarting the background services."
                 restart_background
@@ -1736,6 +1746,17 @@ if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
 fi
 [ "$resumed" = 0 ] ||
     echo "    web is not running: repeating a run that left the maintenance page up; a failure before the retarget starts nothing"
+# Docker starts nothing again that an earlier run had stopped when it was killed
+# or the server restarted, and web alone looks like a site that works (#4086).
+# Said here and by a run that fails before it stops web; not started unasked,
+# since a person may have stopped them. The updater sees to its own.
+if [ "$under_update$resumed" = 00 ]; then
+    for service in "${wanted[@]}"; do
+        grep -qxF "$service" <<<"$running" || idle+=("$service")
+    done
+    [ "${#idle[@]}" -eq 0 ] ||
+        echo "    web runs, but not: ${idle[*]}. This run starts them only at its end, if it gets there"
+fi
 case "${STEWARDSHIP_WITHOUT_INTERNET:-0}" in
     0) ;;
     1)

@@ -840,6 +840,73 @@ def test_the_last_line_says_where_a_failed_run_left_the_site(tmp_path, fake, las
     assert last_logged(tmp_path) == last
 
 
+@BOTH
+@pytest.mark.parametrize(
+    ("fake", "last"),
+    [
+        ({"digests": CURRENT}, "==> Failed before anything stopped; nothing changed."),
+        (
+            {"backup_fail": 1},
+            "==> Failed before web stopped; no background service ran, so none is "
+            "started.",
+        ),
+    ],
+    ids=["nothing stopped", "at the backup"],
+)
+def test_a_repeat_names_what_a_killed_run_left_stopped(tmp_path, run, fake, last):
+    """#4086: web alone looks like a site that works. By hand only: the updater
+    starts again what its own killed run had stopped."""
+    backup = "-T backup-worker"
+    run(
+        tmp_path,
+        status=-signal.SIGKILL,
+        pause=backup,
+        interrupt=(backup, signal.SIGKILL),
+        drop_output=True,
+    )
+    (tmp_path / "state" / "release").touch()
+    if run is update:
+        fake = {"backup_fail": 1}  # it pulls nothing
+        env = {"PARISHKIT_UPDATE_PROGRESS_FILE": str(tmp_path / "updater" / "second")}
+        _, output, _ = run(tmp_path, again=True, status=1, env=env, **fake)
+        assert "but not:" not in output and "Not running since" not in output
+        return
+    calls, output, root = run(tmp_path, again=True, status=1, **fake)
+    compose = root / "config" / "services" / "compose.json"
+    assert f"    web runs, but not: {BACKGROUND}. " in output
+    assert output.splitlines()[-3:] == [
+        f"==> Not running since before this run: {BACKGROUND}. Email and alerts may "
+        "wait for them.",
+        "    If nobody stopped them on purpose, start them: docker compose "
+        f"-f {compose} -p stewardship up --detach --wait {BACKGROUND}",
+        last,
+    ]
+    assert not any(" up --detach " in call for call in calls)
+
+
+def test_a_service_that_was_idle_is_not_started_with_the_others(tmp_path):
+    """Named, and left alone, while what this run stopped starts again."""
+    by_hand(tmp_path, status=1, digests=CURRENT)
+    (tmp_path / "state" / "stopped").write_text("mail-dispatch\n")
+    _, output, _ = by_hand(tmp_path, again=True, status=1, backup_fail=1)
+    idle, start, failed, last = output.splitlines()[-4:]
+    assert idle.startswith("==> Not running since before this run: mail-dispatch. ")
+    assert start.endswith(" up --detach --wait mail-dispatch")
+    assert failed.endswith("; restarting the background services.")
+    assert last == (
+        "==> Started again, on the release they ran before: worker scheduler."
+    )
+    assert services_down(tmp_path) == ["mail-dispatch"]
+
+
+def test_the_runbook_looks_for_lines_the_script_prints():
+    """What decides, after a kill, whether services may be started by hand."""
+    script, runbook = HOST.read_text(), " ".join(RUNBOOK.read_text().split())
+    for line in ("3. Retargeting the image", "web is not running: repeating a run"):
+        assert f'"{line}' in script or f'"    {line}' in script
+        assert f'"{line}"' in runbook
+
+
 def test_a_signal_as_a_call_ends_does_not_change_its_status(tmp_path):
     """`wait` answers with the signal; the call's own status is asked again.
 
