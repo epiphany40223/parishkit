@@ -61,8 +61,8 @@
 #
 # In both modes the export download window (#1398) is carried over, and
 # PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES (15-240) changes it.
-# A rollback by hand never renders it, for the same reason as the latency: it
-# is 60 minutes there until the next upgrade sets it again.
+# A rollback by hand never passes it on, for the same reason as the latency: it
+# is 60 minutes there unless the deployment YAML sets it.
 #
 # An upgrade carries the bulk send batch (`bulk_send_batch`, #2520) over
 # when it is not the default 20. The bulk Family send is the only path since
@@ -1857,14 +1857,17 @@ fi
 window=$((10#$window))
 if [ "$mode$going_back" = rollback0 ] && [ "$window" != 60 ]; then
     # The previous release may not know the setting; its loader refuses an
-    # unknown variable, after web had stopped. It renders the default.
-    echo "    the export download window (${window} minutes) is not carried into a rollback; it is 60 minutes until the next upgrade sets it again"
+    # unknown variable, after web had stopped. It renders the
+    # deployment YAML's, or the default.
+    echo "    the export download window (${window} minutes) is not carried into a rollback; it is 60 minutes unless the deployment YAML sets export_download_window_minutes"
     window=60
 fi
-if [ "$window" != 60 ]; then
+# An operator's own 60 is passed too: the deployment YAML may set another.
+if [ "$window" != 60 ] ||
+    { [ "$mode" = upgrade ] && [ -n "${PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES:-}" ]; }; then
     switches+=(-e "PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES=$window")
     echo "    export download window is $window minutes; keeping it"
-elif [ "$going_back" = 1 ]; then
+else
     # None is passed, and the deployment YAML may set another: step 6 then
     # only checks that the documents agree.
     window=""
@@ -3589,6 +3592,7 @@ fi
 # enforces the window on pages and downloads), the worker and the
 # scheduler (which publish and clean up exports) are checked.
 expected=${window:-$(jq -r '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}
+[ -n "$window" ] || [ "$expected" = 60 ] || echo "    export download window is $expected minutes, from the deployment YAML"
 for role in web worker scheduler; do
     rendered=$(jq -r '.deployment.export_download_window_minutes // 60' "$services/$role.yaml")
     [ "$rendered" = "$expected" ] || problems+=("$role: export download window is $rendered minutes, not $expected")

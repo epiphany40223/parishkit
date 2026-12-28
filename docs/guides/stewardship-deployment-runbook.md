@@ -2634,9 +2634,7 @@ site for a person. It ends in one of these ways:
   that log's lines count; a setting without one had the default). If the site
   had another, write it in the YAML, under `deployment:`, as
   `export_download_window_minutes` or `bulk_send_batch`. The next update uses
-  it. For the export window that update may end failed, with the new release
-  running, only because `export download window is … minutes, not 60`:
-  `sudo parishkit-stewardship-update --resume` then ends it.
+  it.
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
   If they say that going back was begun but did not finish, two transcripts

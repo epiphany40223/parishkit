@@ -2610,11 +2610,49 @@ def test_the_export_download_window_is_carried_over_and_can_change(tmp_path):
         tmp_path / "changed", "upgrade", prepare=_window(30), env={name: "15"}
     )
     assert f"{name}=15" in calls[first(calls, " retarget-image ")]
-    # Base ten: 060 is the default, which is passed as nothing and rendered
-    # as nothing, so the post-check names no problem.
+    # Base ten: 060 is 60, passed although it is the default (#4084).
     calls, output, _ = run_host(tmp_path / "zero", "upgrade", env={name: "060"})
+    assert f"{name}=60 " in calls[first(calls, " retarget-image ")]
+    assert "export download window is 60 minutes; keeping it" in output
+
+
+@pytest.mark.parametrize(
+    ("mode", "before"), [("upgrade", None), ("rollback", None), ("rollback", 240)]
+)
+def test_a_window_of_the_deployment_yaml_is_no_problem(tmp_path, mode, before):
+    """None is passed, so the retarget renders the YAML's, and the last
+    checks expect no other (#4084)."""
+    name = "PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES"
+    prepare = before and _window(before)
+    calls, output, _ = run_host(tmp_path, mode, prepare=prepare, retarget_window=240)
     assert name not in calls[first(calls, " retarget-image ")]
-    assert "export download window is" not in output
+    assert "window is 240 minutes, from the deployment YAML\n" in output
+    assert "NOT healthy" not in output
+
+
+@pytest.mark.parametrize(
+    ("mode", "before", "expected"),
+    [("upgrade", None, 240), ("rollback", None, 240), ("upgrade", 45, 45)],
+)
+def test_the_documents_must_agree_on_the_window(tmp_path, mode, before, expected):
+    """With each other when none is passed, else with the one that is."""
+    fake = {"retarget_window": 240, "retarget_web_window": 30}
+    prepare = before and _window(before)
+    _, output, _ = run_host(tmp_path, mode, status=1, prepare=prepare, **fake)
+    problem = f"    web: export download window is 30 minutes, not {expected}\n"
+    assert problem in output
+    assert output.count("export download window is 30 minutes, not") == 1
+
+
+def test_an_operators_own_60_wins_over_the_deployment_yaml(tmp_path):
+    """Passed, although it is the default."""
+    name = "PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES"
+    given = {"env": {name: "60"}, "retarget_window": 240}
+    calls, output, root = run_host(tmp_path, "upgrade", prepare=_window(240), **given)
+    assert f"{name}=60 " in calls[first(calls, " retarget-image ")]
+    web = json.loads((root / "config" / "services" / "web.yaml").read_text())
+    assert web["deployment"]["export_download_window_minutes"] == 60
+    assert "NOT healthy" not in output
 
 
 @pytest.mark.parametrize("value", ["1h", "0", "14", "241", "1000", "-5", "15.5"])
@@ -2629,9 +2667,9 @@ def test_an_out_of_range_window_is_refused_before_anything_stops(tmp_path, value
 
 
 def test_a_rollback_does_not_carry_the_window(tmp_path):
-    """A rollback renders the 60-minute default and says so: the previous
-    release may not know the variable, and its loader would refuse it after
-    web had stopped (#1398)."""
+    """A rollback passes none and says so: the previous release may not know
+    the variable, and its loader would refuse it after web had stopped
+    (#1398)."""
     name = "PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES"
     calls, output, _ = run_host(tmp_path, "rollback", prepare=_window(30))
     assert name not in calls[first(calls, " retarget-image ")]
