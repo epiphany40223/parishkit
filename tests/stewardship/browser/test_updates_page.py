@@ -7,7 +7,7 @@ import pytest
 
 from .test_admin_notices import open_page
 from .test_components import axe_violations
-from .updates_components import NOW, PAGE, STATES, STATUS
+from .updates_components import NOW, PAGE, STATES, STATUS, UNREADY
 from .waits import has_text, styled
 
 pytestmark = pytest.mark.parametrize(
@@ -34,7 +34,7 @@ def test_every_state_fits_in_the_same_room_and_passes_axe(
 ):
     """The states take each other's place as the page polls, so all are as tall."""
     feet = {}
-    for name in STATES:
+    for name in [*STATES, *(name for name in UNREADY if name not in STATES)]:
         problems = open_page(
             page, component_origin, PAGE + name, width=width, scheme=scheme
         )
@@ -44,6 +44,23 @@ def test_every_state_fits_in_the_same_room_and_passes_axe(
         assert problems == [], name
         feet[name] = round(page.evaluate(FOOT))
     assert len(set(feet.values())) == 1, feet
+
+
+def test_settings_that_cannot_be_used_say_who_puts_them_right(page, component_origin):
+    """#4058: first what an Administrator can do in the form below, if there is one
+    that helps, and only then the IT person's part."""
+    save = "Save good settings below. Ask IT: If this comes back"
+    for name, words, form in (
+        ("barred", save, True),
+        ("gone", save, True),
+        ("copy", save, True),
+        ("barred-unready", "Ask IT: Follow “The update policy”", False),
+        ("newer", "Ask IT: A newer version saved them", False),
+        ("refused", "Ask IT: The update log on the server says why", True),
+    ):
+        open_page(page, component_origin, PAGE + name, width=1366)
+        has_text(page.locator(".updates-note"), re.compile(re.escape(words)))
+        assert (page.locator("#updates-form").count() == 1) == form, name
 
 
 @pytest.mark.parametrize("width", [320, 700, 1024, 1366])

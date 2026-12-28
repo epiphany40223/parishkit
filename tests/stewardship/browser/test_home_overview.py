@@ -23,6 +23,7 @@ from .home_overview_components import (
     MISSING_PATH,
     PATH,
     UPDATE_FAILED_PATH,
+    UPDATES_BARRED_PATH,
     UPDATES_HOLD_PATH,
     UPDATES_OFF_PATH,
     UPDATES_OFFSITE_PATH,
@@ -328,7 +329,8 @@ def test_updates_on_hold_are_quiet_and_unused_settings_are_not(
     page, component_origin, axe_source, width
 ):
     """The hold (#3214) is one more fact of the quiet row, as of a time in the
-    browser's own zone. Settings that the updater cannot use are a warning."""
+    browser's own zone. Settings that the updater cannot use are a warning, or
+    an error while nothing is installed (#4058)."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + UPDATES_HOLD_PATH)
     expect(page.locator("[data-home-updates]")).to_contain_text(
@@ -343,14 +345,33 @@ def test_updates_on_hold_are_quiet_and_unused_settings_are_not(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
-    page.goto(component_origin + UPDATES_SETTINGS_PATH)
-    alerts = page.get_by_role("list", name="Needs attention")
-    expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
-        "Warning When the server last looked (September 10, 2026"
+    alert = page.get_by_role("list", name="Needs attention").locator(
+        "[data-home-update-trouble]"
     )
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.evaluate(axe_source)
-    assert page.evaluate(AXE) == []
+    for path, first, last in (
+        (
+            UPDATES_SETTINGS_PATH,
+            "Warning The server can’t use the saved update settings. The server goes "
+            "by the last ones that worked. It last looked at September 10, 2026",
+            "Save good settings on Updates. See Updates. Ask IT: If this comes back, "
+            "the update log on the server says why.",
+        ),
+        (
+            UPDATES_BARRED_PATH,
+            "Error The server can’t use the saved update settings. The server "
+            "installs no updates, not even security fixes. It last looked at",
+            "See Updates. Ask IT: Follow “The update policy” in the deployment guide.",
+        ),
+    ):
+        page.goto(component_origin + path)
+        expect(alert).to_contain_text(first)
+        expect(alert).to_contain_text(last)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            page.evaluate(axe_source)
+            assert page.evaluate(AXE) == [], (path, scheme)
+    page.emulate_media(color_scheme="light")
 
 
 @pytest.mark.parametrize("width", [320, 1366])

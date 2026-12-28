@@ -271,6 +271,9 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 - It says, too, when updates wait until
   [off-site backups](page:integration_settings/backup) are set up, and names a
   new version that isn't installed yet.
+- A notice there says when the server can't use the saved update settings, and
+  what you can do. The tile stays Working. See
+  [Put unusable settings right](help:updates#repair).
 
 ## A Family could not submit {#submit-failed}
 

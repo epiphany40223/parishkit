@@ -3057,9 +3057,9 @@ Updates**. `--now` and `--resume` do not wait for what it says.
 
 The portal keeps it in one small file,
 `/etc/parishkit-stewardship/policy/update-policy.json`. Write that file by hand
-only if the Updates page says that this server is not ready for changes there,
-or if the portal cannot be opened. The portal shows what was written by hand,
-and its next save replaces it.
+only if the Updates page has no **Save**, if its line about the settings names
+this section or comes back after a save, or if the portal cannot be opened. The
+portal shows what was written by hand, and its next save replaces it.
 
 **If there was never a file,** the updater uses this default: every day
 between 02:00 and 05:00, in the server's own time zone, it installs the
@@ -3175,7 +3175,10 @@ which it keeps a copy (`/var/lib/parishkit-stewardship/update-policy.json`;
 do not change that one). So deleting the file does not bring the default
 back: write the default's values instead. If there is no good copy to go by,
 because the copy is damaged, or the file is damaged and was never good, it
-installs nothing until you write the file again.
+installs nothing until you write the file again. An Administrator can do that
+in the portal: saving good settings on the Updates page replaces a damaged or
+missing file. Only where that page has no Save, or the warning comes back, do it
+here.
 
 The exact rules are in the host-tooling spec's
 [Timer and policy](../specs/host-tooling/spec.md#timer-and-policy) (P-9).

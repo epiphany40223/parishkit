@@ -17,7 +17,7 @@
 /* The version that waits comes and goes; beside the menu its words wrap. */
 @media (max-width: 80rem) { .updates-new dd { min-height: 2lh; } }
 @media (max-width: 40rem) {
-  .updates-note { min-height: 5lh; }
+  .updates-note { min-height: 6lh; }
   .updates-list > div { grid-template-columns: minmax(0, 1fr); }
   /* The longest titles wrap, and so may a time. */
   #updates-state { min-height: 3lh; }

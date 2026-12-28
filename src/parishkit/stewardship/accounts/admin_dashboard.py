@@ -68,7 +68,10 @@ def observe(actor, store):
         # one is one of its answers, never an error.
         result["installed"] = VERSION
         result |= update_notes.home_facts(
-            update_status.read(now), update_policy.read(), offsite_set_up(config)
+            update_status.read(now),
+            update_policy.read(),
+            offsite_set_up(config),
+            update_policy.writable(),
         )
     return config, result, now
 

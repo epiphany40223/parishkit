@@ -1134,8 +1134,10 @@ class SystemHealth:
     holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
     the release a person went back from (``update_status.RolledBack``,
     #3835), or None, ``update_choice`` the ``update_notes.Choice`` that
-    keeps the server from installing updates (#3214), or None, and
-    ``new_version`` the ``update_notes.NewVersion`` that waits. ``speed`` is
+    keeps the server from installing updates (#3214), or None,
+    ``new_version`` the ``update_notes.NewVersion`` that waits, and
+    ``settings_fault`` the ``update_notes.Fault`` of update settings that the
+    updater can't use (#4058), or None. ``speed`` is
     how long the Family form took lately (``family_speed``, #3802), or None
     when that is not known. ``disk`` is the server's ``DiskSpace`` (#3768),
     without figures when it could not be read.
@@ -1176,6 +1178,7 @@ class SystemHealth:
     rolled_back: object = None
     update_choice: object = None
     new_version: object = None
+    settings_fault: object = None
     speed: tuple | None = None
     disk: DiskSpace = DiskSpace()
 
@@ -2783,7 +2786,10 @@ def read_health(store):
         }
     updates = update_status.read(now)
     update_facts = update_notes.home_facts(
-        updates, update_policy.read(), offsite_set_up(configuration)
+        updates,
+        update_policy.read(),
+        offsite_set_up(configuration),
+        update_policy.writable(),
     )
     model = SystemHealth(
         checked_at=now,
@@ -2821,6 +2827,7 @@ def read_health(store):
         rolled_back=updates.rolled_back,
         update_choice=update_facts["update_choice"],
         new_version=update_facts["new_version"],
+        settings_fault=update_facts["settings_fault"],
         speed=inputs["speed"],
         disk=inputs["disk"],
     )

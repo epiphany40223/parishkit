@@ -78,15 +78,33 @@ The server reads the settings every 15 minutes, so a change isn't used at once.
 - “The server has not looked at its update settings for over an hour”: the
   server may have been off, an update may be running, or the timer that starts
   the updater is off.
-- “The server does not use the saved settings” means that it couldn't take
-  them and goes by earlier ones. “The server can’t use the saved settings”
-  means that it has no earlier ones, and installs nothing until they are put
-  right. The update log on the server says why.
-- “The server’s update settings need attention” means that the folder with the
-  settings has the wrong owner or permissions, or something else is in its
-  place. The deployment guide says how to set it up.
+- “The server can’t use the saved update settings”, or they are gone, or can't
+  be read or found: see [Put unusable settings right](help:updates#repair).
+- “This page can’t read the saved settings”: the server could when it last
+  looked, and goes by them. Save the settings again, if the page has a **Save**.
+- “The server’s update settings need attention”: the folder with the settings
+  has the wrong owner or permissions, or something else is in its place. Your IT
+  person sets it up as the deployment guide says.
 - “Can’t tell whether automatic updates are on”: the updater may be an older
-  one, or its report can't be read.
+  one, or its report can't be read. If the page says that the saved settings are
+  damaged, save good ones.
+
+## Put unusable settings right {#repair}
+
+[Home](page:index), [System health](page:system_health) and this page say when
+the server can't use the saved update settings, or when they are gone. The
+server then goes by the last ones that worked. If it has none, it installs no
+updates at all, not even security fixes.
+
+1. If the page has a **Save**, check every setting. They may not be the ones you
+   saved before.
+2. Choose **Save**, then **Apply**. That replaces the settings that can't be
+   used.
+3. Look again after 15 minutes, once the server has read them.
+
+> **Ask IT:** If the page has no **Save**, or the line comes back, ask your IT
+> person. The line says where to look: in the update log on the server, or in
+> “The update policy” in the deployment guide.
 
 ## Past updates {#past}
 
