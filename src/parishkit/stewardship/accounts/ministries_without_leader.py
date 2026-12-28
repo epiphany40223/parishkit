@@ -142,6 +142,14 @@ CROSS JOIN totals
 EFFECT_SECONDS = 2
 
 
+def asks_about_ministries(values):
+    """Whether anybody can lead a Ministry: a current campaign that asks.
+
+    ``values`` are the current campaign's settings, or None without one.
+    """
+    return values is not None and "ministry" in values["modules"]
+
+
 def ministries_without_leader(campaign):
     """How many of ``campaign``'s Ministries have no leader in ParishSoft.
 

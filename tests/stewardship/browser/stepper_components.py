@@ -28,6 +28,8 @@ the wizard, #2976), saving to itself (answered with
 page drawn again with the campaign name's error, which a test answers a save
 with (status 400). ``DIRECT_SETTINGS_EMPTY`` is that page for a draft saved
 with Ministry stewardship on and no Ministry (#3787).
+``DIRECT_MINISTRIES`` is that page whose save changed the Included Ministries:
+``APPLIED_MINISTRIES`` names them (``MINISTRIES_LINE``, #4054).
 
 The sub-pages that save directly (#1404 PR 4b): ``EDITOR_DIRECT`` is the
 editor as the wizard draws it, saving to itself (answered with ``APPLIED``)
@@ -110,6 +112,7 @@ from parishkit.stewardship.accounts import (
     suggested_reports,
 )
 from parishkit.stewardship.accounts.admin_editing import summary_errors
+from parishkit.stewardship.accounts.campaign_preview import ministries_words
 from parishkit.stewardship.accounts.campaign_setup_reader import mailings
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
@@ -150,6 +153,21 @@ DIRECT_RETRY = "/campaign-stepper-direct-retry"
 DIRECT_SETTINGS = "/campaign-stepper-direct-settings"
 DIRECT_SETTINGS_REFUSED = "/campaign-stepper-direct-settings-refused"
 DIRECT_SETTINGS_EMPTY = "/campaign-stepper-direct-settings-empty"
+DIRECT_MINISTRIES = "/campaign-stepper-direct-ministries"
+APPLIED_MINISTRIES = "/campaign-stepper-applied-ministries"
+# Seven names left and one came: the longest usual line, with a name to escape.
+MINISTRIES_LINE = ministries_words(
+    [
+        "Altar servers",
+        "Bereavement & <b>meals</b>",
+        "Children's Liturgy of the Word",
+        "Eucharistic ministers",
+        "Food pantry",
+        "Greeters",
+        "Hospitality",
+    ],
+    ["Prayer shawl ministry"],
+)
 EDITOR_DIRECT = "/campaign-stepper-editor-direct"
 EDITOR_DIRECT_REFUSED = "/campaign-stepper-editor-direct-refused"
 EDITOR_KEEP = "/campaign-stepper-editor-keep"
@@ -208,6 +226,7 @@ POSTS = {
     DIRECT: (303, APPLIED, ""),
     DIRECT_RETRY: (303, NOT_APPLIED, ""),
     DIRECT_SETTINGS: (303, APPLIED, ""),
+    DIRECT_MINISTRIES: (303, APPLIED_MINISTRIES, ""),
     EDITOR_DIRECT: (303, APPLIED, ""),
     EDITOR_KEEP: (303, APPLIED, ""),
     NEW_DIRECT: (303, APPLIED, ""),
@@ -326,7 +345,7 @@ def components(context, admin):
             ),
         )
 
-    def settings(form, wizard=True):
+    def settings(form, wizard=True, page=DIRECT_SETTINGS):
         """Campaign settings as the wizard draws it, saving to itself (or,
         without ``wizard``, drawn outside it)."""
         return (
@@ -350,8 +369,8 @@ def components(context, admin):
                     "form": form,
                     "editable": True,
                     "open": True,
-                    "page_url": DIRECT_SETTINGS,
-                    "refresh_url": DIRECT_SETTINGS,
+                    "page_url": page,
+                    "refresh_url": page,
                     "errors": summary_errors(form) if form.is_bound else [],
                 },
             ),
@@ -656,6 +675,19 @@ def components(context, admin):
         DIRECT: share({"settings"}, direct=True),
         DIRECT_RETRY: share({"settings"}, direct=True, page=DIRECT_RETRY),
         DIRECT_SETTINGS: settings(_form(FINANCIAL_VALUES)),
+        DIRECT_MINISTRIES: settings(_form(FINANCIAL_VALUES), page=DIRECT_MINISTRIES),
+        APPLIED_MINISTRIES: (
+            "text/html",
+            render_to_string(
+                "stewardship/configuration-request.html",
+                context
+                | {
+                    "admin_chrome": admin,
+                    "receipt": applied,
+                    "ministries": MINISTRIES_LINE,
+                },
+            ),
+        ),
         DIRECT_SETTINGS_REFUSED: settings(refused),
         DIRECT_SETTINGS_EMPTY: settings(_form(FINANCIAL_VALUES | {"ministry": True})),
         CONTENT: catalog(),

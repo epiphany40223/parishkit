@@ -1746,8 +1746,9 @@ whose contact record lists no usable address (the leaders
 Member's Name, Member DUID and the ascending DUIDs of the Ministries they
 lead. It answers only a live Administrator Admin session, takes no
 address and audits each read (`ministry_leaders_listed`, a count only).
-The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it, and
-their downloads read through it.
+The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it, their
+downloads read through it, and New user's confirmation asks it whether a new
+Ministry leader's address [leads anything](../admin-portal/spec.md#new-and-edit-user).
 
 [Home's](../admin-portal/spec.md#home-page) count of the campaign's
 Ministries with no leader and the review of changed

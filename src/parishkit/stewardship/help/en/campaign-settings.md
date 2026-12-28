@@ -128,7 +128,9 @@ data](page:source_refresh) and tick that role here.
 
 When you change the roles, the review says how many people will lose or
 gain Ministries, and how many Ministries will have no leader. It counts from the
-ParishSoft data as of the time it shows.
+ParishSoft data as of the time it shows. While you set up the campaign in Testing
+there is no review: after you save, look at Leaders by Ministry on
+[Ministries](page:ministries).
 
 Its numbers can be lower than those beside the roles. It counts only this
 campaign's Ministries, and leaves out inactive Members, who can't lead, and people
@@ -146,6 +148,9 @@ With Ministry stewardship on, choose at least one Ministry under **Included
 Ministries**: **Save** waits until you do, and you can't go live without one.
 When you create the campaign, you can leave this for later. A click without Ctrl
 (Cmd on a Mac) drops every other choice, so check the count under the list.
+
+While you set up the campaign in Testing, the next step then names the Ministries
+you removed and added.
 
 ## Once the campaign is live {#live}
 

@@ -439,7 +439,8 @@ TOPIC_PLACES = """() => [...document.querySelectorAll(
 def greyed_link(page, panel):
     """The greyed Ministries link in the panel's topic, and its tip, hidden
     until the link is used."""
-    link = panel.get_by_role("link", name="Ministries", exact=True)
+    # The topic links the page more than once (#4054); each link is greyed.
+    link = panel.get_by_role("link", name="Ministries", exact=True).first
     link.scroll_into_view_if_needed()
     tip_id = link.get_attribute("aria-describedby")
     assert tip_id == "help-users-link-ministries-1-tip"

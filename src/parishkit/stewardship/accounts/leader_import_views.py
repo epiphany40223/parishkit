@@ -73,7 +73,7 @@ from .leader_import import (
     read_leaders,
     table_rows,
 )
-from .ministries_without_leader import roles_nobody_holds
+from .ministries_without_leader import asks_about_ministries, roles_nobody_holds
 from .policy import Capability
 from .request_patch import build_candidate
 from .runtime_models import SystemConfiguration
@@ -119,7 +119,9 @@ def leaders_context(request, paging, carry):
     An unknown sort is refused before anything is read. With no leader to
     list, ``leaders_unheld`` names the campaign's leader roles when nobody in
     ParishSoft holds one (``roles_nobody_holds``, #3891), so the tab never says
-    that every leader is a user while there is no leader.
+    that every leader is a user while there is no leader. ``leaders_no_campaign``
+    says that no current campaign asks about Ministries, so nobody can lead one
+    yet (#4054).
 
     The section then brings the leaders in by itself (#1863): after the
     reader's own view its status is ready a minute on (``retry``); after
@@ -130,12 +132,16 @@ def leaders_context(request, paging, carry):
     LEADER_SORTING.parse(paging, PREFIX)
     try:
         leaders = read_leaders(request.session.session_key)
-        unheld = None
+        unheld, no_campaign = None, False
         if not leaders.rows and not leaders.unreachable:
             runtime_row = SystemConfiguration.objects.select_related(
                 "current_campaign__active_configuration"
             ).first()
-            unheld = roles_nobody_holds(runtime_row and runtime_row.current_campaign)
+            campaign = runtime_row and runtime_row.current_campaign
+            no_campaign = not asks_about_ministries(
+                campaign and campaign.active_configuration.values
+            )
+            unheld = roles_nobody_holds(campaign)
     except LeadersRefused:
         raise
     except DatabaseError:
@@ -167,6 +173,7 @@ def leaders_context(request, paging, carry):
         "leaders": table,
         "leaders_unreachable": leaders.unreachable,
         "leaders_unheld": get_text_list(unheld, _("or")) if unheld else None,
+        "leaders_no_campaign": no_campaign,
         "import_url": reverse("admin:user_leader_import"),
     }
 
