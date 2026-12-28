@@ -2948,6 +2948,44 @@ def test_an_organization_mismatch_is_never_said_as_could_not_be_reached():
     assert "source_failing" in outage
 
 
+@pytest.mark.parametrize(
+    ("connection", "incidents", "listed"),
+    [
+        ("working", ("source_destructive_change",), "source_failed"),
+        ("failing", ("source_destructive_change",), "source_failing"),
+        (
+            "failing",
+            ("source_destructive_change", "source_refresh_failed"),
+            "source_failing",
+        ),
+        ("failing", ("source_refresh_failed",), "source_failing"),
+    ],
+    ids=["refused", "outage since", "outage since, alerted", "outage alone"],
+)
+def test_a_refused_change_is_not_said_as_an_outage(connection, incidents, listed):
+    """ParishSoft answered the refused refresh, so its connection reads working
+    (``data_age``) and nobody is sent after an outage (#4152). A failure since
+    then is said beside the refusal, whether or not an alert is open for it."""
+    failed_at = NOW.replace(hour=2)
+    found = find_problems(
+        mode="production",
+        processes=(),
+        missing=(),
+        schema_current=True,
+        incidents=dict.fromkeys(incidents, NOW),
+        refresh=FullRefreshStatus(
+            NOW - timedelta(days=1),
+            failed_at,
+            False,
+            failed_task_id=uuid4(),
+            connection=Connection(connection, failed_at),
+        ),
+        backup_at=NOW,
+    )
+    refusal = [kind for kind in incidents if kind == "source_destructive_change"]
+    assert [problem.kind for problem in found] == [listed, *refusal]
+
+
 # ------------------------------ the Backups and Debug logging tiles (slice 5)
 
 

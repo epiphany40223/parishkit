@@ -1,0 +1,8 @@
+{% load i18n stewardship %}{% comment %}
+  Home's line about Ministry memberships that end before the campaign does
+  (#4152; admin-portal spec, "Home page"). ``ending`` is
+  memberships_ending.EndingMemberships. The first end date is a calendar date
+  of the parish, so no browser's zone shifts it. The line has no room for more:
+  what "too early" means, what follows for Families and by when to extend them
+  is in the help section it links.
+{% endcomment %}<li class="notice notice-warning home-alert-wide" data-home-memberships-ending>{% include "stewardship/components/status-lead.html" with level="warning" %} {% blocktranslate count count=ending.count with number=ending.count|number day=ending.first|parish_date trimmed %}{{ number }} Ministry membership ends too early, on {{ day }}.{% plural %}{{ number }} Ministry memberships end too early, from {{ day }}.{% endblocktranslate %} <a href="{{ ending.help_url }}">{% translate "See what to do" %}</a></li>

@@ -2267,15 +2267,16 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    Ministry leaders in ParishSoft can't sign in yet." links Leaders to add
    (below); "N automation notices to acknowledge" links the
    notices on [Automation access](../admin-automation/spec.md) (each
-   Administrator's own); and undecided held emails link
-   [Held emails](#restore-release). An integration
+   Administrator's own); undecided held emails link
+   [Held emails](#restore-release); and Ministry memberships that end before
+   the campaign closes link their help section (below). An integration
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, a campaign not live near its
-   start, a stopped invitation, missing campaign Ministries, an unfinished key
-   switch) shows its state word and icon; the new-leader, notices and
-   held-email lines are information notices, with no state word or icon
-   (#2757).
+   start, a stopped invitation, missing campaign Ministries, memberships that
+   end too early, an unfinished key switch) shows its state word and icon; the
+   new-leader, notices and held-email lines are information notices, with no
+   state word or icon (#2757).
    **Not live near its start**
    ([#4019](https://github.com/epiphany40223/parishkit/issues/4019)): from
    three days before the campaign's start date until its end date, in the
@@ -2354,6 +2355,37 @@ and links, and the detail lives on the linked pages. In order, Home shows:
      since their roles and address are older.
    - **When.** In a draft, scheduled, open or closed campaign that asks about
      Ministries.
+
+   **Memberships that end too early**
+   ([#4152](https://github.com/epiphany40223/parishkit/issues/4152)): "12
+   Ministry memberships end too early, from October 15, 2026." ("1 Ministry
+   membership ends too early, on October 15, 2026."): on or before the
+   campaign's last day. "See what to do" links the section
+   on them in the help topic Ministries, for those who may refresh ParishSoft's
+   data. It is a warning, after missing Ministries, and shows while the campaign
+   is scheduled or active.
+   - **Which count.** The memberships the Family form shows now and would lose
+     while Families can still answer: active Members of the campaign's
+     Families, in the campaign's Ministries, by a current role that
+     [counts](#roles-that-count-as-active), whose end date is the campaign's
+     last day or earlier. The end date itself no longer counts, so one that
+     ends the day after the last day isn't counted. A Member with several roles
+     in a Ministry counts once, and only if the last of them ends too early; a
+     new role that starts by the day the old one ends goes on from it.
+   - **The date** is the first end date, a calendar date of the parish. The last
+     day to extend is the day before. The line stays as it is once that date has
+     come and the data is older; the next refresh takes the ended ones off the
+     form.
+   - **It says nothing of memberships that have ended.** ParishSoft stops
+     sending them, so their number would fall by itself, as if they had been
+     extended. The line goes once none is left that ends too early.
+   - **It is short**, so that four lines still share a row with every Next steps
+     card above the fold at 1366 x 768: with two sentences, or in a row of its
+     own, it pushed the last cards out. The help section it links says
+     first what "too early" means, then what
+     Families then see, until when to extend, and what to do once it is too late.
+   - **Cost.** One query, only while the campaign is scheduled or active and
+     asks about Ministries.
 
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
@@ -2731,7 +2763,9 @@ Ministries. It reads the records itself rather than through the tabs'
 functions, whose audit events would be written at every view of Home;
 PostgreSQL tests hold both counts to their tabs. It turns JIT off first, for
 the rest of Home's snapshot, as the
-[leaders definition](../data/spec.md#ministry-leaders) does. Home no longer
+[leaders definition](../data/spec.md#ministry-leaders) does. The memberships
+that end too early (#4152) are one more, while the campaign is scheduled or
+active. Home no longer
 reads the unreachable-Family count or the off-site copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
 
@@ -16015,8 +16049,13 @@ refresh status leaves out its late notice, which `source_late` already
 states, and, while `source_failed` is listed, its failed notice, keeping a
 failure's "See what went wrong" link and when changes appear. While
 ParishSoft is not answering, `source_failing` is listed instead of
-`source_failed`, so the failed notice stays in full. Home and the refresh pages keep those
-notices.
+`source_failed`, so the failed notice stays in full. A refused large change is
+no such case: ParishSoft answered that refresh
+([connection](../operations/spec.md#parishsoft-data-age-and-connection)), so
+`source_failed` stands beside the refusal, and `source_failing` only once a
+later refresh gets no answer
+([#4152](https://github.com/epiphany40223/parishkit/issues/4152)). Home and
+the refresh pages keep those notices.
 
 While the ParishSoft refresh tile is Working, its summary names the first
 of these that holds:

@@ -17,7 +17,10 @@ from django.template.loader import render_to_string
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import go_live_banner, home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
+from parishkit.stewardship.accounts.memberships_ending import EndingMemberships
 from parishkit.stewardship.accounts.next_mail import held_since
+from parishkit.stewardship.help.rendering import topic_url
+from parishkit.stewardship.help.topics import load_topics
 from parishkit.stewardship.update_notes import Choice, NewVersion
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
@@ -160,6 +163,41 @@ def test_new_leaders_are_information_that_leads_to_their_import():
     places = [html.index(f"data-home-{name}") for name in order]
     assert places == sorted(places)
     assert 'class="home-alerts"' in home({"new_leaders": 1})
+
+
+@pytest.mark.parametrize(
+    ("count", "words"),
+    [
+        (1, "1 Ministry membership ends too early, on October 20, 2054."),
+        (1972, "1,972 Ministry memberships end too early, from October 20, 2054."),
+    ],
+)
+def test_memberships_that_end_too_early_say_how_many_and_from_when(count, words):
+    """The number and the first date (#4152), and a link to the help section that
+    says what a Family then sees and by when to extend them. The line alone draws
+    the row."""
+    html = home({"memberships_ending": EndingMemberships(count, date(2054, 10, 20))})
+    line = text(html, "data-home-memberships-ending")
+    assert line == f"Warning {words} See what to do"
+    assert f'<a href="{topic_url("ministries", "ending")}">See what to do</a>' in html
+    assert "ending" in load_topics()["ministries"].anchors
+    assert 'class="home-alerts"' in html
+    assert "data-home-memberships-ending" not in home({"memberships_ending": None})
+
+
+def test_memberships_that_end_too_early_stand_with_the_warnings():
+    """After what failed and what is gone, before what only informs."""
+    html = home(
+        {
+            "failed_tasks": 1,
+            "ministry_catalog": gone(1),
+            "memberships_ending": EndingMemberships(2, date(2054, 10, 20)),
+            "new_leaders": 2,
+        }
+    )
+    order = ("failed-tasks", "missing-ministries", "memberships-ending", "new-leaders")
+    places = [html.index(f"data-home-{name}") for name in order]
+    assert places == sorted(places)
 
 
 def gone(count, campaign_id="c"):

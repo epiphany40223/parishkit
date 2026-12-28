@@ -38,6 +38,9 @@
    last cards past its fold (#3885). */
 .home-alerts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .home-alerts > .notice { display: block; flex: 1 1 15rem; margin: 0; padding: var(--s2) var(--s3); }
+/* The longest line (#4152) takes what little the others leave, to stay at three
+   rows of text beside them. */
+.home-alerts > .home-alert-wide { flex-grow: 12; }
 .home-alerts .btn { margin-inline-start: var(--s2); }
 
 /* The campaign panel: its links on the heading's row, the key facts on

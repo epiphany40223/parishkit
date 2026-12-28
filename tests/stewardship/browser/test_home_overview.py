@@ -14,12 +14,15 @@ fonts-dejavu-core), not only on macOS.
 
 import pytest
 
+from parishkit.stewardship.help.rendering import topic_url
+
 from .campaign_work_components import HOME_HELD
 from .conftest import NOW
 from .home_overview_components import (
     CLOSED_OVERVIEW_PATH,
     LAST_WEEK_PATH,
     LEADERLESS_PATH,
+    MEMBERSHIPS_ENDING_PATH,
     MISSING_PATH,
     NEW_LEADERS_PATH,
     PATH,
@@ -72,6 +75,7 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
         (STOPPED_PATH, 4),
         (STOPPED_REMINDER_PATH, 4),
         (NEW_LEADERS_PATH, 4),
+        (MEMBERSHIPS_ENDING_PATH, 4),
         (LAST_WEEK_PATH, 4),
         (CLOSED_OVERVIEW_PATH, 3),
     ],
@@ -82,7 +86,8 @@ def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path,
     started, before it (#2994), is one compact row (#3028). So it does with
     the no-leader fact (#3801), which may stay all campaign, and with a
     fourth line of Needs attention, campaign Ministries gone from ParishSoft
-    (#3885), a stopped send (#4051) or new leaders (#4064); in the campaign's
+    (#3885), a stopped send (#4051), new leaders (#4064) or memberships that
+    end too early (#4152); in the campaign's
     last week, with the fact, the missing Ministries and its own line; and
     after the close, with its eight cards (#527)."""
     page.set_viewport_size({"width": 1366, "height": 768})
@@ -248,6 +253,29 @@ def test_new_leaders_lead_to_their_import(
     )
     expect(line.get_by_role("link", name="See Leaders to add")).to_have_attribute(
         "href", "/admin/users/?tab=leaders"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_memberships_that_end_too_early_lead_to_the_help(
+    page, component_origin, axe_source, width, scheme
+):
+    """The line (#4152) says how many and from when, and links the help section
+    that says the rest. Nothing scrolls sideways, in either scheme."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(component_origin + MEMBERSHIPS_ENDING_PATH)
+    line = page.locator("[data-home-memberships-ending]")
+    expect(line).to_have_text(
+        "Warning 1,972 Ministry memberships end too early, from September 30, 2026. "
+        "See what to do"
+    )
+    expect(line.get_by_role("link", name="See what to do")).to_have_attribute(
+        "href", topic_url("ministries", "ending")
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
