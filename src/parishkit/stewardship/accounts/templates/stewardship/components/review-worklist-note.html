@@ -17,5 +17,9 @@
   (the "no_note" choice, web/review_worklist.build's `silent`) hides the
   label and field (data-note-field) while its dialog is open; the empty
   note is still posted.
-{% endcomment %}<div class="dialog-fields" data-missing-hint="{% translate 'Say why this item goes back.' %}"><input type="hidden" id="{{ dialog_id }}-choice" value="" data-confirm-choice><div data-note-field><label for="{{ dialog_id }}-note" data-optional-label="{% translate 'Note (optional)' %}" data-required-label="{% translate 'Note (required)' %}">{% translate "Note (optional)" %}</label><input id="{{ dialog_id }}-note" name="{{ note_name|default:'note' }}" maxlength="2000" value="" data-confirm-reset data-required-when="{{ dialog_id }}-choice=reopen"></div></div>
+  A stream whose notes people outside the office read says so under the
+  field, always (#4060): the worklist `w`'s note_readers, or, in the
+  dialogs that also undo a step (`kind` decide and bulk),
+  undo_note_readers. The other streams have neither and draw no line.
+{% endcomment %}<div class="dialog-fields" data-missing-hint="{% translate 'Say why this item goes back.' %}"><input type="hidden" id="{{ dialog_id }}-choice" value="" data-confirm-choice><div data-note-field><label for="{{ dialog_id }}-note" data-optional-label="{% translate 'Note (optional)' %}" data-required-label="{% translate 'Note (required)' %}">{% translate "Note (optional)" %}</label><input id="{{ dialog_id }}-note" name="{{ note_name|default:'note' }}" maxlength="2000" value="" data-confirm-reset data-required-when="{{ dialog_id }}-choice=reopen"{% if w.note_readers %} aria-describedby="{{ dialog_id }}-note-readers"><p class="help" id="{{ dialog_id }}-note-readers">{% if kind == "decide" or kind == "bulk" %}{{ w.undo_note_readers }}{% else %}{{ w.note_readers }}{% endif %}</p>{% else %}>{% endif %}</div></div>
 <p class="help" id="{{ accept_hint }}" data-complete-hint="reserve"></p>

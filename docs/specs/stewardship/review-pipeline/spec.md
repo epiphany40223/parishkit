@@ -2842,7 +2842,9 @@ Member Entered by hand also offers Correct (or Add) the ParishSoft Member DUID
 [refresh checks](#refresh-checks)). Each takes the optional note in the
 shared confirmation dialog; Back to review requires it only on a
 [terminal stage](#undoing-a-terminal-stage), whose dialog says where the row
-goes (on an Ignored row the note stays optional, #1889). The Family hub
+goes (on an Ignored row the note stays optional, #1889). On Ministry requests
+a line under the note says
+[who reads it](../admin-portal/spec.md#follow-up-workflows) (#4060). The Family hub
 draws the same buttons and dialogs on its changed rows, posting to the
 stream's page (#2064,
 [hub row actions](../admin-portal/spec.md#hub-row-actions)).

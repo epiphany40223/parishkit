@@ -13716,8 +13716,19 @@ Confirmed, which keeps the decision, and its note are left out of a leader's
 Last decision, which stays the decision it kept, and of the request's
 history, whose pages stay full
 ([#3751](https://github.com/epiphany40223/parishkit/issues/3751)); one that
-opens the request again is shown. Their page help and the Contact status
-field's help say Staff enter roster changes in ParishSoft, where Staff and Admin read
+opens the request again is shown. Leaders read every other note on their
+Ministries' requests, with its writer, so each place that takes one says who
+reads it, in a line under the note that is always there and that its field is
+described by ([#4060](https://github.com/epiphany40223/parishkit/issues/4060)).
+Staff and Administrators read "The Ministry's leaders can read this note." in
+Edit's and Add's dialogs, with ", unless it only undoes Entered by hand or
+Confirmed" in the decision and bulk dialogs, which also undo those; "The Ministry's leaders
+can't read this note." in the request page's undo of the tick; and "The
+Ministry's leaders can read Notes and What happened." on the request page's
+form. A leader reads there that Staff, Administrators and the Ministry's other
+leaders can. The Family hub and Review one at a time draw the same dialogs. The
+other review lists, which leaders can't open, say nothing. Leaders' page help
+and the Contact status field's help say Staff enter roster changes in ParishSoft, where Staff and Admin read
 "enter the change in ParishSoft by hand". Ministry leaders never see the roster rows
 either. A Family's response never ends a ticked request
 ([Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)),

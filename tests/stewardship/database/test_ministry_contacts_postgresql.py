@@ -524,6 +524,76 @@ def test_a_cannot_participate_leave_hides_the_contact_on_an_earlier_join(
     assert EMAIL not in json.dumps(snapshot.document)
 
 
+def test_a_join_and_a_leave_share_contacts_until_withdrawn(response_service):
+    """#1591, as a leader reads it: a request to join and one to leave share the
+    unpublished email alike; one withdrawn no longer does, nor does any of a
+    Member who cannot take part."""
+    harness = setup(response_service)
+
+    def shown():
+        """Whether the Food pantry (9) join and the newest leave of Ministry 4
+        each show its own leader the unpublished email."""
+        found = []
+        for ministry, action in ((9, "join"), (4, "leave")):
+            principal = actor(harness, {"ministry_leader"}, (ministry,))
+            request = (
+                MinistryRequest.objects.filter(ministry_duid=ministry, action=action)
+                .order_by("-submission__family_version")
+                .first()
+            )
+            login = task_login(ServiceRole.WEB, exact=True, reconnect=True)
+            with login, transaction.atomic():
+                rows = packet_contacts(harness.campaign.pk, principal, {ministry})[0]
+            found.append(EMAIL in json.dumps(rows[str(request.pk)]))
+        return tuple(found)
+
+    def answer(*, cannot_serve):
+        """The Family answers again: Member 3 leaves 4 and joins nothing."""
+        form = revisit(harness)
+        answers = answers_for(form)
+        answers["ministries"]["members"]["3"] = {"join": [], "leave": [4]}
+        answers["service"] = {
+            "members": {"3": {"cannot_serve": cannot_serve}},
+            "proposed_members": {},
+        }
+        respond(harness, form, answers)
+
+    assert shown() == (True, True)
+    answer(cannot_serve=False)
+    assert shown() == (False, True)
+    answer(cannot_serve=True)
+    assert shown() == (False, False)
+
+
+def test_a_declined_or_added_request_shares_contacts_too(response_service):
+    """#1591: any standing request is taken as permission: one
+    Staff ignored still shows its leader the unpublished email, and so does one
+    Staff added for a Member whose Family did not ask. (One moved to another
+    Ministry: test_contacts_and_counts_follow_an_edit.)"""
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ())
+
+    def shown(request, ministry):
+        """Whether ``ministry``'s leader is shown the unpublished email."""
+        principal = actor(harness, {"ministry_leader"}, (ministry,))
+        login = task_login(ServiceRole.WEB, exact=True, reconnect=True)
+        with login, transaction.atomic():
+            rows = packet_contacts(harness.campaign.pk, principal, {ministry})[0]
+        return EMAIL in json.dumps(rows[str(request.pk)])
+
+    join = withdraw_leave(harness)
+    decide(harness, staff, "ignore", join)
+    assert join.state == "resolved" and shown(join, 9)
+    fields = {
+        "value_member": ["3"],
+        "value_ministry": ["4"],
+        "value_action": ["leave"],
+        "value_in_place_of": [""],
+    }
+    decide(harness, staff, "add", fields=fields)
+    assert shown(MinistryRequest.objects.get(parish_added=True), 4)
+
+
 def test_contacts_and_counts_follow_an_edit(response_service, google):
     """Staff edit Member 3's Food pantry (9) join into Ministry 4 (#1684):
     its contact details are read under Ministry 4 from then on (#1718), so
