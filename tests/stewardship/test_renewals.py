@@ -388,6 +388,25 @@ def test_kept_rows_marks_a_member_gone():
     assert row["status"] == MEMBER_GONE
 
 
+def test_a_moved_members_row_shows_the_end_date_parishsoft_has_now():
+    """What the help says of merged records (#4079): the old record's row stays
+    at Member gone, renewed or not, and its End date is today's; the Member has
+    rows under the new Family only once it answers for them."""
+    then = renewals.held([roster(end="2027-02-28")], frozenset())
+    now = renewals.held([roster(end="2028-02-28")], frozenset())
+    moved = {"11": {"family_key": "8", "active": True}}
+    for today, end in ((then, date(2027, 2, 28)), (now, date(2028, 2, 28))):
+        [row] = kept(then, today, members_now=moved)
+        assert (row["family_duid"], row["status"]) == (7, MEMBER_GONE)
+        assert renewals.end_cell(row) == end
+    new = Response(8, ANSWERED, "then", "configuration", KEEP)
+    old_row, new_row = kept(
+        then, then, members_now=moved, families=[[response(KEEP)], [new]]
+    )
+    assert (old_row["family_duid"], old_row["status"]) == (7, MEMBER_GONE)
+    assert (new_row["family_duid"], new_row["status"]) == (8, TO_RENEW)
+
+
 def test_the_first_answer_sets_the_end_date_to_beat():
     """Answer, renew, answer again: still Renewed (review P2-1). The first
     response that showed the membership is the reference, not the latest,

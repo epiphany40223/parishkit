@@ -5385,7 +5385,13 @@ no membership after its end date). In order:
 - **Member gone:** the current data no longer has the Member as an active
   Member of that Family (moved to another Family, died, made inactive, or
   the Family is no longer in ParishSoft). This also keeps a Member who
-  moved between Families during the campaign from being renewed twice.
+  moved between Families during the campaign from being renewed twice. A Member
+  who moved, as when two Family records are merged, has rows under the new
+  Family only once it answers for them. Until then nothing at To renew stands
+  for their memberships, so the help says how to renew them from the rows at
+  Member gone, or from ParishSoft alone when the Family reported the move and
+  Staff accepted it, which leaves no row (**Leaves**, below)
+  ([#4079](https://github.com/epiphany40223/parishkit/issues/4079)).
 - **Role no longer counts:** ParishSoft still sends the membership, but only
   in roles that no longer count as active. Its End date cell and Role show
   that membership.

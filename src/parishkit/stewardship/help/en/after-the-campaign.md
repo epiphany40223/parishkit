@@ -68,7 +68,9 @@ at **Leave to review** before their end date too.
 
 The list leaves out Families that didn't answer, Ministries the campaign
 didn't ask about and [roles that don't count](help:memberships-to-renew#which).
-Decide which of those to renew too.
+Decide which of those to renew too. Members who
+[moved to another Family](help:memberships-to-renew#moved), as when you merged
+two records, may not be at To renew either.
 
 ## Finish the reviews and entries {#review}
 

@@ -76,7 +76,8 @@ the Family first answered.
   role changes back.
 - **Member gone**: ParishSoft no longer has the Member as an active Member
   of that Family: they moved to another Family, died or were made inactive,
-  or the Family is no longer in ParishSoft. Nothing to renew.
+  or the Family is no longer in ParishSoft. Nothing to renew, unless they
+  [moved to another Family](help:memberships-to-renew#moved).
 
 Any later date counts as renewed. A date set before the Family first
 answered does not: it was already there when they answered. Each **Status**
@@ -97,6 +98,30 @@ Family, send the request back to To review, then decide it again.
 If there is no request, ask the Family. Then add the leave on
 [Ministry requests](page:ministry_report): the row goes away. If the Member
 stays, send that leave back to To review and ignore it.
+
+## A Member moved to another Family {#moved}
+
+A Member moves when you merge two Family records, or when they get a record of
+their own. If the Family they are in now submits after the next refresh, work
+from its rows. One you had already renewed may still say **To renew** there:
+leave it.
+
+If that Family doesn't submit, renew before the end date. If the Family reported
+the move and you accepted that, the list has no rows for the Member: look their
+Ministries up in ParishSoft. Otherwise their old rows are at **Member gone**, and
+stay there even once renewed. Finish the campaign doesn't count them.
+
+1. Set **Status** to **Member gone**, and choose **Apply filters**. Choose the
+   heading **Member** to find a person, or **Family DUID** to find the old
+   record, whose name may be missing.
+2. Leave a row whose **End date in ParishSoft** is already the new date, or
+   says **No end date**.
+3. On [Ministry requests](page:ministry_report), set **Members** to No longer in
+   ParishSoft. If the Member had asked to leave and nobody decided it, ask the
+   Family first.
+4. Look the Member up in ParishSoft. If they moved, check the membership there
+   and set its new end date. If they died or were made inactive, there is
+   nothing to renew.
 
 ## A membership says Not in ParishSoft {#gone}
 

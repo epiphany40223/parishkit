@@ -45,7 +45,8 @@ A row's **Status** (``status_of``):
 
 - **Member gone**: the current data no longer has the Member in that Family
   as an active Member (moved, died, made inactive, or the Family left), so
-  there is nothing to renew.
+  this row asks for nothing. One who moved has rows under the new Family once
+  it answers for them; until then the help says to look here (#4079).
 - **Role no longer counts**: ParishSoft still sends the membership, but only
   with roles the campaign now says don't count (#3369).
 - **No end date**: the membership had none when the Family answered, so
@@ -351,7 +352,8 @@ def member_gone(payload, family_duid):
 
     ``payload`` is the Member's current record (None when the data no longer
     has them): moved to another Family, died or made inactive, or their
-    Family left ParishSoft, all of which end what there was to renew.
+    Family left ParishSoft, all of which end what there was to renew under
+    this Family.
     """
     return (
         payload is None
