@@ -77,6 +77,15 @@ A Family can get campaign email when an active Family head has a valid
 email address that has never been permanently refused. Having an email
 address is not enough.
 
+A Family head is a Member whose member type in ParishSoft is Head, Husband or
+Wife. The address must be on that Member's own record: one on the Family's
+record isn't used.
+
+A head is active when their member status in ParishSoft is one this campaign
+accepts, which is normally Active. If a Family has no active head, correct the
+head's status if it is wrong, or give an active adult of the Family one of these
+member types.
+
 A Family that can't get campaign email but has a usable mailing address
 gets its invitation by postal mail. For the others, no campaign mail reaches
 them. [Campaign Family directory](help:family-directory#reach) shows which
@@ -84,7 +93,8 @@ is which.
 
 ParishSoft gives this site only the Home address. Before you send letters, look
 in ParishSoft for Families with a separate mailing address, and use that one. A
-Family without a usable Home address isn't on the postal list.
+Family without a usable Home address isn't on the postal list. Usable means it
+has a street, a city, and a state or ZIP code.
 
 ## Related {#related}
 
