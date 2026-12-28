@@ -53,6 +53,7 @@ from .system_health_components import (
     STEADY,
     TILE_PAGES,
 )
+from .test_signed_out_page import signed_in
 from .waits import eventually, jump_until, same_place, visible
 
 
@@ -956,6 +957,13 @@ def test_a_poll_past_its_hour_slows_down_and_stays_current(page, component_origi
     than stopping (#1586): the line stays current, with no notice, and
     every later check still brings the page up to date."""
     page.clock.install()
+    # Still signed in (the watcher is active in another tab), or the page
+    # would be hidden and its checks would rest (#4061).
+    status, answer = signed_in(minutes=61)
+    page.route(
+        "**/admin/session/status",
+        lambda route: route.fulfill(status=status, json=answer),
+    )
     page.goto(component_origin + STEADY)
     kept = _not_reloaded(page)
     dashboard = page.locator("[data-health-dashboard]")

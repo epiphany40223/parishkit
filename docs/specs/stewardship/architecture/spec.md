@@ -548,6 +548,46 @@ when no press was granted since it was sent and none can still be answered:
 the granted one may have replaced the session that the other was sent with
 ([#3991](https://github.com/epiphany40223/parishkit/issues/3991)).
 
+While the dialog says "signed out", the page behind it is hidden
+([#4061](https://github.com/epiphany40223/parishkit/issues/4061)): on a shared
+computer the next person must not read what a tab left open still shows. Only
+the dialog can be seen, printed, found with the browser's find or read by a
+screen reader; open tips, menus, notices and other dialogs are hidden too, and
+the tab's title is the dialog's. Nothing is removed and nothing moves. The
+rules:
+
+- **The same person** signs in again, in the new tab that the dialog's **Sign
+  in again** opens or in any other: the page shows again as it was, with what
+  was typed, and the parts that update themselves go on. Its forms take the
+  CSRF token of each status answer, so saving works also when the page had not
+  noticed the new sign-in.
+- **Another person** is signed in: the page loads afresh, as a GET of its
+  address. If it had not noticed the sign-out, it does so as soon as the
+  server has answered; until then it still shows, since hiding it first would
+  make every return to a tab flash. If the load has not come after 10 seconds,
+  the page says "signed out".
+- **A setup** belongs to its sign-in. On a setup page the dialog says that the
+  page can't be used any more, and it loads afresh for anybody.
+- **It can't tell** who is signed in: the page stays hidden.
+- **Not the end of a session:** a server error, no connection, no answer, an
+  update's restart or a computer that slept. The page is hidden only when it
+  says "signed out", by the rules above. If that was because its deadline had
+  passed and the server could not be asked, it shows again once the server
+  says that the session goes on.
+
+The status endpoint names whose session it is (the user's opaque ID, which the
+page carries too) and gives that person's CSRF token. The page asks it when its tab
+comes back into view and when the browser's Back restores the page; when its
+window gets the focus or one of its own reads is refused (401 or 403), once and
+at most every 30 seconds; and, while it is hidden but in view, every 30
+seconds, when its other automatic reads rest. A refused read alone hides
+nothing: it may be a changed role. A page without automatic reads, in view in a
+second window that nobody clicks, notices a sign-out only near its deadline.
+These reads are passive,
+and a passive read never deletes or renews a cookie, so a slow one cannot undo
+a new sign-in. Not chosen: emptying the page, as the Family form does, which
+would lose what somebody typed when a session ends by itself.
+
 No Admin action checks how long ago the session signed in with Google
 ([#1547](https://github.com/epiphany40223/parishkit/issues/1547)), and
 none may in future: viewing or revealing a secret, credential, code or key
