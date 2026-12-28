@@ -76,10 +76,10 @@ _STOPPED = (
 )
 # The offer's tiers, best first (background-processing spec, "Which
 # send"): a send that can be sent to the rest now; one waiting for
-# something else to finish or be resolved; one with nobody left; an
-# invitation in the campaign's first minute, which can't move a minute
-# earlier (#2563). A send in a later tier never hides one in an earlier
-# tier.
+# something else to finish or be resolved; an invitation in the campaign's
+# first minute, which can't move a minute earlier (#2563) but leaves Families
+# out; one with nobody left. A send in a later tier never hides one in an
+# earlier tier.
 TIERS = {
     "ready": 0,
     "pending": 1,
@@ -87,8 +87,8 @@ TIERS = {
     "notdue": 1,
     "sending": 1,
     "unknown": 1,
-    "nobody": 2,
-    "rule": 3,
+    "rule": 2,
+    "nobody": 3,
 }
 
 
