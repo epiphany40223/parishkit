@@ -288,6 +288,10 @@ class FailureKind(StrEnum):
     # (#3214, jobs/update_runs.py). WARNING, process log only, once for each
     # record that reaches the limit.
     UPDATE_RUNS_LIMITED = "update_runs_limited"
+    # An Admin sign-in was refused because the times in Google's identity token
+    # don't fit this server's clock (#4066, accounts/authentication.py).
+    # WARNING, process log only; ``error_class`` says which way it is off.
+    SIGN_IN_CLOCK = "sign_in_refused_for_clock"
 
 
 # The off-site copy's Drive failure categories, mirroring

@@ -141,6 +141,7 @@ def lent():
     [
         ("", {}),
         ("unfinished", {}),
+        ("clock", {}),
         ("busy", {}),
         ("rate_limited", {}),
         ("no_access", {"account": "a@example.org", "csrf_token": "x" * 64}),

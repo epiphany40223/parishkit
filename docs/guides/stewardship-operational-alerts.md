@@ -126,6 +126,14 @@ category on a reviewed event, and never opens an incident or sends mail:
   applied, and report it if they were; the sender checks again within five
   minutes. During a send, watch Sent mail until then, and pause the campaign's
   emails if many are refused.
+- `sign_in_refused_for_clock` (on `unstructured_log_suppressed`,
+  [#4066](https://github.com/epiphany40223/parishkit/issues/4066)): an Admin
+  sign-in was refused because the server's date and time differ from Google's
+  by more than a minute, so nobody can sign in to the Admin portal with Google.
+  `error_class` says which way: `jwt.exceptions.ImmatureSignatureError` when
+  the server's clock is behind, `jwt.exceptions.ExpiredSignatureError` when it
+  is ahead by more than an hour. On the server, `timedatectl` shows the time
+  and whether it is synchronized; correct it. Nothing needs restarting.
 - `update_runs_limited` (on `unstructured_log_suppressed`,
   [#3214](https://github.com/epiphany40223/parishkit/issues/3214)): the worker
   put ten of the updater's runs into System logs in 24 hours, the most it

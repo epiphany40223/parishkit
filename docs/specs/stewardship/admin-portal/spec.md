@@ -76,6 +76,12 @@ has one fixed page; the reason within a kind is never shown:
    [isn't counted as a failed one](../architecture/spec.md#identity-and-session-security)
    for about five minutes more
    ([#4025](https://github.com/epiphany40223/parishkit/issues/4025)).
+   When the token's times are
+   [too far from the server's clock](../architecture/spec.md#identity-and-session-security)
+   ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)), the same
+   heading has the one true reason instead: "The date and time on this site's
+   server don't match Google's, so signing in with Google didn't complete. Tell
+   the parish office: the server operator needs to correct them."
 3. A sign-in `429` says how long to wait
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a

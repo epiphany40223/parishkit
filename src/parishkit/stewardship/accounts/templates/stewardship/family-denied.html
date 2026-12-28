@@ -6,7 +6,7 @@
   "link" text, so the page cannot reveal why a credential failed. The code
   and link sentences are quoted from the parishioner-portal specification.
   security.login_denial picks this page when the refusal is not an Admin one.
-  "unfinished", "busy" and "rate_limited" are Admin sign-in kinds; they render
+  "unfinished", "clock", "busy" and "rate_limited" are Admin sign-in kinds; they render
   here too, with the same words, so no kind can fail on the Family side.
   As in the approved wrong-code mockup (#2582), the sentence that says what
   happened is a notice, with the icon and colour of its state (UI-R-022): a
@@ -25,7 +25,7 @@
   refused page does (family-assist-refused.html), never to the Family code
   page.
 {% endcomment %}
-{% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "busy_link" %}{% translate "Sign-in is busy right now" %}{% elif kind == "wrong_codes" %}{% translate "Family codes are paused for now" %}{% elif kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "busy" %}{% translate "Sign-in is busy right now" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
+{% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "busy_link" %}{% translate "Sign-in is busy right now" %}{% elif kind == "wrong_codes" %}{% translate "Family codes are paused for now" %}{% elif kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" or kind == "clock" %}{% translate "Sign-in didn't finish" %}{% elif kind == "busy" %}{% translate "Sign-in is busy right now" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
 {% block content %}
   {% if kind == "code" %}
   <h1>{% translate "Family code not accepted" %}</h1>
@@ -46,6 +46,9 @@
   {% elif kind == "unfinished" %}
   <h1>{% translate "Sign-in didn't finish" %}</h1>
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled or the sign-in page was open for a while." %}</p></div></div>
+  {% elif kind == "clock" %}
+  <h1>{% translate "Sign-in didn't finish" %}</h1>
+  <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "The date and time on this site's server don't match Google's, so signing in with Google didn't complete. Tell the parish office: the server operator needs to correct them." %}</p></div></div>
   {% elif kind == "busy" %}
   <h1>{% translate "Sign-in is busy right now" %}</h1>
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is busy right now. Wait a few seconds, then try again." %}</p></div></div>
