@@ -899,6 +899,9 @@ FROZEN = {
     "0288_families_lost.sql": (
         "6b60be10d8af3ed3d94b5d3ab47987761ad6c1e2f517e22a350d50630746353a"
     ),
+    "0289_reminder_again.sql": (
+        "7900ca93f00da0fae8337de4f05d487971b962c3b59a877445523f367d1bbb70"
+    ),
 }
 
 

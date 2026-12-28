@@ -1,12 +1,14 @@
-"""Home's count of Ministries with no leader is the tab's own (#3801).
+"""Home's counts of Ministries with no leader (#3801) and of new leaders without
+a user (#4064) are the tabs' own.
 
-Under the real web database role: ``ministries_without_leader`` repeats, for a
-count, the conditions of the one leaders definition, so each case here holds it
+Under the real web database role: ``home_leader_counts`` repeats, for its
+counts, the conditions of the one leaders definition, so each case here holds it
 to the Ministries that Leaders by Ministry marks "No leader in ParishSoft".
 The review of changed leader roles counts with the same query, and is held to
 the definition itself, before and after the change is applied.
 """
 
+from datetime import timedelta
 from html import unescape
 from time import monotonic
 from types import SimpleNamespace
@@ -14,34 +16,42 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection
+from django.db.models import Max
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from parishkit.stewardship.accounts import campaign_views
 from parishkit.stewardship.accounts import ministries_without_leader as counting
+from parishkit.stewardship.accounts.admin_dashboard import summary
 from parishkit.stewardship.accounts.campaign_preview import leader_effect
+from parishkit.stewardship.accounts.leader_import import read_leaders
 from parishkit.stewardship.accounts.ministries_without_leader import (
+    home_leader_counts,
     leader_role_effect,
-    ministries_without_leader,
     roles_nobody_holds,
 )
+from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent, OperationalLog
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.source.version_models import SourceContact, SourceRoster
 
+from ..policy_factory import user
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .leader_builders import leader, with_leaders
 from .response_builders import response_source
 from .test_campaign_views_postgresql import apply, fields
 from .test_campaign_views_postgresql import url as settings_url
-from .test_leader_import_postgresql import leaders_source
+from .test_leader_import_postgresql import leaders_source, live_key
 from .test_parish_views_postgresql import token
 from .test_source_families_postgresql import (
     publish,
     source_singletons,  # noqa: F401
 )
-from .user_builders import convert, post, web
+from .user_builders import add_rules, convert, post, web
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -70,17 +80,22 @@ def opened(**values):
     )
 
 
-def counted(campaign):
-    """The count under the web login: one query, after turning JIT off.
+def both(campaign, now=None):
+    """Home's two counts under the web login: one query, after turning JIT off.
 
     In autocommit, as here, Django also logs the BEGIN and COMMIT it adds.
     """
     with web(), CaptureQueriesContext(connection) as queries:
-        found = ministries_without_leader(campaign)
+        found = home_leader_counts(campaign, now or timezone.now())
     statements = [query["sql"] for query in queries]
     data = [sql for sql in statements if sql not in {"BEGIN", "COMMIT"}]
     assert len(data) == 2 and data[0] == "SET LOCAL jit = off"
     return found
+
+
+def counted(campaign):
+    """How many Ministries have no leader."""
+    return both(campaign).leaderless
 
 
 def shown(browser):
@@ -154,6 +169,168 @@ def test_home_says_so_only_once_the_campaign_is_scheduled(
         home = browser.get("/admin/").content.decode()
     assert f'<a href="{TAB}">Ministries with no leader</a></dt><dd>1</dd>' in home
     assert not AuditEvent.objects.filter(event_type="ministry_leaders_listed").exists()
+
+
+def listed(browser):
+    """How many addresses Leaders to add lists, but for the fixture's own
+    Chairperson of Choir, who is a new leader in every case here."""
+    with web():
+        rows = read_leaders(live_key(browser)).rows
+    assert "valid@example.org" in {row["email"] for row in rows}
+    return len(rows) - 1
+
+
+@pytest.mark.parametrize(
+    ("leaders", "people", "rows"),
+    [
+        ([leader("ann@example.org", 9)], 1, 1),
+        # The parish's own domain decides nothing: any address can be a user.
+        ([leader("ann@elsewhere.test", 9)], 1, 1),
+        ([leader("ann@example.org;ann@elsewhere.test", 9)], 1, 2),
+        # Already a user, whose second address the tab lists for good.
+        ([leader("helper@example.org", 9)], 0, 0),
+        ([leader("helper@example.org;helper@elsewhere.test", 9)], 0, 1),
+        ([leader("two@example.org", 9), leader("Two@example.org", 4)], 2, 1),
+        ([leader("not an address", 9)], 0, 0),
+        ([leader("ann@example.org", 9, role="Member")], 0, 0),
+        ([leader("ann@example.org", 9, ended=True)], 0, 0),
+        ([leader("ann@example.org", 9, status="Inactive")], 0, 0),
+        ([leader("ann@example.org", 9, family="inactive")], 0, 0),
+        ([leader("ann@example.org", 5)], 0, 0),
+    ],
+    ids=[
+        "one",
+        "outside the domain",
+        "two addresses",
+        "user",
+        "a user's second address",
+        "one address for two",
+        "no address",
+        "other role",
+        "role ended",
+        "inactive Member",
+        "inactive Family",
+        "other Ministry",
+    ],
+)
+def test_new_leaders_are_the_people_on_leaders_to_add(
+    auth_service, google, leaders, people, rows
+):
+    """The tab's own list, counted as people who can't sign in (#4064): a second
+    address is no second person, and a user's is nobody. A week on, none is new."""
+    convert(auth_service.store)
+    add_rules(auth_service.store, user("helper@example.org", "ministry_leader"))
+    leaders_source(auth_service.store, leaders)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    assert both(opened()).new_leaders == people + 1
+    assert listed(browser) == rows
+    later = timezone.now() + timedelta(days=7, hours=1)
+    assert both(opened(), later).new_leaders == 0
+
+
+HELPER = "helper@example.org"
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "new"),
+    [
+        ([], leader("ann@example.org", 9), 1),
+        (leader("ann@example.org", 9), leader("ann@example.org", 4, 9), 0),
+        (leader("ann@example.org", 9), leader("other@example.org", 9), 0),
+        (leader("not an address", 9), leader("ann@example.org", 9), 1),
+        # Edited, not new; but a role that wasn't current before is.
+        (
+            leader("ann@example.org", 9),
+            leader("ann@example.org", 9, until="2090-01-01"),
+            0,
+        ),
+        (leader("ann@example.org", 9, ended=True), leader("ann@example.org", 9), 1),
+        # A user whose address changes in ParishSoft leads nothing any more.
+        (leader(HELPER, 9), leader("moved@example.org", 9), 1),
+        (leader(HELPER, 9), leader(f"{HELPER};more@example.org", 9), 0),
+    ],
+    ids=[
+        "new leader",
+        "one more Ministry",
+        "left out, another address",
+        "first usable address",
+        "end date set",
+        "role begins",
+        "a user's address changed",
+        "a user's second address",
+    ],
+)
+def test_only_who_comes_with_a_later_refresh_is_new(
+    auth_service, google, before, after, new
+):
+    """A week after the first data, one more refresh. The tab lists one address in
+    every case, so the data must tell who is new from who was left out."""
+    convert(auth_service.store)
+    add_rules(auth_service.store, user(HELPER, "ministry_leader"))
+    leaders_source(auth_service.store, [before] if before else [])
+    browser, login = signed_in()
+    assert login.status_code == 302
+    stored = [
+        model.objects.aggregate(last=Max("created_at"))["last"]
+        for model in (SourceRoster, SourceContact)
+    ]
+    week_on = max(stored) + timedelta(days=7, microseconds=1)
+    assert both(opened(), week_on).new_leaders == 0
+    publish(with_leaders(response_source(), [after]))
+    assert both(opened(), week_on).new_leaders == new
+    assert listed(browser) == 1
+
+
+def test_home_tells_an_administrator_until_they_are_users(auth_service, google):
+    """In a draft too, by the page itself, which lists no leader and so writes no
+    such audit event. Staff can't import, so nothing is read for them."""
+    store = auth_service.store
+    browser = signed(store, [leader("ann@example.org", 9)])
+
+    def line(browser):
+        """Home's line on new leaders, or None."""
+        with web():
+            home = browser.get("/admin/").content.decode()
+        _, found, rest = home.partition("data-home-new-leaders>")
+        return unescape(rest[: rest.index("</li>")]) if found else None
+
+    assert line(browser) == (
+        "2 new Ministry leaders in ParishSoft can't sign in yet. "
+        '<a href="/admin/users/?tab=leaders">See Leaders to add</a>'
+    )
+    assert not AuditEvent.objects.filter(event_type="user_leaders_listed").exists()
+    staff = Principal(uuid4(), frozenset({"staff"}))
+    configuration = SystemConfiguration.objects.get()
+    assert "new_leaders" not in summary(staff, configuration, timezone.now())
+    # As an import does, though not by its review.
+    add_rules(
+        store,
+        *(
+            user(email, "ministry_leader")
+            for email in ("ann@example.org", "valid@example.org")
+        ),
+    )
+    browser, login = signed_in()
+    assert login.status_code == 302
+    assert line(browser) is None
+
+
+def test_home_says_nothing_of_leaders_without_a_campaign(
+    auth_service,
+    google,
+    source_singletons,  # noqa: F811
+):
+    """ParishSoft has a leader, but no campaign asks about Ministries."""
+    convert(auth_service.store)
+    publish(with_leaders(response_source(), [leader("ann@example.org", 9)]))
+    browser, login = signed_in()
+    assert login.status_code == 302
+    with web():
+        home = browser.get("/admin/")
+    assert home.status_code == 200
+    assert b"data-home-new-leaders" not in home.content
+    assert home_leader_counts(None, timezone.now()) == (0, 0)
 
 
 def also(ministry, role, member=900):

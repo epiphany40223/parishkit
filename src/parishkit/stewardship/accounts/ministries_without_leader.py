@@ -1,10 +1,10 @@
 """Who leads the campaign's Ministries, as numbers only (#3801).
 
-Home counts the Ministries with no leader (``ministries_without_leader``),
-and the review of changed Ministry leader roles counts whom the change
-touches (``leader_role_effect``). With nobody to import, Users' Leaders to add
-asks whether anybody leads at all (``roles_nobody_holds``, #3891). All ask the
-one ``LED`` below.
+Home counts the Ministries with no leader and the new leaders who aren't users
+yet (``home_leader_counts``), and the review of changed Ministry leader roles
+counts whom the change touches (``leader_role_effect``). With nobody to import,
+Users' Leaders to add asks whether anybody leads at all
+(``roles_nobody_holds``, #3891). All ask the one ``LED`` below.
 
 A Ministry counts exactly when the Ministries page's Leaders by Ministry tab
 says "No leader in ParishSoft" (``ministry_leaders.ministry_rows``): it is in
@@ -24,20 +24,26 @@ from records the web login may already read. It repeats the conditions of
 address), and PostgreSQL tests hold it to the tab and to that definition.
 That definition also asks each Ministry's record for ``catalog_present``, which
 is left out here: a refresh writes it true for every Ministry it stores.
+Home's new leaders (#4064) add the address, as Leaders to add reads it
+(``stewardship_leaders_without_user_v1``), and tests hold them to that tab.
 """
 
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import NamedTuple
 
 from django.db import connection, transaction
 
 from parishkit.stewardship.campaigns.configuration import MINISTRY_LEADER_ROLES
+from parishkit.stewardship.source.ministry_catalog import WINDOW
 
 # Requests can wait for a decision, or soon will: after the close too, when
 # those already sent are still being decided and late answers may add more. A
 # draft's Ministries and leader roles are still being chosen.
 STATES = frozenset({"scheduled", "active", "closed"})
+# A new leader needs a user in a draft too: that is when the parish enters them.
+IMPORT_STATES = STATES | {"draft"}
 
 # The leaders definition's own shape: the campaign's roster rows parsed once,
 # their few distinct labels compared once, and only the leaders looked up.
@@ -54,7 +60,7 @@ WITH pointer AS MATERIALIZED (
         WITH ORDINALITY item(value, number)
 ), roster AS MATERIALIZED (
     SELECT payload.member_key, payload.ministry_key,
-        payload.canonical::jsonb AS doc
+        payload.canonical::jsonb AS doc, payload.source_key
     FROM public.stewardship_snapshot_roster rm
     JOIN public.stewardship_source_roster payload ON payload.id=rm.payload_id
     WHERE rm.snapshot_id=(SELECT snapshot_id FROM pointer)
@@ -69,15 +75,19 @@ WITH pointer AS MATERIALIZED (
             public.stewardship_ministry_leader_roles_v1(ask.roles)
         ) role(name))
 ), held AS MATERIALIZED (
-    SELECT DISTINCT ask.number, roster.member_key, roster.ministry_key
+    -- roles: the keys of the leader roles themselves. Each names a Member, a
+    -- Ministry, a role, an event and a start date, and outlives other edits.
+    SELECT ask.number, roster.member_key, roster.ministry_key,
+        array_agg(roster.source_key) AS roles
     FROM roster
     JOIN leader_labels ON leader_labels.label=roster.doc->>'ministryRoleName'
     JOIN ask ON ask.number=leader_labels.number
        AND ask.ministries ? roster.ministry_key
     WHERE roster.doc->'schema_version'='1'::jsonb
       AND roster.doc->'current'='true'::jsonb
+    GROUP BY ask.number, roster.member_key, roster.ministry_key
 ), led AS MATERIALIZED (
-    SELECT held.number, held.member_key, held.ministry_key
+    SELECT held.number, held.member_key, held.ministry_key, held.roles
     FROM held
     JOIN public.stewardship_snapshot_ministry tm
         ON tm.snapshot_id=(SELECT snapshot_id FROM pointer)
@@ -104,7 +114,77 @@ WITH pointer AS MATERIALIZED (
         WHERE led.number=ask.number AND led.ministry_key=tm.source_key)
 )
 """
-COUNT_SQL = LED + "SELECT count(*) FROM unled"
+# Home's two numbers in one statement; ``ask`` has one row. ``fresh`` counts
+# people, not addresses. The stored versions of a record tell what is new: a
+# refresh stores one only when it differs from every earlier one.
+#
+# ``waiting`` are the leaders with a usable address, as Leaders to add reads it,
+# and no address that is a user's. Two things together make one of them old:
+# ``led_before``, a leader role they hold was already current before ``new_since``;
+# and ``reachable_before``, a version of their contact record from then had a
+# usable address and none that is a user's. One with a user's address says that
+# they could sign in, until the address changed in ParishSoft.
+HOME_SQL = (
+    LED
+    + """, source AS MATERIALIZED (
+    SELECT snapshot.id, snapshot.organization_id
+    FROM pointer
+    JOIN public.stewardship_source_snapshot snapshot ON snapshot.id=pointer.snapshot_id
+), people AS MATERIALIZED (
+    SELECT DISTINCT member_key FROM led
+), users AS MATERIALIZED (
+    SELECT DISTINCT rule.email
+    FROM public.stewardship_system_configuration runtime
+    JOIN public.stewardship_address_rule rule
+        ON rule.configuration_id=runtime.active_configuration_id
+), addresses AS MATERIALIZED (
+    SELECT people.member_key, contact.id AS version, contact.id=cm.payload_id AS in_use,
+        contact.created_at<%(new_since)s AS before,
+        lower(btrim(listed.value->>'value')) AS email
+    FROM source CROSS JOIN people
+    JOIN public.stewardship_snapshot_contact cm
+        ON cm.snapshot_id=source.id AND cm.source_key='member:' || people.member_key
+    JOIN public.stewardship_source_contact contact
+        ON contact.organization_id=source.organization_id
+       AND contact.source_key=cm.source_key
+       AND (contact.id=cm.payload_id OR contact.created_at<%(new_since)s)
+    CROSS JOIN LATERAL jsonb_array_elements(contact.canonical::jsonb->'emails')
+        listed(value)
+    WHERE contact.canonical::jsonb->'schema_version'='1'::jsonb
+      AND listed.value->'valid'='true'::jsonb
+      AND jsonb_typeof(listed.value->'value')='string'
+      AND length(btrim(listed.value->>'value')) BETWEEN 3 AND 254
+), versions AS MATERIALIZED (
+    SELECT addresses.member_key, addresses.in_use, addresses.before,
+        count(users.email)=0 AS no_user
+    FROM addresses LEFT JOIN users ON users.email=addresses.email
+    GROUP BY addresses.member_key, addresses.version, addresses.in_use,
+        addresses.before
+), waiting AS (
+    SELECT member_key FROM versions WHERE in_use AND no_user
+), reachable_before AS (
+    SELECT member_key FROM versions WHERE before AND no_user
+), earlier_roles AS MATERIALIZED (
+    -- On its own, so that a plan made before the table has statistics parses each
+    -- version once, not once for every pair it compares.
+    SELECT led.member_key, earlier.canonical
+    FROM source CROSS JOIN led CROSS JOIN LATERAL unnest(led.roles) held_role(key)
+    JOIN public.stewardship_source_roster earlier
+        ON earlier.organization_id=source.organization_id
+       AND earlier.source_key=held_role.key
+    WHERE earlier.created_at<%(new_since)s
+), led_before AS (
+    SELECT member_key FROM earlier_roles
+    WHERE canonical::jsonb->'current'='true'::jsonb
+), fresh AS (
+    SELECT member_key FROM waiting
+    EXCEPT
+    (SELECT member_key FROM reachable_before
+     INTERSECT SELECT member_key FROM led_before)
+)
+SELECT (SELECT count(*) FROM unled), (SELECT count(*) FROM fresh)
+"""
+)
 # The leader roles, and whether anybody holds one of them. ``ask`` has one row.
 HELD_SQL = (
     LED
@@ -150,20 +230,33 @@ def asks_about_ministries(values):
     return values is not None and "ministry" in values["modules"]
 
 
-def ministries_without_leader(campaign):
-    """How many of ``campaign``'s Ministries have no leader in ParishSoft.
+class HomeCounts(NamedTuple):
+    """Ministries with no leader in ParishSoft, and new leaders without a user."""
 
-    One query, and none unless the campaign is scheduled, open or closed and
-    asks about Ministries. The caller first checks that ParishSoft data has
+    leaderless: int = 0
+    new_leaders: int = 0
+
+
+def home_leader_counts(campaign, now):
+    """Home's two numbers on who leads ``campaign``'s Ministries.
+
+    ``new_leaders`` are people on Users' Leaders to add who came there with a
+    refresh in the ``WINDOW`` before ``now``, the week for which Home shows
+    ParishSoft's Ministry changes too (#4064). The site can't record that a
+    parish leaves a leader out on purpose, so the line on Home must end by
+    itself. A draft has no ``leaderless``.
+
+    One query, and none without a current campaign that asks about Ministries
+    or once it is archived. The caller first checks that ParishSoft data has
     been loaded: before that there is nobody to call missing.
     """
-    if campaign is None or campaign.state not in STATES:
-        return 0
+    if campaign is None or campaign.state not in IMPORT_STATES:
+        return HomeCounts()
     values = campaign.active_configuration.values
-    ministries = values.get("ministry_duids") or []
-    if "ministry" not in values["modules"] or not ministries:
-        return 0
-    return _read(COUNT_SQL, values)[0]
+    if "ministry" not in values["modules"] or not values.get("ministry_duids"):
+        return HomeCounts()
+    counts = HomeCounts(*_read(HOME_SQL, values, new_since=now - WINDOW))
+    return counts if campaign.state in STATES else counts._replace(leaderless=0)
 
 
 def roles_nobody_holds(campaign):
@@ -233,8 +326,11 @@ def _ask(values):
     }
 
 
-def _read(sql, *campaigns):
-    """The one row of ``sql`` for these campaign values, or None."""
+def _read(sql, *campaigns, **more):
+    """The one row of ``sql`` for these campaign values, or None.
+
+    ``more`` are its other parameters.
+    """
     asks = [_ask(values) for values in campaigns]
     # No JIT, as in the leaders definition (migration 0254): a current-snapshot
     # pointer with no statistics can inflate the estimate until PostgreSQL
@@ -250,6 +346,7 @@ def _read(sql, *campaigns):
                     {duid for ask in asks for duid in ask["ministries"]}
                 ),
                 "asks": json.dumps(asks),
-            },
+            }
+            | more,
         )
         return cursor.fetchone()

@@ -208,6 +208,7 @@ def test_invitation_renders_through_the_family_mail_renderer():
             "parish_phone": "+12125551234",
             "parish_email": "office@parish.example.org",
             "campaign_year": "2027",
+            "campaign_end": "February 7, 2027",
             "financial_start": "January 1, 2027",
             "head_salutation": "Alex and Sam Sample",
             "generic_family_url": "https://parish.example.org/",
@@ -239,13 +240,14 @@ def test_family_emails_greet_the_heads_by_the_current_placeholder_name(slot):
 
     assert "<p>Dear {{ head_salutation }}:</p>" in EMAILS[slot].html
     assert "family_member_names" not in EMAILS[slot].html
-    (older,) = RETIRED_EMAILS[slot]
+    # The second retired text is the one before #4071, with today's name.
+    older, before_4071 = RETIRED_EMAILS[slot]
     assert "<p>Dear {{ family_member_names }}:</p>" in older.html
     assert older.html.replace("family_member_names", "head_salutation") == (
-        EMAILS[slot].html
+        before_4071.html
     )
     owner = str(uuid4())
-    (data,) = retired_data("email", slot)
+    data = retired_data("email", slot)[0]
     form = _DefaultForm(data, kind="email", slot=slot)
     assert form.is_valid()
     retired = form.values(campaign_id=owner, slot=slot)
@@ -577,7 +579,7 @@ def test_content_saved_from_a_retired_default_still_matches_the_default():
 
     owner = str(uuid4())
     assert "pledge" in RETIRED_EMAILS["confirmation"][0].html
-    (data,) = retired_data("email", "confirmation")
+    data = retired_data("email", "confirmation")[0]
     form = _DefaultForm(data, kind="email", slot="confirmation")
     assert form.is_valid()
     retired = form.values(campaign_id=owner, slot="confirmation")
@@ -765,6 +767,189 @@ def test_a_running_site_keeps_its_earlier_ministry_text(monkeypatch):
         assert "Every talent is a gift from God. If this person’s" in html
         assert "Check each person’s" not in html
         assert "<strong>Not now</strong>" not in html
+
+
+def _email_values(slot, html, subject):
+    """An email as a campaign stored it when ``html`` was its default."""
+    from parishkit.stewardship.accounts.content_forms import _DefaultForm
+
+    data = {"subject": subject, "html": html, "generate_text": "on", "text": ""}
+    form = _DefaultForm(data, kind="email", slot=slot)
+    assert form.is_valid(), form.errors
+    return form.values(campaign_id=str(uuid4()), slot=slot)
+
+
+# Words that only the texts before #4071 have, and only those after it.
+BEFORE_4071 = {
+    "initial": ("If the link above doesn’t work",),
+    "reminder": ("If the link above doesn’t work",),
+    "confirmation": ("If anything needs to change, please contact",),
+}
+SINCE_4071 = {
+    "initial": (
+        "Please complete your household’s renewal by",
+        "If the button above doesn’t work",
+        "please don’t forward this email",
+    ),
+    "reminder": ("If the button above doesn’t work", "please don’t forward this email"),
+    "confirmation": (
+        "To change an answer, open the link",
+        "Your latest answers count.",
+    ),
+}
+
+
+def test_the_retired_family_emails_are_frozen():
+    """Each is exactly the subject, HTML and plain text that was shipped.
+
+    A stored copy counts as Default text only while it equals one of these, and
+    the retired texts share parts with today's, so a change to such a part must
+    fail here (#4071). The digests were taken from the release before it."""
+    from parishkit.stewardship.accounts.content_defaults import RETIRED_EMAILS
+
+    found = {
+        slot: [
+            hashlib.sha256(
+                "\n".join((one.subject, one.html, email_text(one.html))).encode()
+            ).hexdigest()
+            for one in RETIRED_EMAILS[slot]
+        ]
+        for slot in ("initial", "reminder", "confirmation")
+    }
+    assert found == {
+        "initial": [
+            "16e83f479c13351893303720667df55516a8079ba087fbcd3d32e92df2feb6e2",
+            "45e434dceba17ae602f29416f721a8957dc9f1972ad843bb716b66e497c6e71f",
+        ],
+        "reminder": [
+            "f611fbbe278833102c99a17c4720ee06c5905fea18e2609254111befbe57a3eb",
+            "a9ea319bbf9b3e9399d17174a79bbeb6e14a18b0a23dab56d058c4db5dda16e1",
+        ],
+        "confirmation": [
+            "c1cc2359ae67a019a649583f497bbf024f1cb230be1996c6ff49ad0b4d9a41df",
+            "ce7b6f8909bc1854c0af11e104f235ae8355074a797c3d51285a21fdbeae00d8",
+        ],
+    }
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("slot", ["initial", "reminder", "confirmation"])
+def test_a_running_site_keeps_its_earlier_emails(monkeypatch, slot, index, edited):
+    """A campaign's stored invitation, reminder and confirmation keep every word
+    when the defaults change (#4071, Administrator), edited or not: in samples,
+    in the editor and, for the first two, in the mail that is rendered from the
+    stored copy. An untouched copy still reads as Default text."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import content_views
+    from parishkit.stewardship.accounts.content_defaults import (
+        RETIRED_EMAILS,
+        drawn_values,
+    )
+    from parishkit.stewardship.accounts.content_forms import matches_default
+
+    email = RETIRED_EMAILS[slot][index]
+    html = email.html.replace("In gratitude", "With thanks") if edited else email.html
+    if edited and slot == "confirmation":
+        html = html.replace("Peace in Christ", "With thanks")
+    old = _email_values(slot, html, email.subject)
+    assert drawn_values(old) == old
+    assert matches_default(old) is not edited
+    state = "edited" if edited else "default"
+    assert content_views._content_state({"values": old}) == state
+
+    # The editor opens on the stored words, and saving them as shown is no change.
+    record = {"id": str(uuid4()), "values": old}
+    monkeypatch.setattr(content_views, "_records", lambda *a: [record])
+    row = SimpleNamespace(
+        pk=old["campaign_id"], active_configuration=SimpleNamespace(values={})
+    )
+    revision = None if slot == "confirmation" else record["id"]
+    _label, previous, _note, shown = content_views.editor_content(
+        None, row, "email", slot, revision
+    )
+    assert previous is record and shown == old
+    form = ContentForm(
+        {
+            "subject": shown["subject"],
+            "html": shown["html"],
+            "generate_text": "on",
+            "text": "",
+            "base_digest": "a" * 64,
+        },
+        kind="email",
+        slot=slot,
+    )
+    assert form.is_valid(), form.errors
+    assert form.values(campaign_id=old["campaign_id"], slot=slot) == old
+
+    sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
+    parts = [(sample["html"], sample["text"])]
+    if slot != "confirmation":
+        template = FamilyMailTemplate(old["subject"], old["html"], old["text"])
+        assert (template.html, template.text) == (old["html"], old["text"])
+        parts.append((template.html, template.text))
+    for part in (one for pair in parts for one in pair):
+        assert all(words in part for words in BEFORE_4071[slot])
+        assert not any(words in part for words in SINCE_4071[slot])
+        assert ("With thanks" in part) is edited
+
+
+def test_a_new_campaign_starts_with_the_clearer_emails():
+    """The approved words of #4071, in the HTML and in the plain text."""
+    from parishkit.stewardship.accounts.content_forms import default_content
+
+    values = campaign()["values"]
+    records, _versions = default_content(str(uuid4()), values)
+    emails = {
+        row["values"]["slot"]: row["values"]
+        for row in records
+        if row["values"]["kind"] == "email"
+    }
+    assert emails.keys() == SINCE_4071.keys()
+    for slot, email in emails.items():
+        for part in (email["html"], email["text"]):
+            assert all(words in part for words in SINCE_4071[slot])
+            assert not any(words in part for words in BEFORE_4071[slot])
+    end = "{{ campaign_end }}"
+    contact = "{{ parish_phone }} or email {{ parish_email }}"
+    assert emails["confirmation"]["text"].endswith(
+        "To change an answer, open the link in your invitation email again by "
+        f"{end} and submit again. Your latest answers count. If you need help, "
+        f"contact the parish office at {contact}."
+    )
+    for slot in ("initial", "reminder"):
+        # The sign-in address is a link, and the plain text gives it once.
+        address = "{{ generic_family_url }}"
+        assert f'<a href="{address}"' in emails[slot]["html"]
+        assert emails[slot]["text"].count(address) == 1
+
+
+def test_the_invitation_opens_with_what_is_asked_by_when_and_the_button():
+    """The first words are what an inbox shows after the subject, and the button
+    comes before the letter, which is all still there (#4071)."""
+    from parishkit.stewardship.accounts.content_defaults import RETIRED_EMAILS
+
+    email = saved("email", "initial")
+    assert email["text"].startswith(
+        "Dear {{ head_salutation }}:\n\n"
+        "Please complete your household’s renewal by {{ campaign_end }}.\n\n"
+        "Begin your household’s renewal: {{ family_url }}\n\n"
+        "If the button above doesn’t work"
+    )
+    code = email["html"].index("{{ family_code }}")
+    private = email["html"].index("please don’t forward this email")
+    letter = email["html"].index("<p>Stewardship is acknowledging God")
+    assert code < private < letter
+    # Every paragraph of the letter stayed, in its order.
+    before = RETIRED_EMAILS["initial"][-1].html
+    old_letter = before[
+        before.index("<p>Stewardship is acknowledging") : before.index(
+            "<p><strong><a href"
+        )
+    ]
+    assert old_letter in EMAILS["initial"].html
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])

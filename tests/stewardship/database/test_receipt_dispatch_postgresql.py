@@ -89,6 +89,55 @@ def test_valid_authored_content_passes_exact_per_field_sql_guard(
     assert message.state == "delivered"
 
 
+def test_going_live_and_sending_keep_an_untouched_earlier_default(response_service):
+    """A campaign made before the default emails changed goes live with the words
+    it stored, and its receipt has them, in both parts (#4071)."""
+    from parishkit.stewardship.accounts.content_defaults import RETIRED_EMAILS
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.web.content import prepare_content
+
+    from ..content_factory import content
+    from .campaign_builders import change
+    from .response_builders import activate_response_service
+
+    email = RETIRED_EMAILS["confirmation"][-1]
+    prepared = prepare_content(email.html)
+    template = content(
+        str(response_service.campaign.pk),
+        kind="email",
+        slot="confirmation",
+        subject=email.subject,
+        html=prepared.html,
+        text=prepared.text,
+    )
+    store = response_service.service.store
+    patch = [{"operation": "add", "section": "content", **template}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+
+    def stored():
+        """The confirmation in the configuration that mail is sent from."""
+        rows = SystemConfiguration.objects.get().active_configuration.content_versions
+        row = rows.get(kind="email", slot="confirmation")
+        return row.subject, row.html, row.text
+
+    before = stored()
+    assert before == (email.subject, prepared.html, prepared.text)
+    harness = activate_response_service(response_service)
+    assert stored() == before
+    message = receipt(harness, production=True)
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+        execution = claim(message)
+        mail, *_ = begin(message, execution)
+        for part in (mail.html, mail.text):
+            assert "If anything needs to change, please contact" in part
+            assert "To change an answer" not in part
+        finish_submission(
+            message.pk, execution.claim, FamilyDeliveryResult(Status.ACCEPTED, 1)
+        )
+    message.refresh_from_db()
+    assert message.state == "delivered"
+
+
 @pytest.mark.parametrize("fixture", ["response_service", "live_response_service"])
 @pytest.mark.parametrize(
     "status", [Status.ACCEPTED, Status.TRANSIENT, Status.PERMANENT, Status.UNKNOWN]

@@ -1755,11 +1755,13 @@ Ministries with no leader and the review of changed
 [Ministry leader roles](../admin-portal/spec.md#ministry-leader-roles)
 ([#3801](https://github.com/epiphany40223/parishkit/issues/3801)) share one
 query, the one place the web application repeats this definition's conditions,
-without the email address: a change to who leads a Ministry changes
-`accounts/ministries_without_leader.py` too. The review can't call the
-definition, which reads a stored configuration, since the roles under review
-are not stored. The query returns only numbers, and tests hold it to the
-definition.
+without the email address. Home's count of new leaders without a user
+([#4064](https://github.com/epiphany40223/parishkit/issues/4064)) adds the
+address to it, as `stewardship_leaders_without_user_v1` reads it. A change to
+who leads a Ministry changes `accounts/ministries_without_leader.py` too. The
+review can't call the definition, which reads a stored configuration, since
+the roles under review are not stored. The query returns only numbers, and
+tests hold it to the definition.
 
 #### Ministry leader changes
 
@@ -2330,6 +2332,20 @@ the page now names only when one is sent
 an Administrator whose campaign was created before that change reviews its
 Thank You text, edited or not, and drops what the page now shows itself (the
 editor's label says what that is) or resets it to the default text.
+
+The invitation, reminder and confirmation defaults were made clearer
+([#4071](https://github.com/epiphany40223/parishkit/issues/4071)). The
+invitation opens with what is asked and by when, then the button, and the
+letter after it. The invitation and the reminder say that the link and code are
+for one household only and ask not to forward the email, and their sign-in
+address is a link. The confirmation says how to change an answer, until when,
+and whom to ask. An email is never drawn anew: every campaign stores its own
+copy when it is created, and mail is sent from that copy. So a campaign that
+already exists keeps every word, even in an email that was never edited
+(Administrator, 2026-12-27), through an update, going live and any other save,
+and that copy still reads as Default text. The new words reach a campaign
+created afterwards, and an email for which an Administrator chooses the default
+text, which is reviewed or saved like any other edit.
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly

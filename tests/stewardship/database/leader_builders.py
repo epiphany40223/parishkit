@@ -41,20 +41,22 @@ def leader(
     role="Staff",
     status="Active",
     ended=False,
+    until=None,
     family="non_parishioner",
 ):
     """One leader Member: its address, Ministries, role, state and Family.
 
     ``status`` is the Member's ParishSoft status ("Inactive" makes it an
     inactive Member); ``ended`` gives every roster row a past end date, so
-    none is current; ``family`` is a ``FAMILIES`` key.
+    none is current; ``until`` gives them this end date instead; ``family`` is a
+    ``FAMILIES`` key.
     """
     return dict(
         email=email,
         ministries=ministries,
         role=role,
         status=status,
-        ended=ended,
+        until="2021-01-01" if ended else until,
         family=FAMILIES[family],
     )
 
@@ -103,7 +105,7 @@ def with_leaders(data, leaders):
                     "ministryRoleId": 7,
                     "ministryRoleName": item["role"],
                     "startDate": "2020-01-01",
-                    "endDate": "2021-01-01" if item["ended"] else None,
+                    "endDate": item["until"],
                 }
             )
     return data

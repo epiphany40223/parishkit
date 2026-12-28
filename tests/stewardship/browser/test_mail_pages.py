@@ -86,6 +86,7 @@ PAGES = {
     "/delivery-note-only": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-bounce-unavailable": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-cancelled": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-cancelled-missing": "Reminder to Castellanos, Maximiliana",
     "/delivery-sending": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-awaiting": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-updating": "Initial invitation to Castellanos, Maximiliana",

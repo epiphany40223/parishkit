@@ -31,8 +31,8 @@ EXCEPTIONS = {
     # The two empty refusal lines, whose icon ui-v1.js draws with its words
     # (drawRefusal).
     "components/confirm-dialog.html": 2,
-    # Home's two count lines, plain by their spec.
-    "home.html": 2,
+    # Home's three count lines, plain by their spec.
+    "home.html": 3,
 }
 
 
