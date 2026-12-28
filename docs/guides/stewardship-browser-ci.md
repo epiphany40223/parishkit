@@ -58,8 +58,9 @@ split its cases by whole test file, balanced by estimated seconds for that engin
 hints only), so module fixtures stay together. A file's estimate is its
 engine's fixed seconds per file plus its seconds per case
 (`BROWSER_ENGINE_SECONDS`), plus any engine-independent extra seconds recorded
-for that file (`BROWSER_FILE_EXTRA_SECONDS`). `quality_browser --runs` runs a job's partitions in turn, Chromium
-before WebKit, and fails the job if any partition fails; see
+for that file (`BROWSER_FILE_EXTRA_SECONDS`). `quality_browser --runs` runs a
+job's partitions in turn, Chromium before WebKit (two of one engine
+[side by side](#two-partitions-side-by-side-4090), #4090), and fails the job if any partition fails; see
 [Partition budgets](#partition-budgets-1112) for their time limits. Every
 partition still uses `--require-no-skips` and must return a receipt naming its
 engine and partition that matches its exact selection, and
@@ -114,9 +115,9 @@ Each partition logs its estimate on its `CI_BROWSER_PARTITION` line and
 or fail (#666). Estimates are per engine, so each estimate should be close to
 its actual time on a normal runner. To refresh the hints:
 
-1. Save the logs of every `stewardship-browser-engine` job of a recent full run, every attempt (`gh api repos/OWNER/REPO/actions/runs/RUN/attempts/N/jobs` lists them; `gh api --allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs > ID.log` saves one, where a `gh` older than that option needs no option; the API sometimes answers 502, so retry). Or let the tool fetch them: `--run RUN` instead of the logs (#3400), with `--cache DIR` to keep them. `--run` needs a `gh` with `--allow-escape-sequences` and must be run from the checkout (`gh` fills in the repository from it); it skips a re-run's copies of jobs that had already succeeded.
+1. Save the logs of every `stewardship-browser-engine` job of a recent full run (not a pull request's, whose partitions share their runner, #4090), every attempt (`gh api repos/OWNER/REPO/actions/runs/RUN/attempts/N/jobs` lists them; `gh api --allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs > ID.log` saves one, where a `gh` older than that option needs no option; the API sometimes answers 502, so retry). Or let the tool fetch them: `--run RUN` instead of the logs (#3400), with `--cache DIR` to keep them. `--run` needs a `gh` with `--allow-escape-sequences` and must be run from the checkout (`gh` fills in the repository from it); it skips a re-run's copies of jobs that had already succeeded.
 2. Run `python -m parishkit.stewardship.quality_browser_hints *.log`. It takes each test's median `CI_PROGRESS ... END ... elapsed=` seconds across the logs, sums them per file and engine, fits each engine's fixed and per-case seconds by least squares, and records as extra seconds the files that stay more than 10 seconds (`--threshold`) above the fit on average across engines, refitting without them.
-3. Paste the printed `BROWSER_ENGINE_SECONDS` and `BROWSER_FILE_EXTRA_SECONDS` into `quality_sharding`, note the source run IDs there, and rerun the tool. Its replay of `BROWSER_JOBS`, then of the pull requests' `BROWSER_PR_JOBS`, on the same tests prints each partition's estimate beside its actual seconds and each job's total as a share of `JOB_SECONDS`. If a job is above about 60%, raise that engine's count in `BROWSER_JOBS` or `BROWSER_PR_JOBS` and rerun; the workflow reads both from `decide`'s plan, and `test_browser_ci.py` checks the new list covers every partition once. A count above `quality_sharding.MAX_BROWSER_PARTITIONS` also needs that constant raised (its comment says what to weigh first); the rejection cases and the split test's collection in `test_browser_ci.py` follow it. Then update the counts and replayed seconds the `BROWSER_JOBS` comment, `ci.yml`'s `stewardship-browser-engine` comment, `quality_browser.JOB_SECONDS`'s comment and this guide give.
+3. Paste the printed `BROWSER_ENGINE_SECONDS` and `BROWSER_FILE_EXTRA_SECONDS` into `quality_sharding`, note the source run IDs there, and rerun the tool. Its replay of `BROWSER_JOBS`, then of the pull requests' `BROWSER_PR_JOBS`, on the same tests prints each partition's estimate beside its actual seconds and each job's total (the longer partition where two run side by side) as a share of `JOB_SECONDS`. If a job is above about 60%, raise that engine's count in `BROWSER_JOBS` or `BROWSER_PR_JOBS` and rerun; the workflow reads both from `decide`'s plan, and `test_browser_ci.py` checks the new list covers every partition once. A count above `quality_sharding.MAX_BROWSER_PARTITIONS` also needs that constant raised (its comment says what to weigh first); the rejection cases and the split test's collection in `test_browser_ci.py` follow it. Then update the counts and replayed seconds the `BROWSER_JOBS` comment, `ci.yml`'s `stewardship-browser-engine` comment, `quality_browser.JOB_SECONDS`'s comment and this guide give.
 
 Tests a budget kill never finished are missing from the logs, so include every attempt of a killed job. Hints change only placement and logged estimates, never which tests run.
 
@@ -124,11 +125,11 @@ Tests a budget kill never finished are missing from the logs, so include every a
 
 Stewardship's browser jobs were about 36% of all runner minutes in the CI review of 2026-12-06, and every pull request that could affect the UI ran all three engines in eleven jobs. Engine-specific breaks are real (Firefox SVG geometry, WebKit focus and Tab order, date inputs) but rare, so a pull request's run now tests Chromium alone, and every engine runs in every dispatched full run (release trains and release evidence, and the [nightly run](stewardship-test-efficiency.md#nightly-evidence) on `main`, #2787), where an engine-specific break shows within a day.
 
-`decide`'s "Choose the browser jobs" step runs `python -m parishkit.stewardship.quality_browser --plan EVENT`, which writes two outputs from `quality_sharding.browser_jobs`: `browser_jobs`, the JSON list `stewardship-browser-engine`'s matrix expands, and `browser_engines`, the engines those jobs test. A `pull_request` run gets `BROWSER_PR_JOBS`, Chromium alone in fifths, one per job (not the nine paired jobs, which would each sit half idle); every other run, every dispatch included, gets `BROWSER_JOBS`. Whether the browser jobs run at all is still the `browser` path group's decision ([path-based job skipping](stewardship-test-efficiency.md#path-based-job-skipping)), so a change that cannot affect the UI still runs no browser job.
+`decide`'s "Choose the browser jobs" step runs `python -m parishkit.stewardship.quality_browser --plan EVENT`, which writes two outputs from `quality_sharding.browser_jobs`: `browser_jobs`, the JSON list `stewardship-browser-engine`'s matrix expands, and `browser_engines`, the engines those jobs test. A `pull_request` run gets `BROWSER_PR_JOBS`, Chromium alone in sixths, two side by side in each of three jobs ([below](#two-partitions-side-by-side-4090); not the nine paired jobs, which would each sit half idle); every other run, every dispatch included, gets `BROWSER_JOBS`. Whether the browser jobs run at all is still the `browser` path group's decision ([path-based job skipping](stewardship-test-efficiency.md#path-based-job-skipping)), so a change that cannot affect the UI still runs no browser job.
 
 By the hints first fitted for it, Chromium's suite (2,963 cases in CI run 47634433843) was about 5,270 seconds, so a quarter was about 1,320 seconds, 44% of `JOB_SECONDS`, and 66% on a runner 50% slower; thirds would have been about 1,760 seconds, 88% on that runner. Measured, that run's Chromium tests took 2,705 seconds in all: those hints ran about twice too high. Refitted in #2739, the hints put Chromium's suite (2,992 cases in CI run 47789334927) at about 2,560 seconds, so a quarter is about 640 seconds, 21% of `JOB_SECONDS` and 32% on a runner 50% slower, and thirds would be about 850 seconds, 43% on that runner. Run 47634433843's eleven browser jobs took about 200 runner minutes; the four Chromium quarters take about 50, so a pull request that affects the UI saves about 150 runner minutes and seven of the twenty concurrent job slots.
 
-By 2026-12-17 the suite had grown to about 4,380 seconds, and #3334 split it in fifths. In 92 pull request runs over three days a quarter's job took a median of 18 to 19 minutes and at most 24, and the slowest quarter of a run a median of 21.6. Where the run's shards all ran, `stewardship-postgresql` still finished last, so the browser jobs held nothing up. But in 13 of the 66 complete first attempts, mostly runs whose database shards were skipped or narrowed, a browser job finished last, up to 12.6 minutes (median 5.8) after everything else. Fifths (about 880 seconds each, 15 to 17 minutes a job) end about when `stewardship-compose-core` does (median 17.6 minutes), the next job in line, so sixths would mostly wait for that one. Replayed on those 66 runs, fifths end 12 of them about 3 minutes sooner and cost each run about 1.5 runner minutes of some 340.
+By 2026-12-17 the suite had grown to about 4,380 seconds, and #3334 split it in fifths. In 92 pull request runs over three days a quarter's job took a median of 18 to 19 minutes and at most 24, and the slowest quarter of a run a median of 21.6. Where the run's shards all ran, `stewardship-postgresql` still finished last, so the browser jobs held nothing up. But in 13 of the 66 complete first attempts, mostly runs whose database shards were skipped or narrowed, a browser job finished last, up to 12.6 minutes (median 5.8) after everything else. Fifths (about 880 seconds each, 15 to 17 minutes a job) end about when `stewardship-compose-core` does (median 17.6 minutes), the next job in line, so sixths would mostly wait for that one. Replayed on those 66 runs, fifths end 12 of them about 3 minutes sooner and cost each run about 1.5 runner minutes of some 340. #4090 replaced them with paired sixths.
 
 A pull request that changes engine-sensitive code (date inputs, SVG geometry, focus behaviour) can ask for every engine: add the `ci: all-engines` label (`quality_sharding.ALL_ENGINES_LABEL`) and push. A run reads the label when it starts, and adding a label starts no run, so the label takes effect at the pull request's next run; a re-run of an older run does not see it. A `gh workflow run ci.yml --ref BRANCH` dispatch (`jobs=all` by default) also runs every engine. Cheaper still, `tools/stewardship-preflight.py --browsers` runs Firefox and WebKit locally in the CI image ([Local Linux Firefox and WebKit runs](#local-linux-firefox-and-webkit-runs-1156)).
 
@@ -136,7 +137,44 @@ A pull request that changes engine-sensitive code (date inputs, SVG geometry, fo
 
 Sync's browser jobs follow the same rule and the same label since #3334 ([Sync's browser engines on pull requests](stewardship-test-efficiency.md#syncs-browser-engines-on-pull-requests)).
 
+## Two partitions side by side (#4090)
+
+A pull request's five Chromium jobs cost about 94 of its some 409 machine minutes (three runs of 2026-12-28), and each ran one pytest process, which drives one page at a time, on a runner with four CPUs. So Chromium now runs in sixths, two side by side in each of three jobs, as the database jobs run three partitions ([PostgreSQL partition packing](stewardship-test-efficiency.md#postgresql-partition-packing)). Partitions of one engine named in one job run side by side (`quality_sharding.side_by_side`); those of several engines, as in the full run's pairs, still run in turn, and the full run's jobs are unchanged. The `ci: all-engines` label gives a pull request the full run's jobs.
+
+- **Nothing shared.** Each partition has its own pytest process, page server (on a free port), browser, temporary folder and receipt. They share the checkout, which they only read, the image's one copy of Chromium, its fonts, and the runner's shared memory (`--ipc=host`).
+- **Log.** Each line of a partition's output starts with its name in brackets, `[chromium 1/6]`. The `CI_BROWSER_*` lines the job itself prints name the partition instead. `quality_browser_hints` reads both kinds of log.
+- **Budgets.** Each partition may use the whole job budget, since none waits for the other. Alone, the sixths take 720 to 920 seconds; 1.4 times that is at most about 1,300, and on a runner 1.7 times slower as well about 2,200, under the 3,000 of `JOB_SECONDS`. So no limit changed.
+- **Failures.** A partition that fails, or is killed at its budget (with the usual report of its running and last tests), does not stop the other, which finishes and reports. The job then fails. When `quality_browser` itself is interrupted or gets TERM, it stops each partition's process group before it exits.
+- **Rerun.** A rerun of a job runs both of its partitions again, with new receipts.
+- **Memory.** The job ends with `CI_BROWSER_MEMORY lowest available A GB of T GB`, read every five seconds. Shared memory in use counts as unavailable.
+- **No empty partition.** The browser tests run whole or not at all, so a pull request never narrows them. A partition without a test file would fail with "Browser partition would select no tests".
+
+### Measuring it
+
+Only a ready pull request's run uses these jobs: a dispatched run, on any branch, runs every engine in the full run's jobs, and a draft runs no browser job. Take two such runs of the change (its first, and the one after its next push; or rerun its browser jobs). For each run:
+
+1. **Machine minutes:** the three `stewardship-browser-engine` jobs' durations, added, and the longest of them.
+2. **Slowdown:** save the three jobs' logs and run `python -m parishkit.stewardship.quality_browser_hints *.log`. Add the six "actual" figures and divide by 5,083, their sum when each partition had its runner to itself; then average the two runs. For the three runs before the change (52224243250, 52223065748 and 52223743028) the sixths were, from 1/6 to 6/6, 909, 831, 828, 723, 868 and 924 seconds; divide each partition's figure by its own as well. Ignore the two lines of hints the tool prints. If browser tests were added or removed since, take the figures to divide by from a full run of the same tree instead, with the same tool: its Chromium partitions have their runner to themselves.
+3. **Failures:** every failed test and every `CI_BROWSER_BUDGET_KILLED`. To learn whether a failed test passes when Chromium runs alone, dispatch the branch (`gh workflow run ci.yml --ref BRANCH`), whose Chromium partitions run in turn with WebKit's, and look for the same test there and in recent full runs of `main`. A rerun of the job does not tell: it runs the pair again.
+4. **Memory:** the lowest `CI_BROWSER_MEMORY` of the three jobs.
+5. **Completeness:** one `CI_BROWSER_COMPLETE` line for each sixth, with as many cases as the first number of its `CI_BROWSER_PARTITION` line.
+
+Do not merge it, and close the issue, if any of these holds:
+
+- the slowdown of the six together, averaged over the runs, is 1.4 or more;
+- the three jobs together take more than 72 machine minutes in either run (1.4 predicts about 68, against 94 before);
+- the longest job takes more than 25 minutes in either run (the slowest fifth took 23);
+- a test fails that passes when Chromium runs alone, or a partition is killed at its budget;
+- less than 4 GB of memory was available at any time, or a browser or page crashed;
+- a sixth lacks its `CI_BROWSER_COMPLETE` line, or its cases differ.
+
+One partition at 1.4 or more is no reason to close it: runners differ by about a quarter either way, and the two partitions of a job share one. Take a third run then, and judge the six together over all three.
+
+Two runs show only failures that happen often. If, in the first ten pull request runs after the merge, more than one test fails by chance, go back to fifths: `BROWSER_PR_JOBS` with one `chromium:N/5` per entry needs no other change to code or tests.
+
 ## Partition budgets (#1112)
+
+This section is about jobs whose partitions run in turn; for the others see [above](#two-partitions-side-by-side-4090).
 
 A job's partitions share a 50-minute budget (`JOB_SECONDS`), which leaves 10
 minutes of the 60-minute job limit for setup and post-job steps. Each
