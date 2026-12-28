@@ -1570,8 +1570,15 @@ on Review) that reads
 2. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
    your *comparison year* pledge of *prior pledge*.", or "… *amount* in
-   *comparison year*." when there was no prior pledge. The records' refresh
-   time is not repeated;
+   *comparison year*." when there was no prior pledge. Once the giving data
+   was read after the comparison period's last day, as in a campaign that
+   runs after that period, it reads "As of *date*, our records show that you
+   contributed *amount* towards your *comparison year* pledge of *prior
+   pledge*.", or "… *amount* in *comparison year*."
+   ([#4161](https://github.com/epiphany40223/parishkit/issues/4161)). The
+   date stays, since a gift of the period's last days may be recorded later.
+   The data's own date decides, never the browser's clock. The records'
+   refresh time is not repeated;
 3. "This pledge is for the stewardship period of *start date* – *end date*.
    This form records your intention only. It does not take a payment or
    ask for bank or card details."; and

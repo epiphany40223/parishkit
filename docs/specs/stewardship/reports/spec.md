@@ -4680,7 +4680,10 @@ comparison period is the
 campaign's configured comparison financial period, usually the giving year
 before the upcoming stewardship year that Families pledge for; the pledge
 total counts ParishSoft pledges dated in it, and the contribution total gifts
-dated in it up to the latest giving data read. Every
+dated in it up to the latest giving data read. The page names the period,
+then "Giving data read through *date*.", as the Family hub does, since that
+date may lie after the period's end
+([#4161](https://github.com/epiphany40223/parishkit/issues/4161)). Every
 export format (CSV, XLSX, PDF) heads those two aggregates "ParishSoft
 pledged" and "ParishSoft contributed" with the same years ("ParishSoft
 pledged (2026)"), and says "ParishSoft" rather than "Source" in the export
