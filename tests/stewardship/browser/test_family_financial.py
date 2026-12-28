@@ -36,8 +36,23 @@ pytestmark = pytest.mark.parametrize(
 PLEDGE = "Your 2055 pledge"
 
 
-def financial_form(*, census=False, ministry=False, available=True):
-    """Use the actual scoped Python presenter for the synthetic browser boundary."""
+def financial_form(
+    *,
+    census=False,
+    ministry=False,
+    available=True,
+    read=None,
+    pledge="1200.00",
+    given="500.00",
+    compared=None,
+):
+    """Use the actual scoped Python presenter for the synthetic browser boundary.
+
+    ``read`` is the day the giving data was read (the factory's own when
+    None); ``pledge`` and ``given`` are the one comparison pledge and gift, or
+    None for no such record. ``compared`` is the comparison period's first and
+    last day, calendar 2026 when None.
+    """
     form = ministry_form(census=census)
     if not ministry:
         form["ministries"] = None
@@ -45,6 +60,9 @@ def financial_form(*, census=False, ministry=False, available=True):
     form["modules"].append("financial")
     form["effective_member_count"] = 1
     values = configuration()
+    if compared:
+        start, end = compared
+        values["financial"] |= {"comparison_start": start, "comparison_end": end}
     # A Stewardship year label that disagrees with the 2055 period (#1923):
     # the pledge is still labeled by its period.
     values["year_label"] = "2054"
@@ -57,12 +75,16 @@ def financial_form(*, census=False, ministry=False, available=True):
         },
     ]
     definition = financial_definition(values, campaign_id=CAMPAIGN)
+    observation = None
+    if available:
+        observation = giving_observation(cursor(definition, read=read), definition)
+        assert observation is not None
     inputs = financial_inputs(
         definition,
-        giving_observation(cursor(definition), definition) if available else None,
+        observation,
         family_duid=1,
-        pledges=[record("1200.00")],
-        contributions=[record("500.00")],
+        pledges=[record(pledge)] if pledge else [],
+        contributions=[record(given)] if given else [],
     )
     form["financial"] = financial_presentation(
         inputs, None, parish_name="Sample Parish"
@@ -421,6 +443,110 @@ def test_zero_pledge_has_no_start_date_and_history_names_the_year(
     expect(review_answer(page, PLEDGE)).to_have_text("$0")
     assert review_answer(page, "Starts").count() == 0
     assert review_answer(page, "Began").count() == 0
+
+
+@pytest.mark.parametrize(
+    ("read", "pledge", "given", "sentence"),
+    [
+        (
+            "2026-12-30",
+            "1200.00",
+            "500.00",
+            "As of December 30, 2026, you have contributed $500 towards your 2026 "
+            "pledge of $1,200.",
+        ),
+        (
+            "2026-12-31",
+            "1200.00",
+            "500.00",
+            "As of December 31, 2026, you have contributed $500 towards your 2026 "
+            "pledge of $1,200.",
+        ),
+        (
+            "2027-01-01",
+            "1200.00",
+            "500.00",
+            "As of January 1, 2027, our records show that you contributed $500 "
+            "towards your 2026 pledge of $1,200.",
+        ),
+        (
+            "2026-12-31",
+            None,
+            "500.00",
+            "As of December 31, 2026, you have contributed $500 in 2026.",
+        ),
+        (
+            "2027-01-12",
+            None,
+            "500.00",
+            "As of January 12, 2027, our records show that you contributed $500 "
+            "in 2026.",
+        ),
+        (
+            "2027-01-12",
+            "1200.00",
+            None,
+            "As of January 12, 2027, our records show that you contributed $0 "
+            "towards your 2026 pledge of $1,200.",
+        ),
+        (None, "1200.00", "500.00", None),
+    ],
+    ids=[
+        "day-before",
+        "last-day",
+        "day-after",
+        "last-day-no-pledge",
+        "after-no-pledge",
+        "after-no-gift",
+        "no-data",
+    ],
+)
+def test_the_history_of_an_ended_period_reads_as_past(
+    page, component_origin, read, pledge, given, sentence
+):
+    """#4161: the giving data's own date decides the words, whatever the
+    browser's clock says: after the comparison period's last day the history
+    is told as past, and on that day still as present."""
+    form = financial_form(
+        available=read is not None, read=read, pledge=pledge, given=given
+    )
+    begin(page, component_origin, form, None)
+    panel = show(page, page.locator("#financial-section"))
+    history = panel.locator("p").filter(has_text="As of ")
+    if sentence is None:
+        expect(history).to_have_count(0)
+        expect(panel.locator(".notice.notice-info")).to_have_text(
+            "We can't show your giving history right now. You can still make your "
+            "pledge."
+        )
+    else:
+        expect(history).to_have_text(sentence)
+
+
+@pytest.mark.parametrize(
+    ("read", "sentence"),
+    [
+        (
+            "2027-06-30",
+            "As of June 30, 2027, you have contributed $500 towards your "
+            "2026–2027 pledge of $1,200.",
+        ),
+        (
+            "2027-07-01",
+            "As of July 1, 2027, our records show that you contributed $500 "
+            "towards your 2026–2027 pledge of $1,200.",
+        ),
+    ],
+    ids=["last-day", "day-after"],
+)
+def test_an_ended_period_reads_as_past_from_july_to_june(
+    page, component_origin, read, sentence
+):
+    """#4161: the period's own last day decides, not the calendar year's."""
+    form = financial_form(read=read, compared=("2026-07-01", "2027-06-30"))
+    begin(page, component_origin, form, None)
+    panel = show(page, page.locator("#financial-section"))
+    expect(panel.locator("p").filter(has_text="As of ")).to_have_text(sentence)
 
 
 def test_blank_pledge_asks_plainly_and_bad_input_shows_the_format(
