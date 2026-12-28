@@ -52,6 +52,7 @@ from .operational_dispatch import (
     recover_submission,
 )
 from .operational_owner import OPERATIONAL
+from .outcome_storage import store_outcome
 from .ownership import database_now, lock_task_claim
 from .phases import TaskPhase
 from .queues import WorkQueue
@@ -344,15 +345,22 @@ def _execute(execution, *, store, credential_path, circuit, owner):
             if launched
             else ProviderHealth.UNOBSERVED,
         )
-    # The hold's RECONCILING phase commits with the outcome, under the
-    # control lock and SQL fence rather than the process-local flags, as
-    # family_mail_delivery_tasks._settle explains (#382 L3).
-    with execution.control.lock, work_transaction():
-        outcome = finish_submission(message.pk, execution.claim, result, owner)
-        if outcome.state.value == "retry_wait" and (
-            result.limit is not None or result.health is ProviderHealth.UNAVAILABLE
-        ):
-            mark_hold(execution)
+
+    def settle():
+        """Record the outcome and, for a hold, its RECONCILING phase, at once.
+
+        Under the control lock and SQL fence rather than the process-local
+        flags, as family_mail_delivery_tasks._settle explains (#382 L3).
+        """
+        with execution.control.lock, work_transaction():
+            outcome = finish_submission(message.pk, execution.claim, result, owner)
+            if outcome.state.value == "retry_wait" and (
+                result.limit is not None or result.health is ProviderHealth.UNAVAILABLE
+            ):
+                mark_hold(execution)
+        return outcome
+
+    outcome = store_outcome(settle)
     if circuit.observe(result.health):
         # Never feed a failed alert email back into the critical-email producer.
         LOG.error(

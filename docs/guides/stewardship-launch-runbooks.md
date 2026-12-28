@@ -400,8 +400,8 @@ halts sending too; its
    sending resumes by itself within about 10 minutes of the provider
    recovering.
 6. If you paused in step 4, first settle every **Not sure it arrived** message
-   (described below; confirming, recording it not sent and the held resend all
-   work while paused), then resume once the page's other resume conditions
+   (described below; confirming, recording it not sent and the held resend,
+   not of a scheduled report, all work while paused), then resume once the page's other resume conditions
    hold (see [Pausing and resuming delivery](#pausing-and-resuming-delivery)).
    On the **Sent mail** page (`/admin/mail/sent/`), choose the **Failed
    (when it was sent)** state and look at the messages last changed during the outage. Open each
@@ -424,7 +424,8 @@ send, use **Send a test to me** on a report email, which is refused while mail
 is paused), and the **Still sending (queued)**
 and **Still sending (waiting to retry)** lists on the deliveries page are no
 longer growing and their messages move on as their due times pass. Do not resend by hand outside the
-portal, and do not resolve a `delivery_unknown` message without evidence. The
+portal, and do not resolve a `delivery_unknown` message without evidence, but for the
+[one exception](#messages-in-delivery_unknown) in step 2 there. The
 [gate round 3 ledger](stewardship-gate-round3-fixes-reviews.md) records how
 this procedure was checked against the code.
 
@@ -996,14 +997,53 @@ the top what happened and what to check, and asks one question
      - **Yes** → tick that the recipient could get a second copy →
        **Send it again**: a new attempt under the same occurrence. During a
        pause it waits with the paused mail, and resolving it lets the
-       resume proceed.
+       resume proceed (for a scheduled report, choose **No** then).
      - **No** → **Record as not sent**: recorded as a failed delivery, as if
-       the provider had refused it, with no address suppressed and no
-       resend; a paused campaign can then resume. You can still send it
-       again later from its page, under the ordinary rules.
+       the provider had refused it, with no address suppressed. A
+       paused campaign can then resume. You can still send it again later
+       from its page, under the ordinary rules. An invitation or reminder
+       can also go to that Family again once its text is corrected, or with
+       **Send to the rest**.
    - **I can't tell yet** → **Save note**: the message stays unresolved,
      blocks schedule edits for its occurrence and stays listed until you
-     answer again.
+     answer again. Leave it so until somebody can look in the email log.
+     The one exception, for an email to a Family: mail is paused or halted,
+     or a corrected text waits, and nobody can tell. The message then
+     blocks the resume (in Production), the clearing of the halt or the new
+     text, and so every other Family. If a corrected text waits, pause mail
+     first, or the old text can go out. Then answer **It was not sent** and
+     **Yes**: at worst that one Family gets the email twice. Write in the
+     note that nobody could tell
+     ([#4113](https://github.com/epiphany40223/parishkit/issues/4113)).
+     Where **Yes** is unavailable because the send was stopped, the same
+     holds with **No**, also when the message only holds up **Send to the
+     rest**: that then emails this Family too, at worst a second time. Where
+     the Family has answered or can no longer be emailed, the campaign has
+     ended, or the Family skips this reminder, **No** sends nothing and
+     frees the others. For any other reason, look in the email log.
+
+     The same holds for an email that is not to a Family
+     ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)), while
+     mail is halted or, for a report, paused in Production or a change to the
+     emails waits. Write in the note that nobody could tell:
+     - **A report:** **It was not sent** and **No**. After a pause in an
+       open campaign, the resume makes a scheduled report again, unless the
+       report itself is paused. If it doesn't come, send it again from its
+       page once mail is running. At worst it arrives twice. During a
+       pause **Yes** is unavailable for a scheduled report, even when the
+       email log shows that it was not sent, because the resume makes the
+       report again
+       ([#4123](https://github.com/epiphany40223/parishkit/issues/4123)).
+       If **Yes** was answered before the pause and the email had not gone out
+       yet, the new report waits after the resume: answer **Did it reach its
+       recipient?** with **No, or I can't tell** on the page that **Sent mail**
+       links.
+     - **A test** (of a report, or to a chosen Family): **It was not sent**
+       and **No**, also when it holds up another test or go-live.
+     - **A Ministry leader email:** **It was not sent**. Once mail is
+       running, apply the Email Ministry leaders review again on the Users
+       page.
+     - **A system notice:** **It was not sent**. It is not sent again.
 3. An answer the rules do not allow now is shown unavailable with its
    reason (for example "The Family has already responded" or "Campaign
    email is paused"); choose another answer. The per-kind rules for
@@ -1099,7 +1139,35 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
 
 1. Open the address yourself. `ok` means that it is over: go to step 5.
 2. If the page says "We're updating the site", an update may be running. Wait
-   for it; if it still says so after an hour, treat it as a failure.
+   for it. With its backup and the off-site copy it may take an hour or more,
+   and longer if it goes back to the release before. If the page still says so
+   after an hour, first see on the server whether the update still runs, and
+   start nothing by hand until you know:
+
+   - Run `sudo fuser -v /run/parishkit-server.lock`. If it names a process, an
+     update, or another tool that changes the server, still runs. Let it end by
+     itself: stop nothing and start nothing. See how far it is with
+     `sudo tail -n 40 /var/log/parishkit/stewardship-update.log` and in the
+     newest `/var/log/stewardship-upgrade-*.log` (or
+     `stewardship-rollback-*.log`), and ask again every few minutes.
+   - If it names no process, or says that the file does not exist, no update of
+     the updater runs. An upgrade or a rollback by script may still run: on a
+     server without the updater it doesn't take this lock. Wait until
+     `ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing and
+     `sudo docker ps` shows no container with `-upgrade-` or `-rollback-` in
+     its name. Then read the last lines of the newest of these logs: the
+     update log, if there is one, `/var/log/stewardship-upgrade-*.log` and
+     `/var/log/stewardship-rollback-*.log`.
+   - If they say that an update of the updater failed or was stopped part-way,
+     do what they say, with
+     [On a server with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater).
+     Start a service by hand only with a command that they give: it may be
+     stopped on purpose.
+   - After an upgrade or a rollback by script, do as
+     [If an upgrade was interrupted](stewardship-deployment-runbook.md#if-an-upgrade-was-interrupted)
+     says.
+   - If no update was under way, the site has stopped for another reason: go on
+     with step 4.
 3. If the site opens, sign in and open **System health**. **Version and
    services** and **Mail** name what is not running, and the first says when
    the disk is nearly full: then free some space on the server at once, before
@@ -1109,7 +1177,8 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
    Administrator clear the halt. A restart of `mail-dispatch` lifts it
    unseen and tries an email again. If the site does not open, or nothing
    opens, go on.
-4. On the server, see what runs and why something does not:
+4. If an update may be running or did not finish, do step 2 first. Then see on
+   the server what runs and why something does not:
 
    - `docker compose -f COMPOSE_FILE -p PROJECT ps` lists the containers.
    - `docker compose -f COMPOSE_FILE -p PROJECT logs --since 48h web | grep outside_status_`
@@ -1123,7 +1192,8 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      Starting it again does not help.
    - `df -h` shows whether a disk is full. Free some space before you restart
      anything.
-   - Unless an update is running, start a container that stopped with
+   - Unless an update is running or did not finish (step 2), start a container
+     that stopped with
      `docker compose -f COMPOSE_FILE -p PROJECT up --detach --no-deps SERVICE`,
      and restart one that runs but does not report with
      `docker compose -f COMPOSE_FILE -p PROJECT restart SERVICE`.

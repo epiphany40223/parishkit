@@ -1524,6 +1524,16 @@ fingerprint, the campaign-scoped access-token lookup digest with uniqueness,
 submission state/time, Ministry, workflow status, log time/level, and outbox/
 task state. Pagination is server-side for potentially large tables.
 
+### Lost transactions
+
+A lost transaction is never a success. Some steps of a transaction may
+fail without stopping it: each runs in a savepoint, and its error is logged.
+If the connection ends in such a step, though, nothing of the transaction is
+stored, and Django ends it without an error. So a transaction whose last step
+is such a step raises when it was lost (`refuse_lost_transaction`), and every
+work-order and campaign transaction checks this at its end (#4097). A page
+then answers 503, temporarily unavailable, never that the change was made.
+
 ### Work-order lock scope
 
 This section is the design for narrowing the common work-order lock

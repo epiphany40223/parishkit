@@ -895,6 +895,32 @@ CHANGE_WAITING_TEXT = _(
 # The actions that a waiting change refuses. Never the resend of an email that is
 # Not sure it arrived: that email may be what holds the change.
 CHANGE_WAITS_FOR = frozenset({"retry_failed", "retry_unsent"})
+# Why a scheduled report's email that may have arrived is not sent again while
+# Production mail is paused (#4123): its page's reason, and
+# resolve_delivery's refusal of a resend.
+REPORT_PAUSED_TEXT = _(
+    "Campaign email is paused, and this report is made again once mail is "
+    "resumed, so choose No."
+)
+# Whether resuming mail replaces the report email whose message id is the one
+# parameter: a scheduled Production send of a paused campaign that can still
+# resume. The resume cancels such an email and makes the report again
+# (stewardship_delivery_recover_digests_v1). A Send now is only released by
+# the resume, and a closed campaign has no resume, only Resolve held messages.
+# Only an email whose resend is otherwise admitted: a removed recipient's, say,
+# is not made again, so it keeps its own refusal. Rows the web login reads.
+_RESUME_REPLACES = (
+    "SELECT EXISTS(SELECT 1 FROM stewardship_report_email_recipient r "
+    "JOIN stewardship_report_email_snapshot s ON s.id=r.snapshot_id "
+    "JOIN stewardship_report_email_preparation p ON p.id=s.preparation_id "
+    "JOIN stewardship_schedule_occurrence o ON o.id=p.occurrence_id "
+    "JOIN stewardship_campaign c ON c.id=p.campaign_id "
+    "JOIN stewardship_campaign_configuration g ON g.id=c.active_configuration_id "
+    "WHERE r.outbox_id=%s AND p.mode='production' AND o.slot !~ '^manual:' "
+    "AND c.delivery_paused AND c.state IN ('scheduled','active') "
+    "AND g.ends_at>stewardship_campaign_now_v1() "
+    "AND stewardship_delivery_retry_admitted_v1(r.outbox_id))"
+)
 # The actions that send the email again, whose refusal the page explains by
 # the admission condition that failed (retry_refusal).
 SENDING_ACTIONS = frozenset({"resend", "retry_failed", "retry_unsent"})
@@ -931,6 +957,9 @@ UNAVAILABLE_REASONS = {
     # owed, its invitation having come later (#2563): the Family skips that
     # reminder. INVITATION_AFTER_REMINDER_TEXT is the same words.
     "invitation_after_reminder": INVITATION_AFTER_REMINDER_TEXT,
+    # A scheduled report's email that the resume replaces (#4123).
+    # REPORT_PAUSED_TEXT is the same words.
+    "report_paused": REPORT_PAUSED_TEXT,
     "campaign_ended": _("The campaign has ended, so it is not sent again."),
     "family_responded": _("The Family has already responded, so it is not sent again."),
     "family_unreachable": _(
@@ -1065,6 +1094,24 @@ def retry_refusal(message):
         if holds:
             return reason
     return None
+
+
+def resume_replaces_report(message_id, purpose, state):
+    """Whether resuming mail would replace a report email Not sure it arrived.
+
+    Sent mail then refuses to send it again (#4123). A resend waits with the
+    paused mail; the resume cancels it and makes the report again. But an
+    email once unknown and then cancelled holds up its successor (#1872), so
+    nobody would get the report until somebody answered a second question.
+    Recorded as not sent, it holds up nothing and the resume makes the report
+    again. A pause and a resend both take the work lock, so the answer holds
+    until a caller that holds it commits.
+    """
+    if purpose != "admin_report" or state != "delivery_unknown":
+        return False
+    with connection.cursor() as cursor:
+        cursor.execute(_RESUME_REPLACES, [message_id])
+        return cursor.fetchone()[0]
 
 
 def coverage_undecided(message):
@@ -1369,7 +1416,7 @@ def read_detail(message_id, parameters, actor=None):
     resolvable = message["purpose"] in PURPOSES and message["campaign_id"]
     notice = message["purpose"] in EVIDENCE_PURPOSES
     campaign_state, can_resolve, can_retry = "archived", False, False
-    paused = stopped = late = False
+    paused = stopped = late = replaced = False
     if notice:
         # No campaign: not archived, and never sent again (can_retry False).
         campaign_state, can_resolve = None, notice_admitted()
@@ -1391,8 +1438,11 @@ def read_detail(message_id, parameters, actor=None):
             can_resolve, can_retry, stopped, late = cursor.fetchone()
         # A stopped send's email is not sent again (#531), nor a reminder
         # the Family skips because its invitation came later (#2563); its
-        # page says why.
-        can_retry = can_retry and not stopped and not late
+        # page says why. Nor a report email that the resume replaces (#4123).
+        replaced = resume_replaces_report(
+            message_id, message["purpose"], message["state"]
+        )
+        can_retry = can_retry and not (stopped or late or replaced)
     countable = resolvable and coverage_undecided(message)
     actions = offered_actions(
         message["state"],
@@ -1441,7 +1491,8 @@ def read_detail(message_id, parameters, actor=None):
     # The cause is looked up only for a send the admission refused, and
     # only on a page that would otherwise offer it. A stopped send (#531),
     # or a reminder the Family skips (#2563), is the cause whatever the
-    # admission said.
+    # admission said; a report email that the resume replaces (#4123) is
+    # refused although it was admitted.
     refusal = (
         "change_waiting"
         if change_holds
@@ -1450,6 +1501,8 @@ def read_detail(message_id, parameters, actor=None):
             if stopped
             else "invitation_after_reminder"
             if late
+            else "report_paused"
+            if replaced
             else retry_refusal(message)
         )
         if retry_unavailable and blocked is None

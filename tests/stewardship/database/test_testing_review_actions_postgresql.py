@@ -575,9 +575,10 @@ def test_an_ended_rehearsals_items_take_no_decision(response_service, google, ag
         with (
             task_login(ServiceRole.WEB, exact=True, reconnect=True),
             pytest.raises(DatabaseError),
-            work_transaction(),
+            transaction.atomic(),
         ):
-            act()
+            with work_transaction():
+                act()
             transaction.set_rollback(True)
         return True
 
@@ -690,29 +691,30 @@ def test_rehearsals_never_share_their_items(response_service, google):
             pytest.raises(DatabaseError, match=message)
             if message
             else contextlib.nullcontext(),
-            work_transaction(),
+            transaction.atomic(),
         ):
-            CensusAddition.objects.create(
-                family=second.family,
-                entity_kind="member",
-                entity_key="3",
-                field="nickname",
-                value="Bo",
-                in_place_of=change,
-                request_key=uuid4(),
-                actor_id=staff,
-            )
-            MinistryRequest.objects.create(
-                submission=second,
-                entity_kind="member",
-                entity_key="3",
-                ministry_duid=4,
-                action="leave",
-                state="new",
-                parish_added=True,
-                added_in_place_of=request,
-                actor_id=staff,
-            )
+            with work_transaction():
+                CensusAddition.objects.create(
+                    family=second.family,
+                    entity_kind="member",
+                    entity_key="3",
+                    field="nickname",
+                    value="Bo",
+                    in_place_of=change,
+                    request_key=uuid4(),
+                    actor_id=staff,
+                )
+                MinistryRequest.objects.create(
+                    submission=second,
+                    entity_kind="member",
+                    entity_key="3",
+                    ministry_duid=4,
+                    action="leave",
+                    state="new",
+                    parish_added=True,
+                    added_in_place_of=request,
+                    actor_id=staff,
+                )
             transaction.set_rollback(True)
 
 
@@ -810,24 +812,25 @@ def test_the_plan_guard_refuses_an_ended_rehearsals_change(response_service, goo
     def plan():
         """Record a plan holding the home address, left to be entered by hand,
         rolled back (it has no audit event)."""
-        with work_transaction():
-            made = PublicationPlan.objects.create(
-                campaign=harness.campaign,
-                source_snapshot=harness.snapshot,
-                organization_id=harness.snapshot.organization_id,
-                request_key=uuid4(),
-                actor_id=admin,
-            )
-            entity = PublicationEntity.objects.create(
-                plan=made, entity_kind="family", entity_key="1", blocked=False
-            )
-            PublicationField.objects.create(
-                entity=entity,
-                proposal=home,
-                proposal_version=home.version,
-                field="home_address",
-                outcome="by_hand",
-            )
+        with transaction.atomic():
+            with work_transaction():
+                made = PublicationPlan.objects.create(
+                    campaign=harness.campaign,
+                    source_snapshot=harness.snapshot,
+                    organization_id=harness.snapshot.organization_id,
+                    request_key=uuid4(),
+                    actor_id=admin,
+                )
+                entity = PublicationEntity.objects.create(
+                    plan=made, entity_kind="family", entity_key="1", blocked=False
+                )
+                PublicationField.objects.create(
+                    entity=entity,
+                    proposal=home,
+                    proposal_version=home.version,
+                    field="home_address",
+                    outcome="by_hand",
+                )
             transaction.set_rollback(True)
 
     plan()

@@ -231,8 +231,8 @@ def test_digest_cannot_complete_coalescing_without_semantic_fulfillment(
                 ScheduleFulfillment.objects, "create", lambda **kwargs: None
             )
             with (
-                work_transaction(),
                 pytest.raises(IntegrityError, match="inventory proof"),
+                work_transaction(),
             ):
                 prepare_batch(demand, execution.claim)
     demand.refresh_from_db()
@@ -378,8 +378,8 @@ def test_family_receipt_requires_forwarded_predecessor_coverage(tmp_path, monkey
         )
         with (
             task_login(ServiceRole.WORKER, exact=True),
-            work_transaction(),
             pytest.raises(IntegrityError, match="Family receipt lacks"),
+            work_transaction(),
         ):
             prepare_batch(demand, execution.claim)
     assert CatchUpCheckpoint.objects.count() == 1
@@ -428,8 +428,8 @@ def test_worker_cannot_checkpoint_inapplicable_pending_family_work(
         with (
             campaign_clock(instant),
             task_login(ServiceRole.WORKER, exact=True),
-            work_transaction(),
             pytest.raises(IntegrityError, match="Family receipt lacks"),
+            work_transaction(),
         ):
             CatchUpCheckpoint.objects.create(
                 demand=demand,

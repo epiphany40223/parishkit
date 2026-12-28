@@ -115,6 +115,9 @@ REASONS = frozenset(
         # invitation having reached it after a stopped reminder's time
         # (#2563): INFO, the Family is not owed that reminder.
         "invitation_after_reminder",
+        # Sent mail's resend of a scheduled report's email while mail is
+        # paused (#4123): INFO, the resume makes the report again.
+        "report_paused",
         # Update ParishSoft's Check ParishSoft (#528, ADM-09; #1688): the
         # switch off, nothing Ready to update, a run unfinished, or other
         # campaign work holding the campaign. INFO: the page already draws

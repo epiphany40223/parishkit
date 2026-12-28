@@ -56,7 +56,8 @@ If you aren't sure, send the code only to an email address or phone number under
 - **"Did you get my answers?":** look at Submitted on the Timeline. If it says
   Not yet, they still have to choose Submit on the form's last page.
 - **"It signed me out":** it does after Submit, an hour without activity, or
-  four hours. They can sign in again. Only what they submitted is kept.
+  four hours, and usually when they close the browser. They can sign in again.
+  Only what they submitted is kept.
 
 ## Changing an answer {#change}
 

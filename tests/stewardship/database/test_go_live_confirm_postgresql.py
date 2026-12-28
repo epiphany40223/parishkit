@@ -26,7 +26,7 @@ from uuid import uuid4
 
 import pytest
 from django.core import signing
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, connections
 from django.db.models import F
 from django.urls import reverse
 
@@ -63,6 +63,7 @@ from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from .activation_builders import activation_window, assert_site_busy, installer_busy
 from .auth_builders import signed_in, unguarded
 from .confirmation_builders import prepare
+from .connection_cuts import cut_at
 from .leader_builders import grant_role
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import web_login
@@ -388,6 +389,34 @@ def test_going_live_forgets_last_years_file(confirmable, monkeypatch, outcome):
     # The same Apply again changes nothing more.
     assert apply(browser, token)["Location"] == ACTIVATION
     assert forgotten.count() == (outcome == "deleted")
+
+
+def test_a_cut_in_the_last_step_is_no_success(confirmable, monkeypatch):
+    """The connection ends while last year's file is deleted, after everything.
+
+    Nothing is stored then, so the answer mustn't lead on to Production
+    activation (#4097). The same Apply again goes live.
+    """
+    with unguarded():
+        CampaignSetupUpload.objects.create(
+            name="last-year.json",
+            data=b"{}",
+            sha256=sha256(b"{}").hexdigest(),
+            uploaded_by=uuid4(),
+        )
+    browser = confirmable[0]
+    token = binding(review(browser))
+    with monkeypatch.context() as patch:
+        cuts = cut_at(patch, campaign_setup_upload, "_record")
+        answer = apply(browser, token)
+    connections.close_all()
+    assert cuts and answer.status_code == 503, answer.content
+    assert SystemConfiguration.objects.get().mode == "testing"
+    assert not ProductionConfirmation.objects.exists()
+    assert CampaignSetupUpload.objects.exists()
+    assert apply(browser, token)["Location"] == ACTIVATION
+    assert SystemConfiguration.objects.get().mode == "production"
+    assert ProductionConfirmation.objects.count() == 1
 
 
 def test_apply_runs_the_public_web_address_check_again(confirmable, monkeypatch):

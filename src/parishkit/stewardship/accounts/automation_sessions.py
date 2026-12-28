@@ -323,6 +323,8 @@ def observe(kind):
         with transaction.atomic():
             record_observation(kind, IncidentLevel.CRITICAL, policy=configured_policy())
     except DatabaseError:
+        if connection.needs_rollback:
+            raise  # The connection ended, and the action with it (#4097).
         emit(
             Event.STARTUP_REJECTED,
             level=logging.ERROR,

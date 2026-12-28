@@ -38,6 +38,7 @@ back to its savepoint, untouched, and is later handled by the per-task path
 import json
 import logging
 from dataclasses import dataclass, replace
+from functools import partial
 from random import randint
 from time import monotonic, sleep
 from uuid import uuid4
@@ -53,9 +54,10 @@ from parishkit.stewardship.family_delivery import (
 )
 
 from .admission import remembered_scopes
-from .connection_reuse import drop_unusable, release
+from .connection_reuse import release
 from .dispatch import _CLAIMABLE
 from .models import TaskRun
+from .outcome_storage import Patience, open_session, session_lost, store_outcome
 from .ownership import TaskClaim, database_now, lock_task_claim
 from .phases import TaskPhase
 from .storage import TaskNotAdmitted, _locked, _status, change_run
@@ -988,14 +990,26 @@ def record_outcomes(items, finish_item, *, label="Family mail"):
     fails, each of its outcomes is tried in its own. Shared by the bulk
     Family send and Ministry leader email batches (#2417); ``label`` names
     the mail in the log line of an outcome that could not be recorded.
+
+    If the database drops out (#4097), the whole chunk is lost, also the
+    outcomes stored before the cut. Every item still holds its answer and
+    statistics, so the chunk is tried again, first and in the same order,
+    after a pause without any lock (``outcome_storage``). One wait serves the
+    whole batch. Once it is over, all that is left goes to recovery.
     """
-    left = list(items)
-    # A PostgreSQL restart during the sends ends the drain's session:
-    # replace it before recording outcomes (#365).
-    drop_unusable()
+    left, patience, again = list(items), Patience(), False
+
+    def finish(item):
+        """Finish one item, unless a commit whose confirmation was lost did."""
+        if not (again and _recorded(item)):
+            finish_item(item)
+
     while left:
-        chunk = []
+        chunk, session = [], None
         try:
+            # A PostgreSQL restart during the sends ends the drain's session:
+            # it is replaced before recording outcomes (#365).
+            session = open_session()
             with work_transaction():
                 pace = _Pace()
                 while left and pace.fits():
@@ -1004,19 +1018,57 @@ def record_outcomes(items, finish_item, *, label="Family mail"):
                     begun = monotonic()
                     try:
                         with transaction.atomic():
-                            finish_item(item)
+                            finish(item)
                     except Exception as error:
-                        _unrecorded(error, label)
+                        if connection.needs_rollback:
+                            raise  # Not this item's own error: all are lost.
+                        _unrecorded(item, error, label)
                     pace.ran(begun)
-        except Exception:
-            for item in chunk:
+        except Exception as error:
+            again = True
+            # A chunk that could not even begin says nothing about its items.
+            if session_lost(session) or not chunk:
+                left[:0] = chunk
+                if patience.again(error):
+                    continue
+                for item in left:
+                    _unrecorded(item, error, label)
+                return
+            while chunk:
+                item = chunk.pop(0)
                 try:
-                    with work_transaction():
-                        finish_item(item)
+                    store_outcome(partial(_alone, finish, item), patience)
                 except Exception as error:
-                    _unrecorded(error, label)
+                    _unrecorded(item, error, label)
+                    if patience.over() and connection.connection is None:
+                        # Each more try could wait seconds for a connection.
+                        for item in chunk + left:
+                            _unrecorded(item, error, label)
+                        return
         else:
             _timing("outcome", pace, items=len(chunk), tried=len(chunk))
+
+
+def _alone(finish, item):
+    """Finish one item in a transaction of its own."""
+    with work_transaction():
+        finish(item)
+
+
+def _recorded(item):
+    """Whether this attempt's own answer is stored already.
+
+    Recovery's "unknown" for the same attempt has another actor.
+    """
+    from .outbox_models import OutboxEvent
+
+    return OutboxEvent.objects.filter(
+        message_id=item.message_id,
+        previous_state="submitting",
+        run_id=item.claim.run_id,
+        task_fence=item.claim.fence,
+        actor_id=item.claim.worker_id,
+    ).exists()
 
 
 def _unsent(item):
@@ -1028,8 +1080,12 @@ def _unsent(item):
     )
 
 
-def _unrecorded(error, label):
-    """Log an outcome a batch could not record (recovery settles it)."""
+def _unrecorded(item, error, label):
+    """Log an outcome a batch could not record (recovery settles it).
+
+    A row of refusals it seemed to complete was not stored, so it halts nothing.
+    """
+    item.row = None
     LOG.error(
         "A %s outcome could not be recorded; recovery will mark it delivery unknown.",
         label,

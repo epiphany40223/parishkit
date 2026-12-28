@@ -306,6 +306,21 @@ def fixture_page(path):
     raise LookupError(path)
 
 
+def unknown_panel(purpose, refusal=None):
+    """The panel of a ``purpose`` email Not sure it arrived, whose Yes is
+    unavailable for ``refusal``, if given."""
+    pages = {name: context for name, _, context in components(NOW)}
+    context = pages["/delivery-unknown-paused"]
+    resend = context["choices"]["resend"] | dict(
+        unavailable=refusal, reason=UNAVAILABLE_REASONS.get(refusal)
+    )
+    context = context | dict(
+        delivery=context["delivery"] | dict(purpose=purpose),
+        choices=context["choices"] | dict(resend=resend),
+    )
+    return panel(render_to_string("stewardship/delivery.html", context))
+
+
 def panel(html):
     """The outcome panel's markup (the #delivery-resolve region)."""
     start = html.index('<div id="delivery-resolve"')
@@ -351,6 +366,113 @@ def test_the_question_radios_are_in_no_form():
             "note",
             "duplicate_acknowledged",
         }
+
+
+@pytest.mark.parametrize(
+    ("purpose", "refusal", "goes_again"),
+    [
+        ("initial", None, True),
+        ("reminder", None, True),
+        ("initial", "send_stopped", True),
+        ("initial", "family_responded", False),
+        ("initial", "campaign_ended", False),
+        ("reminder", "invitation_after_reminder", False),
+        ("receipt", None, False),
+        ("admin_report", "not_admitted", False),
+    ],
+)
+def test_no_says_what_still_sends_an_invitation_or_reminder(
+    purpose, refusal, goes_again
+):
+    """Recorded as not sent, an invitation or reminder is still owed to its
+    Family, so a corrected text sends it (#4112); a receipt isn't, nor any
+    to a Family that has answered or after the campaign."""
+    html = unknown_panel(purpose, refusal)
+    assert ("unless the email's text is corrected" in html) is goes_again
+    assert ("failed and not sent again; no address" in html) is not goes_again
+
+
+@pytest.mark.parametrize(
+    ("purpose", "refusal", "way_out"),
+    [
+        ("initial", None, "“Yes”: at worst, this Family gets the email twice."),
+        ("reminder", None, "If a corrected text waits, pause mail first"),
+        ("receipt", None, "“Yes”: at worst, this Family gets the email twice."),
+        ("initial", "send_stopped", "“No”: Send to the rest emails this Family too"),
+        ("reminder", "family_responded", "“No”: this Family has answered"),
+        ("initial", "family_unreachable", "“No”: this Family can't be emailed"),
+        ("receipt", "family_unreachable", "“No”: this Family can't be emailed"),
+        ("initial", "campaign_ended", "“No”: this email isn't sent again anyway."),
+        ("reminder", "invitation_after_reminder", "“No”: this email isn't sent again"),
+        ("initial", "not_admitted", None),
+        (
+            "admin_report",
+            None,
+            "If it doesn't once mail is running, send it again",
+        ),
+        ("admin_report", "report_paused", "usually comes again by itself."),
+        ("admin_report", "not_admitted", "“No”: at worst, the report didn't"),
+        (
+            "admin_report_test",
+            "not_admitted",
+            "halted or you want to send another",
+        ),
+        (
+            "family_test",
+            "not_admitted",
+            "it holds up another test or go-live.",
+        ),
+    ],
+)
+def test_cannot_tell_yet_names_the_way_out_when_others_wait(purpose, refusal, way_out):
+    """Beside "I can't tell yet" the page says when to answer "It was not
+    sent" all the same: then Yes, or No for a stopped send, a Family that has
+    answered (#4113) or can't be emailed, an email that isn't sent again
+    anyway, a report or a test (#4118)."""
+    html = unknown_panel(purpose, refusal)
+    assert html.count("It stays Not sure it arrived.") == 1
+    assert ("Leave it so, unless" in html) is (way_out is not None)
+    assert way_out is None or way_out in html
+    # A failed email, or a release after the campaign, may wait for the change
+    # that this one holds (#4122).
+    holds_a_change = purpose == "admin_report" or refusal in {
+        "campaign_ended",
+        "invitation_after_reminder",
+    }
+    assert ("halted or a change to the emails waits." in html) is holds_a_change
+
+
+@pytest.mark.parametrize(
+    ("path", "worst"),
+    [
+        ("/delivery-leader", "once mail is running, apply the Email Ministry leaders"),
+        ("/delivery-notice", "at worst, nobody got this notice."),
+    ],
+)
+def test_cannot_tell_yet_of_an_email_to_no_family_names_the_halt(path, worst):
+    """A leader email or a notice holds up only a halt, and "It was not sent"
+    alone settles it (#4118): it has no Yes or No."""
+    html = panel(fixture_page(path))
+    assert "unless mail is halted. Then answer “It was not sent”" in html
+    assert worst in html and "“Yes”" not in html and "“No”" not in html
+
+
+def test_no_for_a_report_says_how_it_comes_again():
+    """After "I can't tell yet" named No, its own panel agrees (#4118)."""
+    html = unknown_panel("admin_report")
+    assert "a scheduled report usually comes again; else you can send it" in html
+    assert "failed and not sent again" not in html
+
+
+def test_a_report_that_a_resume_makes_again_asks_for_no():
+    """While mail is paused Yes is unavailable for a scheduled report, whose
+    reason says to choose No, and No says that the report comes again (#4123)."""
+    html = unknown_panel("admin_report", "report_paused")
+    assert 'value="yes" disabled aria-describedby="reason-again"' in html
+    assert "made again once mail is resumed, so choose No." in html
+    assert "recorded as failed, and the report is made again" in html
+    assert "If it doesn't come, send it again here." in html
+    assert "not sent again; no address" not in html and "Send it again<" not in html
 
 
 def test_what_to_check_names_where_it_was_sent_and_when():

@@ -18,7 +18,11 @@ from parishkit.stewardship.storage import StaleRecordError, StorageInvariantErro
 from .domain import CampaignState, SystemMode, UTCInterval
 from .lifecycle import Action, CampaignFacts, transition_target
 from .models import Campaign, CampaignTransition, RuntimeTransition
-from .work_locks import lock_campaign_exports, lock_work_order
+from .work_locks import (
+    lock_campaign_exports,
+    lock_work_order,
+    refuse_lost_transaction,
+)
 
 
 def campaign_facts(campaign, runtime):
@@ -58,6 +62,7 @@ def campaign_transaction(campaign_id, *, correlation_id):
             .get(pk=campaign_id)
         )
         yield campaign, runtime
+        refuse_lost_transaction()
 
 
 def _now():
