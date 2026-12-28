@@ -26,8 +26,8 @@ class Migration(migrations.Migration):
     dependencies = [
         # The reports app's previous migration, so the app keeps one leaf.
         ("stewardship_reports", "0072_family_search_words"),
-        # The previous frozen file (0290), so the files apply in prefix order.
-        ("stewardship_campaigns", "0035_boundary_retry"),
+        # The previous frozen file (0292), so the files apply in prefix order.
+        ("stewardship_accounts", "0053_clock_set_back"),
     ]
 
     operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]
