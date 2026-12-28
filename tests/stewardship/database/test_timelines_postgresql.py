@@ -156,7 +156,7 @@ def test_timeline_for_administrators_and_staff(
     )
     _, body = as_web(admin, corpus)
     assert f"<code>{code}</code>".encode() not in body
-    assert b"Open form" not in body and b"Family code" not in body
+    assert b"/open-form/" not in body and b"data-codes-withheld" in body
     monkeypatch.setattr(timeline_views, "allows", real)
 
     # Staff, while the system is still in Testing mode: no link to the
@@ -178,6 +178,7 @@ def test_timeline_for_administrators_and_staff(
     assert login.status_code == 302
     response, body = as_web(browser, corpus)
     assert response.status_code == 200 and f"<code>{code}</code>".encode() not in body
+    assert b"data-codes-withheld" in body and b"/open-form/" not in body
     assert b"data-open-form" not in body
     assert b"Try the Family form" not in body
     # Staff see the rehearsal's records too (#3151), as an Administrator.

@@ -184,7 +184,9 @@ def portal_chrome(request):
             "delivery_pause": delivery_pause,
             "go_live": go_live,
             # What the going-live notice says (#4019), read only meanwhile.
-            "go_live_step": go_live_banner.current(campaign, now, admin=admin)
+            "go_live_step": go_live_banner.current(
+                campaign, now, configuration.active_configuration_id, admin=admin
+            )
             if go_live
             else None,
             # A key change in progress holds every later settings change.
@@ -1242,7 +1244,9 @@ def _review_chrome(request, actor, configuration, session):
         "paused": bool(campaign and campaign.delivery_paused),
         "delivery_pause": None,
         "go_live": go_live,
-        "go_live_step": go_live_banner.current(campaign, now, admin=False)
+        "go_live_step": go_live_banner.current(
+            campaign, now, configuration.active_configuration_id, admin=False
+        )
         if go_live
         else None,
         "key_changes": [],

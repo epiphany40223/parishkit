@@ -130,6 +130,7 @@ LATER = canonical(
     )
 )
 STAFF = "/timeline-staff"
+UNDESIGNATED = "/timeline-undesignated"
 # The Administrator's page in a Testing draft, with Send to the Testing
 # recipient (#3235).
 LINK_EMAIL = "/timeline-link-email"
@@ -447,6 +448,11 @@ def components(context, admin):
         # Staff see the full timeline and export it (#1774, #1799) but may
         # not open Mail message pages.
         STAFF: (REVIEWED, {"full": True, "mail_links": False}),
+        # Staff without the Family pledges designation (#4046).
+        UNDESIGNATED: (
+            REVIEWED,
+            {"full": True, "mail_links": False, "show_codes": False},
+        ),
         WIDE: (WIDE_TIMELINE, {"full": True}),
         EDITED: (EDITED_TIMELINE, {"full": True}),
         ACTORS_ADMIN: (ACTED, {"full": True}),

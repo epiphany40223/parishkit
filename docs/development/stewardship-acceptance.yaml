@@ -331,6 +331,7 @@ sections:
     "Timeline export": [RPT-03]
     "Additional information": [RPT-04]
     "Campaign Family directory": [RPT-05]
+    "Finding a Family": [RPT-05, RPT-03]
     "Response filters": [RPT-05, RPT-03]
     "Mailing columns": [RPT-05]
     "Ministry change summary": [RPT-06]

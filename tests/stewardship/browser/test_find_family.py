@@ -25,9 +25,8 @@ from parishkit.stewardship.web.contracts import (
 from .find_family_components import ANSWERS, DIRECTORY, FIND, LONG, NONE, PATH
 from .waits import has_text, hidden, recorded, visible
 
-# The no-match hint names what can be searched; check its key words, not the
-# whole sentence, so rewording it does not break the keyboard tests.
-NO_MATCH = re.compile(r"^No Family matches\..*Member's name.*DUID.*envelope number")
+# What is read aloud: the first sentence only, not what else to try (#4045).
+NO_MATCH = re.compile(r"^No Family matches\.$")
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -253,7 +252,7 @@ def test_a_result_opens_its_family_and_tab_leaves_the_box(page, component_origin
     field, results, _status = _box(page)
     field.fill("example 3")
     link = results.get_by_role(
-        "link", name="Example 1, Anna and Ben DUID 100 · Envelope 500"
+        "link", name="Example 1, Anna and Ben 100 Example Street · DUID 100 · Env"
     )
     visible(link)
     assert link.get_attribute("href").endswith(
@@ -261,6 +260,29 @@ def test_a_result_opens_its_family_and_tab_leaves_the_box(page, component_origin
     )
     page.get_by_role("link", name="Elsewhere").focus()
     hidden(results)
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_a_match_shows_its_street_and_numbers_whole(page, component_origin, width):
+    """Long details wrap, so nothing is cut off, and the results open over the
+    menu, so nothing outside them moves (#4045)."""
+    _answer(page)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PATH)
+    field, results, _status = _box(page)
+    below = page.locator(".nav a").first
+    places = [field.bounding_box(), below.bounding_box()]
+    field.fill("examp")
+    details = results.get_by_role("link").first.locator("span").nth(1)
+    has_text(details, "100 Example Street · DUID 100 · Envelope 500")
+    assert details.evaluate(
+        "e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"
+    )
+    field.fill("nobody")
+    has_text(results, re.compile("whole phone number"))
+    field.fill("example 3")
+    has_text(details, "100 Example Street · DUID 100 · Envelope 500")
+    assert [field.bounding_box(), below.bounding_box()] == places
 
 
 @pytest.mark.parametrize("width", [320, 1280])

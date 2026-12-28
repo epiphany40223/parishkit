@@ -29,6 +29,8 @@ class MinistryDocument:
     # (label, value) rows above the table in the CSV and the XLSX's sheet: a
     # Testing rehearsal's file says so there (#3151), any other has none.
     header_rows: tuple[tuple[str, str], ...] = ()
+    # The column that titles each of the PDF's cards, each one a Member's.
+    card_title: str = "Member"
 
 
 def new_member_labels(items):

@@ -38,7 +38,7 @@ from .mail_layout import email_document
 from .provider_check_worker import CheckSession
 from .readiness_delivery import _credentials
 from .sender_name import apply_sender_name, clean_sender_name
-from .smtp_relay import admitted_ehlo_name, open_relay
+from .smtp_relay import admitted_ehlo_name, leaving, open_relay
 from .smtp_replies import (
     SENDING_LIMITS,
     message_refusal,
@@ -762,6 +762,8 @@ class SmtpSession:
         self.smtp = None
         self.opened = 0.0
         self.sent = 0
+        # When the current message began, for the relay's DATA limit.
+        self.began = 0.0
         # Statistics: connections attempted so far (numbering them), messages
         # on the current connection, when it opened, and this message's stats.
         self.connections = 0
@@ -785,7 +787,7 @@ class SmtpSession:
         (non_accepted, connect_failed, token_failed). The caps in effect
         are recorded too.
         """
-        started = time.monotonic()
+        started = self.began = time.monotonic()
         stats = self.stats = {
             "token_refreshed": False,
             "cap_conn_msgs": CONNECTION_MESSAGES,
@@ -959,7 +961,9 @@ class SmtpSession:
                 smtp = stack.enter_context(open_mail_catcher())
             else:
                 smtp = stack.enter_context(
-                    open_relay(self.smtp_factory, self.ehlo_name)
+                    open_relay(
+                        self.smtp_factory, self.ehlo_name, began=lambda: self.began
+                    )
                 )
             failure = _handshake("ehlo", smtp.ehlo(), 250, count)
             self._add(phase, elapsed_ms(started))
@@ -995,8 +999,10 @@ class SmtpSession:
 
     def drop(self):
         """Close the kept connection (QUIT when possible); keep the token."""
-        connection, self.connection, self.smtp = self.connection, None, None
+        connection, smtp = self.connection, self.smtp
+        self.connection = self.smtp = None
         if connection is not None:
+            leaving(smtp)
             _close(connection)
 
     def close(self):

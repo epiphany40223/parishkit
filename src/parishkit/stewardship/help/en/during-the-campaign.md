@@ -12,7 +12,8 @@ steps:
   review: Daily or weekly, for census changes, Ministries, pledges and more.
 ---
 
-Once the campaign is live, look in a few times a week.
+Once the campaign is live, look in a few times a week. For a Family on the
+phone, open [Phone calls and paper forms](help:phone-calls-and-paper-forms).
 
 ## On the opening day {#opening-day roles=administrator}
 

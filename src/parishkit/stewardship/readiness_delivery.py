@@ -6,6 +6,7 @@ keep ownership alive, impose a total deadline and reconcile missing outcomes.
 """
 
 import smtplib
+import time
 from enum import StrEnum
 from types import SimpleNamespace
 
@@ -23,7 +24,7 @@ from .mail_catcher import (
 )
 from .provider_check_worker import CheckSession
 from .readiness_mail import ReadinessMail
-from .smtp_relay import admitted_ehlo_name, open_relay
+from .smtp_relay import admitted_ehlo_name, leaving, open_relay
 
 
 class DeliveryOutcome(StrEnum):
@@ -82,6 +83,7 @@ def deliver_sample(
     anything is contacted: with a LOCAL ``redirect`` the sample goes to that
     address instead, and a refused route is definitively not sent.
     """
+    began = time.monotonic()
     settings = validated_context("google_workspace", settings)
     if not isinstance(mail, ReadinessMail) or any(
         getattr(mail, key) != settings[key]
@@ -111,7 +113,7 @@ def deliver_sample(
         admitted_ehlo_name(ehlo_name)
         with session_factory() as session:
             credentials = _credentials(value, settings, session)
-        with open_relay(smtp_factory, ehlo_name) as smtp:
+        with open_relay(smtp_factory, ehlo_name, began=lambda: began) as smtp:
             code, _ = smtp.ehlo()
             if code != 250:
                 return DeliveryOutcome.NOT_SENT
@@ -124,6 +126,7 @@ def deliver_sample(
                 return DeliveryOutcome.NOT_SENT
             outcome = DeliveryOutcome.UNKNOWN
             outcome = _submit(smtp, message, mail.sender, recipient)
+            leaving(smtp)
             # Once send_message supplied its complete response, QUIT cannot
             # change that decision, including an explicit single-address refusal.
     except Exception:

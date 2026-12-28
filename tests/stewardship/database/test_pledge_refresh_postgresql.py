@@ -238,19 +238,18 @@ def test_the_held_words_survive_an_accept(response_service):
     says so, and still says so once accepted (To enter by hand), before any
     refresh checks the accepted row, so the line under its stage stays;
     sent back and Edited to another amount, it carries nothing."""
-    from parishkit.stewardship.reports.pledge_review_views import _stage_line
-    from parishkit.stewardship.web.review_worklist import ALREADY_HELD
+    from parishkit.stewardship.reports.pledge_review_views import HELD, _stage_line
 
     harness, submission = pledged(response_service)
     refresh(harness, ANSWER)
     found = row(harness, submission)
     assert found["placement"].stage is Stage.TO_REVIEW
-    assert ALREADY_HELD in _stage_line(found, "")
+    assert HELD in _stage_line(found, "")
     decide(harness, admin(), "accept", [submission])
     found = row(harness, submission)
     assert found["placement"].stage is Stage.TO_ENTER_BY_HAND
     assert found["item"].check == "confirmed" and checks() == []
-    assert ALREADY_HELD in _stage_line(found, "")
+    assert HELD in _stage_line(found, "")
     decide(harness, admin(), "back_to_review", [submission])
     decide(
         harness,
@@ -263,7 +262,7 @@ def test_the_held_words_survive_an_accept(response_service):
     found = row(harness, submission)
     assert found["placement"].stage is Stage.TO_ENTER_BY_HAND
     assert found["item"].check is None
-    assert ALREADY_HELD not in _stage_line(found, "")
+    assert HELD not in _stage_line(found, "")
 
 
 def test_an_edited_pledge_is_judged_by_the_reviewers_amount(response_service):

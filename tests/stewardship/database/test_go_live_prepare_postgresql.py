@@ -560,7 +560,7 @@ def test_a_closed_campaign_leaves_only_stop(prepare_page, monkeypatch):
     monkeypatch.setattr(
         go_live_banner,
         "standing",
-        lambda row, now: go_live_prepare.standing(row, later),
+        lambda row, now, applied=None: go_live_prepare.standing(row, later, applied),
     )
     page, stage = shown(browser)
     assert stage.state == "closed"
@@ -583,7 +583,9 @@ def test_staff_read_the_notice_on_an_ordinary_page(prepare_page, google):
         page = staff.get(reverse("admin:index"), follow=True)
         campaign = Campaign.objects.get(pk=harness.campaign.pk)
         with CaptureQueriesContext(connection) as queries:
-            step = go_live_banner.current(campaign, database_now(), admin=False)
+            step = go_live_banner.current(
+                campaign, database_now(), request.configuration_id, admin=False
+            )
     assert page.status_code == 200, page.content
     assert page.context["admin_chrome"]["go_live_step"] == step
     assert (step.state, step.url) == ("ready", None)

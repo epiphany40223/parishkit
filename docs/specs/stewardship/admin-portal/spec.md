@@ -1759,6 +1759,19 @@ person. For an Administrator:
 | Needs a new attempt | Going live waits for you. | It needs a new ParishSoft refresh. | Open Prepare |
 | Testing cleanup failed | Going live waits for you. | Deleting the Testing data failed. | Open Prepare |
 | The campaign ended | Going live can't finish. | The campaign has ended: stop go-live, then review its dates. | Open Prepare |
+| A new sample test is needed | The sample test no longer shows what goes out. | Stop go-live, send a new sample test, then start go-live again. | Open Prepare |
+
+The last row ([#4039](https://github.com/epiphany40223/parishkit/issues/4039))
+goes before every other one but the stop and the campaign's end, also while
+the site still works by itself. Its words are Confirm Production's own
+("[Changes while going live](#go-live-page)"), without the detail that Prepare
+adds. Whether it applies is one answer for the notice, Prepare and Confirm
+Production (`confirmation_readiness.sample_outdated`). The notice is on every
+page, so nothing is read while the configuration is still Start's; for another
+one, each process reads the two versions, which never change, once and keeps
+the answer. For anyone but an Administrator nothing is compared. A comparison
+that fails is logged at WARNING and leaves the notice its other words; no page
+fails for it.
 
 It is an information notice while the site works by itself, and a warning
 while a person must act. Staff and Ministry leaders can't act on it: they
@@ -2090,8 +2103,8 @@ shared shell ([shells](../ui/spec.md#shells),
 The sidebar holds a **Find a Family** search box (#561), at its top, for
 Administrators and Staff only; Ministry leaders get none, since they cannot
 open the [Campaign Family directory](../reports/spec.md#campaign-family-directory). It uses the
-directory's search query (the Family name with its heads of household, DUID
-and address) and its permission checks, so results show only Families the role
+directory's search ([one rule](../reports/spec.md#finding-a-family)) and its
+permission checks, so results show only Families the role
 may already see, and a result opens that Family's
 [Timeline](../reports/spec.md#timeline) (the summary only for
 Staff). It searches by a CSRF-protected POST, never a GET, so the search text
@@ -2100,11 +2113,14 @@ does.
 Results appear in place under the box as the reader types: a search starts
 after a short pause in typing and needs at least 2 characters, and a newer
 search cancels an older one, so typing does not send a request per keystroke.
-The box lists the first 8 matches, each with its DUID and envelope number, and a
-"See all" button that opens the directory with the same search when more match.
+The box lists the first 8 matches, each with its street, DUID and envelope
+number, and a "See all" button that opens the directory with the same search when more match.
 A Family whose envelope number or DUID is exactly the search text comes first,
-however far down the directory lists it; the rest follow in the directory's
-order ([#712](https://github.com/epiphany40223/parishkit/issues/712)). Only the
+however far down the directory lists it
+([#712](https://github.com/epiphany40223/parishkit/issues/712)); then the
+Families whose shown name has the most of the typed words, each at the start of a
+word, and equal ones by name, so "Ann Hill" is not below every Joanne on some Hill
+Road ([#4045](https://github.com/epiphany40223/parishkit/issues/4045)). Only the
 box ranks this way: the directory and its exports keep their own order. The box
 reads only the directory's first page, then looks the exact Family up and reads
 it alone, so a Family without a campaign record keeps its place. A Family without a
@@ -2115,9 +2131,13 @@ script cancels because a newer one started still runs to its end on the
 server, so it is audited too: a few audit records per lookup is the accepted
 cost of keeping one audit path with the directory. Down arrow moves
 from the box to the results, Up and Down move between them, and Escape closes
-them and returns to the box. Because it is the directory's search, it also
-finds a Family by any active Member's name and by its envelope number
-([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
+them and returns to the box. The street tells two Families of one name apart
+([#4045](https://github.com/epiphany40223/parishkit/issues/4045)), and long
+details wrap, so the numbers always show. When nothing matches, the box says "No
+Family matches. Check the spelling, or try only the surname, the street, a whole
+phone number, the DUID or the envelope number. A Family that isn't found may not
+be in this campaign."; only the first sentence is read aloud, since it comes at each pause in
+typing. Its route
 (`find_family`) is a non-page action. Try this email as real Families
 uses the same route for its own Add a Family box, whose results add a
 Family to the page's list instead of opening its Timeline (see
@@ -8524,7 +8544,7 @@ Families are found by name
 Family** runs the sidebar's [Find a Family](#admin-navigation) search (the
 same route, query, permission checks, audit, pause in typing, 2-character
 minimum and keyboard use) and lists its first 8 matches in place, each with
-its name, Family DUID and envelope number. A Family that can be tried has an
+its name, street, Family DUID and envelope number. A Family that can be tried has an
 **Add** button; one that can't says "Can't be tried:" and why in its place
 (D8), so it is never chosen: "ParishSoft has no email address for this
 Family, so it gets no campaign email", "not part of this campaign", "left
@@ -8844,6 +8864,18 @@ outcome.
      stays In progress until that one finishes or the hold reaches its cap.
    - **No attempt.** A go-live started before this step existed has no
      attempt of its own; the primary is Refresh and check again.
+   - **A new sample test is needed**
+     ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)). As
+     soon as what Start's sample test showed has changed ("Changes while going
+     live", below), Prepare says so in every state above, working, waiting or
+     failed, and doesn't leave it to Confirm Production: the heading "Something
+     needs attention before going live." and, in place of the line saying what
+     to do, that problem's whole text. The boxes and the detail line stay,
+     but missing links no longer ask for a refresh. No
+     primary, as on Confirm Production, and a load of the address isn't
+     redirected there. Once the settings are put back, the step is as before.
+     The heading, both lines and the action row keep the room of their
+     longest content in every state, so Stop go-live stays in its place.
    - **Go-live is no longer in progress** (stopped, here or by another
      Administrator): the step bar shows Prepare unavailable, the page says
      so and its primary opens Check; a page that was watching the step
@@ -8884,7 +8916,9 @@ outcome.
      Production dialog.
    - **Hold ended before confirming.** "ParishSoft refreshes resumed while
      this waited." Primary: **Refresh and check again**, which posts the
-     Prepare step's own control and opens Prepare.
+     Prepare step's own control and opens Prepare; unless a new sample
+     test is needed: then **Open Prepare**, as when Prepare is not done
+     ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
    - **Prepare not done.** The address opened before Prepare is done (or
      after it is no longer done) answers with the step bar and "Not
      available yet: the Family links are not checked yet.", with **Open
@@ -9066,6 +9100,8 @@ these is not Start's, Confirm Production is a readiness problem without a link:
 the sample test no longer shows what goes out. Stop go-live, send a new sample
 test, then start go-live again. If only the email account or its addresses
 changed, you can put them back instead." No sample can be sent while going live.
+Prepare and the going-live notice say it as soon as it is so, not only Confirm
+Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
 Putting back works for values only: a text or an image that is saved again is a
 new revision, even with the old content. The SQL confirmation guard asks the
 same.

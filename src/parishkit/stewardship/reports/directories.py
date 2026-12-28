@@ -261,6 +261,8 @@ class DirectoryQuery:
                 {key: [value] for key, value in parameters.items()}
             )
         values = filters(parameters, allowed=set(cls.__dataclass_fields__))
+        # Only spaces are no search, so they must not count as a filter (#4045).
+        values["search"] = values.get("search", "").strip()
         values["page"] = parse_page(values.get("page", "1"))
         query = cls(**values)
         bounded_text(query.search)
@@ -439,6 +441,12 @@ def address_lines(address):
         )
     )
     return tuple(filter(None, lines))
+
+
+def street(address):
+    """The first nonblank street line, which tells two Families of one name apart."""
+    lines = (address.get(f"primaryAddress{index}") for index in (1, 2, 3))
+    return next(filter(None, ((line or "").strip() for line in lines)), "")
 
 
 def selection_parameters(campaign_id, query, *, postal, mac, rehearsal=None):
@@ -809,21 +817,29 @@ FIND_LIMIT = 8
 FIND_MINIMUM = 2
 
 
+# The selection's order for the box alone, by its own reading of the words, so
+# the likely Family is among the first page's rows however many match (#4045).
+# No page offers it: it is not one of ``DIRECTORY_SORTING``'s.
+LIKELY = "likely"
+
+
 def find_families(campaign_id, query):
     """The first ``FIND_LIMIT`` Families the directory search finds (#561).
 
     Runs the installed directory selection itself, so the header's Find a
     Family box matches exactly what the directory page's search matches
-    (the shown name with its heads, any active Member's name, DUID, envelope
-    number and address; #664). Only the search filter is set. The box lists
-    matches in the directory's order, except that a Family whose envelope
-    number or DUID is exactly the search text comes first (#712; see
-    ``_exact_rows``). Unlike ``directory_page`` it decrypts no Family code
-    and reads no head emails: a match shows only its name, DUID and envelope
-    number. The caller holds the campaign read guard, as for the directory
-    page. Returns ``{"rows", "total"}``; each row
-    has ``family_id`` (None for a Family without a campaign record),
-    ``display_name``, ``family_duid`` and ``envelope``.
+    (#664, #4045; the rule is in frozen migration 0286). Only the search
+    filter is set. The box lists first a Family whose envelope number or DUID
+    is exactly the search text (#712; see ``_exact_rows``), then the Families
+    whose shown name has the most of the typed words, and equal ones by name
+    (``LIKELY``, #4045). Unlike ``directory_page`` it decrypts no Family code
+    and reads no head emails: a match shows only its name, street, DUID and
+    envelope number. The caller holds the campaign read guard, as for the
+    directory page.
+
+    Returns ``{"rows", "total"}``; each row has ``family_id`` (None for a Family
+    without a campaign record), ``display_name``, ``street`` ("" without one),
+    ``family_duid`` and ``envelope``.
     """
     if query != DirectoryQuery(search=query.search) or (
         len(query.search.strip()) < FIND_MINIMUM
@@ -832,6 +848,7 @@ def find_families(campaign_id, query):
     # selection_parameters needs the MAC ring only for an exact-code filter,
     # which this query never has.
     parameters = selection_parameters(campaign_id, query, postal=False, mac=None)
+    parameters["filters"]["sort"] = LIKELY
     report = _selection(campaign_id, parameters)
     rows = _exact_rows(campaign_id, parameters, report, query.search.strip())
     first = {row["family_duid"] for row in rows}
@@ -841,6 +858,7 @@ def find_families(campaign_id, query):
             {
                 "family_id": row["family_id"],
                 "display_name": row_name(row),
+                "street": street(row["address"]),
                 "family_duid": row["family_duid"],
                 "envelope": row["envelope"],
             }

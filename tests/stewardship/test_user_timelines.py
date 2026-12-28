@@ -454,9 +454,10 @@ def test_a_family_member_sees_the_familys_summary_and_lines():
     assert "this Testing campaign&#x27;s dates have passed." in ended
     assert f'aria-describedby="{SHOWN.reason_id}"' in ended
     assert "/open-form/" not in ended
-    # Without the right to see codes: no code, no Open form.
+    # Without the right to see codes (no reader of this page): no code, no
+    # Open form.
     hidden = render(with_families(SHOWN), show_codes=False)
-    assert "ABCD-EFGH" not in hidden and "Open form" not in hidden
+    assert "ABCD-EFGH" not in hidden and "/open-form/" not in hidden
 
 
 def test_family_parts_without_records_say_why():

@@ -26,6 +26,11 @@ of:
   in progress; the page says so and leads to Check or Production
   activation.
 
+In every state but ``closed`` the step also says when what Start's sample
+test showed has changed since (``outdated``, #4039): going live can then only
+be stopped, or the change put back, so it offers no primary, as Confirm
+Production doesn't.
+
 Presentation only: it grants nothing. Every control is signed without a
 time (so every poll of the same state draws the same markup and no page
 age ever refuses it) and names exactly what it acts on; the POST re-reads
@@ -60,6 +65,7 @@ from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 
 from . import stages
 from .admin_editing import editable_configuration, principal
+from .confirmation_readiness import sample_outdated
 from .sessions import database_now
 
 # Prepare's controls (``control``), signed without a time.
@@ -89,7 +95,7 @@ class Prepare:
     attempt failed (failed cleanup, or the attempt's failed refresh):
     background tasks record no failure detail beyond their state, so the
     step names the part that failed and this time, as Check's Stop failed
-    does.
+    does. ``outdated`` is ``Standing``'s.
     """
 
     state: str
@@ -104,6 +110,7 @@ class Prepare:
     stop_kind: str | None = None
     stopped_by_other: bool = False
     failed_at: datetime | None = None
+    outdated: bool = False
 
     @property
     def started(self):
@@ -195,7 +202,7 @@ def read(request, service, campaign_id):
                 row,
                 stopped_by_other=stop is not None and stop.actor_id != actor.identity,
             )
-        return _started(actor, row)
+        return _started(actor, row, configuration.active_configuration_id)
 
 
 def _boxes(states):
@@ -237,6 +244,7 @@ class Standing:
     ``state`` and ``reason`` are ``Prepare``'s; ``boxes`` the stage boxes,
     ``cleanup`` the first one's state, ``attempts`` how many attempts were
     begun and ``refresh_task`` the current attempt's own refresh.
+    ``outdated`` says that a new sample test is needed (#4039).
     """
 
     state: str
@@ -245,15 +253,17 @@ class Standing:
     cleanup: str
     attempts: int
     refresh_task: TaskRun | None
+    outdated: bool
 
 
-def standing(row, instant):
+def standing(row, instant, applied_id=None):
     """Where the open go-live request ``row`` stands at ``instant``.
 
     The one rule for whether the site works by itself or waits for a
     person: the Prepare step and the page-wide going-live notice
-    (``go_live_banner``, #4019) both draw it. It takes no lock and names no
-    viewer.
+    (``go_live_banner``, #4019) both draw it. ``applied_id`` is the
+    configuration version in use; without it ``outdated`` isn't asked. It
+    takes no lock and names no viewer.
     """
     found = attempts(row)
     attempt = found[-1] if found else None
@@ -287,18 +297,23 @@ def standing(row, instant):
         cleanup,
         len(found),
         refresh_task,
+        # An ended campaign has its own words: stop, then review the dates.
+        applied_id is not None
+        and state != "closed"
+        and sample_outdated(row.configuration_id, applied_id),
     )
 
 
-def _started(actor, row):
+def _started(actor, row, applied_id):
     """The Prepare step of an open go-live request ``row`` (see ``read``)."""
-    found = standing(row, database_now())
+    found = standing(row, database_now(), applied_id)
     reason = found.reason
     common = {
         "request": row,
         "boxes": found.boxes,
         "stop_kind": "cleanup" if found.cleanup != "done" else None,
         "controls": {"stop": sign(actor, row, "stop")},
+        "outdated": found.outdated,
     }
     if found.state == "failed":
         task = _latest(row.task_id)

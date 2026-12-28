@@ -585,7 +585,8 @@ def going_live(admin, stage):
     notice (#4019) of a go-live in progress, as every Admin page has it."""
     if not stage.started:
         return admin
-    step = go_live_banner.step(stage.state, admin=True)
+    state = "sample" if stage.outdated else stage.state
+    step = go_live_banner.step(state, admin=True)
     return admin | {"go_live": True, "go_live_step": step}
 
 
@@ -644,6 +645,23 @@ def prepare_pages(context, admin):
             "/go-live-prepare-ready",
             prepare_stage("ready", None, 3, confirm_url=CONFIRM),
         ),
+        (
+            # What Start's sample test showed changed since (#4039).
+            "/go-live-prepare-sample",
+            prepare_stage("running", "refresh", 1, outdated=True),
+        ),
+        (
+            "/go-live-prepare-sample-failed",
+            prepare_stage(
+                "failed",
+                "cleanup",
+                0,
+                "failed",
+                controls={"retry": "synthetic-retry"},
+                failed_at=context["server_now"],
+                outdated=True,
+            ),
+        ),
         ("/go-live-prepare-closed", prepare_stage("closed", None, 1)),
         ("/go-live-prepare-stopped", prepare_stage("stopped", stopped_by_other=True)),
     )
@@ -661,6 +679,7 @@ def prepare_pages(context, admin):
             # Quick, so a test sees an in-place update without waiting long.
             "live_interval": 2000,
             "live_limit": 3 * 60 * 60 * 1000,
+            "sample_problem": PROBLEMS["go_live_settings_changed"],
         }
         pages[path] = (
             "text/html",

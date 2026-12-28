@@ -9,10 +9,12 @@ phase: any
 ---
 
 Families in this ParishSoft [WorkGroup](help:glossary#workgroup) get no
-reminder emails, even if they have not responded. Use it for duplicate or
-Staff Family records, such as a second Family record ParishSoft keeps for a
-Staff member who already responded as a parishioner. To merge two records
-instead, see
+reminder emails, even if they have not responded. Use it for a Family that
+asks for no more reminders.
+
+Use it also for duplicate or Staff Family records, such as a second Family
+record ParishSoft keeps for a Staff member who already responded as a
+parishioner. To merge two records instead, see
 [Two records for one household](help:during-the-campaign#two-records).
 
 ## Set it up {#set}

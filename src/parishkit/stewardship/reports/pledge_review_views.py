@@ -89,7 +89,6 @@ from parishkit.stewardship.web.exports import (
 from parishkit.stewardship.web.refusals import Refusal, only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
-    ALREADY_HELD,
     DECISION_FIELDS,
     NOT_SEEN,
     Column,
@@ -208,31 +207,24 @@ HEADINGS = (
     "Last decision at",
     "Note",
 )
-# Relative PDF column widths, in percent of the page's body width: money and
-# DUIDs stay on one line; names, share methods and notes wrap.
-PDF_WEIGHTS = {
-    "Family": 8,
-    "ParishSoft status": 4,
-    "Family DUID": 6,
-    "Annual pledge": 6,
-    "Frequency": 5,
-    "Share methods": 7,
-    "Reviewer's annual pledge": 6,
-    "Reviewer's frequency": 5,
-    "Reviewer's share methods": 7,
-    "Annual pledge to enter": 6,
-    "Frequency to enter": 5,
-    "Share methods to enter": 7,
-    "ParishSoft annual pledge": 6,
-    "Stage": 5,
-    "Decision": 5,
-    "Entered by": 5,
-    "Entered at": 6,
-    "Submitted": 6,
-    "Last decision": 5,
-    "Last decision at": 6,
-    "Note": 4,
-}
+# The PDF's card for one pledge (``pdf_design.CardLayout``, #4042): what Staff
+# type into ParishSoft comes first and together, the Family and its DUID being
+# the card's title; then the Family's own answer, the reviewer's and the
+# history. Twenty-one columns can't keep an amount whole in a table.
+PDF_LINES = (
+    ("Annual pledge to enter", "Frequency to enter"),
+    ("Share methods to enter", "ParishSoft annual pledge"),
+    ("Annual pledge", "Frequency"),
+    ("Share methods", "Submitted"),
+    ("Reviewer's annual pledge", "Reviewer's frequency"),
+    ("Reviewer's share methods",),
+    ("Decision", "Last decision", "Last decision at", "Note"),
+    ("Entered by", "Entered at"),
+    ("ParishSoft status",),
+)
+# The heading above the Family's answer on every card, so that its amount is
+# never read as the one to enter.
+PDF_ANSWER = "The Family's answer and its review"
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 FORMER = "Former portal user"
 # The stages at which a file names the pledge to enter: accepted, and
@@ -254,8 +246,14 @@ CHANGED = "The Family changed its pledge after the last decision."
 # A To review or To enter by hand pledge ParishSoft already holds (refresh
 # rule 1, strict phase order, #1890): it keeps its stage, saying so. Until
 # #1890 such a To review pledge was Confirmed with no reviewer ("Already in
-# ParishSoft."); its stage is derived, so it now reads as this too.
-HELD = ALREADY_HELD
+# ParishSoft."); its stage is derived, so it now reads as this too. Only the
+# amount is compared (``pledge_refresh``), so the words claim no more than
+# that and ``held_words`` adds the frequency to check (#4030). Share methods
+# are not named: ParishSoft does not hold them (review pipeline spec,
+# "Baseline stage").
+HELD = "ParishSoft already holds this amount."
+# An Ignored pledge's own ``NOW_MATCHES``, for the same reason (#4030).
+IGNORED_HELD = "ParishSoft now holds the Family's amount."
 # The same at $0.00: no pledge in ParishSoft and none to enter (such as a
 # Family that cannot contribute), so the words do not claim ParishSoft
 # holds something.
@@ -651,14 +649,39 @@ def pledges_xlsx(rows, zone, *, testing=False):
     )
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
-    """The list as the shared framed zebra table (``pdf_design``).
+def card_cells(rows, lines):
+    """The PDF cards' cells: ``export_rows``' ``lines`` of ``rows``, in two more
+    words than the CSV and XLSX (#4042).
 
-    The table is ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
-    columns and values (#966); only the times read in the parish's compact
-    date format, which the caller lends (``dates.using``).
+    A pledge with nothing to enter says so, and why, where the amount to enter
+    stands: a card leaves a blank field out, so the Family's own amount would
+    come first and could be typed in its place. And the page's words about an
+    amount ParishSoft already holds (``found_words``) follow that amount.
     """
-    from .pdf_design import PdfFrame, Table, draw_table, table_pages
+    amount = HEADINGS.index("Annual pledge to enter")
+    held = HEADINGS.index("ParishSoft annual pledge")
+    cells = []
+    for row, line in zip(rows, lines, strict=True):
+        line = list(line)
+        if row["stage"] not in ENTERING:
+            stage = row["placement"].stage
+            none = "None" if stage is Stage.IGNORED else "None yet"
+            line[amount] = f"{none}: {stage.label}"
+        if words := found_words(row):
+            line[held] = f"{line[held]}. {words}" if line[held] else words
+        cells.append(line)
+    return cells
+
+
+def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
+    """The list as one record card for each pledge (``pdf_design``).
+
+    A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
+    columns and values (#966), with two differences: the times read in the
+    parish's compact date format, which the caller lends (``dates.using``),
+    and a pledge there is no need to enter says so (``card_cells``).
+    """
+    from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
     count = len(rows)
     frame = PdfFrame(
@@ -669,13 +692,27 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
-    table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
-    lines = export_rows(
-        rows, zone, time_text=lambda moment: dates.display_text(moment, compact=True)
+    layout = CardLayout(
+        title="Family",
+        tag="Stage",
+        lines=PDF_LINES,
+        below=("Annual pledge", PDF_ANSWER),
     )
-    pages = list(table_pages(table, lines, frame))
+    lines = card_cells(
+        rows,
+        export_rows(
+            rows,
+            zone,
+            time_text=lambda moment: dates.display_text(moment, compact=True),
+        ),
+    )
     output = io.BytesIO()
-    frame.write(output, pages, len(pages), draw_table(table, frame), requested_at=as_of)
+    write_records(
+        output,
+        frame,
+        lambda: row_records(HEADINGS, lines, layout),
+        requested_at=as_of,
+    )
     return output.getvalue()
 
 
@@ -981,24 +1018,49 @@ def row_label(row):
     return row["family_name"] or f"Family {row['family_duid']}"
 
 
+def held_words(row):
+    """``HELD``, then to check the frequency, which nothing compared (#4030).
+
+    Only when the pledge to enter (``to_enter``) has a frequency.
+    """
+    _amount, frequency, _shares = to_enter(row)
+    return HELD if frequency in ("", NO_FREQUENCY) else f"{HELD} Check the frequency."
+
+
+def found_words(row):
+    """What the latest check found that keeps the row's stage, or "".
+
+    That ParishSoft already holds the amount, or at $0.00 that there is nothing
+    to enter, or that it now holds an Ignored pledge's: the page's line under
+    the Stage and the PDF card's ParishSoft annual pledge.
+    """
+    stage, item = row["placement"].stage, row["item"]
+    if stage in BEFORE_STEP and item.check == "confirmed":
+        nothing = item.observed is not None and item.observed == 0
+        return NOTHING if nothing else held_words(row)
+    if stage is Stage.IGNORED and item.check == "ignored_now_matches":
+        return IGNORED_HELD
+    return ""
+
+
 def _stage_line(row, decision, principal=None):
     """The line under a row's Stage, as safe HTML (or "").
 
     The decision the stage word does not already say (Accepted (edited)),
-    that a To review or To enter by hand pledge ParishSoft already holds
-    keeps its stage (#1890; its latest counting check, or the submit's,
-    found the amount to enter), or at $0.00 that there is nothing to enter
-    (#1747), who marked an entered
+    that ParishSoft already holds a To review or To enter by hand pledge's
+    amount, which keeps its stage (#1890; its latest counting check, or the
+    submit's, found the amount to enter), and to check its frequency there
+    (``held_words``), or at $0.00 that there is nothing to enter
+    (#1747), that ParishSoft now holds an Ignored pledge's amount (refresh
+    rule 1: noted, never a stage), who marked an entered
     pledge and when (by name, linked for a ``principal`` who may open users'
     Timelines, #2259), and, for a pledge the Family changed after its last
     decision, that the decision is no longer in force.
     """
     parts = [format_html("{}", decision)] if decision else []
-    found = row["placement"]
     item = row["item"]
-    if found.stage in BEFORE_STEP and item.check == "confirmed":
-        nothing = item.observed is not None and item.observed == 0
-        parts.append(format_html("{}", NOTHING if nothing else HELD))
+    if words := found_words(row):
+        parts.append(format_html("{}", words))
     if item.review and not item.in_force:
         parts.append(format_html("{}", CHANGED))
     by, at = mark(row)
@@ -1058,11 +1120,6 @@ def decorate(rows):
                 # ParishSoft (the component's shows_now), #1704.
                 "parishsoft_now": parishsoft_amount(row),
                 "not_seen": row.get("not_seen", False),
-                # Refresh rule 1 on an Ignored pledge: noted, never a stage.
-                "now_matches": (
-                    row["placement"].stage is Stage.IGNORED
-                    and item.check == "ignored_now_matches"
-                ),
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
                 "submitted_at": row["submitted_at"],
                 "decided_by": row["decided_by"] if in_force else "",

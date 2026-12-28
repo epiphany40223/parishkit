@@ -901,6 +901,9 @@ Questions use the same family components as the parts it shows.
   A link counts as in the [cross-links](#help-topic-groups), for the
   readers who may follow it. The help panel leaves it out (as in
   [UI-R-009](../../ui-conventions/spec.md#help-topics)).
+- **A printed topic**, from its own page, leaves out Linked from and the
+  panel's frame. Its type is smaller than on the screen, no list entry is
+  split between two pages, and no heading is left at the foot of one.
 - **Search** runs in the browser on what the page already shows this reader.
   Every word typed, or its singular or plural, must start a word of an item's
   title, summary or text, of a heading over it, or of its guide's summary or

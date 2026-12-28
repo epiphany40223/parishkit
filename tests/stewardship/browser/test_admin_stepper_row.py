@@ -94,9 +94,10 @@ MEASURE = """(row) => {
     return {
         order: [...row.querySelectorAll(":scope > [data-nav-slot]")].map(
             (node) => node.dataset.navSlot),
-        // Setup's invisible copy of a Continue still to come is no control.
+        // Setup's invisible copy of a Continue still to come is no control,
+        // nor is the room Prepare keeps for its longest primary (#4039).
         unslotted: [...row.children].filter((node) => !node.dataset.navSlot
-            && !node.matches(".setup-continue-ghost")
+            && !node.matches(".setup-continue-ghost, .go-live-label-room")
             && node.getBoundingClientRect().width > 0).length,
         slots,
         width: frame.width,

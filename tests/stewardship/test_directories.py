@@ -46,6 +46,12 @@ def topic_text(slug="family-directory"):
     return " ".join(unescape(html).split())
 
 
+def test_a_search_of_spaces_is_no_filter():
+    """Spaces at the ends of a search don't count (#4045)."""
+    assert DirectoryQuery.parse({"search": " \t"}) == DirectoryQuery()
+    assert DirectoryQuery.parse({"search": " O'Brien "}).search == "O'Brien"
+
+
 def test_directory_filters_preserve_private_post_state():
     """Friendly codes canonicalize; page state never becomes identifying URLs."""
     query = DirectoryQuery.parse(

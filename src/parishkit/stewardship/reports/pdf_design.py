@@ -142,22 +142,50 @@ def text_width(text, size, face="regular"):
     return total * size
 
 
-_TOKENS = re.compile(r"\s+|\S+")
+_WORDS = re.compile(r"\s+|\S+")
+_MONTH = "|".join(f"{month}|{month[:3]}" for month in dates.MONTHS)
+# Values with spaces in them that are read and typed as one (#4042): a telephone
+# number as ``presentation.phone`` writes it, a date and a time as ``dates`` does.
+_VALUES = "|".join(
+    (
+        r"(?:\+1 )?\(\d{3}\) \d{3}-\d{4}(?: ext\. \d+)?",
+        r"\+\d{1,3}(?: \d[\d-]*)+(?: ext\. \d+)?",
+        rf"(?:{_MONTH}) \d{{1,2}}, \d{{4}}",
+        rf"\d{{1,2}} (?:{_MONTH}) \d{{4}}",
+        r"\d{1,2}:\d{2} [AP]M",
+    )
+)
+# Any punctuation after a value stays with it, as it does with a word.
+_TOKENS = re.compile(rf"\s+|[(\[\"']*(?:{_VALUES})\S*|\S+")
+
+
+def _tokens(paragraph, width, size, face):
+    """Each run of spaces, word or whole value of ``paragraph``, with its width.
+
+    A value too wide for a line of ``width`` points comes as its words.
+    """
+    for token in _TOKENS.findall(paragraph):
+        wide = text_width(token, size, face)
+        if wide > width and " " in token and not token.isspace():
+            for word in _WORDS.findall(token):
+                yield word, text_width(word, size, face)
+        else:
+            yield token, wide
 
 
 def wrap_text(text, width, size, face="regular"):
     """Wrap text to ``width`` points without losing a single character.
 
-    Newlines start new lines (blank lines stay blank); tabs expand. Words
-    move whole to the next line; a word wider than the column breaks
-    between characters. Whitespace is kept (a run at a line end simply
-    hangs invisibly), so each paragraph's lines rejoin to exactly its text.
+    Newlines start new lines (blank lines stay blank); tabs expand. Words,
+    and the values of ``_VALUES``, move whole to the next line; only a word
+    wider than the column breaks between characters. Whitespace is kept (a
+    run at a line end simply hangs invisibly), so each paragraph's lines
+    rejoin to exactly its text.
     """
     lines = []
     for paragraph in text.expandtabs().split("\n"):
         line, used = "", 0.0
-        for token in _TOKENS.findall(paragraph):
-            token_width = text_width(token, size, face)
+        for token, token_width in _tokens(paragraph, width, size, face):
             if used + token_width <= width or token.isspace():
                 line, used = line + token, used + token_width
                 continue
@@ -425,7 +453,17 @@ class Canvas:
 
     def text(self, x, y, text, size, face="regular", color=INK, *, ha="left"):
         """Draw one line of text with its baseline at ``y``."""
-        if text:
+        if text and ha == "left":
+            self.figure.add_artist(
+                _text_line()(
+                    (x / PAGE_WIDTH, 1 - y / PAGE_HEIGHT),
+                    text,
+                    _properties(face, size),
+                    self.color(color),
+                    transform=self.figure.transFigure,
+                )
+            )
+        elif text:
             self.figure.text(
                 x / PAGE_WIDTH,
                 1 - y / PAGE_HEIGHT,
@@ -491,6 +529,38 @@ class Canvas:
 
 
 @cache
+def _text_line():
+    """The artist class of one left-aligned line (matplotlib loads on first use)."""
+    from matplotlib.artist import Artist
+
+    class TextLine(Artist):
+        """A line drawn where it stands.
+
+        matplotlib's ``Text`` first shapes every line only to measure it, which a
+        line that starts at its point doesn't need: a fifth of a PDF's time.
+        """
+
+        zorder = 3  # above the fills and rules, as matplotlib's Text
+
+        def __init__(self, point, text, font, color, **options):
+            """Keep what ``draw`` needs."""
+            super().__init__()
+            self.line = point, text, font, color
+            self.set(**options)
+
+        def draw(self, renderer):
+            """Hand the line to the PDF."""
+            point, text, font, color = self.line
+            context = renderer.new_gc()
+            context.set_foreground(color)
+            x, y = self.get_transform().transform(point)
+            renderer.draw_text(context, x, y, text, font, 0)
+            context.restore()
+
+    return TextLine
+
+
+@cache
 def _properties(face, size):
     """One shared FontProperties per face and size (matplotlib copies it)."""
     from matplotlib.font_manager import FontProperties
@@ -514,20 +584,44 @@ class Table:
     default, is the body size): a wide table of short figures, such as the
     Campaign comparison's fifteen columns, reads better a little smaller
     than with its amounts broken across lines. Its line pitches scale with
-    it.
+    it. ``whole`` is False when the page is too narrow for every column to
+    hold its longest word (``fitted``).
     """
 
     headings: tuple[str, ...]
     widths: tuple[float, ...]
     scale: float = 1.0
+    whole: bool = True
 
     @classmethod
-    def weighted(cls, headings, weights, *, scale=1.0):
-        """Share the body width among the columns in proportion to ``weights``."""
-        total = sum(weights)
-        return cls(
-            tuple(headings), tuple(BODY_WIDTH * w / total for w in weights), scale
-        )
+    def fitted(cls, headings, rows, weights=None, *, scale=1.0):
+        """Share the body width by ``weights``, no column narrower than it needs.
+
+        A column needs its longest word or value (``_TOKENS``), of its heading
+        or of any row, so no amount, DUID or date breaks over two lines
+        (#4042). Without ``weights`` the columns share in proportion to those
+        needs. Where the page can't hold them all, a need above a third of the
+        page is cut to that, so one endless word can't narrow every column;
+        where that isn't enough, the widest columns give way to one common
+        width. So only the longest words break.
+        """
+        needs = [
+            max(
+                _longest((heading,), LABEL_SIZE * scale, "bold"),
+                # A value that comes back in many rows is measured once.
+                _longest({row[index] for row in rows}, BODY_SIZE * scale),
+            )
+            + 2 * CELL_PAD
+            + 0.5  # so that adding up the glyphs again can't overflow
+            for index, heading in enumerate(headings)
+        ]
+        whole = sum(needs) <= BODY_WIDTH
+        eased = needs if whole else [min(need, BODY_WIDTH / 3) for need in needs]
+        if sum(eased) <= BODY_WIDTH:
+            widths = _shared(eased, weights or eased)
+        else:
+            widths = _capped(needs)
+        return cls(tuple(headings), tuple(widths), scale, whole)
 
     @property
     def size(self):
@@ -555,6 +649,51 @@ class Table:
     def heading_height(self):
         """The repeated heading row's height."""
         return _row_height(self.heading_cells, SMALL_PITCH * self.scale)
+
+
+def _longest(values, size, face="regular"):
+    """The width of the longest word, or value kept whole, of ``values``."""
+    tokens = {token for value in values for token in _TOKENS.findall(safe(value))}
+    return max(
+        (text_width(token, size, face) for token in tokens if not token.isspace()),
+        default=0.0,
+    )
+
+
+def _shared(needs, weights):
+    """The body width shared by ``weights``, each column at least its need.
+
+    For needs that fit the page together.
+    """
+    fixed = {}
+    while True:
+        # The columns whose share is too small take their need, which leaves
+        # the others less to share, so look again.
+        left = BODY_WIDTH - sum(fixed.values())
+        total = sum(w for index, w in enumerate(weights) if index not in fixed)
+        widths = [
+            fixed.get(index, left * weight / total if total else 0.0)
+            for index, weight in enumerate(weights)
+        ]
+        short = {
+            index: need
+            for index, need in enumerate(needs)
+            if index not in fixed and widths[index] < need - 1e-6
+        }
+        if not short:
+            return widths
+        fixed |= short
+
+
+def _capped(needs):
+    """The needs, the widest cut to one common width that makes them fit."""
+    left = BODY_WIDTH
+    for position, need in enumerate(sorted(needs)):
+        cap = left / (len(needs) - position)
+        if need >= cap:
+            break
+        left -= need
+    return [min(need, cap) for need in needs]
 
 
 def _row_height(cells, pitch=LINE_PITCH):
@@ -638,8 +777,9 @@ def _draw_row(canvas, table, y, cells, fill, *, heading=False):
 # columns as the CSV and XLSX (#966; none of them carries internal
 # references): it titles itself with the record's name, DUID and status,
 # leaves out blank fields, and nests workflow history under its item
-# (``row_records``). The report-information card leads with count tiles
-# and states only what the page header and footer do not
+# (``row_records``). A report whose reader wants another title or order than
+# its columns' says so in a ``CardLayout``. The report-information card leads
+# with count tiles and states only what the page header and footer do not
 # (``report_record``). Every value a card does show is drawn in full.
 
 # Report details the report-information card has left out since #929: the
@@ -695,7 +835,9 @@ class Record:
     ``title`` and ``tag`` (a status chip) head the card; ``stats`` are count
     tiles; ``fields`` are (label, value) pairs; ``children`` are nested
     (title, fields) blocks such as workflow revisions. ``style`` is
-    ``"info"`` for a report-information or Ministry-details card.
+    ``"info"`` for a report-information or Ministry-details card. ``starts``
+    are the labels of fields that never share the line of the field before,
+    and ``below`` a (label, heading) that puts the heading above that field.
     """
 
     title: str = ""
@@ -704,6 +846,28 @@ class Record:
     children: tuple = ()
     stats: tuple = ()
     style: str = "card"
+    starts: frozenset = frozenset()
+    below: tuple = ()
+
+
+@dataclass(frozen=True)
+class CardLayout:
+    """How one report's cards differ from ``row_records``' own choices.
+
+    ``title`` is the name field the card is titled by and ``tag`` the field
+    in its chip. ``lines`` are the other fields in reading order, in groups
+    that each start a line; without them the fields keep the columns' order.
+    ``below`` is a (field, heading): the heading stands above that field on
+    every card, so what follows isn't taken for what comes first (#4042).
+    """
+
+    title: str = ""
+    tag: str = ""
+    lines: tuple[tuple[str, ...], ...] = ()
+    below: tuple[str, ...] = ()
+
+
+PLAIN_CARD = CardLayout()
 
 
 class RecordLine(NamedTuple):
@@ -850,12 +1014,18 @@ def report_record(metadata, *, values=(), stamp_key=None, format_note=True):
     )
 
 
-def _identity(values):
+def _identity(values, layout=PLAIN_CARD):
     """The fields that title a record: its name, its DUID and its status.
 
-    Each is a field name, or None when the record has no such field.
+    Each is a field name, or None when the record has no such field. The name
+    is the layout's, else the first of ``NAME_FIELDS``; one that is blank with
+    its DUID gives way to the next, so a card is never without a title.
     """
-    name_field = next((name for name in NAME_FIELDS if name in values), None)
+    names = [name for name in (layout.title, *NAME_FIELDS) if name in values]
+    name_field = next(
+        (name for name in names if values[name] or values.get(f"{name} DUID")),
+        names[0] if names else None,
+    )
     duid_field = next(
         (
             field
@@ -864,14 +1034,16 @@ def _identity(values):
         ),
         None,
     )
-    tag_field = next((field for field in TAG_FIELDS if field in values), None)
+    tag_field = next(
+        (field for field in (layout.tag, *TAG_FIELDS) if field in values), None
+    )
     return name_field, duid_field, tag_field
 
 
-def detail_record(pairs, *, style="card"):
+def detail_record(pairs, *, style="card", layout=PLAIN_CARD):
     """One card from (label, value) pairs, titled by its name, DUID and status."""
     values = dict(pairs)
-    name_field, duid_field, tag_field = _identity(values)
+    name_field, duid_field, tag_field = _identity(values, layout)
     name = str(values.get(name_field) or "") if name_field else ""
     duid = str(values.get(duid_field) or "") if duid_field else ""
     # A DUID cell can hold words instead ("New Member" for a Member added
@@ -879,11 +1051,21 @@ def detail_record(pairs, *, style="card"):
     tag = f"DUID {duid}" if duid.isdigit() else duid
     title = f"{name} ({tag})" if name and tag else name or tag
     used = {name_field, duid_field, tag_field}
+    starts = set()
+    if layout.lines:
+        order = tuple(chain.from_iterable(layout.lines))
+        # A column the layout doesn't name still prints, last.
+        pairs = [(label, values[label]) for label in dict.fromkeys((*order, *values))]
+        for line in layout.lines:
+            # A blank field isn't drawn, so the first one drawn starts the line.
+            starts.update([name for name in line if not _blank(values[name])][:1])
     return Record(
         title=title,
         tag=str(values.get(tag_field) or "") if tag_field else "",
         fields=tuple((label, value) for label, value in pairs if label not in used),
         style=style,
+        starts=frozenset(starts),
+        below=layout.below,
     )
 
 
@@ -903,14 +1085,14 @@ def _revision(pairs, used):
     return heading, tuple(pair for pair in pairs if pair[0] not in skip)
 
 
-def row_records(headings, rows):
+def row_records(headings, rows, layout=PLAIN_CARD):
     """One card per record row, built lazily (one record held at a time).
 
     A row with a ``Changed at`` time (an earlier workflow; an item row
     leaves it blank) nests under the card before it, its item. A row
     continuing the previous record (the same name and DUID with a
     "(continued)" value, as financial share wording does) adds its fields
-    to that card.
+    to that card. ``layout`` says how this report's cards differ.
     """
     from .financial_documents import CONTINUED
 
@@ -918,9 +1100,9 @@ def row_records(headings, rows):
     for row in rows:
         pairs = tuple(zip(headings, row, strict=True))
         values = dict(pairs)
-        record = detail_record(pairs)
+        record = detail_record(pairs, layout=layout)
         if current is not None and values.get("Changed at"):
-            used = set(_identity(values))
+            used = set(_identity(values, layout))
             current = replace(
                 current, children=(*current.children, _revision(pairs, used))
             )
@@ -929,6 +1111,9 @@ def row_records(headings, rows):
             current is not None
             and record.title == current.title
             and not record.tag
+            # Such a layout's rows are whole records: words a Family typed
+            # may begin so too.
+            and not layout.lines
             and any(
                 isinstance(value, str) and value.startswith(CONTINUED) for value in row
             )
@@ -942,13 +1127,13 @@ def row_records(headings, rows):
         yield current
 
 
-def _field_lines(fields, depth):
+def _field_lines(fields, depth, starts=frozenset()):
     """Wrap each field's label and value into card lines, losslessly.
 
     A blank field is left out. Two neighboring fields that each fit on one
     line share a line, side by side, so short values (dates, Yes/No,
     amounts) do not leave most of the card empty; a longer field takes the
-    full width.
+    full width, and one of ``starts`` always begins a line.
     """
     from .information_rendering import plain
 
@@ -966,12 +1151,12 @@ def _field_lines(fields, depth):
             and "\n" not in text
             and text_width(text, BODY_SIZE) <= HALF_VALUE_WIDTH
         )
-        cells.append((labels, text, half))
+        cells.append((labels, text, half, half and label not in starts))
     index = 0
     while index < len(cells):
-        labels, text, half = cells[index]
-        if half and index + 1 < len(cells) and cells[index + 1][2]:
-            right_labels, right_text, _ = cells[index + 1]
+        labels, text, half, _ = cells[index]
+        if half and index + 1 < len(cells) and cells[index + 1][3]:
+            right_labels, right_text, *_ = cells[index + 1]
             yield RecordLine(
                 "field",
                 labels[0],
@@ -1006,7 +1191,15 @@ def record_body(record):
         )
         for start in range(0, len(record.stats), STAT_COLUMNS)
     ]
-    lines.extend(_field_lines(record.fields, 0))
+    fields = record.fields
+    if record.below:
+        label, heading = record.below
+        cut = [name for name, _ in fields].index(label)
+        lines.extend(_field_lines(fields[:cut], 0, record.starts))
+        lead = SUB_LEAD if lines else 0.0
+        lines.append(RecordLine("sub", "", heading, 1, lead, lead + LINE_PITCH))
+        fields = fields[cut:]
+    lines.extend(_field_lines(fields, 0, record.starts))
     width = BODY_WIDTH - 2 * CARD_INSET - INDENT
     for heading, fields in record.children:
         for number, text in enumerate(
@@ -1135,6 +1328,8 @@ def record_pages(records, frame):
 def draw_record_page(canvas, page, frame):
     """Draw one page of card pieces, top to bottom."""
     y = frame.body_top
+    if not page:
+        canvas.text(MARGIN, y + 16, "No rows match.", BODY_SIZE, "regular", MUTED)
     for index, piece in enumerate(page):
         if index:
             y += CARD_SPACING

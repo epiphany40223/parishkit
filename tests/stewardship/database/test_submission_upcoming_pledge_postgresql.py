@@ -125,7 +125,7 @@ def test_a_new_pledge_parishsoft_already_holds_goes_through_every_phase(
 ):
     """Rule 4 with A known, in strict phase order (#1890): a first answer
     ParishSoft already holds stays To review, saying so ("ParishSoft already
-    holds this value."), never Confirmed at the submit; Entered by hand is
+    holds this amount."), never Confirmed at the submit; Entered by hand is
     refused on it, by the service and the guard. Accepted, it is To enter by
     hand, and saying so again after a refresh; marked Entered by hand, the
     next refresh Confirms it."""

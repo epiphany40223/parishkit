@@ -291,7 +291,9 @@ def test_pages_sort_search_and_show_the_same_name(response_service):
         assert read(sort="name") == HOUSEHOLD
         assert read(sort="name_desc") == HOUSEHOLD[::-1]
         assert read(search="zed and amy") == [HOUSEHOLD[1]]
-        assert read(search="amy and zed") == []
+        # The directory finds each word by itself (#4045); the others, the run.
+        found = [HOUSEHOLD[1]] if read is reads[0] else []
+        assert read(search="amy and zed") == found
     # One Family a page: the same order, no Family twice or missed.
     paged = [
         named(report(harness, sort="name", page_size=1, page=str(number))["rows"])

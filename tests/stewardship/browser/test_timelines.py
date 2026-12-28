@@ -22,6 +22,7 @@ from .timeline_components import (
     OLDEST,
     STAFF,
     UNAVAILABLE,
+    UNDESIGNATED,
 )
 from .waits import (
     focused,
@@ -49,7 +50,7 @@ MARKED = "document.querySelector('h1').dataset.mark"
 FIELDS = "#table-filters > div, #table-filters > button"
 
 
-@pytest.mark.parametrize("path", [ADMIN, STAFF, UNAVAILABLE])
+@pytest.mark.parametrize("path", [ADMIN, STAFF, UNAVAILABLE, UNDESIGNATED])
 def test_pages_are_accessible_and_fit_a_phone(page, component_origin, axe_source, path):
     """Data first, no policy violation, and axe finds nothing."""
     errors = watch(page)
@@ -337,6 +338,24 @@ def test_staff_see_the_full_timeline_with_review_lines(page, component_origin):
     # The short label keeps the page within a 320 px phone.
     page.set_viewport_size({"width": 320, "height": 800})
     visible(share.locator("[aria-hidden=true]"))
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert_clean(page, errors)
+
+
+def test_staff_without_the_designation_read_who_gets_the_code(page, component_origin):
+    """#4046: one line stands where the code and Open form would, in the
+    summary's own columns, and fits a phone; there is no code or button."""
+    errors = watch(page)
+    page.goto(component_origin + UNDESIGNATED)
+    line = page.locator("#timeline-summary dd[data-codes-withheld]")
+    visible(line)
+    assert "Can see individual Family pledges" in line.inner_text()
+    assert page.locator("form[data-open-form]").count() == 0
+    assert page.get_by_role("button", name="Open form").count() == 0
+    first = page.locator("#timeline-summary dd").first
+    assert line.bounding_box()["x"] == first.bounding_box()["x"]
+    page.set_viewport_size({"width": 320, "height": 800})
+    visible(line)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert_clean(page, errors)
 

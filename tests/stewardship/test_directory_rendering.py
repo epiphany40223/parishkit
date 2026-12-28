@@ -541,7 +541,7 @@ def test_pdf_table_rows_fit_the_page_with_phones_and_emails():
     ]
     report = document([item(phones=phones)], reach="neither")
     [row] = table_rows(report)
-    assert table.cells(row)[5] == [
+    assert directory_table(report).cells(row)[5] == [
         "Isabelle Williams (mobile): +1 (202) 555-0123;",
         "Family (home): +1 (202) 555-0100",
     ]

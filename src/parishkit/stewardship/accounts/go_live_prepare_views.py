@@ -22,6 +22,7 @@ from parishkit.stewardship.web.refusals import refused_step, unexpected_fields
 from . import go_live_check, go_live_prepare, go_live_progress
 from .admin_editing import principal
 from .authentication import runtime
+from .go_live_views import PROBLEMS
 from .integration_views import ERRORS, _checked
 from .setup_views import _closed, error_response
 
@@ -51,7 +52,8 @@ def prepare(request, campaign_id):
     opens Confirm Production, since the step has completed (wizard rule 8);
     the page's own in-place reads (``Sec-Fetch-Mode`` other than
     "navigate") are drawn, so a page watching the step shows Ready to
-    confirm and its Continue. Each POST:
+    confirm and its Continue. While a new sample test is needed (#4039)
+    there is nothing to confirm: the step is drawn, saying so. Each POST:
 
     - ``retry`` retries failed Testing cleanup and changes no data;
     - ``again`` (Refresh and check again) begins the next attempt;
@@ -65,7 +67,7 @@ def prepare(request, campaign_id):
         if request.method != "POST":
             _closed(request, set())
             shown = go_live_prepare.read(request, service, campaign_id)
-            if shown.state == "ready" and _navigation(request):
+            if shown.state == "ready" and not shown.outdated and _navigation(request):
                 return _checked(
                     request,
                     service,
@@ -126,6 +128,8 @@ def _context(shown):
         "live_running": shown.started and not waiting,
         "live_interval": _IDLE_INTERVAL_MS if waiting else None,
         "live_limit": _WATCH_MS,
+        # Confirm Production's own words, shown while ``stage.outdated``.
+        "sample_problem": PROBLEMS["go_live_settings_changed"],
     }
 
 

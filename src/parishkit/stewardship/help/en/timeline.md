@@ -14,6 +14,9 @@ Family in this campaign, in tabs. Times are in your computer's time zone.
 The line under the name gives its DUID, its envelope number and, when
 ParishSoft has one, its Registration date.
 
+With the Family on the phone, or its paper form in your hand, see
+[Phone calls and paper forms](help:phone-calls-and-paper-forms).
+
 ## Last portal action {#last-action}
 
 Under the name, Last portal action is the Family's newest submission,
@@ -112,7 +115,8 @@ holds the rehearsal's timeline, and its name and the file say Testing.
 
 In the summary, choose **Open form** to fill in the form for the Family in a
 new tab, signed in as the Family. It shows only for those who may see
-[Family codes](help:families-and-codes#codes).
+[Family codes](help:families-and-codes#codes). Without them, the summary says
+what an Administrator can give you.
 
 What you submit is marked as entered by Staff. In Production it still works
 after the campaign closes, when Families can no longer sign in, and the

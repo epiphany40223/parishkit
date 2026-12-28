@@ -15,6 +15,8 @@ deployment's public origin (``ehlo_name``; ``deployment.recorded_ehlo_name``).
 
 import re
 import ssl
+from functools import partial
+from time import monotonic
 from urllib.parse import urlsplit
 
 RELAY_HOST = "smtp-relay.gmail.com"
@@ -23,7 +25,24 @@ RELAY_HOST = "smtp-relay.gmail.com"
 # advertises on 587 after STARTTLS, so the existing SMTP_SSL transport needs
 # no STARTTLS step. Its EHLO also advertised LIMITS RCPTMAX=100.
 RELAY_PORT = 465
+# The limit of each wait before DATA: the TCP connect to one address, TLS, the
+# greeting and every answer. Until then nothing was sent, so
+# giving up early is safe, and a dead kept connection is noticed in time to
+# send the message on a fresh one.
 CONNECT_SECONDS = 10
+# The limit of each read and write while DATA is answered (#4049). By then the
+# relay may have taken the email, and giving up makes a delivered one "Not
+# sure it arrived". It is not RFC 5321's ten minutes, because a helper is
+# killed after 30 seconds.
+ANSWER_SECONDS = 20
+# A message's helper should end by itself this long after it began: a killed
+# one loses which addresses were refused. So each limit in DATA is what is left
+# of this, but never less than CONNECT_SECONDS. The shortest time a message is
+# launched with (family_mail_bulk.MIN_LAUNCH_SECONDS) is three seconds more, for
+# starting the helper and for QUIT.
+EXCHANGE_SECONDS = 22
+# The limit of QUIT once the result is known (``leaving``).
+QUIT_SECONDS = 2
 # The relay takes at most this many recipients in one SMTP transaction.
 # Every message is its own transaction, and outbox_validation.recipients
 # admits no message with more, so no transaction can pass it.
@@ -68,16 +87,73 @@ def admitted_ehlo_name(value):
     return value
 
 
-def open_relay(smtp_factory, name):
+def open_relay(smtp_factory, name, *, began=None):
     """Open one implicit-TLS connection to the relay that greets as ``name``.
 
     ``smtp_factory`` is ``smtplib.SMTP_SSL`` in service and a fake in tests.
     smtplib's ``ehlo()`` then sends ``name`` (its ``local_hostname``).
+
+    The connection keeps CONNECT_SECONDS except while DATA is answered (see
+    ``_data``). ``began`` returns when the current message's work began
+    (``time.monotonic``), if that was before this connection opened or the
+    connection is kept for several messages.
     """
-    return smtp_factory(
+    opened = monotonic()
+    smtp = smtp_factory(
         RELAY_HOST,
         RELAY_PORT,
         timeout=CONNECT_SECONDS,
         context=ssl.create_default_context(),
         local_hostname=admitted_ehlo_name(name),
     )
+    # On the instance, so that smtplib's own send_message() uses it too.
+    smtp.data = partial(_data, smtp, began or (lambda: opened))
+    return smtp
+
+
+def _data(smtp, began, message):
+    """smtplib's ``data()``, waiting longer for the relay's answers (#4049).
+
+    It waits for the relay to take the command, then the message, so the limit
+    is worked out again around each answer: before it for the wait itself, and
+    after it for writing the message. ``data()`` calls ``getreply`` on the
+    instance, which is all this needs of smtplib's own code.
+
+    A socket's limit holds for each read, not for the exchange: a relay that
+    answers in drips can take longer, and then the helper's parent ends it.
+    """
+
+    def allow():
+        """Give the next wait what is left of the exchange."""
+        left = EXCHANGE_SECONDS - (monotonic() - began())
+        _limit(smtp, max(CONNECT_SECONDS, min(ANSWER_SECONDS, left)))
+
+    def getreply():
+        """One answer, with a fresh limit before and after it."""
+        allow()
+        reply = type(smtp).getreply(smtp)
+        allow()
+        return reply
+
+    smtp.getreply = getreply
+    try:
+        return type(smtp).data(smtp, message)
+    finally:
+        del smtp.getreply
+        _limit(smtp, CONNECT_SECONDS)
+
+
+def leaving(smtp):
+    """Shorten the limit for the QUIT that follows: its answer decides nothing.
+
+    A one-message helper reports its result only after QUIT, so a silent relay
+    must not hold back a known "accepted" until the helper is killed.
+    """
+    _limit(smtp, QUIT_SECONDS)
+
+
+def _limit(smtp, seconds):
+    """Set the open socket's limit; smtplib drops a lost connection's socket."""
+    sock = getattr(smtp, "sock", None)
+    if sock is not None:
+        sock.settimeout(seconds)
