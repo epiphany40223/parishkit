@@ -67,8 +67,8 @@ class Migration(migrations.Migration):
     dependencies = [
         # The jobs app's previous migration, so the app keeps one leaf.
         ("stewardship_jobs", "0060_families_lost"),
-        # 0292 (#4106), so that the files apply in prefix order.
-        ("stewardship_accounts", "0053_clock_set_back"),
+        # 0294 (#4145), so that the files apply in prefix order.
+        ("stewardship_campaigns", "0036_later_reminder"),
     ]
 
     operations = [

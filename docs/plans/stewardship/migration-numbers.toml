@@ -498,5 +498,5 @@ status = "reserved"
 [[reservation]]
 number = 295
 issue = 4141
-branch = "pr/clock-alert"
+branch = "pr/late-reminder-planning"
 status = "reserved"
