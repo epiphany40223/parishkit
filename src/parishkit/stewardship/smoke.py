@@ -21,7 +21,6 @@ import smtplib
 import sys
 from contextlib import suppress
 from datetime import UTC, datetime
-from email.message import EmailMessage
 from pathlib import Path
 
 from parishkit.config import ConfigError
@@ -233,6 +232,7 @@ def check_workspace(configuration, *, delegated_email, send_to=None):
                 "The smoke message needs a Google service account; the mail "
                 "catcher is installed."
             )
+        from parishkit.email.base import Email, build_message
         from parishkit.email.google_workspace import xoauth2_string
 
         from .provider_check_worker import CheckSession
@@ -240,11 +240,11 @@ def check_workspace(configuration, *, delegated_email, send_to=None):
         (recipient,) = envelope((normalized_email(send_to),), **route)
         credentials = workspace_candidate(value, delegated_email=delegated_email)
         credentials.refresh(_google_transport(CheckSession(configuration.profile)))
-        message = EmailMessage()
-        message["From"] = delegated_email
-        message["To"] = recipient
-        message["Subject"] = SUBJECT
-        message.set_content(_text())
+        message = build_message(
+            Email(
+                subject=SUBJECT, sender=delegated_email, to=(recipient,), text=_text()
+            )
+        )
         with open_relay(
             smtplib.SMTP_SSL, ehlo_name(configuration.public_origin)
         ) as smtp:

@@ -99,6 +99,8 @@ def test_compiled_report_roundtrips_through_actual_private_decoder_and_mime():
     assert mime["Cc"] is mime["Bcc"] is None
     assert mime["Reply-To"] == SETTINGS["reply_to"]
     assert mime["Message-ID"] == mail.message()["Message-ID"]
+    assert mime["Auto-Submitted"] == "auto-generated"
+    assert mime["X-Auto-Response-Suppress"] == "OOF, AutoReply"
     images = [part for part in mime.walk() if part.get_content_type() == "image/png"]
     assert (
         len(images) == 1 and images[0].get_payload(decode=True) == compiled.chart.data

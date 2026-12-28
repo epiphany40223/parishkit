@@ -2361,6 +2361,18 @@ tools (see the [intro spec](../../intro/spec.md)).
   answer Unavailable, not Refused. Each refused email or Drive request logs one
   WARNING, `google_refused_for_clock`; the two checks and a test email of the
   setup, which is not sent again, only report their outcome.
+- **Headers** ([#4093](https://github.com/epiphany40223/parishkit/issues/4093)).
+  Every email has a `Date`, the time of that try; a retry keeps its
+  `Message-ID`. Every email to a Family, Ministry leader emails, report emails
+  and their samples also carry `Auto-Submitted: auto-generated`
+  ([RFC 3834](https://www.rfc-editor.org/rfc/rfc3834)) and
+  `X-Auto-Response-Suppress: OOF, AutoReply` (Exchange and Outlook), which ask
+  mail programs for no out-of-office reply (`automatic_mail.py`). Not every
+  program obeys. They hold back no bounce and change nothing for a person who
+  reads or answers the email. Alerts, security notices and the `smoke` email
+  don't carry them: their address may open a ticket or page somebody, and such
+  a program can drop an email that calls itself automatic. No email has
+  `List-Unsubscribe`, which would suggest a mailing list.
 - **Admin console setup.** The relay must be turned on for the parish's
   domain before any email can go out. The
   [Google setup guide](../../../guides/stewardship-google-setup.md#turn-on-the-smtp-relay-service)

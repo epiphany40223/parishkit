@@ -241,6 +241,10 @@ def test_mail_is_private_and_has_no_cross_family_headers():
     assert str(message["To"]) == "a@example.org, b@example.org"
     assert message["Reply-To"] == SETTINGS["reply_to"]
     assert message["Message-ID"] == mail.message()["Message-ID"]
+    assert len(message.get_all("Date")) == 1
+    # No out-of-office replies (#4093), but bounces: never "All" or "NDR".
+    assert message["Auto-Submitted"] == "auto-generated"
+    assert message["X-Auto-Response-Suppress"] == "OOF, AutoReply"
     assert not message["Cc"] and not message["Bcc"]
     assert "Synthetic private code" not in repr(mail)
 

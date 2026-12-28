@@ -6,7 +6,9 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from email.message import EmailMessage
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
@@ -103,7 +105,9 @@ def build_message(message: Email) -> EmailMessage:
     alternative, leaving the text fallback and ordinary attachments separate.
     Attachments are read from disk and attached with their declared MIME type.
     Bcc is intentionally not written as a header here;
-    providers pass bcc recipients at the SMTP envelope level. Raises
+    providers pass bcc recipients at the SMTP envelope level. ``Date``, which
+    RFC 5322 requires, is the time of this call, so an email built again for
+    another try carries that try's time. Raises
     :class:`ConfigError` if neither text nor HTML content is supplied.
     """
     if not message.text and not message.html:
@@ -123,6 +127,7 @@ def build_message(message: Email) -> EmailMessage:
     email_message["Subject"] = message.subject
     email_message["From"] = message.sender
     email_message["To"] = ", ".join(message.to)
+    email_message["Date"] = format_datetime(datetime.now(UTC))
     if message.cc:
         email_message["Cc"] = ", ".join(message.cc)
     # set_content establishes the message body. When only HTML was supplied we

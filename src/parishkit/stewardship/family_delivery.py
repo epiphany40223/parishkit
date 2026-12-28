@@ -27,6 +27,7 @@ from parishkit.google.auth import refused_request_times
 
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.policy_schema import normalized_email
+from .automatic_mail import ask_for_no_automatic_reply
 from .jobs.outbox_validation import mailbox, recipients
 from .mail_catcher import (
     MailTransport,
@@ -443,7 +444,7 @@ class FamilyDeliveryMail:
         result["Message-ID"] = (
             f"<stewardship-{self.semantic_key.hex}@parishkit.invalid>"
         )
-        return result
+        return ask_for_no_automatic_reply(result)
 
 
 def delivery_settings(value):
