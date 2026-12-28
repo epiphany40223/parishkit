@@ -20,6 +20,7 @@ from parishkit.hosttools import durable, statefiles
 from parishkit.hosttools.supervise import Unfinished
 from parishkit.stewardship import update_status
 from parishkit.stewardship.host import change, docker, notice, paths
+from parishkit.stewardship.jobs.update_facts import plain_cause
 
 from ..test_update_health import FAILED as UPDATE_FAILED
 from ..test_update_health import watched
@@ -44,6 +45,8 @@ from .test_update import started
 
 # The one report of a failed change after which the updater goes back.
 UNBEGUN = (*GOOD[:5], "outcome=failed")
+# A going back without its backup's off-site copy (#4116).
+UNCOPIED = (*WENT_BACK[:5], "copy=missing", *WENT_BACK[5:])
 START = f"sudo /usr/bin/docker compose -f {COMPOSE} -p {PROJECT} up --detach "
 
 
@@ -107,8 +110,50 @@ def test_an_update_that_began_nothing_goes_back_by_itself(failing):
     assert notes[-3:] == [went, not_kept, notice.QUIET]
     assert out.index(end["message"]) < out.index(went)
     assert "What to do next" not in out and "scheduler is stopped" not in out
+    assert change.NOT_COPIED not in notes
     # The portal runs, and tells its Administrators itself.
     assert notice.QUIET in notes and failing.docker.notices == []
+
+
+def test_going_back_without_its_off_site_copy_says_so(failing):
+    """#4116: the site runs again, and the log names the backup that is not
+    off-site yet, after the line that nothing needs doing."""
+    failing.docker.back = UNCOPIED
+    out = started(failing, "--now")[1]
+    assert "Rolled back to" in ended(failing)["message"]
+    assert failing.read(paths.FILES.changing) is None
+    notes = said(failing, "note")
+    assert notes[-3:] == [change.NOT_KEPT, change.NOT_COPIED, notice.QUIET]
+    assert notes.count(change.NOT_COPIED) == 1 and "without an off-site copy" in out
+    # A later update's going back that made its copy says nothing of it.
+    failing.docker.back = WENT_BACK
+    seen = len(notes)
+    assert started(failing, "--now", "--to", TARGET.tag)[0] == 2
+    assert change.NOT_COPIED not in said(failing, "note")[seen:]
+
+
+def test_going_back_that_fails_without_its_copy_says_so(failing):
+    """The log and the server's own notice both."""
+    failing.docker.back = (*UNCOPIED[:8], "outcome=failed")
+    started(failing, "--now")
+    assert held(failing)
+    message = ended(failing)["message"]
+    assert f"{change.WAITS}{change.NOT_OFF_SITE}." in message
+    assert "characters)" not in message
+    assert change.NOT_OFF_SITE.removeprefix(". ") in plain_cause(message)
+    notes = said(failing, "note")
+    assert notes.count(change.NOT_COPIED) == 1
+    assert notes.index(change.NOT_COPIED) < notes.index(change.LOOK_BACK)
+
+
+def test_an_update_whose_own_copy_failed_never_goes_back(failing):
+    """Its host half ends before it stops web, and starts all again: only a
+    report with ``phase=stopped`` is gone back from."""
+    assert b"\nphase=stopped\n" in change.UNBEGUN
+    failing.docker.reports = (*GOOD[:3], "undone=yes", "outcome=abandoned")
+    started(failing, "--now")
+    assert ended(failing)["outcome"] == "abandoned"
+    assert "host back" not in failing.docker.done
 
 
 def test_the_host_half_is_run_as_a_rollback_to_the_release_before(failing):
@@ -195,6 +240,8 @@ def test_a_scheduler_stopped_before_the_update_stays_stopped(failing):
         (GOOD[:5], None),
         # A line this updater does not know, or never written so.
         ((*GOOD[:5], "later=x", "outcome=failed"), None),
+        # A change never goes on without its copy (#4116).
+        ((*GOOD[:3], "copy=missing", *GOOD[3:5], "outcome=failed"), None),
         ((*GOOD[:5], "what is this", "outcome=failed"), None),
         (("contract=2", *UNBEGUN[1:]), None),
         # The right last values, but not the one report: out of order, twice,
@@ -406,6 +453,28 @@ def test_nothing_can_fail_once_it_has_gone_back(failing, monkeypatch, ends):
     assert started(failing, "--now")[0] == 2
     assert ended(failing)["message"].endswith(f"Rolled back to {RUNNING.tag}.")
     assert failing.read(paths.FILES.changing) is None
+
+
+@pytest.mark.parametrize("ends", [SIGNAL, Outcome(raises=SystemExit(137))])
+def test_a_missing_copy_is_told_of_after_a_signal_or_a_lost_power(failing, ends):
+    """By the run itself, or by the next, from the report on the disk; a resume
+    then makes the change whole, with both reports gone."""
+    failing.docker.back = UNCOPIED[:7]
+    failing.docker.back_half = ends
+    with contextlib.suppress(SystemExit):
+        started(failing, "--now")
+    failing.docker.one_off = None
+    if ends is not SIGNAL:
+        assert change.NOT_COPIED not in said(failing, "note")
+        assert started(failing, "--now")[0] == 1
+    assert said(failing, "note").count(change.NOT_COPIED) == 1
+    assert next_steps(failing).startswith(change.LOOK_BACK)
+    failing.docker.reports = UNBEGUN
+    failing.docker.done = []
+    failing.docker.running.pop("scheduler", None)
+    assert started(failing, "--resume")[0] == 2
+    assert "host back" not in failing.docker.done
+    assert failing.read(paths.BACK_PROGRESS) is None
 
 
 @pytest.mark.parametrize("step", ["mark", "record"])

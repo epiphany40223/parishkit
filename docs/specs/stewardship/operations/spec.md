@@ -1460,7 +1460,7 @@ stops the background services, including one that keeps restarting
 a backup, abandoning the upgrade
 if that backup has no recorded off-host copy (in Production only the
 [copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
-counts, never the operator's own copy job; one exception is below); only
+counts, never the operator's own copy job; two exceptions are below); only
 then does it stop web,
 retarget the image, run migrations and grants when the upgrade check says
 they are needed, and restart services. It refuses before the retarget when
@@ -1500,6 +1500,12 @@ that name or at the copy, names the variable at its end. *Rejected:* going on
 without being told, since a person should know that the only backup is on the
 server; and trying the copy first, which on a slow link can take four hours
 with the site down.
+
+The second exception is the updater's: when it goes back by itself, it tries the
+copy for ten minutes and then goes on without it
+([#4116](https://github.com/epiphany40223/parishkit/issues/4116);
+[its rules](../../host-tooling/spec.md#stewardship)). A rollback by hand
+still needs its copy, unless a person sets the variable.
 
 *A connection that breaks*
 ([#4086](https://github.com/epiphany40223/parishkit/issues/4086)). A run by
