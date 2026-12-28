@@ -320,6 +320,18 @@ OUTCOME_LABELS = {
     "retrying": _("refused for now, trying again"),
     "retry_unknown": _("not sure it arrived"),
 }
+# What the page says instead of "refused for now" when the follow-up ended
+# early for one of these reasons (#4136; address_retry.retry_disposition).
+FOLLOW_UP_ENDS = {
+    "family_responded": _(
+        "refused for now; not tried again because the Family has answered"
+    ),
+    "workgroup_excluded": _(
+        "refused for now; not tried again because the Family is in the "
+        "No-reminders WorkGroup"
+    ),
+    "send_stopped": _("refused for now; not tried again because the send was stopped"),
+}
 # The email states after which nothing more is sent for it.
 FINAL_STATES = frozenset({"delivered", "permanent_failure", "cancelled"})
 
@@ -559,7 +571,8 @@ def email_recipients(message_id, actor_id, state):
     Each list also comes as ``intended_rows`` and ``routed_rows``: pairs of
     an address and the label of what the latest attempt recorded for it,
     given the email's current ``state`` (#806, see ``address_outcomes`` and
-    ``outcome_label``), or None where there is none to show.
+    ``outcome_label``), or None where there is none to show. An address whose
+    follow-up ended early says why (``FOLLOW_UP_ENDS``).
     ``reached`` is ``(delivered, total)`` when an accepted attempt reached
     only some of its addresses, ``refused_for_now`` says whether any
     address was refused for now and not tried again, and ``retrying``
@@ -578,11 +591,14 @@ def email_recipients(message_id, actor_id, state):
         return None
     # An address refused for now may have been followed up since (#806):
     # what the follow-up did replaces the attempt's "refused for now".
+    ended = None
     if any(pair[1] == "refused_for_now" for pair in outcomes):
         follow_ups = address_follow_ups(message_id, actor_id)
         if follow_ups is None:
             return None
         outcomes = followed_up(outcomes, follow_ups)
+        if any(pair[1] == "refused_for_now" for pair in follow_ups):
+            ended = FOLLOW_UP_ENDS.get(follow_up_reason(message_id))
     recipients = {"intended": [], "routed": []}
     for kind, address in rows:
         recipients[kind].append(address)
@@ -599,7 +615,13 @@ def email_recipients(message_id, actor_id, state):
         recipients[kind + "_rows"] = [
             (
                 address,
-                outcome_label(labels[address], state) if shown and labels else None,
+                (
+                    ended
+                    if ended and labels[address] == "refused_for_now"
+                    else outcome_label(labels[address], state)
+                )
+                if shown and labels
+                else None,
             )
             for address in recipients[kind]
         ]
@@ -666,6 +688,25 @@ def address_follow_ups(message_id, actor_id):
         (message_id, actor_id),
     )
     return None if rows is None else [tuple(row) for row in rows]
+
+
+def follow_up_reason(message_id):
+    """Why the email's newest follow-up ended, as its row records it.
+
+    The definer read of ``address_follow_ups`` says only that it gave up, so
+    this reads the row's reason by a column grant (``runtime_grants``): the
+    web login reads neither the sealed code and link nor any other outcome.
+    A delivered email is never sent as a whole again, so its newest row is
+    the follow-up that read reported.
+    """
+    from .address_retry_models import AddressRetry
+
+    return (
+        AddressRetry.objects.filter(message_id=message_id)
+        .order_by("-created_at")
+        .values_list("reason", flat=True)
+        .first()
+    )
 
 
 def address_outcomes(message_id, actor_id):

@@ -874,6 +874,10 @@ FAMILY_SEARCH = (
 # 0017's list of the emails that a Restore review holds, so it runs again last.
 # 0290 (#4074) creates nothing: it replaces 0271's task-type creator map and 0205's
 # task login guard, which the reruns above bring back older, so it runs again last.
+# 0291 (#4098) creates nothing: it replaces the settings change's checkpoint guard,
+# which 0161's rerun brings back older, so it runs again last.
+# 0292 (#4106) creates nothing: it replaces six row guards, of which 0231's rerun
+# brings the form guard back older, so it runs again last.
 # 0293 (#4128) creates nothing: it replaces 0164's comparison of a report send with the
 # earlier ones, which 0164's rerun brings back older, so it runs again last.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
@@ -3658,6 +3662,20 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0035_boundary_retry")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0291 (#4098): 0161's rerun knows no old change that may be failed.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_accounts", "0052_free_old_change")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0292 (#4106): earlier reruns' guards refuse writes after a clock set back.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_accounts", "0053_clock_set_back")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

@@ -154,7 +154,12 @@ def _select_compaction(current, now, limit):
     pins = _live_pins(now).filter(snapshot_id=OuterRef("id"))
     candidates = list(
         SourceSnapshot.objects.filter(
-            eligible, state="promoted", compacted_at__isnull=True
+            eligible,
+            state="promoted",
+            compacted_at__isnull=True,
+            # One promoted before the clock was set back waits (#4106): SQL
+            # refuses a snapshot compacted before its promotion.
+            promoted_at__lte=now,
         )
         .exclude(pk=current.snapshot_id)
         .exclude(pk__in=anchors)

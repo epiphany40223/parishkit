@@ -71,7 +71,7 @@ def requested_inputs(demand):
     )
 
 
-def request_rebuild(inputs, *, admit, keep_review_watermark=False):
+def request_rebuild(inputs, *, admit, keep_review_watermark=False, through_today=False):
     """Atomically hint current inputs; repeated identical hints do not delay work.
 
     ``keep_review_watermark`` keeps the demand's requested pledge review
@@ -79,6 +79,10 @@ def request_rebuild(inputs, *, admit, keep_review_watermark=False):
     response hints its new submission watermark without reading pledge
     reviews, and the scheduler's reconciliation records a newer review
     watermark on its next pass.
+
+    ``through_today`` says that ``inputs.through_date`` is the local date as the
+    caller has just read it. A later stored one in the same configuration then
+    means that the server's clock was set back since (#4106), and it stays.
     """
     require_fact_transaction()
     if not isinstance(inputs, FactInputs):
@@ -102,6 +106,14 @@ def request_rebuild(inputs, *, admit, keep_review_watermark=False):
             inputs,
             review_watermark=0 if row is None else row.requested_review_watermark,
         )
+    if (
+        through_today
+        and row is not None
+        and inputs.timezone_configuration_id == row.requested_timezone_configuration_id
+    ):
+        inputs = replace(
+            inputs, through_date=max(inputs.through_date, row.requested_through_date)
+        )
     if row is not None:
         if requested_inputs(row) == inputs:
             return row
@@ -124,6 +136,8 @@ def request_rebuild(inputs, *, admit, keep_review_watermark=False):
             pending_first_at=now,
         )
     else:
+        # The window never moves back, even with the server's clock (#4106).
+        now = max(now, row.pending_last_at or now)
         row.version += 1
         row.pending_revision += 1
         row.pending_first_at = row.pending_first_at or now

@@ -89,14 +89,13 @@ itself, which records the failure under the very lock that judged it, so no
 crash can leave a refusal undecided for a later pass, the actor authorized
 again by then, to judge afresh. The failure follows `prepared`, or
 `yaml_activated` for a request that a release before #4091 left there; the
-checkpoint trigger admits the latter for this code alone and never
-from the web role, whose own checkpoint grant must not be able to strand a
-selected candidate. Only then is the base YAML selected again, as an
-exceptional abort does. A crash before that restore leaves the failed
-request's candidate selected over an unchanged base, a state in which the
-web refuses every Admin page and no new request can be recorded; the
-refused request is terminal, so the installer's queue never selects it
-again, and instead every install of any request finishes the restore
+checkpoint trigger never admits the latter from the web role, whose own
+checkpoint grant must not be able to strand a selected candidate. Only then is
+the base YAML selected again, as an exceptional abort does. A crash before that
+restore leaves the failed request's candidate selected over an unchanged base, a
+state in which the web refuses every Admin page and no new request can be
+recorded; the refused request is terminal, so the installer's queue never
+selects it again, and instead every install of any request finishes the restore
 first, before the abort recoveries that would refuse the unrelated
 manifest, and an installer pass that finds its queue empty finishes it
 with no request in hand, at the cost of one small manifest read and one
@@ -104,6 +103,9 @@ pointer read while file and database agree. The crash-recovery activation runs t
 same recheck and refuses the same way. Operator recovery and other system
 producers are not portal users and keep their own boundaries; the web can
 only ever record a request under the signed-in portal user's identity.
+Since #4098 the configuration installer's role alone may also fail a request
+left at `yaml_activated` with `stale_base` or `invalid_candidate`, once file
+and database agree again.
 
 ### The same editor discipline as the other Admin pages
 

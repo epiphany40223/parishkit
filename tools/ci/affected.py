@@ -804,6 +804,10 @@ def main(argv=None):
     ``--paths`` classifies the given paths instead of a git diff, and first
     prints each path's kind, for checking a decision by hand. ``--product``
     narrows the decision to one product's jobs.
+
+    Two more lines say which operational scenarios Stewardship's job runs,
+    ``two`` or ``all``, and why (``quality_paths.operational_scenarios``,
+    #4127). They are no switches, so they are not in ``OUTPUTS``.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     source = parser.add_mutually_exclusive_group(required=True)
@@ -829,15 +833,20 @@ def main(argv=None):
             f"{MAIN_REF} only, not {args.ref or 'an unknown ref'}; dispatch a "
             "branch with product=all (the default) and jobs=affected"
         )
+    from parishkit.stewardship import quality_paths
+
     root = Path.cwd()
     if args.paths:
         for path in args.paths:
             print(f"# {path}: {product_of(path)}")
         decision = decide_paths(args.paths, root)
+        scenarios, reason = quality_paths.scenario_choice(args.paths, root)
     else:
         decision = decide(args.event, root, args.jobs)
+        scenarios, reason = quality_paths.operational_scenarios(args.event, root)
     decision = for_product(decision, args.product)
     lines = [f"{output}={str(decision[output]).lower()}" for output in OUTPUTS]
+    lines += [f"operational_scenarios={scenarios}", f"operational_reason={reason}"]
     for line in lines:
         print(line)
     if args.output is not None:

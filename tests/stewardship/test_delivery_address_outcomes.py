@@ -12,12 +12,16 @@ from parishkit.stewardship.jobs import delivery_reads
 ADDRESSES = ["first@example.org", "second@example.org"]
 
 
-def recipients(monkeypatch, rows, outcomes, state="delivered", follow_ups=()):
+def recipients(
+    monkeypatch, rows, outcomes, state="delivered", follow_ups=(), reason="attempts"
+):
     """``email_recipients`` over fixed recipient, outcome and follow-up rows
     (None = refused), for an email now in ``state``. The follow-up read
-    (#806 slice 2) is made only when an address was refused for now."""
+    (#806 slice 2) is made only when an address was refused for now;
+    ``reason`` is why that follow-up ended, if it did."""
     answers = iter([rows, outcomes, list(follow_ups)])
     monkeypatch.setattr(delivery_reads, "_definer_rows", lambda *args: next(answers))
+    monkeypatch.setattr(delivery_reads, "follow_up_reason", lambda message: reason)
     return delivery_reads.email_recipients("message", "actor", state)
 
 
@@ -178,6 +182,58 @@ def test_a_follow_up_replaces_refused_for_now(
     assert result["reached"] == reached
     assert result["retrying"] is retrying
     assert result["refused_for_now"] is given_up
+
+
+@pytest.mark.parametrize(
+    ("reason", "why"),
+    [
+        ("family_responded", "the Family has answered"),
+        ("workgroup_excluded", "the Family is in the No-reminders WorkGroup"),
+        ("send_stopped", "the send was stopped"),
+    ],
+)
+def test_a_follow_up_that_became_moot_says_why(monkeypatch, reason, why):
+    """(#4136) Only its own address says so; the recorded outcome, which
+    ``delivery_reach`` reads, stays that the address does not have it."""
+    result = recipients(
+        monkeypatch,
+        listed(ADDRESSES, ADDRESSES),
+        [(ADDRESSES[0], "delivered"), (ADDRESSES[1], "refused_for_now")],
+        follow_ups=[(1, "refused_for_now")],
+        reason=reason,
+    )
+    assert labels(result["intended_rows"]) == [
+        (ADDRESSES[0], "delivered"),
+        (ADDRESSES[1], f"refused for now; not tried again because {why}"),
+    ]
+    assert result["reached"] == (1, 2)
+    assert result["outcomes"][ADDRESSES[1]] == "refused_for_now"
+
+
+def test_only_the_address_given_up_says_why(monkeypatch):
+    """(#4136) One email, four addresses, each with another end."""
+    four = [*ADDRESSES, "third@example.org", "fourth@example.org"]
+    result = recipients(
+        monkeypatch,
+        listed(four, four),
+        [
+            (four[0], "delivered"),
+            *((address, "refused_for_now") for address in four[1:]),
+        ],
+        follow_ups=[
+            (1, "delivered"),
+            (2, "refused_permanently"),
+            (3, "refused_for_now"),
+        ],
+        reason="family_responded",
+    )
+    assert labels(result["intended_rows"]) == [
+        (four[0], "delivered"),
+        (four[1], "delivered"),
+        (four[2], "refused permanently"),
+        (four[3], "refused for now; not tried again because the Family has answered"),
+    ]
+    assert result["reached"] == (2, 4)
 
 
 def test_a_refused_follow_up_read_refuses_the_whole_answer(monkeypatch):

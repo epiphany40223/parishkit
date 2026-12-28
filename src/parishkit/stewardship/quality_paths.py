@@ -44,6 +44,11 @@ those names the way pytest's ``sys.path`` does (``pytest_path``, #2981). A
 top-level ``tests/test_*.py`` module needs only the operational scenarios
 unless a database test or a browser test can load it (``database_modules``,
 ``browser_modules``); one they can load runs their group too.
+
+When the operational group runs, a pull request that changes only pages, help,
+documents and tests runs two of its eight scenarios (#4127):
+``operational_scenarios`` decides by a short list of paths that qualify, and
+anything else, or any doubt, runs all eight.
 """
 
 import argparse
@@ -192,6 +197,23 @@ RULES = (
         frozenset(),
     ),
 )
+
+# The only paths a pull request may change and still run two of the eight
+# operational scenarios (#4127, Administrator, 2026-12-28): pages, static
+# files, help, documents and test Python. A path on no line here runs all
+# eight, so a new kind of file does until someone lists it; so does Python
+# outside tests/, wherever it lies, and a test file the scenarios load
+# (``scenario_files``). ci.yml names the two scenarios.
+FEWER_SCENARIOS = (
+    "src/*/templates/*.html",
+    "src/*/static/*.css",
+    "src/*/static/*.js",
+    "src/*/static/*.svg",
+    "src/parishkit/stewardship/help/*.md",
+    *DOCUMENTATION,
+    "tests/*.py",
+)
+SCENARIO_TEST = Path("tests/stewardship/test_operational_compose.py")
 
 # The host tooling's paths (the rule above), which no database or browser
 # test may load.
@@ -699,6 +721,99 @@ def compose_inputs(root):
         return None
     files = {path.relative_to(root).as_posix() for path in modules}
     return frozenset({*mounts, *named, *files, *references})
+
+
+def scenario_files(root):
+    """Return the checkout paths the operational scenarios load, or None.
+
+    That is the import closure of their test and of every conftest pytest
+    loads for it, imports inside functions included, with the sibling
+    scripts and checkout paths those files name (``_references``, such as a
+    probe the test runs in a container) and what those import in turn. It is
+    computed from the checkout, so a new helper joins by being used. A
+    conftest's paths count only when it calls a path loader: tests/conftest.py
+    lists test modules and directories to steer collection, not to load them.
+    None, which runs all eight scenarios, when a file cannot be read or
+    parsed, or imports a name ``unresolved`` cannot place.
+
+    Missed, as by ``_references``: a path from an f-string, a glob or a
+    variable piece, or one with ``..``; and a module loaded by a computed,
+    bare or relative name in a call, which test_quality_paths.py refuses in
+    these files.
+    """
+
+    def references(path):
+        """The checkout paths one file names and may load."""
+        if path.name == "conftest.py" and not any(
+            loader in path.read_text(encoding="utf-8") for loader in PATH_LOADERS
+        ):
+            return set()
+        return _references(path, root)
+
+    conftests = (root / parent / "conftest.py" for parent in SCENARIO_TEST.parents)
+    pending = {root / SCENARIO_TEST, *(path for path in conftests if path.is_file())}
+    files, named, missing = set(), set(), {}
+    try:
+        while pending:
+            found = import_closure(root, pending, ("tests",), missing) - files
+            files |= found
+            new = set().union(*map(references, found))
+            named |= new
+            pending = {
+                root / name for name in new if _matches(name, ("tests/*.py",))
+            } - files
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    if missing:
+        return None
+    return frozenset({*(path.relative_to(root).as_posix() for path in files), *named})
+
+
+def scenario_choice(paths, root):
+    """Return ``("two" or "all", reason)`` for a pull request's changed paths.
+
+    "two" only when every path is in ``FEWER_SCENARIOS``, none is a file the
+    scenarios load, and no test file was deleted: this tree cannot show
+    whether a scenario loaded it. A deleted page or document counts as loaded
+    when a scenario file still names its path. No path at all is a doubt
+    (#4127).
+    """
+    paths = [path for path in paths or () if path]
+    if not paths:
+        return "all", "the changed paths are unknown"
+    for path in paths:
+        python = path.endswith(".py")
+        if not _matches(path, FEWER_SCENARIOS) or (
+            python and not _matches(path, TEST_TREE)
+        ):
+            return "all", f"{path} is not a page, help, a document or a test"
+        if python and not (root / path).is_file():
+            return "all", f"{path} was deleted, and a scenario may have loaded it"
+    loaded = scenario_files(root)
+    if loaded is None:
+        return "all", "cannot tell which files the scenarios load"
+    deleted = {path for path in paths if not (root / path).exists()}
+    if deleted:
+        for name in loaded:
+            if name.endswith(".py"):
+                tree = ast.parse((root / name).read_text(encoding="utf-8"))
+                loaded |= deleted.intersection(_joined_strings(tree))
+    for path in paths:
+        if _mounted(path, loaded):
+            return "all", f"the scenarios load {path}"
+    return "two", "only pages, help, documents or tests changed"
+
+
+def operational_scenarios(event, root, git=None):
+    """Return which operational scenarios a run needs, and why (#4127).
+
+    Only a pull request may run two of the eight. Every other event, an
+    "affected" dispatch included, runs all of them: its run is, or could be
+    taken for, a release's evidence.
+    """
+    if event != "pull_request":
+        return "all", f"every {event} run has all eight"
+    return scenario_choice(changed_paths(root, git or run_git), root)
 
 
 def _sync_job(name):

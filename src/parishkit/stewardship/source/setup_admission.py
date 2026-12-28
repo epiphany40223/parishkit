@@ -129,6 +129,18 @@ def source_available():
     )
 
 
+def source_claimable():
+    """Whether a task may be claimed: the source is free, or its times say nothing.
+
+    A lease last written at a time still to come was written before the clock was
+    set back (#4106). The claimed task puts it right (``leases.follow_clock``)
+    and waits for what is left. This is no proof that an old read has drained,
+    so recovery asks ``source_available`` instead.
+    """
+    available = source_available()
+    return available or SourceMutationLease.objects.get().updated_at > database_now()
+
+
 def recovery_plan(status):
     """An abandoned read can retry only after drainage and original-login admission."""
     attempt = bound_attempt(status)
@@ -167,7 +179,7 @@ def admit_setup_task(action, status):
         return lease.owner_id != status.run_id
     require_live_setup(attempt)
     if action in {"claim", "hint"}:
-        return source_available()
+        return source_claimable()
     if action == "complete":
         return staged_result(status) is not None
     return action in {"heartbeat", "progress", "effect"}

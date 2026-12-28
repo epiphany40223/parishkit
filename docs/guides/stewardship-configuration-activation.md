@@ -47,9 +47,10 @@ of the candidate, just before YAML is selected, until activation has ended. When
 activation fails, the base is selected again and the request stays prepared
 (#4091). Only a killed installer or a lost connection leaves the candidate
 selected: the next pass activates it, or selects the base again when the database
-refuses it. Another request cannot repair or
-overwrite that mismatch. No implicit rebase, backward activation, or skipped
-predecessor is allowed.
+refuses it. A request that a release before #4091 left at yaml_activated is then
+finished like any other, or failed when it can't be applied any more (#4098).
+Another request cannot repair or overwrite that mismatch. No implicit rebase,
+backward activation, or skipped predecessor is allowed.
 Initialization, coherence, base verification, and candidate/schema preflight
 precede the staged claim. A blocked first attempt therefore stays staged and
 cancellable; cancellation is rechecked under the request row lock after preflight.

@@ -88,13 +88,20 @@ def _eligible(attempt):
 
 
 def recover_cleanup(status):
-    """Retry idempotent removal after a crash, never infer success from task state."""
+    """Retry idempotent removal after a crash, never infer success from task state.
+
+    While its campaign's work is held it stays abandoned, as an export does.
+    """
     attempt = _attempt(status)
     if status.state != "abandoned":
         return None
     if _complete(attempt):
         return RecoveryPlan("recovery_complete")
-    if not _eligible(attempt):
+    try:
+        eligible = _eligible(attempt)
+    except PermissionError:
+        return None
+    if not eligible:
         return None
     return (
         RecoveryPlan("recovery_fail")

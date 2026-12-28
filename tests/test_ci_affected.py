@@ -1650,6 +1650,11 @@ def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):
         f"{name}={'true' if name in SYNC_OUTPUTS else 'false'}"
         for name in affected.OUTPUTS
     ]
+    # Which operational scenarios Stewardship's job would run (#4127).
+    expected += [
+        "operational_scenarios=all",
+        f"operational_reason={SYNC_PATHS[0]} is not a page, help, a document or a test",
+    ]
     assert output.read_text().splitlines() == expected
     assert capsys.readouterr().out.splitlines() == [
         f"# {SYNC_PATHS[0]}: sync",
@@ -1737,8 +1742,12 @@ def test_main_narrows_a_dispatch_to_one_product(tmp_path, monkeypatch):
     argv += ["--ref", "refs/heads/main"]
     assert affected.main([*argv, "--output", str(output)]) == 0
     assert output.read_text().splitlines() == [
-        f"{name}={'true' if name in SYNC_OUTPUTS else 'false'}"
-        for name in affected.OUTPUTS
+        *(
+            f"{name}={'true' if name in SYNC_OUTPUTS else 'false'}"
+            for name in affected.OUTPUTS
+        ),
+        "operational_scenarios=all",
+        "operational_reason=every workflow_dispatch run has all eight",
     ]
 
 

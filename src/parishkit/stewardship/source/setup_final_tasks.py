@@ -13,7 +13,7 @@ from parishkit.stewardship.jobs.storage import TaskStatus, enqueue, retry_failed
 
 from .models import SourceMutationLease
 from .outcomes import MAX_AUTOMATIC_ATTEMPTS, retry_delay
-from .setup_admission import source_available
+from .setup_admission import source_available, source_claimable
 from .setup_final_scope import require_prepared_setup
 
 TASK_TYPE = "setup_finalize"
@@ -158,7 +158,7 @@ def admit_finalization_task(action, status, *, store):
         return SourceMutationLease.objects.get(singleton=True).owner_id != status.run_id
     require_final_task(status, store=store)
     if action in {"claim", "hint"}:
-        return source_available()
+        return source_claimable()
     return action in {"heartbeat", "progress", "effect"}
 
 

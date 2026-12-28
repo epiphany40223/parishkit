@@ -49,7 +49,15 @@ fail-closed until the installer's next pass activates the prepared matching
 database snapshot or selects the previous YAML again
 ([configuration](../architecture/spec.md#configuration-and-secrets)). An
 ordinary change's `yaml_activated` commits with its activation, so a request
-whose activation failed is still `prepared`.
+whose activation failed is still `prepared`. A release before
+[#4091](https://github.com/epiphany40223/parishkit/issues/4091) could leave an
+Administrator's request at `yaml_activated`. Once the YAML agrees with the
+database again, the installer finishes it, or records it as failed when its base
+has changed, it no longer passes its checks, or the database has refused it for
+15 minutes ([#4098](https://github.com/epiphany40223/parishkit/issues/4098)). A
+refusal recorded during the activation itself comes first, and the previous YAML
+is selected right after it. The database allows these failures to the
+installer's login alone.
 
 Even without a crash, applying a request selects the new YAML a moment
 before its database activation commits. While the selected YAML is exactly
@@ -1305,6 +1313,33 @@ acquired/heartbeat/expiry times, and the external-request deadline used for
 safe takeover. Task claims and snapshot promotion record and transactionally
 verify the expected fencing token.
 
+If the server's clock is set back, times stored before lie ahead of it until it
+has caught up. The site goes on meanwhile
+([#4106](https://github.com/epiphany40223/parishkit/issues/4106)). Every rule
+below holds only while the clock reads earlier than the stored time:
+
+- An open Family form ends (submitted, replaced or cancelled) at the time it was
+  opened.
+- A Family's session whose sign-in lies ahead goes on, and its last activity
+  stays as stored. Its limits are judged by the clock as it reads, as ever.
+- An Admin session whose sign-in lies ahead ends, and the person signs in again.
+  Its limits can't be judged, and the guards of privileged actions refuse it.
+- A verified Google sign-in replaces a verification dated later. It must be
+  stamped in its own transaction, as always.
+- A running task renews its lease, and a running ParishSoft refresh finishes: it
+  is recorded as completed when it began and promoted when it was completed.
+- The times of `SourceMutationLease` move back together by the step, measured
+  from its last write. So the next refresh, update of ParishSoft, final setup
+  load or setup cleanup waits as long as was left at that write, and never
+  overlaps an earlier request.
+- Housekeeping leaves a snapshot promoted at a later time until that time.
+- A Family's last visit, the change of its eligibility and the report totals'
+  pending request keep the later time or date.
+
+Work that waits for a stored time still waits until the clock has reached it:
+a task queued or put off before the step, a task whose worker was lost, and the
+report totals ([#4141](https://github.com/epiphany40223/parishkit/issues/4141)).
+
 #### Derived fact retention
 
 Superseded, unpinned ready fact generations are disposable derived data, not
@@ -2538,7 +2573,9 @@ follow-up outcome as a status and positions. Its state is `waiting`,
 `submitting`, `finished`, `unknown`, `failed` or `cancelled`; the last four
 are terminal. Its `reason` says why it ended; for `family_mail_halted` a
 trigger writes the log entry that raises
-[the alert](../background-processing/spec.md#addresses-refused-for-now). The
+[the alert](../background-processing/spec.md#addresses-refused-for-now), and
+the email's page says some of the others
+([outbox recipient reads](#outbox-recipient-reads)). The
 worker reads only that and when it ended, to tell when the alert
 is repeated and when it may end.
 Like the message, it keeps a copy of the message's sealed
@@ -2746,7 +2783,12 @@ attempt one row per followed-up position: the position and `delivered`,
 `refused_permanently`, `retrying` (still being tried), `retry_unknown` (a try
 whose outcome is unknown) or `refused_for_now` (the follow-up ended without
 reaching it). It returns no address and no rows when the attempt opened no
-follow-up; the page replaces those positions' outcomes with these.
+follow-up; the page replaces those positions' outcomes with these. For
+`refused_for_now` it also reads the follow-up's `reason`, to say when the
+Family's answer, the No-reminders WorkGroup or a stopped send ended it
+([#4136](https://github.com/epiphany40223/parishkit/issues/4136)). The web
+login reads only that column, `message_id` and `created_at` of
+`AddressRetry`, never the sealed reference.
 
 ### Campaign read guards
 

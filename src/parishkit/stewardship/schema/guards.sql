@@ -4072,6 +4072,11 @@ BEGIN
         IF NEW.state = 'expired' AND NEW.expires_at > instant THEN
             RAISE EXCEPTION 'The form has not expired' USING ERRCODE='23514';
         END IF;
+        -- The clock was set back since the form was opened (#4106): it ends
+        -- when it began, never before.
+        IF instant < OLD.created_at AND NEW.ended_at < OLD.created_at THEN
+            NEW.ended_at := OLD.created_at;
+        END IF;
         NEW.updated_at := instant;
         RETURN NEW;
     END IF;

@@ -50,6 +50,29 @@ def test_only_a_refused_claim_is_a_designed_refusal(action):
     assert failure_kind_of(caught.value) is FailureKind.TASK_TRANSITION_REFUSED
 
 
+def test_a_gate_that_raises_refuses_a_claim_like_one_that_says_no():
+    """A held export is no error; a file error and other actions keep theirs."""
+
+    def refuse(error, action="claim"):
+        """What the caller meets when the gate raises ``error``."""
+
+        def gate(action, status):
+            raise error
+
+        with pytest.raises(PermissionError) as caught:
+            storage._admit(gate, action, None)
+        return caught.value
+
+    held = PermissionError("Campaign work is held.")
+    refused = refuse(held)
+    assert type(refused) is TaskNotAdmitted and str(refused) == str(held)
+    assert refuse(held, "complete") is held
+    file_error = PermissionError(13, "synthetic")
+    assert refuse(file_error) is file_error
+    own = TransitionNotAdmitted("synthetic")
+    assert refuse(own) is own
+
+
 def consumer_lines(monkeypatch, caplog, error):
     """Run one broker hint whose dispatch raises ``error``; its task_failed lines.
 

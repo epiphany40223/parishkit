@@ -4629,10 +4629,12 @@ CREATE FUNCTION public.stewardship_portal_user_mutable_v1() RETURNS trigger
                 END IF;
                 -- #306 M2: the email and hosted-domain claims change only with
                 -- a re-verification stamped in this same transaction, as the
-                -- Google sign-in callback does; verified_at only advances.
+                -- Google sign-in callback does; verified_at only advances,
+                -- unless the clock was set back to before it (#4106).
                 IF (NEW."email", NEW."hosted_domain", NEW."verified_at")
                    IS DISTINCT FROM (OLD."email", OLD."hosted_domain", OLD."verified_at")
-                   AND (NEW."verified_at" <= OLD."verified_at"
+                   AND ((NEW."verified_at" <= OLD."verified_at"
+                         AND OLD."verified_at" <= statement_timestamp())
                         OR NEW."verified_at" < transaction_timestamp()
                         OR NEW."verified_at" > statement_timestamp()) THEN
                     RAISE EXCEPTION 'Identity claims change only with a fresh verification'
@@ -5409,11 +5411,25 @@ CREATE FUNCTION public.stewardship_request_checkpoint_v2() RETURNS trigger
                             AND jsonb_array_length(intent.patch)=1
                             AND intent.patch->0->>'section'='campaigns'
                             AND intent.patch->0->>'operation'='update'
-                            AND intent.patch->0->'values' ? 'ministry_duids'
+                            AND intent.patch->0->'values' OPERATOR(pg_catalog.?) 'ministry_duids'
                             AND (intent.patch->0->'values') - 'ministry_duids'::text = '{}'::jsonb
                             AND EXISTS (SELECT 1 FROM stewardship_campaign c
                                 WHERE c.id::text=intent.patch->0->>'id' AND c.structural_locked)
                             AND current_user<>'pk_stewardship_web')
+                         -- A change that a release before #4091 left here, and that
+                         -- can't be applied any more: its base has changed, or it no
+                         -- longer passes the checks (#4098). Only the installer, which
+                         -- has seen the file agree with the database first. Not an
+                         -- operator's change or initial setup's, which have their own
+                         -- ways out, nor one being activated.
+                        OR (NEW.state='failed'
+                            AND NEW.failure_code IN ('stale_base','invalid_candidate')
+                            AND current_user='pk_stewardship_config_installer'
+                            AND intent.authority='admin'
+                            AND NOT EXISTS (SELECT 1 FROM stewardship_config_activation a
+                                WHERE a.request_id=NEW.request_id)
+                            AND NOT EXISTS (SELECT 1 FROM stewardship_setup_config_intent i
+                                WHERE i.request_id=NEW.request_id))
                         OR (NEW.state='failed' AND NEW.failure_code='invalid_candidate'
                         AND (EXISTS(SELECT 1 FROM stewardship_campaign_config_abort b
                             JOIN stewardship_campaign_config_intent i ON i.id=b.intent_id WHERE i.request_id=NEW.request_id) OR EXISTS (
@@ -9267,6 +9283,7 @@ CREATE FUNCTION public.stewardship_source_lease_owner_guard() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE instant timestamptz := clock_timestamp();
+        back interval;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'Source ownership cannot be deleted' USING ERRCODE='23514';
@@ -9278,6 +9295,23 @@ BEGIN
             RAISE EXCEPTION 'Source ownership must start idle' USING ERRCODE='23514';
         END IF;
         RETURN NEW;
+    END IF;
+    -- The clock was set back since this row was last written (#4106). Its times
+    -- may move back by that step, all together and with nothing else: each wait
+    -- is then as long as it was at that write, never shorter.
+    IF OLD.updated_at > instant THEN
+        back := OLD.updated_at - statement_timestamp();
+        IF (NEW.acquired_at, NEW.heartbeat_at, NEW.expires_at, NEW.external_deadline)
+               IS NOT DISTINCT FROM
+           (OLD.acquired_at - back, OLD.heartbeat_at - back, OLD.expires_at - back,
+            OLD.external_deadline - back)
+           AND (to_jsonb(NEW) - ARRAY['version','updated_at','acquired_at',
+                    'heartbeat_at','expires_at','external_deadline'])
+               IS NOT DISTINCT FROM
+               (to_jsonb(OLD) - ARRAY['version','updated_at','acquired_at',
+                    'heartbeat_at','expires_at','external_deadline']) THEN
+            RETURN NEW;
+        END IF;
     END IF;
     IF NEW.fence = OLD.fence + 1 AND NEW.owner_id IS NOT NULL THEN
         IF OLD.expires_at > instant OR OLD.external_deadline > instant
@@ -10047,6 +10081,7 @@ CREATE FUNCTION public.stewardship_source_snapshot_guard() RETURNS trigger
 DECLARE current_source stewardship_source_current%ROWTYPE;
         base stewardship_source_snapshot%ROWTYPE;
         evidence jsonb;
+        instant timestamptz := clock_timestamp();
 BEGIN
     IF TG_OP='DELETE' THEN
         RAISE EXCEPTION 'Source manifests are permanent' USING ERRCODE='23514';
@@ -10126,9 +10161,20 @@ BEGIN
         RAISE EXCEPTION 'Source snapshot requires its live fenced owner'
             USING ERRCODE='23514';
     END IF;
+    -- The clock was set back since the refresh began (#4106): it is completed
+    -- when it began, and promoted when it was completed, never before.
+    IF TG_OP='UPDATE' AND OLD.completed_at IS NULL AND instant < NEW.started_at
+       AND NEW.completed_at < NEW.started_at THEN
+        NEW.completed_at := NEW.started_at;
+    END IF;
+    IF TG_OP='UPDATE' AND OLD.promoted_at IS NULL AND instant < NEW.completed_at
+       AND NEW.promoted_at < NEW.completed_at THEN
+        NEW.promoted_at := NEW.completed_at;
+    END IF;
     IF NEW.state IN ('ready','promoted') AND (
         NEW.completed_at IS NULL OR NEW.completed_at < NEW.started_at
-        OR NEW.completed_at > clock_timestamp() OR NEW.content_digest=''
+        OR NEW.completed_at > greatest(clock_timestamp(), NEW.started_at)
+        OR NEW.content_digest=''
         OR NEW.validation->>'schema' IS DISTINCT FROM 'source-corpus-v1'
         OR NEW.validation->'complete' IS DISTINCT FROM 'true'::jsonb
     ) THEN
@@ -10141,7 +10187,8 @@ BEGIN
            OR NEW.base_id IS DISTINCT FROM current_source.snapshot_id
            OR (current_source.organization_id IS NOT NULL AND
                NEW.organization_id <> current_source.organization_id)
-           OR NEW.promoted_at < NEW.completed_at OR NEW.promoted_at > clock_timestamp()
+           OR NEW.promoted_at < NEW.completed_at
+           OR NEW.promoted_at > greatest(clock_timestamp(), NEW.completed_at)
         THEN
             RAISE EXCEPTION 'Source promotion has a stale or inconsistent base'
                 USING ERRCODE='23514';
@@ -10170,7 +10217,7 @@ BEGIN
            OR NEW.base_id IS DISTINCT FROM current_source.snapshot_id
            OR NEW.organization_id IS DISTINCT FROM base.organization_id
            OR NEW.completed_at IS NULL OR NEW.completed_at < NEW.started_at
-           OR NEW.completed_at > clock_timestamp()
+           OR NEW.completed_at > greatest(clock_timestamp(), NEW.started_at)
            OR NEW.validation IS DISTINCT FROM
               '{"schema":"source-unchanged-v1"}'::jsonb
            OR NEW.counts IS DISTINCT FROM base.counts
@@ -10548,7 +10595,8 @@ CREATE FUNCTION public.stewardship_task_state_v1() RETURNS trigger
         END IF;
         IF NEW.action IN ('claim', 'heartbeat') THEN
             IF NEW.heartbeat_at IS NULL OR NEW.heartbeat_at > instant
-               OR NEW.heartbeat_at < NEW.created_at
+               -- Unless the clock was set back to before the task (#4106).
+               OR (NEW.heartbeat_at < NEW.created_at AND instant >= NEW.created_at)
                OR NEW.lease_expires_at IS NULL OR NEW.lease_expires_at <= instant
                OR NEW.lease_expires_at > instant + interval '300 seconds' THEN
                 RAISE EXCEPTION 'Invalid task lease interval' USING ERRCODE = '23514';

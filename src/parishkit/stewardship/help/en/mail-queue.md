@@ -85,6 +85,10 @@ then asks you to confirm. Emails already being handed to the mail service
 finish, and nothing is sent twice. If you then fix the email's text, the send
 stays stopped.
 
+An address the mail service [refused for now](help:sent-mail#one) isn't tried
+again after a stop. But once the send has nothing else left to send, you can't
+stop it, and such an address is still tried.
+
 You can also stop a send that is over but has emails that failed before they
 were prepared or sent. If many couldn't be prepared, that is quicker than
 retrying each one: fix the cause, stop the send, then choose **Send to the
