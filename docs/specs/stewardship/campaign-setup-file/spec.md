@@ -350,8 +350,10 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   would carry it. Going live never waits for it or fails because of it: a row that
   another session holds is left alone, and a deletion that the database refuses is
   undone by itself and logged. Such a file stays, and no page shows it while the campaign
-  isn't a draft. If a planned go-live is withdrawn, a file that stayed is shown again, and
-  the next go-live deletes it. Nothing else deletes a campaign
+  isn't a draft. Only a lost connection stops going live, since
+  [nothing is stored then](../architecture/spec.md#lost-transactions). If a planned
+  go-live is withdrawn, a file that stayed is shown again, and the next go-live deletes
+  it. Nothing else deletes a campaign
   ([data](../data/spec.md#campaign)), so there is no other time.
 - **Copies.** Backups made before going live hold the file until
   [retention](../../../guides/stewardship-backup-runbook.md#retention) removes them. A

@@ -40,9 +40,12 @@ def test_rolled_back_changes_do_not_invalidate_committed_preview(tmp_path):
     """The clock commits or rolls back with the exact underlying application write."""
     family_campaign(tmp_path)
     before = revision()
-    with work_transaction():
-        FamilyCampaign.objects.update(email_deliverable=False, version=F("version") + 1)
-        assert revision() == before + 1
+    with transaction.atomic():
+        with work_transaction():
+            FamilyCampaign.objects.update(
+                email_deliverable=False, version=F("version") + 1
+            )
+            assert revision() == before + 1
         transaction.set_rollback(True)
     assert revision() == before
     assert FamilyCampaign.objects.get().email_deliverable
