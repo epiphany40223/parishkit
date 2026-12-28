@@ -1,6 +1,7 @@
 """The chart engine draws under the real CSP, accessibly, with the table as record."""
 
 import contextlib
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -22,14 +23,21 @@ document.addEventListener("securitypolicyviolation", event => {
 """
 
 
+COUNTS = "/admin/background/counts"
+
+
 def reported(message):
     """Whether a console message is a fault: an error, or a Vega warning.
 
     Vega logs a spec it has to correct ("WARN Dropping "fit-y" ...") as a
     console warning on every draw (#1325); other browser warnings are not
     the page's; an empty chart's "Infinite extent" is one of Vega's
-    (#1327).
+    (#1327). Nor is the header's count of background work, which it asks for
+    after 30 seconds: a slow machine keeps a page open that long, and these
+    pages don't serve the count (#4068).
     """
+    if urlsplit(message.location.get("url", "")).path == COUNTS:
+        return False
     return message.type == "error" or (
         message.type == "warning" and message.text.startswith("WARN")
     )
