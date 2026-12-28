@@ -5387,7 +5387,15 @@ no membership after its end date). In order:
   that membership.
 - **No end date:** it had no end date at the reference, so there is nothing
   to renew.
-- **Renewed:** the current data holds a later end date, or none.
+- **Renewed:** the current data holds a later end date, or none. So is a
+  membership that the Family's first counted response did not show, if it now
+  ends on or after the last day of the
+  [commitment period](../data/spec.md#commitment-period)
+  ([#4077](https://github.com/epiphany40223/parishkit/issues/4077)): one that
+  Staff entered during the campaign, for a join or a New Member, has its new
+  end date from the start, so no later one will come. With an earlier end, or
+  in a campaign without a commitment period, nothing tells the new year's date
+  from the old one's, and the row stays To renew.
 - **Leave to review:** it would be To renew, but whether the Member leaves is
   still to be decided.
 - **To renew:** the end date is not later yet. A membership ParishSoft no
@@ -5433,7 +5441,8 @@ Member leaves by the table above, read from the last answer that had them;
 accepted, or entered since, they have no row. A report a refresh Confirmed, of a
 Member ParishSoft has in the Family again, is Leave to review.
 
-A request to join never changes a row. The downloads and the count on
+A request to join never changes a row; only the membership entered for it does.
+The downloads and the count on
 [Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
 rows. Finish the campaign counts To renew and Leave to review apart: an entered or
 confirmed leave that waits here is in none of its review counts.

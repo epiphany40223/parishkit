@@ -60,11 +60,15 @@ the filters.
 Each row compares the end date ParishSoft has now with the one it had when
 the Family first answered.
 
-- **To renew**: ParishSoft's end date is not later yet. Renew these.
+- **To renew**: ParishSoft's end date is not later yet. Renew these. If you
+  entered a membership during the campaign and its end date is already right,
+  leave it.
 - **Leave to review**: don't renew it yet: somebody must decide whether the
   Member leaves. See [Decide a leave](help:memberships-to-renew#leave).
 - **Renewed**: ParishSoft now has a later end date, or none. A later answer
-  from the Family does not undo this.
+  from the Family does not undo this. A membership you entered after the Family
+  first answered is here too, if it lasts to the end of the
+  [commitment period](help:glossary#commitment-period).
 - **No end date**: the membership had no end date when the Family answered,
   so there is nothing to renew.
 - **Role no longer counts**: ParishSoft still has the membership, but only

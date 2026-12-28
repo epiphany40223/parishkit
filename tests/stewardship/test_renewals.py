@@ -417,6 +417,42 @@ def test_the_first_answer_sets_the_end_date_to_beat():
     assert all(row["named_in"] == "later" for row in rows)
 
 
+@pytest.mark.parametrize(
+    ("first", "end", "commitment", "status"),
+    [
+        # Entered during the campaign, to the period's last day or later.
+        ([], "2027-12-31", date(2027, 1, 1), RENEWED),
+        ([], "2028-01-01", date(2027, 1, 1), RENEWED),
+        # Perhaps the old year's date, so Staff look.
+        ([], "2027-12-30", date(2027, 1, 1), TO_RENEW),
+        ([], "2026-12-31", date(2027, 1, 1), TO_RENEW),
+        # No commitment period to go by.
+        ([], "2027-12-31", None, TO_RENEW),
+        # The first answer showed it with that date: not a renewal.
+        ([roster(end="2027-12-31")], "2027-12-31", date(2027, 1, 1), TO_RENEW),
+    ],
+)
+@pytest.mark.parametrize("members", [KEEP, {}])
+def test_a_membership_entered_since_the_first_answer(
+    first, end, commitment, status, members
+):
+    """Its first end date is already the new one (#4077), for a join and for a
+    New Member (``members`` empty: the first answer doesn't have them yet)."""
+    earlier = response(members, snapshot="first")
+    latest = replace(response(KEEP), version=2)
+    today = renewals.held([roster(end=end)], frozenset())
+    [row] = renewals.kept_rows(
+        [[earlier, latest]],
+        {earlier.form: renewals.held(first, frozenset()), latest.form: today},
+        today,
+        today,
+        HERE,
+        {},
+        commitment,
+    )
+    assert row["status"] == status
+
+
 def test_query_parse_accepts_only_closed_choices():
     """Status is one of the choices, and the Ministry a plain DUID."""
     assert RenewalQuery.parse({}) == RenewalQuery(TO_RENEW, "")

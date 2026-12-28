@@ -457,6 +457,17 @@ def test_a_request_to_join_a_ministry_the_member_is_in(response_service, google)
     assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
 
 
+def test_a_join_entered_before_the_next_answer_needs_no_renewal(
+    response_service, google
+):
+    """Staff enter the join to the end of the commitment period (2055) or later,
+    and the Family answers again: only the older membership is To renew."""
+    home = Reviewed(response_service, google, join=[9], commitment=True)
+    refresh(home.harness, "2099-12-31", pantry=True)
+    keep(home.harness)
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "Renewed"}
+
+
 def test_a_lapsed_membership_stays_to_renew(response_service, google):
     """ParishSoft stops sending a membership past its end date; its row
     stays To renew and its End date cell says so."""
