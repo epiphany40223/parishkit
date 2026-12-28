@@ -1,0 +1,348 @@
+"""A follow-up to a second address ends once its email is moot (#4136).
+
+The mail service takes a Production invitation or reminder for one of a
+Family's two addresses and refuses the other for now, so the real follow-up
+(#806) tries that address again later. Before each try it asks what planning
+and dispatch ask about an email not sent yet: whether an Administrator stopped
+the send, whether the Family has answered (online or on paper), and, for a
+reminder only, whether the Family is in the No-reminders WorkGroup. Each ends
+the follow-up unsent with its own reason, which the email's page says in
+words. The address that took the email keeps it, and a Family to which none of
+this applies still gets its second address tried.
+"""
+
+from dataclasses import replace
+from datetime import timedelta
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from django.db import connection
+
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.family_delivery import FamilyDeliveryResult
+from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
+from parishkit.stewardship.jobs import address_retry, family_mail_delivery_tasks
+from parishkit.stewardship.jobs.address_retry_models import AddressRetry
+from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+
+from ..content_factory import content
+from .auth_builders import auth_service, google, signed_in  # noqa: F401
+from .campaign_builders import campaign_clock, change
+from .response_builders import response_source
+from .task_logins import task_login
+from .test_address_retry_postgresql import (
+    ADDRESSES,
+    GATES,
+    follow_up_owner,
+    never_sends,
+    partly_accepted,
+    replica,
+    run_follow_up,
+)
+from .test_family_mail_bulk_postgresql import (  # noqa: F401
+    families,
+    plan,
+    prepare_all,
+    send_all,
+    single,
+)
+from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
+from .test_family_mail_prepare_ahead_postgresql import invited  # noqa: F401
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
+from .test_family_send_rest_postgresql import (
+    invitation,
+    made_at,
+    rest_on_page,
+    send_everything,
+)
+from .test_family_send_stop_carry_postgresql import apply, email_change
+from .test_family_send_stop_postgresql import assert_stopped, production, stop
+from .test_open_form_postgresql import open_form, redeem
+from .test_recipient_suppressions_postgresql import refresh
+from .test_reminder_workgroup_postgresql import NAME, record, set_workgroup
+from .test_response_submission_postgresql import form_and_answers, submit
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+TRIED_NO_MORE = "refused for now; not tried again because "
+WORDS = {
+    "family_responded": TRIED_NO_MORE + "the Family has answered",
+    "workgroup_excluded": TRIED_NO_MORE + "the Family is in the No-reminders WorkGroup",
+    "send_stopped": TRIED_NO_MORE + "the send was stopped",
+}
+
+
+def answers(sent):
+    """The Family submits the form itself."""
+    form, given = form_and_answers(sent.harness)
+    assert submit(sent.harness, form, given).submission.entered_by_id is None
+
+
+def answers_on_paper(sent):
+    """Staff enter the Family's paper form with Open form."""
+    family = FamilyCampaign.objects.get(family_duid=1)
+    redeemed = redeem(sent.browser, open_form(sent.browser, family.pk)[1])
+    staff = replace(sent.harness, request=redeemed.wsgi_request)
+    form, given = form_and_answers(staff)
+    assert submit(staff, form, given).submission.entered_by_id is not None
+
+
+def answers_while_paused(sent):
+    """The Family submits the form, and mail is paused."""
+    answers(sent)
+    replica(GATES["paused"][0])
+
+
+def joins_workgroup(sent):
+    """A refresh finds the Family in the No-reminders WorkGroup."""
+    record(NAME, {1})
+
+
+def send_stops(sent):
+    """An Administrator stops the schedule's current send."""
+    stop(
+        sent.harness.campaign,
+        definition=ScheduleDefinition.objects.get(pk=sent.definition.pk),
+    )
+
+
+def text_changes(sent):
+    """An Administrator changes the email's text: the schedule's new revision."""
+    values = sent.definition.current_revision.values
+    email = content(
+        str(sent.harness.campaign.pk),
+        kind="email",
+        slot=sent.definition.kind,
+        subject=values["subject"],
+        html="<p>Changed {{ family_name }}: {{ family_code }} {{ family_url }}</p>",
+        text="Changed {{ family_name }}: {{ family_code }} {{ family_url }}",
+    )
+    patch = [
+        {"operation": "add", "section": "content", **email},
+        {
+            "operation": "update",
+            "section": "schedules",
+            "id": str(sent.definition.pk),
+            "values": {"template_version": email["id"]},
+        },
+    ]
+    store = sent.harness.service.store
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    now = ScheduleDefinition.objects.get(pk=sent.definition.pk)
+    assert now.current_revision_id != sent.definition.current_revision_id
+
+
+def text_changes_then_send_stops(sent):
+    """The changed text is wrong too: the stop names the new revision."""
+    text_changes(sent)
+    send_stops(sent)
+
+
+def nothing(sent):
+    """Nothing changes."""
+
+
+def partly(value, settings, mail, **kwargs):
+    """The mail service refuses the second address of an email to two."""
+    count = len(mail.recipients)
+    return FamilyDeliveryResult(
+        Status.ACCEPTED, count, transient=(1,) if count == 2 else ()
+    )
+
+
+def two_addresses(harness):
+    """A refresh gives Family 1 both ADDRESSES."""
+    source = response_source()
+    source.members[3]["emailAddress"] = "; ".join(ADDRESSES)
+    refresh(harness, source)
+
+
+@pytest.fixture
+def reminded(invited, auth_service, google, monkeypatch):  # noqa: F811
+    """A reminder one address of Family 1 took and the other refused for now."""
+    harness, path, _, due = invited
+    with campaign_clock(due - timedelta(hours=3)):
+        set_workgroup(harness, NAME)
+        two_addresses(harness)
+        record(NAME, set())
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", partly)
+    monkeypatch.setattr(address_retry, "RECIPIENT_RETRY_SECONDS", (1, 1, 1, 1))
+    with campaign_clock(due):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+        browser, _ = signed_in()
+        retry = AddressRetry.objects.get()
+        assert retry.message.purpose == "reminder"
+        assert retry.message.state == "delivered"
+        yield SimpleNamespace(
+            harness=harness,
+            path=path,
+            retry=retry,
+            browser=browser,
+            definition=ScheduleDefinition.objects.get(kind="reminder"),
+        )
+
+
+@pytest.fixture
+def first_sent(dispatch_worker, google, monkeypatch):  # noqa: F811
+    """An invitation one address took and the other refused for now."""
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        harness, path, _, _ = partly_accepted(dispatch_worker, monkeypatch)
+        set_workgroup(harness, NAME)
+        record(NAME, set())
+        browser, _ = signed_in()
+        yield SimpleNamespace(
+            harness=harness,
+            path=path,
+            retry=AddressRetry.objects.get(),
+            browser=browser,
+            definition=ScheduleDefinition.objects.get(),
+        )
+
+
+def followed_up(sent, monkeypatch, reason):
+    """Run the follow-up; it sends to the second address, or ends for ``reason``.
+
+    Either way the first address keeps the email, and the email's page says
+    what became of the second.
+    """
+    mails = []
+    if reason is None:
+
+        def provider(value, settings, mail, **kwargs):
+            """Take it."""
+            mails.append(mail.recipients)
+            return FamilyDeliveryResult(Status.ACCEPTED, len(mail.recipients))
+
+        monkeypatch.setattr(address_retry, "submit_family", provider)
+    else:
+        never_sends(monkeypatch)
+    retry = run_follow_up(follow_up_owner(sent.harness, sent.path), sent.retry)
+    task = TaskRun.objects.get(pk=retry.task_id)
+    if reason is None:
+        assert mails == [(ADDRESSES[1],)]
+        assert (retry.state, retry.reason) == ("finished", "")
+        assert task.state == "succeeded"
+    else:
+        assert (retry.state, retry.reason) == ("cancelled", reason)
+        assert retry.attempt == 0 and retry.sealed_substitutions is None
+        assert task.state == "cancelled"
+    retry.message.refresh_from_db()
+    assert retry.message.state == "delivered"
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        page = sent.browser.get(f"/admin/mail/sent/{retry.message_id}/")
+    html = " ".join(page.content.decode().split())
+    second = "delivered" if reason is None else WORDS[reason]
+    assert f"{ADDRESSES[0]} (delivered), {ADDRESSES[1]} ({second})</p>" in html
+
+
+@pytest.mark.parametrize(
+    ("then", "reason"),
+    [
+        (nothing, None),
+        (answers, "family_responded"),
+        (answers_on_paper, "family_responded"),
+        (answers_while_paused, "family_responded"),
+        (joins_workgroup, "workgroup_excluded"),
+        (send_stops, "send_stopped"),
+        (text_changes, None),
+        (text_changes_then_send_stops, "send_stopped"),
+    ],
+)
+def test_a_reminders_follow_up(reminded, monkeypatch, then, reason):
+    """It goes to the second address, unless the reminder is moot by then."""
+    then(reminded)
+    followed_up(reminded, monkeypatch, reason)
+
+
+@pytest.mark.parametrize(
+    ("then", "reason"),
+    [
+        (joins_workgroup, None),
+        (answers, "family_responded"),
+        (send_stops, "send_stopped"),
+    ],
+)
+def test_an_invitations_follow_up(first_sent, monkeypatch, then, reason):
+    """The No-reminders WorkGroup stops no invitation; the others end it."""
+    then(first_sent)
+    followed_up(first_sent, monkeypatch, reason)
+
+
+@pytest.mark.parametrize(
+    ("then", "reason"),
+    [
+        (answers, "family_responded"),
+        (joins_workgroup, "workgroup_excluded"),
+        (send_stops, "send_stopped"),
+    ],
+)
+def test_what_arrives_between_the_look_and_the_send_counts(
+    reminded, monkeypatch, then, reason
+):
+    """The follow-up looks again in the transaction that commits the send:
+    it sends nothing, and its next turn ends it for the reason."""
+    read, defer, arrived = address_retry.read_private, address_retry._defer, []
+
+    def between(path):
+        """The key is read after the first look, before the second."""
+        if not arrived:
+            arrived.append(then)
+            with connection.cursor() as cursor:
+                cursor.execute("RESET SESSION AUTHORIZATION")
+                then(reminded)
+                cursor.execute("SET SESSION AUTHORIZATION pk_stewardship_mail_dispatch")
+        return read(path)
+
+    monkeypatch.setattr(address_retry, "read_private", between)
+    monkeypatch.setattr(address_retry, "_defer", lambda task, _: defer(task, 1))
+    never_sends(monkeypatch)
+    owner = follow_up_owner(reminded.harness, reminded.path)
+    retry = run_follow_up(owner, reminded.retry)
+    assert arrived and (retry.state, retry.attempt) == ("waiting", 0)
+    followed_up(reminded, monkeypatch, reason)
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_a_stop_from_before_send_to_the_rest_does_not_count(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+    corrected,
+):
+    """The invitation is stopped before it goes out, its text corrected or
+    not (the stop is then carried to the new revision), and sent to the rest.
+    That email's second address is refused for now, and is still tried."""
+    harness, path = families
+    harness = production(harness)
+    browser, _ = signed_in()
+    due = invitation().current_revision.due_at
+    monkeypatch.setattr(address_retry, "RECIPIENT_RETRY_SECONDS", (1, 1, 1, 1))
+    with campaign_clock(due):
+        two_addresses(harness)
+        plan()
+        prepare_all(harness)
+        first = OutboxMessage.objects.get(family__family_duid=1)
+        stop(harness.campaign)
+        for message in OutboxMessage.objects.filter(purpose="initial"):
+            single(harness, path, message.task_id)
+        assert_stopped(first)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", partly)
+    later = due + timedelta(hours=1)
+    with campaign_clock(later):
+        if corrected:
+            apply(harness, email_change(harness))
+        assert rest_on_page(harness, browser) >= 1
+    made_at(invitation(), later)
+    with campaign_clock(later + timedelta(minutes=1)):
+        send_everything(harness, path)
+        retry = AddressRetry.objects.get()
+        assert retry.message_id != first.pk
+        sent = SimpleNamespace(harness=harness, path=path, retry=retry, browser=browser)
+        followed_up(sent, monkeypatch, None)

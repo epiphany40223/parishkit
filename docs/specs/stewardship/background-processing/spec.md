@@ -2175,8 +2175,13 @@ addresses still to send. Nothing is rendered again and no credential is
 created, rotated or revoked.
 
 It sends only where the message itself could be sent (the live check of
-Family dispatch), checked under its claim before each try and again by the
-SQL guard when it commits "submitting":
+Family dispatch, and what planning skips an unsent email for). That is
+checked under its claim before each try, and again under the work-order lock
+in the transaction that commits "submitting", so an answer or a stop that
+arrives in between counts. The SQL guard checks it there too, except for the
+three endings of #4136 below. One check of the live check is left out on
+purpose, the schedule's revision: a changed text or time alone doesn't end a
+follow-up, since the second address gets the same email as the first.
 
 - It waits, without counting a try, during a restore review, a delivery
   pause, a go-live gate, a purge (an unreleased campaign work gate), source
@@ -2189,12 +2194,29 @@ SQL guard when it commits "submitting":
   or is not deliverable, or an address still to send is no longer one of its
   current, unrefused addresses; when a later invitation or reminder to the
   Family has been accepted since (superseded); and when it was restored
-  from a backup. A restore keeps the Family's credentials (see
-  [operations](../operations/spec.md#restore)), and the restore review's
-  holds cover only undelivered messages, so a follow-up that was waiting
-  in the backup may have been sent after that backup was taken: any
-  follow-up created at or before the runtime's `restore_activated_at` is
-  never sent again.
+  from a backup.
+- It also ends `cancelled`, unsent, once the email is moot
+  ([#4136](https://github.com/epiphany40223/parishkit/issues/4136)), by the
+  predicates and with the reasons that planning and dispatch use for an email
+  not sent yet: `send_stopped` when an Administrator
+  [stopped the send](#stopping-a-family-send), or stopped the same schedule
+  after the email was accepted, with its text or time changed in between (a
+  stop from before the acceptance doesn't count: the email is then one that
+  [Send to the rest](../admin-portal/spec.md#send-to-the-rest) sent);
+  `family_responded` when the
+  Family has answered, online or on paper, for an invitation as for a
+  reminder; and `workgroup_excluded` when a reminder's Family is in the
+  No-reminders WorkGroup, which never ends an invitation's follow-up. A
+  delivery pause or an unsettled email to the Family doesn't put these off; a
+  restore review does. The address that took the email keeps it, and the
+  email stays delivered.
+
+A restore keeps the Family's credentials (see
+[operations](../operations/spec.md#restore)), and the restore review's
+holds cover only undelivered messages, so a follow-up that was waiting
+in the backup may have been sent after that backup was taken: any
+follow-up created at or before the runtime's `restore_activated_at` is
+never sent again.
 
 "Submitting" commits before any SMTP, and the envelope is exactly the
 addresses still to send, which only shrink: an address that accepted the
@@ -3214,6 +3236,10 @@ owner, never cancelled under it:
   per-task path then cancels it as `send_stopped`. So a stop takes
   effect no later than the next email, even within a batch. The one email
   already being sent at that moment finishes, and its outcome is recorded.
+- A [follow-up to an address refused for now](#addresses-refused-for-now) of
+  an email already delivered ends as `send_stopped` when its next try is due.
+  The preview's counts leave it out. A send with only follow-ups left can't
+  be stopped, so they go on.
 - A preparation or delivery claim that is under way finds the stop when it
   next plans or is admitted: planning skips its occurrence as
   `send_stopped`, and Family dispatch admission cancels its email.

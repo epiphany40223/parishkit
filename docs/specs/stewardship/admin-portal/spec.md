@@ -9807,8 +9807,8 @@ operating mode's queued emails of every kind:
 - **Waiting to retry**: waiting to retry and not held by the pause. The
   follow-ups to the addresses of already delivered Family emails
   ([addresses refused for now](../background-processing/spec.md#addresses-refused-for-now))
-  are not counted: the web login cannot read them, and their emails are
-  already Delivered.
+  are not counted: the web login cannot read their state, and their emails
+  are already Delivered.
 - **Paused**: waiting for their turn or to retry, and held by the
   [live delivery pause](#live-delivery-pause) (the message carries a pause
   hold). Its explanation line says whether live delivery is paused now
@@ -10158,7 +10158,9 @@ progress, held or paused, or has an
 which a stop cancels, or one that could not be prepared, whose Family a stop
 skips ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)). It
 appears and goes with the send as the panel updates. It is not offered for
-any other finished send or to anyone else. The panel
+any other finished send or to anyone else: when only
+[follow-ups to an address refused for now](../background-processing/spec.md#addresses-refused-for-now)
+are left, no stop is offered, and they go on. The panel
 of a stopped send says **Stopped**, with the time and the Administrator who
 stopped it, and shows its Stopped count. While go-live's
 [catch-up](../background-processing/spec.md#activation-catch-up) is
@@ -11292,8 +11294,14 @@ from Sent mail's Recipient link; this page is about one email.
    "delivered", "refused permanently" or "not sure it arrived"; in a
    delivered email, an address shown as just "refused for now" is no longer tried (a receipt, Testing
    mail, an email sent before follow-ups existed, or a follow-up that
-   ended). When the email reached only some addresses, the outcome panel
-   says so ("Delivered to 1 of 2 addresses."). The page's Help (the
+   ended). When the follow-up ended because the email was moot
+   ([#4136](https://github.com/epiphany40223/parishkit/issues/4136)), the
+   label says why: "refused for now; not tried again because the Family has
+   answered", "… because the Family is in the No-reminders WorkGroup" (a
+   reminder only) or "… because the send was stopped". The follow-up ends
+   when its next try is due, up to 12 hours later, so until then the label
+   stays "refused for now, trying again". When the email reached only some
+   addresses, the outcome panel says so ("Delivered to 1 of 2 addresses."). The page's Help (the
    Sent mail topic, #3196) explains these labels, that one email goes to
    all addresses at once, and the automatic retry of an address refused
    for now (#806). Before the

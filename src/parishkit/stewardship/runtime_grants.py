@@ -1799,6 +1799,12 @@ def runtime_grants(role, *, target=None):
                 "run_id",
             }
         }
+        # Why a delivered email's follow-up ended (#4136), for the email's
+        # page. Never its sealed code and link. Applied by the upgrade's
+        # database-grants step; no migration.
+        columns["stewardship_outbox_address_retry"] = {
+            "SELECT": {"message_id", "created_at", "reason"}
+        }
         from .campaigns.cleanup_grants import (
             add_cleanup_web_commands,
             add_cleanup_web_reads,
