@@ -500,3 +500,9 @@ number = 295
 issue = 4141
 branch = "pr/late-reminder-planning"
 status = "reserved"
+
+[[reservation]]
+number = 296
+issue = 4168
+branch = "pr/one-test-email"
+status = "reserved"

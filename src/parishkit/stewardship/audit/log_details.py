@@ -299,6 +299,9 @@ REFUSAL_TEXT = {
     "recipient_leaving": gettext_lazy(
         "a change that takes the email's recipient away was waiting to be applied"
     ),
+    "sample_in_testing": gettext_lazy(
+        "in Testing an email is tried with real Families, not a made-up one"
+    ),
     "send_stopped": gettext_lazy("the email's send was stopped"),
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"

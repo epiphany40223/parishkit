@@ -2186,8 +2186,9 @@ send for one Family and the invitation the schedule sends: the same signed
 review, eligibility, tests in progress, tickets, worker and delivery, with
 no send, message or database rule of its own. What that section says of a
 test holds for this one: it goes only to the Testing recipient, needs no
-acknowledgement, keeps the Family's code and link as they are, and doesn't
-count for go-live.
+acknowledgement, keeps the Family's code and link as they are, and, once
+delivered, counts for go-live ([#4168](https://github.com/epiphany40223/parishkit/issues/4168)),
+which the dialog says.
 
 - **Where.** In each directory row's **Contact details**, last, as **Test
   email**, so the row keeps its height, its columns and its one button; and

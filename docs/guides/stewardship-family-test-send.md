@@ -12,7 +12,9 @@ fictional sample's test page as **Send this email to chosen real Families
 real Families at a time. The [deployment
 runbook](stewardship-deployment-runbook.md#staff-validation-checklist) says
 how staff use it. The page is now **Try this email as real Families**,
-redesigned for campaign leaders (see [Page redesign](#page-redesign)).
+redesigned for campaign leaders (see [Page redesign](#page-redesign)). Since
+[#4168](https://github.com/epiphany40223/parishkit/issues/4168) it is the one test Preview and test email offers in Testing, and it counts for
+go-live; the fictional sample is a paused live campaign's.
 
 ## Page redesign
 
@@ -87,9 +89,9 @@ changed.
   waits for Testing cleanup until that email is resolved on Sent mail.
 
 Its code and link open the Family form, in Testing, until the campaign's end,
-before its start too. It does not satisfy the readiness check (the fictional
-sample still does) and is deleted by Testing
-cleanup. It adds a table, a purpose and guards to the fresh-install schema;
+before its start too. Since
+[#4168](https://github.com/epiphany40223/parishkit/issues/4168) a delivered one
+satisfies the readiness check. Testing cleanup deletes it. It adds a table, a purpose and guards to the fresh-install schema;
 the baseline is regenerated.
 
 ## Reviews

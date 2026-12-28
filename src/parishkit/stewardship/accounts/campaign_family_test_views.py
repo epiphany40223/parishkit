@@ -6,7 +6,9 @@ place: the page script keeps the chosen DUIDs in a hidden list and posts it
 as a preview (a check that sends nothing), whose answer redraws the Chosen
 Families table and Send. Send confirms the signed review of that list. After
 a send the page lists this send's tests by name with their progress, then
-says how to open one and try the form.
+says how to open one and try the form. It is the test Go live needs (#4168), so
+the page says whether one counts by the rule Check uses, and in Campaign setup
+it draws the stepper, as a sub-page of Preview and test email.
 """
 
 import json
@@ -46,13 +48,15 @@ from .campaign_family_test import (
     recent_tickets,
     request_tests,
 )
+from .campaign_mail import counting_email
 from .content_forms import EMAIL_LABELS
 from .email_order import campaign_email_names
 from .integration_views import ERRORS, _checked
+from .sessions import passive_read
 from .setup_views import error_response
 
 # A session key, never a query parameter: the send the page shows in its
-# Open and try step, until Try more Families (a preview) clears it.
+# Open and try step (``_shown_send``).
 SENT_KEY = "pk_family_test_sent"
 # A session key: the Families last checked for an email (its revision and
 # their DUIDs), so a reload of Choose and send draws them again (UI-R-012)
@@ -164,13 +168,13 @@ def _status(item):
     return "other", _("Unknown status"), None
 
 
-def _item(item):
+def listed(item):
     """A recent test as the page lists it: its Family's name and its status."""
     badge, label, help_key = _status(item)
     return item | {"badge": badge, "label": label, "help": help_key}
 
 
-def _pending(item):
+def under_way(item):
     """Whether a test is still on its way, so the list should refresh."""
     if item["message_state"] is not None:
         return item["message_state"] in {"pending", "retry_wait", "submitting"}
@@ -211,9 +215,8 @@ def _unavailable(preview):
 def _sent(request, revision_id, *, keep):
     """The send this page shows in its Open and try step, or None.
 
-    It is this email's last send in this session, kept until Try more
-    Families (a preview, ``keep`` False) clears it, so a reload or a return
-    to the page still shows the tests and what to do with them. A value an
+    It is this email's last send in this session, which Try more Families
+    (a preview, ``keep`` False) clears. A value an
     older page stored (a bare count), or another email's send, is not shown;
     the next check clears it.
     """
@@ -223,6 +226,26 @@ def _sent(request, revision_id, *, keep):
     if not keep or type(sent) is not dict or sent.get("revision") != str(revision_id):
         return None
     return sent
+
+
+def _shown_send(request, sent, items):
+    """``sent`` and its tests while the page should still show them, else None and all.
+
+    Opening the page (Choose Families to try, or a reload) starts a new choice once
+    none of the send's tests is on its way, or when a change since it was sent means
+    that none can count (#4168): its result is then among Earlier test emails. The
+    page's own reading of itself never takes the step away, so somebody who watched
+    the tests settle keeps what to do next.
+    """
+    if sent is None:
+        return None, items
+    own = [item for item in items if str(item["request_key"]) == sent["key"]]
+    if passive_read(request) or any(
+        under_way(item) and item["applied"] for item in own
+    ):
+        return sent, own
+    del request.session[SENT_KEY]
+    return None, items
 
 
 def _chosen(request, revision_id, form):
@@ -276,9 +299,9 @@ def _page(request, service, campaign_id, revision_id, *, form=None):
 
     ``form`` is a posted check (a preview): its Families are checked and
     shown in Chosen Families, and it ends any Open and try step. Without one
-    (a GET, or a reload) the page shows the last send's step if there is
-    one, else Choose and send with the Families last checked for this email
-    (UI-R-012), checked afresh.
+    (a GET, or a reload) the page shows the last send's step while its tests
+    are on their way (``_shown_send``), else Choose and send with the Families
+    last checked for this email (UI-R-012), checked afresh.
     """
     duids = _chosen(request, revision_id, form)
     sent = _sent(request, revision_id, keep=form is None)
@@ -289,16 +312,17 @@ def _page(request, service, campaign_id, revision_id, *, form=None):
             initial={"preview": signing.dumps(preview.binding(), salt=SALT)}
         )
     unavailable = _unavailable(preview)
-    items = [_item(item) for item in recent_tickets(campaign_id)]
-    if sent is not None:
-        # Open and try lists this send's tests only; Choose and send lists
-        # every recent one as Earlier test emails.
-        items = [item for item in items if str(item["request_key"]) == sent["key"]]
+    items = [
+        listed(item) for item in recent_tickets(campaign_id, preview.configuration)
+    ]
+    # Open and try lists this send's tests only; Choose and send lists every
+    # recent one as Earlier test emails.
+    sent, items = _shown_send(request, sent, items)
     # The test list follows itself (live-status-v1.js) while a test is on
     # its way. The script swaps only that region and never reloads the
     # page, so a POST response is never re-sent.
-    refresh = any(_pending(item) for item in items)
-    # The trail runs through the email's editor and its sample test.
+    refresh = any(under_way(item) for item in items)
+    # The trail runs through the email's editor and its test page.
     slot = preview.template.slot
     admin_navigation.place(
         request,
@@ -308,6 +332,7 @@ def _page(request, service, campaign_id, revision_id, *, form=None):
         step="send" if sent else "choose",
     )
     refused = form is not None and not form.is_valid()
+    tested = counting_email(preview.configuration, campaign_id)
     response = render(
         request,
         "stewardship/campaign-mail-families.html",
@@ -352,7 +377,10 @@ def _page(request, service, campaign_id, revision_id, *, form=None):
             "items": items,
             "refresh": refresh,
             "refresh_url": reverse("admin:campaign_mail_families", args=[revision_id]),
-            "sample_url": reverse("admin:campaign_mail", args=[revision_id]),
+            # Whether a test counts for Go live, by its own rule, and of which
+            # email it was (#4168).
+            "go_live": "needed" if tested is None else "done",
+            "tested": tested,
             "sent": sent,
             # A refused list's error summary (base template). The list is
             # never shown, so its link leads to Add a Family, where the

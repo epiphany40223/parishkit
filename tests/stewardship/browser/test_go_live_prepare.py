@@ -209,7 +209,7 @@ def test_the_going_live_notice_follows_the_step_in_place(page, component_origin,
     height = notice.bounding_box()["height"]
     for path, words, link in (
         ("/go-live-prepare-refresh", "The site does this by itself", None),
-        ("/go-live-prepare-sample", "send a new sample test", PREPARE),
+        ("/go-live-prepare-sample", "send a new test email", PREPARE),
         ("/go-live-prepare-ready", "Nothing reaches Families", CONFIRM),
     ):
         shown[0] = path

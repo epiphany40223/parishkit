@@ -1308,7 +1308,7 @@ DIRECT_AUDIT_TYPES = frozenset(
 PREFIXES = (
     ("config_request_", _("A settings change request moved to a new step")),
     ("secret_request_", _("A key replacement request moved to a new step")),
-    ("campaign_mail_", _("A campaign email batch moved to a new step")),
+    ("campaign_mail_", _("A sample test moved to a new step")),
     ("campaign_", _("A campaign was changed")),
     # Each outgoing email's own steps (stewardship_outbox_history_v1), the
     # Administrator's decisions on uncertain or failed emails and on emails

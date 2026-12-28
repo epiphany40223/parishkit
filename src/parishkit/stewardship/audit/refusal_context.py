@@ -104,6 +104,9 @@ REASONS = frozenset(
         # Resume met something that has to be done first (#4111), such as a
         # corrected text that is still to be applied: INFO, the page says what.
         "resume_refused",
+        # A sample test asked for in Testing, where an email is tried with real
+        # Families (#4168): INFO, the refusal names that test.
+        "sample_in_testing",
         # Sent mail's retry of a failed email while a change to the campaign's
         # email waits to be applied (#4122): INFO, the page names the change.
         "change_waiting",

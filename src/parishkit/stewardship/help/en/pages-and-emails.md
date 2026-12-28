@@ -406,11 +406,12 @@ report emails can't use it.
 
 ## Send yourself a test {#test}
 
-**Preview and send test** opens **Preview and test email**. Tests come to
+**Preview and send test**, or **Preview** for an email with no test, opens
+**Preview and test email**. Tests come to
 you, never to Families: every test goes to the
 [Testing recipient](help:glossary#testing-recipient).
 
-The email is shown last, as a made-up Family gets it. Highlighted text is
+The email is shown last as the Family sees it, with made-up details. Highlighted text is
 filled in for each Family when the email is sent, such as their names and
 their own code and link; here it shows made-up values. The test email itself
 has no highlights.
@@ -420,34 +421,47 @@ every Family. A parish contact detail you have not set yet in Parish
 settings is highlighted as a made-up sample. The legend above the email says
 which of these it holds.
 
-**Send sample test** sends that made-up Family's email, even before the
-campaign starts. Its Family code and own link are samples and open nothing.
-Delivered means the mail service took it; look in the inbox to be sure it
-arrived.
+In Testing, a test is the email as real Families get it. **Choose Families to
+try** opens the page that sends it: see
+[Try this email as real Families](help:pages-and-emails#chosen). Delivered means
+the mail service took it; look in the inbox to be sure it arrived.
 
-A sample test isn't one of the campaign's scheduled emails: sending it sends
-none of them and marks none as sent.
-
-Going live needs one sample test of an invitation or reminder that a schedule
+Going live needs one such test of an invitation or reminder that a schedule
 sends, sent after the last change to people or settings. Adding a user is such
 a change, so send it last of all.
 
-The panel's badge says Needed to go live or Done for go-live, and each test in
-**Sample tests sent** says whether it counts. A sample test sent from a
-scheduled email's page counts too.
+One test is enough for the campaign. The panel's badge says Needed to go live, or
+Done for go-live and which email was tested.
 
-A new Google Workspace key, or a Cancel go-live after the test, counts as a
-change too, so it needs a new test.
+Each test in **Test emails sent** names its email and says whether it counts. One
+marked Not sure it arrived counts once you record on
+[Sent mail](page:deliveries) that it was sent. A test of unsaved text, sent from
+a scheduled email's page, counts too.
+
+A new Google Workspace key, a Stop go-live or a Cancel go-live after the test
+means a new test too.
+
+### See the confirmation email {#confirmation}
+
+The confirmation email has no test of its own. While testing, fill in the form
+of a Family with an email address in ParishSoft: its confirmation email goes to
+the Testing recipient, never to the Family.
+
+### Send a test once the campaign is live {#sample}
 
 Once Production is confirmed, a test can be sent only while mail is
-[paused](page:delivery_control). Resume mail there as soon as you have
-finished, before the next email is due: until then the campaign's emails wait.
+[paused](page:delivery_control), and never uses a real Family. **Send sample
+test** sends the email filled in for a made-up Family. Its Family code and own
+link are samples and open nothing.
+
+Resume mail as soon as you have finished, before the next email is due: until
+then the campaign's emails wait.
 
 ## Try this email as real Families {#chosen}
 
-While the campaign is a Testing draft, the test page of an email a schedule
-sends also offers to try it as real Families. **Choose Families to try**
-opens **Try this email as real Families**.
+While the campaign is a Testing draft, this is how you test an invitation or
+reminder that a schedule sends. **Choose Families to try**, on its Preview and
+test email page, opens **Try this email as real Families**.
 
 1. Choose and send. In **Add a Family**, type a name, street, phone
    number, envelope number or Family DUID, then select Add. Each Family is
@@ -470,9 +484,10 @@ too, with the Testing banner.
 
 The codes keep working after go-live, so delete the emails when you're done.
 
-A test isn't a scheduled email: it doesn't count as the Family's invitation or
-reminder, or toward going live. Answers given while testing are deleted when
-you go live.
+A delivered test
+[counts for going live](help:pages-and-emails#test), but it isn't a scheduled
+email: it doesn't count as the Family's invitation or reminder. Answers given
+while testing are deleted when you go live.
 
 To walk through a Family's form without any email, use Open form
 in the [Campaign Family directory](page:family_directory). To send just one

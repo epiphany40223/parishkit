@@ -1509,7 +1509,9 @@ The view's answer maps in this order, and the first match wins:
   [#4099](https://github.com/epiphany40223/parishkit/issues/4099)), or a
   resume of mail, or a release of held messages, that something has to be done
   for first (`resume_refused`, whose notice says what,
-  [#4111](https://github.com/epiphany40223/parishkit/issues/4111)), or a failed
+  [#4111](https://github.com/epiphany40223/parishkit/issues/4111)), or a sample
+  test asked for in Testing, which has another test (`sample_in_testing`,
+  [#4168](https://github.com/epiphany40223/parishkit/issues/4168)), or a failed
   email sent again while a change to the campaign's email waits to be applied
   (`change_waiting`,
   [#4122](https://github.com/epiphany40223/parishkit/issues/4122)), as are a report's
@@ -2298,7 +2300,8 @@ gives, as the person would, and their form also needs `--yes`
   be restored): `--yes` is the acknowledgement, since the page has no tick
   box; withdrawal also takes its `reason`;
 - Production confirmation: the typed value `Production`;
-- a sample test email while an earlier test's outcome is unknown
+- a paused live campaign's sample test email while an earlier test's outcome is
+  unknown
   (`acknowledge_unknown`), a delivery's duplicate-risk resend
   (`duplicate_acknowledged`), a refused address's clearance (`verified`)
   and a bounce report (`observed`): the page's acknowledgement

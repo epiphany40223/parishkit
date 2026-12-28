@@ -829,7 +829,8 @@ def _page_response(response, content):
     headers that chose the page over the JSON. It keeps the typed errors,
     whose code pk-admin reads (#3762), and the reason of a busy site, a refused
     resume or a retry that waits for a change, whose 409 alone pk-admin would take
-    for an out-of-date page (#4099, #4111, #4122, #4137); browsers see no difference.
+    for an out-of-date page (#4099, #4111, #4122, #4137, #4168); browsers see no
+    difference.
     """
     page = HttpResponse(content, status=response.status_code)
     page.cookies = response.cookies
@@ -841,6 +842,7 @@ def _page_response(response, content):
         "resume_refused",
         "change_waiting",
         "recipient_leaving",
+        "sample_in_testing",
     }:
         page.stewardship_reason = reason
     page["Cache-Control"] = "no-store"

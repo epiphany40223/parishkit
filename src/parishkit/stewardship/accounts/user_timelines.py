@@ -121,7 +121,7 @@ EMAIL_NAMES = {
     "initial": _("Invitation"),
     "reminder": _("Reminder"),
     "receipt": _("Submission receipt"),
-    "family_test": _("Chosen-Family test email"),
+    "family_test": _("Test email with real Families"),
     "daily_digest": _("Daily Administrator report"),
     "weekly_digest": _("Weekly Administrator report"),
     # Report emails (#1786) replace the digests; the digests above remain

@@ -29,6 +29,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import claim
 from .response_builders import activate_response_service
+from .role_grants import web_login
 from .task_logins import task_login
 from .taskrun_builders import act
 from .test_family_mail_dispatch_postgresql import prepare
@@ -658,7 +659,8 @@ def test_unknown_family_test_is_settled_from_evidence_but_never_resent(
 ):
     """A chosen-Family test has no occurrence to fulfill and no resend path.
 
-    Settling it clears the cleanup blocker; resend and retry are refused by the
+    Settling it clears the cleanup blocker, and one recorded as sent is the test that
+    going live needs (#4168); resend and retry are refused by the
     Web service and by the compiled command trigger alike.
     """
     from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
@@ -669,7 +671,7 @@ def test_unknown_family_test_is_settled_from_evidence_but_never_resent(
         request_tickets,
     )
 
-    harness, browser, path, _ = family_test
+    harness, browser, path, page = family_test
     principal = user("admin@example.org")
     request_tickets(browser, path, [1])
     (message,) = prepare_tests(harness)
@@ -697,3 +699,8 @@ def test_unknown_family_test_is_settled_from_evidence_but_never_resent(
     assert not ScheduleOccurrence.objects.exists()
     ticket = FamilyMailTest.objects.get()
     assert ticket.state == "prepared" and ticket.family_id is None
+    with web_login():
+        shown = browser.get(page)
+    counts = action == "accept"
+    assert shown.context["go_live"] == ("done" if counts else "needed")
+    assert [item["counts"] for item in shown.context["items"]] == [counts]

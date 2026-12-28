@@ -61,8 +61,8 @@ WORDS = {
         _PREPARE,
     ),
     "sample": (
-        _("The sample test no longer shows what goes out."),
-        _("Stop go-live, send a new sample test, then start go-live again."),
+        _("The test email no longer shows what goes out."),
+        _("Stop go-live, send a new test email, then start go-live again."),
         _PREPARE,
     ),
 }
@@ -98,7 +98,7 @@ def step(state, *, admin):
 
 
 def _with_sample(row, now, applied_id):
-    """``standing`` with whether a new sample test is needed, or None.
+    """``standing`` with whether a new test email is needed, or None.
 
     The notice is on every Admin page, so a comparison that fails is logged
     and must not take the page down, Stop go-live with it. In a view's
@@ -126,7 +126,7 @@ def current(campaign, now, applied_id, *, admin):
     The caller has read that the gate is closed, so its latest request is
     the go-live in progress. One whose stop was asked for is being stopped
     until the gate opens. ``applied_id`` is the configuration version in
-    use: an Administrator reads as soon as a new sample test is needed
+    use: an Administrator reads as soon as a new test email is needed
     (#4039), whatever else goes on. For anyone else it isn't compared.
     """
     row = (

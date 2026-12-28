@@ -392,7 +392,7 @@ def test_a_change_of_what_the_sample_showed_is_refused(confirmable, kind):
     page, confirm = shown(browser)
     assert confirm.state == "problems"
     assert "go_live_settings_changed" in confirm.preview.problems
-    assert "send a new sample test" in page.content.decode()
+    assert "send a new test email" in page.content.decode()
     assert b"data-go-live-stop" in page.content
     refused = apply(browser, binding_of(preview, login, row, arguments))
     assert b'data-go-live-confirm-refused="problems"' in refused.content
@@ -459,7 +459,7 @@ def test_the_guard_binds_the_version_that_was_checked(confirmable):
 def test_the_way_out_of_a_changed_invitation_works(
     ready_cleanup, confirmable, tmp_path
 ):
-    """Stop go-live, send a new sample test, and going live can start again."""
+    """Stop go-live, send a new test email, and going live can start again."""
     browser, login, arguments, row = confirmable
     _, service, campaign = ready_cleanup
     reword(arguments[1].store)
@@ -503,7 +503,7 @@ def test_putting_back_works_for_an_address_but_not_for_a_text(confirmable):
 
 def told(browser, state):
     """Whether the step Prepare, in ``state``, and the notice over it say that a
-    new sample test is needed. Both do or neither does."""
+    new test email is needed. Both do or neither does."""
     with web_login():
         page = browser.get(PREPARE, **NAVIGATE)
         completed = page.status_code == 303

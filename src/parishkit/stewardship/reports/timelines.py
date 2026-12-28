@@ -211,7 +211,7 @@ class Email:
     """One email to the Family: what it was, how it ended, and when.
 
     ``name`` is its plain name (Invitation, Reminder N, Submission receipt,
-    Chosen-Family test email). ``created_at`` is when it was planned and
+    Test email with real Families). ``created_at`` is when it was planned and
     ``finished_at`` when it got its final outcome (None while it is still on
     its way). ``occurrence`` is an invitation or reminder's schedule
     occurrence (None for a receipt or a test email).
@@ -354,7 +354,7 @@ def email_name(purpose, number=None):
         return _("Reminder %(number)s") % {"number": number}
     if purpose == "receipt":
         return _("Submission receipt")
-    return _("Chosen-Family test email")
+    return _("Test email with real Families")
 
 
 def summary(emails, submissions):

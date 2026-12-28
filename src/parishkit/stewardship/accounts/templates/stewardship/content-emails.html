@@ -34,7 +34,7 @@ refuses to delete an email a schedule sends, or the confirmation email, anyway
     <th scope="row">{{ revision.subject }}{% if revision.copy %} <span class="help">{{ revision.copy }}</span>{% endif %}</th>
     <td>{% if not email.scheduled %}{% translate "Each Submit, right away" %}{% else %}{% for send in revision.sends %}<span class="content-send">{{ send.name }}{% if send.due %}, <time datetime="{{ send.due|instant }}" data-local-instant data-compact>{{ send.due|instant }}</time>{% endif %}</span>{% empty %}{% translate "No schedule" %}{% endfor %}{% endif %}</td>
     <td>{% include "stewardship/text-state.html" with item=revision %}</td>
-    <td>{% if revision.test_url %}<a href="{{ revision.test_url }}">{% translate "Preview and send test" %}<span class="visually-hidden"> {{ revision.name }}</span></a>{% endif %}</td>
+    <td>{% if revision.test_url %}<a href="{{ revision.test_url }}">{% if admin_chrome.testing and not revision.sends %}{% translate "Preview" %}{% else %}{% translate "Preview and send test" %}{% endif %}<span class="visually-hidden"> {{ revision.name }}</span></a>{% endif %}</td>
     {% if revision.deletable %}{% table_actions name=revision.name edit=revision.url delete=revision.id confirm=email.dialog_id field="revision_id" %}{% else %}{% table_actions name=revision.name edit=revision.url %}{% endif %}
   </tr>{% endfor %}</tbody>
 </table>

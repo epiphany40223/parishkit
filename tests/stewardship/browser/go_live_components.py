@@ -325,7 +325,7 @@ def check_pages(context, admin, ready):
             "links": [("/admin/campaign/schedules/", "Dates and mail schedules")],
         },
         {
-            # The real wording (#3227 D14), which names the sample test.
+            # The real wording (#4168), which says how to send the test.
             "text": PROBLEMS["family_test_mail_required"],
             "links": [
                 ("/admin/campaign/content/test/1/", "Test “Hello”"),
@@ -396,7 +396,7 @@ def check_pages(context, admin, ready):
             None,
             idle | {"admin_chrome": admin | {"campaign_wizard": stepper}},
         ),
-        # Check finds no sample test that counts: the summary line follows
+        # Check finds no test that counts: the summary line follows
         # Check's own read (#3227 D14), whatever the stepper read before it.
         (
             "/go-live-back-untested",
@@ -649,7 +649,7 @@ def prepare_pages(context, admin):
             prepare_stage("ready", None, 3, confirm_url=CONFIRM),
         ),
         (
-            # What Start's sample test showed changed since (#4039).
+            # What Start's test email showed changed since (#4039).
             "/go-live-prepare-sample",
             prepare_stage("running", "refresh", 1, outdated=True),
         ),

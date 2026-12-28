@@ -244,11 +244,12 @@ def import_leader(request, service, leaders, email):
 def sample_mail(request, service, campaign_id, revision_id):
     """Send the sample of one campaign email to the Testing recipient.
 
-    This is the campaign email page's "send a sample" action (``prepare`` is
-    its review, ``request_sample`` its send, the signed preview between them
-    the page's own binding), and the test Go live requires of a
-    Family template: an accepted ``CampaignMailTest`` for the Initial or a
-    Reminder revision under the current configuration and credential.
+    ``prepare`` is its review and ``request_sample`` its send, the signed
+    preview between them the page's own binding. It is a test Go live takes:
+    an accepted ``CampaignMailTest`` for the Initial or a Reminder revision
+    under the current configuration and credential. The page offers a Testing
+    draft only the test with real Families (#4168), which needs a rehearsal
+    and one Family's own code; the sample needs neither, so seeding keeps it.
     """
     from django.core import signing
 

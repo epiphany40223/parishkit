@@ -97,6 +97,9 @@ up to ten such tests can be on their way at once. The Family code and link
 keep working after go-live, so delete the email when you're done. While the
 button is greyed, the line under it says why.
 
+Once delivered, it counts as the [test that going live
+needs](help:pages-and-emails#test), until the next change to people or settings.
+
 ## See how mail reaches a Family {#reach}
 
 **Campaign mail can reach** says whether a Family gets campaign email, postal

@@ -26,8 +26,8 @@ of:
   in progress; the page says so and leads to Check or Production
   activation.
 
-In every state but ``closed`` the step also says when what Start's sample
-test showed has changed since (``outdated``, #4039): going live can then only
+In every state but ``closed`` the step also says when what Start's test
+email showed has changed since (``outdated``, #4039): going live can then only
 be stopped, or the change put back, so it offers no primary, as Confirm
 Production doesn't.
 
@@ -244,7 +244,7 @@ class Standing:
     ``state`` and ``reason`` are ``Prepare``'s; ``boxes`` the stage boxes,
     ``cleanup`` the first one's state, ``attempts`` how many attempts were
     begun and ``refresh_task`` the current attempt's own refresh.
-    ``outdated`` says that a new sample test is needed (#4039).
+    ``outdated`` says that a new test email is needed (#4039).
     """
 
     state: str

@@ -198,8 +198,8 @@ def summary(actor, configuration, now):
                 configuration, revision=result["test_email"]
             )
             result["setup_next"] = campaign_wizard.resume(wizard) if wizard else None
-            # The sample test counted until people or settings changed (#4020).
-            result["sample_resend"] = bool(wizard and wizard.resend)
+            # A test email counted until people or settings changed (#4020).
+            result["test_resend"] = bool(wizard and wizard.resend)
     if allows(actor, Capability.CONFIGURE):
         from .integration_credentials import STOPPED, unfinished_switches
         from .integration_forms import LABELS

@@ -31,6 +31,8 @@ from .family_test_components import (
     SEND_NONE,
     SEND_TWO,
     SENT,
+    SETUP,
+    SETUP_SETTLED,
     UNSENDABLE,
     one_answer,
     pick_answer,
@@ -558,7 +560,11 @@ def test_send_follows_its_redirect_in_place(page, component_origin):
     visible(tests.get_by_role("heading", name="Test emails"))
     for words in ("Delivered", "Still sending", "Not sure it arrived", "Waiting"):
         visible(tests.get_by_text(words, exact=True))
-    visible(tests.get_by_role("link", name="settle it on Sent mail", exact=True))
+    visible(
+        tests.get_by_role(
+            "link", name="record on Sent mail whether it arrived", exact=True
+        )
+    )
     visible(tests.get_by_role("link", name="Settle it on Sent mail", exact=True))
     visible(page.get_by_role("heading", name="Next: open the email and try the form"))
     visible(page.get_by_text("When you're done, delete these emails"))
@@ -692,8 +698,37 @@ def test_tests_update_without_touching_the_search(page, component_origin):
     assert page.evaluate(MARKED) == "kept"
 
 
+def test_a_delivered_test_completes_the_setup_step_in_place(page, component_origin):
+    """In Campaign setup the page draws the stepper and Return to Preview and test
+    email (#4168). When the test is delivered, the list's badge says Done for
+    go-live and its quiet follow-up marks the step done, with no reload."""
+    from playwright.sync_api import expect  # imported late: collection needs no browser
+
+    from .test_live_status_in_place import answer_reads
+
+    page.set_viewport_size(VIEWPORT)
+    answer_reads(page, component_origin, SETUP, SETUP_SETTLED)
+    page.goto(component_origin + SETUP)
+    page.evaluate(MARK)
+    count = page.locator("#campaign-stepper .setup-stepper-count")
+    before = count.text_content()
+    tests = page.locator("#family-tests")
+    expect(tests).to_contain_text("Needed to go live")
+    back = page.get_by_role("link", name="Return to Preview and test email")
+    expect(back).to_have_count(1)
+    expect(tests).to_contain_text(
+        "Done for go-live: tested with the invitation", timeout=10000
+    )
+    expect(tests).to_contain_text("Counts for go-live.")
+    expect(count).not_to_have_text(before, timeout=10000)
+    # Open and try stays as it was: the follow-up re-read the stepper alone.
+    expect(page.get_by_role("button", name="Try more Families")).to_be_visible()
+    expect(back).to_have_attribute("href", "/setup-mail-test")
+    assert page.evaluate(MARKED) == "kept"
+
+
 @pytest.mark.parametrize("width", [320, 700, 1440])
-@pytest.mark.parametrize("address", [PICK, CHOSEN, UNSENDABLE, SENT])
+@pytest.mark.parametrize("address", [PICK, CHOSEN, UNSENDABLE, SENT, SETUP])
 def test_each_step_fits_and_passes_axe(
     page, component_origin, axe_source, width, address
 ):

@@ -1769,7 +1769,7 @@ person. For an Administrator:
 | Needs a new attempt | Going live waits for you. | It needs a new ParishSoft refresh. | Open Prepare |
 | Testing cleanup failed | Going live waits for you. | Deleting the Testing data failed. | Open Prepare |
 | The campaign ended | Going live can't finish. | The campaign has ended: stop go-live, then review its dates. | Open Prepare |
-| A new sample test is needed | The sample test no longer shows what goes out. | Stop go-live, send a new sample test, then start go-live again. | Open Prepare |
+| A new test email is needed | The test email no longer shows what goes out. | Stop go-live, send a new test email, then start go-live again. | Open Prepare |
 
 The last row ([#4039](https://github.com/epiphany40223/parishkit/issues/4039))
 goes before every other one but the stop and the campaign's end, also while
@@ -2746,7 +2746,7 @@ entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card
 shows no number. These steps send no email. Preview and test email opens the
 initial invitation's first email and follows Pages and emails'
-availability. When people or settings changed since a sample test that had
+availability. When people or settings changed since a test email that had
 counted, the card that leads to sending it again says so under its name:
 Continue campaign setup when that is the step it opens, otherwise Preview
 and test email (#4020). With no current campaign there is no Next steps panel: the
@@ -3874,7 +3874,7 @@ each page, because Apply closes the dialog and its links:
 The notice never holds Apply: a parish may have to change an address because
 the old mailbox stopped working. A changed From name has no notice, and
 neither has any change before Go live, which itself needs a key check and an
-accepted sample test made with the current addresses.
+accepted test email made with the current addresses.
 
 Save with a new key pasted (ParishSoft, Google Workspace mail and Slack) is
 a confirmation in the same dialog
@@ -6281,15 +6281,15 @@ plain text from HTML" with the chosen email to
 ([in-place controls](../ui-conventions/spec.md#in-place-controls)). The
 server checks the text as a save does (the same rules as above), against the
 chosen email's mail type, which is the page's, since Email to send only
-offers that type's emails. It then sends the test
-[Preview and test email](#production-transition) sends, with this text in
+offers that type's emails. It then sends the
+[sample test](#production-transition) of that email, with this text in
 place of the saved text: the same fictional sample (parish values, made-up
 Family values, the campaign banner), TEST subject and banner, the Testing
 recipient only, the same admission (a Testing draft, or Production with live
 email delivery paused), one pending test per campaign, the acknowledgment
 while an earlier test may have arrived, and the same record and audit. The
 record names the chosen email, the one the text started from, so the test
-is listed under that email's Sample tests sent and, in Testing, counts
+is listed on that email's Preview and test email page and, in Testing, counts
 as a test of that email on the Go live page's Check step. Nothing is
 saved (no change request, email or schedule change), and no Family's
 code, link or sealed credential is read or made. A reserved status line after the button says
@@ -7859,14 +7859,14 @@ held no change, keeping it as is
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)): that is
 stored ([`CampaignSetupReview`](../data/spec.md#campaign)), and a later change
 elsewhere never undoes it. Preview and test email counts as completed while a
-sample test counts for go-live, by the one rule Go live's Check step uses
-(`campaign_mail.counting_samples`,
+test email counts for go-live, by the one rule Go live's Check step uses
+([which test counts](#production-transition),
 [#4020](https://github.com/epiphany40223/parishkit/issues/4020)). It is the
 one step that a later change undoes: any applied change to people or
-settings after the sample, such as adding a user, needs a new one. The step
-then says "People or settings changed since the sample: send it again, last
-of all.", and so do Check's problem line and Home's Next steps. A Cancel
-go-live asks for a new sample too, but changes neither, so the ordinary words
+settings after the test, such as adding a user, needs a new one. The step
+then says "People or settings changed since the test email: send one again,
+last of all.", and so do Check's problem line and Home's Next steps. A Cancel
+go-live asks for a new test too, but changes neither, so the ordinary words
 stand then. Load ParishSoft
 data counts once the campaign has its Families (a Family campaign record exists,
 the read the load offer already uses), so it needs no stored review and
@@ -8063,8 +8063,10 @@ live.
   [last year's schedules and report emails](../campaign-setup-file/spec.md#suggesting-last-years-schedules-and-report-emails)
   instead of this set (#527).
   New and Edit scheduled email and the Campaign calendar are its sub-pages.
-- **Preview and test email.** Its primary is the page's own test until
-  that test is accepted (its Continue, below).
+- **Preview and test email.** Its primary is Choose Families to try, which
+  opens its sub-page **Try this email as real Families**, until a test counts
+  for go-live; then Continue is (below,
+  [#4168](https://github.com/epiphany40223/parishkit/issues/4168)).
 - **Go live.** The last step: its segment opens the
   [Go live page](#go-live-page)'s Check step, which draws only the Go live
   step bar, not this stepper, and whose Back returns to Preview and test
@@ -8087,9 +8089,9 @@ live.
     a word with no item.
   - Dates and mail schedules: the Family mail it schedules, such as "1
     invitation, 3 reminders", or "no Family mail scheduled yet".
-  - Preview and test email: "sample test sent" once a sample test counts
-    for go-live by the Check step's own rule (the one its "Send a sample
-    test" line applies), otherwise "no sample test since your last change"
+  - Preview and test email: "test email sent" once a test counts for
+    go-live by the Check step's own rule (the one its "Send yourself a test
+    email" line applies), otherwise "no test email since your last change"
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
     so the line never contradicts the problems beside it, nor the step's
     own mark, which follows the same rule (#4020).
@@ -8183,7 +8185,7 @@ status line with a request to reload the page and choose it again.
 Load ParishSoft data offers Continue only once the campaign has its Families
 (above); until then its slot keeps Continue's room, so the row does not grow
 when Continue comes. Preview and test
-email offers Continue to Go live only once a sample test counts for
+email offers Continue to Go live only once a test counts for
 go-live, because the test is the step's purpose; Go live, the last step,
 has Back only (on its Check step's own action row). Back and Continue never save, discard or submit the page's
 form, so an Admin who leaves a page without confirming its review keeps the
@@ -8191,7 +8193,8 @@ campaign as it was. Every step stays a link (Preview and test email only
 while there is an invitation to test; until then Back and Continue skip it).
 The pages a step opens are its sub-pages: Campaign settings' content
 history, Pages and emails' editor (with its preview), and Dates and mail
-schedules' New and Edit scheduled email and Campaign calendar. They draw the same stepper with their
+schedules' New and Edit scheduled email and Campaign calendar, and Preview and
+test email's Try this email as real Families. They draw the same stepper with their
 step current, and their action row is **Return to** that step. On the
 sub-pages that save (the editor, New and Edit scheduled email) the row also
 holds **Save and go back** (#1404 PR 4b), and the page draws no Save,
@@ -8513,22 +8516,55 @@ or error detail. Batch deletion covers all recorded `testing_override`
 OutboxMessage rows and sensitive delivery audit payloads. Operational
 notification rows are excluded from both aggregation and deletion.
 
-The preview screen has an explicit readiness-test send that is available before
-the campaign date interval. It renders a fictional safe sample, routes only to
-the configured Testing recipient, does not create or satisfy a scheduled
-Family-mail occurrence, and does not bypass Family portal date gates. Its
-successful provider delivery satisfies the test-Family-mailing readiness check,
-making the `scheduled` state reachable before the start date. A test of
+**One kind of test in Testing** (Administrator, 2026-12-28,
+[#4168](https://github.com/epiphany40223/parishkit/issues/4168)). While
+the campaign is a Testing draft, Preview and test email offers one test: an
+invitation or reminder as chosen real Families get it, each one's own email with
+its real code and link, sent to the Testing recipient and never to the Family.
+It needs no choice between two tests that look alike, and shows what Families
+really get. The **sample test**, filled in for a made-up Family, is no longer
+offered there; the page refuses its post, naming the other test (`pk-admin` says
+`not_available`). Every list names the two alike: **Test email with real Families** and
+**Sample test**. It stays in two places: on the page of a live campaign whose mail is
+paused, as its only test, since a live campaign's tests never use a real Family;
+and as Send a test of this text on a scheduled email's page. Dropping the test
+as a condition of going live, and real-Family tests in a live campaign, were
+rejected.
+
+Both kinds are available before the campaign date interval, go only to the
+configured Testing recipient and neither create nor satisfy a scheduled
+Family-mail occurrence.
+
+**Which test counts for go-live.** One accepted test is the
+test-Family-mailing readiness check, which makes the `scheduled` state reachable
+before the start date. A test counts, of either kind, that
+
+- the mail service accepted (Delivered). Not sure it arrived does not count
+  until an Administrator records on Sent mail that the email was sent, which
+  makes a real Family's test Delivered; a sample has no such answer,
+- is of an invitation or reminder that a schedule sends,
+- was made with the applied configuration, and so with its Google Workspace key,
+- was made since the last Cancel go-live.
+
+A sample test that already counted goes on counting. The rule is in one place,
+`accounts/campaign_mail.py`, which Check, the Campaign setup step, Home and both
+test pages ask; Start go-live's SQL guard (`stewardship_go_live_admin_v1`,
+migration 0296) asks the same once more, and one table of cases
+(`test_counting_tests_postgresql.py`) holds the two together. Going live's
+cleanup deletes the emails made for real Families, so once it has run, a Stop
+go-live needs a new test; the kept request reads Removed by Testing cleanup. A test for a real
+Family that is still to be made is an unfinished Testing delivery, which Start
+waits for. A test of
 unsaved text sent from New or Edit scheduled email
 ([#446](https://github.com/epiphany40223/parishkit/issues/446)) counts as a
 test of the email it started from; saving any change afterwards changes the
 configuration, so the check then needs a new test. The Go live page's
-Check step says so beside the check: "Send a sample test of an invitation
-or reminder, after your last change. Only the sample test counts; emails
-sent to real Families while testing don't. A sample test sent from a
-scheduled email's page counts too." When a sample counted until something
-changed, the line says "People or settings changed since the sample: send it
-again, last of all." instead (#4020). Its links to each invitation's and
+Check step says so beside the check: "Send yourself a test email of an
+invitation or reminder, after your last change or since you stopped go-live:
+choose a real Family, and its email comes to the Testing recipient, never to the
+Family. A test sent from a scheduled email's page counts too." When a test counted until something
+changed, the line says "People or settings changed since the test email: send
+one again, last of all." instead (#4020). Its links to each invitation's and
 reminder's test page read **Test “_subject_”**, separated by commas
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14,
 which also settles the Go live wording of
@@ -8551,35 +8587,51 @@ The page, **Preview and test email**, is laid out for a campaign leader
   an information notice, not the warning other Testing and sample notices
   are, since nothing in it is a caution (D3; see
   [Notices](../ui-conventions/spec.md#shared-visual-style)).
-- **1. Send a sample test** (D1, D2): what it sends, a help line on what Go
-  live needs, **Send sample test** with its reserved status line, which
-  describes the button: "Requested _time_: delivered to the mail
-  service." (or "still sending.", "not sure it arrived.", "failed, not
-  sent.", "cancelled, not sent."; Send is unavailable while a test is still
-  sending), or, while another test is still sending, "A sample test is
-  still sending; send another once it settles." Nothing is
-  drawn above Send while a test is pending, so Send never moves under the
-  pointer ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving));
-  the line reserves two lines on a phone. Then the list **Sample tests
-  sent**, and a help line that Delivered means the mail service took the
-  email. In a Testing draft its header badge (D4) reads
-  **Needed to go live** (warning), **Done for go-live** (success) once a
-  test counts, or **Doesn't count for go-live** (neutral) for an email no
-  invitation or reminder schedule sends. Each listed test shows its time,
-  its state as a badge and, in a Testing draft, "Counts for go-live." or
-  "Doesn't count: sent before your last change." (or "… no invitation or
-  reminder sends its email."), by the same rule as the Check step. The
-  badge is its own in-place region, so it changes with the test.
-- **2. Try it as real Families** (Optional; D5): shown only when this
-  email can be tried as real Families (below), so otherwise the sample's
-  panel has no number. **Choose Families to try** opens the page below.
-  While no chosen-Family test can be sent for now (the Testing rehearsal
-  has not started, go-live is running, or the Family links are not made),
-  it is unavailable (`aria-disabled`, still focusable, described by the
-  reason beside it;
-  [UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). Its
-  **Optional** badge has the information icon.
-- **The email, as a made-up Family gets it.** On the page only, each
+- **Send yourself a test** ([#4168](https://github.com/epiphany40223/parishkit/issues/4168)),
+  in a Testing draft, for an email that an invitation or reminder schedule sends: that
+  each chosen Family's own email goes to the Testing recipient (named), never to the
+  Family, and to choose Families with an email address in ParishSoft, a help line on what Go live needs, and **Choose Families to try**, which
+  opens the page below. It is the page's one primary control until a test counts for
+  go-live, then a secondary one. While no such test can be sent for now (the Testing
+  rehearsal has not started, go-live is running, or the Family links are not made), it
+  is unavailable (`aria-disabled`, still focusable, described by the reason beside it;
+  [UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). The reason says what
+  to do, with a **Refresh from ParishSoft** link for missing Family links, or that it
+  passes by itself; the page then waits for it, and the button becomes available in
+  place. The header badge (D4) speaks of the campaign's step, since one test is
+  enough: **Needed to go live** (warning), or **Done for go-live: tested with the
+  invitation** (success), naming the email of the newest test that counts, by the rule
+  above. Then the list **Test emails sent**: each test's Family by name, its state as a
+  badge, which email it tried (its type, with its schedules' dates when several of the
+  type are sent), when it was requested and, once accepted, "Counts for go-live."
+  or "Doesn't count: sent before your last change." (or "… no invitation or reminder
+  sends its email."); sample tests are among them, as "Sample test with a made-up
+  Family". One that is Not sure it arrived says to look in the inbox and record on
+  Sent mail whether it arrived, with the link; a sample, which Sent mail does not list,
+  says to send a new test. A help line says that Delivered means the mail service took the email. The list
+  follows its tests by itself. Once they settle, the badge, the button and, in
+  Campaign setup, the stepper and its Continue are redrawn in place, so an
+  Administrator who comes back from sending one finds the step done with no reload.
+- **An email with no test of its own.** In a Testing draft, an email that no
+  invitation or reminder schedule sends has no test and no badge, and Pages and
+  emails links to it as **Preview**. The confirmation
+  email's panel, **See it arrive**, says how to see one: fill in a Family's form while
+  testing, and its confirmation email goes to the Testing recipient, never to the
+  Family. It says to choose a Family with an email address in ParishSoft, since no
+  confirmation is made without one, and that the answers are deleted at go-live. Any
+  other email's panel, **No test yet**, leads to Dates and mail schedules.
+- **Send a sample test**, only while a live campaign's mail is paused: what it
+  sends, that a live campaign's tests never use a real Family, **Send sample test**
+  with its reserved status line, which describes the button: "Requested _time_:
+  delivered to the mail service." (or "still sending.", "not sure it arrived.",
+  "failed, not sent.", "cancelled, not sent."; Send is unavailable while a test is
+  still sending), or, while another test is still sending, "A sample test is still
+  sending; send another once it settles." Nothing is drawn above Send while a test is
+  pending, so Send never moves under the pointer
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)); the line reserves two
+  lines on a phone. Then the list **Sample tests sent**, each with its time and its
+  state as a badge. It has no go-live badge.
+- **The email as the Family sees it, with made-up details.** On the page only, each
   value filled in for each Family (names, code, Family link, the sign-in
   address, "I" or "We") and each parish contact detail that is a sample
   because the parish has not set it is highlighted with `<mark>` and a
@@ -8603,9 +8655,7 @@ The page, **Preview and test email**, is laid out for a campaign leader
   `STEWARDSHIP_PUBLIC_ORIGIN` when it is set, and the `.invalid` sample
   otherwise (D20); the code and Family link stay samples.
 
-For staff validation, a Testing-mode draft campaign also offers the panel
-**Try it as real Families**, whose **Choose Families to try** opens the page
-**Try this email as real Families**
+**Choose Families to try** opens the page **Try this email as real Families**
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)). It has
 two flow steps, **Choose and send** and **Open and try**, with no separate
 review step (D10).
@@ -8613,10 +8663,18 @@ review step (D10).
 - **Where the emails go**, said once as information in the lead paragraph:
   each chosen Family's own copy of the email, with its real sign-in code and
   link, goes to the Testing recipient (named), never to the Family. A help
-  line adds that the codes keep working after go-live, so that inbox stays
-  with parish staff, and that the test does not count for go-live, linking
-  the sample test. There is no Testing warning notice and no acknowledgement
-  checkbox to tick before sending.
+  line adds what Go live needs, in the words of Preview and test email, and
+  that the codes keep working after go-live, so that inbox stays with parish
+  staff. There is no Testing warning notice and no acknowledgement checkbox to
+  tick before sending.
+- **Whether a test counts.** The header of the list of tests has Preview and
+  test email's badge, with the email that was tested, and each accepted
+  test says whether it counts, in the same words
+  ([#4168](https://github.com/epiphany40223/parishkit/issues/4168)).
+- **In Campaign setup** the page is a sub-page of Preview and test email: it
+  draws the stepper instead of its flow steps, and **Return to Preview and test
+  email**, where the step's Continue is. When the tests settle, the stepper marks
+  the step done in place.
 - **Choose Families** is one panel, its header saying how many are chosen
   ("2 of 10 chosen"). Families are chosen only through **Add a Family**
   (below); there is no box to type Family DUIDs in (D6). The chosen DUIDs are
@@ -8663,14 +8721,16 @@ review step (D10).
   codes keep working after go-live), whose help line points to Sent mail
   and to Open form in the Campaign Family directory for walking through a
   form without any email (D11, D12). **Try more Families** returns to
-  Choose and send with nothing chosen. The step stays until then, also on a
-  reload. In Choose and send the panel **Earlier test emails** lists every
+  Choose and send with nothing chosen. The page never
+  takes the step away by itself, so somebody who watches the tests settle keeps what
+  to do next. In Choose and send the panel **Earlier test emails** lists every
   recent test the same way.
 - **A reload shows the same step**
   ([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)): Open and
-  try until Try more
-  Families, and in Choose and send the Families last checked for this
-  email, checked afresh, until they are sent.
+  try while a test of that send, made under the applied settings, is on its way;
+  otherwise Choose and send, with the Families last checked for this email, checked
+  afresh, until they are sent. So Choose Families to try offers a new choice after a
+  change, and the finished tests are among Earlier test emails.
 
 The Campaign Family directory and a Family's Timeline offer the same send for
 one Family's invitation,
@@ -8688,19 +8748,20 @@ campaign's current rehearsal, which the scheduler makes by itself within a few
 minutes while the campaign's end has not passed and the source population is
 current, and
 the campaign's Family links, and the page says which is missing. Without
-the rehearsal it says "This campaign's Testing rehearsal has not started
-yet", and what it waits for; the Campaign Family directory and
-[Open form](../reports/spec.md#open-form) give the same reason then. While
+the rehearsal it says that the site is still getting the campaign ready for
+tests, by itself, and what it waits for; the Campaign Family directory and
+[Open form](../reports/spec.md#open-form) say that the rehearsal has not started. While
 go-live runs the scheduler makes no rehearsal, so the page says "Go-live is
-in progress, so no Family test can be sent." instead, and the directory and
+in progress, so no Family test can be sent. To send one, choose Stop go-live on
+the Go live page first." instead, and the directory and
 Open form give go-live's own words (#3170). Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason
 ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
 At most ten such sends are in progress per campaign. It creates and
-satisfies no scheduled occurrence or fulfillment, does not satisfy the
-readiness check,
+satisfies no scheduled occurrence or fulfillment, counts for go-live by the
+rule above,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
 Its code and link open the Family form, with the Testing banner, until the
 campaign's end.
@@ -9035,9 +9096,9 @@ outcome.
      stays In progress until that one finishes or the hold reaches its cap.
    - **No attempt.** A go-live started before this step existed has no
      attempt of its own; the primary is Refresh and check again.
-   - **A new sample test is needed**
+   - **A new test email is needed**
      ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)). As
-     soon as what Start's sample test showed has changed ("Changes while going
+     soon as what Start's test email showed has changed ("Changes while going
      live", below), Prepare says so in every state above, working, waiting or
      failed, and doesn't leave it to Confirm Production: the heading "Something
      needs attention before going live." and, in place of the line saying what
@@ -9113,7 +9174,7 @@ outcome.
      deleted. Stop go-live, then start it again, so they are deleted
      too." with no link: the step's own Stop go-live is the way on, and a
      new Start inventories and deletes them. Another is a change of what
-     Start's sample test showed ("Changes while going live", below).
+     Start's test email showed ("Changes while going live", below).
    - **Campaign closed** while waiting: "The campaign has ended, so it cannot
      go live." No primary; the line adds "Stop go-live, then review the
      campaign dates on Check." Prepare shows the same state if the campaign
@@ -9279,14 +9340,14 @@ leaders can be added, changed and removed, and the Ministry leader roles, the
 roles that count as active, the No-reminders WorkGroup and the Parish settings
 changed.
 
-The exception is what Start's sample test proved: the campaign's other values
+The exception is what Start's test email proved: the campaign's other values
 with its images, its mail schedules, its pages and emails, the Google Workspace
 account and key, and the From name, From address and Reply-to address. If any of
 these is not Start's, Confirm Production is a readiness problem without a link:
 "The campaign, its emails or the email account changed after go-live started, so
-the sample test no longer shows what goes out. Stop go-live, send a new sample
-test, then start go-live again. If only the email account or its addresses
-changed, you can put them back instead." No sample can be sent while going live.
+the test email no longer shows what goes out. Stop go-live, send a new test
+email, then start go-live again. If only the email account or its addresses
+changed, you can put them back instead." No test can be sent while going live.
 Prepare and the going-live notice say it as soon as it is so, not only Confirm
 Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
 Putting back works for values only: a text or an image that is saved again is a
@@ -10906,7 +10967,7 @@ a phone, without sideways scrolling) holds:
   and Reminder together, the Family email
   [System health](#system-health)'s Waiting to retry counts,
   [#1632](https://github.com/epiphany40223/parishkit/issues/1632)); or one
-  kind (Initial invitation, Reminder, Submission receipt, Selected-Family
+  kind (Initial invitation, Reminder, Submission receipt, Test email with real
   test, Daily Administrator report, Weekly Administrator report (both for
   past emails only), Report email, Report email test, Operational notice,
   Security notice, Ministry leader email).

@@ -951,7 +951,9 @@ class StewardshipAdapter(SessionAdapter):
         waits for something else to be done first, or a release of held messages
         that does (``resume_refused``, #4111, #4122), a retry of a failed email
         that waits for a change (``change_waiting``, #4122), and a report email
-        sent again whose recipient one takes away (``recipient_leaving``, #4137).
+        sent again whose recipient one takes away (``recipient_leaving``, #4137),
+        and a sample test in Testing, which has another test (``sample_in_testing``,
+        #4168).
         """
         codes = {
             "stale_page": "stale_version",
@@ -959,6 +961,7 @@ class StewardshipAdapter(SessionAdapter):
             "resume_refused": "not_available",
             "change_waiting": "not_available",
             "recipient_leaving": "not_available",
+            "sample_in_testing": "not_available",
         }
         return codes.get(reason) or super().refusal_code(reason)
 

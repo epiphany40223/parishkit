@@ -146,7 +146,7 @@ def test_check_lists_one_summary_line_per_setup_step(
         "Pages and emails: 3 edited, 2 kept as is, 14 default text",
         "Dates and mail schedules: 1 invitation, 3 reminders",
         "Campaign images: changed",
-        "Preview and test email: sample test sent",
+        "Preview and test email: test email sent",
     ]
     link = summary.get_by_role("link", name="Share options")
     assert link.get_attribute("href") == reverse("admin:share_settings")
@@ -159,15 +159,15 @@ def test_check_lists_one_summary_line_per_setup_step(
 
 def test_check_and_its_summary_agree_on_the_sample_test(page, component_origin):
     """Campaign setup's Preview and test email line follows Check's own
-    rule, so it never says a sample test was sent beside the problem that
+    rule, so it never says a test was sent beside the problem that
     asks for one, and the problem's links read apart (#3227 D14). The page
     says that going live ends Testing and how it comes back (#3226)."""
     page.goto(component_origin + "/go-live-back-untested")
     summary = page.get_by_role("list", name="Campaign setup")
     assert summary.locator("li").last.inner_text() == (
-        "Preview and test email: no sample test since your last change"
+        "Preview and test email: no test email since your last change"
     )
-    problem = page.locator(".go-live-problems li").filter(has_text="sample test")
+    problem = page.locator(".go-live-problems li").filter(has_text="test email")
     assert problem.inner_text().endswith("Test “Hello”, Test “Bye”")
     assert page.locator("[data-go-live-ends-testing]").inner_text() == (
         "Going live ends Testing. Until the campaign starts, Cancel go-live on "

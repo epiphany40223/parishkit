@@ -18,18 +18,18 @@ created, which ``step_keys`` recognizes from each applied request's patch
 the creation request), or once the Administrator pressed that step's
 **Continue to <next step>** while its form held no change (#1404): that
 stores a ``CampaignSetupReview`` row (``record_review``), the step "kept as
-is". Preview and test email is completed by a sample test that counts for
-going live, by Check's own rule (``campaign_mail.counting_samples``, #4020),
-so a later change, of a user too, undoes it. Go live completes only by going
+is". Preview and test email is completed by a test email that counts for
+going live, by Check's own rule (``campaign_mail``, #4020,
+#4168), so a later change, of a user too, undoes it. Go live completes only by going
 live, and the stepper is no longer shown then.
 
 The stepper's summary names the next step that is not done yet and offers
 Leave campaign setup; the action row at the bottom of each step page
 (campaign-step-actions.html) holds Back and the one primary Continue. The
 sub-pages a step opens (an email's editor, a new or edited mail schedule,
-the Campaign calendar, and Campaign settings' content history) draw the
-same stepper with their step current and a Return to <step> link instead
-(``SUBPAGES``).
+the Campaign calendar, trying the invitation as real Families, and Campaign
+settings' content history) draw the same stepper with their step current
+and a Return to <step> link instead (``SUBPAGES``).
 
 On Campaign settings, Share options and Campaign images (``DIRECT_STEPS``)
 the same primary becomes **Save and continue** once the page's form holds a
@@ -157,7 +157,7 @@ class CampaignWizard(Wizard):
     invitation email to send; #1404 PR 6), which its primary adds directly.
     ``summary`` is the Go live step's one line per earlier step
     (``summary_lines``, #1404 PR 7), read only on that step. ``resend`` says
-    that the sample test counted until something changed (#4020).
+    that a test email counted until something changed (#4020).
     """
 
     upcoming: Step | None = None
@@ -306,7 +306,7 @@ def build(
     A pure function of what the database read found, so the order, the
     applicable steps and their states are unit-testable without one.
     ``financial`` decides whether Share options applies; ``done`` holds the
-    completed step keys; ``resend`` says that the sample test must be sent
+    completed step keys; ``resend`` says that a test email must be sent
     again, which its step then says; ``mail_test_url`` is Preview and test
     email for the invitation's current revision, or None when there is none
     to test. Every other step is always a link: Back and Continue never save
@@ -332,7 +332,7 @@ def build(
                 "reason": _("the campaign has no invitation email to test.")
             }
         elif page.key == "mail_test" and resend:
-            state, status = "todo", SAMPLE_CHANGED
+            state, status = "todo", TEST_CHANGED
         else:
             state, status = "todo", _("Not done yet")
         steps.append(
@@ -443,25 +443,25 @@ def _step_summary(key, progress, content, schedules):
     return _("not done yet")
 
 
-# Why a sample test that counted counts no more (#4020), wherever it is said:
+# Why a test email that counted counts no more (#4020), wherever it is said:
 # Home's Next steps, the setup step and Go live's Check. The Users page is
 # part of the settings version, so adding a leader is such a change; hence
 # "last of all".
-SAMPLE_CHANGED = _(
-    "People or settings changed since the sample: send it again, last of all."
+TEST_CHANGED = _(
+    "People or settings changed since the test email: send one again, last of all."
 )
 
 
 def mail_test_words(done):
     """Preview and test email's summary words, named for the test Go live needs.
 
-    "sample test sent" or "no sample test since your last change" (#3227
-    D14). The stepper's "done" and Go live's Check follow one rule (a sample
-    test that counts, ``campaign_mail.counting_samples``); Check still draws
-    them from its own read, so the summary never contradicts the problem list
+    "test email sent" or "no test email since your last change" (#3227 D14,
+    #4168). The stepper's "done" and Go live's Check follow one rule (a test
+    that counts, ``campaign_mail``); Check still draws them
+    from its own read, so the summary never contradicts the problem list
     beside it (go_live_views._check_context).
     """
-    return _("sample test sent") if done else _("no sample test since your last change")
+    return _("test email sent") if done else _("no test email since your last change")
 
 
 def summary_lines(steps, progress, *, content, schedules):
@@ -670,7 +670,7 @@ class Progress:
     changes included, which never complete a step but name its summary
     line), ``kept`` those whose Continue kept them as is, and ``items`` the
     Pages and emails items kept as is (their ``item`` keys). ``resend`` says
-    that a sample test was sent, but something changed since.
+    that a test email was sent, but something changed since.
     """
 
     done: frozenset
@@ -708,8 +708,8 @@ def progress(campaign, version):
     since the campaign's creation, and the steps kept as is
     (``CampaignSetupReview``, the whole step only), complete the page
     steps; the campaign's Families complete Load ParishSoft data, and a
-    sample test that counts for going live completes Preview and test email
-    (``campaign_mail.sample_standing``), until the next change. A
+    test email that counts for going live completes Preview and test email
+    (``campaign_mail.mail_test_standing``), until the next change. A
     stored review is never undone by a later change.
     It reads every patch applied since the creation: only the step pages,
     an applied step change's status and an Administrator's Home call it,
@@ -721,7 +721,7 @@ def progress(campaign, version):
 
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 
-    from .campaign_mail import sample_standing
+    from .campaign_mail import mail_test_standing
     from .runtime_models import ConfigurationActivation
 
     saved = set()
@@ -759,15 +759,15 @@ def progress(campaign, version):
     )
     kept = {step for step, item in rows if not item}
     done = {"settings"} | saved | kept
-    sample = sample_standing(version, campaign.pk)
-    if sample == "counts":
+    test = mail_test_standing(version, campaign.pk)
+    if test == "counts":
         done.add("mail_test")
     return Progress(
         done=frozenset(done),
         saved=frozenset(saved),
         kept=frozenset(kept - {"load"}),
         items=frozenset(item for step, item in rows if item),
-        resend=sample == "changed",
+        resend=test == "changed",
     )
 
 
@@ -799,6 +799,8 @@ SUBPAGES = {
     # Content history is opened from Campaign settings, its trail's parent.
     "content_history": "settings",
     "content_history_revision": "settings",
+    # The step's own test (#4168): drawn for the invitation only, as the step is.
+    "campaign_mail_families": "mail_test",
     "schedule_new": "schedules",
     "schedule_edit": "schedules",
     "schedule_calendar": "schedules",

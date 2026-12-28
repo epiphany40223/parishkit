@@ -74,7 +74,7 @@ def test_emails_have_plain_names_and_outcomes():
     assert email_name("reminder", 2) == "Reminder 2"
     assert email_name("reminder") == "Reminder"
     assert email_name("receipt") == "Submission receipt"
-    assert email_name("family_test") == "Chosen-Family test email"
+    assert email_name("family_test") == "Test email with real Families"
     assert INVITATION.outcome == "Delivered"
     assert REMINDER.outcome == "Not sure it arrived"
     assert replace_state(REMINDER, "retry_wait").outcome == "Still sending"

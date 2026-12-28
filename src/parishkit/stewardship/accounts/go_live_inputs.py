@@ -30,6 +30,7 @@ from parishkit.stewardship.campaigns.readiness_families import (
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.admission import _scope
+from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
 from parishkit.stewardship.reports.report_email_models import ReportEmailTest
 from parishkit.stewardship.reports.testing_files import removing_files
 from parishkit.stewardship.source.models import SourceCurrent
@@ -38,7 +39,7 @@ from parishkit.stewardship.source.version_models import SnapshotFund, SnapshotMi
 from parishkit.stewardship.storage import StaleRecordError
 
 from .admin_editing import editable_configuration, principal
-from .campaign_mail import counting_samples, sample_standing
+from .campaign_mail import counting_test_id, mail_test_standing
 from .campaign_mail_models import CampaignMailTest
 from .content_views import resave_recommended
 from .go_live_configuration import ConfigurationReadiness, configuration_readiness
@@ -64,7 +65,7 @@ class GoLiveInputs:
     # Saved pages and emails to re-save (#838), from the applied
     # configuration the digest already binds.
     resave: tuple = ()
-    # Without a sample test that counts: whether one did until something
+    # Without a test email that counts: whether one did until something
     # changed (#4020), for the problem's words. ``problems`` is bound already.
     mail_test_changed: bool = False
 
@@ -122,12 +123,15 @@ def collect_inputs(caller, service, campaign_id):
         problems = list(config.problems)
         if source.reason not in {"ready", "full_refresh_stale"}:
             problems.append(source.reason)
-        # A report email test still waiting to be made (#3151): its task
-        # needs the record that cleanup would delete.
+        # A report email test (#3151) or a real Family's test (#4168) still
+        # waiting to be made: its task needs records that cleanup would delete.
         if (
             cleanup.unresolved
             or ReportEmailTest.objects.filter(
                 campaign_id=campaign_id, mode="testing", state="queued"
+            ).exists()
+            or FamilyMailTest.objects.filter(
+                campaign_id=campaign_id, state="queued"
             ).exists()
         ):
             problems.append("testing_delivery_unresolved")
@@ -165,7 +169,8 @@ def collect_inputs(caller, service, campaign_id):
         if _configuration_pending(configuration.active_configuration_id):
             problems.append("configuration_pending")
         receipts = _receipts(records, problems)
-        mail = _mail_test(configuration.active_configuration, campaign_id)
+        # The rule Home and the Campaign setup step follow too (#4020).
+        mail = counting_test_id(configuration.active_configuration, campaign_id)
         if mail is None:
             problems.append("family_test_mail_required")
         if CampaignMailTest.objects.filter(
@@ -216,7 +221,7 @@ def collect_inputs(caller, service, campaign_id):
             digest,
             tuple(resave_recommended(configuration, campaign)),
             mail is None
-            and sample_standing(configuration.active_configuration, campaign_id)
+            and mail_test_standing(configuration.active_configuration, campaign_id)
             == "changed",
         )
 
@@ -274,17 +279,3 @@ def _receipts(records, problems):
         except ConfigError:
             problems.append(target + "_check_required")
     return receipts
-
-
-def _mail_test(version, campaign_id):
-    """Only successful current selected Family mail counts, never a generic receipt.
-
-    The rule is ``campaign_mail.counting_samples``, which Home and the
-    Campaign setup step follow too (#4020).
-    """
-    return (
-        counting_samples(version, campaign_id)
-        .order_by("-finished_at", "-id")
-        .values_list("id", flat=True)
-        .first()
-    )

@@ -152,10 +152,9 @@ def test_kept_check_is_out_of_date_once_anything_it_checked_changes(monkeypatch)
     assert go_live_check.kept_check(request, "c", "a", inputs) is None
 
 
-def test_the_missing_test_names_the_sample_test(monkeypatch):
-    """Check's line for a missing test names the sample test, which alone
-    counts, so a campaign leader does not send real Families' emails for it
-    instead, and each email's link is "Test “…”" (#3227 D14, #3226)."""
+def test_the_missing_test_says_how_to_send_it(monkeypatch):
+    """Check's line for a missing test says to choose a real Family and where its
+    email goes (#4168), and each email's link is "Test “…”" (#3226)."""
     from parishkit.stewardship.accounts import go_live_views
 
     revision = UUID(int=3227)
@@ -169,9 +168,9 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
     )
     (line,) = go_live_views._problems(preview)
     text = str(line["text"])
-    assert text.startswith("Send a sample test of an invitation or reminder, after")
-    assert "Only the sample test counts" in text and "real Families" in text
-    assert "selected Family" not in text
+    assert text.startswith("Send yourself a test email of an invitation or")
+    assert "choose a real Family" in text and "never to the Family" in text
+    assert "sample" not in text
     assert line["links"] == [
         (
             reverse("admin:campaign_mail", args=[revision]),
@@ -182,7 +181,7 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
     preview.mail_test_changed = True
     (changed,) = go_live_views._problems(preview)
     assert str(changed["text"]) == (
-        "People or settings changed since the sample: send it again, last of all."
+        "People or settings changed since the test email: send one again, last of all."
     )
     assert changed["links"] == line["links"]
 

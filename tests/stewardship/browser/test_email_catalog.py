@@ -88,8 +88,10 @@ def test_email_tables_name_their_senders_and_offer_actions(
     visible(spare.get_by_role("button", name="Delete Please respond (copy 2)"))
     visible(spare.get_by_role("checkbox", name="Select Please respond (copy 2)"))
     visible(other.get_by_role("button", name="Delete Last call"))
-    # The test page stays a link, named for its email.
-    test = spare.get_by_role("link", name="Preview and send test Please respond")
+    # The test page stays a link, named for its email; in Testing one that no
+    # schedule sends has no test, so its link promises none (#4168).
+    test = spare.get_by_role("link", name="Preview Please respond (copy 2)", exact=True)
+    visible(used.get_by_role("link", name="Preview and send test Please respond"))
     assert test.get_attribute("href") == "/campaign-mail"
     # The Actions column comes last.
     header = page.get_by_role("table", name="Reminder").locator("thead th")

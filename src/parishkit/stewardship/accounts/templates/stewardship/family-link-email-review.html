@@ -14,6 +14,6 @@
 {% endcomment %}{% translate "Send 1 test email" as accept %}<div data-review-answer data-review-done="{% translate "Test email requested at {time}. Look in the Testing recipient's inbox." %}" data-review-accept="{{ accept }}">
 <p id="family-link-email-nothing"><strong>{% translate "Nothing goes to the Family." %}</strong></p>
 <p id="family-link-email-summary">{% if family.name %}{% blocktranslate with name=family.name recipient=testing_recipient trimmed %}The invitation for <strong>{{ name }}</strong> goes to <strong>{{ recipient }}</strong>.{% endblocktranslate %}{% else %}{% blocktranslate with family_duid=family.duid|duid recipient=testing_recipient trimmed %}The invitation for Family DUID {{ family_duid }} goes to <strong>{{ recipient }}</strong>.{% endblocktranslate %}{% endif %}</p>
-<p>{% translate "The Family code in it is real and keeps working after go-live, so keep that inbox private and delete the email afterwards. This test doesn't count for go-live." %}</p>
+<p>{% translate "The Family code in it is real and keeps working after go-live, so keep that inbox private and delete the email afterwards. Once delivered, it counts as the test that going live needs, until the next change to people or settings." %}</p>
 {% if unavailable %}<p data-review-unavailable>{{ unavailable }}</p>{% else %}{% url 'admin:family_link_email' as apply_url %}{% reviewapply id="family-link-email-dialog-apply" url=apply_url confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}{% endif %}
 </div>
