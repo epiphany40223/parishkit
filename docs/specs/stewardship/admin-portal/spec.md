@@ -6584,6 +6584,10 @@ passed: Reminder (First reminder).") and says when it goes out:
   Family gets only one: the Initial invitation, or else the latest reminder
   ([missed emails](../background-processing/spec.md#schedule-replacement-and-removal)).
   An email whose Production send was stopped is not counted.
+- The notice of a reminder that goes out adds "A reminder doesn't go to a Family
+  that a later reminder has reached, or may have."
+  ([An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)),
+  without counting them.
 - When the Initial invitation's send was stopped, the notice of a reminder
   adds that Families the invitation did not reach get no reminder (in
   Testing, none in Testing).
@@ -7323,8 +7327,10 @@ and the schedules the new text switches at once, in sending order and named
 as Dates and mail schedules names them (Reminder 1, Reminder 2, ...). Apply
 switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
-sent: Families who already got it are not sent it again. A schedule whose
-send failed for every Family stays with the others, since nobody got it.
+sent: Families who already got it are not sent it again. When a reminder is
+listed there, the group adds that a reminder doesn't go to a Family that a later
+reminder has reached, or may have, also when nobody is left to get it. A schedule
+whose send failed for every Family stays with the others, since nobody got it.
 The section says that the change waits while an email of one of them is still
 being sent or marked Not sure it arrived. After Apply, Change status
 [says so too](../ui-conventions/spec.md#review-apply-and-change-status).
@@ -10211,7 +10217,8 @@ its outbox message state, or, before preparation, by its occurrence:
   [stopped the send](#stop-this-send) (`send_stopped`).
 - **Not needed** (shown when non-zero): skipped, coalesced or cancelled for
   any other reason, such as the Family having responded, a later email
-  replacing this one, or the campaign closing.
+  replacing this one, a later reminder having reached the Family first
+  (`later_reminder`), or the campaign closing.
 
 The total is sent, failed, uncertain and remaining; the other
 categories are shown beside it, not in it. The scheduler plans Families a
@@ -10519,9 +10526,10 @@ emailed, not responded, no fulfillment or restore hold of the schedule and,
 for a reminder, invitation delivered and not in the Reminder WorkGroup. For
 a stopped reminder (whose Send to the rest is due at once) the invitation
 must also have been delivered before the stopped reminder's time: a
-Family whose invitation came later skips that reminder. A stopped
-reminder re-dated to a later time instead is owed by the normal rules
-([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
+Family whose invitation came later skips that reminder. So does a Family that
+[a later reminder](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)
+has reached. A stopped reminder re-dated to a later time instead is owed by
+the normal rules ([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
 
 **Preview, then confirm, in place.** The button asks for a preview and
 changes nothing. The preview is of the send the line names (the same
@@ -10554,7 +10562,8 @@ focus. The panel's polling never replaces it. In this order it says:
   Families. They get only the reminders still to come, after the
   invitation." ([Reminders already sent](../background-processing/spec.md#reminders-already-sent));
   for a reminder, "Families whose invitation reached them after this
-  reminder's time skip it." (they are not in the count);
+  reminder's time skip it. So do Families that a later reminder has reached, or
+  may have." (none of them is in the count);
 - in Testing, "Testing mode: these emails go only to the Testing
   recipient.";
 - while mail is paused, "Mail is paused, so these emails wait until it
@@ -11677,6 +11686,10 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     email that no address has. While the
     Family is missing the page says to check its record in ParishSoft, and
     doesn't say to give it the code, which opens nothing then.
+  - **A reminder that a later one overtook** (`later_reminder`,
+    [An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)):
+    "This email was cancelled before it was sent: a later reminder had reached
+    the Family, or may have. Nothing is left to do."
 
 Reporting a bounce redraws only its own panel, so a delivered email's
 outcome panel names the newly set-aside address the next time the page is
@@ -11764,7 +11777,8 @@ accept and confirm_unsent only, as for a chosen-Family test).
       sent** (`confirm_unsent`). For an invitation or a reminder the answer
       says what can still send it, unless the Family has answered, the
       campaign has ended or the Family skips this reminder
-      (`invitation_after_reminder`), since the Family is still owed it:
+      (`invitation_after_reminder` or `later_reminder`), since the Family is
+      still owed it:
       [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
       or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
       For a report whose Yes is available it says how the report comes
@@ -11835,9 +11849,9 @@ that applies:
 | `task_running` | Its latest background task has not failed | This email's background task has not finished, so it can be answered once it has. |
 | `notice_held` | A notice or Ministry leader email; the deployment has no active configuration, or a restore is under review | This email can be settled once the system's setup is active and no restore is waiting for review. |
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
+| `later_reminder` | A reminder; a later reminder of the same campaign, mode and Production cycle was delivered to the Family, is being sent or has an unknown delivery | A later reminder has reached this Family, or may have, so this earlier one is not sent again. |
 | `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
-| `later_reminder` | A reminder; a later reminder of the same campaign, mode and Production cycle was delivered to the Family, is being sent or has an unknown delivery | A later reminder has reached this Family, or may have, so this earlier one is not sent again. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
@@ -11846,7 +11860,9 @@ that applies:
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-From `send_stopped` on they apply only to the send-again answers.
+From `later_reminder` on they apply only to the send-again answers.
+`later_reminder` is read before `send_stopped`, since Send to the rest, which the
+stop's words name, leaves that Family out.
 `change_waiting` never applies to an email that is Not sure it arrived: Yes to
 "Send it again?" is one way to settle the email that holds the change. The server
 looks again under the work order and refuses the retry with those words (409;
@@ -11891,11 +11907,11 @@ earlier reminder would arrive out of order, which "Send again" on a
 [held email](#restore-release) refuses by the same rule. A later reminder whose
 arrival is not sure counts, as it does there: at worst the Family misses an
 older reminder. Once that one is recorded as not sent, or if it failed, the
-earlier one can be sent again. This covers sending again on Sent mail only: a
-corrected text or [Send to the rest](#send-to-the-rest) still sends the earlier
-one after the later. "I can't tell yet" therefore says to leave the email so
-unless mail is paused or halted or a corrected text waits, and then to answer
-No. The
+earlier one can be sent again. A corrected text or
+[Send to the rest](#send-to-the-rest) doesn't send it either
+([An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)),
+so "I can't tell yet" says of it what it says of `invitation_after_reminder`: the
+email isn't sent again anyway. The
 others but `recipient_leaving` and `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
@@ -15267,7 +15283,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the server's disk is nearly full (`disk_nearly_full`, [#3768](https://github.com/epiphany40223/parishkit/issues/3768)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | the server's disk is low (`disk_low`); an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the server's disk is nearly full (`disk_nearly_full`, [#3768](https://github.com/epiphany40223/parishkit/issues/3768)); the server's clock was set back (`clock_set_back`, [#4141](https://github.com/epiphany40223/parishkit/issues/4141)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | the server's disk is low (`disk_low`); an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
 
 **Take a backup now** and **Turn off debug logging** have regions that are
 always drawn, whatever the tile's state, and never removed. Take a backup
@@ -15459,6 +15475,19 @@ in registry order, so the page and Home cannot disagree.
   - The page itself writes no log entry and opens no incident; only a reading
     that fails has a line, in web's process log. It ends once enough space is
     free.
+- **The server's clock was set back**
+  ([#4141](https://github.com/epiphany40223/parishkit/issues/4141)).
+  `clock_set_back` ("The server's clock was set back") is an error while its
+  [incident](../background-processing/spec.md#the-servers-clock-was-set-back)
+  is open, listed after the disk. The sentence says by about how many minutes
+  (from two hours on: hours; from two days on: days), and asks first for the server
+  operator to check the server's date and time. Then it says what holds if they are
+  wrong (no sign-in with Google, email can be refused, correct them) and if they are
+  right (when queued work and email start again), after a step of more than a day
+  that waiting is not enough, and that the Family form keeps working.
+  - Both figures come from one query, made only while the incident is open. Once
+    the clock has caught up the line is gone, up to a minute before the incident
+    ends.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to

@@ -246,7 +246,9 @@ def candidates(kind):
         MESSAGE_STOPPED_SQL,
     )
     from parishkit.stewardship.campaigns.models import Campaign
-    from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
+    from parishkit.stewardship.campaigns.restore_review import (
+        MESSAGE_OVERTAKEN_SQL,
+    )
 
     from .models import TaskRun
 
@@ -282,13 +284,15 @@ def candidates(kind):
         # The same per-message admission the message's page reads, which
         # also offers no resend of a stopped send's email (#531), of a
         # reminder the Family skips (#2563) or of an overtaken one (#4143).
-        rows = rows.exclude(Exists(overtaken_reminder(OuterRef("pk")))).annotate(
+        rows = rows.annotate(
             can_retry=RawSQL(
                 "stewardship_delivery_retry_admitted_v1(stewardship_outbox_message.id)"
                 " AND NOT "
                 + MESSAGE_STOPPED_SQL.format(message="stewardship_outbox_message.id")
                 + " AND NOT "
-                + MESSAGE_LATE_SQL.format(message="stewardship_outbox_message.id"),
+                + MESSAGE_LATE_SQL.format(message="stewardship_outbox_message.id")
+                + " AND NOT "
+                + MESSAGE_OVERTAKEN_SQL.format(message="stewardship_outbox_message.id"),
                 (),
             )
         )

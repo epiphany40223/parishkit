@@ -1051,7 +1051,8 @@ the top what happened and what to check, and asks one question
        paused campaign can then resume. You can still send it again later
        from its page, under the ordinary rules. An invitation or reminder
        can also go to that Family again once its text is corrected, or with
-       **Send to the rest**.
+       **Send to the rest**, but a reminder no longer once a later one has
+       reached the Family.
    - **I can't tell yet** → **Save note**: the message stays unresolved,
      blocks schedule edits for its occurrence and stays listed until you
      answer again. Leave it so until somebody can look in the email log.
@@ -1067,10 +1068,8 @@ the top what happened and what to check, and asks one question
      holds with **No**, also when the message only holds up **Send to the
      rest**: that then emails this Family too, at worst a second time. Where
      the Family has answered or can no longer be emailed, the campaign has
-     ended, or the Family skips this reminder, **No** sends nothing and
-     frees the others. Where the Family has a later reminder, **No** also
-     frees the others; only a corrected text or **Send to the rest** then
-     sends it the earlier one. For any other reason, look in the email log.
+     ended, or the Family skips this reminder or has a later one, **No** sends
+     nothing and frees the others. For any other reason, look in the email log.
 
      The same holds for an email that is not to a Family
      ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)), while

@@ -914,6 +914,12 @@ FROZEN = {
     "0293_report_prior_answers.sql": (
         "08b5cf99f3e6de2ae01e4163a6b7e461700ac91e184fb65bc4b3555ec53996b6"
     ),
+    "0294_later_reminder.sql": (
+        "e40b964b80dc417b73194a4b862f38dcad09e5a2abfa87d5dfe975f3f6a33afa"
+    ),
+    "0295_clock_alert.sql": (
+        "40025a90b9d16bb8fc9f3b8ab8ed8c018e3acbfe29b7a71576f5efb88e84996d"
+    ),
 }
 
 

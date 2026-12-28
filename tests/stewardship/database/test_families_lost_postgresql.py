@@ -48,7 +48,7 @@ from parishkit.stewardship.source.loading import DERIVED_COUNTS
 from parishkit.stewardship.source.models import SourceSnapshot
 
 from .campaign_builders import add_draft
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, newest_kinds
 from .source_builders import configured
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES
@@ -452,8 +452,13 @@ OLDER = {
     "level": LEVEL.replace("('WARNING'::varchar)::text, ", ""),
     **{name: definition_before(NUMBER, name) for name in FUNCTIONS},
 }
-# What a fresh install ends with, also once a later file replaces a function.
-NEWEST = [KINDS, SHAPE, LEVEL, *(definition_before("9999", name) for name in FUNCTIONS)]
+# What a fresh install ends with, also once a later file replaces an object.
+NEWEST = [
+    newest_kinds(),
+    SHAPE,
+    LEVEL,
+    *(definition_before("9999", name) for name in FUNCTIONS),
+]
 
 
 def execute(*statements):

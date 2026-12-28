@@ -51,7 +51,7 @@ from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
 from ..log_samples import sample as log_sample
 from .cleanup_builders import queued, run
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, newest_kinds
 from .task_logins import task_login
 from .test_backup_postgresql import recorded
 from .test_hide_gone_members_postgresql import SCHEMA_FILES
@@ -514,13 +514,14 @@ def before_upgrade():
     try:
         yield lambda: execute(FROZEN)
     finally:
-        # What a fresh install has: a later file (0288) admits one more kind,
+        # What a fresh install has: later files (0288, 0295) admit more kinds,
         # and any later file may replace a function.
         later = (SCHEMA_FILES / "migrations/0288_families_lost.sql").read_text("utf-8")
         start = later.index("ALTER TABLE public.")
         execute(
             CONSTRAINTS,
             later[start : later.index("-- The state trigger, copied")],
+            newest_kinds(),
             *(definition_before("9999", name) for name in FUNCTIONS),
         )
 
