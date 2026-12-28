@@ -26,6 +26,10 @@ WHITESPACE = (
     + "\u2028\u2029\u202f\u205f\u3000"
 )
 
+# How mail addresses a Family with no name at all in ParishSoft: "Dear Family:"
+# in email, and "Family" on an envelope (#4077).
+UNNAMED_FAMILY = "Family"
+
 
 def _text(values, key):
     """A stripped source string, or an empty string for missing/non-text."""

@@ -32,10 +32,12 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from parishkit.stewardship.source.family_names import (
+    UNNAMED_FAMILY,
     family_heads_name,
     heads_salutation_name,
 )
 from parishkit.stewardship.source.source_status import (
+    NAME_NOT_RECORDED,
     STATUS_HEADING,
     family_status,
     source_status_label,
@@ -84,6 +86,9 @@ POSTAL_HEADINGS = (
     EMAIL_HEADING,
 )
 UNADDRESSED_DETAIL = "Rows with no usable mailing address (address columns blank)"
+# Only in a file that has such a row (#4077): its Family column says
+# NAME_NOT_RECORDED, so Staff can find it before the letters are printed.
+UNNAMED_DETAIL = f'Rows with no name in ParishSoft (Addressee is "{UNNAMED_FAMILY}")'
 ADDRESS_DETAIL = "Addresses"
 # The one wording of the postal list's limit (#4043): the page's tip, the postal
 # file's details and both help topics say it. No ParishSoft read returns a
@@ -167,6 +172,18 @@ def head_names(heads, surname=""):
     Williams"), or "" without heads; see ``heads_salutation_name``. Heads of
     the Family ``surname`` come first (#2320)."""
     return heads_salutation_name(heads, surname=surname or "")
+
+
+def addressee(heads, family_name):
+    """Who a letter is addressed to: the heads, else the Family by its name.
+
+    A Family with no name at all is ``UNNAMED_FAMILY``, as email greets it,
+    never the words that say its name is missing, which would be printed on
+    the envelope (#4077).
+    """
+    return head_names(heads, family_name) or (
+        UNNAMED_FAMILY if family_name == NAME_NOT_RECORDED else family_name
+    )
 
 
 def _zip(address):
@@ -292,7 +309,7 @@ def directory_document(
 
     postal = parameters["postal"]
     title = "Postal mail merge" if postal else "Family-code directory"
-    rows, unaddressed = [], 0
+    rows, unaddressed, unnamed = [], 0, 0
     if postal:
         headings = POSTAL_HEADINGS
         for item in payload["rows"]:
@@ -304,9 +321,10 @@ def directory_document(
                 ]
                 lines = [line for line in lines if line]
                 lines += [""] * (3 - len(lines))
+                unnamed += not heads and item["family_name"] == NAME_NOT_RECORDED
                 # Addressee, Address line 1-3, City, State, ZIP.
                 mailing = (
-                    heads or item["family_name"],
+                    addressee(item["heads"], item["family_name"]),
                     *lines,
                     _clean(address.get("primaryCity")),
                     _clean(address.get("primaryState")),
@@ -391,6 +409,7 @@ def directory_document(
         *(
             (
                 (UNADDRESSED_DETAIL, f"{unaddressed:,}"),
+                *(((UNNAMED_DETAIL, f"{unnamed:,}"),) if unnamed else ()),
                 (ADDRESS_DETAIL, ADDRESS_NOTE),
             )
             if postal

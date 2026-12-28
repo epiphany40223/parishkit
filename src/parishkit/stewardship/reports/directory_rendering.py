@@ -16,6 +16,7 @@ from .directory_documents import (
     COUNTED_DETAIL,
     HEAD_EMAILS_DETAIL,
     UNADDRESSED_DETAIL,
+    UNNAMED_DETAIL,
 )
 from .information_rendering import information_xlsx
 
@@ -136,6 +137,8 @@ def directory_frame(document):
             f" · {details[UNADDRESSED_DETAIL]} with no usable mailing address "
             "(address left blank)"
         )
+        if UNNAMED_DETAIL in details:
+            counts += f" · {UNNAMED_DETAIL}: {details[UNNAMED_DETAIL]}"
     lines = [f"{counts} · Filters: {details['Filters applied']}"]
     if document.postal:
         lines.append(details[ADDRESS_DETAIL])

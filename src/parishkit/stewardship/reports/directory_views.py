@@ -73,7 +73,7 @@ from .directories import (
     staff_entered,
     testing_codes_context,
 )
-from .directory_documents import ADDRESS_NOTE, head_names
+from .directory_documents import ADDRESS_NOTE, addressee
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .read_admission import admit_report_read
@@ -214,9 +214,7 @@ def _mailing_rows(rows):
     "By postal mail only" Families (#951).
     """
     for row in rows:
-        row["addressee"] = (
-            head_names(row["heads"], row["family_name"]) or row["family_name"]
-        )
+        row["addressee"] = addressee(row["heads"], row["family_name"])
 
 
 def _column_count(postal, dates, counts, checks, *, testing=False, code=True):

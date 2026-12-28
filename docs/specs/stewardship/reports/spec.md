@@ -3062,7 +3062,11 @@ State, ZIP (with its +4 extension when present), Family code and Family head
 emails (as in the [Campaign Family directory](#campaign-family-directory) export). Addressee and
 Family heads join the active heads' names naturally ("Aaron and Isabelle
 Williams" when they share a surname, "Aaron Williams and Isabelle Smith"
-otherwise); Addressee falls back to the Family name. The file has exactly the
+otherwise); Addressee falls back to the Family name. For a Family with no name
+at all in ParishSoft, Addressee is "Family", as email greets it ("Dear Family:"),
+never the Family column's "Name not recorded in ParishSoft"
+([#4077](https://github.com/epiphany40223/parishkit/issues/4077)); the file's
+report details count such rows when there are any. The file has exactly the
 rows the filters list on the page. In a file captured before #951, a Family
 without a usable mailing address keeps its row: its Addressee, Address line
 1–3, City, State and ZIP are blank (never a partial address), and the file's
