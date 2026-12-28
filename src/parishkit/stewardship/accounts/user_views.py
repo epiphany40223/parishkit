@@ -62,6 +62,8 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import read_transaction
+from parishkit.stewardship.observability import debug_swallowed
+from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.contracts import filters
@@ -95,6 +97,9 @@ from .leader_import import imported_ids
 from .leader_import_views import PREFIX as LEADER_PREFIX
 from .leader_import_views import leaders_context
 from .limiting import Counter, LimiterUnavailable
+from .ministries_without_leader import asks_about_ministries
+from .ministry_leaders import read_leader_list
+from .ministry_views import current_catalog
 from .policy import Capability
 from .policy_models import PortalUser
 from .request_patch import build_candidate
@@ -673,11 +678,51 @@ def review_lines(change):
     ]
 
 
-def _review(request, service, actor, configuration, changes, patch):
-    """The signed review of one user change, for the review dialog.
+def _leaders_known(configuration):
+    """Whether the current ParishSoft data can say who leads a Ministry.
 
-    A fragment, not a page: the New or Edit page's script shows it in the
-    shared review dialog, whose Apply posts the signed preview to Users.
+    It takes a current campaign with Ministries of its own and promoted data
+    of the configured organization (``current_catalog``). Until then an
+    address that leads nothing says nothing about the person.
+    """
+    document = configuration.active_configuration.canonical_document
+    values = next(
+        (
+            row["values"]
+            for row in document["sections"].get("campaigns", [])
+            if row["id"] == str(configuration.current_campaign_id)
+        ),
+        None,
+    )
+    return (
+        asks_about_ministries(values)
+        and bool(values["ministry_duids"])
+        and current_catalog(document, SourceCurrent.objects.first()) is not None
+    )
+
+
+def _leads_none(request, email):
+    """Whether the address leads none of the campaign's Ministries (#4054).
+
+    Asks the leaders list the Ministries page's tabs show, so nothing here
+    restates who leads what: an address is listed when any Member who leads a
+    Ministry lists it. The list's definer records its own audit event, so call
+    this outside a read-only snapshot. It only informs: a list that can't be
+    read says nothing, but a refused session raises.
+    """
+    try:
+        listed = read_leader_list(request.session.session_key)
+    except DatabaseError:
+        debug_swallowed("Ministry leader list unavailable for a new user")
+        return False
+    return all(row["email"] != email for row in listed.rows)
+
+
+def _review(service, actor, configuration, changes, patch):
+    """The signed review of one user change: user-review.html's context.
+
+    That is a fragment, not a page: the New or Edit page's script shows it in
+    the shared review dialog, whose Apply posts the signed preview to Users.
     """
     base = service.store.active()
     if base is None or base.digest != configuration.active_configuration.digest:
@@ -686,17 +731,13 @@ def _review(request, service, actor, configuration, changes, patch):
     # installer would refuse is refused here, before anything is signed.
     build_candidate(base, patch, candidate_id=uuid4())
     (change,) = changes
-    return render(
-        request,
-        "stewardship/user-review.html",
-        {
-            "change": change,
-            "lines": review_lines(change),
-            "preview": sign_preview(
-                actor=actor, configuration=configuration, patch=patch, salt=SALT
-            ),
-        },
-    )
+    return {
+        "change": change,
+        "lines": review_lines(change),
+        "preview": sign_preview(
+            actor=actor, configuration=configuration, patch=patch, salt=SALT
+        ),
+    }
 
 
 def _entry(request, service, actor, user_id=None):
@@ -792,11 +833,20 @@ def _entry(request, service, actor, user_id=None):
         if new and (state := versions.address(changes[0].email)) is not None:
             raise added(state)
         try:
-            return _review(request, service, actor, configuration, changes, patch)
+            review = _review(service, actor, configuration, changes, patch)
         except ConfigError:
             raise UserFacingError(
                 MESSAGES["invalid"], fix=_("Nothing was changed.")
             ) from None
+        change = review["change"]
+        ask = (
+            new
+            and change.after["role"] == "ministry_leader"
+            and _leaders_known(configuration)
+        )
+    # After the snapshot: reading the leaders records an audit event.
+    review["leads_none"] = ask and _leads_none(request, change.email)
+    return render(request, "stewardship/user-review.html", review)
 
 
 def _answer(request, user_id=None):

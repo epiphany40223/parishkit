@@ -105,8 +105,14 @@
 .setup-steps [aria-current="step"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* The reserved status line under the stepper (review-outcome.html) that a
-   step reached from a review's Apply fills. */
-.setup-stepper + .review-outcome { margin: var(--s1) 0 0; }
+   step reached from a review's Apply, or from a direct save, fills. It keeps
+   two lines (three on a phone), empty or not, since a save of Campaign
+   settings names the Ministries it removed and added (#4054). It takes the
+   page's whole width, so that a desktop shows five names; what does not
+   fit is cut short there and whole in the shared tip (data-clip-tip), so it
+   never moves the page (UI-R-011, UI-R-030). */
+.setup-stepper + .review-outcome { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2lh; max-width: none; margin: var(--s1) 0 0; white-space: normal; }
+@media (max-width: 40rem) { .setup-stepper + .review-outcome { -webkit-line-clamp: 3; min-height: 3lh; } }
 
 /* ---- The load notice under the stepper (campaign-stepper.html) ----------- */
 

@@ -88,6 +88,36 @@ def display_value(key, value, *, ministries=(), funds=()):
     return str(value)
 
 
+# How many Ministries the saved line names in each list (#4054).
+NAMED_MINISTRIES = 5
+
+
+def ministries_words(removed, added):
+    """What a saved change took out of the campaign's Ministries and put in.
+
+    ``removed`` and ``added`` are display names; each list is named in name
+    order, up to ``NAMED_MINISTRIES`` and then "and N more". What left comes
+    first, since a slip there is the one nobody else sees. None when neither
+    has any. Plain text: whoever draws it escapes it.
+    """
+    if not removed and not added:
+        return None
+
+    def named(names):
+        """One list in words."""
+        names = sorted((str(name) for name in names), key=str.casefold)
+        shown = ", ".join(names[:NAMED_MINISTRIES])
+        more = len(names) - NAMED_MINISTRIES
+        if more > 0:
+            return _("%(names)s and %(count)s more") % {"names": shown, "count": more}
+        return shown or _("none")
+
+    return _("Ministries removed: %(removed)s. Ministries added: %(added)s.") % {
+        "removed": named(removed),
+        "added": named(added),
+    }
+
+
 def describe_changes(before, after, *, ministries=(), funds=()):
     """The receiving template escapes labels and values; none are marked safe."""
     return [

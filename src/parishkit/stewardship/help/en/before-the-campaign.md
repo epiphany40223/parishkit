@@ -8,7 +8,7 @@ roles: [administrator]
 phase: before
 steps:
   set-up: The setup wizard walks through each connection.
-  people: Administrators, Staff and Ministry leaders.
+  people: Administrators and Staff.
   create: Census, Ministries, a pledge and additional information.
   dates: The invitation, each reminder and the report emails.
 ---
@@ -39,13 +39,8 @@ on [Parish settings](page:parish_settings), its
 ## Add the people who use the portal {#people}
 
 On [Users](page:users), choose **New user** to add Administrators and Staff.
-On its Leaders to add tab, tick the Ministry leaders ParishSoft lists and
-choose **Import selected**. If one isn't listed, see
-[A leader is missing](help:ministries#missing).
-
-Email the leaders how to sign in once the campaign is live. In Testing mode
-that email goes to the [Testing recipient](help:glossary#testing-recipient),
-not to them.
+Ministry leaders come [later](help:before-the-campaign#choices), once the campaign
+has its Ministries.
 
 Each person signs in with a Google Account for their own address.
 [Signed-in sessions](page:signed_in_sessions) shows who is signed in now.
@@ -71,6 +66,11 @@ there.
   [Campaign settings](page:campaign_settings).
   [Ministries](page:ministries) lists every Ministry, and who leads each of
   this campaign's.
+- Then add their leaders: on the Leaders to add tab of [Users](page:users), tick
+  the leaders ParishSoft lists and choose **Import selected**. If one isn't
+  listed, see [A leader is missing](help:ministries#missing). Email them how to sign
+  in once the campaign is live: in Testing mode that email goes to the
+  [Testing recipient](help:glossary#testing-recipient).
 - [Share options](page:share_settings) are the ways a Family can say it will
   give its pledge.
 - Families in the [No-reminders WorkGroup](page:reminder_workgroup) get no

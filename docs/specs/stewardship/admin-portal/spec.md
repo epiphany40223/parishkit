@@ -4873,7 +4873,12 @@ with a line that says why only Staff and Administrators can review its
 requests: "No leader with a usable email in ParishSoft" when none of its
 leaders has a usable email address (Ministry requests' "No leader"), so
 importing would not help, or "No leader is a user" otherwise. Ministry
-sorts (the default); the table has no count column.
+sorts (the default); the table has no count column. One line above it counts,
+over every page of the table, the Ministries that nobody leads: "Ministries
+without a leader in ParishSoft: 12 of 71.", or "Every Ministry here has a leader
+in ParishSoft." It counts exactly the rows that say "No leader in ParishSoft",
+in every campaign state, and an empty table has no such line
+([#4054](https://github.com/epiphany40223/parishkit/issues/4054)).
 
 With no current campaign, or one that does not ask about Ministries, both
 tabs say that nobody leads a Ministry and why. Both tables are shared
@@ -6960,7 +6965,8 @@ notice under the changes:
 
 It is a plain notice in every case, since the change can be undone
 ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)). A direct save in
-the campaign wizard shows no review, so nothing is counted for it.
+the campaign wizard shows no review, so nothing is counted for it; the help
+sends the reader to Leaders by Ministry instead.
 
 It compares the campaign's settings now with all those under review, so a
 draft's Ministries changed in the same review count too. It names nobody,
@@ -8010,7 +8016,22 @@ once the first change moved the version. The status line after the row says
 "Saving…", then the change's progress, and once the change is applied the
 next step not done yet opens, its status line saying what was saved and
 when ("Share options saved. Applied at 3:04 PM."), and, after Financial
-stewardship was turned off, "Its share options were removed.". A change
+stewardship was turned off, "Its share options were removed.". When Campaign
+settings' save changed the Included Ministries, the line also names them, since
+no review did: "Ministries removed: Choir. Ministries added: none."
+([#4054](https://github.com/epiphany40223/parishkit/issues/4054)). The server
+compares the change with the version it was made on; each list is in name order,
+up to five names and then "and 3 more"; a Ministry gone from ParishSoft keeps
+its last known name; and a save that leaves the list as it was says nothing of
+it. Change status says the same sentence for any applied change of the
+campaign's Ministries. The line under the stepper keeps two lines (three on a
+phone), empty or not, so its words move nothing. Words that don't fit are whole
+in the shared tip of a
+[cut-short value](../ui-conventions/spec.md#table-fit-and-row-height): it opens
+as the step does, since focus is on the line, closes when the reader moves on,
+and opens again on hover, focus and tap. If the names can't be read, Change
+status and the line leave the sentence out and still say the change was applied.
+A change
 that is recorded but not applied (not yet, failed or cancelled) says so
 with a link to its status, and the form keeps the values typed, at the
 version they came from, with only a new request key, so a retry is a
@@ -11978,7 +11999,8 @@ the button reads **Add the user** and its dialog, "Add this user?", is a
 value is on the form behind it: one sentence says the user is added and can
 then sign in with the account of that address, and the dialog adds only the
 same warning notice when the new user is an Administrator or a designated
-Staff user. On both, the notice that says what access is given has the
+Staff user, or a plain note when a new Ministry leader leads nothing (below). On
+both, the notice that says what access is given has the
 warning icon (a [recorded exception](../ui/spec.md#exceptions)) and is part
 of the dialog's description, so it is heard as the dialog opens
 ([#3806](https://github.com/epiphany40223/parishkit/issues/3806)). The
@@ -11989,6 +12011,22 @@ Edit's Save is unavailable until a value changes, and once the change is applied
 the reader returns to Users, whose status line says what was applied. An unknown
 `<user>` (for example, one deleted meanwhile) is refused, even from an old
 link.
+
+**A new Ministry leader who leads nothing**
+([#4054](https://github.com/epiphany40223/parishkit/issues/4054)). Adding a user
+makes nobody a leader: ParishSoft does. When New user's role is Ministry leader
+and the address leads none of the campaign's Ministries, the confirmation adds:
+"In the latest ParishSoft data, this address leads none of this campaign's
+Ministries, so this person would see no requests. ParishSoft says who leads: give
+them a leader role there, with this address, then refresh." It only informs, and
+is part of the dialog's description. The answer comes from the same read as
+[Leaders by Ministry](#ministry-leaders-tabs)
+(`stewardship_ministry_leader_list_v1`, which records
+`ministry_leaders_listed`), so each address of a leader counts, and a shared
+address counts when any of its Members leads. Nothing is said, and the leaders
+aren't read, while it can't be known: no ParishSoft data of the configured
+organization, no current campaign that asks about Ministries, or none chosen yet.
+A list that can't be read says nothing either.
 
 **Two Administrators at once**
 ([#4002](https://github.com/epiphany40223/parishkit/issues/4002)). New user, Edit
@@ -12384,7 +12422,9 @@ every leader with an email address is a user already. While nobody in
 ParishSoft holds one of the campaign's leader roles in its Ministries, they
 say that instead, and the row names the roles and what to do: give them in
 ParishSoft, refresh, and look at Leaders by Ministry
-([#3891](https://github.com/epiphany40223/parishkit/issues/3891)). The
+([#3891](https://github.com/epiphany40223/parishkit/issues/3891)). With no
+current campaign that asks about Ministries nobody can lead one yet, and they say
+that ([#4054](https://github.com/epiphany40223/parishkit/issues/4054)). The
 **Import Ministry leaders** review, shown in the
 [review dialog](../ui-conventions/spec.md#review-dialog), lists each chosen person as a new user
 with the role Ministry leader and their default Name, and lists separately

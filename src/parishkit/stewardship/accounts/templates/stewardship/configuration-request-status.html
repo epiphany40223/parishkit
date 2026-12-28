@@ -22,6 +22,10 @@
   on a step's sub-page (an email's editor, a mail schedule) links "Return to"
   that step (#1404); any other links "Continue to the next step", the next
   step not done yet.
+  A change of the campaign's Ministries, once applied, is given ministries
+  (configuration_request_reads.ministries_line, #4054): the names it removed
+  and added. A campaign wizard step's direct save reads that sentence for its
+  status line too (ui-v1.js changeStatus, data-change-ministries).
   Change status alone passes cancel (live_end_date.cancel_offer, #2808): for
   a stuck live end-date change ("offer"), Cancel this change, which opens
   the page's confirmation dialog (configuration-request.html). It is a kept
@@ -44,7 +48,8 @@
 {% endcomment %}<section class="panel" role="status" aria-live="polite" data-live-status="configuration"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-state="{{ receipt.state }}"{% if receipt.state != 'applied' and receipt.state != 'failed' and receipt.state != 'cancelled' %} data-live-pending data-live-running{% endif %}>
 {% if receipt.state == 'applied' %}
   <h2 class="live-done">{% if author %}{% translate "Applied: the change is saved" %}{% else %}{% translate "Applied: your change is saved" %}{% endif %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
-{% elif receipt.state == 'failed' or receipt.state == 'cancelled' %}
+{% if ministries %}  <p data-change-ministries>{{ ministries }}</p>
+{% endif %}{% elif receipt.state == 'failed' or receipt.state == 'cancelled' %}
   <h2 class="live-failed">{% translate "Not applied" %}</h2>
   {% if receipt.refusal %}<p>{{ receipt.refusal }} {% translate "Nothing was changed. If the end date still needs to change, review it again on" %} {% menu_link "campaign_settings" _("Campaign settings") %}.</p>
   {% elif receipt.failure_code == 'invalid_candidate' %}<p>{% translate "This change could not be applied because it did not pass validation against the saved settings. Nothing was changed. Start the change again; if it keeps failing, check" %} {% menu_link "logs" _("System logs") %}.</p>

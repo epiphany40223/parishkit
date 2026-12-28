@@ -10,7 +10,8 @@ phase: any
 
 This page follows one settings change. Some pages link it as “See the change's
 status”. It updates by itself, and the change is not saved until the page says
-it is applied, usually within a few seconds.
+it is applied, usually within a few seconds. When a change to the campaign's
+Ministries is applied, the page names those it removed and added.
 
 When it says **Not applied**, it says why, and nothing was changed. The reason
 can be that your account may no longer make the change. If the change did not

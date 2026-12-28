@@ -233,7 +233,9 @@ def components(context, admin):
         f"{PAGE}?tab=catalog": render({"tab": "catalog"}, catalog),
         f"{PAGE}?tab=leaders": render({"tab": "leaders"}, with_leaders),
         f"{PAGE}?tab=by-ministry": render(
-            {"tab": "by-ministry"}, {"coverage": coverage_table()}
+            {"tab": "by-ministry"},
+            # Youth group (``coverage_table``).
+            {"coverage": coverage_table(), "unled": 1},
         ),
         SORTED: render(
             {"tab": "leaders"},

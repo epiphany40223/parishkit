@@ -565,7 +565,8 @@ def test_the_panel_greys_out_a_link_the_menu_greys_out():
     reason = str(menu["entries"]["ministries"].reason)
     assert reason
     assert GREYED.findall(html) == [
-        ("help-users-link-ministries-1-tip", "Ministries", reason)
+        (f"help-users-link-ministries-{number}-tip", "Ministries", reason)
+        for number in (1, 2)
     ]
     assert answer_problems(response) == []
 
@@ -618,7 +619,7 @@ def test_the_panel_reads_the_menu_from_its_own_request(monkeypatch):
     response, _seen = read_topic(monkeypatch, ADMINISTRATOR, "users", **PANEL_READ)
     assert response.status_code == 200
     assert seen == ["/admin/help/users/"]
-    assert len(GREYED.findall(response.content.decode())) == 1
+    assert len(GREYED.findall(response.content.decode())) == 2
     assert answer_problems(response) == []
 
 
@@ -649,8 +650,9 @@ def test_the_open_panels_ids_are_apart_from_the_pages_own():
     content = '<p>{% menu_link "ministries" "Ministries" %}</p>'
     page = drawn("admin-page.html", content, chrome() | menu)
     topic = panel_topic("users", menu).content.decode()
-    (own,), (inside,) = GREYED.findall(page), GREYED.findall(topic)
-    assert own[0] == "ministries-link-tip" != inside[0]
+    (own,), inside = GREYED.findall(page), GREYED.findall(topic)
+    assert own[0] == "ministries-link-tip"
+    assert inside and own[0] not in [tip for tip, _words, _reason in inside]
     ids = re.findall(r'\bid="([^"]+)"', page + topic)
     assert len(ids) == len(set(ids))
 

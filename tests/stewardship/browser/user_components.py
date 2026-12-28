@@ -69,6 +69,9 @@ Users, and ``LEADERS_TAB`` and ``EMAILS_TAB`` after it the other two
   the request's own refusal (``APPLY_REFUSAL``), as a self-demotion is.
   ``NEW_REFUSED_FORM`` serves ``REVIEW_INVALID``'s page as a page of its
   own (#3073).
+- ``NEW_LEADS_NONE``: New user whose Review (``REVIEW_LEADS_NONE``) says that
+  the new Ministry leader's address leads nothing (#4054); ``NO_CAMPAIGN_LIST``:
+  Users with no campaign that asks about Ministries, so nobody to import.
 - ``EDIT_ONLY``: Edit user for the only Administrator: the lower roles are
   unavailable with the reason; ``EDIT_OWN``: the reader's own Edit user
   while another Administrator remains, the same; ``EDIT``: Edit user for
@@ -156,6 +159,9 @@ NEW_TAKEN = "/user-new-taken"
 NAMES = "/user-names"
 NAMES_TAKEN = "/user-names-taken"
 REVIEW_POST = "/user-new/review"
+REVIEW_LEADS_NONE = "/user-new/review-leads-none"
+NEW_LEADS_NONE = "/user-new-leads-none"
+NO_CAMPAIGN_LIST = "/users-no-campaign"
 REVIEW_INVALID = "/user-new/review-invalid"
 REVIEW_STALE = "/user-new/review-stale"
 EDIT_REVIEW = "/user-edit/review"
@@ -555,6 +561,19 @@ def components(context, admin):
         "stewardship/user-review.html",
         {"change": change, "lines": [], "preview": "synthetic-preview"},
     )
+    (leads_none,), _patch = plan_changes(
+        records,
+        [{"email": "n@example.org", "name": "Smith, Ann", "role": "ministry_leader"}],
+    )
+    leads_none_review = render_to_string(
+        "stewardship/user-review.html",
+        {
+            "change": leads_none,
+            "lines": [],
+            "preview": "synthetic-preview",
+            "leads_none": True,
+        },
+    )
     (edited,), _patch = plan_changes(
         records, [{"id": LEADER["id"], "name": "Leader, Lee", "role": "staff"}]
     )
@@ -722,6 +741,15 @@ def components(context, admin):
         NEW_PENDING: _entry(values, records, apply=APPLY_PENDING),
         NEW_INVALID: _entry(values, records, post=REVIEW_INVALID),
         NEW_STALE: _entry(values, records, post=REVIEW_STALE),
+        NEW_LEADS_NONE: _entry(values, records, post=REVIEW_LEADS_NONE),
+        **_pages(
+            NO_CAMPAIGN_LIST,
+            values | {"leaders_no_campaign": True},
+            [ADMIN],
+            refresh=NO_CAMPAIGN_LIST,
+            leaders=[],
+            emails_unavailable=NO_CAMPAIGN,
+        ),
         NEW_REFUSED: _entry(values, records, apply=APPLY_REFUSED),
         NEW_REFUSED_FORM: _entry(
             values,
@@ -848,6 +876,7 @@ def components(context, admin):
                 ),
             ),
             REVIEW_POST: (200, None, review),
+            REVIEW_LEADS_NONE: (200, None, leads_none_review),
             EDIT_REVIEW: (200, None, edit_review),
             PLEDGES_REVIEW: (200, None, pledges_review),
             REVIEW_INVALID: (

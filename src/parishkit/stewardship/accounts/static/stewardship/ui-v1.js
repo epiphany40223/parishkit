@@ -7463,7 +7463,8 @@
     level: refusalLevel(response.status),
     text: refusalMarkup(text) || refusalText(response.status, text),
   });
-  // A change's status page: {state, text} from its data-live-status region,
+  // A change's status page: {state, text} from its data-live-status region
+  // (and ministries, the names an applied change removed and added, or ""),
   // or null for any other page (the change needed no waiting). A region without
   // a state is no change's: a page may watch something else (Updates, #3214).
   const changeStatus = (text) => {
@@ -7474,6 +7475,7 @@
       state: region.getAttribute("data-live-state"),
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
         .map((node) => node.textContent).join(" ")),
+      ministries: squeeze(region.querySelector("[data-change-ministries]")?.textContent || ""),
     };
   };
   const readPage = async (url, init) => {
@@ -7925,8 +7927,10 @@
     const line = id ? document.getElementById(id) : null;
     if (!line) return false;
     line.textContent = text;
-    // One line high: a line cut short is whole in its title.
-    line.title = text;
+    // One line high: a line cut short is whole in its title, or, under the
+    // stepper, in the shared tip (admin-menu-v1.js), which touch and the
+    // keyboard reach too (#4054).
+    if (!line.hasAttribute("data-clip-tip")) line.title = text;
     // A line in a closed <details> shows nobody anything (#3235).
     if (outOfView(line)) return false;
     line.focus({preventScroll: true});
@@ -8774,7 +8778,8 @@
   //   its action row's data-next-url (the next step not done yet, which a
   //   change of the modules can move) and that step opens, its stepper's
   //   status line saying what was saved and when (sessionStorage, as the
-  //   review dialog's return does), and, when Financial stewardship was
+  //   review dialog's return does), the Ministries it removed and added, by
+  //   name (the change's status page says them, #4054), and, when Financial stewardship was
   //   turned off, that the share options were removed (data-direct-removed).
   //   A sub-page's Save and go back (Pages and emails' editor, New and Edit
   //   scheduled email, #1404 PR 4b) opens its step again: its row's
@@ -8989,7 +8994,7 @@
       return;
     }
     const text = [form.dataset.directSaved, fillIn(
-      "Applied at {time}.", {time: clockTime()}), removes && form.dataset.directRemoved]
+      "Applied at {time}.", {time: clockTime()}), status.ministries, removes && form.dataset.directRemoved]
       .filter(Boolean).join(" ");
     const row = document.querySelector("[data-campaign-step-actions][data-next-fixed]");
     const fresh = row ? null : await freshPage(window.location.href);
