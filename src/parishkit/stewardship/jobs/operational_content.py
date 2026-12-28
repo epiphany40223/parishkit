@@ -75,6 +75,8 @@ class IncidentKind(StrEnum):
     # An accepted refresh left many fewer Families in the campaign (#4052;
     # source.families_lost). The one WARNING that is told, once.
     FAMILIES_LOST = "families_lost"
+    # The server's clock was set back (#4141; jobs.clock_health).
+    CLOCK_SET_BACK = "clock_set_back"
 
 
 class IncidentLevel(StrEnum):
@@ -195,6 +197,7 @@ TITLES = MappingProxyType(
         IncidentKind.FAMILIES_LOST: gettext_noop(
             "A ParishSoft refresh left fewer Families in the campaign"
         ),
+        IncidentKind.CLOCK_SET_BACK: gettext_noop("The server clock was set back"),
     }
 )
 
@@ -332,6 +335,19 @@ INSTRUCTIONS = MappingProxyType(
             "System health: its ParishSoft refresh tile says how many there are "
             "and were."
         ),
+        # No apostrophe here either. System health says by how much.
+        IncidentKind.CLOCK_SET_BACK: (
+            "The clock of the server went back by more than five minutes. Ask your "
+            "server operator to check the date and time of the server now. If they "
+            "are wrong, nobody can sign in to this portal with Google, and email can "
+            "be refused, until the operator corrects them, best with time "
+            "synchronization. If they are right, Administrators may have to sign in "
+            "again, and work and email queued before that start again by themselves "
+            "when the clock has caught up. If that takes more than a day, ask your "
+            "server operator for help. The Family form keeps working. Open System "
+            "health: its Version and services tile says by about how much the clock "
+            "went back, and when that work starts again."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -391,6 +407,12 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
         IncidentKind.FAMILIES_LOST: gettext_noop(
             "This warning ends when most of the Families are back, or after a "
             "week. If the campaign loses more Families, a new warning starts."
+        ),
+        IncidentKind.CLOCK_SET_BACK: gettext_noop(
+            "The clock has caught up with the time from before it was set back. "
+            "Work and email that waited for that start again by themselves. If "
+            "nobody has checked the time setting of the server yet, ask your server "
+            "operator to do so."
         ),
         **dict.fromkeys(
             (
@@ -462,6 +484,7 @@ PAGES = MappingProxyType(
         IncidentKind.PURGE_CLEANUP_FAILED: _HEALTH,
         IncidentKind.FAMILY_SUBMIT_FAILED: _VERSION_TILE,
         IncidentKind.DISK_LOW: _VERSION_TILE,
+        IncidentKind.CLOCK_SET_BACK: _VERSION_TILE,
         # Where a person can act: the page with Retry, and the emails that
         # offer Try again now. System health lists both on its Mail tile.
         IncidentKind.MAIL_PREPARATION_FAILED: (

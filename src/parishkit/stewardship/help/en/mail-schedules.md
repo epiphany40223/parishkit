@@ -38,6 +38,9 @@ email now. The review then says when the email goes out. While the campaign is
 sending, that is right after you apply the change, to every Family still owed
 it, and it cannot be recalled.
 
+A reminder doesn't go to a Family that a later reminder has reached, or may
+have. To send it to them too, give it a time that is still ahead.
+
 If you typed the email's text here and a message says that it or other settings
 changed, copy your text before you reload the page. A user or Ministry leader added
 meanwhile doesn't matter.

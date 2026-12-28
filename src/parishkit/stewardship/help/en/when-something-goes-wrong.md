@@ -49,6 +49,10 @@ emails go only to the Testing recipient.
   17 hours they show as Failed.
 - **Emails show Failed:** nothing sends them by itself. Once the cause is fixed,
   [send them again](help:sent-mail#bulk).
+- **An alert says that the clock was set back:** call your IT person at once. If
+  the time is wrong now, nobody can sign in here, and emails can be refused, until
+  it is corrected. If it is right, waiting emails go out by themselves later:
+  [System health](page:system_health) says when. Families can still use the form.
 - **"The mail sender is halted":** call your IT person at once. When the cause is
   fixed, settle each email marked
   [Not sure it arrived](help:when-something-goes-wrong#unsure), then choose

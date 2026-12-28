@@ -3541,7 +3541,9 @@ reaches skips the reminders already sent and gets only those still to
 come, after its invitation. For a reminder sent to the rest, a Family
 whose invitation was delivered at or after the stopped reminder's time is
 not owed it either. Both are in
-[Reminders already sent](#reminders-already-sent). Everything that governs
+[Reminders already sent](#reminders-already-sent). Nor is a Family that
+[a later reminder](#an-earlier-reminder-after-a-later-one) has reached.
+Everything that governs
 any send still applies: the live-delivery pause, the mail halt, the
 rolling daily limit, Testing routing to the Testing recipient, and the
 Production cycle. Sent mail still refuses a per-Family resend of the
@@ -3718,6 +3720,53 @@ time" is the same either way.
 For the reminder's own time the worker, scheduler and mail-dispatch logins
 read which revisions a schedule selected (`stewardship_schedule_selection`,
 identifiers only).
+
+#### An earlier reminder after a later one
+
+A Family that a later reminder has reached, or may have, is no longer owed an
+earlier one ([#4145](https://github.com/epiphany40223/parishkit/issues/4145)).
+Without this rule it would come out of order whenever the earlier one gets a new
+version: its text is corrected, its time is changed to one already past, or it is
+sent to the rest.
+
+- **Which later reminder counts.** The one rule of Sent mail's `later_reminder`
+  ([Resolution questions](../admin-portal/spec.md#resolution-questions),
+  `campaigns/restore_review.py`): another reminder of the campaign, even one
+  removed since, in the same mode and Production cycle, that was delivered to the
+  Family, is being sent or has an unknown delivery. If the later one failed, was
+  stopped before it reached the Family, or is recorded as not sent, the earlier one
+  still goes. So it does to a Family that joined later and got neither.
+- **Which one is later: by the reminders' own times**, the other one's as of the
+  version that reached the Family. A reminder's own time is, as for
+  [a stopped reminder](#reminders-already-sent), the due time of its latest
+  selected revision set ahead, or, when none was, its earliest one's, and never
+  later than its current one's. So a changed text, a time changed to one already
+  past and Send to the rest keep it: an earlier reminder sent to the rest after the
+  later one's time overtakes nothing, and a Family it reached still gets the later
+  one. A reminder moved to a time that is still ahead counts from there: moved past
+  the other one, it is the later one, and goes to everyone who doesn't have it yet.
+- **Of several that wait, the last by own time goes**, and the others coalesce into
+  it ([missed emails](#schedule-replacement-and-removal)). So an email of the later
+  reminder that still waits, for the daily limit, say, isn't replaced by the earlier
+  one sent to the rest meanwhile. Activation catch-up goes by due time, as its
+  database proof does.
+- **Family planning** (`plan_family`) creates no occurrence for such a Family. It
+  skips an existing unused one with the reason `later_reminder`, and dispatch
+  cancels its unsent email, whose page says why. An email in use or not sure to
+  have arrived still holds the Family's other reminders until it is settled: an
+  unused occurrence of the earlier one waits too, and goes if the later one is
+  recorded as not sent. As for
+  a WorkGroup, activation catch-up leaves the reminder to dispatch.
+- **The counts** (`send_progress`'s owed and `owed_afresh` reads) leave the Family
+  out, so the panel's send finishes, and Send to the rest, the review of a changed
+  text, Home's line about a stopped send and the Family's next reminder don't
+  promise it. A skipped occurrence
+  counts as Not needed.
+- **The paused-delivery resume plan** makes nothing for it, and skips an existing
+  occurrence with the same reason (frozen migration 0294).
+
+Planning asks this in one query for each Family with a due reminder to plan, and
+none for any other.
 
 ## Submission confirmation
 
@@ -4148,7 +4197,9 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
-[Families lost in a refresh](#families-lost-in-a-refresh) are told once as well.
+[Families lost in a refresh](#families-lost-in-a-refresh) are told once as well,
+and so is [a clock that was set back](#the-servers-clock-was-set-back), which does
+send its resolved notification.
 Every other kind keeps its backed-off repeats, and its resolved notification
 unless it [ends by quiet](#how-an-incident-ends); the two about [the server's updates](#the-servers-updates) and the two about
 [mail that waits for a person](#mail-that-waits-for-a-person) wait a day
@@ -4188,7 +4239,8 @@ as a repeat once the pause is over or, for a kind that ends by quiet, just
 before it ends. That is one notification for the whole pause, however many
 failures it held, with the time of the last one. A failure more than two days
 old, after a long stop, is no longer told. The other kinds are observed again while they last, or have
-a rule of their own ([mail](#when-the-provider-keeps-refusing-the-emails)).
+a rule of their own ([mail](#when-the-provider-keeps-refusing-the-emails),
+[the clock](#the-servers-clock-was-set-back)).
 
 There is no timer of its own: the operational collector (once a minute) decides
 all of this in `jobs/incident_ends.py` and `backup_health.end_key_unusable`,
@@ -4539,6 +4591,66 @@ stays as it is.
 
 The state and notice triggers know the kind (frozen migration
 `0288_families_lost.sql`), and the notice table admits a WARNING for it.
+
+### The server's clock was set back
+
+The Administrators are told
+([#4141](https://github.com/epiphany40223/parishkit/issues/4141)), as
+`clock_set_back`, "The server clock was set back". Either of two things happened,
+and the site cannot tell which:
+
+- **The clock was ahead, and is right now.** The site
+  [goes on](../data/spec.md#campaign-daily-report-facts), but Administrators may
+  have to sign in again, and work and email queued before the step wait until the
+  clock has caught up.
+- **The clock was right, and is behind now.** The same holds, and Google also
+  refuses every sign-in to the Admin portal and can refuse all email, until the
+  time is corrected
+  ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
+
+The Family form works in both. So the words ask first for a look at the server's
+time, and then say what holds in each case.
+
+- **How it is noticed.** The operational collector (once a minute,
+  `jobs/clock_health.py`) compares the database's clock with the time at which the
+  newest finished task ended. The collector itself ends a task every minute, so
+  that time is seldom more than a minute old. It is stored, so a reboot, which is
+  when a wrong clock often shows, loses nothing. All times are UTC, so summer
+  time changes nothing.
+- **When it is told.** When the clock is more than 5 minutes behind that time.
+  Time synchronization corrects a clock by seconds, and after a shorter step the
+  work goes on before anybody has read an alert. The measure can be up to two
+  minutes short, so a step just over the limit may not be told.
+- **One alert for one step.** It is CRITICAL when it opens, by email and in Slack
+  if that is used, and isn't observed again while it is open, so it never repeats.
+  A further step before the clock has caught up sends no other alert; System
+  health then shows the new time. The amount it shows can then be too small,
+  since it is measured from when the first step was seen.
+- **It doesn't wait for the clock itself.** An incident that was open before the
+  step [stands still](#how-an-incident-ends), so this one has a kind of its own.
+  And intake has one task for each clock minute, but after a step back the minutes
+  come again, each with its task already done: no alert of any kind would start
+  until the clock had caught up. So while tasks have ended at a later time, their
+  number is part of the minute's key, and intake goes on every minute, but for up
+  to two minutes just after a further step and just before the clock has caught up.
+- **How it ends.** At the first check after the clock has caught up, with the
+  resolved notification.
+- **Where it shows.** System health's
+  [Version and services tile](../admin-portal/spec.md#health-problem-registry)
+  says by about how much the clock went back and when the work starts again. The
+  alert has neither, since its text is fixed, and links the tile. The worker's
+  process log has one WARNING, `server_clock_set_back`, with the seconds.
+- **What it asks for.** That the server operator checks the server's date and time
+  now, and corrects them if they are wrong, best with time synchronization. That
+  can't wait for the end of a send, since Google may be refusing it. After a step of
+  more than a day, not just to wait but to ask for help: queued email would go out
+  far too late.
+
+Not seen: a clock that ran ahead and wasn't put back, and a clock set back while no
+finished task was stored yet, on a new site. While the time is wrong, Google can
+refuse the alert's own email too; Slack and the Admin pages still have it.
+
+Tasks that follow the clock by themselves are [#4141](https://github.com/epiphany40223/parishkit/issues/4141)'s second step, not built yet.
 
 ### The server's updates
 

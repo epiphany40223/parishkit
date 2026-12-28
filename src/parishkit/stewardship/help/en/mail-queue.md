@@ -117,6 +117,9 @@ email's send time to now, so it goes out as a new send. It first shows how
 many Families get it and a sample. Families who already got it aren't emailed
 again.
 
+A stopped reminder doesn't go to a Family that a later reminder has reached, or
+may have.
+
 While it can't be used yet, the line says why. If another settings change still
 waits, the preview says so: keep the send stopped until [that change is
 finished](help:change-status#earlier). With several sends stopped, one

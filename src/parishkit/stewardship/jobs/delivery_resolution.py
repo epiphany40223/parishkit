@@ -14,7 +14,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     message_invitation_after_reminder,
     message_send_stopped,
 )
-from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
+from parishkit.stewardship.campaigns.restore_review import message_overtaken
 from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
@@ -435,7 +435,13 @@ def resolve_delivery(
             raise StaleRecordError(
                 "This action does not match the current delivery state."
             )
-        # A stopped send's email is not sent again (#531): checked under the
+        # A reminder that a later one overtook is not sent again (#4143). An email
+        # is handed to the mail service under this lock too, so none slips in
+        # between. Before the stop, whose words name Send to the rest: that
+        # leaves the Family out (#4145).
+        if retry and message_overtaken(message.pk):
+            raise LaterReminder()
+        # Nor a stopped send's email (#531): checked under the
         # work-order lock a stop also takes, so a stop and a resend are
         # ordered.
         if retry and message_send_stopped(message.pk):
@@ -444,10 +450,6 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
-        # Nor one that a later reminder overtook (#4143). An email is handed to
-        # the mail service under this lock too, so none slips in between.
-        if retry and overtaken_reminder(message.pk).exists():
-            raise LaterReminder()
         # Nor a report email to somebody whom a waiting change takes out of the report
         # (#4137), also one that is Not sure it arrived (#4144): the other answers
         # settle that. Read here as well as on the page, since the change may have been

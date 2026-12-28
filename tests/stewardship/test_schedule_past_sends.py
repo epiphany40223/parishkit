@@ -189,6 +189,18 @@ def test_a_passed_time_left_as_it_was_still_goes_out_unless_stopped(reviewed):
     assert "Its Testing send was stopped and stays stopped. Once you go live" in text
 
 
+@pytest.mark.parametrize("when", list(When))
+def test_a_reminder_that_goes_out_says_whom_it_skips(reviewed, when):
+    """Whether or not any Family is left out (#4145); an invitation never is."""
+    row, invitation = saved(), saved("initial", time="08:00:00")
+    text = reviewed([edited(row, time="09:00:00")], [row], when)["notices"][0]["text"]
+    goes = when not in {When.TESTING_STOPPED, When.ENDED}
+    assert (module.LATER_REMINDER_SKIPS in text) is goes
+    changes = [edited(invitation, time="08:30:00")]
+    text = reviewed(changes, [invitation], when)["notices"][0]["text"]
+    assert module.LATER_REMINDER_SKIPS not in text
+
+
 def test_two_owed_emails_say_a_family_gets_only_one(reviewed):
     """A Family owed the passed invitation and reminder gets the invitation
     (``plan_recovery``), unless the invitation has already been sent."""
