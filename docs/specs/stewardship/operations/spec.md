@@ -2409,7 +2409,8 @@ is an interrupted save that outlasts the wait and the whole pass: its set
 holds the same disagreement as the site. A restore of such a set, or of one
 made before this rule, is repaired by hand: the operator makes `active.yaml`
 name the restored database's active version, never the reverse. A set whose
-save already stands at `yaml_activated` is not repaired, because the installer
+save already stands at `yaml_activated` (initial setup's, or one made by a
+release before #4091) is not repaired, because that release's installer
 could then finish neither that save nor a later one; another set is restored
 ([runbook](../../../guides/stewardship-backup-runbook.md#when-the-settings-file-and-the-database-disagree)).
 

@@ -10,7 +10,10 @@ from django.db import DatabaseError, transaction
 from django.urls import reverse
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.accounts.configuration_installation import install_request
+from parishkit.stewardship.accounts.configuration_installation import (
+    DatabaseMaterializer,
+    install_request,
+)
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditContext
@@ -806,15 +809,26 @@ def test_editor_never_offers_a_ministry_parishsoft_no_longer_lists(
 def test_checkpoint_refusal_needs_a_structurally_locked_campaign(
     response_service, monkeypatch
 ):
-    """The activation refusal a live change may record is refused for a draft."""
+    """The activation refusal a live change may record is refused for a draft,
+    once its request stands at yaml_activated, as a release before #4091 left it."""
     harness = response_service
     start(harness)
     harness.campaign.refresh_from_db()
     assert not harness.campaign.structural_locked
     monkeypatch.setattr(live_ministries, "live_selection_admitted", lambda *a: False)
+    prepare = DatabaseMaterializer.prepare
+
+    def left_behind(materializer, version):
+        """Prepare, and record the switch as the older release did."""
+        prepare(materializer, version)
+        materializer.checkpoint("yaml_activated")
+
+    monkeypatch.setattr(DatabaseMaterializer, "prepare", left_behind)
+    before = harness.service.store.active()
     result = select(harness, [4])
     assert not applied(result)
     assert "Invalid configuration installer transition" in str(result)
+    assert harness.service.store.active() == before
     assert not ConfigurationChangeRequest.objects.filter(
         checkpoints__state="failed"
     ).exists()

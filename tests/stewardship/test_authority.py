@@ -75,6 +75,12 @@ class MemoryMaterializer:
         finally:
             self.locked = False
 
+    @contextmanager
+    def switch(self, version, *, selected=False):
+        """A failure inside is a killed installer's: nothing is put back."""
+        assert self.locked and version.digest in self.prepared
+        yield
+
     def active_digest(self):
         """Read authoritative state only inside the coordinator's lock."""
         assert self.locked

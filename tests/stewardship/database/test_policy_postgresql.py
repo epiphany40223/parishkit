@@ -220,6 +220,7 @@ def test_policy_notification_failure_rolls_back_activation(tmp_path):
             SystemConfiguration.objects.get().active_configuration_id
             == version.version_id
         )
+        assert store.active() == version
         assert not PolicySecurityEvent.objects.filter(
             target="next@example.org"
         ).exists()

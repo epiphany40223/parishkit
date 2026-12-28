@@ -1,12 +1,19 @@
 """Real PostgreSQL/file activation, interruption recovery, and exclusion."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from threading import Event
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from django.db import IntegrityError, connection, connections, transaction
+from django.db import (
+    IntegrityError,
+    OperationalError,
+    connection,
+    connections,
+    transaction,
+)
 from django.db.models import F
 
 from parishkit.config import ConfigError
@@ -67,6 +74,10 @@ def initialized(tmp_path):
         correlation_id=uuid4(),
     )
     return store, root, actor
+
+
+class Killed(BaseException):
+    """The installer's process ends here: no handler of its own runs."""
 
 
 def stage(root, actor, name="New parish name"):
@@ -524,7 +535,7 @@ def test_each_durable_boundary_recovers_exactly_once(
 
         def interrupted(*args, **kwargs):
             original(*args, **kwargs)
-            raise OSError("synthetic interruption")
+            raise Killed("synthetic interruption")
 
         return interrupted
 
@@ -544,17 +555,17 @@ def test_each_durable_boundary_recovers_exactly_once(
                 crash_after(installer.DatabaseMaterializer.activate),
             )
         else:
-            original = installer.DatabaseMaterializer.checkpoint
+            original = installer.DatabaseMaterializer._record
             target = "prepared" if boundary == "prepared" else "yaml_activated"
 
-            def interrupted(self, state, **kwargs):
+            def interrupted(self, state, failure_code):
                 """Interrupt just the requested append-only checkpoint."""
-                original(self, state, **kwargs)
+                original(self, state, failure_code)
                 if state == target:
-                    raise OSError("synthetic interruption")
+                    raise Killed("synthetic interruption")
 
-            patch.setattr(installer.DatabaseMaterializer, "checkpoint", interrupted)
-        with pytest.raises(OSError, match="synthetic"):
+            patch.setattr(installer.DatabaseMaterializer, "_record", interrupted)
+        with pytest.raises(Killed, match="synthetic"):
             install(store, receipt)
     before = request_status(request_id=receipt.request_id, actor_id=actor)
     if boundary in {"selected", "yaml_checkpoint"}:
@@ -579,12 +590,7 @@ def test_activation_audit_failure_rolls_back_pointer_and_applied(initialized):
     """The SQL trigger's event failure rolls back every activation effect together."""
     store, root, actor = initialized
     receipt = stage(root, actor)
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "ALTER TABLE stewardship_audit_event ADD CONSTRAINT no_activation_audit "
-            "CHECK (event_type <> 'configuration_activated') NOT VALID"
-        )
-    try:
+    with refusing_activations():
         with pytest.raises(IntegrityError, match="no_activation_audit"):
             install(store, receipt)
         assert (
@@ -592,18 +598,155 @@ def test_activation_audit_failure_rolls_back_pointer_and_applied(initialized):
         )
         assert (
             request_status(request_id=receipt.request_id, actor_id=actor).state
-            == "yaml_activated"
+            == "prepared"
         )
+        # The site goes on with the settings it had (#4091).
+        assert installer.coherent_configuration(store)
+        assert store.active() == root
         assert not ConfigurationActivation.objects.filter(
             request_id=receipt.request_id
         ).exists()
+    assert install(store, receipt).state == "applied"
+
+
+@contextmanager
+def refusing_activations():
+    """The database refuses every activation, whatever Python's checks say."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "ALTER TABLE stewardship_audit_event ADD CONSTRAINT no_activation_audit "
+            "CHECK (event_type <> 'configuration_activated') NOT VALID"
+        )
+    try:
+        yield
     finally:
         with connection.cursor() as cursor:
             cursor.execute(
                 "ALTER TABLE stewardship_audit_event "
                 "DROP CONSTRAINT no_activation_audit"
             )
+
+
+def test_a_change_refused_for_good_ends_and_lets_the_next_one_through(
+    initialized, monkeypatch
+):
+    """#4091: after 15 minutes of refusals, one a minute, it is failed."""
+    store, root, actor = initialized
+    receipt, now = stage(root, actor), [0.0]
+    monkeypatch.setattr(installer, "monotonic", lambda: now[0])
+    with refusing_activations():
+        for minute in range(15):
+            now[0] = minute * 60.0
+            with pytest.raises(IntegrityError, match="no_activation_audit"):
+                install(store, receipt)
+        now[0] = 15 * 60.0
+        ended = install(store, receipt)
+    assert (ended.state, ended.failure_code) == ("failed", "invalid_candidate")
+    assert installer.coherent_configuration(store) and store.active() == root
+    assert install(store, stage(root, actor, "The next change")).state == "applied"
+
+
+@pytest.mark.parametrize("reached", [False, True], ids=["no pass", "failed passes"])
+def test_an_unreachable_database_does_not_count_as_a_refusal(
+    initialized, monkeypatch, reached
+):
+    """One refusal, 20 minutes of outage, and a refusal: counted afresh."""
+    store, root, actor = initialized
+    receipt, now = stage(root, actor), [0.0]
+    monkeypatch.setattr(installer, "monotonic", lambda: now[0])
+
+    def unreachable(*args):
+        """The connection ends within the pass."""
+        raise OperationalError("synthetic outage")
+
+    with refusing_activations():
+        with pytest.raises(IntegrityError):
+            install(store, receipt)
+        for minute in range(1, 20):
+            now[0] = minute * 60.0
+            if reached:
+                with monkeypatch.context() as patch:
+                    patch.setattr(installer, "apply_version", unreachable)
+                    with pytest.raises(OperationalError):
+                        install(store, receipt)
+        now[0] = 20 * 60.0
+        with pytest.raises(IntegrityError):
+            install(store, receipt)
     assert install(store, receipt).state == "applied"
+
+
+@pytest.mark.parametrize("error", [Killed, OSError])
+@pytest.mark.parametrize("boundary", ["selected", "activated"])
+def test_an_error_after_the_switch_leaves_file_and_database_agreed(
+    initialized, monkeypatch, boundary, error
+):
+    """An ordinary error puts the base back only if nothing was activated."""
+    store, root, actor = initialized
+    receipt = stage(root, actor)
+    owner = store if boundary == "selected" else installer.DatabaseMaterializer
+    name = "select" if boundary == "selected" else "activate"
+    original, calls = getattr(owner, name), []
+
+    def interrupted(*args):
+        """Fail after the first real call; the way back may select again."""
+        original(*args)
+        calls.append(args)
+        if len(calls) == 1:
+            raise error("synthetic interruption")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, name, interrupted)
+        with pytest.raises(error):
+            install(store, receipt)
+    if boundary == "activated":
+        assert installer.coherent_configuration(store)
+        assert store.active().version_id == receipt.candidate_version_id
+    elif error is OSError:
+        assert installer.coherent_configuration(store)
+        assert store.active() == root
+    assert install(store, receipt).state == "applied"
+
+
+def test_the_history_is_verified_before_the_work_order_and_in_every_session(
+    initialized, monkeypatch
+):
+    """#4091: Submits wait for the work order, so the long read comes before it.
+    What an earlier session verified is not trusted."""
+    store, root, actor = initialized
+    receipt, inside, verified = stage(root, actor), [], []
+    verify, hold = installer.is_prepared, installer.work_order_held
+
+    def noted(digest):
+        """Note whether the work order is held."""
+        verified.append(bool(inside))
+        return verify(digest)
+
+    @contextmanager
+    def held():
+        """The real hold, noted."""
+        with hold():
+            inside.append(True)
+            try:
+                yield
+            finally:
+                inside.clear()
+
+    monkeypatch.setattr(installer, "is_prepared", noted)
+    monkeypatch.setattr(installer, "work_order_held", held)
+    assert install(store, receipt).state == "applied"
+    assert verified and not any(verified)
+
+    request = ConfigurationChangeRequest.objects.get(pk=receipt.request_id)
+    materializer = installer.DatabaseMaterializer(
+        store, actor_id=actor, correlation_id=uuid4(), request=request
+    )
+    with materializer.lock():
+        assert materializer.is_prepared(request.candidate_digest)
+    verified.clear()
+    with materializer.lock():
+        materializer.activate(request.candidate_digest)
+        materializer.activate(request.candidate_digest)
+    assert len(verified) == 1
 
 
 def test_unrelated_request_cannot_recover_selected_candidate(initialized, monkeypatch):
@@ -614,9 +757,9 @@ def test_unrelated_request_cannot_recover_selected_candidate(initialized, monkey
         patch.setattr(
             installer.DatabaseMaterializer,
             "activate",
-            lambda *args: (_ for _ in ()).throw(OSError()),
+            lambda *args: (_ for _ in ()).throw(Killed()),
         )
-        with pytest.raises(OSError):
+        with pytest.raises(Killed):
             install(store, first)
     with pytest.raises(ConfigError, match="Another"):
         install(store, other)
@@ -871,9 +1014,9 @@ def test_the_runbook_repairs_a_restored_mismatch(initialized, monkeypatch, known
             patch.setattr(
                 installer.DatabaseMaterializer,
                 "activate",
-                lambda *args: (_ for _ in ()).throw(OSError()),
+                lambda *args: (_ for _ in ()).throw(Killed()),
             )
-            with pytest.raises(OSError):
+            with pytest.raises(Killed):
                 install(store, receipt)
     else:
         newer = parse_version(
@@ -900,51 +1043,42 @@ def test_the_runbook_repairs_a_restored_mismatch(initialized, monkeypatch, known
     assert str(receipt.candidate_version_id) in repaired_manifest()
 
 
-def test_the_runbook_refuses_a_set_whose_save_was_being_activated(
-    initialized, monkeypatch
+@pytest.mark.parametrize("pointed_back", [False, True])
+def test_a_save_left_at_yaml_activated_is_finished(
+    initialized, monkeypatch, pointed_back
 ):
-    """A save the restored database holds at yaml_activated can't be repaired by
-    pointing the file back (#3805): the site opens, but the installer can never
-    finish that save and never reaches a later one. So the runbook's query
-    prints nothing, and the operator uses another set."""
+    """A release before #4091 left an interrupted save at yaml_activated, and a
+    set of its backups can hold one. The runbook's query still prints nothing
+    for it, since that release could not finish the save once the file was
+    pointed back (#3805). This one finishes it either way, and the next save."""
     from parishkit.stewardship.runtime_process import next_configuration_request
 
     store, root, actor = initialized
-    manifest = store.root / "active.yaml"
-    older = manifest.read_text()
     receipt = stage(root, actor)
+    record = installer.DatabaseMaterializer._record
 
-    def state(request):
-        """The request's newest checkpoint."""
-        return request_status(request_id=request.request_id, actor_id=actor).state
+    def as_before(self, state, failure_code):
+        """That release committed the state before it began the activation."""
+        if state == "yaml_activated":
+            raise Killed
+        record(self, state, failure_code)
 
     with monkeypatch.context() as patch:
-        patch.setattr(
-            installer.DatabaseMaterializer,
-            "_activation",
-            lambda *args: (_ for _ in ()).throw(OSError()),
-        )
-        with pytest.raises(OSError):
+        patch.setattr(installer.DatabaseMaterializer, "_record", as_before)
+        with pytest.raises(Killed):
             install(store, receipt)
-    assert state(receipt) == "yaml_activated"
+    request = ConfigurationChangeRequest.objects.get(pk=receipt.request_id)
+    materializer = installer.DatabaseMaterializer(
+        store, actor_id=actor, correlation_id=uuid4(), request=request
+    )
+    with materializer.lock():
+        materializer.checkpoint("yaml_activated")
     with pytest.raises(ConfigError, match="recovery"):
         installer.coherent_configuration(store)
     assert repaired_manifest() == ""
 
-    # What the repair would do without that check.
-    newer = manifest.read_text()
-    manifest.write_text(older)
-    runtime = installer.coherent_configuration(store)
-    assert runtime.active_configuration_id == root.version_id
-    later = stage(root, actor, name="A later save")
-    for _ in range(2):
-        assert next_configuration_request() == receipt.request_id
-        with pytest.raises(IntegrityError, match="installer transition"):
-            install(store, receipt)
-    assert (state(receipt), state(later)) == ("yaml_activated", "staged")
-
-    # Only the newer file frees the queue, and it costs the later save.
-    manifest.write_text(newer)
+    if pointed_back:
+        store.select(root)
+    assert next_configuration_request() == receipt.request_id
     assert install(store, receipt).state == "applied"
-    assert next_configuration_request() == later.request_id
-    assert install(store, later).state == "failed"
+    assert install(store, stage(store.active(), actor, "Later")).state == "applied"

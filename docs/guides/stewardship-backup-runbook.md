@@ -3294,7 +3294,9 @@ mode `0700`; step 10 deletes it. The settings are in
 
    If it prints an error, nothing has changed: fix the cause and run it
    again. If it prints none and the file is empty, use another set: a save
-   was too far along, and would block every later one after this repair.
+   made by a release before
+   [#4091](https://github.com/epiphany40223/parishkit/issues/4091) was too far
+   along, and can block every later one after this repair.
 3. Compare the two: `cat STAGING/active.yaml
    ROOT/config/stewardship/active.yaml`. Neither holds a secret. If both
    name the same `version_id`, this is not the cause: stop here and change
