@@ -24,6 +24,7 @@ from .report_components import (
 )
 from .test_in_place import MARK, MARKED, VIEWPORT, scroll_below
 from .test_live_status_in_place import refresh_controls
+from .test_signed_out_page import signed_in
 from .waits import has_count, has_value, recorded, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -168,6 +169,12 @@ def test_slow_retry_pace_never_speeds_up_past_the_hour(page, component_origin):
     """Past the hour's limit a watch slows to every 30 seconds, but a
     region whose own pace is slower, here the unavailable figures' 60
     seconds, keeps it."""
+    # Still signed in, or the page would be hidden and its checks rest (#4061).
+    code, answer = signed_in(minutes=61)
+    page.route(
+        "**/admin/session/status",
+        lambda route: route.fulfill(status=code, json=answer),
+    )
     opened(page, component_origin, UNAVAILABLE)
     reads = statuses(page, component_origin, FIGURES_RETRY)
     # One jump past the limit fires the pending check once.
