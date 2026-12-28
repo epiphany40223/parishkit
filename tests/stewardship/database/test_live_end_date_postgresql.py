@@ -800,6 +800,9 @@ def test_a_crash_before_the_restore_resumes_from_the_journal(tmp_path, monkeypat
 
     from .campaign_builders import draft_campaign, end_request
 
+    class Killed(BaseException):
+        """The installer's process ends here: no handler of its own runs."""
+
     store, campaign, actor = draft_campaign(tmp_path)
     original = campaign.active_configuration
     with campaign_clock(original.starts_at):
@@ -821,18 +824,18 @@ def test_a_crash_before_the_restore_resumes_from_the_journal(tmp_path, monkeypat
 
         def crash(materializer):
             """The process dies before the YAML restore."""
-            raise RuntimeError("synthetic crash")
+            raise Killed
 
         monkeypatch.setattr(DatabaseMaterializer, "activate", activate_late)
         with monkeypatch.context() as patch:
             patch.setattr(DatabaseMaterializer, "restore_aborted_candidate", crash)
-            with pytest.raises(RuntimeError, match="synthetic crash"):
+            with pytest.raises(Killed):
                 drain(store)
         # Journaled, but the candidate is still selected and unsettled.
         assert journal_reason(request.request_id) == REFUSALS["ended"]
         assert store.active().version_id == request.candidate_version_id
         row = ConfigurationChangeRequest.objects.get(pk=request.request_id)
-        assert _status(row).state == "yaml_activated"
+        assert _status(row).state == "prepared"
         settled = drain(store)
     refused = _status(ConfigurationChangeRequest.objects.get(pk=request.request_id))
     assert (refused.state, refused.failure_code) == ("failed", "invalid_candidate")

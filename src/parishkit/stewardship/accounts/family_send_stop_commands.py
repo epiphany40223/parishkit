@@ -69,6 +69,11 @@ SEND_CHANGED = _(
     "edited or the mode changed). Review it again."
 )
 ALREADY_STOPPED = _("This send was already stopped.")
+# The page adds "Nothing was stopped."
+SITE_BUSY = _(
+    "Another change is being applied at this moment. Choose Stop this send "
+    "again in a few seconds."
+)
 # While go-live's catch-up is unfinished (``stop_waits``, #3722). The page's
 # greyed button gives the same words as its reason (mail-queue-stop-offer.html),
 # true too when the preparation failed and waits for its Retry.

@@ -853,7 +853,8 @@ while any of them runs.
    upgrade does in its steps 1 and 2: first the background services
    (every running service but web, caddy, postgres and valkey), then web.
    Caddy keeps serving the maintenance page. The running list is
-   `docker compose ... ps --services --status running`; stop by those exact
+   `docker compose ... ps --services --status restarting --status running`,
+   so that a service that keeps restarting is stopped too; stop by those exact
    names with `docker compose ... stop NAME ...`.
 4. Drop the login, as the operator through the socket. It owns nothing (its
    grant admission refuses ownership), so `DROP OWNED` only revokes its
@@ -3294,7 +3295,9 @@ mode `0700`; step 10 deletes it. The settings are in
 
    If it prints an error, nothing has changed: fix the cause and run it
    again. If it prints none and the file is empty, use another set: a save
-   was too far along, and would block every later one after this repair.
+   made by a release before
+   [#4091](https://github.com/epiphany40223/parishkit/issues/4091) was too far
+   along, and can block every later one after this repair.
 3. Compare the two: `cat STAGING/active.yaml
    ROOT/config/stewardship/active.yaml`. Neither holds a secret. If both
    name the same `version_id`, this is not the cause: stop here and change

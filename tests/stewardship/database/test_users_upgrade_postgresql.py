@@ -374,7 +374,7 @@ def test_recovery_undoes_an_upgrade_interrupted_before_activation(
     """A crash after the YAML switch leaves recovery able to run (#952).
 
     The activation dies without recording anything, as a process death or
-    a lost connection would leave it: the request stays yaml_activated with
+    a lost connection would leave it: the request stays prepared with
     its candidate selected over the unchanged base. A new upgrade says to
     resume or recover; recovery, as the real admin-recovery login, fails
     the upgrade, restores the base and applies, and the Administrator keeps
@@ -404,7 +404,7 @@ def test_recovery_undoes_an_upgrade_interrupted_before_activation(
         request = ConfigurationChangeRequest.objects.get(
             authority="operator_upgrade", request_key=kwargs["operation_id"]
         )
-        assert _status(request).state == "yaml_activated"
+        assert _status(request).state == "prepared"
         assert store.active().version_id == request.candidate_version_id
         with pytest.raises(ConfigError):
             coherent_configuration(store)
@@ -473,11 +473,10 @@ def test_sql_refuses_an_ordinary_activation_into_the_users_form(tmp_path, monkey
     )
     with pytest.raises(IntegrityError, match="Only the offline users upgrade"):
         change(store, version, actor, upgrade.upgrade_patch(records, plan))
-    # The YAML manifest already names the refused candidate while the
-    # database keeps the sign-in rules, so the deployment is incoherent and
-    # no service starts on it: the upgrade fails closed.
-    with pytest.raises(ConfigError):
-        coherent_configuration(store)
+    # The database keeps the sign-in rules, and the YAML is put back beside it
+    # (#4091), so the site goes on with them.
+    coherent_configuration(store)
+    assert store.active() == version
     runtime = SystemConfiguration.objects.get()
     assert runtime.active_configuration_id == version.version_id
 

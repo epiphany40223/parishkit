@@ -189,6 +189,8 @@ stuck_on_internet=0
 copy_missing=0
 # By hand: the online services that did not run although web did (step 1).
 idle=()
+# The background services that kept restarting when step 1 stopped them (#4091).
+looping=""
 # Whether this run has started web (step 6): it may then run, though unhealthy.
 web_tried=0
 # Where the last lines send whoever rolls back a run that left web down.
@@ -285,6 +287,25 @@ tell() {
     echo "$1"
     told+=("$1")
 }
+without_looping() {
+    # without_looping SERVICE...: those that did not keep restarting, one a line.
+    local service
+    for service in "$@"; do
+        [[ " $looping " == *" $service "* ]] || echo "$service"
+    done
+}
+start_looping() {
+    # The clean-up starts each service that kept restarting again as it was, and
+    # without a wait: it may never be healthy.
+    [ -n "$looping" ] || return 0
+    # shellcheck disable=SC2086 # one service name per word
+    if compose_quiet "$query_limit" "starting what kept restarting" start $looping; then
+        tell "==> Kept restarting before this run, and started again: $looping."
+    else
+        undo_failed=1
+        tell "==> Kept restarting before this run, and NOT started again: $looping."
+    fi
+}
 start_again() {
     # start_again WHAT SERVICE...: the clean-up starts again what the run
     # stopped, and says last how that ended and what is left to do.
@@ -360,7 +381,7 @@ finish() {
                 tell "    nothing is started; caddy serves the maintenance page. Re-run with the same"
                 tell "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
                 tell "    the users upgrade)$beside_again, or roll back ($roll_back)."
-            elif [ "$phase${background:-none}$under_update" = backgroundnone0 ]; then
+            elif [ "$phase${background:-${looping:-none}}$under_update" = backgroundnone0 ]; then
                 tell "==> Failed before web stopped; no background service ran, so none is started."
             elif [ "$phase" = background ]; then
                 tell "==> Failed before web stopped; restarting the background services."
@@ -370,7 +391,9 @@ finish() {
                 # are intact: start every online service of the file again,
                 # including any that restarted meanwhile and was stopped too.
                 tell "==> Failed with web stopped but nothing retargeted; starting everything again."
-                start_again "starting every online service again" "${wanted[@]}"
+                start_looping
+                # shellcheck disable=SC2046 # one service name per word
+                start_again "starting every online service again" $(without_looping "${wanted[@]}")
             fi ;;
             online)
                 tell "==> Failed after web started healthy: $image $web_now."
@@ -2887,19 +2910,31 @@ fi
 step "1. Stopping the background services (web keeps serving)"
 running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
     unanswered "which services run"
+# Between two tries, Docker calls a service that fails again and again
+# "restarting", not running. It is stopped too: a try at the wrong second would
+# hold the startup interlock, and the offline step refuse with the site down
+# (#4091). Asked second, so that one that starts in between is not missed.
+alive=$(limited "$query_limit" "listing the services that run or restart" "${dc[@]}" ps --services --status restarting --status running) ||
+    unanswered "which services run"
 background=$(grep -vxE "web|caddy|$not_ours" <<<"$running" || true)
+looping=$(grep -vxE "web|caddy|$not_ours" <<<"$alive" | grep -vxF "$running" || true)
+looping=${looping//$'\n'/ }
+# Not among those that a person may have stopped.
+mapfile -t idle < <(without_looping ${idle[@]+"${idle[@]}"})
 restart_background() {
     # Abandon the run before anything was retargeted: bring the services
     # that were stopped back, unless web was already down when the run
     # began (a repeated run; see `resumed`), when nothing is started.
     [ "$resumed" = 0 ] || return 0
+    start_looping
     # shellcheck disable=SC2086
     [ -z "$background" ] || start_again "restarting the background services" $background
 }
 announce phase=background
 phase=background
 # shellcheck disable=SC2086 # one service name per word
-[ -z "$background" ] || compose_quiet "$stop_limit" "stopping the background services" stop $background
+[ -z "$background$looping" ] ||
+    compose_quiet "$stop_limit" "stopping the background services" stop $background $looping
 if [ "$testing_mail" = 1 ]; then
     # A failure restarts the background services (the EXIT trap).
     testing_mail_settled "Nothing was changed." || exit 1
@@ -3178,9 +3213,9 @@ announce phase=stopped
 stopped_at=$(date -u +%s)
 phase=stopped
 compose_quiet "$stop_limit" "stopping web" stop web
-running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+alive=$(limited "$query_limit" "listing the services that run or restart" "${dc[@]}" ps --services --status restarting --status running) ||
     unanswered "which services run"
-still=$(grep -vxE 'caddy|postgres|valkey' <<<"$running" || true)
+still=$(grep -vxE 'caddy|postgres|valkey' <<<"$alive" || true)
 if [ -n "$still" ]; then
     echo "Online services restarted meanwhile ($still); stopping them too."
     # shellcheck disable=SC2086

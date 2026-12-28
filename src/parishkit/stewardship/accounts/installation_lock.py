@@ -5,6 +5,7 @@ from threading import get_ident, local
 
 from django.db import connection
 
+from parishkit.stewardship.campaigns.work_locks import WORK_ORDER_LOCK
 from parishkit.stewardship.storage import StorageInvariantError
 
 INSTALLER_LOCK = (736212, 1)
@@ -64,14 +65,50 @@ def installation_lock():
     finally:
         _scope.lock = None
         try:
-            _release(raw)
+            _release(raw, INSTALLER_LOCK)
         except BaseException:
             # Preserve the body's classifiable failure even if cleanup also fails.
             if not body_failed:
                 raise
 
 
-def _release(raw):
+@contextmanager
+def work_order_held():
+    """Hold the work order for the installer's session, across its transactions.
+
+    From the last check before the YAML switch until the activation has ended
+    nothing may begin that the activation would refuse, such as the next batch
+    of a send (#4091). The activation takes the same lock again for its own
+    transaction, which PostgreSQL allows one session.
+
+    The installer takes this after its own lock and holds no row lock while it
+    waits, so the order of ``campaigns.work_locks`` is kept. Every Submit and
+    form opening waits meanwhile; a sign-in waits only while the file is ahead
+    or the activation runs. So only the check, the switch (with its two fsyncs)
+    and the activation belong inside. PostgreSQL lets the lock go when the
+    session ends, so a killed installer never keeps it.
+    """
+    if connection.in_atomic_block or getattr(_scope, "lock", None) is None:
+        raise StorageInvariantError("The work order is held only by an installer.")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_lock(%s, %s)", WORK_ORDER_LOCK)
+    raw = connection.connection
+    body_failed = False
+    try:
+        yield
+    except BaseException:
+        body_failed = True
+        raise
+    finally:
+        try:
+            _release(raw, WORK_ORDER_LOCK)
+        except BaseException:
+            # As above: the body's own failure says more.
+            if not body_failed:
+                raise
+
+
+def _release(raw, lock):
     """Unlock the original session, discarding a failed handle without reconnecting."""
     if raw.closed:
         if connection.connection is raw:
@@ -79,7 +116,7 @@ def _release(raw):
         return
     try:
         with raw.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_unlock(%s, %s)", INSTALLER_LOCK)
+            cursor.execute("SELECT pg_advisory_unlock(%s, %s)", lock)
             if not cursor.fetchone()[0]:
                 raise StorageInvariantError(
                     "The configuration installer lock was lost."

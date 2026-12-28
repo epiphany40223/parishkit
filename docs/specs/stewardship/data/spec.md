@@ -45,7 +45,11 @@ candidate digest and actor. Its state is that of its latest append-only
 `staged`, `validating`, `prepared`, `yaml_activated`, `applied`, `failed`, or
 `cancelled`. The installer state machine is idempotent. A stale base fails
 without changing YAML; a crash after YAML activation leaves the application
-fail-closed until the prepared matching database snapshot is activated.
+fail-closed until the installer's next pass activates the prepared matching
+database snapshot or selects the previous YAML again
+([configuration](../architecture/spec.md#configuration-and-secrets)). An
+ordinary change's `yaml_activated` commits with its activation, so a request
+whose activation failed is still `prepared`.
 
 Even without a crash, applying a request selects the new YAML a moment
 before its database activation commits. While the selected YAML is exactly
@@ -59,7 +63,7 @@ limited number of web threads
 ([Form state and navigation](../parishioner-portal/spec.md#form-state-and-navigation)).
 The installer holds its session lock
 from YAML selection through activation, so a one-step mismatch seen twice
-while that lock is free is a failed activation, not one in progress: it is
+while that lock is free is an interrupted activation, not one in progress: it is
 the ordinary mismatch that requires recovery, at once. A background wait
 that runs out holds the work (never failing it) and records a durable
 `task_timed_out` entry (`what` `configuration_activation`, its limit and

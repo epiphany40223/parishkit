@@ -231,6 +231,18 @@ class Materializer(Protocol):
         """Activate only a fully prepared snapshot, atomically with audit/requests."""
         ...
 
+    def switch(
+        self, version: ConfigurationVersion, *, selected: bool = False
+    ) -> AbstractContextManager[None]:
+        """Surround the YAML selection of ``version`` and its activation (#4091).
+
+        On entry, admit the version once more and keep out, until the end, any
+        work that could make the database refuse it. When the body fails with
+        the database still on the predecessor, select the predecessor again.
+        ``selected`` says that an earlier, interrupted run selected the YAML.
+        """
+        ...
+
 
 def _sync_directory(path: Path) -> None:
     """Flush directory entries on the POSIX service filesystem used by Compose."""
@@ -371,9 +383,11 @@ def apply_version(
 ) -> None:
     """Coordinate the prepare → YAML select → database activate contract.
 
-    Failures before manifest selection preserve prior truth. Failures afterward
-    intentionally leave a mismatch; recovery may activate only the exact already
-    prepared manifest version. No side is silently chosen as newer truth.
+    Failures before manifest selection preserve prior truth. After a failure
+    between the selection and the activation the materializer's ``switch``
+    selects the predecessor again (#4091). Only a killed process or a lost
+    connection leaves a mismatch; recovery may then activate only the exact
+    already prepared manifest version. No side is silently chosen as newer truth.
     """
     with materializer.lock():
         active = store.active()
@@ -392,10 +406,11 @@ def apply_version(
         materializer.prepare(version)
         if not materializer.is_prepared(version.digest):
             raise ConfigError("configuration materialization is incomplete")
-        store.select(version)
-        materializer.activate(version.digest)
-        if materializer.active_digest() != version.digest:
-            raise ConfigError("configuration activation did not converge")
+        with materializer.switch(version):
+            store.select(version)
+            materializer.activate(version.digest)
+            if materializer.active_digest() != version.digest:
+                raise ConfigError("configuration activation did not converge")
 
 
 def recover_active(store: AuthorityStore, materializer: Materializer) -> None:
@@ -410,6 +425,7 @@ def recover_active(store: AuthorityStore, materializer: Materializer) -> None:
             raise ConfigError("active configuration has no matching prepared snapshot")
         if materializer.active_digest() == active.digest:
             return
-        materializer.activate(active.digest)
-        if materializer.active_digest() != active.digest:
-            raise ConfigError("configuration recovery did not converge")
+        with materializer.switch(active, selected=True):
+            materializer.activate(active.digest)
+            if materializer.active_digest() != active.digest:
+                raise ConfigError("configuration recovery did not converge")

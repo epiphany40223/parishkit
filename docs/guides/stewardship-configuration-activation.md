@@ -42,8 +42,12 @@ yaml_activated, and applied. Cancellation is allowed only from staged. Stale-bas
 and invalid-candidate failures have fixed safe codes, never arbitrary exception
 text. Operational file/database/schema-environment and active-base verification
 failures retain a resumable
-checkpoint. Once YAML is selected, failure cannot discard that candidate: exact
-prepared-version recovery must complete first. Another request cannot repair or
+checkpoint. The installer's session holds the work-order lock from its last check
+of the candidate, just before YAML is selected, until activation has ended. When
+activation fails, the base is selected again and the request stays prepared
+(#4091). Only a killed installer or a lost connection leaves the candidate
+selected: the next pass activates it, or selects the base again when the database
+refuses it. Another request cannot repair or
 overwrite that mismatch. No implicit rebase, backward activation, or skipped
 predecessor is allowed.
 Initialization, coherence, base verification, and candidate/schema preflight
@@ -51,8 +55,9 @@ precede the staged claim. A blocked first attempt therefore stays staged and
 cancellable; cancellation is rechecked under the request row lock after preflight.
 
 Snapshot commit precedes its prepared checkpoint. A crash in between is safe:
-retry verifies the immutable snapshot and appends the missing checkpoint. Likewise,
-selection may precede its yaml_activated checkpoint; recovery verifies the exact
+retry verifies the immutable snapshot and appends the missing checkpoint. The
+yaml_activated checkpoint commits with the activation, after the selection;
+recovery verifies the exact
 manifest and prepared history before resuming. Applied and activation evidence
 are atomic, so lost acknowledgement cannot duplicate activation or audit events.
 

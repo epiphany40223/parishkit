@@ -205,8 +205,26 @@ dedicated installer renders and schema/cross-reference-validates a candidate,
 writes/fsyncs an immutable version document, prepares its database
 materialization, atomically switches the active YAML manifest, and then
 activates the matching database snapshot. Only after both sides report the same
-digest does the UI call the request applied. A crash is recovered idempotently
-from the request, prepared snapshot, and active-manifest digest. While they
+digest does the UI call the request applied.
+
+From just before the switch until the activation has ended, the installer's
+session holds the [work-order lock](#work-order-lock-scope), and it checks the
+candidate once more under it
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)). So no
+batch of emails can begin in between that would make the database refuse to
+replace its schedule; a change that finds an email being sent waits, with the
+manifest untouched. If the activation fails for any other reason, the
+installer selects the previous manifest again, and the request stays
+`prepared` and is tried again, unless the refusal is recorded as final. When
+the database goes on refusing a change that passes every check for 15 minutes,
+the installer records it as failed, so that it no longer holds up later
+changes; waiting for an email and a database that can't be reached don't
+count. In each case the site goes on with the settings it had.
+
+A crash is recovered idempotently
+from the request, prepared snapshot, and active-manifest digest: the next pass
+activates the selected version or, when the database refuses it, selects the
+previous one again. While they
 differ, readiness and configuration-dependent mutations/background work fail
 closed; no process silently chooses one copy. Rollback creates and applies a
 new YAML version derived from a prior version rather than mutating history.
@@ -1556,6 +1574,12 @@ switch back since #2520: one hold of the lock covers several messages and aims
 to stay within 0.75 seconds. The per-message steps above remain for a message
 that a batch cannot finish, and for all sending (not planning or preparing)
 while the operator's `per_message` transport fallback is on.
+
+The configuration installer holds the lock once for each change, from its last
+check before the YAML switch until the activation has ended
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)). In
+a test with one prepared email it lasted under 0.1 seconds; it grows with the
+emails still waiting, which the activation cancels one by one.
 
 #### Invariants
 

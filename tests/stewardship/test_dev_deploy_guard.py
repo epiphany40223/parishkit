@@ -130,7 +130,7 @@ case "$*" in
     inspect\ --format*) echo "${FAKE_DIGESTS:-$FAKE_REPO@sha256:0123}" ;;
     inspect\ -f*) echo "caddy run" ;;
     "compose ls"*) echo '[{"Name":"stewardship","ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
-    *" config --services" | *"ps --services --status running")
+    *" config --services" | *"ps --services --status restarting --status running")
         printf '%s\n' $services ;;
     *"ps -q caddy") echo caddy-id ;;
     *" upgrade-check "*) echo "SELECT true;" ;;

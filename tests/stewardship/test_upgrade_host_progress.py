@@ -790,6 +790,9 @@ REPEAT = "    Re-run with the same digest, or roll back (runbook, Rollback)."
 ALL = "web worker scheduler mail-dispatch caddy"
 BACKGROUND = "worker scheduler mail-dispatch"
 QUESTION = "ps --services --status running"
+# Step 1 and step 2 ask this too (#4091). So a good run asks QUESTION before step
+# 1, in it and for its last list (the third), and ALIVE in steps 1 and 2.
+ALIVE = "ps --services --status restarting --status running"
 
 
 @pytest.mark.parametrize(
@@ -807,11 +810,12 @@ QUESTION = "ps --services --status running"
             (BACKGROUND, "none, but not all of them are healthy. Web runs."),
         ),
         (
-            {"refused": f"3 {QUESTION}", "up_fail": "caddy"},
+            {"refused": f"2 {ALIVE}", "up_fail": "caddy"},
             (ALL, f"web {BACKGROUND}. The site is down."),
         ),
         (
-            {"refused": f"3,4 {QUESTION}", "up_fail": "caddy"},
+            # Step 2's question, and then the clean-up's own.
+            {"refused": "4,5 --status running", "up_fail": "caddy"},
             (
                 ALL,
                 "not known. Nor is it known whether web runs: Docker does not answer.",
@@ -1438,9 +1442,10 @@ def test_docker_not_answering_is_a_refusal(tmp_path, question, said, run, slow):
 
 
 @BOTH
-def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run):
+@pytest.mark.parametrize("question", [f"2 {QUESTION}", f"1 {ALIVE}"])
+def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run, question):
     """Asked again minutes after the first time: refused, with nothing stopped."""
-    calls, output, _ = run(tmp_path, status=1, refused=f"2 {QUESTION}")
+    calls, output, _ = run(tmp_path, status=1, refused=question)
     assert "Docker did not say which services run; refusing." in output
     assert "Failed before anything stopped; nothing changed." in output
     assert not any(" stop " in call for call in calls)
@@ -1449,12 +1454,72 @@ def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run):
 @BOTH
 def test_what_runs_is_not_known_before_the_retarget(tmp_path, run):
     """An old service could run on through a migration: all is started again."""
-    calls, output, _ = run(tmp_path, status=1, refused=f"3 {QUESTION}")
+    calls, output, _ = run(tmp_path, status=1, refused=f"2 {ALIVE}")
     assert "Docker did not say which services run; refusing." in output
     assert not any(" retarget-image " in call for call in calls)
     assert calls[-1].endswith(f" up --detach --wait web {background_of(run)} caddy")
     if run is update:
         assert progress(tmp_path) == [*STOPS, "undone=yes", "outcome=abandoned"]
+
+
+@BOTH
+def test_a_service_that_keeps_restarting_is_stopped_with_the_others(tmp_path, run):
+    """#4091: it could start, and take the interlock, just before the offline
+    step. The new release starts it like every other service."""
+    calls, output, _ = run(tmp_path, looping="worker")
+    stop = calls[first(calls, " stop ")].partition(" stop ")[2].split()
+    assert sorted(stop) == sorted(background_of(run).split())
+    assert "restarted meanwhile" not in output
+    assert services_down(tmp_path) == []
+
+
+@BOTH
+def test_one_that_restarts_beside_webs_stop_is_stopped_too(tmp_path, run):
+    """Something started it between the two stops, and it keeps failing."""
+    calls, output, _ = run(tmp_path, looping="worker", restart_worker=1)
+    assert "Online services restarted meanwhile (worker); stopping them too." in output
+    stopped = [i for i, call in enumerate(calls) if call.endswith(" stop worker")]
+    assert stopped and stopped[-1] < first(calls, " retarget-image ")
+
+
+@BOTH
+@pytest.mark.parametrize("starts", [True, False], ids=["starts", "does not"])
+def test_an_abandoned_run_starts_it_again_without_a_wait(tmp_path, run, starts):
+    """It may never be healthy; the healthy ones are waited for as ever."""
+    calls, output, _ = run(
+        tmp_path,
+        status=1,
+        looping="worker",
+        backup_fail=1,
+        **({} if starts else {"start_fail": 1}),
+    )
+    others = " ".join(x for x in background_of(run).split() if x != "worker")
+    assert first(calls, " start worker") < first(calls, " up --detach ")
+    assert calls[-1].endswith(f" up --detach --wait {others}")
+    said = "started again" if starts else "NOT started again"
+    assert f"==> Kept restarting before this run, and {said}: worker." in output
+    assert "Not running since before this run" not in output
+    assert services_down(tmp_path) == ([] if starts else ["worker"])
+    if run is update:
+        ended = ["undone=yes", "outcome=abandoned"] if starts else ["outcome=failed"]
+        assert progress(tmp_path)[-len(ended) :] == ended
+
+
+@BOTH
+def test_a_run_abandoned_with_web_stopped_does_not_wait_for_it_either(tmp_path, run):
+    """Something holds the interlock (#4091): web and the others are back, and
+    the run is abandoned, not failed."""
+    calls, output, _ = run(
+        tmp_path, status=1, looping="worker", flock_fail=75, flock_fail_on=" 10"
+    )
+    others = " ".join(x for x in background_of(run).split() if x != "worker")
+    assert first(calls, " stop web") < first(calls, " start worker")
+    assert calls[-1].endswith(f" up --detach --wait web {others} caddy")
+    assert "Kept restarting before this run, and started again: worker." in output
+    assert "NOT everything started again" not in output
+    assert services_down(tmp_path) == []
+    if run is update:
+        assert progress(tmp_path)[-2:] == ["undone=yes", "outcome=abandoned"]
 
 
 # ---------------------------------------------------------------------------
@@ -1533,7 +1598,7 @@ CHECKS = {
     ),
     "running": (
         QUESTION,
-        4,
+        3,
         "listing the running services",
         "could not check the database sources from web worker migration: not listed",
     ),
@@ -1703,7 +1768,7 @@ def test_a_one_off_is_not_taken_for_its_service(tmp_path, run, one_off, own, pro
 def test_no_answer_hides_no_problem_that_was_found(tmp_path, run):
     """Each is in the closing list, the problem and what was not checked."""
     _, output, _ = run(
-        tmp_path, status=1, hba_rules=1, debug_on=1, refused=f"4,5 {QUESTION}"
+        tmp_path, status=1, hba_rules=1, debug_on=1, refused=f"3,4 {QUESTION}"
     )
     closing = output[output.index("but NOT healthy:") :]
     assert "    /stewardship-id-worker: PARISHKIT_DEBUG_LOGGING=1\n" in closing
@@ -1714,9 +1779,9 @@ def test_no_answer_hides_no_problem_that_was_found(tmp_path, run):
 def test_a_service_missing_from_the_list_is_not_passed_over(tmp_path, run):
     """An answer without web and worker: both are named, the rest is checked."""
     calls, output, _ = run(
-        tmp_path, status=1, hba_rules=1, refusal="short", refused=f"4 {QUESTION}"
+        tmp_path, status=1, hba_rules=1, refusal="short", refused=f"3 {QUESTION}"
     )
-    assert len([call for call in calls if QUESTION in call]) == 4
+    assert len([call for call in calls if QUESTION in call]) == 3
     assert UNCHECKED + "web worker: not listed" in output
     assert len([call for call in calls if "database-sources --config" in call]) == 1
 
@@ -1785,7 +1850,7 @@ def test_the_commands_to_look_by_hand_are_the_runbooks(tmp_path):
     for name, refused, fragment in (
         ("states", "1,2  ps --all --format json", "Could not check the services"),
         ("containers", "1,2  ps --quiet", "could not check debug logging"),
-        ("running", f"4,5 {QUESTION}", UNCHECKED),
+        ("running", f"3,4 {QUESTION}", UNCHECKED),
     ):
         path = tmp_path / name
         _, output, root = by_hand(path, status=1, hba_rules=1, refused=refused)

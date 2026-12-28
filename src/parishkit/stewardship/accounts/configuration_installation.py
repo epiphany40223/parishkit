@@ -13,11 +13,12 @@ Request IDs are references, never credentials.
 
 import re
 from contextlib import contextmanager
+from time import monotonic
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.live_end_date import EndRefusal
@@ -32,7 +33,7 @@ from .configuration_errors import (
 )
 from .configuration_requests import _identities, _status
 from .configuration_snapshots import is_prepared, prepare_snapshot
-from .installation_lock import installation_lock
+from .installation_lock import installation_lock, work_order_held
 from .request_admission import intake_base
 from .request_models import ConfigurationChangeRequest, ConfigurationRequestCheckpoint
 from .request_patch import MANUAL_POLICY_REQUEST_SCHEMAS, build_candidate
@@ -41,6 +42,17 @@ from .setup_configuration import REQUEST_SCHEMAS as SETUP_REQUEST_SCHEMAS
 
 # Request authorities that only an offline operator command installs.
 OFFLINE_AUTHORITIES = frozenset({"operator_recovery", "operator_upgrade"})
+
+# How long the database must refuse a change that passed every check, try after
+# try, before the change is failed: until then it holds up every later one
+# (#4091). A failed pass is tried again within about a minute, so a longer gap
+# is an outage, which says nothing about the change.
+REFUSED_SECONDS = 15 * 60
+REFUSED_GAP_SECONDS = 3 * 60
+# The request refused by this process's latest passes, with the first and the
+# last refusal's time. Any other outcome of a pass, such as waiting for an
+# email, removes it; so does a restart, which only makes it wait longer.
+_refused = {}
 
 
 class DatabaseMaterializer:
@@ -81,6 +93,8 @@ class DatabaseMaterializer:
         # the activation transaction with the identity row share-locked.
         self.admit_actor = None
         self._guard = None
+        # The digest whose whole history was verified under the lock held now.
+        self._proven = None
 
     @contextmanager
     def lock(self):
@@ -90,11 +104,11 @@ class DatabaseMaterializer:
             yield
             return
         with installation_lock() as guard:
-            self._guard = guard
+            self._guard, self._proven = guard, None
             try:
                 yield
             finally:
-                self._guard = None
+                self._guard = self._proven = None
 
     def _check(self):
         """Reject uncoordinated calls and connections lost between durable steps."""
@@ -116,6 +130,7 @@ class DatabaseMaterializer:
         self._check()
         prepared = is_prepared(digest)
         self._check()
+        self._proven = digest if prepared else None
         return prepared
 
     def checkpoint(self, state, *, failure_code=""):
@@ -159,6 +174,16 @@ class DatabaseMaterializer:
         """Commit the snapshot before its checkpoint; retry an intervening crash."""
         self._check()
         self._candidate(version)
+        self._admit(version)
+        prepare_snapshot(
+            version, actor_id=self.actor_id, correlation_id=self.correlation_id
+        )
+        # A release before #4091 may have left the request a state further on.
+        if self.request is None or _status(self.request).state != "yaml_activated":
+            self.checkpoint("prepared")
+
+    def _admit(self, version):
+        """Refuse a candidate that the site's present state does not allow."""
         from .branding_validation import validate_installation as validate_branding
         from .integration_selection import validate_installation as validate_credentials
 
@@ -170,27 +195,78 @@ class DatabaseMaterializer:
             version.document(), request_id=self.request.pk if self.request else None
         )
         self._campaign_admission()
-        prepare_snapshot(
-            version, actor_id=self.actor_id, correlation_id=self.correlation_id
-        )
-        self.checkpoint("prepared")
-        # The last check before the YAML switch (#944): a live end edit that
-        # can no longer apply is journaled and failed now, with the base
-        # still selected, rather than switched to and refused at activation.
-        refusal = self._end_refusal(version.document())
-        if refusal is not None:
-            with transaction.atomic(durable=True):
-                self._journal_end(refusal)
-            self._refuse_end(refusal)
+
+    @contextmanager
+    def switch(self, version, *, selected=False):
+        """Check once more, then keep the work order until activation has ended.
+
+        ``prepare`` checked without a lock, so a batch of emails may have
+        begun since; the database would refuse to replace its schedule with
+        the YAML already switched, and every page would answer 503 (#4091).
+        Under the work order nothing can begin between this check and the
+        activation. A change that must wait raises here, its YAML not selected.
+
+        The second defence: whatever else makes the activation fail, the base
+        is selected again, and the request stays ``prepared`` for a later pass.
+        A refusal recorded as final is restored by ``_restore_refused``.
+        """
+        self._check()
+        with work_order_held():
+            if not selected:
+                # First, since the admission below would only have it wait: a
+                # live end edit that can no longer apply (#944) is journaled
+                # and failed now, with the base still selected, rather than
+                # switched to and refused at activation.
+                refusal = self._end_refusal(version.document())
+                if refusal is not None:
+                    with transaction.atomic(durable=True):
+                        self._journal_end(refusal)
+                    self._refuse_end(refusal)
+                self._admit(version)
+            try:
+                yield
+            except ActivationRefused:
+                raise
+            except Exception:
+                self._select_base(version)
+                raise
+
+    def _select_base(self, version):
+        """Select the base again after ``version``'s activation failed.
+
+        Only while the database is seen to be on the base still. A lost
+        connection can't tell: the YAML then stays, and the next pass finishes
+        or undoes the change. A failure here is logged, since the activation's
+        own error is the one to raise.
+        """
+        if self.request is None:
+            return
+        try:
+            self._check()
+        except StorageInvariantError:
+            return  # The connection is lost, which the raised error says.
+        try:
+            reference = self.store.manifest_reference()
+            if (
+                reference == (version.version_id, version.digest)
+                and self.active_digest() == version.predecessor_digest
+            ):
+                self.store.select(self.store.read_version(self.request.base_id))
+        except Exception as error:
+            emit_failure(error, event=Event.INSTALLER_REQUEST_FAILED)
 
     def activate(self, digest):
-        """Require exact selected YAML, then commit pointer/request/audit together."""
+        """Require exact selected YAML, then commit pointer/request/audit together.
+
+        A history proven since this session took the installer lock is not read
+        again: its rows can't change, and the work order is held here (#4091).
+        """
         self._check()
         selected = self.store.active()
         if (
             selected is None
             or selected.digest != digest
-            or not self.is_prepared(digest)
+            or (self._proven != digest and not self.is_prepared(digest))
         ):
             raise ConfigError("Activation requires exact prepared YAML authority.")
         self._candidate(selected)
@@ -201,8 +277,6 @@ class DatabaseMaterializer:
             raise ConfigError(
                 "Activation cannot skip or roll back configuration history."
             )
-        self.checkpoint("yaml_activated")
-        self._check()
         try:
             refused = self._activation(selected)
         except Exception as error:
@@ -304,8 +378,6 @@ class DatabaseMaterializer:
         and is journaled instead, so the request ends failed and its base is
         restored (#944). Every other request's refusal propagates as before.
         """
-        from django.db import IntegrityError
-
         from parishkit.stewardship.campaigns.live_end_date import end_intent, refusal
 
         if self.request is not None and self.request.authority == "operator_upgrade":
@@ -336,8 +408,6 @@ class DatabaseMaterializer:
         in the same transaction, and the installer selects the base manifest
         again (``_restore_refused``), as for any other refused activation.
         """
-        from django.db import IntegrityError
-
         try:
             with transaction.atomic():
                 self._apply(runtime, selected)
@@ -399,6 +469,11 @@ class DatabaseMaterializer:
             leader_pointers,
             record_leader_changes,
         )
+
+        # In this transaction, so that a refused activation leaves the request
+        # ``prepared``, from which it can still be applied, or refused for good.
+        if self.request is not None:
+            self._record("yaml_activated", "")
 
         # The pointers Ministry leadership derives from, read before SQL
         # moves the configuration pointer, for the count-only audit below
@@ -545,9 +620,12 @@ def prepare_initial_configuration(
 def install_request(store, *, request_id, correlation_id, admit_campaign=None):
     """Resume an intent without claiming work that cannot yet be admitted.
 
-    Operational preflight errors leave staged requests cancellable. Once YAML
-    has been selected, recovery completes the exact prepared candidate instead
-    of discarding it. No arbitrary exception text enters checkpoints or audit.
+    Operational preflight errors leave staged requests cancellable. A selected
+    YAML whose activation was cut short is activated by the next pass, or, when
+    the database refuses it, replaced by the base again (#4091), and the request
+    waits. One that passes every check and is still refused by the database for
+    REFUSED_SECONDS ends failed. No arbitrary exception text enters checkpoints
+    or audit.
     """
     _identities(request_id, correlation_id)
     request = (
@@ -650,6 +728,7 @@ def _install_request(store, *, request, correlation_id, admit_campaign=None):
         admit_campaign=admit_campaign,
     )
     with materializer.lock():
+        refusals = _refused.pop(request.pk, None)
         current = _status(request)
         # First, before the abort recoveries, which refuse a manifest naming
         # neither this request's base nor its candidate.
@@ -810,7 +889,37 @@ def _install_request(store, *, request, correlation_id, admit_campaign=None):
             # history, so fail it visibly rather than retrying it forever.
             emit_failure(error, event=Event.INSTALLER_REQUEST_FAILED)
             materializer.checkpoint("failed", failure_code="invalid_candidate")
+        except IntegrityError as error:
+            # Every check passed, and the database refused all the same. Not
+            # counted: an outage or a deadlock (an OperationalError), and the
+            # refusal of an interrupted change above, which no check preceded.
+            if not _refused_for_good(store, request, refusals):
+                raise
+            emit_failure(error, event=Event.INSTALLER_REQUEST_FAILED)
+            materializer.checkpoint("failed", failure_code="invalid_candidate")
         return _status(request)
+
+
+def _refused_for_good(store, request, refusals):
+    """Whether the database has refused ``request`` long enough to fail it.
+
+    ``refusals`` are the times of the first and the last refusal of the passes
+    just before this one, or None. Notes this refusal when it isn't. Never
+    while the candidate is still selected: the next pass must put that right.
+    """
+    now = monotonic()
+    first, last = refusals or (now, now)
+    if now - last > REFUSED_GAP_SECONDS:
+        first = now
+    if (
+        now - first >= REFUSED_SECONDS
+        and _selected_over(store) is None
+        and _status(request).state in {"validating", "prepared"}
+    ):
+        return True
+    _refused.clear()
+    _refused[request.pk] = (first, now)
+    return False
 
 
 def restore_refused(store, *, admit=None):

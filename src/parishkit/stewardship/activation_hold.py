@@ -11,7 +11,7 @@ lock) would only delay the activation being waited for.
 
 The installer holds its session lock from the YAML selection through the
 database activation. A mismatch seen twice in a row while that lock is free
-is not an activation in progress but one that failed after selecting the YAML;
+is not an activation in progress but one interrupted after selecting the YAML;
 it is raised as the ordinary ConfigError that requires recovery, at once.
 
 A wait that outlasts its limit hands the AuthorityChanging back as a hold.

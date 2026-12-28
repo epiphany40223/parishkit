@@ -535,7 +535,9 @@ def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
 # left on its new image, running AND restarting, until it is recreated.
 # FAKE_STATE_OF ("SERVICE STATE") gives a service that state from the start
 # (restarting, starting, unhealthy, or none for no health check), and a
-# restarting postgres answers no `exec`. FAKE_DEBIAN is the Debian release
+# restarting postgres answers no `exec`. FAKE_LOOPING is a service that, unless
+# it is stopped, Docker calls restarting, not running, until an `up` gives the
+# services their new release. FAKE_DEBIAN is the Debian release
 # the containers' PostgreSQL is built on (the images' is 13; an empty one
 # names none).
 #
@@ -904,12 +906,23 @@ case "$*" in
             exit 1
         fi
         case "$last" in valkey | caddy) moved "$last" ;; esac
+        touch "$FAKE_STATE/renewed"
         printf '%s\n' "$@" | grep -vxF -f - "$stopped" >"$stopped.new" || true
         mv "$stopped.new" "$stopped" ;;
     *" ps --services --status running")
         # FAKE_ONEOFF_OF: a service whose one-off runs, which this lists too.
+        looping=${FAKE_LOOPING:-none}
+        [ ! -e "$FAKE_STATE/renewed" ] || looping=none
+        printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" |
+            grep -vxF "$looping" || true
+        [ -z "${FAKE_ONEOFF_OF-}" ] || echo "$FAKE_ONEOFF_OF" ;;
+    *" ps --services --status restarting --status running")
         printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true
         [ -z "${FAKE_ONEOFF_OF-}" ] || echo "$FAKE_ONEOFF_OF" ;;
+    *" start ${FAKE_LOOPING:-none}")
+        [ -z "${FAKE_START_FAIL-}" ] || exit 1
+        grep -vxF "$last" "$stopped" >"$stopped.new" || true
+        mv "$stopped.new" "$stopped" ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
     # Step 6 removes what the release defines only under a profile (#3901).
     *" rm --force "*)

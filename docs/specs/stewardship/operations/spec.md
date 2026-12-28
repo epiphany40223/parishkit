@@ -1455,7 +1455,9 @@ and a person who must can install the new updater by hand with its
 the same runbook section).
 
 A production upgrade pulls the pinned image while the site is up, then
-stops the background services and takes a backup, abandoning the upgrade
+stops the background services, including one that keeps restarting
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)), and takes
+a backup, abandoning the upgrade
 if that backup has no recorded off-host copy (in Production only the
 [copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
 counts, never the operator's own copy job; one exception is below); only
@@ -2409,7 +2411,8 @@ is an interrupted save that outlasts the wait and the whole pass: its set
 holds the same disagreement as the site. A restore of such a set, or of one
 made before this rule, is repaired by hand: the operator makes `active.yaml`
 name the restored database's active version, never the reverse. A set whose
-save already stands at `yaml_activated` is not repaired, because the installer
+save already stands at `yaml_activated` (initial setup's, or one made by a
+release before #4091) is not repaired, because that release's installer
 could then finish neither that save nor a later one; another set is restored
 ([runbook](../../../guides/stewardship-backup-runbook.md#when-the-settings-file-and-the-database-disagree)).
 
