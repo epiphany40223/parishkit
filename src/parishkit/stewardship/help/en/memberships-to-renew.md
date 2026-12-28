@@ -65,7 +65,8 @@ the Family first answered.
   entered a membership during the campaign and its end date is already right,
   leave it.
 - **Leave to review**: don't renew it yet: somebody must decide whether the
-  Member leaves. See [Decide a leave](help:memberships-to-renew#leave).
+  Member leaves. A confirmed leave is here too if ParishSoft has the Member in
+  the Ministry again, whatever the end date. See [Decide a leave](help:memberships-to-renew#leave).
 - **Renewed**: ParishSoft now has a later end date, or none. A later answer
   from the Family does not undo this. A membership you entered after the Family
   first answered is here too, if it lasts to the end of the
@@ -89,12 +90,17 @@ choice shows how many rows it has.
 For a row at **Leave to review**, find the request on
 [Ministry requests](page:ministry_report) before the end date, or on
 [Census changes](page:census_changes) if the Family reported that the Member
-moved or died. Ignore it, and the row moves to **To renew**. Accept it, and the
-row goes away.
+moved or died. Ignore it, and the row moves to **To renew**, or to **Renewed** or
+**No end date** if there is nothing to renew. Accept it, and the row goes away.
 
 Some requests are already accepted, entered or confirmed. The Family chose to
-continue since, or ParishSoft has the Member in the Ministry again. Ask the
-Family, send the request back to To review, then decide it again.
+continue since, or ParishSoft has the Member in the Ministry again, for example
+because a change of many end dates also extended a membership you had ended.
+
+Ask the Family, send the request back to To review, then decide it again. An
+entered or confirmed one goes back to To enter by hand first: send it back once
+more. If the Member leaves, end the membership in ParishSoft again too, and mark
+the request **Entered by hand**.
 
 If there is no request, ask the Family. Then add the leave on
 [Ministry requests](page:ministry_report): the row goes away. If the Member

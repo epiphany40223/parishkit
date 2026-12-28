@@ -59,7 +59,9 @@ A row's **Status** (``status_of``):
   once it lasts to the end of the commitment period (``began_covered``,
   #4077): its first end date is already the new one.
 - **Leave to review**: it would be To renew, but whether the Member leaves is
-  still to be decided.
+  still to be decided. Also in place of Renewed and No end date when a
+  Confirmed leave is back in ParishSoft and nobody said why (``CAME_BACK``,
+  #4156): a bulk change of end dates can extend a membership Staff had ended.
 - **To renew**: anything else, including a membership ParishSoft no longer
   sends at all (it lapsed, or Staff ended it).
 
@@ -93,7 +95,7 @@ from parishkit.stewardship.campaigns.models import Campaign, CampaignConfigurati
 from parishkit.stewardship.pipeline import Stage, census_placement
 from parishkit.stewardship.responses.ministry_rule import Standing
 from parishkit.stewardship.responses.models import ProposedChange, Submission
-from parishkit.stewardship.responses.refresh_checks import check_states
+from parishkit.stewardship.responses.refresh_checks import check_states, refresh_date
 from parishkit.stewardship.responses.reviewed import (
     HISTORY_EXECUTIONS,
     MINISTRY_HISTORY,
@@ -125,6 +127,8 @@ TO_RENEW, RENEWED, NO_END_DATE = "to_renew", "renewed", "no_end_date"
 ROLE_NOT_COUNTED, MEMBER_GONE = "role_not_counted", "member_gone"
 LEAVE_TO_REVIEW = "leave_to_review"
 EVERY_STATUS = "all"
+# ``leave_of``'s answer for a Confirmed leave that ParishSoft undid by itself.
+CAME_BACK = "came_back"
 # The Status choices, in the filter's order, with their words. Only To renew
 # asks Staff to renew; a Leave to review waits for its decision on Ministry
 # requests; the last three can never become Renewed, so each says why instead
@@ -434,8 +438,9 @@ def began_covered(shown_first, now, commitment):
 def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True):
     """What holds after review about one Member leaving ``ministry`` (#4029).
 
-    True when they leave, False when they stay, and None while that is still to
-    be decided, or when the data can't tell. ``leaves`` are the Member's
+    True when they leave, False when they stay, ``CAME_BACK`` when they had left
+    and are back with nobody's word for it, and None while it is to be decided
+    otherwise, or when the data can't tell. ``leaves`` are the Member's
     ``Leave``s, ``stopped`` their ``leave`` list in ``answer``, the Family's
     latest ``Response``. ``held_then`` and ``held_now`` are whether that
     answer's form and today's ParishSoft data hold the membership on the day
@@ -446,8 +451,10 @@ def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True
     - Confirmed, and ParishSoft still has them out: they leave, unless a newer
       request that nobody accepted says otherwise.
     - Confirmed, and ParishSoft has them again: a newer request decides. With
-      none, they stay if the Family has answered so since; else nobody said
-      why they are back.
+      none, they stay if the Family has answered so since, on a form that held
+      the membership for the coming period; else they came back. A newer join
+      needs no look: its form had the Member out, so only a later answer, which
+      kept the membership, gives it a row at all.
     - Asked for in the answer, with no request about it: nobody decided it. An
       Edit that Staff took back leaves this, as does a fault (#3307).
     """
@@ -457,7 +464,7 @@ def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True
     ]
     if not about:
         return None if ministry in stopped else False
-    waiting = False
+    waiting = came_back = False
     for leave in about:
         state = leave.request.state
         if leave.request.now != choice or state == "ignored":
@@ -468,12 +475,17 @@ def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True
             return True
         else:
             newer = any(other.version > leave.version for other in about)
-            since = leave.before(answer, leave.confirmed_at)
-            back = held_now or (since and held_then)
-            if not back and not newer:
-                return True
-            if not back or not (newer or (since and ministry not in stopped)):
+            # Whether the Family has seen the membership since, as one that lasts.
+            seen = held_then and leave.before(answer, leave.confirmed_at)
+            if not held_now and not seen:
+                if not newer:
+                    return True
                 waiting = True
+            elif not newer and not (seen and ministry not in stopped):
+                came_back = came_back or held_now
+                waiting = True
+    if came_back:
+        return CAME_BACK
     return None if waiting else False
 
 
@@ -494,6 +506,7 @@ def kept_rows(
     leaves,
     commitment=None,
     reports=MappingProxyType({}),
+    refreshed=None,
 ):
     """One row for each membership that was kept, with today's end date.
 
@@ -507,10 +520,15 @@ def kept_rows(
     they leave. ``commitment`` is the first day of the commitment period, which
     a leave is dated for and a new membership must cover (``began_covered``),
     and ``reports`` are ``read_reports``: a Member reported
-    gone who stays after all is judged by the last answer that had them. Names
-    are added later.
+    gone who stays after all is judged by the last answer that had them.
+    ``refreshed`` is the current snapshot's refresh date, None if not recorded.
+    Names are added later.
     """
     rows = []
+    # The day refresh checks read today's roster on (``roster_date``). Without a
+    # commitment period they go by the refresh date: a membership that ends that
+    # day is still sent, but its leave can be Confirmed by then.
+    day = max(filter(None, (commitment, refreshed)), default=None)
     for responses in families:
         latest = responses[-1]
         for (member, ministry), shown_then in answered.get(latest.form, {}).items():
@@ -529,9 +547,9 @@ def kept_rows(
                 answer.members[member].get("leave", ()) if answer else (),
                 answer or latest,
                 held_then=held_on(shown_then, commitment),
-                held_now=held_on(now, commitment),
+                held_now=held_on(now, day),
             )
-            if leaving:
+            if leaving is True:
                 continue
             then = first_held(responses, member, ministry, answered)
             shown = now or present.get((member, ministry))
@@ -545,6 +563,9 @@ def kept_rows(
             if status == TO_RENEW and began_covered(shown_first, now, commitment):
                 status = RENEWED
             if status == TO_RENEW and None in (leaving, stays):
+                status = LEAVE_TO_REVIEW
+            if leaving == CAME_BACK and status in (TO_RENEW, RENEWED, NO_END_DATE):
+                # Its new end date is nobody's renewal (#4156).
                 status = LEAVE_TO_REVIEW
             rows.append(
                 {
@@ -798,10 +819,8 @@ def read_rows(campaign_id, scope):
     current = current_snapshot()
     if current is None:
         return [], [], None
-    as_of = (
-        SourceSnapshot.objects.filter(pk=current)
-        .values_list("promoted_at", flat=True)
-        .first()
+    as_of, cursor = SourceSnapshot.objects.values_list("promoted_at", "cursor").get(
+        pk=current
     )
     if not selected:
         return [], [], as_of
@@ -858,6 +877,7 @@ def read_rows(campaign_id, scope):
         read_leaves(campaign_id, scope),
         commitment_start(values),
         reports,
+        refresh_date(cursor),
     )
     # Each Member is named as the snapshot of the Family's latest answer has
     # them, so a Member who left ParishSoft keeps a name.

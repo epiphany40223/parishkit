@@ -107,6 +107,14 @@ A Ministry a Family keeps makes no request. If your parish renews
 memberships each year, renew those from
 [Memberships to renew](page:memberships_to_renew).
 
+## A join stays at Not seen in ParishSoft {#not-seen roles=administrator,staff}
+
+Before you type the join again, look at the membership in ParishSoft: its start
+date, its end date, and whether its role
+[counts as active](help:campaign-settings#active-roles). A join that starts after
+the commitment period begins is confirmed by itself, by the first refresh once
+that day has come.
+
 ## Add a request {#add roles=administrator,staff}
 
 Choose **Add**, above the table, for a request no Family sent, such as one made
