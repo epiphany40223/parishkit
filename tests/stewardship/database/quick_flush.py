@@ -193,7 +193,7 @@ def installed():
     sql, handle = flush.sql_flush, flush.Command.handle
     if os.environ.get(SWITCH_ENV) != "0":
         sql = statements
-    if os.environ.get(PROOF_ENV) == "1":
+    if os.environ.get(PROOF_ENV, "1") == "1":
         handle = proven(handle)
     with (
         mock.patch.object(flush, "sql_flush", sql),
