@@ -187,6 +187,13 @@ address alone for about 17 hours, and the address says "refused for now,
 trying again". In a delivered email, one that says only "refused for now"
 isn't sent this email again.
 
+The tries end early once the Family has answered or the send is stopped. A
+reminder's also end once the Family is in the [No-reminders
+WorkGroup](help:no-reminders-workgroup).
+
+This is checked when the next try is due, up to 12 hours later. Until then the
+address still says "trying again"; after that it says why it wasn't.
+
 If no address took the email, it is tried again as a whole, and shows as
 Failed when the tries run out. If you then send it again, it gets all its
 tries again.

@@ -106,7 +106,8 @@ def recover_export(status):
     An abandoned export is retried up to five attempts, unless its read
     guard has already stopped the worker more than GUARD_STOPS_ALLOWED times.
     After a guard stop the retry waits the longest delay (MAX_RETRY_SECONDS)
-    rather than the attempt's backoff.
+    rather than the attempt's backoff. While its campaign's work is held it
+    stays abandoned, quietly, as the other report jobs do.
     """
     request = bound_request(status)
     if status.state != "abandoned":
@@ -117,7 +118,10 @@ def recover_export(status):
     stops = guard_stops(status.run_id)
     if status.attempt >= 5 or stops > GUARD_STOPS_ALLOWED:
         return RecoveryPlan("recovery_fail")
-    admit_campaign(request.campaign_id, mutating=True)
+    try:
+        admit_campaign(request.campaign_id, mutating=True)
+    except PermissionError:
+        return None
     if stops:
         return RecoveryPlan("recovery_retry", MAX_RETRY_SECONDS)
     return RecoveryPlan(

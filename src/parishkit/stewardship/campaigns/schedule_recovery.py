@@ -93,6 +93,9 @@ class RecoveryPlan:
     blocked: bool = False
 
 
+# The skip reason of Family mail not sent because the Family has answered.
+FAMILY_RESPONDED = "family_responded"
+
 # The skip reason of a reminder not sent because its Family is in the
 # campaign's Reminder WorkGroup (#861).
 WORKGROUP_EXCLUDED = "workgroup_excluded"
@@ -189,7 +192,7 @@ def plan_recovery(
             if closed
             else "family_ineligible"
             if not eligible
-            else "family_responded"
+            else FAMILY_RESPONDED
             if responded
             else WORKGROUP_EXCLUDED
             if excluded

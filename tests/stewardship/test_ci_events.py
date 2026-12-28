@@ -101,6 +101,8 @@ class Run:
         planned = "chromium" if event == "pull_request" else ENGINES
         self.outputs |= {"browser_engines": planned, "sync_browser_engines": planned}
         self.outputs |= context.get("outputs", {})
+        # What stewardship-operational says it ran (#4127).
+        self.scenarios = context.get("scenarios", "all")
         self.forced = forced or {}
         self.stopped = stopped
         self.results = {}
@@ -151,7 +153,9 @@ class Run:
             job, kind, output = match.groups()
             if kind == "result":
                 return self.results[job]
-            assert job == "decide", f"{reference}: only decide has outputs"
+            if (job, output) == ("stewardship-operational", "scenarios"):
+                return self.scenarios if self.results[job] == "success" else ""
+            assert job == "decide", f"{reference}: no such output is known here"
             return self.outputs.get(output, "") if self.results[job] else ""
         return self.context[reference]
 
@@ -263,6 +267,21 @@ def test_each_event_runs_what_decide_says(event, on, ran, red):
     pull_request = event["event"] == "pull_request"
     assert run.results["commits"] == ("success" if pull_request else "skipped")
     assert run.results["main-tree-evidence"] == "skipped"
+
+
+@pytest.mark.parametrize(
+    ("event", "red"),
+    [
+        (READY, set()),
+        (dispatch(), {"stewardship-compose"}),
+        (dispatch(product="stewardship"), {"stewardship-compose"}),
+        (dispatch("affected", ref="refs/heads/x"), {"stewardship-compose"}),
+    ],
+)
+def test_two_scenarios_pass_only_a_pull_requests_gate(event, red):
+    """Every other run needs all eight operational scenarios (#4127)."""
+    assert Run(**event, scenarios="two").red() == red
+    assert Run(**event).red() == set()
 
 
 def test_a_push_runs_only_the_evidence_check():

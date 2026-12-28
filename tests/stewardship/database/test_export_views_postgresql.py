@@ -8,10 +8,12 @@ import socket
 from codecs import BOM_UTF8
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from django.db import connection
+from django.db.models.functions import Now
 from django.test import Client
 from django.urls import reverse
 from psycopg import sql
@@ -21,13 +23,22 @@ from parishkit.stewardship.accounts.authentication import AuthRuntime
 from parishkit.stewardship.accounts.limiting import Limiter
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
+from parishkit.stewardship.campaigns.runtime_models import CampaignWorkGate
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.dispatch import recover_hint
+from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.reports.export_models import ExportRequest
+from parishkit.stewardship.reports.export_services import TASK_TYPE as EXPORT
+from parishkit.stewardship.reports.export_tasks import export_handler
 
 from ..export_urls import export_action
-from .auth_builders import signed_in, valkey_client
+from .auth_builders import signed_in, unguarded, valkey_client
 from .role_grants import web_login
 from .task_logins import task_login
+from .taskrun_builders import act
 from .test_export_jobs_postgresql import (  # noqa: F401
     retained_png_request,
     run_export,
@@ -232,6 +243,56 @@ def test_complete_download_holds_guard_and_streams_with_private_headers(
     finally:
         server.close()
         peer.close()
+
+
+def test_an_export_whose_worker_died_waits_out_a_hold_and_says_so(http_scenario):
+    """Its Task is abandoned during the hold and tried again after it (#4121)."""
+    setup, browser = http_scenario
+    request = create(http_scenario)
+    with work_transaction():
+        act(_status(TaskRun.objects.get(pk=request.task_id)), "claim", lease_seconds=60)
+    with unguarded():
+        TaskRun.objects.filter(pk=request.task_id).update(
+            lease_expires_at=Now() - timedelta(seconds=1)
+        )
+        gate = CampaignWorkGate.objects.create(
+            campaign_id=request.campaign_id,
+            request_id=uuid4(),
+            initiated_by_id=uuid4(),
+            state="preparing",
+        )
+    handlers = {EXPORT: export_handler(store=setup[0], root=setup[3])}
+
+    def recover():
+        """The general worker's recovery, and how the Task stands after it."""
+        with task_login(ServiceRole.WORKER, exact=True):
+            done = recover_hint(
+                request.task_id,
+                queue=WorkQueue.GENERAL,
+                worker_id=uuid4(),
+                handlers=handlers,
+            )
+        row = TaskRun.objects.get(pk=request.task_id)
+        return done, row.state, row.attempt
+
+    def shown():
+        """The page follows an export that will be tried again."""
+        response, body = read(browser, page(request))
+        assert response.status_code == 200
+        assert b"data-live-pending" in body and b"Trying again in a moment" in body
+        assert b'id="export-cancel"' in body and b'id="export-retry"' not in body
+        assert b"The file could not be created" not in body
+        return b"Other campaign work" in body
+
+    assert recover() == (False, "abandoned", 1)
+    assert shown()
+    # Nothing changes while the hold lasts, however often it is tried.
+    assert recover() == (False, "abandoned", 1)
+    with unguarded():
+        CampaignWorkGate.objects.filter(pk=gate.pk).delete()
+    assert not shown()
+    assert recover() == (True, "retry_wait", 1)
+    assert not shown()
 
 
 def test_download_busy_is_retryable_and_does_not_discard_artifact(

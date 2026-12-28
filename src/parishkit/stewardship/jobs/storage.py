@@ -104,7 +104,15 @@ def _admit(callback, action, status):
     """Require explicit True from the owning verifier; exceptions also deny."""
     if not callable(callback):
         raise TypeError("Task admission callback is required.")
-    if callback(action, status) is not True:
+    try:
+        admitted = callback(action, status) is True
+    except PermissionError as error:
+        # A gate that raises holds a claim like one that says no (#4114). An
+        # errno marks a real file error, and a subclass has its own meaning.
+        if action != "claim" or type(error) is not PermissionError or error.errno:
+            raise
+        raise TaskNotAdmitted(*error.args) from error
+    if not admitted:
         # Only a refused claim is a designed refusal; see TaskNotAdmitted.
         refusal = TaskNotAdmitted if action == "claim" else TransitionNotAdmitted
         raise refusal("Task operation is not admitted.")

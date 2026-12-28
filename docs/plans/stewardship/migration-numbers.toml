@@ -470,3 +470,9 @@ number = 290
 issue = 4074
 branch = "pr/retry-start-and-close"
 status = "reserved"
+
+[[reservation]]
+number = 291
+issue = 4098
+branch = "pr/free-old-change"
+status = "reserved"

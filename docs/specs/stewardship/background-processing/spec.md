@@ -366,8 +366,10 @@ committed, so the task stays running until its lease expires and is then
 recovered as [abandoned work](#durable-scheduling-and-task-execution). The
 consumer logs either refusal as one `task_failed` process-log line at INFO
 with `failure_kind` `task_not_admitted`, never as an ERROR and never as
-`filesystem_unavailable`; the pause or stop itself is reported by its own
-entries ([#1659](https://github.com/epiphany40223/parishkit/issues/1659)). A
+`filesystem_unavailable`, also where the owner's gate refuses the claim by
+raising a plain PermissionError; the pause or stop itself is reported by its
+own entries
+([#1659](https://github.com/epiphany40223/parishkit/issues/1659)). A
 Family bulk batch that meets either refusal rolls that item back, claim
 included, and leaves it queued for the per-task path without a
 `task_failed` line.
@@ -2173,8 +2175,13 @@ addresses still to send. Nothing is rendered again and no credential is
 created, rotated or revoked.
 
 It sends only where the message itself could be sent (the live check of
-Family dispatch), checked under its claim before each try and again by the
-SQL guard when it commits "submitting":
+Family dispatch, and what planning skips an unsent email for). That is
+checked under its claim before each try, and again under the work-order lock
+in the transaction that commits "submitting", so an answer or a stop that
+arrives in between counts. The SQL guard checks it there too, except for the
+three endings of #4136 below. One check of the live check is left out on
+purpose, the schedule's revision: a changed text or time alone doesn't end a
+follow-up, since the second address gets the same email as the first.
 
 - It waits, without counting a try, during a restore review, a delivery
   pause, a go-live gate, a purge (an unreleased campaign work gate), source
@@ -2187,12 +2194,29 @@ SQL guard when it commits "submitting":
   or is not deliverable, or an address still to send is no longer one of its
   current, unrefused addresses; when a later invitation or reminder to the
   Family has been accepted since (superseded); and when it was restored
-  from a backup. A restore keeps the Family's credentials (see
-  [operations](../operations/spec.md#restore)), and the restore review's
-  holds cover only undelivered messages, so a follow-up that was waiting
-  in the backup may have been sent after that backup was taken: any
-  follow-up created at or before the runtime's `restore_activated_at` is
-  never sent again.
+  from a backup.
+- It also ends `cancelled`, unsent, once the email is moot
+  ([#4136](https://github.com/epiphany40223/parishkit/issues/4136)), by the
+  predicates and with the reasons that planning and dispatch use for an email
+  not sent yet: `send_stopped` when an Administrator
+  [stopped the send](#stopping-a-family-send), or stopped the same schedule
+  after the email was accepted, with its text or time changed in between (a
+  stop from before the acceptance doesn't count: the email is then one that
+  [Send to the rest](../admin-portal/spec.md#send-to-the-rest) sent);
+  `family_responded` when the
+  Family has answered, online or on paper, for an invitation as for a
+  reminder; and `workgroup_excluded` when a reminder's Family is in the
+  No-reminders WorkGroup, which never ends an invitation's follow-up. A
+  delivery pause or an unsettled email to the Family doesn't put these off; a
+  restore review does. The address that took the email keeps it, and the
+  email stays delivered.
+
+A restore keeps the Family's credentials (see
+[operations](../operations/spec.md#restore)), and the restore review's
+holds cover only undelivered messages, so a follow-up that was waiting
+in the backup may have been sent after that backup was taken: any
+follow-up created at or before the runtime's `restore_activated_at` is
+never sent again.
 
 "Submitting" commits before any SMTP, and the envelope is exactly the
 addresses still to send, which only shrink: an address that accepted the
@@ -2667,6 +2691,13 @@ lease expiry.
     Often there is time for only one, so the kind that went longest ago comes
     first, also from one batch to the next: many emails of one kind don't
     hold up another. One that is refused is left alone for a minute.
+  - Such an email whose process died after the claim is recovered in a turn
+    once its lease has ended, by the rules of its own hint
+    ([#4121](https://github.com/epiphany40223/parishkit/issues/4121)). One
+    never handed over goes out in a later turn, after the usual wait and
+    within its usual attempts (a template's test email is not retried). One
+    that the provider may have becomes `delivery_unknown` and is never sent
+    again. An email of the kind being sent still waits for its own hint.
   - They may take as long as the batches took, at most 30 seconds at a time;
     the email that uses this up is finished. So the invitations keep about
     half of each consumer's time, however many receipts are waiting, and a
@@ -2678,6 +2709,36 @@ lease expiry.
   - A [follow-up to refused addresses](#addresses-refused-for-now) goes with
     the invitations, on its own hint, and so does the setup wizard's test,
     since no campaign is sending before the setup is done.
+- **Other jobs during a preparation**
+  ([#4114](https://github.com/epiphany40223/parishkit/issues/4114),
+  `jobs/waiting_jobs.py`). One worker process takes the general queue, one
+  job at a time, and during a long preparation most hints in it expire
+  unread too. So before each batch the worker runs the other due jobs of this
+  queue, by the rules of **Other mail during a send** above: one at a time on
+  the per-task path, the kind that went longest ago first, for as long as the
+  batches took. No Task of a batch is claimed and no lock is held meanwhile.
+  - Every kind of job of this queue takes part, such as exports, alerts, the
+    preparing of report and leader emails, statistics, cleanups, and the
+    campaign's start and close. ParishSoft's jobs have
+    [their own queue](#worker-queues-and-processes) and never run here, nor
+    does a second preparation. Where one process takes both queues, they wait
+    for the preparation as before.
+  - A job is never cut off to end a turn: its own time limits apply, and its
+    lease renewal keeps the process alive. A long one is paid back, unless it
+    ended the process: the next turn comes only when the batches have run
+    about as long. So a preparation takes about twice as long at most, plus
+    the last job.
+  - While a preparation is due, a job whose own hint is read counts too: it
+    uses up the same share, and while the batches are owed time it is left
+    for a later turn or its next hint. If no batch comes for 2 minutes,
+    because every preparation is held, such jobs run freely until one does.
+  - The oldest job of each kind goes first. One that is refused is logged and
+    left alone for a minute. One that breaks off after its claim is logged
+    and, once its lease has ended, recovered in a turn, with the usual waits
+    and limits of its retries. So one job that ends the process each time
+    can't stop the preparation: batches run until its lease and its wait are
+    over. Several such jobs can delay it, since a new process starts with a
+    turn. A preparation whose own worker died still waits for its own hint.
 - **Mailbox key changes.** While the Workspace mailbox key is being
   replaced, or the key a batch would use does not match, a send batch leaves
   every message to the per-task path.
@@ -3175,6 +3236,10 @@ owner, never cancelled under it:
   per-task path then cancels it as `send_stopped`. So a stop takes
   effect no later than the next email, even within a batch. The one email
   already being sent at that moment finishes, and its outcome is recorded.
+- A [follow-up to an address refused for now](#addresses-refused-for-now) of
+  an email already delivered ends as `send_stopped` when its next try is due.
+  The preview's counts leave it out. A send with only follow-ups left can't
+  be stopped, so they go on.
 - A preparation or delivery claim that is under way finds the stop when it
   next plans or is admitted: planning skips its occurrence as
   `send_stopped`, and Family dispatch admission cancels its email.

@@ -29,6 +29,7 @@ from parishkit.stewardship.web.dates import format_instant
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
+from .plan_work import analyze_all
 from .response_builders import response_source
 from .source_builders import prepare, promote
 from .task_logins import task_login
@@ -381,6 +382,7 @@ def test_directory_pages_are_bounded_and_exclude_nonparishioners(response_servic
     assert page(harness, search="Repeated")["total"] == 51
     # This tests our bounded contact projection, not PostgreSQL's aggregate
     # correctness: inspect actual work for this same 52-Family source/50-row page.
+    analyze_all()
     with (
         task_login(ServiceRole.WEB, exact=True, reconnect=True),
         connection.cursor() as cursor,

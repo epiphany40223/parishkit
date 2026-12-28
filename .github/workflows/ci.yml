@@ -162,6 +162,12 @@ jobs:
       browser_engines: ${{ steps.browser.outputs.browser_engines }}
       compose: ${{ steps.paths.outputs.compose }}
       operational: ${{ steps.paths.outputs.operational }}
+      # "two" when a pull request changes only pages, help, documents and
+      # tests, so that stewardship-operational runs two of its eight
+      # scenarios; "all" otherwise; and why
+      # (quality_paths.operational_scenarios, #4127).
+      operational_scenarios: ${{ steps.paths.outputs.operational_scenarios }}
+      operational_reason: ${{ steps.paths.outputs.operational_reason }}
       # Whether Stewardship's validate steps and the help check run (#3017).
       stewardship: ${{ steps.paths.outputs.stewardship }}
       # Whether validate runs its fast contracts and, with
@@ -1525,7 +1531,12 @@ jobs:
     # matrix by provider mode would be faster once started but costs three
     # more slots and setups, while on 2026-12-07 PR jobs waited up to two
     # and a half hours for a slot.
+    # A pull request that changes only pages, help, documents and tests runs
+    # two of the eight (#4127); every other run has all of them.
     timeout-minutes: 35
+    outputs:
+      # The scenarios that ran, "two" or "all", which the gate judges.
+      scenarios: ${{ steps.scenarios.outputs.ran }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1542,6 +1553,7 @@ jobs:
       - name: Build development application image
         run: docker build -f deploy/stewardship/Dockerfile -t parishkit-stewardship:development .
       - name: Validate isolated development and production scenarios
+        id: scenarios
         env:
           PARISHKIT_RUN_RUNTIME_TESTS: "1"
           # pytest's mode-production case ids, in two lanes that run at once
@@ -1556,6 +1568,14 @@ jobs:
           # OFFLINE set (test_operational_compose.NETWORKS_VARIABLE), outside
           # Docker's default pools. Lane 1 keeps the Production defaults.
           LANE_2_NETWORKS: 10.211.0.0/24 10.212.0.0/24 10.213.0.0/24
+          # The lanes of a run with two scenarios (#4127): the one that covers
+          # the most, with the setup wizard, backup and restore in the
+          # Production topology, and a configured development site.
+          TWO_LANE_1: complete-True
+          TWO_LANE_2: configured-False
+          EVENT: ${{ github.event_name }}
+          SCENARIOS: ${{ needs.decide.outputs.operational_scenarios }}
+          REASON: ${{ needs.decide.outputs.operational_reason }}
         # Reuse installation/image bootstrap, never mutable runtime state.
         # Each test owns a fresh UUID Compose project, credentials, volume
         # and ephemeral host ports; with their own subnets, the lanes share
@@ -1583,6 +1603,16 @@ jobs:
             echo "[$name] END exit $status after $((SECONDS - started))s"
             return "$status"
           }
+          # Whatever decide said, only a pull request may run two (#4127).
+          ran=all
+          if test "$EVENT" = pull_request && test "$SCENARIOS" = two; then
+            ran=two
+            LANE_1=$TWO_LANE_1
+            LANE_2=$TWO_LANE_2
+          fi
+          echo "ran=$ran" >> "$GITHUB_OUTPUT"
+          echo "Operational scenarios: $ran of the eight, because ${REASON:-decide gave no reason}"
+          echo "Running: $LANE_1 $LANE_2"
           lane lane-1 "$LANE_1" "" &
           first=$!
           lane lane-2 "$LANE_2" "$LANE_2_NETWORKS" &
@@ -1619,6 +1649,7 @@ jobs:
           VALIDATE_RESULT: ${{ needs.validate.result }}
           CORE_RUN: ${{ needs.decide.outputs.compose }}
           OPERATIONAL_RUN: ${{ needs.decide.outputs.operational }}
+          OPERATIONAL_RAN: ${{ needs.stewardship-operational.outputs.scenarios }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
@@ -1663,6 +1694,15 @@ jobs:
               echo "No changed path can affect $1; skipped intentionally."
             fi
           }
+          # Two of the eight operational scenarios are enough for a ready
+          # pull request only (#4127). Any other run that did not run all of
+          # them fails here, so it can never be a release's evidence.
+          if test "$OPERATIONAL_RESULT" = success; then
+            case "$OPERATIONAL_RAN:$EVENT:$DRAFT" in
+              all:* | two:pull_request:false) ;;
+              *) echo "::error::The operational job ran '$OPERATIONAL_RAN' of its scenarios; only a ready pull request may run two, every other run needs all eight."; exit 1 ;;
+            esac
+          fi
           # Each job is judged by its own group: a template-only change runs
           # compose-core but skips the operational scenarios.
           if test "$allowed" = true && test "$CORE_RUN" = false &&

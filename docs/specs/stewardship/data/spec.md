@@ -49,7 +49,15 @@ fail-closed until the installer's next pass activates the prepared matching
 database snapshot or selects the previous YAML again
 ([configuration](../architecture/spec.md#configuration-and-secrets)). An
 ordinary change's `yaml_activated` commits with its activation, so a request
-whose activation failed is still `prepared`.
+whose activation failed is still `prepared`. A release before
+[#4091](https://github.com/epiphany40223/parishkit/issues/4091) could leave an
+Administrator's request at `yaml_activated`. Once the YAML agrees with the
+database again, the installer finishes it, or records it as failed when its base
+has changed, it no longer passes its checks, or the database has refused it for
+15 minutes ([#4098](https://github.com/epiphany40223/parishkit/issues/4098)). A
+refusal recorded during the activation itself comes first, and the previous YAML
+is selected right after it. The database allows these failures to the
+installer's login alone.
 
 Even without a crash, applying a request selects the new YAML a moment
 before its database activation commits. While the selected YAML is exactly
@@ -2538,7 +2546,9 @@ follow-up outcome as a status and positions. Its state is `waiting`,
 `submitting`, `finished`, `unknown`, `failed` or `cancelled`; the last four
 are terminal. Its `reason` says why it ended; for `family_mail_halted` a
 trigger writes the log entry that raises
-[the alert](../background-processing/spec.md#addresses-refused-for-now). The
+[the alert](../background-processing/spec.md#addresses-refused-for-now), and
+the email's page says some of the others
+([outbox recipient reads](#outbox-recipient-reads)). The
 worker reads only that and when it ended, to tell when the alert
 is repeated and when it may end.
 Like the message, it keeps a copy of the message's sealed
@@ -2746,7 +2756,12 @@ attempt one row per followed-up position: the position and `delivered`,
 `refused_permanently`, `retrying` (still being tried), `retry_unknown` (a try
 whose outcome is unknown) or `refused_for_now` (the follow-up ended without
 reaching it). It returns no address and no rows when the attempt opened no
-follow-up; the page replaces those positions' outcomes with these.
+follow-up; the page replaces those positions' outcomes with these. For
+`refused_for_now` it also reads the follow-up's `reason`, to say when the
+Family's answer, the No-reminders WorkGroup or a stopped send ended it
+([#4136](https://github.com/epiphany40223/parishkit/issues/4136)). The web
+login reads only that column, `message_id` and `created_at` of
+`AddressRetry`, never the sealed reference.
 
 ### Campaign read guards
 

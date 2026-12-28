@@ -29,7 +29,7 @@ how many Families the newest refresh found in it.
 Only reminders stop. They still get the invitation, receipts and
 confirmations, keep their Family code and link, and count in every report. A
 reminder already prepared for a Family is not sent once it is in the
-WorkGroup.
+WorkGroup, and is not tried again at an address that was refused for now.
 
 ## Related {#related}
 

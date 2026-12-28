@@ -85,15 +85,15 @@ def test_application_instances_never_share_another_services_handler_closure(
     """Celery shared-task defaults must not bind future apps to a prior service."""
     calls = []
 
-    def consume(args, kwargs, *, service, handlers, stop, queues):
-        """Capture only the service identity passed by each app-local closure."""
-        calls.append(service)
+    def consume(args, kwargs, *, service, handlers, stop, queues, waiting):
+        """Capture the service and whether its app-local closure has turns."""
+        calls.append((service, waiting is not None))
 
     monkeypatch.setattr(broker_module, "consume_hint", consume)
     producer, consumer = broker(), broker(ServiceRole.WORKER)
     producer.app.tasks[HINT_TASK].run(str(uuid4()))
     consumer.app.tasks[HINT_TASK].run(str(uuid4()))
-    assert calls == [ServiceRole.SCHEDULER, ServiceRole.WORKER]
+    assert calls == [(ServiceRole.SCHEDULER, False), (ServiceRole.WORKER, True)]
 
 
 def test_a_consumer_busy_with_short_tasks_keeps_its_record_current(monkeypatch):
