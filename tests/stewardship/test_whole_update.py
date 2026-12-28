@@ -457,7 +457,10 @@ def older_updater_built(tree, sha256, version):
     host, shared = "stewardship/host", "hosttools"
     for part in (host, shared):
         shutil.copytree(package / part, tree / "parishkit" / part)
-    for name in ("__init__.py", "stewardship/__init__.py"):
+    # Beside those two, a release ships modules that stand at the package's top,
+    # and only it knows which: they are all there for its build to take from.
+    top = [path.name for path in package.glob("*.py")]
+    for name in (*top, "stewardship/__init__.py"):
         shutil.copyfile(package / name, tree / "parishkit" / name)
     pinned = E2E.replace("@SHA256@", sha256)
     (tree / f"{E2E_NAME.replace('.', '/')}.py").write_text(pinned)
