@@ -41,6 +41,7 @@ from parishkit.hosttools import (
     selfupdate,
     statefiles,
 )
+from parishkit.hosttools.engine import GIB
 from parishkit.hosttools.layout import SERVER_LOCK, UNIT_DIR
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
 
@@ -1148,7 +1149,8 @@ def test_too_little_disk_is_refused_before_any_pull_and_notified_once():
     _, code = machine.update()
     assert code == 1
     said = ended(machine.host)["message"]
-    assert f"Not enough disk space: /srv needs {2 * BLOCK} bytes, and {BLOCK} " in said
+    # The need is rounded up and the room down: they never read as equal.
+    assert "Not enough disk space: /srv needs 0.1 GiB, and 0 GiB is free." in said
     assert "images" not in machine.product.names()
     assert not [seen for seen in machine.releases.seen if seen[0] == "fetch"]
     (notice,) = notices(machine)
@@ -1158,6 +1160,26 @@ def test_too_little_disk_is_refused_before_any_pull_and_notified_once():
     machine.product.calls.clear()
     machine.update()
     assert notices(machine) == []
+
+
+@pytest.mark.parametrize(
+    ("need", "free", "words"),
+    [
+        (12 * GIB, 4 * GIB, "needs 12 GiB, and 4 GiB is free."),
+        (5 * GIB, 5 * GIB - BLOCK, "needs 5 GiB, and 4.9 GiB is free."),
+        (5 * GIB + 1, 5 * GIB, "needs 5.1 GiB, and 5 GiB is free."),
+        (5 * GIB, None, "needs 5 GiB, and an unknown amount is free."),
+    ],
+)
+def test_too_little_disk_is_told_in_gib(need, free, words):
+    machine = Machine()
+    srv = PurePosixPath("/srv")
+    device = machine.host.mount(srv, free or 0)
+    if free is None:
+        machine.host.space[device] = (None, BLOCK)
+    machine.product.returns["disk_needs"] = {srv: need}
+    machine.update()
+    assert f"Not enough disk space: /srv {words}" in ended(machine.host)["message"]
 
 
 def again(machine, **given):

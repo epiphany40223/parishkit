@@ -1818,7 +1818,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   product's steady state (the running release's images, and whatever an
   unfinished change still needs), then checks free space for the new
   images and the product's pre-change copy; too little space is a
-  refusal with a notice, before anything stops. So the disk peak during
+  refusal with a notice, before anything stops, that gives the need and
+  the free space in GiB. So the disk peak during
   an update equals the steady state. It never prunes what an unfinished
   change or a held start needs. Sync's sizes and rules are in its
   [disk budget](../sync/deployment/spec.md#disk-budget). *(Proposed,
