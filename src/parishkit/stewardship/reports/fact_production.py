@@ -57,6 +57,7 @@ def hint_current_facts(campaign_id, *, source_id=None):
             admit=lambda action, inputs: (
                 action == "request" and inputs.campaign_id == campaign_id
             ),
+            through_today=True,
         )
         for inputs in _current_inputs(
             campaign_id, campaign.active_configuration, current_source

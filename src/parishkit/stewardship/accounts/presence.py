@@ -83,6 +83,10 @@ def _record(row, section):
     now = database_now()
     if row.presence_at is not None and now < row.presence_at + INTERVAL:
         return
+    if now < row.authenticated_at:
+        # The server's clock was set back to before the sign-in (#4106): no
+        # beat can be dated until it has passed that again.
+        return
     FamilySession.objects.filter(pk=row.pk, version=row.version).update(
         presence_at=now, presence_section=section, version=F("version") + 1
     )

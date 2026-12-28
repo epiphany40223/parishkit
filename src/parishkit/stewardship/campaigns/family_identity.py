@@ -466,7 +466,8 @@ def reconcile_families(
             if _row_current(row, status, source_generation):
                 continue
             if any(getattr(row, key) != getattr(status, key) for key in fields):
-                row.eligibility_changed_at = now
+                # Never earlier, even when the clock was set back (#4106).
+                row.eligibility_changed_at = max(now, row.eligibility_changed_at)
             for key in fields:
                 setattr(row, key, getattr(status, key))
             if status.portal_eligible and row.first_eligible_at is None:

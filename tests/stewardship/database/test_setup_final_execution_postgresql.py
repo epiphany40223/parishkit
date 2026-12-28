@@ -30,6 +30,7 @@ from parishkit.stewardship.source.setup_final_production import produce_finaliza
 from parishkit.stewardship.source.setup_final_tasks import TASK_TYPE
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
 
+from .clock_jumps import lease_ahead, lease_follows
 from .credential_builders import keys
 from .setup_builders import pages, wait_for_source
 from .source_builders import fake_provider
@@ -77,7 +78,7 @@ def test_incoherent_finalization_does_not_abort_scheduler_tick(
 
 
 @pytest.mark.parametrize(
-    "failure", [None, "credential", "invalid_source", "installer_busy"]
+    "failure", [None, "credential", "invalid_source", "installer_busy", "clock_back"]
 )
 def test_real_finalization_producer_and_compiled_worker(
     setup_http, monkeypatch, tmp_path, config_role, failure, settings
@@ -107,6 +108,8 @@ def test_real_finalization_producer_and_compiled_worker(
     )
     fake_provider(monkeypatch, responses)
     wait_for_source()
+    if failure == "clock_back":
+        lease_ahead(60)
     handler = finalization_handler(
         setup_service.store,
         credential_path=path,
@@ -154,6 +157,7 @@ def test_real_finalization_producer_and_compiled_worker(
             "credential": "retry_wait",
             "invalid_source": "failed",
             "installer_busy": "retry_wait",
+            "clock_back": "retry_wait",
         }[failure]
     )
     assert setup_is_complete() is (failure is None)
@@ -161,6 +165,10 @@ def test_real_finalization_producer_and_compiled_worker(
     assert SetupAttempt.objects.get().state == (
         "completed" if failure is None else "frozen"
     )
+    if failure == "clock_back":
+        # Claimed, though the deadline read an hour ahead (#4106); the next try
+        # waits only for what is left.
+        assert lease_follows()
     if failure == "invalid_source":
         rejected = AuditEvent.objects.filter(event_type="source_rejected").last()
         assert rejected is not None

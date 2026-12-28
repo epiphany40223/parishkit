@@ -17375,7 +17375,8 @@ types internal type names one at a time:
 - `admin_logout`, `admin_timeout`, `admin_revoked`,
   `admin_reauthenticated` and `admin_privileges_changed`, the
   [session endings](../architecture/spec.md#identity-and-session-security)
-  (sign out, inactivity or absolute expiry, access removed, all sessions
+  (sign out, inactivity, absolute expiry or a server clock
+  [set back](../data/spec.md) to before the sign-in, access removed, all sessions
   signed out or an Administrator signing the session out on
   [Signed-in sessions](#signed-in-sessions), a new sign-in that replaced the
   previous session, and a session replaced by one carrying the person's

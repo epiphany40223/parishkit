@@ -321,6 +321,7 @@
 !src/parishkit/stewardship/schema/migrations/0289_reminder_again.sql
 !src/parishkit/stewardship/schema/migrations/0290_boundary_retry.sql
 !src/parishkit/stewardship/schema/migrations/0291_free_old_change.sql
+!src/parishkit/stewardship/schema/migrations/0292_clock_set_back.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

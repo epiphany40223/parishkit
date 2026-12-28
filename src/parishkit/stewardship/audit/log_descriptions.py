@@ -920,7 +920,8 @@ DESCRIPTIONS = {
     "limiter_recovered": _("Sign-in attempt limiting is working again."),
     "admin_timeout": _(
         "A portal user's session (Administrator, Staff or Ministry leader) ended "
-        "after inactivity."
+        "after inactivity, at its time limit, or because the server's clock was "
+        "set back to before the sign-in."
     ),
     # Families and their links.
     "family_link_invalid": _(
