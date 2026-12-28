@@ -377,6 +377,8 @@ def test_the_question_radios_are_in_no_form():
         ("initial", "family_responded", False),
         ("initial", "campaign_ended", False),
         ("reminder", "invitation_after_reminder", False),
+        # A corrected text still sends an overtaken reminder (#4143).
+        ("reminder", "later_reminder", True),
         ("receipt", None, False),
         ("admin_report", "not_admitted", False),
         ("admin_report", "recipient_leaving", False),
@@ -405,6 +407,7 @@ def test_no_says_what_still_sends_an_invitation_or_reminder(
         ("receipt", "family_unreachable", "“No”: this Family can't be emailed"),
         ("initial", "campaign_ended", "“No”: this email isn't sent again anyway."),
         ("reminder", "invitation_after_reminder", "“No”: this email isn't sent again"),
+        ("reminder", "later_reminder", "“No”: this Family has a later reminder"),
         ("initial", "not_admitted", None),
         (
             "admin_report",

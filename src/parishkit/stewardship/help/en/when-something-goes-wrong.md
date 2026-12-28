@@ -101,9 +101,9 @@ Family gets no reminder.
    the rest. For a corrected text, pause mail first, or the old text can go out.
    Answer "It was not sent", then Yes. At worst, it arrives twice.
 6. If you can't choose Yes, the page says why. For a stopped send, choose No: Send
-   to the rest then emails this Family too. If the Family has answered or can't be
-   emailed, the campaign has ended, or a report's recipient is being removed, choose
-   No: that frees the others.
+   to the rest then emails this Family too. If the Family has answered, can't be
+   emailed or has a later reminder, the campaign has ended, or a report's recipient
+   is being removed, choose No: that frees the others.
 
    For any other reason, call your IT person.
 7. If nobody can tell about a report, a test, a notice or a leader's email, leave

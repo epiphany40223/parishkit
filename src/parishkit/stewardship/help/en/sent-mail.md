@@ -168,6 +168,10 @@ Each action shows how many emails it covers and asks for a note. Nothing
 changes until you confirm it. Each email is then checked on its own. One that
 changed since, or whose Family has answered, is skipped, and the page says why.
 
+Send a failed reminder again before the next reminder goes out. A Family that
+the later one reached, or may have reached, can't be sent the older one again
+here.
+
 If some are left, choose **Continue**.
 
 ## Settle one email {#one}

@@ -227,6 +227,7 @@ def components(context, admin):
             "unreached": 0,
         },
         token="synthetic-token",
+        retrying=2,
     )
 
     def stop_page(send, path, **extra):
@@ -289,7 +290,7 @@ def components(context, admin):
         STOP_DONE: stop_page(
             stopped,
             STOP_STATUS,
-            stop={"stopped": SimpleNamespace(impact=preview.impact)},
+            stop={"stopped": SimpleNamespace(impact=preview.impact, mode="production")},
             stopped_by=STOPPER,
         ),
         STOP_STATUS: (

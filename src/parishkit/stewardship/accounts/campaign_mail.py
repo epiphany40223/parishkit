@@ -123,7 +123,8 @@ def not_open_refusal():
         NOT_OPEN,
         fix=_(
             "While a live campaign's email delivery runs, its emails go out only "
-            "as scheduled. To send a test now, pause live email delivery first."
+            "as scheduled. To send a test now, pause live email delivery first, "
+            "and resume it afterwards."
         ),
         link=reverse("admin:delivery_control"),
         link_label=_("Pause and resume mail"),

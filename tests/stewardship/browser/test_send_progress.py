@@ -446,6 +446,8 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
             exact=False,
         )
     )
+    # The emails still tried at a second address are counted too (#4139).
+    visible(preview.locator('[data-stop-count="retrying"]'))
     focused_heading()
     kept_place()
     # A poll that would make the panel taller (a Held line comes) is held

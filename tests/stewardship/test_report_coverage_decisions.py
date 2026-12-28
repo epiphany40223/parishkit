@@ -249,6 +249,8 @@ def test_a_failed_email_is_not_tried_again_while_a_change_waits(
     )
     for check in ("message_send_stopped", "message_invitation_after_reminder"):
         monkeypatch.setattr(delivery_resolution, check, lambda pk: False)
+    overtaken = SimpleNamespace(exists=lambda: False)
+    monkeypatch.setattr(delivery_resolution, "overtaken_reminder", lambda pk: overtaken)
     monkeypatch.setattr(delivery_resolution, "recipient_leaving", lambda *email: False)
     monkeypatch.setattr(delivery_resolution, "_change_holds", lambda *message: pending)
     monkeypatch.setattr(delivery_resolution, "_prepare", lambda message, **keys: {})

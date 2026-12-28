@@ -245,7 +245,8 @@ def test_a_release_waits_for_a_change_to_the_email(page, component_origin, width
     reason = page.get_by_text("Email sent now would go out without it.")
     visible(reason)
     names = reason.get_by_role("link").all_text_contents()
-    assert names == ["Open the email", "Change status"]
+    # The way back is a link too: a reload would post the form again.
+    assert names == ["Open the email", "Change status", "open this page again"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.goto(component_origin + "/delivery-resolve-late")
     assert options(page) == ["release", "cancel"]
