@@ -132,6 +132,9 @@ def test_each_state_has_its_frame_and_at_most_one_primary(
     expect(page.locator("main")).to_contain_text(
         "Cancel go-live isn't available while live mail delivery is paused"
     )
+    expect(page.locator("[data-planned-invitation]")).to_contain_text(
+        "Mail is paused, so it goes out only once mail is resumed."
+    )
     page.goto(component_origin + PRODUCTION)
     expect(page.locator("main")).to_contain_text("Items processed: 5,678.")
 

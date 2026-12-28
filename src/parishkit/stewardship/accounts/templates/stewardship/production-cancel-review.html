@@ -21,7 +21,7 @@
   caution is the family's irreversible caution (UI-R-024), and the reason's
   label stands over its box, with no line break between them.
 {% endcomment %}{% url 'admin:delivery_control' as controls_url %}{% url 'admin:deliveries' as outgoing_url %}{% if review %}<div data-review-answer data-review-done="{% translate 'Go-live cancelled.' %}">
-<p>{% translate "Cancelling go-live cancels mail that has not been sent and makes this campaign a Testing draft again, so its settings can be changed." %}</p>
+<p>{% translate "Cancelling go-live cancels mail that has not been sent and makes this campaign a Testing draft again, so its settings can be changed." %} {# They belong to no campaign, so the inventory leaves them out; mail dispatch cancels them once the mode has changed (leader_email_owner._recipient_current, #4146). #}{% translate "Emails to Ministry leaders that have not been sent are cancelled too, soon afterwards, but aren't counted here." %}</p>
 <dl><dt>{% translate "Scheduled mail runs recorded" %}</dt><dd>{{ inventory.occurrences|number }}</dd>
 <dt>{% translate "Scheduled mail runs to cancel" %}</dt><dd>{{ inventory.cancellable|number }}</dd>
 <dt>{% translate "Unsent messages to cancel" %}</dt><dd>{{ inventory.messages|number }}</dd>

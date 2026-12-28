@@ -252,7 +252,10 @@ def production_pages(context, admin, campaign):
         ("/production-retrying", production_shown(context, campaign, "retrying")),
         ("/production-prepared", production_shown(context, campaign, "prepared")),
         ("/production-scheduled", production_shown(context, campaign, "scheduled")),
-        ("/production-scheduled-paused", paused | {"withdrawal_available": False}),
+        (
+            "/production-scheduled-paused",
+            paused | {"withdrawal_available": False, "invitation_held": "ahead"},
+        ),
         ("/production-started", production_shown(context, campaign, "started")),
         ("/production-closed", production_shown(context, campaign, "closed")),
     )

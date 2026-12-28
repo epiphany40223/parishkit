@@ -438,6 +438,10 @@ scheduled email's page counts too.
 A new Google Workspace key, or a Cancel go-live after the test, counts as a
 change too, so it needs a new test.
 
+Once Production is confirmed, a test can be sent only while mail is
+[paused](page:delivery_control). Resume mail there as soon as you have
+finished, before the next email is due: until then the campaign's emails wait.
+
 ## Try this email as real Families {#chosen}
 
 While the campaign is a Testing draft, the test page of an email a schedule
