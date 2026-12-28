@@ -1919,6 +1919,11 @@ automation session named.
 
 - `pk-help/1` (#3805): additive. `topics` lists the help centre's topics, which
   was empty, beside `usage`, and `help TOPIC` prints one, which was exit 2.
+- `pk-page/1` (#4123): a change of meaning, kept on version 1. While
+  Production mail is paused, a scheduled report's email that is Not sure it
+  arrived can't be sent again: its page draws that answer unavailable, and a
+  `post` of it is refused (`stale_version`, with the new reason
+  `report_paused`). Record it as not sent; the resume makes the report again.
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name
