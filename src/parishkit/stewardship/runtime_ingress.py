@@ -78,12 +78,13 @@ def _caddy_page(*, title, heading, message, closing, refresh=False):
 
 # Served when no web replica answers, above all during an upgrade, when web
 # is stopped but Caddy keeps running (#162). It reloads itself after a
-# minute.
+# minute. A failed update leaves it up, so it says whom to ask (#4081).
 MAINTENANCE_PAGE = _caddy_page(
     title="Updating the site",
     heading="We&rsquo;re updating the site",
     message="Please try again in a couple of minutes. This page will reload by itself.",
-    closing="Thank you for your patience.",
+    closing="If this lasts more than an hour, contact the parish office. "
+    "Thank you for your patience.",
     refresh=True,
 )
 
