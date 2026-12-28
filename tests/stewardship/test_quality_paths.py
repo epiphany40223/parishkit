@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -78,12 +79,17 @@ EXTRA = {
         "COUNT": (str(FULL), "6", ""),
         "SELECTION": ("subset", ""),
     },
+    # The operational scenarios that ran (#4127). A missing value is in
+    # test_only_a_ready_pull_request_passes_with_two_scenarios: a third one
+    # here would double this table's time.
+    "stewardship-compose": {"OPERATIONAL_RAN": ("all", "two")},
 }
 # Where each extra input comes from.
 EXTRA_SOURCES = {
     "SKIP_JOBS": "${{ needs.decide.outputs.database_skip_jobs }}",
     "COUNT": "${{ needs.decide.outputs.database_count }}",
     "SELECTION": "${{ needs.decide.outputs.database_selection }}",
+    "OPERATIONAL_RAN": "${{ needs.stewardship-operational.outputs.scenarios }}",
 }
 HEAVY = {
     "stewardship-postgresql-shard": "postgresql",
@@ -149,6 +155,10 @@ def gate_passes(env, pairs):
     selector writes them for its partition count (``COUNT``,
     ``skip_matches``); anything else fails the gate, whatever the shards'
     result.
+
+    An operational job that passed with two of its eight scenarios
+    (``OPERATIONAL_RAN``, the compose gate's only) is enough for a ready pull
+    request alone (#4127).
     """
     if not env["DECIDE_RESULT"] == env["VALIDATE_RESULT"] == "success":
         return False
@@ -167,6 +177,12 @@ def gate_passes(env, pairs):
         and env["PATH_RUN"] == "true"
         and env["SELECTION"] == "subset"
         and skip_matches(env["SKIP_JOBS"], env["COUNT"])
+    ):
+        return False
+    if (
+        env.get("OPERATIONAL_RAN") == "two"
+        and env["OPERATIONAL_RESULT"] == "success"
+        and not (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
     ):
         return False
     return all(
@@ -263,6 +279,7 @@ def run_gate(name, **env):
         "PRODUCT": "",
         "REF": "refs/pull/1/merge",
         **dict.fromkeys(EXTRA.get(name, {}), ""),
+        "OPERATIONAL_RAN": "all",
     }
     for result, (run, _group) in GATES[name].items():
         values[result], values[run] = "success", "true"
@@ -292,6 +309,28 @@ def test_gates_require_decide_and_validate(name):
             done = run_gate(name, **{run: value})
             assert done.returncode == 1, (run, value)
             assert "decide did not say whether to run" in done.stdout
+
+
+def test_only_a_ready_pull_request_passes_with_two_scenarios():
+    """The compose gate fails any other run that did not run all eight, and
+    one that does not say what it ran, so neither is evidence (#4127)."""
+    dispatch = {"EVENT": "workflow_dispatch", "DRAFT": "", "JOBS": "all"}
+    affected = {**dispatch, "JOBS": "affected"}
+    for context, ran, passes in (
+        ({}, "two", True),
+        ({}, "all", True),
+        (dispatch, "all", True),
+        (affected, "all", True),
+        (dispatch, "two", False),
+        (affected, "two", False),
+        ({"DRAFT": "true"}, "two", False),
+        ({}, "", False),
+        (dispatch, "", False),
+        (dispatch, "eight", False),
+    ):
+        done = run_gate("stewardship-compose", **context, OPERATIONAL_RAN=ran)
+        assert (done.returncode == 0) is passes, (context, ran)
+        assert ("every other run needs all eight" in done.stdout) is not passes
 
 
 @pytest.mark.parametrize("name", GATES)
@@ -603,6 +642,10 @@ def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
     assert "outputs" not in jobs["validate"]
     assert jobs["decide"]["outputs"] == {
         **{group: f"${{{{ steps.paths.outputs.{group} }}}}" for group in paths.GROUPS},
+        # Which operational scenarios run, and why (#4127): it narrows,
+        # never skips, the group.
+        "operational_scenarios": "${{ steps.paths.outputs.operational_scenarios }}",
+        "operational_reason": "${{ steps.paths.outputs.operational_reason }}",
         # The database test selection (#858) narrows, never skips, a group.
         "database_selection": "${{ steps.select.outputs.database_selection }}",
         # The shard jobs a ready pull request's applied selection leaves
@@ -2114,6 +2157,234 @@ def test_real_git_affected_dispatch(tmp_path):
     git(tmp_path, "checkout", "-q", "main")
     assert paths.branch_paths(tmp_path) == []
     assert paths.decide("workflow_dispatch", tmp_path, "affected") == ALL
+
+
+# A page, a style sheet, a script, an icon, a help topic, documents and test
+# files: a pull request of these alone runs two operational scenarios (#4127).
+FEWER = (
+    "src/parishkit/stewardship/accounts/templates/stewardship/x.html",
+    "src/parishkit/ui/static/ui/x.css",
+    "src/parishkit/stewardship/accounts/static/stewardship/x.js",
+    "src/parishkit/stewardship/accounts/static/stewardship/x.svg",
+    "src/parishkit/stewardship/help/en/users.md",
+    "docs/guides/x.md",
+    "CLAUDE.md",
+    "tests/stewardship/test_quality_paths.py",
+    "tests/stewardship/database/__init__.py",
+    "tests/test_ci_affected.py",
+)
+
+
+def test_pages_help_documents_and_tests_run_two_scenarios():
+    """Each kind alone, and all of them together."""
+    for changed in (*([path] for path in FEWER), FEWER):
+        assert paths.scenario_choice(changed, ROOT)[0] == "two", changed
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # Application Python, templates' neighbours included.
+        "src/parishkit/stewardship/accounts/views.py",
+        "src/parishkit/stewardship/accounts/templates/stewardship/x.py",
+        "src/parishkit/stewardship/accounts/static/stewardship/x.py",
+        "docs/specs/stewardship/ui/x.py",
+        "tools/x.py",
+        # Settings, schema, migrations, CI, image inputs, scripts.
+        "src/parishkit/stewardship/settings/base.py",
+        "src/parishkit/stewardship/schema/functions.sql",
+        "src/parishkit/stewardship/accounts/migrations/0009_x.py",
+        "src/parishkit/stewardship/quality_paths.py",
+        ".github/workflows/ci.yml",
+        "deploy/stewardship/Dockerfile",
+        "requirements/stewardship.txt",
+        "pyproject.toml",
+        "README.md",
+        "tools/stewardship-upgrade-host.sh",
+        "scripts/x/run.py",
+        # Test data, other files beside pages, and a kind nobody listed.
+        "tests/stewardship/fixtures/x.json",
+        "src/parishkit/stewardship/accounts/templates/stewardship/x.txt",
+        "newdir/x",
+        # A name git quotes matches no pattern.
+        '"docs/caf\\303\\251.md"',
+        # A deleted test file: a scenario may have loaded it.
+        "tests/stewardship/test_gone.py",
+        # What the scenarios load: the test, a conftest, a helper imported
+        # inside a function, one imported by its bare name, and a probe it
+        # reads by name.
+        "tests/stewardship/test_operational_compose.py",
+        "tests/conftest.py",
+        "tests/stewardship/conftest.py",
+        "tests/stewardship/runtime_backup_restore.py",
+        "tests/parishsoft_samples.py",
+        "tests/stewardship/runtime_setup_probe.py",
+    ],
+)
+def test_any_other_path_runs_all_eight_scenarios(path):
+    """One such path beside qualifying ones is enough, and is named."""
+    scenarios, reason = paths.scenario_choice([*FEWER, path], ROOT)
+    assert scenarios == "all"
+    assert path in reason
+
+
+def test_no_known_change_runs_all_eight_scenarios(monkeypatch):
+    """An empty or unreadable list, and an unknown set of loaded files."""
+    for changed in (None, [], [""]):
+        assert paths.scenario_choice(changed, ROOT)[0] == "all"
+    monkeypatch.setattr(paths, "scenario_files", lambda root: None)
+    assert paths.scenario_choice(FEWER, ROOT)[0] == "all"
+
+
+def test_only_a_pull_request_may_run_two_scenarios(monkeypatch):
+    """Every other event runs all eight, without asking git (#4127)."""
+    monkeypatch.setattr(paths, "changed_paths", lambda root, git: FEWER)
+    assert paths.operational_scenarios("pull_request", ROOT)[0] == "two"
+    monkeypatch.setattr(paths, "changed_paths", None)
+    for event in ("workflow_dispatch", "push", "schedule", "", None):
+        assert paths.operational_scenarios(event, ROOT)[0] == "all"
+    # A pull request whose diff git cannot give.
+    monkeypatch.setattr(paths, "changed_paths", lambda root, git: None)
+    assert paths.operational_scenarios("pull_request", ROOT)[0] == "all"
+
+
+def test_scenario_files_hold_every_test_module_pytest_loads():
+    """Collecting the scenarios loads no test module the derived set misses."""
+    script = (
+        "import sys, pytest\n"
+        "status = pytest.main(sys.argv[1:])\n"
+        "for module in list(sys.modules.values()):\n"
+        "    print('LOADED', getattr(module, '__file__', None))\n"
+        "sys.exit(status)\n"
+    )
+    options = ["--collect-only", "-q", "-p", "no:cacheprovider"]
+    done = subprocess.run(
+        [sys.executable, "-c", script, str(paths.SCENARIO_TEST), *options],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    prefix = f"LOADED {ROOT / 'tests'}/"
+    loaded = {
+        f"tests/{line.removeprefix(prefix)}"
+        for line in done.stdout.splitlines()
+        if line.startswith(prefix)
+    }
+    assert str(paths.SCENARIO_TEST) in loaded
+    assert loaded <= paths.scenario_files(ROOT)
+
+
+def unseen_loads(source):
+    """The lines of ``source`` that may load a file ``scenario_files`` misses.
+
+    A path must be a literal, and a module loaded by a call or by
+    ``pytest_plugins`` a literal full name (``tests.`` or ``parishkit.``):
+    the closure follows no other string.
+    """
+
+    def followed(node):
+        """Whether the closure follows this module name."""
+        return isinstance(node, ast.Constant) and str(node.value).startswith(
+            ("tests.", "parishkit.")
+        )
+
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        seen = True
+        if isinstance(node, ast.Call):
+            name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            first = node.args[0] if node.args else None
+            if name in ("with_name", "run_path"):
+                seen = isinstance(first, ast.Constant)
+            elif name in ("import_module", "__import__", "importorskip", "run_module"):
+                seen = followed(first)
+        elif isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(getattr(item, "id", "") == "pytest_plugins" for item in targets):
+                # tests/conftest.py chooses its plugins with a condition.
+                named = [n for n in ast.walk(node.value) if isinstance(n, ast.Constant)]
+                seen = bool(named) and all(map(followed, named))
+        if not seen:
+            lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize(
+    ("source", "seen"),
+    [
+        ('HERE.with_name("x.py")', True),
+        ("HERE.with_name(name)", False),
+        ('HERE.with_name(f"{name}.py")', False),
+        ("run_path(path)", False),
+        ('importlib.import_module("tests.stewardship.x")', True),
+        ('import_module("shared_ui.x")', False),
+        ('import_module(".x", __package__)', False),
+        ("__import__(name)", False),
+        ('pytest.importorskip("shared_ui.x")', False),
+        ('pytest_plugins = ("tests.x", "parishkit.x")', True),
+        ('pytest_plugins = ("tests.x", "shared_ui.x")', False),
+        ('pytest_plugins = () if sync() else ("parishkit.x",)', True),
+        ('pytest_plugins = "shared_ui.x"', False),
+        ("pytest_plugins: list = names", False),
+    ],
+)
+def test_unseen_loads_finds_each_form(source, seen):
+    """The check below recognises what the closure cannot follow."""
+    assert unseen_loads(source) == ([] if seen else [1])
+
+
+def test_scenario_helpers_load_nothing_the_closure_misses():
+    """Else a later change of the loaded file would run two (#4127)."""
+    files = paths.scenario_files(ROOT)
+    assert "tests/stewardship/runtime_setup_probe.py" in files
+    for name in files:
+        assert unseen_loads((ROOT / name).read_text()) == [], name
+
+
+def test_a_deleted_page_a_scenario_file_names_runs_all_eight(tmp_path):
+    """Another deleted page or document does not (#4127)."""
+    test = tmp_path / paths.SCENARIO_TEST
+    test.parent.mkdir(parents=True)
+    test.write_text('A = ROOT / "docs" / "a.md"\nB = "src/p/templates/b.html"\n')
+    for path in ("docs/a.md", "src/p/templates/b.html"):
+        assert paths.scenario_choice([path], tmp_path) == (
+            "all",
+            f"the scenarios load {path}",
+        )
+    gone = ["docs/c.md", "src/p/templates/c.html"]
+    assert paths.scenario_choice(gone, tmp_path)[0] == "two"
+
+
+def test_a_new_scenario_helper_joins_by_being_used(tmp_path):
+    """Imports in functions, scripts read by name and what those import are
+    followed; a conftest's path lists are not, unless it loads by path. A
+    file that cannot be parsed or placed leaves the set unknown."""
+    folder = tmp_path / "tests" / "stewardship"
+    folder.mkdir(parents=True)
+    (folder / "__init__.py").write_text("")
+    (folder / "other.py").write_text("")
+    (folder / "deep.py").write_text("")
+    (folder / "probe.py").write_text("from .deep import x\n")
+    (folder / "helper.py").write_text('P = HERE.with_name("probe.py")\n')
+    (tmp_path / paths.SCENARIO_TEST).write_text(
+        "def test_x():\n    from .helper import P\n"
+    )
+    conftest = tmp_path / "tests" / "conftest.py"
+    conftest.write_text('LISTED = "tests/stewardship/other.py"\n')
+    expected = {"tests/conftest.py", str(paths.SCENARIO_TEST)} | {
+        f"tests/stewardship/{name}.py"
+        for name in ("__init__", "deep", "helper", "probe")
+    }
+    assert paths.scenario_files(tmp_path) == expected
+    page = "tests/stewardship/other.py"
+    assert paths.scenario_choice([page], tmp_path)[0] == "two"
+    conftest.write_text(conftest.read_text() + "spec_from_file_location(LISTED)\n")
+    assert paths.scenario_choice([page], tmp_path)[0] == "all"
+    for broken in ("import test_gone\n", "def (\n"):
+        (folder / "deep.py").write_text(broken)
+        assert paths.scenario_files(tmp_path) is None
 
 
 def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):

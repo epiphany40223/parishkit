@@ -4762,6 +4762,18 @@ database test must still prove that each ran exactly once, by the same checks
 as a full run
 ([what the gate checks](../../../guides/stewardship-test-efficiency.md#what-the-coverage-gate-does)).
 
+Every full CI run of Stewardship starts the site in all eight operational
+scenarios: a configured site, first setup, completed setup and cancelled
+setup, each in the development and the Production topology. A pull request
+that changes only pages, help, documents and tests runs at most two of them:
+completed setup in the Production topology, with backup and restore, and a
+configured development site
+([#4127](https://github.com/epiphany40223/parishkit/issues/4127)).
+Decided by the Administrator on December 28, 2026. So a start-up fault that
+shows only in one of the other six fails the next full run, not that pull
+request, and no release ships without all eight
+([which paths qualify](../../../guides/stewardship-test-efficiency.md#two-operational-scenarios-on-pull-requests)).
+
 `pytest-cov` measures `src/parishkit/stewardship` plus the exact shared
 `src/parishkit` module paths listed in the checked-in
 `coverage-stewardship.toml` manifest. The manifest may add shared modules but
