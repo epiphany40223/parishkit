@@ -1,0 +1,176 @@
+"""What Resume waits for, in the page's words (#4111).
+
+When it waits is read from PostgreSQL in ``test_resume_waits_postgresql.py``.
+"""
+
+import re
+from datetime import UTC, datetime
+from html import unescape
+from types import SimpleNamespace
+
+import pytest
+from django.template.loader import render_to_string
+
+from parishkit.stewardship.accounts import change_waits
+from parishkit.stewardship.accounts.actor_names import Actor
+from parishkit.stewardship.accounts.change_waits import (
+    EarlierChange,
+    MailWait,
+    changes_mail,
+)
+from parishkit.stewardship.accounts.configuration_installation import REFUSED_SECONDS
+
+AT = datetime(2026, 12, 28, 15, 42, tzinfo=UTC)
+MADE = (
+    "A change to the campaign's emails, their dates or the sender's settings, which "
+    "you made at TIME,"
+)
+WAITS = (
+    f"{MADE} is waiting to be applied. If mail resumed now, it would go out without "
+    "the change."
+)
+APPLIED = "Wait until Change status says Applied, then open this page again."
+
+
+def plain(html):
+    """The words of ``html`` as a reader sees them, each time as TIME."""
+    html = re.sub(r"(?s)<time .*?</time>", "TIME", html)
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", html)).split())
+
+
+def page(**context):
+    """Pause and resume mail while live mail is paused."""
+    campaign = SimpleNamespace(
+        active_configuration=None, delivery_paused=True, paused_at=AT, pause_reason=""
+    )
+    counts = dict.fromkeys(("queued", "held", "submitting", "unknown"), 0)
+    values = {
+        "campaign": campaign,
+        "available": True,
+        "resume_available": True,
+        "inventory": counts,
+        "next_due": {},
+        "health": {"ready": True},
+    }
+    return render_to_string("stewardship/delivery-control.html", values | context)
+
+
+def reason(html):
+    """Why Preview resume is unavailable, in words."""
+    [button] = re.findall(r"<button[^>]*>\s*Preview resume\s*</button>", html)
+    assert 'aria-disabled="true"' in button
+    assert 'aria-describedby="resume-unavailable-reason"' in button
+    assert 'value="preview_resume"' not in html
+    [found] = re.findall(
+        r'(?s)<p class="mail-reason" id="resume-unavailable-reason">(.*?)</p>', html
+    )
+    return plain(found)
+
+
+def change(wait):
+    """The block that a waiting change makes."""
+    return {"kind": "change", "wait": wait}
+
+
+@pytest.mark.parametrize(
+    ("wait", "words"),
+    [
+        (MailWait(known=False, earlier=EarlierChange(AT, url="/it")), APPLIED),
+        (
+            MailWait(known=False, earlier=EarlierChange(AT)),
+            "Wait a minute, then open this page again.",
+        ),
+        # In Testing, where Resume waits for no email itself.
+        (
+            MailWait(1, "/email", earlier=EarlierChange(AT, url="/it")),
+            "An email it affects is marked Not sure it arrived. Open the email. "
+            f"{APPLIED}",
+        ),
+        (
+            MailWait(2, "/emails", earlier=EarlierChange(AT, url="/it")),
+            "Some emails it affects are marked Not sure it arrived. Open these "
+            f"emails. {APPLIED}",
+        ),
+        (
+            MailWait(earlier=EarlierChange(AT, url="/it")),
+            f"Emails it affects are still being sent. {APPLIED}",
+        ),
+    ],
+)
+def test_the_page_says_which_change_waits_and_for_what(wait, words):
+    """Before the button is pressed, and in the refusal, in the same words."""
+    html = page(resume_blocks=[change(wait)], resume_refused=[change(wait)])
+    assert reason(html) == f"{WAITS} {words}"
+    [notice] = re.findall(r'(?s)data-mail-refused="resume">(.*?)</div></div>', html)
+    assert plain(notice) == f"Mail was not resumed. {WAITS} {words}"
+    for url in (wait.url, wait.earlier.url):
+        assert html.count(f'<a href="{url}">') == (2 if url else 0)
+    assert "data-resume-change" not in html
+
+
+def test_the_reason_joins_a_missing_sender_check():
+    """Both are said, so that the second is no surprise after the first."""
+    wait = MailWait(known=False, earlier=EarlierChange(AT))
+    html = page(resume_blocks=[change(wait)], health={"ready": False})
+    assert reason(html) == (
+        f"{WAITS} Wait a minute, then open this page again. Send a test email first: "
+        "Resume is available once the mail service accepts it."
+    )
+
+
+@pytest.mark.parametrize("previewed", [False, True])
+@pytest.mark.parametrize("url", ["/it", ""])
+def test_an_overdue_change_warns_and_lets_mail_go(previewed, url):
+    """It may never be applied: Resume stays offered, with the warning once, above
+    the form or in the preview that is confirmed."""
+    author = Actor("Example, Pat")
+    wait = MailWait(known=False, overdue=True, earlier=EarlierChange(AT, author, url))
+    preview = {
+        "action": "resume",
+        "reason": "Go",
+        "selection": {"plan": "testing"},
+        "inventory": {"held": 1},
+    }
+    html = page(resume_change=wait, **({"preview": preview} if previewed else {}))
+    assert 'value="preview_resume"' in html
+    [notice] = re.findall(r"(?s)data-resume-change>(.*?)</div></div>", html)
+    until = "resume once Change status says Applied." if url else "resume once it is."
+    assert plain(notice) == (
+        "A change to the campaign's emails, their dates or the sender's settings, "
+        "which Example, Pat made at TIME, has still not been applied. If you resume "
+        "now, email goes out without it. To have it go out with the change, ask the server operator why it is not "
+        f"applied, and {until}"
+    )
+    before, _, after = html.partition("Resume preview")
+    assert "data-resume-change" in (after if previewed else before)
+
+
+@pytest.mark.parametrize(
+    ("section", "values", "changes"),
+    [
+        ("schedules", {"time": "09:00:00"}, True),
+        ("schedules", None, True),
+        ("content", {"kind": "email", "slot": "receipt"}, True),
+        ("content", {"kind": "page", "slot": "welcome"}, False),
+        ("campaigns", {"end_date": "2027-02-01"}, True),
+        ("campaigns", {"timezone": "America/Chicago"}, True),
+        ("campaigns", {"content_versions": {}}, False),
+        ("login_rules", {"email": "a@example.org"}, False),
+        ("integrations", {"settings": {"reply_to": "a@example.org"}}, True),
+        ("integrations", {"settings": {"channel": "#mail"}}, False),
+        ("integrations", {"credential_fingerprint": "x"}, False),
+    ],
+)
+def test_which_changes_hold_mail(section, values, changes):
+    """A change of a page, a user or the campaign's name never holds a resume."""
+    item = {"operation": "update", "section": section, "id": "x"}
+    if values is not None:
+        item["values"] = values
+    assert changes_mail([item]) is changes
+
+
+def test_a_refused_change_fails_before_it_is_overdue():
+    """The installer gives up a change that the database keeps refusing after
+    ``REFUSED_SECONDS``, tried again within a minute: Change status then says so,
+    and Resume never went ahead before."""
+    assert change_waits.OVERDUE_SECONDS >= REFUSED_SECONDS + 2 * 60

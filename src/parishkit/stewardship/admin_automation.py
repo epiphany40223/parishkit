@@ -946,9 +946,14 @@ class StewardshipAdapter(SessionAdapter):
         ``stale_page``; any other's error page gives only its 409, which
         ``STATUS_REASONS`` already reads so. An action that met another change
         being applied (``site_busy``, #4099) is ``not_available``: reading the
-        page again would not help, only a few seconds do.
+        page again would not help, only a few seconds do. So is a resume that
+        waits for something else to be done first (``resume_refused``, #4111).
         """
-        codes = {"stale_page": "stale_version", "site_busy": "not_available"}
+        codes = {
+            "stale_page": "stale_version",
+            "site_busy": "not_available",
+            "resume_refused": "not_available",
+        }
         return codes.get(reason) or super().refusal_code(reason)
 
     def read_refusal(self, response):

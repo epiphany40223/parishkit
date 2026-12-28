@@ -827,16 +827,17 @@ def _page_response(response, content):
     cookie deletion must still reach the browser) and its ``Retry-After``,
     is never cached, stays marked as a safe error, and varies on the
     headers that chose the page over the JSON. It keeps the typed errors,
-    whose code pk-admin reads (#3762), and the reason of a busy site, whose
-    409 alone pk-admin would take for an out-of-date page (#4099); browsers
-    see no difference.
+    whose code pk-admin reads (#3762), and the reason of a busy site or a
+    refused resume, whose 409 alone pk-admin would take for an out-of-date page
+    (#4099, #4111); browsers see no difference.
     """
     page = HttpResponse(content, status=response.status_code)
     page.cookies = response.cookies
     page.stewardship_safe_error = True
     page.stewardship_errors = getattr(response, "stewardship_errors", ())
-    if getattr(response, "stewardship_reason", None) == SiteBusy.default_reason:
-        page.stewardship_reason = SiteBusy.default_reason
+    reason = getattr(response, "stewardship_reason", None)
+    if reason in {SiteBusy.default_reason, "resume_refused"}:
+        page.stewardship_reason = reason
     page["Cache-Control"] = "no-store"
     if response.has_header("Retry-After"):
         page["Retry-After"] = response["Retry-After"]

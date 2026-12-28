@@ -1,0 +1,6 @@
+{% load i18n %}{% comment %}
+  Why mail can't be resumed yet, as sentences of one paragraph (#4111): beside
+  the unavailable Preview resume (``blocks``), and in the notice of a preview or a
+  confirmation that was refused for it, so that both say the same. Each block is
+  one of delivery_control_commands._resume_blocks.
+{% endcomment %}{% if refused %}{% translate "Mail was not resumed." %} {% endif %}{% for block in blocks %}{% if not forloop.first %} {% endif %}{% if block.kind == "change" %}{% include 'stewardship/resume-change.html' with wait=block.wait %}{% endif %}{% endfor %}

@@ -1,0 +1,5 @@
+{% load i18n stewardship %}{% comment %}
+  "which you made at TIME,": who made a change and when, as part of a sentence
+  that has just named it (#4103, #4111). ``change`` is the
+  accounts.change_waits.EarlierChange.
+{% endcomment %}{% if change.author %}{% blocktranslate with name=change.author %}which {{ name }} made at{% endblocktranslate %}{% else %}{% translate "which you made at" %}{% endif %} <time datetime="{{ change.made_at|instant }}" data-local-instant>{{ change.made_at|instant }}</time>,

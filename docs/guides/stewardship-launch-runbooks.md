@@ -875,7 +875,11 @@ only for the current Production campaign.
       the unknown count also includes messages awaiting an idempotent
       retry), report preparation must reach its safe point, and any blocked
       Family group on the **Overdue Family email** panel must be
-      resolved. The resume controls are hidden entirely while an activation
+      resolved. A change to an email, a date or the sender's settings that is
+      not applied yet holds it too: wait until **Change status** says Applied.
+      Once nothing has held that change for 20 minutes, the page only warns
+      that email goes out without it. The resume controls are hidden entirely
+      while an activation
       catch-up is incomplete, including one whose preparation has failed: if
       the **Production activation** page shows a failure, choose
       **Retry** there and wait for **Campaign active. Initial campaign

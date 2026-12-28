@@ -9609,7 +9609,42 @@ the form keeps its reason and choices to be previewed again
 ([#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
 No page can be drawn between the installer's switch of the settings file and
 its activation, so the drawing is tried again for at most 3 seconds; after that
-the error page says the same. Resume is refused
+the error page says the same.
+
+**A change that is not applied yet**
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). A confirmed
+change to the campaign's email holds Resume until it is applied, or the held
+email would go out without it, such as with the text that was just corrected. It
+is a change of a mail schedule, an email's text, the campaign's dates or
+timezone, or the From, Reply-to or sending mailbox's address, whoever made it.
+It can
+[wait](../ui-conventions/spec.md#accessibility-and-client-behavior) for an email
+that is Not sure it arrived, and the installer applies it up to a minute after
+that email was settled.
+
+- Preview resume is unavailable meanwhile and says so: which change waits (who
+  made it and when), what it waits for if an email holds it, and to wait until
+  Change status says Applied, linked for who may see it. A preview or a
+  confirmation sent anyway is refused with the same words. The confirmation looks
+  again under the work order, which recording and applying a change take too, so
+  no change can slip in between.
+- In Testing too, since Resume sends the held Testing email.
+- A change made from settings that have been replaced since is never applied, and
+  holds nothing.
+- A change may never be applied: the installer is stopped, or an older release
+  left it half done
+  ([#4098](https://github.com/epiphany40223/parishkit/issues/4098)). So one that
+  is not applied 20 minutes after the last moment an email can have held it (it was
+  recorded, mail was paused, or an email was sent or settled) holds Resume no
+  more. The page and the preview then warn that email goes out without the change,
+  and the person decides. The installer itself fails a change that the database
+  keeps refusing after 15 minutes. While an email still holds the change there is
+  no such limit, since a person can settle that email.
+- Rejected: applying the change as part of Resume, since only the installer applies
+  changes and the person confirmed the numbers they saw; and a hint without a
+  refusal, since an email can't be called back.
+
+Resume is refused
 while any message is still being handed to the mail service or not sure it
 arrived (resolve those first, as above), while a Family group is blocked or a
 report is still being prepared, and, after a direct activation, until the
@@ -9705,7 +9740,9 @@ later. The command line reaches the same controls through the page
   still gets the ordinary delivery retries. It does not wait for email
   still being handed to the mail service or not sure it arrived: Resume
   touches only held email, and those keep their own handling on
-  [Sent mail](#sent-mail). Confirming rechecks the held counts and the
+  [Sent mail](#sent-mail). It does wait for
+  [a change that is not applied yet](#live-delivery-pause), and so for an
+  email that holds that change. Confirming rechecks the held counts and the
   Administrator's session; if the counts changed (a receipt or a newly
   prepared email was held meanwhile), it releases nothing and asks for a
   new preview. So while a send is still preparing its emails, each newly

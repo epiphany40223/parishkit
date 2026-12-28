@@ -17,6 +17,9 @@ earlier change counts as waiting when an email holds it now, or when it was
 recorded ``WAITING_SECONDS`` ago and is still not applied, whatever the reason.
 The second test can't come and go: a change only gets older.
 
+An action that lets held email go asks ``mail_change`` first (#4111): it would
+overtake a change that the installer has not applied yet.
+
 The web login only reads: the queue, the configuration, the schedules' counts
 (``stewardship_schedule_work_summary``), and the ids, modes and states of the
 emails. It never runs the whole admission check, which may read what only the
@@ -30,6 +33,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 from django.db import DatabaseError, connection, transaction
+from django.db.models import Max
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
@@ -44,6 +48,16 @@ SECTIONS = frozenset({"campaigns", "schedules"})
 # every two seconds, and after half a minute the first change's own dialog says
 # "not applied yet" too (ui-v1.js CONFIRM_WAIT_MS).
 WAITING_SECONDS = 30
+# How long a change that nothing holds any more may hold back email (#4111). The
+# installer applies it within about a minute, and fails one that the database
+# keeps refusing after 15 (``configuration_installation.REFUSED_SECONDS``); so
+# one older than this is stuck, such as behind a stopped installer or as an older
+# release left it (#4098), and may stay so.
+OVERDUE_SECONDS = 20 * 60
+# The campaign's fields that move its email (``schedule_window_changed``).
+_DATES = frozenset({"timezone", "start_date", "end_date"})
+# The Google Workspace settings that an email takes when it is sent.
+_SENDER = frozenset({"sender", "reply_to", "delegated_email"})
 
 # The emails of these schedules' current revisions whose result is unknown: a
 # Family email is its occurrence's own, a report email one per recipient.
@@ -86,6 +100,7 @@ class MailWait:
     ``pausable`` says that pausing mail would end it sooner. ``earlier`` is for
     a change behind another: that ``EarlierChange``, which the emails hold.
     ``known`` is False when it waits for something that can't be named.
+    ``overdue`` (``mail_change`` alone): it should have been applied by now.
     """
 
     unsettled: int = 0
@@ -93,6 +108,7 @@ class MailWait:
     pausable: bool = False
     earlier: EarlierChange | None = None
     known: bool = True
+    overdue: bool = False
 
 
 def mail_wait(status, reader_id):
@@ -140,6 +156,89 @@ def follows_another(status):
     return bool(_optional(_follows_another, status))
 
 
+def changes_mail(patch):
+    """Whether a change's ``patch`` changes the campaign's email: a schedule (its
+    date, its text, a report's settings), an email's text, the dates, or the
+    From, Reply-to or sending mailbox's address."""
+    for item in patch:
+        values = item.get("values") or {}
+        if (
+            item["section"] == "schedules"
+            or (item["section"] == "content" and values.get("kind") == "email")
+            or (item["section"] == "campaigns" and _DATES & values.keys())
+            or (
+                item["section"] == "integrations"
+                and _SENDER & (values.get("settings") or {}).keys()
+            )
+        ):
+            return True
+    return False
+
+
+def mail_change(campaign, reader_id=None):
+    """The ``MailWait`` of a confirmed change to ``campaign``'s email that is not
+    applied yet, or None (#4111).
+
+    Email let go now would go out without it. The caller holds the work order,
+    under which a change is recorded and applied, so the answer stays true until
+    it commits. ``overdue`` says that nothing holds the change and that it still
+    was not applied for ``OVERDUE_SECONDS``: it may never be, so it holds nothing
+    back any more, but the reader should know. A change made from settings that
+    are no longer current is never applied, and is passed over. ``earlier``
+    names the change for ``reader_id``, when given.
+
+    Unlike the reasons on Change status, a failed read is let out: an action
+    never goes ahead because the queue could not be read.
+    """
+    from .request_models import ConfigurationChangeRequest
+    from .runtime_models import SystemConfiguration
+
+    runtime = SystemConfiguration.objects.first()
+    if runtime is None:
+        return None
+    queue = list(_queue(runtime))
+    requests = ConfigurationChangeRequest.objects.in_bulk(queue)
+    waiting = [requests[pk] for pk in queue if changes_mail(requests[pk].patch)]
+    if not waiting:
+        return None
+    change = waiting[0]
+    wait = _optional(_held, change, runtime) if change.pk == queue[0] else None
+    if wait is None:
+        wait = MailWait(known=False, overdue=_overdue(change, campaign))
+    if reader_id is None:
+        return wait
+    return replace(wait, earlier=_named(change, reader_id))
+
+
+def _overdue(change, campaign):
+    """Whether ``change``, which no email holds, should have been applied by now.
+
+    Counted from the last moment at which an email can still have held it: when
+    it was recorded, mail was paused, or an email was sent or settled. A time
+    still to come (a rehearsal's clock) says nothing.
+    """
+    from parishkit.stewardship.jobs.delivery_resolution_models import (
+        DeliveryResolution,
+    )
+    from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+
+    from .admin_editing import database_now
+
+    now = database_now()
+    moments = (
+        change.created_at,
+        campaign.paused_at,
+        DeliveryResolution.objects.exclude(action="note").aggregate(
+            at=Max("created_at")
+        )["at"],
+        OutboxMessage.objects.filter(campaign_id=campaign.pk).aggregate(
+            at=Max("finished_at")
+        )["at"],
+    )
+    free = max((at for at in moments if at is not None and at <= now), default=now)
+    return now - free >= timedelta(seconds=OVERDUE_SECONDS)
+
+
 def _optional(read, *arguments):
     """``read``'s answer, or None (logged) when it fails: the reason is extra, and
     every review of a settings change reads it."""
@@ -156,22 +255,28 @@ def _optional(read, *arguments):
         return None
 
 
-def _next():
-    """The change the installer would take next and the runtime row, or None.
+def _queue(runtime):
+    """The unfinished changes' ids, in the installer's order.
 
     A change made from settings that have changed since is passed over: it is
     refused at the next pass, so it holds nothing.
     """
     from parishkit.stewardship.runtime_process import configuration_queue
 
+    return configuration_queue().filter(base_id=runtime.active_configuration_id)
+
+
+def _next():
+    """The change the installer would take next and the runtime row, or None."""
     from .request_models import ConfigurationChangeRequest
     from .runtime_models import SystemConfiguration
 
     runtime = SystemConfiguration.objects.first()
     if runtime is None:
         return None
-    queue = configuration_queue().filter(base_id=runtime.active_configuration_id)
-    first = ConfigurationChangeRequest.objects.filter(pk=queue.first()).first()
+    first = ConfigurationChangeRequest.objects.filter(
+        pk=_queue(runtime).first()
+    ).first()
     return None if first is None else (first, runtime)
 
 

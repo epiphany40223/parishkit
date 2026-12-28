@@ -101,6 +101,9 @@ REASONS = frozenset(
         # An action that met another change being applied (#4099): INFO, the
         # same action works a few seconds later.
         "site_busy",
+        # Resume met something that has to be done first (#4111), such as a
+        # corrected text that is still to be applied: INFO, the page says what.
+        "resume_refused",
         # Sent mail's resend of a Family email whose send an Administrator
         # stopped (#531): INFO, Send to the rest (#2546) emails the
         # Families the stop skipped.

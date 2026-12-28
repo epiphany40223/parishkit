@@ -21,11 +21,13 @@ from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
     CONTROL_PREVIEW_MAX_AGE,
+    UserFacingUnavailable,
     load_preview,
     return_link,
 )
 
 from .admin_editing import editable_configuration, principal
+from .change_waits import mail_change
 from .content_models import ContentVersion
 from .delivery_forecast import next_due
 from .sessions import sign_in_instant
@@ -158,6 +160,27 @@ class SenderCheckRequired(StaleRecordError):
     reason in place, instead of the generic "This information changed"
     refusal its parent class would get.
     """
+
+
+class ResumeRefused(UserFacingUnavailable):
+    """Resume waits for something that a person can see and act on (#4111).
+
+    ``blocks`` says what (``_resume_blocks``). The Pause and resume mail page
+    catches this and draws itself again with those words, which its unavailable
+    Preview resume has too, instead of "This information changed". Its own words
+    are for the plain error page, when that page can't be drawn.
+    """
+
+    default_reason = "resume_refused"
+
+    def __init__(self, blocks):
+        """Keep what stands in the way beside the plain words."""
+        super().__init__(
+            _("Mail was not resumed: something has to be done first."),
+            fix=_("Open Pause and resume mail to see what."),
+            title=_("Mail was not resumed"),
+        )
+        self.blocks = blocks
 
 
 def _current(request, service, campaign_id, *, passive=False):
@@ -385,6 +408,27 @@ def _resume_available(campaign):
     return _prestart_resume(campaign) or _family_resume(campaign)
 
 
+def _resume_blocks(campaign, reader_id):
+    """What stands in the way of Resume now, and the waiting change if any.
+
+    Each block is a ``kind`` that ``resume-blocks.html`` has the words for, with
+    their values. A confirmed change to the campaign's email that is not applied
+    yet (#4111) is one, in Testing too: the held email would go out without it.
+    One that is ``overdue`` may never be applied, so it blocks nothing; the page
+    warns of it instead.
+    """
+    change = mail_change(campaign, reader_id)
+    if change is None or change.overdue:
+        return [], change
+    return [{"kind": "change", "wait": change}], change
+
+
+def _refuse_blocked(blocks):
+    """Refuse a preview or a confirmation of Resume while something blocks it."""
+    if blocks:
+        raise ResumeRefused(blocks)
+
+
 def _action_available(campaign, action):
     """Keep post-close resolution separate from ordinary live resume."""
     if action == "pause":
@@ -533,12 +577,12 @@ def digest_recovery_impact(campaign_id):
 def page(request, service, campaign_id):
     """Passive status does not refresh idle expiry or perform provider requests."""
     with work_transaction():
-        _, runtime, campaign = _current(request, service, campaign_id, passive=True)
+        actor, runtime, campaign = _current(request, service, campaign_id, passive=True)
         return {
             "campaign": campaign,
             "cautions": CAUTIONS,
             "coverage_labels": COVERAGE_LABELS,
-            **controls(campaign, runtime),
+            **controls(campaign, runtime, actor.identity),
             "test_template": ContentVersion.objects.filter(
                 configuration_id=runtime.active_configuration_id,
                 campaign_id=campaign_id,
@@ -551,7 +595,7 @@ def page(request, service, campaign_id):
         }
 
 
-def controls(campaign, runtime):
+def controls(campaign, runtime, reader_id=None):
     """The page's count-only status of the current campaign's mail.
 
     Request-free: the page (``page``) reads the inventory, sender check,
@@ -560,6 +604,8 @@ def controls(campaign, runtime):
     the transaction; the recovery impacts are read only while paused, as the
     page shows them only then. ``inventory`` is the shown one
     (``shown_inventory``); the choices come from the inventory itself.
+    ``resume_blocks`` and ``resume_change`` are ``_resume_blocks`` for
+    ``reader_id``, read only while Resume is offered.
     """
     current, failed = read_inventory(campaign.pk)
     # Testing (#531) has no sender check and no overdue recovery: its resume
@@ -567,10 +613,14 @@ def controls(campaign, runtime):
     testing = runtime.mode == "testing"
     proof = _testing_health(campaign) if testing else health(campaign.pk)
     recovery = campaign.delivery_paused and not testing
+    resume = _resume_available(campaign)
+    blocks, change = _resume_blocks(campaign, reader_id) if resume else ([], None)
     return {
         "available": _available(campaign, runtime),
         "testing": testing,
-        "resume_available": _resume_available(campaign),
+        "resume_available": resume,
+        "resume_blocks": blocks,
+        "resume_change": change,
         "resume_waits": _resume_waits(campaign),
         "resolve_available": _action_available(campaign, "resolve"),
         "inventory": shown_inventory(current, failed),
@@ -638,6 +688,8 @@ def _preview(
             raise StaleRecordError("This delivery control is not currently available.")
         selected = {}
         current = inventory(campaign_id)
+        if action == "resume":
+            _refuse_blocked(_resume_blocks(campaign, actor.identity)[0])
         if action == "resume" and _testing(campaign):
             # A Testing resume (#531) needs no sender check, and email still
             # being sent or not sure it arrived keeps its own handling.
@@ -776,6 +828,11 @@ def confirm(request, service, campaign_id, *, token):
             max_age=CONTROL_PREVIEW_MAX_AGE,
         )
         current_inventory = inventory(campaign_id)
+        # Under the work order, which recording and applying a change take too:
+        # one confirmed since the preview is seen here, and none can follow
+        # before this commits (#4111).
+        if binding["action"] == "resume" and _resume_available(campaign):
+            _refuse_blocked(_resume_blocks(campaign, actor.identity)[0])
         # A sender check that expired or was overtaken by new trouble since
         # the preview is said in place, not as a changed preview (#1288).
         releases = binding["action"] == "resume" or (

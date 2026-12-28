@@ -1,0 +1,4 @@
+{% load static %}{% comment %}
+  The warning that a resume goes ahead without a change that is overdue
+  (#4111): above Preview resume, or in the preview once there is one.
+{% endcomment %}<div class="notice notice-warning" data-resume-change><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% include 'stewardship/resume-change.html' with wait=resume_change %}</p></div></div>
