@@ -20,8 +20,7 @@
 # schema and every runtime grant already match that image. Anything else
 # (a release that migrated or added a grant) needs the runbook's
 # database-restore rollback, which this script never attempts. The previous
-# release's static tree comes from the copy an upgrade kept at
-# cache/static.<digest>, or is collected again in the previous image.
+# release's static tree is collected again in the previous image.
 #
 # Usage: tools/stewardship-upgrade.sh [--rollback]
 #

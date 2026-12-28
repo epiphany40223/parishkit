@@ -945,6 +945,7 @@ case "$*" in
                 [ -z "$FAKE_RUNNING_ENV" ] || printf '%s\n' "$FAKE_RUNNING_ENV" ;;
         esac ;;
     *" collect-static --destination "*)
+        [ -z "${FAKE_COLLECT_FAIL-}" ] || exit "$FAKE_COLLECT_FAIL"
         echo "collected" >"$last/new.js"
         echo "collected 1 file" ;;
     *" upgrade-check "*)
@@ -2269,12 +2270,13 @@ def test_an_unreadable_render_refuses_before_anything_stops(tmp_path):
     assert not any(" stop " in call for call in calls)
 
 
-def test_a_rollback_restores_the_kept_tree_without_migrating(tmp_path):
-    """The rollback checks before retargeting, never migrates, reuses the tree."""
+def test_a_rollback_collects_the_static_files_and_never_migrates(tmp_path):
+    """The rollback checks before retargeting. The tree kept under the release's
+    name may be another release's (#4086): it is left alone, and not used."""
     calls, output, root = run_host(tmp_path, "rollback", kept="kept")
-    assert not any(" collect-static " in call for call in calls)
-    kept = root / "cache" / f"static.{'b' * 64}"
-    assert f"Using the kept static tree {kept}" in output
+    collect = first(calls, " collect-static ")
+    assert f" {TARGET} collect-static --destination " in calls[collect]
+    assert collect < first(calls, " stop ")
     checks = [i for i, c in enumerate(calls) if "PGOPTIONS" in c]
     stop_web = first(calls, " stop web")
     retarget = first(calls, " retarget-image ")
@@ -2292,24 +2294,14 @@ def test_a_rollback_restores_the_kept_tree_without_migrating(tmp_path):
     assert retarget_call in calls[retarget]
     assert "BULK" not in calls[retarget]
     cache = root / "cache"
-    assert (cache / "static" / "kept.js").read_text() == "kept"
-    assert not (cache / "static" / "old.js").exists()
+    assert [path.name for path in (cache / "static").iterdir()] == ["new.js"]
+    assert not (cache / "static.next").exists()
     assert (cache / f"static.{'a' * 64}" / "old.js").exists()
     assert (cache / f"static.{'b' * 64}" / "kept.js").exists()
     start_web = first(calls, "up --detach --wait web")
     assert retarget < start_web < first(calls, "up --detach --wait worker")
     assert f"Rolled back to {TARGET} in" in output
     assert f"Replaced release: {CURRENT}" in output
-
-
-def test_a_rollback_without_a_kept_tree_collects_in_the_previous_image(tmp_path):
-    """No cache/static.<digest>: the previous image collects into static.next."""
-    calls, output, root = run_host(tmp_path, "rollback")
-    collect = first(calls, " collect-static ")
-    assert f" {TARGET} collect-static --destination " in calls[collect]
-    assert collect < first(calls, " stop ")
-    assert (root / "cache" / "static" / "new.js").exists()
-    assert not (root / "cache" / "static.next").exists()
 
 
 def test_a_rollback_refuses_a_changed_schema_before_anything_stops(tmp_path):
@@ -2678,8 +2670,8 @@ def test_a_rollback_does_not_carry_the_window(tmp_path):
     assert "export download window is 30 minutes; keeping it" not in output
 
 
-def test_a_partial_static_refresh_says_how_to_restore(tmp_path):
-    """The ERR trap around the in-place refresh names the kept tree to copy back."""
+def test_a_partial_static_refresh_says_to_repeat(tmp_path):
+    """Not to copy the kept tree back: it may be another release's (#4086)."""
     if os.geteuid() == 0:
         pytest.skip("root can delete from a read-only directory")
     locked = tmp_path / "root" / "cache" / "static" / "locked"
@@ -2698,8 +2690,8 @@ def test_a_partial_static_refresh_says_how_to_restore(tmp_path):
         if locked.exists():
             locked.chmod(0o700)
     aside = root / "cache" / f"static.{'a' * 64}"
-    assert "Static refresh failed partway" in output
-    assert f"cp -a {aside}/. {root / 'cache' / 'static'}/" in output
+    assert "Static refresh failed partway: repeat the upgrade, which" in output
+    assert "cp -a" not in output
     assert (aside / "locked" / "file.js").exists()
     assert "caddy serves the maintenance page" in output
 
@@ -2892,8 +2884,8 @@ def root_of(tmp_path):
     return tmp_path / "root" / "config" / "services"
 
 
-def test_a_local_rollback_uses_the_kept_tree_and_refuses_a_changed_schema(tmp_path):
-    """Image-only, as in Production: kept tree, no pull, refusal on f."""
+def test_a_local_rollback_collects_and_refuses_a_changed_schema(tmp_path):
+    """Image-only, as in Production: files collected, no pull, refusal on f."""
     calls, output, root = run_host(
         tmp_path / "ok",
         "rollback",
@@ -2901,10 +2893,9 @@ def test_a_local_rollback_uses_the_kept_tree_and_refuses_a_changed_schema(tmp_pa
         kept="kept",
         offsite="not_configured",
     )
-    assert not any(" pull " in call or " collect-static " in call for call in calls)
-    tree = root / "cache" / f"static.{local_root_id(LOCAL_TARGET)}"
-    assert f"Using the kept static tree {tree}" in output
-    assert (root / "cache" / "static" / "kept.js").read_text() == "kept"
+    assert not any(" pull " in call for call in calls)
+    assert any(" collect-static " in call for call in calls)
+    assert [p.name for p in (root / "cache" / "static").iterdir()] == ["new.js"]
     assert f"Rolled back to {LOCAL_TARGET} in" in output
     calls, output, _ = run_host(
         tmp_path / "f", "rollback", status=1, profile="local", noop="f"

@@ -823,8 +823,8 @@ under the older release can't draw the form of a release with
    aside stays mounted in its place. Never skip emptying it: `caddy` sends
    a file's `.gz` copy to every browser that accepts gzip (#3095), so a
    leftover `.gz` from another release would be served in place of the new
-   file. Keep the old tree until the release is
-   accepted; a rollback copies it back the same way.
+   file. Keep the old tree until the release is accepted. A rollback does
+   not use it, but collects the previous release's files again.
 6. **Start and check.** Start `web` alone first with `up --detach --wait web`
    on the same Compose file (`compose.json`, or the one the deployment
    already runs under) and project name: every other online service imports
@@ -2599,9 +2599,9 @@ so roll back by database restore (below) or roll forward with a fix. For a
 release that qualifies:
 stop the online services, run `retarget-image` with the previous digest (in
 that previous image), pull, put the previous release's static tree back
-*in place*, as step 5 refreshes it (empty `cache/static` and copy the kept
-tree's contents into it, or collect into an empty `cache/static.next` in
-the previous image and copy that in), because the running `caddy` has
+*in place*, as step 5 refreshes it (collect into an empty `cache/static.next`
+in the previous image, empty `cache/static` and copy that in; a tree kept
+aside can be another release's), because the running `caddy` has
 `cache/static` bind-mounted; emptying it first matters, since a leftover
 `.gz` copy would be served in place of its file. Then start, applying
 step 6's rule to recreate
@@ -3307,10 +3307,11 @@ bulk send setting at all (not even the batch), so the previous release
 renders its own bulk settings from the deployment YAML: a rollback to a
 release that still had the bulk switch (1.33.0 or earlier) renders it off
 unless the deployment YAML sets `bulk_family_send: true`, as the script
-prints, and with it off that release sends one at a time. It skips step 4, puts the previous
-release's static tree back in place from the copy the upgrade kept at
-`cache/static.PREVIOUS_DIGEST` (collecting it again in the previous image
-when that copy is missing or empty, as above), keeps the replaced tree
+prints, and with it off that release sends one at a time. It skips step 4, collects the previous
+release's static files again in the previous image and refreshes them in place
+(never from the copy kept at `cache/static.PREVIOUS_DIGEST`, which can be
+another release's after an upgrade that failed and was repeated,
+[#4086](https://github.com/epiphany40223/parishkit/issues/4086)), keeps the replaced tree
 under the replaced digest's name, and starts and checks as step 6 does,
 reading the service list from the re-rendered file so a service only the
 newer release had is neither started nor reported. The required backup

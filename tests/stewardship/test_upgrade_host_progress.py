@@ -771,6 +771,21 @@ def test_a_run_by_hand_refuses_beside_another_that_goes_on(tmp_path):
     update(tmp_path / "updater", **held)
 
 
+@BOTH
+def test_a_rollback_that_cannot_collect_changes_nothing(tmp_path, run):
+    """A full disk, say. By hand on a site that is up; the updater goes back
+    with web down already, and the site stays so."""
+    down = {} if run is by_hand else {"web_down": 1}
+    calls, output, root = run(tmp_path, "rollback", status=3, collect_fail=3, **down)
+    assert not any(" stop " in call or " up --detach " in call for call in calls)
+    assert not any(" retarget-image " in call for call in calls)
+    assert [p.name for p in (root / "cache" / "static").iterdir()] == ["old.js"]
+    if run is by_hand:
+        assert "Failed before anything stopped; nothing changed." in output
+    else:
+        assert progress(tmp_path)[-1] == "outcome=failed"
+
+
 REPEAT = "    Re-run with the same digest, or roll back (runbook, Rollback)."
 ALL = "web worker scheduler mail-dispatch caddy"
 BACKGROUND = "worker scheduler mail-dispatch"

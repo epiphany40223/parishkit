@@ -1703,9 +1703,6 @@ case "$checks_only$mode" in
 esac
 [ "$previous$checks_only" != "${image}0" ] || echo "    (same digest: re-running the $mode)"
 [ "$clock" = real ] || echo "    local deployment in $clock clock mode (debug logging $debug)"
-# What names the kept static trees: the digest's hex in Production, the
-# tag's <commit>[-dirty]-<epoch> part for a LOCAL image.
-if [ "$profile" = local ]; then image_id=${image##*:}; else image_id=${image##*sha256:}; fi
 # Under the updater the scheduler is the updater's, which stopped it, and is
 # never in the lists of services this script stops, starts and checks.
 not_ours='postgres|valkey'
@@ -2150,31 +2147,25 @@ for service in postgres valkey caddy; do
     image_can_move "$service" "$reference" || { echo "Refusing the $mode." >&2; exit 1; }
 done
 
-# An upgrade collects the new release's static tree; a rollback reuses the
-# tree the upgrade kept for the previous release when it is still there and
-# holds files (the static storage keeps no manifest to verify against, so
-# an empty or missing tree is the cue to collect again).
-kept="$root/cache/static.$image_id"
-if [ "$mode" = rollback ] && [ -n "$(find "$kept" -type f -print -quit 2>/dev/null)" ]; then
-    step "1. Using the kept static tree $kept"
-    static_src=$kept
-else
-    step "1. Collecting static files into cache/static.next"
-    rm -rf "$root/cache/static.next"
-    install -d -o 10001 -g 10001 -m 0700 "$root/cache/static.next"
-    # Named like a one-off, so a kill at the limit (or a signal's trap,
-    # through stop_oneoff) removes the container, not only its client. Its
-    # last output line is printed, as before, also when it fails.
-    oneoff_name=$oneoff_prefix-collect-static
-    rc=0
-    limited "$render_limit" "collecting the static files" "${isolated[@]}" --name "$oneoff_name" \
-        --mount "type=bind,source=$root/cache/static.next,target=$root/cache/static.next" \
-        "$image" collect-static --destination "$root/cache/static.next" >"$work/collect-static.out" || rc=$?
-    oneoff_name=""
-    tail -1 "$work/collect-static.out"
-    [ "$rc" -eq 0 ] || exit "$rc"
-    static_src="$root/cache/static.next"
-fi
+# The target release's static tree, collected from its own image, by a rollback
+# too (#4086). The tree an upgrade kept under a release's name may be another
+# release's: an upgrade that failed after the retarget and was repeated takes
+# the new release for the one it replaces, and no check looks at these files.
+step "1. Collecting static files into cache/static.next"
+rm -rf "$root/cache/static.next"
+install -d -o 10001 -g 10001 -m 0700 "$root/cache/static.next"
+# Named like a one-off, so a kill at the limit (or a signal's trap,
+# through stop_oneoff) removes the container, not only its client. Its
+# last output line is printed, as before, also when it fails.
+oneoff_name=$oneoff_prefix-collect-static
+rc=0
+limited "$render_limit" "collecting the static files" "${isolated[@]}" --name "$oneoff_name" \
+    --mount "type=bind,source=$root/cache/static.next,target=$root/cache/static.next" \
+    "$image" collect-static --destination "$root/cache/static.next" >"$work/collect-static.out" || rc=$?
+oneoff_name=""
+tail -1 "$work/collect-static.out"
+[ "$rc" -eq 0 ] || exit "$rc"
+static_src="$root/cache/static.next"
 
 # The updater's status directory, which the Compose file of #3553 and later
 # mounts read-only into web and worker (HT-R-031 of the host-tooling
@@ -3492,14 +3483,16 @@ else
     aside="$root/cache/static.${previous:+${previous##*sha256:}}"
 fi
 [ -n "$previous" ] || aside="$root/cache/static.previous"
-# Copy to a temporary name first, so an interrupted copy never leaves a
-# half-kept tree under the digest's name for a later rollback to trust.
+# Kept for a person to look at; nothing reads it, since it may be another
+# release's (step 1). Copy to a temporary name first, so an interrupted copy
+# never leaves half a tree under the digest's name (the tag's part after the
+# colon for a LOCAL image).
 if ! [ -e "$aside" ]; then
     rm -rf "$aside.tmp"
     cp -a "$root/cache/static" "$aside.tmp"
     mv "$aside.tmp" "$aside"
 fi
-trap 'echo "Static refresh failed partway. Restore with: find $root/cache/static -mindepth 1 -delete && cp -a $aside/. $root/cache/static/" >&2' ERR
+trap 'echo "Static refresh failed partway: repeat the $mode, which collects the files again." >&2' ERR
 find "$root/cache/static" -mindepth 1 -delete
 # BSD find only warns when a delete fails; GNU find exits nonzero. Check the
 # tree is really empty before copying over whatever is left.
