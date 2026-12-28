@@ -98,7 +98,7 @@ def test_an_update_that_began_nothing_goes_back_by_itself(failing):
     found = read(failing, paths.FILES.status)
     assert (found["held_for_person"], found["running"]) == (False, RUNNING.tag)
     # Said: that it goes back, and, last of all, that nothing needs doing now,
-    # but for the two settings a rollback does not carry over.
+    # and where to look whether a setting is lost (#4082).
     notes = said(failing, "note")
     words = {"new": TARGET.tag, "old": RUNNING.tag, "but": ""}
     lines = (change.GOING_BACK, change.RUNS_AGAIN, change.WENT_BACK, change.NOT_KEPT)

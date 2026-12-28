@@ -5726,6 +5726,16 @@ from the timer or by hand with `update --now`
     ([HT-R-041](#backups-and-downgrades)). It has the limit, the grace and the
     held locks of the change itself, and reports in `back-progress`, beside
     `change-progress`; both are removed while the next change is fetched.
+    Unlike a rollback by hand, it carries the export download window and
+    the bulk send batch over
+    ([#4082](https://github.com/epiphany40223/parishkit/issues/4082)): the
+    replaced release ran with them minutes before, so it knows both. The
+    script reads them from the rendered `worker.yaml`, which the failed
+    release's retarget replaces whole or not at all, with the same values
+    (or the deployment YAML's, where the site had the default). One that it
+    cannot read, or that is outside the setting's limits, is left out and
+    named in the transcript, and does not stop the rollback; the retarget
+    itself still refuses a document that is empty or not a private file.
     Only `outcome=done` counts. Then it starts that release's scheduler
     anew, unless the update found it stopped (`barrier`), and sees the site
     serve. `barrier_off` then has nothing left to do, and asks nothing: a
@@ -5740,9 +5750,9 @@ from the timer or by hand with `update --now`
     then that the replaced release runs again. Only at the run's very end,
     with the mark written and the record gone, does it say that nothing needs
     doing now, that the failed release is not tried again by itself
-    (HT-R-032), where to read why it failed, and which two settings a
-    rollback does not keep: the export download window and the bulk send
-    batch, which come from the deployment file or its defaults. The run ends
+    (HT-R-032), where to read why it failed, and that a setting must be set
+    again only if the rollback's transcript says that it is not kept: the
+    updater does not know that itself, so it claims neither. The run ends
     failed, the mark says `rolled back`, and nothing is held. No notice goes
     from the host: the site runs, and its portal tells the Administrators
     ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)).
@@ -5762,8 +5772,9 @@ from the timer or by hand with `update --now`
     its lines out of order, repeated, torn or missing; a going back that
     fails at each phase, at the wait, at the scheduler, at the mark and at the
     record; a signal and a lost power at each step; what ends the hold after
-    each; and, with the real script, one with a migration still to come and
-    one whose off-site copy fails.
+    each; and, with the real script, one with a migration still to come,
+    one whose off-site copy fails, and one that keeps both settings, or
+    cannot read them.
   - **The scheduler left stopped.** *(Proposed,
     [#3664](https://github.com/epiphany40223/parishkit/issues/3664))* A
     change that fails before the updater started the new scheduler leaves

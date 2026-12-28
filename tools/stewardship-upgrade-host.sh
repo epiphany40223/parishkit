@@ -61,14 +61,14 @@
 #
 # In both modes the export download window (#1398) is carried over, and
 # PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES (15-240) changes it.
-# A rollback never renders it, for the same reason as the latency: it is
-# 60 minutes there until the next upgrade sets it again.
+# A rollback by hand never renders it, for the same reason as the latency: it
+# is 60 minutes there until the next upgrade sets it again.
 #
 # An upgrade carries the bulk send batch (`bulk_send_batch`, #2520) over
 # when it is not the default 20. The bulk Family send is the only path since
 # #2520, so there is no switch to carry; a v1.33.0 deployment with the switch
-# off moves to the bulk path by a normal upgrade. A rollback passes no bulk
-# variable at all and renders the previous release's own default.
+# off moves to the bulk path by a normal upgrade. A rollback by hand passes no
+# bulk variable at all and renders the previous release's own default.
 #
 # In both modes, the release that converts sign-in rules to users (#952)
 # needs the offline conversion between two migrations (operations
@@ -103,6 +103,8 @@
 #     that is not, so that the maintenance page shows;
 #   - gives the backup and its off-site copy one limit of 45 minutes;
 #   - keeps a shell waiting beside it until its last call has ended;
+#   - in a rollback, carries the export download window and the bulk send
+#     batch over (#4082);
 #   - leaves the updater's state and locks to the updater (next).
 #
 # Under the updater alone, MODE may also be `check` (#3664): an upgrade's last
@@ -1789,12 +1791,42 @@ fi
 database=$(jq -er '.deployment.postgres.name' "$services/web.yaml")
 origin=$(jq -er '.deployment.public_origin' "$services/web.yaml")
 
-[ -r "$services/worker.yaml" ] || { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
+# The updater goes back by itself (#4082) to the release that ran minutes ago
+# with the bulk send batch and the export download window of worker.yaml: the
+# failed release's retarget carries both over (or renders the deployment YAML's
+# where the site had the default), and replaces that file whole or not at all.
+# So that release knows them, unlike one that a rollback by hand may go to. One
+# that cannot be read, or is outside the limits that every release has had, is
+# left out and said: neither may stop this rollback.
+going_back=0
+[ "$mode$under_update" != rollback1 ] || going_back=1
+kept_setting() {
+    # kept_setting KEY DEFAULT LEAST MOST WHAT: print worker.yaml's KEY; or say
+    # that WHAT is not kept, and print DEFAULT.
+    local value
+    value=$(jq -r --arg key "$1" --arg default "$2" \
+        '.deployment | objects | .[$key] // $default' "$services/worker.yaml" 2>/dev/null) || value=""
+    if ! [[ $value =~ ^[1-9][0-9]{0,2}$ ]] || [ "$value" -lt "$3" ] || [ "$value" -gt "$4" ]; then
+        echo "    the $5 is not kept: $services/worker.yaml gives no usable value; it is $2 unless the deployment YAML sets $1" >&2
+        value=$2
+    fi
+    echo "$value"
+}
+[ -r "$services/worker.yaml" ] || [ "$going_back" = 1 ] ||
+    { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
 switches=()
 # The batch the retarget is given, or empty when it renders its own (the
 # operator YAML's bulk_send_batch, else the default 20).
 batch=""
-if [ "$mode" = upgrade ]; then
+window=""
+if [ "$going_back" = 1 ]; then
+    kept_batch=$(kept_setting bulk_send_batch 20 1 100 "bulk send batch")
+    if [ "$kept_batch" != 20 ]; then
+        switches=(-e "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=$kept_batch")
+        echo "    bulk send batch is $kept_batch; keeping it"
+    fi
+    window=$(kept_setting export_download_window_minutes 60 15 240 "export download window")
+elif [ "$mode" = upgrade ]; then
     # Carry the bulk send batch over (runbook step 6 note): a retarget-image
     # without the variable renders the operator YAML's value or the default.
     # A v1.33.0 render with the switch off has no key even when the operator
@@ -1814,7 +1846,7 @@ fi
 # Carry the export download window over too (#1398): a retarget-image
 # without the variable renders the documents with the 60-minute default.
 # An operator changes it with PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES.
-window=${PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES:-$(jq -er '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}
+window=${window:-${PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES:-$(jq -er '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}}
 # Bounded here, before anything stops, as the SMTP latency is: the loader's
 # own refusal would come only at the retarget, with web already down.
 if ! [[ $window =~ ^[0-9]{1,3}$ ]] || [ "$((10#$window))" -lt 15 ] || [ "$((10#$window))" -gt 240 ]; then
@@ -1823,7 +1855,7 @@ if ! [[ $window =~ ^[0-9]{1,3}$ ]] || [ "$((10#$window))" -lt 15 ] || [ "$((10#$
 fi
 # Base ten, so 060 is 60 (the default, which renders nothing).
 window=$((10#$window))
-if [ "$mode" = rollback ] && [ "$window" != 60 ]; then
+if [ "$mode$going_back" = rollback0 ] && [ "$window" != 60 ]; then
     # The previous release may not know the setting; its loader refuses an
     # unknown variable, after web had stopped. It renders the default.
     echo "    the export download window (${window} minutes) is not carried into a rollback; it is 60 minutes until the next upgrade sets it again"
@@ -1832,6 +1864,10 @@ fi
 if [ "$window" != 60 ]; then
     switches+=(-e "PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES=$window")
     echo "    export download window is $window minutes; keeping it"
+elif [ "$going_back" = 1 ]; then
+    # None is passed, and the deployment YAML may set another: step 6 then
+    # only checks that the documents agree.
+    window=""
 fi
 if [ "$profile" = local ]; then
     # The rehearsal's modeled Gmail latency (BG-12), which the deployment
@@ -3552,9 +3588,10 @@ fi
 # Every role's document is rendered from the same inputs; web (which
 # enforces the window on pages and downloads), the worker and the
 # scheduler (which publish and clean up exports) are checked.
+expected=${window:-$(jq -r '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}
 for role in web worker scheduler; do
     rendered=$(jq -r '.deployment.export_download_window_minutes // 60' "$services/$role.yaml")
-    [ "$rendered" = "$window" ] || problems+=("$role: export download window is $rendered minutes, not $window")
+    [ "$rendered" = "$expected" ] || problems+=("$role: export download window is $rendered minutes, not $expected")
 done
 if [ "$profile" = local ]; then
     rendered=$(jq -r '.deployment.local_smtp_latency_ms // 0' "$services/mail-dispatch.yaml")

@@ -233,13 +233,12 @@ WENT_BACK = (
     "release is offered as always. Why it failed is in the last lines of the newest "
     f"{paths.TRANSCRIPTS}."
 )
-# The host half carries neither into a rollback, only its transcript says so,
-# and the next upgrade carries over what the rollback rendered.
+# The host half carries the site's two settings over unless it cannot read them
+# (#4082), which only its transcript says; so this claims neither.
 NOT_KEPT = (
-    "But two settings are not kept: how long an export can be downloaded (now 60 "
-    "minutes) and the bulk send batch (now 20), unless the deployment file sets "
-    "them. If the site had others, set them there for the next update: the "
-    "deployment runbook, On a server with the updater."
+    f"One thing to look at: if the newest {paths.BACK_TRANSCRIPTS} says that a "
+    'setting "is not kept", set it again as the deployment runbook says, On a '
+    "server with the updater."
 )
 STILL_STOPPED = ", its scheduler stopped as it was before the update"
 # The way on where only the old release's scheduler is missing: no migration and

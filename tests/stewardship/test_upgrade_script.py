@@ -1053,6 +1053,12 @@ case "$*" in
         # FAKE_RETARGET_BATCH: a retarget that rendered another batch.
         [ -z "$FAKE_RETARGET_BATCH" ] ||
             batch=', "bulk_send_batch": '"$FAKE_RETARGET_BATCH"
+        # FAKE_RETARGET_WINDOW: the operator YAML's window, rendered when none
+        # is passed.
+        [ -z "${FAKE_RETARGET_WINDOW-}" ] || [ -n "$minutes" ] || {
+            minutes=$FAKE_RETARGET_WINDOW
+            window=', "export_download_window_minutes": '"$minutes"
+        }
         fields=$batch$latency$window
         for role in worker mail-dispatch scheduler; do
             # FAKE_RETARGET_MAIL_BATCH: mail-dispatch alone rendered another.
@@ -1067,8 +1073,10 @@ case "$*" in
         # publication switch are re-rendered.
         web="${FAKE_COMPOSE%/*}/web.yaml"
         key=.deployment.export_download_window_minutes
-        if [ -n "$minutes" ]; then
-            jq "$key = $minutes" "$web" >"$web.new"
+        # FAKE_RETARGET_WEB_WINDOW: web alone rendered another.
+        web_minutes=${FAKE_RETARGET_WEB_WINDOW:-$minutes}
+        if [ -n "$web_minutes" ]; then
+            jq "$key = $web_minutes" "$web" >"$web.new"
         else
             jq "del($key)" "$web" >"$web.new"
         fi

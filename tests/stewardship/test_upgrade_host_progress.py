@@ -2047,6 +2047,112 @@ def test_the_updater_goes_back_with_a_migration_still_to_come(site, tmp_path):
     assert updater_run.read(site, updater_run.paths.FILES.changing) is None
 
 
+# What the retarget is given for the two settings that going back keeps.
+KEPT = re.compile(r"PARISHKIT_STEWARDSHIP_(EXPORT\w+|BULK\w+)=(\d+)")
+NOT_KEPT = "    the {} is not kept: "
+
+
+def settings(**values):
+    """A `prepare` that has worker.yaml say these of the deployment too."""
+
+    def prepare(root):
+        """Add them to the document."""
+        path = root / "config" / "services" / "worker.yaml"
+        document = json.loads(path.read_text())
+        document["deployment"].update(values)
+        path.write_text(json.dumps(document))
+
+    return prepare
+
+
+@pytest.mark.parametrize("fails", ["web_fail", "retarget_fail"])
+def test_going_back_by_itself_keeps_both_settings(site, tmp_path, fails):
+    """#4082: also once the failed release's documents are in place, and where
+    its retarget never wrote any."""
+    prepare = settings(export_download_window_minutes=240)
+    failed = {fails: 1, "status": 1, "batch": 25, "prepare": prepare}
+    assert run_by_the_updater(site, tmp_path, back={}, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    given = [KEPT.findall(call) for call in calls if " retarget-image " in call]
+    both = [("BULK_SEND_BATCH", "25"), ("EXPORT_DOWNLOAD_WINDOW_MINUTES", "240")]
+    assert given == [both, both]
+    for role in ("worker", "scheduler"):
+        file = tmp_path / "root" / "config" / "services" / f"{role}.yaml"
+        rendered = json.loads(file.read_text())["deployment"]
+        assert rendered["bulk_send_batch"] == 25
+        assert rendered["export_download_window_minutes"] == 240
+
+
+def written(text):
+    """A `prepare` that writes `text` as worker.yaml; None removes it."""
+
+    def prepare(root):
+        """Do it."""
+        path = root / "config" / "services" / "worker.yaml"
+        path.unlink() if text is None else path.write_text(text)
+
+    return prepare
+
+
+@pytest.mark.parametrize("yaml", [{}, {"retarget_window": 240}], ids=["", "in YAML"])
+@pytest.mark.parametrize("text", [None, "", '{"deployment": {"bulk_s', "{}", "[]"])
+def test_settings_that_cannot_be_read_never_stop_going_back(tmp_path, text, yaml):
+    """The document is missing, torn or not one: both settings are left out,
+    which the transcript says, and the release before is put back, with the
+    window of the deployment YAML if that has one."""
+    calls, output, _ = update(tmp_path, "rollback", prepare=written(text), **yaml)
+    assert not KEPT.search(calls[host_half.first(calls, " retarget-image ")])
+    for what in ("bulk send batch", "export download window"):
+        assert output.count(NOT_KEPT.format(what)) == 1
+    assert progress(tmp_path)[-1] == "outcome=done"
+
+
+@pytest.mark.parametrize(
+    ("batch", "window", "kept", "lost"),
+    [
+        (101, 240, ("EXPORT_DOWNLOAD_WINDOW_MINUTES", "240"), "bulk send batch"),
+        (25, 241, ("BULK_SEND_BATCH", "25"), "export download window"),
+        ("x", 15, ("EXPORT_DOWNLOAD_WINDOW_MINUTES", "15"), "bulk send batch"),
+        (100, 14, ("BULK_SEND_BATCH", "100"), "export download window"),
+    ],
+)
+def test_a_value_the_release_before_would_refuse_is_left_out(
+    tmp_path, batch, window, kept, lost
+):
+    """Outside the limits: its loader would refuse it with the site down."""
+    prepare = settings(bulk_send_batch=batch, export_download_window_minutes=window)
+    calls, output, _ = update(tmp_path, "rollback", prepare=prepare)
+    call = calls[host_half.first(calls, " retarget-image ")]
+    assert KEPT.findall(call) == [kept]
+    assert output.count(" is not kept: ") == output.count(NOT_KEPT.format(lost)) == 1
+
+
+def test_the_defaults_are_neither_passed_nor_called_lost(tmp_path):
+    """Nor does a window set in the deployment YAML since fail the checks."""
+    calls, output, _ = update(tmp_path, "rollback", batch=None, retarget_window=240)
+    assert not KEPT.search(calls[host_half.first(calls, " retarget-image ")])
+    assert "not kept" not in output and "keeping it" not in output
+
+
+def test_going_back_still_fails_when_the_documents_disagree(tmp_path):
+    """Also when no window is passed."""
+    fake = {"retarget_window": 240, "retarget_web_window": 30}
+    _, output, _ = update(tmp_path, "rollback", batch=None, status=1, **fake)
+    assert "    web: export download window is 30 minutes, not 240\n" in output
+
+
+def test_a_rollback_by_hand_keeps_neither_setting(tmp_path):
+    """It may go to a release from before them, whose loader would refuse
+    them; and it still refuses at once without the document."""
+    prepare = settings(export_download_window_minutes=240)
+    calls, output, _ = by_hand(tmp_path / "a", "rollback", batch=25, prepare=prepare)
+    assert not KEPT.search(calls[host_half.first(calls, " retarget-image ")])
+    assert "window (240 minutes) is not carried into a rollback" in output
+    _, output, _ = by_hand(tmp_path / "b", "rollback", status=1, prepare=written(None))
+    assert "worker.yaml; refusing." in output
+
+
 def test_going_back_without_its_off_site_copy_leaves_the_site_held(site, tmp_path):
     """The internet went away since the change's own copy: the script gives up
     with everything still stopped, so the way without it is named."""

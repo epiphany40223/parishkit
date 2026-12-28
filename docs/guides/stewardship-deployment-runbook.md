@@ -2625,18 +2625,26 @@ site for a person. It ends in one of these ways:
   Administrators are told once. The failed release is not tried again by
   itself: wait for a newer one or, once the cause is gone, run
   `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
-  As after a rollback by hand, two settings are not kept, and later updates
-  do not bring them back: how long an export can be downloaded (60 minutes
-  now) and the bulk send batch (20 now), unless the deployment YAML sets them.
-  If the site had others, write them there, under `deployment:`, as
-  `export_download_window_minutes` and `bulk_send_batch`. The next update uses
-  them, and a later rollback keeps them.
+  Unlike a rollback by hand, this keeps how long an export can be downloaded
+  and the bulk send batch. Only if the rollback's log says that one of them
+  "is not kept" could it not be read: it is then 60 minutes, or 20, unless the
+  deployment YAML sets it, and later updates do not bring it back. The failed
+  update's log has the old values:
+  `sudo sh -c 'grep "keeping it" /var/log/stewardship-upgrade-*.log'` (only
+  that log's lines count; a setting without one had the default). If the site
+  had another, write it in the YAML, under `deployment:`, as
+  `export_download_window_minutes` or `bulk_send_batch`. The next update uses
+  it. For the export window that update may end failed, with the new release
+  running, only because `export download window is … minutes, not 60`:
+  `sudo parishkit-stewardship-update --resume` then ends it.
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
   If they say that going back was begun but did not finish, two transcripts
   count: the rollback's and the update's. Going back needs the internet, for
   its backup's off-site copy: if that is bad and will not be back soon, see
   [A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
+  If the rollback's log says that a setting "is not kept", a `--resume` does
+  not bring it back either: see **Failed, and rolled back** above.
   Read it, then do one of these. (To find those lines again later:
   `sudo grep -A 20 "What to do next" /var/log/parishkit/stewardship-update.log`;
   the last ones shown count. But if a `--resume` was begun after them, they
@@ -3262,7 +3270,10 @@ stops everything but `caddy` once and must run from that release's
 checkout (see [Database connection sources](#database-connection-sources-2111)).
 The rollback was first rehearsed on a test server on December 24 and 25,
 2026. The updater runs the same one when it goes back by itself
-([its rules](../specs/host-tooling/spec.md#stewardship)).
+([its rules](../specs/host-tooling/spec.md#stewardship)), but that one keeps
+the export download window and the bulk send batch. A rollback by hand keeps
+neither: each comes from the deployment YAML or is the default (60 minutes,
+20 messages), and later upgrades do not bring the old value back.
 
 ### A site that is down while the internet is bad
 
