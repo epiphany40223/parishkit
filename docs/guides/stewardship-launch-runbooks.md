@@ -716,6 +716,18 @@ one:
   the limit and ParishSoft's status, and report it if loads keep
   approaching the limit.
 
+A `source_refresh_invalid` entry with `invalid_payload` ("ParishSoft returned
+a record the system could not accept") is not retried, and every refresh fails
+until the record is corrected. When it is a gift or pledge, the worker's log
+names it (`docker compose ... logs worker | grep source_refused_record`):
+`record_kind` is `contribution` or `pledge`, and `record` its ParishSoft
+record id. Correct it in ParishSoft, then use **Refresh now**. A gift whose
+Member has moved to another Family, and a pledge with fractions of a cent, no
+longer cause this
+([#4166](https://github.com/epiphany40223/parishkit/issues/4166)): they are
+kept, and a WARNING line carrying `source_adjusted_giving` counts them and
+lists their record ids. They need no correction.
+
 ### Accepting a large ParishSoft change
 
 A refresh is refused with `source_destructive_change` when a record count

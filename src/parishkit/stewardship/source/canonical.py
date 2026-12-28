@@ -18,9 +18,10 @@ class InvalidSourcePayload(ValueError):
     """A source payload cannot participate in a validated coherent snapshot."""
 
 
-# Which ParishSoft record a dangling reference names (#2911), as the closed
-# kind of the numeric source ID logged with it, so an operator can look the
-# record up in ParishSoft and correct it. Never a name.
+# Which ParishSoft record a dangling reference (#2911) or a refused gift or
+# pledge (#4166) names, as the closed kind of the numeric source ID logged with
+# it, so an operator can look the record up in ParishSoft and correct it.
+# Never a name.
 RECORD_KINDS = frozenset(
     {
         # A gift's own ID (contributionID, pledgeID) whose Family or Member
@@ -38,6 +39,34 @@ RECORD_KINDS = frozenset(
         "workgroup_family",
     }
 )
+
+
+def valid_record(value):
+    """Whether ``value`` names one record: (a ``RECORD_KINDS`` word, its ID)."""
+    return (
+        type(value) is tuple
+        and len(value) == 2
+        and type(value[0]) is str
+        and value[0] in RECORD_KINDS
+        and type(value[1]) is int
+        and 1 <= value[1] < 2**63
+    )
+
+
+class InvalidSourceRecord(InvalidSourcePayload):
+    """One gift or pledge is refused as invalid data (#4166).
+
+    Handled as every ``InvalidSourcePayload``; ``record`` names the record to
+    look up in ParishSoft, as (kind, numeric source ID) (``valid_record``),
+    for the worker's log.
+    """
+
+    def __init__(self, message, *, record):
+        """Keep the record's kind and ID beside the fixed message."""
+        if not valid_record(record):
+            raise ValueError("A refused record must be a kind and ID.")
+        super().__init__(message)
+        self.record = record
 
 
 class SourceReferenceSkew(ShiftedSourceScan):
@@ -61,13 +90,7 @@ class SourceReferenceSkew(ShiftedSourceScan):
     def __init__(self, message, *, collection=None, record=None):
         """Name the check every reference skew fails, the referring list and
         the record to correct."""
-        if record is not None and not (
-            type(record) is tuple
-            and len(record) == 2
-            and record[0] in RECORD_KINDS
-            and type(record[1]) is int
-            and 1 <= record[1] < 2**63
-        ):
+        if record is not None and not valid_record(record):
             raise ValueError("A dangling reference's record must be a kind and ID.")
         super().__init__(message, check="dangling_reference", collection=collection)
         self.record = record

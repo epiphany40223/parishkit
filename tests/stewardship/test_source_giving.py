@@ -11,10 +11,11 @@ from test_parishsoft_source import initialized
 from parishkit.parishsoft_pagination import ShiftedSourceScan
 from parishkit.stewardship.source.canonical import (
     InvalidSourcePayload,
+    InvalidSourceRecord,
     SourceReferenceSkew,
 )
 from parishkit.stewardship.source.corpus import normalize_core
-from parishkit.stewardship.source.giving import _amount, load_giving
+from parishkit.stewardship.source.giving import _amount, _naming, load_giving
 from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow
 
 from .source_samples import TODAY, contribution, pledge, source, window
@@ -167,18 +168,39 @@ def test_explicit_anonymous_and_member_attributed_records(tmp_path):
     [
         {"familyID": True},
         {"familyID": "11"},
-        {"familyID": 2, "memberID": 3},
+        {"memberID": -3},
         {"fundID": 10},
         {"organizationID": 6},
         {"pledgeStartDate": None},
         {"currentPledgeAmount": None},
-        {"currentPledgeAmount": 1.001},
+        {"currentPledgeAmount": "1200"},
+        {"currentPledgeAmount": 10**20},
     ],
 )
 def test_invalid_pledge_does_not_become_verified_zero(tmp_path, changes):
-    """Any in-scope validation failure invalidates the complete giving load."""
-    with pytest.raises(InvalidSourcePayload):
-        read(tmp_path, [pledge(**changes)])
+    """Any in-scope validation failure invalidates the complete giving load,
+    and names the pledge to correct (#4166)."""
+    with pytest.raises(InvalidSourceRecord) as raised:
+        read(tmp_path, [pledge(7, **changes)])
+    assert raised.value.record == ("pledge", 7)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"contributionAmount": 1.001},
+        {"familyId": True},
+        {"fundId": 10},
+        {"contributionDate": "2025-01-01"},
+        {"contributionDate": "PRIVATE"},
+    ],
+)
+def test_an_invalid_contribution_is_refused_and_named(tmp_path, changes):
+    """Money received has whole cents; a contribution is never rounded (#4166)."""
+    with pytest.raises(InvalidSourceRecord) as raised:
+        read(tmp_path, contributions=[contribution(8, **changes)])
+    assert raised.value.record == ("contribution", 8)
+    assert "PRIVATE" not in str(raised.value)
 
 
 @pytest.mark.parametrize("changes", [{"familyID": 999}, {"memberID": 999}])
@@ -376,11 +398,102 @@ def test_overlapping_periods_keep_one_unattributed_record(tmp_path):
     assert result.anonymous_contributions == 1
 
 
-def test_family_and_member_disagreeing_still_fail_with_one_organization(tmp_path):
-    """#2921 leaves the disagreement check unchanged: both are listed, and
-    they name different Families."""
-    with pytest.raises(InvalidSourcePayload, match="disagree"):
-        read(tmp_path, [pledge(familyID=2, memberID=3)])
+@pytest.mark.parametrize("reached", [1, 2])
+def test_a_record_stays_with_the_family_it_names_when_its_member_moved(
+    tmp_path, reached
+):
+    """#4166: Member 3 is in Family 2 now. A record naming Family 1 and that
+    Member is still Family 1's, however many organizations the key reaches:
+    both are in the load, so neither is another parish's. It is listed; one
+    that names only the Member follows the Member and is not odd."""
+    data = source()
+    data.members[3]["familyDUID"] = 2
+    result, _ = read(
+        tmp_path,
+        [pledge(7, memberID=3), pledge(5, memberID=3), pledge(6)],
+        [contribution(8), contribution(9, familyId=None)],
+        data=data,
+        reached=reached,
+    )
+    assert {key: row["family_key"] for key, row in result.pledges.items()} == {
+        "7": "1",
+        "5": "1",
+        "6": "1",
+    }
+    assert result.contributions["8"]["family_key"] == "1"
+    assert result.contributions["9"]["family_key"] == "2"
+    assert result.adjusted == {
+        "member_elsewhere_pledge": (5, 7),
+        "member_elsewhere_contribution": (8,),
+    }
+    assert not result.unattributed
+
+
+def test_an_unlisted_family_with_a_listed_member_is_not_the_members(tmp_path):
+    """The record names a Family that is gone, so no Family gets it (#2921),
+    and it is not counted as a moved Member's (#4166)."""
+    result, _ = read(tmp_path, [pledge(7, familyID=999, memberID=3)])
+    assert not result.pledges and not result.adjusted
+    assert [record["id"] for record in result.unlisted_pledges] == [7]
+
+
+def test_ordinary_giving_lists_no_odd_record(tmp_path):
+    """A Member in the named Family and whole cents are not odd (#4166)."""
+    result, _ = read(tmp_path, [pledge(memberID=3)], [contribution()])
+    assert result.adjusted == {}
+
+
+def test_a_pledge_with_fractions_of_a_cent_is_rounded_and_confirms(tmp_path):
+    """#4166: 12 x 83.333 is stored as $1,000.00, so it equals a Family's
+    answer of $1,000.00 and the refresh confirms the entered pledge."""
+    from parishkit.stewardship.pipeline import RefreshOutcome, Stage, refresh_outcome
+    from parishkit.stewardship.responses.financial_inputs import family_total
+
+    result, _ = read(tmp_path, [pledge(7, currentPledgeAmount=999.996), pledge(8)])
+    assert result.pledges["7"]["amount"] == "1000.00"
+    assert result.adjusted == {"rounded_pledge": (7,)}
+    (period,) = window().periods
+    total = family_total([result.pledges["7"]], period, family_duid=1)
+    assert total.canonical == "1000.00"
+    outcome = refresh_outcome(
+        Stage.ENTERED_BY_HAND,
+        refreshed=Decimal(total.canonical),
+        answered_against=Decimal(0),
+        carried_forward=Decimal("1000.00"),
+        marked_against=Decimal(0),
+        full_refreshes_unchanged=1,
+        not_seen_after=2,
+    )
+    assert outcome is RefreshOutcome.CONFIRMED
+
+
+def test_an_overlap_lists_an_odd_record_once(tmp_path):
+    """A gift that two period queries return is one odd record (#4166)."""
+    selected = window()
+    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
+    data = source()
+    data.members[3]["familyDUID"] = 2
+    client = initialized(
+        tmp_path, [page([]), page([contribution()]), page([contribution()])]
+    )
+    result = load_giving(
+        client,
+        corpus=normalize_core(data, as_of=TODAY),
+        window=selected,
+        as_of=TODAY,
+    )
+    assert result.adjusted == {"member_elsewhere_contribution": (1,)}
+
+
+def test_a_row_without_a_usable_id_is_refused_unnamed():
+    """There is nothing to look up, so the error passes as it is (#4166)."""
+    for row in ({"pledgeID": "PRIVATE"}, {}, None):
+        with (
+            pytest.raises(InvalidSourcePayload, match="odd") as raised,
+            _naming(row, "pledge"),
+        ):
+            raise InvalidSourcePayload("odd")
+        assert not isinstance(raised.value, InvalidSourceRecord)
 
 
 @pytest.mark.parametrize("reached", [None, 0, 2, 3])
@@ -436,6 +549,41 @@ def test_amounts_require_exact_finite_cent_values(value):
     """Float/string coercion and rounding cannot alter financial source evidence."""
     with pytest.raises(InvalidSourcePayload):
         _amount(value)
+
+
+@pytest.mark.parametrize(
+    "value,text",
+    [
+        ("999.996", "1000.00"),
+        ("0.005", "0.01"),
+        ("0.0049", "0.00"),
+        ("-0.001", "0.00"),
+        ("-12.345", "-12.35"),
+        ("99999999999999999999.99", "99999999999999999999.99"),
+    ],
+)
+def test_a_pledges_amount_is_rounded_half_up_to_the_cent(value, text):
+    """#4166: a pledge is a promise, often an installment times a number."""
+    assert _amount(Decimal(value), kind="pledge") == text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        1.2,
+        "1.20",
+        None,
+        Decimal("NaN"),
+        Decimal("1e20"),
+        # Rounds up to the bound.
+        Decimal("99999999999999999999.999"),
+    ],
+)
+def test_a_pledges_amount_keeps_its_type_and_range_checks(value):
+    """Rounding is no way past the other checks (#4166)."""
+    with pytest.raises(InvalidSourcePayload):
+        _amount(value, kind="pledge")
 
 
 def test_negative_adjustments_and_negative_zero_are_exact():

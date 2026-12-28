@@ -333,9 +333,11 @@ def test_glossary_terms_say_which_topics_use_them():
 
     everything = used(ADMINISTRATOR)
     assert everything["Commitment period"] == (
+        "After the campaign",
         "Campaign settings",
         "Memberships to renew",
         "Ministry requests",
+        "Pledges",
     )
     assert everything["Stage"] == (
         "Additional information",

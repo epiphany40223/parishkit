@@ -7,16 +7,22 @@ must not disappear because its creation date precedes the financial period.
 No out-of-period detail is returned for staging or written to an HTTP cache.
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID
 
 from parishkit.parishsoft_pagination import ShiftedSourceScan
 from parishkit.parishsoft_source import CoherentParishSoftClient
 from parishkit.stewardship.campaigns.intervals import financial_period_end
 
-from .canonical import InvalidSourcePayload, SourceReferenceSkew
+from .canonical import (
+    InvalidSourcePayload,
+    InvalidSourceRecord,
+    SourceReferenceSkew,
+    valid_record,
+)
 from .corpus import _date, _id, _put
 from .windows import GivingPeriod, RefreshWindow
 
@@ -29,6 +35,14 @@ UNLISTED = object()
 FUND_NAME_LIMIT = 200
 # Each giving kind's collection name, as a shifted read logs it (#2911).
 COLLECTIONS = {"pledge": "pledges", "contribution": "contributions"}
+# How the load treated a record that ParishSoft holds in an odd form and that
+# it keeps anyway (#4166): one naming a Family and a Member of another Family
+# (``_member_elsewhere``), by kind, and a pledge rounded to the cent.
+ADJUSTMENTS = (
+    "member_elsewhere_pledge",
+    "member_elsewhere_contribution",
+    "rounded_pledge",
+)
 
 
 @dataclass(frozen=True)
@@ -44,6 +58,10 @@ class GivingResult:
     ``unattributed`` holds every one of those anonymous and unlisted
     records, uncapped, as the ``unattributed`` source collection stages
     them (#2922): ``unattributed_key`` to ``unattributed_payload``.
+
+    ``adjusted`` holds the sorted ParishSoft record ids of the in-period
+    records kept although odd, by ``ADJUSTMENTS`` word; a word without any is
+    absent (#4166).
     """
 
     pledges: dict
@@ -53,6 +71,7 @@ class GivingResult:
     unlisted_pledges: tuple = ()
     unlisted_contributions: tuple = ()
     unattributed: dict = field(default_factory=dict)
+    adjusted: dict = field(default_factory=dict)
 
 
 def unattributed_key(kind, identifier):
@@ -68,8 +87,8 @@ def unattributed_payload(*, kind, fund, amount, day, reason):
     """The ``unattributed`` source payload of one record no Family holds (#2922).
 
     ``kind`` is "pledge" or "contribution"; ``fund`` the ParishSoft fund ID;
-    ``amount`` the exact two-place decimal text ``_amount`` made (a pledge's
-    current amount, a contribution's amount); ``day`` its effective date (a
+    ``amount`` the two-place decimal text ``_amount`` made (a pledge's current
+    amount, a contribution's amount); ``day`` its effective date (a
     pledge's start date, a contribution's date); ``reason`` "anonymous" (no
     Family or Member) or "unlisted" (#2921). No Family key and no DUID.
     """
@@ -82,20 +101,45 @@ def unattributed_payload(*, kind, fund, amount, day, reason):
     }
 
 
-def _amount(value):
-    """Preserve signed provider adjustments without binary float or silent rounding."""
+def _amount(value, *, kind="contribution"):
+    """The amount as two-place text, never through a binary float; signs are kept.
+
+    A contribution must be whole cents: it is money received. A pledge is
+    rounded to the cent, half up, because its annual amount can be an
+    installment times a number (12 x 83.333 = 999.996), and one such pledge
+    must not stop every refresh (#4166).
+    """
     if type(value) not in (Decimal, int):
         raise InvalidSourcePayload("Source giving amount is not an exact number.")
-    amount = Decimal(value)
-    if not amount.is_finite() or abs(amount) >= Decimal("1e20"):
+    amount, limit = Decimal(value), Decimal("1e20")
+    if not amount.is_finite() or abs(amount) >= limit:
         raise InvalidSourcePayload("Source giving amount is out of range.")
     try:
-        cents = amount.quantize(Decimal("0.01"))
+        cents = amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except InvalidOperation:
         raise InvalidSourcePayload("Source giving amount is out of range.") from None
-    if cents != amount:
+    if cents != amount and kind != "pledge":
         raise InvalidSourcePayload("Source giving amount has fractional cents.")
+    if abs(cents) >= limit:  # rounded up to it
+        raise InvalidSourcePayload("Source giving amount is out of range.")
     return format(cents if cents else Decimal("0.00"), ".2f")
+
+
+@contextmanager
+def _naming(row, kind):
+    """Name the gift or pledge that a check inside refuses as invalid (#4166).
+
+    The error keeps its message and gains the record's kind and ParishSoft
+    id. A row without a usable id cannot be named; its error passes as it is.
+    """
+    try:
+        yield
+    except InvalidSourcePayload as error:
+        field_name = "pledgeID" if kind == "pledge" else "contributionID"
+        record = (kind, row.get(field_name) if type(row) is dict else None)
+        if not valid_record(record):
+            raise
+        raise InvalidSourceRecord(str(error), record=record) from error
 
 
 def _periods(window):
@@ -131,8 +175,12 @@ def _family(row, corpus, *, kind, identifier, tolerate_unlisted=False):
     ``UNLISTED`` (#2921), except that a record naming a listed Family and an
     unlisted Member stays that Family's. A dangling reference names the gift
     (``kind`` and its ``identifier``), the record to look up in ParishSoft
-    when it persists (#2911). A Family and Member that disagree, and
-    malformed references, always fail.
+    when it persists (#2911). Malformed references always fail.
+
+    A record naming a listed Family and a listed Member of another Family is
+    the named Family's: the Member may have moved since (#4166). That holds
+    for a key that reaches several organizations too: the load holds the
+    configured organization's records alone, so neither is another parish's.
     """
     family = row.get("familyID" if kind == "pledge" else "familyId")
     member = row.get("memberID" if kind == "pledge" else "memberId")
@@ -163,16 +211,28 @@ def _family(row, corpus, *, kind, identifier, tolerate_unlisted=False):
         if missing == "Member" and family_key in corpus["family"]:
             # The record's own Family DUID is the household (see above); a
             # Member removed from ParishSoft must not take a listed Family's
-            # gift out of its totals. Only the disagreement check is lost,
-            # and it cannot run without the Member.
+            # gift out of its totals.
             return family_key
         return UNLISTED
-    member_family = corpus["member"][member_key]["family_key"] if member_key else None
-    if family_key is None:
-        return member_family
-    if member_family is not None and member_family != family_key:
-        raise InvalidSourcePayload("Source giving Family and Member disagree.")
+    if family_key is None and member_key is not None:
+        return corpus["member"][member_key]["family_key"]
+    # The Family the record names, even when its Member is in another one now:
+    # giving it to that one would move money between households in a past year.
     return family_key
+
+
+def _member_elsewhere(row, corpus, *, kind, family):
+    """Whether a record kept for ``family`` names a Member of another Family.
+
+    ``family`` is ``_family``'s answer for ``row`` (#4166).
+    """
+    member = row.get("memberID" if kind == "pledge" else "memberId")
+    held = corpus["member"].get(str(member)) if member else None
+    return (
+        held is not None
+        and family is not UNLISTED
+        and held["family_key"] not in (None, family)
+    )
 
 
 def _unlisted(row, corpus, *, kind, identifier, day, fund, amount):
@@ -239,6 +299,11 @@ def load_giving(client, *, corpus, window, as_of):
     the giving read is then left out for one refresh and attached on the
     next. Every anonymous or unlisted in-period record is also returned in
     ``unattributed`` for the parish-wide totals (#2922).
+
+    Two odd records are kept instead of stopping every refresh, and listed in
+    ``adjusted`` (#4166): one whose Member is in another Family than the one it
+    names (``_family``), and a pledge with fractions of a cent (``_amount``).
+    A record that is still refused is named by the error (``_naming``).
     """
     if not isinstance(client, CoherentParishSoftClient) or type(as_of) is not date:
         raise InvalidSourcePayload("Giving requires a coherent source client and date.")
@@ -251,6 +316,7 @@ def load_giving(client, *, corpus, window, as_of):
     anonymous = {"pledge": set(), "contribution": set()}
     unlisted = {"pledge": {}, "contribution": {}}
     unattributed = {}
+    adjusted = {name: [] for name in ADJUSTMENTS}
     tolerate = client.organizations_reached == 1
     seen = {"pledge": {}, "contribution": {}}
     for fund in funds:
@@ -283,16 +349,17 @@ def load_giving(client, *, corpus, window, as_of):
                     else "offering/contributiondetail/list"
                 )
                 for row in client.get_paginated(endpoint, parameters):
-                    identifier, day = _record(
-                        row,
-                        kind=kind,
-                        fund=fund,
-                        organization_id=client.expected_organization_id,
-                    )
-                    if interval is not None and not interval[0] <= day <= interval[1]:
-                        raise InvalidSourcePayload(
-                            "Source contribution ignores its date query."
+                    with _naming(row, kind):
+                        identifier, day = _record(
+                            row,
+                            kind=kind,
+                            fund=fund,
+                            organization_id=client.expected_organization_id,
                         )
+                        if interval and not interval[0] <= day <= interval[1]:
+                            raise InvalidSourcePayload(
+                                "Source contribution ignores its date query."
+                            )
                     matches = [
                         period
                         for period in selected
@@ -304,20 +371,20 @@ def load_giving(client, *, corpus, window, as_of):
                     # Its money/household fields need not satisfy current-period
                     # validation. An unknown date cannot prove exclusion and
                     # still fails closed in _record above.
-                    amount = _amount(
-                        row.get(
-                            "currentPledgeAmount"
-                            if kind == "pledge"
-                            else "contributionAmount"
+                    given = row.get(
+                        "currentPledgeAmount"
+                        if kind == "pledge"
+                        else "contributionAmount"
+                    )
+                    with _naming(row, kind):
+                        amount = _amount(given, kind=kind)
+                        family = _family(
+                            row,
+                            corpus,
+                            kind=kind,
+                            identifier=identifier,
+                            tolerate_unlisted=tolerate,
                         )
-                    )
-                    family = _family(
-                        row,
-                        corpus,
-                        kind=kind,
-                        identifier=identifier,
-                        tolerate_unlisted=tolerate,
-                    )
                     payload = {
                         "family_key": family,
                         "fund_key": str(fund),
@@ -339,6 +406,10 @@ def load_giving(client, *, corpus, window, as_of):
                             )
                         continue
                     seen[kind][identifier] = payload
+                    if _member_elsewhere(row, corpus, kind=kind, family=family):
+                        adjusted[f"member_elsewhere_{kind}"].append(identifier)
+                    if Decimal(amount) != given:  # only a pledge is rounded
+                        adjusted["rounded_pledge"].append(identifier)
                     if family is None:
                         anonymous[kind].add(identifier)
                     elif family is UNLISTED:
@@ -373,4 +444,5 @@ def load_giving(client, *, corpus, window, as_of):
         tuple(record for _, record in sorted(unlisted["pledge"].items())),
         tuple(record for _, record in sorted(unlisted["contribution"].items())),
         unattributed,
+        {name: tuple(sorted(ids)) for name, ids in adjusted.items() if ids},
     )
