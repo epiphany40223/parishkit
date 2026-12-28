@@ -820,7 +820,8 @@ DJANGO_SETTINGS_MODULE=parishkit.stewardship.settings.test python -m django make
 Choose a coverage-report path outside the checkout whose parent already exists.
 Start the [disposable PostgreSQL server](docs/guides/stewardship-database-tests.md)
 first. The coverage runner combines the full baseline and required PostgreSQL
-suite and enforces separate line and branch floors; plain `python -m pytest` does not enforce those
+suite and enforces separate line and branch floors, as a full CI run does; a
+pull request's CI run and plain `python -m pytest` do not enforce those
 floors. See the [stewardship development guide](docs/development/stewardship.md).
 The environment assignment above uses POSIX shell syntax; in PowerShell, set
 `$env:DJANGO_SETTINGS_MODULE = 'parishkit.stewardship.settings.test'` before

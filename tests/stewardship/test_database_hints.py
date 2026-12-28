@@ -431,6 +431,31 @@ def test_main_refuses_a_run_that_is_not_full(tmp_path, monkeypatch, capsys):
     assert "Not full runs" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_main_refuses_a_pull_requests_run(tmp_path, monkeypatch, capsys, event):
+    """A pull request that ran every shard job still measured no coverage
+    (#4088), so its seconds are no full run's. The event comes from the
+    run's own record; the same jobs of a dispatched run reach the fit."""
+
+    class Fitted(Exception):
+        """The refit began."""
+
+    def fit(*args):
+        raise Fitted
+
+    count = sharding.job_count(sharding.DATABASE_PARTITIONS)
+    listed = [shard_job(n, n, "success", 1) for n in range(1, count + 1)]
+    stub_gh(monkeypatch, {1: listed}, event)
+    monkeypatch.setattr(hints, "fit", fit)
+    refused = event == "pull_request"
+    with pytest.raises(SystemExit if refused else Fitted) as raised:
+        hints.main(["11", "--cache", str(tmp_path)])
+    if refused:
+        assert raised.value.code == 1
+        error = capsys.readouterr().err
+        assert "Pull request runs" in error and error.endswith("(jobs=all): 11\n")
+
+
 def shard_job(job_id, shard, conclusion, started):
     """One job as the attempts' job list gives it."""
     return {
@@ -441,8 +466,8 @@ def shard_job(job_id, shard, conclusion, started):
     }
 
 
-def stub_gh(monkeypatch, jobs):
-    """Answer gh as the API would for a run whose attempts list JOBS.
+def stub_gh(monkeypatch, jobs, event="workflow_dispatch"):
+    """Answer gh as the API would for EVENT's run whose attempts list JOBS.
 
     Return the list of calls made.
     """
@@ -455,7 +480,7 @@ def stub_gh(monkeypatch, jobs):
         if args[1] == "--paginate":
             attempt = int(args[2].split("/attempts/")[1].split("/")[0])
             return "".join(json.dumps(job) + "\n" for job in jobs[attempt])
-        return json.dumps({"run_attempt": len(jobs)})
+        return json.dumps({"run_attempt": len(jobs), "event": event})
 
     monkeypatch.setattr(logs, "gh", gh)
     return calls

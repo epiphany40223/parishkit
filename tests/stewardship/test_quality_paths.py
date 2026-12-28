@@ -885,11 +885,26 @@ def test_coverage_combination_runs_only_when_shards_ran():
     # The comparison of the carriers' splits runs whenever the shards did.
     for name in splits:
         assert named[name]["if"] == "${{ steps.gate.outputs.intentional != 'true' }}"
+    # A pull request has its tests accounted for, without coverage (#4088);
+    # any other run combines coverage, and keeps the report and the map.
+    only = dict.fromkeys(
+        (
+            "Scoped line and branch coverage",
+            "Retain combined coverage",
+            "Retain the database test map",
+        ),
+        " && github.event_name != 'pull_request'",
+    )
+    only["Require every database test once, without coverage"] = (
+        " && github.event_name == 'pull_request'"
+    )
+    assert only.keys() <= named.keys()
     for step in steps[len(checks) :]:
         assert step["if"] == (
             "${{ steps.gate.outputs.intentional != 'true' && "
             "inputs.jobs != 'affected' && "
-            "needs.decide.outputs.database_selection != 'subset' }}"
+            "needs.decide.outputs.database_selection != 'subset'"
+            f"{only.get(step.get('name'), '')} }}}}"
         )
 
 

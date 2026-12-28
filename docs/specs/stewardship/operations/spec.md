@@ -4753,7 +4753,16 @@ included, follows the ParishKit
 reach a kill path stubs it or runs isolated
 ([PS-R-017](../../process-safety/spec.md#tests)).
 
-`pytest-cov` always measures `src/parishkit/stewardship` plus the exact shared
+Every full CI run measures coverage; a pull request's run does not
+([#4088](https://github.com/epiphany40223/parishkit/issues/4088)).
+Decided by the Administrator on December 28, 2026. So a change that
+takes coverage below a floor fails the next full run, not its own, and no
+release ships without a full run that measured. A pull request that runs every
+database test must still prove that each ran exactly once, by the same checks
+as a full run
+([what the gate checks](../../../guides/stewardship-test-efficiency.md#what-the-coverage-gate-does)).
+
+`pytest-cov` measures `src/parishkit/stewardship` plus the exact shared
 `src/parishkit` module paths listed in the checked-in
 `coverage-stewardship.toml` manifest. The manifest may add shared modules but
 cannot remove the stewardship package; missing, duplicate, non-Python, or
@@ -4761,10 +4770,10 @@ out-of-repository paths fail CI. Any shared module implemented or materially
 extended for stewardship must be added to the manifest in the same change;
 pre-existing unrelated tools remain excluded.
 
-Coverage runs with branch measurement. CI reads machine-readable coverage
-output and independently requires at least 80% line coverage and at least 80%
-branch coverage across the combined manifest scope; a blended percentage cannot
-mask either failure. Authorization, Family credential verification and
+Coverage runs with branch measurement. A full CI run reads machine-readable
+coverage output and independently requires at least 80% line coverage and at
+least 80% branch coverage across the combined manifest scope; a blended
+percentage cannot mask either failure. Authorization, Family credential verification and
 access-token exchange, submission transaction, three-way reconciliation,
 outbox idempotency, ParishSoft publication, encryption/signing-key rotation,
 secret replacement, rate limiting, and purge state transitions receive

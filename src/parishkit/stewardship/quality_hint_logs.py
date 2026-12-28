@@ -53,16 +53,16 @@ def gh(*args):
 def run_jobs(run_id, prefix, latest=False):
     """Every attempt's jobs of RUN_ID whose name starts with PREFIX.
 
-    Return dicts with the job's id, name, attempt and conclusion, oldest
-    attempt first. A rerun job's earlier attempts are logs too: a browser
-    job's killed attempt holds the tests it finished. After "Re-run failed
-    jobs", a later attempt also lists the jobs that had already succeeded,
-    as copies under new IDs with the same name and start time; only the
-    first listing of each is kept. With LATEST, only the latest attempt,
-    which lists every job of the run once.
+    Return dicts with the job's id, name, attempt and conclusion and the
+    run's event, oldest attempt first. A rerun job's earlier attempts are
+    logs too: a browser job's killed attempt holds the tests it finished.
+    After "Re-run failed jobs", a later attempt also lists the jobs that had
+    already succeeded, as copies under new IDs with the same name and start
+    time; only the first listing of each is kept. With LATEST, only the
+    latest attempt, which lists every job of the run once.
     """
     attempts = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
-    last = attempts["run_attempt"]
+    last, event = attempts["run_attempt"], attempts.get("event")
     jobs, seen = [], set()
     for attempt in range(last if latest else 1, last + 1):
         output = gh(
@@ -77,7 +77,7 @@ def run_jobs(run_id, prefix, latest=False):
             copy = (job["name"], job["started_at"])
             if job["name"].startswith(prefix) and copy not in seen:
                 seen.add(copy)
-                jobs.append(job | {"attempt": attempt})
+                jobs.append(job | {"attempt": attempt, "event": event})
     return jobs
 
 
