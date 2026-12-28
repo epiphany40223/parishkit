@@ -9807,8 +9807,8 @@ operating mode's queued emails of every kind:
 - **Waiting to retry**: waiting to retry and not held by the pause. The
   follow-ups to the addresses of already delivered Family emails
   ([addresses refused for now](../background-processing/spec.md#addresses-refused-for-now))
-  are not counted: the web login cannot read their state, and their emails
-  are already Delivered.
+  are not counted, since their emails are already Delivered; the Family send
+  panel [counts them](#stop-this-send) once nothing else of the send is left.
 - **Paused**: waiting for their turn or to retry, and held by the
   [live delivery pause](#live-delivery-pause) (the message carries a pause
   hold). Its explanation line says whether live delivery is paused now
@@ -10157,10 +10157,19 @@ progress, held or paused, or has an
 [email that failed before it was sent](#emails-that-failed-before-they-were-sent),
 which a stop cancels, or one that could not be prepared, whose Family a stop
 skips ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)). It
+is offered too when all that is left are
+[follow-ups to an address refused for now](../background-processing/spec.md#addresses-refused-for-now),
+which a stop ends
+([#4139](https://github.com/epiphany40223/parishkit/issues/4139)): the panel
+then shows the send as the last one, says how many of its emails are still tried
+so, and names the button. An email whose text or time was changed since is still
+the send shown; the stop then names the schedule's new version, and so stops
+that too. If only its text was corrected, the stopped send still shows what went
+out. Beside emails that failed before they were sent, the panel doesn't name the
+button for the follow-ups, since a stop cancels those emails; the preview counts
+both. Follow-ups of a send older than the one shown offer no stop. The button
 appears and goes with the send as the panel updates. It is not offered for
-any other finished send or to anyone else: when only
-[follow-ups to an address refused for now](../background-processing/spec.md#addresses-refused-for-now)
-are left, no stop is offered, and they go on. The panel
+any other finished send or to anyone else. The panel
 of a stopped send says **Stopped**, with the time and the Administrator who
 stopped it, and shows its Stopped count. While go-live's
 [catch-up](../background-processing/spec.md#activation-catch-up) is
@@ -10190,12 +10199,22 @@ will not go out:
   resolve on Sent mail, as now.
 - **Being prepared** (shown when non-zero): emails a worker is preparing at
   this moment. The worker stops them when it next checks.
+- **Still being tried at an address that refused it for now** (shown when
+  non-zero, [#4139](https://github.com/epiphany40223/parishkit/issues/4139)):
+  delivered emails with a follow-up that this stop ends. Each ends when its next
+  try is due, up to 12 hours later, and the address that took the email keeps
+  it. The count is not part of the counts that the stop records, since
+  the stop itself settles nothing of them. If the last of them ends by itself
+  while the preview is open, and nothing else is left, confirming is refused as
+  a send that finished.
 
 The preview's caution says that email may keep going out while it is open,
 that confirming stops every email of the send that has not gone out at that
-moment, and that the Families it skips get nothing from this send until
-**Send to the rest**, which the line below the panel then offers, sends
-it to them ([Send to the rest](#send-to-the-rest)).
+moment, and that the Families it skips, those who join later and those whose
+email failed get nothing from this send until **Send to the rest**, which the
+line below the panel then offers, sends it to them
+([Send to the rest](#send-to-the-rest)). The last two matter most for a send
+that is otherwise finished, where the stop cancels nothing.
 For an invitation it adds "Reminders whose time passes before the
 invitation reaches them are skipped for those Families.": they are held,
 not sent ([Family send progress](#family-send-progress)), and skipped once
@@ -10205,7 +10224,9 @@ the invitation is sent to the rest
 **Stop this send** confirms and
 **Cancel** closes the preview. Confirming records the stop with the counts
 it applied at that moment, which may differ from the preview's while the
-send moves; the outcome line says how many emails it cancelled. A preview
+send moves; the outcome line says how many emails it cancelled and, in
+Production, that addresses that refused an email for now aren't tried again.
+A preview
 lasts five minutes. An expired preview, a send that changed (a schedule
 edit made a new revision, the mode changed or the send finished) or a
 stop already made is refused in place with its error code, and the preview

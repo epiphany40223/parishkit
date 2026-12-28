@@ -107,6 +107,31 @@ def test_a_send_left_with_a_failed_preparation_may_be_stopped():
     assert stopped.unsettled and not stopped.stoppable
 
 
+def test_a_send_left_with_tries_at_a_second_address_may_be_stopped():
+    """Every email is sent, so the send is over and still the last one; while
+    an address that refused its email for now is tried again, the panel says
+    so beside Stop this send (#4139)."""
+    trying = counts(sent=3, retrying=1)
+    assert not progress(trying).active and not trying.unsettled and trying.stoppable
+    html = render(progress(trying))
+    said = "1 email is still being tried at an address that refused it for now."
+    assert f"{said} To end that, choose Stop this send." in words(html)
+    assert "Last send:" in html and "data-send-unsent" not in html
+    several = words(render(progress(counts(sent=3, retrying=2))))
+    assert "2 emails are still being tried at addresses that refused them" in several
+    assert 'value="stop_preview"' in offer_region(progress(trying))
+    # Beside emails that failed before they were sent, which a stop would
+    # cancel, the panel doesn't recommend one.
+    html = render(progress(counts(sent=3, stuck=2, failed=2, retrying=1)))
+    assert "data-send-unsent" in html and "data-send-retrying" not in html
+    # Stopped, or with no such try left, neither is drawn.
+    for over in (counts(sent=3, retrying=1, stopped_at=NOW), counts(sent=3)):
+        assert not over.stoppable
+        html = render(progress(over), stopped_by=Actor("Somebody", "a@example.org"))
+        assert "data-send-retrying" not in html
+        assert "stop_preview" not in offer_region(progress(over))
+
+
 STUCK_LINK = "?state=stuck&amp;mode=production"
 PREPARE_LINK = "?state=failed&amp;task_type=family_mail_prepare"
 
@@ -683,6 +708,15 @@ def test_pk_admin_reads_the_greyed_stop_as_unavailable_with_its_reason():
     assert not waits["available"]
     assert waits["reason"] == str(stops.STILL_PREPARING)
     assert stop_form()["available"]
+
+
+@pytest.mark.parametrize("kind", ["initial", "reminder"])
+def test_the_stops_caution_names_everyone_who_gets_nothing(kind):
+    """A send that is otherwise finished can be stopped (#4139), which also
+    keeps it from Families that no count in the preview names."""
+    said = stops.caution(kind)
+    assert "those who join later and those whose email failed get nothing" in said
+    assert ("Reminders whose time passes" in said) is (kind == "initial")
 
 
 @pytest.fixture

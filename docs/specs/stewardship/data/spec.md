@@ -2751,8 +2751,11 @@ reaching it). It returns no address and no rows when the attempt opened no
 follow-up; the page replaces those positions' outcomes with these. For
 `refused_for_now` it also reads the follow-up's `reason`, to say when the
 Family's answer, the No-reminders WorkGroup or a stopped send ended it
-([#4136](https://github.com/epiphany40223/parishkit/issues/4136)). The web
-login reads only that column, `message_id` and `created_at` of
+([#4136](https://github.com/epiphany40223/parishkit/issues/4136)). For
+[Stop this send](../admin-portal/spec.md#stop-this-send) it counts those still
+going on by their `state`
+([#4139](https://github.com/epiphany40223/parishkit/issues/4139)). The web
+login reads only these two columns, `message_id` and `created_at` of
 `AddressRetry`, never the sealed reference.
 
 ### Campaign read guards

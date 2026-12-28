@@ -59,7 +59,7 @@ Families) they cost a few milliseconds.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -508,6 +508,25 @@ _STOP = (
     "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
     "AND " + IN_FORCE_SQL.format(x="x")
 )
+# How many delivered emails of the send's schedule are still tried at an address
+# that refused them for now (``address_retry``) and that a stop of the send would
+# end (#4139). Such a stop names the schedule's current revision, and ends the
+# tries of an earlier one's emails too (``family_send_stop.follow_up_stopped``);
+# those that an earlier stop already ends don't count. A follow-up is opened in
+# the transaction that recorded the acceptance.
+_RETRYING = (
+    "SELECT count(*) FROM stewardship_schedule_definition d "
+    "JOIN stewardship_schedule_occurrence o ON o.definition_id=d.id "
+    "JOIN stewardship_outbox_address_retry a ON a.message_id=o.outbox_id "
+    "WHERE d.id=%(definition)s AND d.current_revision_id=%(revision)s "
+    "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
+    "AND a.state IN ('waiting','submitting') "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=d.id AND x.mode=o.mode "
+    "AND x.production_cycle=o.production_cycle "
+    "AND (x.revision_id=o.revision_id OR x.created_at>a.created_at) "
+    "AND " + IN_FORCE_SQL.format(x="x") + ")"
+)
 # What decides the Families a new revision of a schedule would be owed now
 # (Send to the rest, #2546): whether the campaign's end has passed on the
 # campaign clock (planning then emails nobody, #2563), whether the
@@ -577,6 +596,12 @@ class SendCounts:
     ``stuck`` is the part of ``failed`` whose email waits to be sent but
     that nothing will send without a person (``stuck_mail``, #3734). Such an
     email exists, so Sent mail lists it among the failed ones.
+
+    ``retrying`` is how many emails, sent and counted so, are still tried at an
+    address that refused them for now, which a stop would end (#4139). It is 0
+    unless ``revision_id`` is the schedule's current one, which a stop must
+    name. ``stop_revision_id`` is that one where the send shown is an earlier
+    one (``read_send``), else None.
     """
 
     kind: str
@@ -607,6 +632,8 @@ class SendCounts:
     stopped_revision: UUID | None = None
     stop_unreached: int | None = 0
     stuck: int = 0
+    retrying: int = 0
+    stop_revision_id: UUID | None = None
 
     @property
     def outbox_failed(self):
@@ -631,7 +658,7 @@ class SendCounts:
 
     @property
     def unsettled(self):
-        """Whether a stop would still find something of the send to settle.
+        """Whether a stop would still find an email of the send to settle.
 
         Work left to do, an email stuck before it was sent (#3734), or one
         whose preparation failed for good, so that it was never made
@@ -643,8 +670,9 @@ class SendCounts:
 
     @property
     def stoppable(self):
-        """Whether Stop this send applies: ``unsettled``, not stopped (#531)."""
-        return self.unsettled and self.stopped_at is None
+        """Whether Stop this send applies (#531): not stopped, and either
+        ``unsettled`` or with addresses still tried again (#4139)."""
+        return (self.unsettled or self.retrying > 0) and self.stopped_at is None
 
 
 def read_send(campaign_id, mode, cycle, now):
@@ -673,6 +701,14 @@ def read_send(campaign_id, mode, cycle, now):
     Family whose email failed (``_UNSENT_OF``); of several, the one that
     fell due most recently. Every due send was counted above, so this costs
     a query only when such a send exists.
+
+    An email's text or time may be changed after all of it went out, while a
+    second address is still tried. The send that went out is shown, and
+    ``stop_revision_id`` names the schedule's new version, which a stop names
+    (#4139). If only the text changed, it is still the send shown once stopped,
+    with that stop. An earlier send than the one shown isn't returned for such
+    tries alone: the panel shows one send, and the tries end by themselves
+    within a day.
 
     ``cycle`` is the campaign's Production cycle in Production and 0 in
     Testing, so a campaign returned to Testing and confirmed again shows only
@@ -703,7 +739,7 @@ def read_send(campaign_id, mode, cycle, now):
         # Newest due first; on a tie the send whose occurrences fell due most
         # recently goes first.
         sends.sort(key=lambda send: (send[3], send is latest), reverse=True)
-        last = stopped = None
+        last = stopped = stopped_due = None
         current = {(send[0], send[2]) for send in due}
         unsettled = []
         for definition, kind, revision, due_at in sends:
@@ -730,12 +766,29 @@ def read_send(campaign_id, mode, cycle, now):
                 # A stop carried across a change to its email (#2553) from
                 # the latest send is that send's stop: the panel keeps
                 # showing the latest send, with what it sent.
-                stopped = counts
+                stopped, stopped_due = counts, due_at
     shown = stopped or last
-    if shown is None or shown.stoppable:
+    if (
+        stopped is not None
+        and last is not None
+        and last.stopped_at is None
+        and stopped.definition_id == last.definition_id
+        and stopped_due == latest[3]
+    ):
+        # The latest send's text was corrected after it went out, and the stop
+        # names the new version (#4139): keep showing what was sent.
+        shown = replace(
+            last,
+            retrying=0,
+            stopped_at=stopped.stopped_at,
+            stopped_by=stopped.stopped_by,
+            stopped_revision=stopped.stopped_revision,
+            stop_unreached=stopped.stop_unreached,
+        )
+    if shown is None or (shown.unsettled and shown.stopped_at is None):
         return shown
     for counts in unsettled:
-        if owed_afresh(
+        if counts.unsettled and owed_afresh(
             campaign_id,
             counts.definition_id,
             counts.kind,
@@ -744,6 +797,17 @@ def read_send(campaign_id, mode, cycle, now):
             unsent_of=counts.revision_id,
         ):
             return counts
+    for counts in unsettled:
+        if (
+            counts.retrying
+            and counts.definition_id == shown.definition_id
+            and counts.revision_id != shown.revision_id
+        ):
+            return replace(
+                shown,
+                retrying=counts.retrying,
+                stop_revision_id=counts.revision_id,
+            )
     return shown
 
 
@@ -792,6 +856,11 @@ def _count(cursor, values, kind, now):
     unplanned, held = _owed(cursor, values, kind)
     cursor.execute(_STOP, values)
     stop = cursor.fetchone() or (None, None, None, 0)
+    retrying = 0
+    # Testing mail is never followed up.
+    if values["mode"] == "production":
+        cursor.execute(_RETRYING, values)
+        retrying = cursor.fetchone()[0]
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -821,6 +890,7 @@ def _count(cursor, values, kind, now):
         stopped_revision=stop[2],
         stop_unreached=stop[3],
         stuck=stuck,
+        retrying=retrying,
     )
 
 

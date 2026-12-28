@@ -3199,8 +3199,8 @@ owner, never cancelled under it:
   already being sent at that moment finishes, and its outcome is recorded.
 - A [follow-up to an address refused for now](#addresses-refused-for-now) of
   an email already delivered ends as `send_stopped` when its next try is due.
-  The preview's counts leave it out. A send with only follow-ups left can't
-  be stopped, so they go on.
+  The preview counts it apart, and a send with only follow-ups left can be
+  stopped ([Stop this send](../admin-portal/spec.md#stop-this-send)).
 - A preparation or delivery claim that is under way finds the stop when it
   next plans or is admitted: planning skips its occurrence as
   `send_stopped`, and Family dispatch admission cancels its email.

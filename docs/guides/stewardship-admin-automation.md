@@ -723,9 +723,10 @@ The queue offers `stop_preview` only while the send shown can be stopped.
 While mail is still being prepared after going live, the form is listed as
 not available, with the reason, and posting it is refused.
 The preview shows the page's counts (emails cancelled now, being handed to
-the mail service, not sure they arrived, being prepared, and Families not
-reached yet) and offers `stop_confirm`, a privileged action that needs
-`--yes`, and `stop_cancel`. System logs show `family_send_stopped` with
+the mail service, not sure they arrived, being prepared, still tried at an
+address that refused them for now, and Families not reached yet) and offers
+`stop_confirm`, a privileged action that needs `--yes`, and `stop_cancel`.
+System logs show `family_send_stopped` with
 `automation_fresh_gate` beside it. Posting the same saved confirm again
 returns the same stop and records nothing. The Families a stop skipped get
 nothing more from that send; to email them, use Send to the rest (below).
@@ -1924,6 +1925,9 @@ automation session named.
   arrived can't be sent again: its page draws that answer unavailable, and a
   `post` of it is refused (`stale_version`, with the new reason
   `report_paused`). Record it as not sent; the resume makes the report again.
+- `pk-page/1` (#4139): a change of meaning, kept on version 1. The Mail queue
+  offers `stop_preview` too while all that is left of a send are emails still
+  tried at an address that refused them for now, and the preview counts them.
 - `pk-page/1` (#4143): a change of meaning, kept on version 1. A failed
   reminder can't be sent again once a later reminder reached the Family, or may
   have: its page draws that answer unavailable, Sent mail gives it no box, and a
