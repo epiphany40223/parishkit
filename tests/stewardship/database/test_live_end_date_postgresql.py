@@ -18,6 +18,7 @@ from django.test import Client
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import admin_editing
+from parishkit.stewardship.accounts.change_waits import applied_instead
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
@@ -640,6 +641,8 @@ def test_a_campaign_change_before_pickup_refuses_cleanly(tmp_path):
     refused = settled[request.request_id]
     assert (refused.state, refused.failure_code) == ("failed", "stale_base")
     assert settled[later].state == "applied"
+    # The change made after it was not applied first, so none is named (#4103).
+    assert applied_instead(refused, actor) is None
     coherent(store)
     campaign.refresh_from_db()
     assert campaign.active_configuration.end_date == original.end_date
@@ -679,6 +682,33 @@ def test_claimed_close_work_refuses_cleanly_and_the_queue_moves_on(tmp_path):
     assert (refused.state, refused.failure_code) == ("failed", "invalid_candidate")
     assert settled[later].state == "applied"
     coherent(store)
+
+
+def test_change_status_names_the_change_applied_before_the_end_date(
+    auth_service, google
+):
+    """Another change was applied first, so the end date was refused: its page
+    names that change, as any other overtaken change's does (#4103)."""
+    store = auth_service.store
+    live(store)
+    browser, _ = signed_in()
+    url = reverse("admin:campaign_settings")
+    page = browser.get(url)
+    review = post(
+        browser,
+        url,
+        {"action": "preview", "end_date": "2054-11-15", "base_digest": digest(page)},
+    )
+    first = rename_parish(store, uuid4())
+    accepted = post(browser, url, {"action": "confirm", "preview": token(review)})
+    second = requested(accepted)
+    assert installed(store, first).state == "applied"
+    assert installed(store, second).failure_code == "stale_base"
+    shown = browser.get(reverse("admin:configuration_request", args=[second]))
+    text = unescape(shown.content.decode())
+    assert "An earlier change, which a former user made at" in text
+    assert "was applied first, so this one was not applied" in text
+    assert "The campaign changed after" not in text
 
 
 def test_change_status_shows_why_the_end_date_was_not_changed(auth_service, google):

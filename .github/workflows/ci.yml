@@ -162,6 +162,12 @@ jobs:
       browser_engines: ${{ steps.browser.outputs.browser_engines }}
       compose: ${{ steps.paths.outputs.compose }}
       operational: ${{ steps.paths.outputs.operational }}
+      # "two" when a pull request changes only pages, help, documents and
+      # tests, so that stewardship-operational runs two of its eight
+      # scenarios; "all" otherwise; and why
+      # (quality_paths.operational_scenarios, #4127).
+      operational_scenarios: ${{ steps.paths.outputs.operational_scenarios }}
+      operational_reason: ${{ steps.paths.outputs.operational_reason }}
       # Whether Stewardship's validate steps and the help check run (#3017).
       stewardship: ${{ steps.paths.outputs.stewardship }}
       # Whether validate runs its fast contracts and, with
@@ -407,8 +413,9 @@ jobs:
       # - When the database group is selected, the baseline split: the whole
       #   non-database baseline collected and split into its parts by test
       #   file, so each part collects only its own files (#2789). The
-      #   carriers do not wait for it but make their own, and the coverage
-      #   gate checks what they ran against this one (#3334).
+      #   carriers do not wait for it but make their own, and the
+      #   stewardship-postgresql gate checks what they ran against this one
+      #   (#3334).
       # - When it is not, half of the complete non-database suite: it makes
       #   the same split, then runs four of the nine parts at once, each
       #   with its own logged deadline (quality_ci.ALONE_TIMEOUT, #2860).
@@ -1524,7 +1531,12 @@ jobs:
     # matrix by provider mode would be faster once started but costs three
     # more slots and setups, while on 2026-12-07 PR jobs waited up to two
     # and a half hours for a slot.
+    # A pull request that changes only pages, help, documents and tests runs
+    # two of the eight (#4127); every other run has all of them.
     timeout-minutes: 35
+    outputs:
+      # The scenarios that ran, "two" or "all", which the gate judges.
+      scenarios: ${{ steps.scenarios.outputs.ran }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1541,6 +1553,7 @@ jobs:
       - name: Build development application image
         run: docker build -f deploy/stewardship/Dockerfile -t parishkit-stewardship:development .
       - name: Validate isolated development and production scenarios
+        id: scenarios
         env:
           PARISHKIT_RUN_RUNTIME_TESTS: "1"
           # pytest's mode-production case ids, in two lanes that run at once
@@ -1555,6 +1568,14 @@ jobs:
           # OFFLINE set (test_operational_compose.NETWORKS_VARIABLE), outside
           # Docker's default pools. Lane 1 keeps the Production defaults.
           LANE_2_NETWORKS: 10.211.0.0/24 10.212.0.0/24 10.213.0.0/24
+          # The lanes of a run with two scenarios (#4127): the one that covers
+          # the most, with the setup wizard, backup and restore in the
+          # Production topology, and a configured development site.
+          TWO_LANE_1: complete-True
+          TWO_LANE_2: configured-False
+          EVENT: ${{ github.event_name }}
+          SCENARIOS: ${{ needs.decide.outputs.operational_scenarios }}
+          REASON: ${{ needs.decide.outputs.operational_reason }}
         # Reuse installation/image bootstrap, never mutable runtime state.
         # Each test owns a fresh UUID Compose project, credentials, volume
         # and ephemeral host ports; with their own subnets, the lanes share
@@ -1582,6 +1603,16 @@ jobs:
             echo "[$name] END exit $status after $((SECONDS - started))s"
             return "$status"
           }
+          # Whatever decide said, only a pull request may run two (#4127).
+          ran=all
+          if test "$EVENT" = pull_request && test "$SCENARIOS" = two; then
+            ran=two
+            LANE_1=$TWO_LANE_1
+            LANE_2=$TWO_LANE_2
+          fi
+          echo "ran=$ran" >> "$GITHUB_OUTPUT"
+          echo "Operational scenarios: $ran of the eight, because ${REASON:-decide gave no reason}"
+          echo "Running: $LANE_1 $LANE_2"
           lane lane-1 "$LANE_1" "" &
           first=$!
           lane lane-2 "$LANE_2" "$LANE_2_NETWORKS" &
@@ -1618,6 +1649,7 @@ jobs:
           VALIDATE_RESULT: ${{ needs.validate.result }}
           CORE_RUN: ${{ needs.decide.outputs.compose }}
           OPERATIONAL_RUN: ${{ needs.decide.outputs.operational }}
+          OPERATIONAL_RAN: ${{ needs.stewardship-operational.outputs.scenarios }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
@@ -1662,6 +1694,15 @@ jobs:
               echo "No changed path can affect $1; skipped intentionally."
             fi
           }
+          # Two of the eight operational scenarios are enough for a ready
+          # pull request only (#4127). Any other run that did not run all of
+          # them fails here, so it can never be a release's evidence.
+          if test "$OPERATIONAL_RESULT" = success; then
+            case "$OPERATIONAL_RAN:$EVENT:$DRAFT" in
+              all:* | two:pull_request:false) ;;
+              *) echo "::error::The operational job ran '$OPERATIONAL_RAN' of its scenarios; only a ready pull request may run two, every other run needs all eight."; exit 1 ;;
+            esac
+          fi
           # Each job is judged by its own group: a template-only change runs
           # compose-core but skips the operational scenarios.
           if test "$allowed" = true && test "$CORE_RUN" = false &&
@@ -1960,14 +2001,17 @@ jobs:
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection
-      # Coverage gates only full runs and release evidence, so an "affected"
-      # dispatch skips measurement (#858); a selection also implies it. The
+      # Coverage gates only full runs and release evidence, so a pull request
+      # (#4088) and an "affected" dispatch (#858) skip measurement; a
+      # selection also implies it. A pull request that runs every test still
+      # proves that each ran (quality_ci account, in the gate). The
       # three carriers collect the non-database baseline themselves before
       # they start (#3334), in three processes at once (#3856): waiting for
       # validate's split (#2789) would hold them back for longer, and making
       # it in decide would hold back every job.
-      - name: Measure isolated database partitions
+      - name: Run isolated database partitions
         env:
+          EVENT: ${{ github.event_name }}
           JOBS: ${{ inputs.jobs }}
           SELECTION: ${{ needs.decide.outputs.database_selection }}
           # A pull request's applied selection runs in fewer partitions
@@ -1976,7 +2020,7 @@ jobs:
           COUNT: ${{ needs.decide.outputs.database_count || '33' }}
         run: |
           set --
-          if test "$JOBS" = affected; then set -- --no-coverage; fi
+          if test "$EVENT" = pull_request || test "$JOBS" = affected; then set -- --no-coverage; fi
           if test "$SELECTION" = subset; then
             set -- "$@" --select "$RUNNER_TEMP/database-selection/database-selection.json"
           fi
@@ -2013,8 +2057,9 @@ jobs:
         timeout-minutes: 2
         run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --template-selection "$RUNNER_TEMP/database-shadow/database-shadow-template-selection.json" --own-template-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-template-selection.json" --summary "$GITHUB_STEP_SUMMARY"
       # One artifact holds this job's partition-N directories; the gate
-      # merges every job's artifact into one directory before combining.
-      # Selected partitions carry no coverage, so they are not kept.
+      # merges every job's artifact into one directory before checking it.
+      # A pull request's holds receipts but no coverage (#4088). Selected
+      # partitions are not checked again, so they are not kept.
       - name: Retain successful partition evidence
         if: ${{ inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -2237,17 +2282,20 @@ jobs:
               exit 1
             fi
           done
-          # The coverage step checks the parts against this one, and could
-          # only say that its evidence is invalid.
+          # The gate's last check compares the parts with this one, and
+          # could only say that its evidence is invalid.
           if ! diff -U0 split-1.txt split-validate.txt > split.diff; then
             head -n 60 split.diff
             echo "::error::validate and the shard jobs split the non-database tests differently (above), so nothing shows that every test ran. Look for a test whose name changes from one collection to the next. Use \"Re-run all jobs\": \"Re-run failed jobs\" keeps validate's split, and fails again."
             exit 1
           fi
           echo 'All three carriers ran their parts of one split of the non-database tests, and validate made the same one.'
-      # Coverage, its combined report and the test map come only from runs
-      # that measured every test; an "affected" dispatch, or any run that
-      # applied a database test selection, stops at the shards.
+      # A run of every database test proves here that each ran exactly once:
+      # a pull request with quality_ci account (#4088), any other run with
+      # combine, which makes the same checks and then the coverage ones.
+      # Coverage, its combined report and the test map come only from the
+      # latter. An "affected" dispatch, or any run that applied a database
+      # test selection, stops at the shards.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -2260,20 +2308,24 @@ jobs:
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
-      - name: Download this run's coverage evidence
+      - name: Download this run's partition evidence
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stewardship-coverage-*
           path: ${{ runner.temp }}/stewardship-shards
           # Each job's artifact holds partition-N directories; merging puts
-          # every partition directly under one directory for the combiner.
+          # every partition directly under one directory for the next step.
           merge-multiple: true
+      # Exactly one of the next two steps runs, whatever the event.
+      - name: Require every database test once, without coverage
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' && github.event_name == 'pull_request' }}
+        run: python -m parishkit.stewardship.quality_ci account --count 33 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json"
       - name: Scoped line and branch coverage
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' && github.event_name != 'pull_request' }}
         run: python -m parishkit.stewardship.quality_ci combine --count 33 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-coverage-combined
@@ -2282,7 +2334,7 @@ jobs:
           retention-days: 7
       # Later "affected" dispatches select database tests from this map.
       - name: Retain the database test map
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-test-map

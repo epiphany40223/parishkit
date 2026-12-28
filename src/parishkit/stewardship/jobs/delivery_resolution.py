@@ -26,8 +26,10 @@ from .delivery_metadata import EVIDENCE_PURPOSES, NOTICE_ACTIONS, PURPOSES
 from .delivery_reads import (
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
+    REPORT_PAUSED_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
+    resume_replaces_report,
 )
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
 from .family_dispatch_grants import METADATA_FIELDS
@@ -74,6 +76,21 @@ class InvitationAfterReminder(SendStopped):
         UserFacingStale.__init__(
             self, INVITATION_AFTER_REMINDER_TEXT, reason="invitation_after_reminder"
         )
+
+
+class ReportPaused(SendStopped):
+    """A resend of a scheduled report's email that the resume replaces (#4123).
+
+    The report is made again once mail is resumed, so the answer is "It was
+    not sent" and No (``resume_replaces_report``). Refused with
+    ``REPORT_PAUSED_TEXT`` (HTTP 409, ``stale_version`` with the reason
+    ``report_paused``). A subclass, so every place that answers a stopped
+    send's refusal answers this one too.
+    """
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(self, REPORT_PAUSED_TEXT, reason="report_paused")
 
 
 CHANGE_PENDING_TEXT = _(
@@ -390,6 +407,9 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
+        # Nor a report email that resuming the paused mail replaces (#4123).
+        if retry and resume_replaces_report(message.pk, message.purpose, message.state):
+            raise ReportPaused()
         # Nor a report email while a change that may cancel it is being
         # applied (#3734). Settling one from evidence stays possible.
         if retry and message.purpose == "admin_report" and _change_pending():

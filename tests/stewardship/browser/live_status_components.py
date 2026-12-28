@@ -16,7 +16,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.campaign_wizard import task_stages
-from parishkit.stewardship.accounts.change_waits import MailWait
+from parishkit.stewardship.accounts.change_waits import EarlierChange, MailWait
 from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
 from parishkit.stewardship.accounts.integration_forms import IntegrationForm
 from parishkit.stewardship.campaigns.domain import Percentage
@@ -78,6 +78,8 @@ CHANGE_SENDING = "/live-change-sending"
 CHANGE_UNSURE = "/live-change-unsure"
 CHANGE_UNSURE_SEVERAL = "/live-change-unsure-several"
 CHANGE_EARLIER = "/live-change-earlier"
+# A change that the earlier one was applied before, so it failed (#4103).
+CHANGE_OVERTAKEN = "/live-change-overtaken"
 CANCEL_REASON = "The parish decided to keep the date."
 # A ready file whose download window ends EXPORT_WINDOW_LEFT after the page's
 # server time (#1398), so a fake clock can pass its end.
@@ -236,21 +238,28 @@ def components(context, admin):
             },
         )
 
-    def change(state, request=None, *, cancel=None, reason=None, wait=None):
+    def change(state, request=None, *, cancel=None, reason=None, wait=None, over=None):
         """Change status for a Parish settings change ``request`` in ``state``.
 
         ``cancel`` and ``reason`` are ``live_end_date.cancel_offer``'s answer
         for a live end-date change (#2808); ``wait`` is the ``MailWait`` that
-        holds the change (#4055).
+        holds the change (#4055), and ``over`` the ``EarlierChange`` that was
+        applied before a failed one (#4103).
         """
         request = request or UUID(int=722)
         return render_to_string(
             "stewardship/configuration-request.html",
             page
             | {
-                "receipt": {"state": state, "request_id": request},
+                "receipt": {
+                    "state": state,
+                    "request_id": request,
+                    "failure_code": "stale_base" if over else "",
+                },
                 "cancel": cancel,
                 "mail_wait": wait,
+                "follows_another": bool(wait and wait.earlier),
+                "applied_instead": over,
                 "may_settle": True,
                 "cancel_reason": reason,
                 "cancel_limit": 1024,
@@ -436,7 +445,15 @@ def components(context, admin):
         "/live-change-applied": change("applied"),
         CHANGE_SENDING: change("staged", wait=MailWait(pausable=True)),
         CHANGE_EARLIER: change(
-            "staged", wait=MailWait(url="/live-change-first", earlier=True)
+            "staged",
+            wait=MailWait(
+                1,
+                "/live-change-email",
+                earlier=EarlierChange(now, url="/live-change-first"),
+            ),
+        ),
+        CHANGE_OVERTAKEN: change(
+            "failed", over=EarlierChange(now, url="/live-change-first")
         ),
         CHANGE_UNSURE: change("staged", wait=MailWait(1, "/live-change-email")),
         CHANGE_UNSURE_SEVERAL: change(

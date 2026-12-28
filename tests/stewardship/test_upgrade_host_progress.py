@@ -35,6 +35,7 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import re
 import shutil
@@ -104,7 +105,10 @@ START_BACKGROUND = " up --detach --wait worker mail-dispatch"
 # FAKE_TAKES gives calls a duration on the fake clock ("SECONDS PART", one a
 # line); FAKE_SPOIL puts a directory where the progress file was, so no line
 # can be written from then on. FAKE_ABSENT is an image that is not on the host,
-# FAKE_FETCHED one the updater fetched.
+# FAKE_FETCHED one the updater fetched. FAKE_UPLOADING is an off-site copy that
+# cron started: stopping it lets the lock go (`unlocked`, for the flock stand-in).
+# `ended` ends by itself before it is looked for, `gone` before it is stopped, and
+# after `next` cron starts another, which the second stop ends.
 UPDATER_DOCKER = r"""
 if [ -n "${PARISHKIT_UPDATE_RUN_ID-}${FAKE_SCHEDULER_DOWN-}" ]; then
     [ -n "${FAKE_SCHEDULER_UP-}" ] ||
@@ -133,6 +137,22 @@ if [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ]; then
         echo "${FAKE_DIGESTS:-${*: -1}}"
         exit 0
     fi
+fi
+if [[ "$*" == "ps --quiet "*"service=backup-uploader" ]]; then
+    case "${FAKE_UPLOADING-}" in
+        "") ;;
+        ended) : >"$FAKE_STATE/unlocked" ;;
+        *) echo id-upload ;;
+    esac
+    exit 0
+elif [ "$*" = "stop -t 20 id-upload" ]; then
+    if [ "$FAKE_UPLOADING" = next ] && [ ! -e "$FAKE_STATE/next" ]; then
+        : >"$FAKE_STATE/next"
+        exit 0
+    fi
+    : >"$FAKE_STATE/unlocked"
+    [ "$FAKE_UPLOADING" != gone ] || { echo "No such container" >&2; exit 1; }
+    exit 0
 fi
 for held in "${FAKE_PAUSE-}" "${FAKE_HOLD-}"; do
     [ -n "$held" ] && [[ "$*" == *"$held"* ]] || continue
@@ -2397,22 +2417,187 @@ def test_a_rollback_by_hand_keeps_neither_setting(tmp_path):
     assert "worker.yaml; refusing." in output
 
 
-def test_going_back_without_its_off_site_copy_leaves_the_site_held(site, tmp_path):
-    """The internet went away since the change's own copy: the script gives up
-    with everything still stopped, so the way without it is named."""
+SET_DIGEST = hashlib.sha256(host_half.SET_MANIFEST).hexdigest()
+# The progress of a going back that went on without its copy (#4116), up to that.
+UNCOPIED = [
+    *("contract=1", "phase=prepare", "resumed=yes"),
+    *("phase=stopped", "phase=background", "copy=missing"),
+]
+
+
+def test_the_updater_goes_back_without_its_off_site_copy(site, tmp_path):
+    """#4116: the internet went away since the change's own copy. The backup is
+    whole on the server, so the old release is put back, and all is told."""
+    failed = {"web_fail": 1, "status": 1, "prepare": host_half.with_a_backup_set}
+    back = {"offsite": "failed", "backup_digest": SET_DIGEST}
+    assert run_by_the_updater(site, tmp_path, back=back, **failed) == 2
+    assert "Rolled back to " in updater_run.ended(site)["message"]
+    assert "copy=" not in progress_file(tmp_path).read_text()
+    assert progress(tmp_path, back_file(tmp_path)) == [*UNCOPIED, *AFTER_COPY]
+    assert updater_run.change.NOT_COPIED in updater_run.said(site, "note")
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+
+
+def test_going_back_without_a_whole_backup_leaves_the_site_held(site, tmp_path):
+    """The local backup is still required: here no set has its digest."""
     back = {"offsite": "failed", "status": 1}
     failed = {"web_fail": 1, "status": 1}
     assert run_by_the_updater(site, tmp_path, back=back, **failed) == 2
-    assert progress(tmp_path, back_file(tmp_path)) == [
-        *("contract=1", "phase=prepare", "resumed=yes"),
-        *("phase=stopped", "phase=background", "outcome=failed"),
-    ]
+    assert progress(tmp_path, back_file(tmp_path)) == [*UNCOPIED[:-1], "outcome=failed"]
     assert "going back failed too" in updater_run.ended(site)["message"]
     notes = updater_run.said(site, "note")
     words = updater_run.change
     assert words.LOOK_BACK in notes and words.NO_LINK in notes
+    assert words.NOT_COPIED not in notes
     assert "web" not in site.docker.running
     assert updater_run.read(site, updater_run.paths.FILES.changing)["failed"] is True
+
+
+AFTER_COPY = ["phase=stopped", "phase=offline", *UP, "outcome=done"]
+MORE = "The backup from the start of this update is off-site."
+
+
+def go_back(tmp_path, mode="rollback", **fake):
+    """The updater's going back, web down, with the uploader and a whole backup."""
+    values = {
+        "web_down": 1,
+        "backup_digest": SET_DIGEST,
+        "help": host_half.CONTRACT_HELP,
+        "crontab": host_half.UPLOADER_LINE,
+        "prepare": host_half.with_a_backup_set,
+        **fake,
+    }
+    return update(tmp_path, mode, **values)
+
+
+NO_COPY = {
+    "failed": {"upload": host_half.FAILED_COPY},
+    "no name": {"no_google": 1, "upload": host_half.FAILED_COPY},
+    "busy": {"upload": '{"state": "busy"}'},
+    "refused": {"upload_fail": 1},
+    "hangs": {"timeout": " backup-uploader upload "},
+}
+
+
+@pytest.mark.parametrize("why", NO_COPY)
+def test_a_copy_that_fails_does_not_stop_going_back(tmp_path, why):
+    """However it fails; the transcript and the backup log say what is where."""
+    calls, output, _ = go_back(tmp_path, **NO_COPY[why])
+    assert progress(tmp_path) == [*UNCOPIED, *AFTER_COPY]
+    upload = first(calls, " backup-uploader upload ")
+    assert first(calls, "-T backup-worker") < upload < first(calls, " retarget-image ")
+    assert "every file of the backup is as its manifest says" in output
+    assert output.count(f"{host_half.ONLY_HERE}. ") == 2 and output.count(MORE) == 2
+    log = (tmp_path / "logs" / "stewardship-backup.log").read_text()
+    assert host_half.ONLY_HERE in log and MORE in log
+    probe = (tmp_path / "state" / "probe").read_text().split()
+    address = "8.8.8.8" if why == "no name" else "142.250.1.95"
+    assert probe[probe.index("--google-address") + 1] == address
+    # A brief wait for the lock, and nothing stopped that did not hold it.
+    assert flock_calls(tmp_path)[1] == "-E 75 -w 120 9"
+    assert not any("service=backup-uploader" in call for call in calls)
+
+
+def test_going_back_with_its_copy_is_as_ever(tmp_path):
+    """Nothing is said, or asked, of a copy that was made."""
+    calls, output, _ = go_back(tmp_path)
+    lines = [*UNCOPIED[:-1], *AFTER_COPY]
+    assert progress(tmp_path) == lines
+    assert host_half.ONLY_HERE not in output
+    assert not any("service=backup-uploader" in call for call in calls)
+
+
+@pytest.mark.parametrize("why", NO_COPY)
+@pytest.mark.parametrize("down", [False, True], ids=["first try", "resume"])
+def test_the_way_forward_still_needs_its_copy(tmp_path, why, down):
+    """An upgrade never goes on without it, so ``phase=stopped`` after its
+    backup, the updater's proof when it goes back, says that it was made."""
+    calls, output, _ = go_back(
+        tmp_path, "upgrade", status=1, web_down=1 if down else "", **NO_COPY[why]
+    )
+    lines = progress(tmp_path)
+    assert "copy=missing" not in lines and "phase=offline" not in lines
+    after = (
+        lines[lines.index("phase=background") :] if "phase=background" in lines else []
+    )
+    assert "phase=stopped" not in after
+    assert host_half.ONLY_HERE not in output
+    assert not any(" retarget-image " in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [host_half.lose_a_file, host_half.change_a_file, host_half.other_manifest],
+)
+def test_going_back_needs_a_whole_backup_here(tmp_path, damage):
+    """Only the copy may be missing."""
+
+    def prepare(root):
+        host_half.with_a_backup_set(root)
+        damage(root / "backups" / "20261227T060000Z")
+
+    fake = NO_COPY["failed"]
+    calls, output, _ = go_back(tmp_path, status=1, prepare=prepare, **fake)
+    assert "The backup is not whole on this server; abandoning the rollback." in output
+    assert progress(tmp_path) == [*UNCOPIED[:-1], "outcome=failed"]
+    assert not any(" retarget-image " in call for call in calls)
+
+
+@pytest.mark.parametrize("fake", [{"backup_unrecorded": 1}, {"backup_garbage": 1}])
+def test_going_back_needs_its_backup(tmp_path, fake):
+    """One that failed ends it, as ever."""
+    calls, output, _ = go_back(tmp_path, status=1, **fake)
+    assert "did not complete with its off-host copy; abandoning" in output
+    assert progress(tmp_path) == [*UNCOPIED[:-1], "outcome=failed"]
+    assert not any(" retarget-image " in call for call in calls)
+
+
+@pytest.mark.parametrize(("backup", "limit"), [(100, 600), (2300, 400), (2641, None)])
+def test_the_copy_of_a_going_back_has_a_shorter_limit(tmp_path, backup, limit):
+    """Ten minutes, within what is left of the 45; not begun in the last one."""
+    fake = NO_COPY["failed"] | {"takes": f"{backup} -T backup-worker"}
+    calls, output, _ = go_back(tmp_path, **fake)
+    assert limit_of(tmp_path, "-T backup-worker") == 2700
+    if limit:
+        assert limit_of(tmp_path, "-T backup-uploader") == limit
+        wait = calls[first(calls, "-T backup-uploader")]
+        assert f" --wait-lock {limit - 30} " in wait
+    else:
+        assert "The 2700s for the backup and its off-site copy are used up" in output
+        assert not any("-T backup-uploader" in call for call in calls)
+    assert progress(tmp_path) == [*UNCOPIED, *AFTER_COPY]
+
+
+@pytest.mark.parametrize("copied", [False, True], ids=["no copy", "copied"])
+@pytest.mark.parametrize(
+    ("uploading", "waits", "stops"),
+    [("1", 2, 1), ("gone", 2, 1), ("ended", 2, 0), ("next", 3, 2), ("", 3, 0)],
+)
+def test_an_upload_that_holds_the_lock_is_stopped(
+    tmp_path, uploading, waits, stops, copied
+):
+    """Cron may have begun an upload over the same bad line, which may also end
+    by itself just then. What is no upload is not stopped: the run ends there,
+    as ever."""
+    fake = {} if copied else dict(NO_COPY["busy"])
+    fake |= {"flock_fail": 75, "flock_fail_on": " 9", "uploading": uploading}
+    calls, output, _ = go_back(tmp_path, status=0 if uploading else 1, **fake)
+    assert "TIMEOUT: waiting for the off-site copy lock on" in output
+    asked = [call for call in flock_calls(tmp_path) if call.endswith(" 9")]
+    assert asked == ["-E 75 -w 120 9"] * waits
+    assert calls.count("stop -t 20 id-upload") == stops
+    before = UNCOPIED[:-1] if copied else UNCOPIED
+    end = AFTER_COPY if uploading else ["outcome=failed"]
+    assert progress(tmp_path) == [*before, *end]
+
+
+def test_a_later_failure_of_a_going_back_says_that_the_copy_is_missing(tmp_path):
+    """Among the transcript's last lines."""
+    fake = NO_COPY["failed"] | {"retarget_fail": 1, "status": 1}
+    _, output, _ = go_back(tmp_path, **fake)
+    assert output.count(MORE) == 2
+    ends = ["phase=stopped", "phase=offline", "outcome=failed"]
+    assert progress(tmp_path) == [*UNCOPIED, *ends]
 
 
 def test_a_resume_has_the_real_script_make_only_its_last_checks_again(site, tmp_path):

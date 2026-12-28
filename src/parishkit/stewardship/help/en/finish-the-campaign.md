@@ -60,7 +60,8 @@ can't be sure: they stay at **Look** and say what to check.
   decisions change nothing in the file, so it may ask once too often. It
   can't tell whether the file was kept.
 - **Off-site backup**: the row shows when the last copy was made. What
-  changed after that isn't in it. On a site without copies to Google Drive it
+  changed after that isn't in it. Just after a backup the row says **To do**
+  until the copy is made, usually within minutes. On a site without copies to Google Drive it
   stays at **To do**: your IT person copies the last backup by hand.
 
 One Family's answer can be on two lists: a Cannot contribute answer is on both

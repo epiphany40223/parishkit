@@ -1,4 +1,4 @@
-"""Why a confirmed configuration change is not applied yet (#4055).
+"""Why a confirmed configuration change is not applied yet (#4055, #4103).
 
 A change that replaces a mail schedule (a new text for an email it sends, a
 new date or time, the campaign's dates, a report email's settings) waits in
@@ -7,9 +7,15 @@ sent or is Not sure it arrived (``campaigns.admission``). The installer only
 tries again, so Change status reads the reason here.
 
 It is the installer's own rule (``admission.schedules_in_flight``), on the same
-candidate, for the change the installer would take next. A change recorded
-behind that one, from the same settings, is told so: once the first is
-applied, the installer refuses the second as made from old settings.
+candidate, for the change the installer would take next.
+
+A change made behind that one, from the same settings, is told so, at its
+review and on its own page: once the first is applied, the installer refuses
+the second as made from old settings, whatever either changes. Two changes made
+in quick succession are not told: the first is applied within seconds. An
+earlier change counts as waiting when an email holds it now, or when it was
+recorded ``WAITING_SECONDS`` ago and is still not applied, whatever the reason.
+The second test can't come and go: a change only gets older.
 
 The web login only reads: the queue, the configuration, the schedules' counts
 (``stewardship_schedule_work_summary``), and the ids, modes and states of the
@@ -19,11 +25,13 @@ the page keeps its usual words.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
+from django.utils.translation import gettext as _
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.observability import Event, emit_failure
@@ -32,6 +40,10 @@ from parishkit.stewardship.observability import Event, emit_failure
 UNFINISHED = frozenset({"staged", "validating", "prepared", "yaml_activated"})
 # The sections whose changes can replace a mail schedule.
 SECTIONS = frozenset({"campaigns", "schedules"})
+# An unfinished change this old waits, for whatever reason. The installer looks
+# every two seconds, and after half a minute the first change's own dialog says
+# "not applied yet" too (ui-v1.js CONFIRM_WAIT_MS).
+WAITING_SECONDS = 30
 
 # The emails of these schedules' current revisions whose result is unknown: a
 # Family email is its occurrence's own, a report email one per recipient.
@@ -53,20 +65,34 @@ _UNSETTLED = (
 
 
 @dataclass(frozen=True)
+class EarlierChange:
+    """A change recorded before another one, as the other one's reader sees it.
+
+    ``author`` is who made it (an ``actor_names.Actor``), None for the reader's
+    own; ``url`` is its status, "" when this reader may not see it.
+    """
+
+    made_at: datetime
+    author: object = None
+    url: str = ""
+
+
+@dataclass(frozen=True)
 class MailWait:
-    """What a change waits for: emails, or an earlier change that they hold.
+    """What a change waits for: emails, or an earlier change.
 
     ``unsettled`` counts the emails Not sure it arrived, which a person settles
     at ``url``; 0 while some are only still being sent, which ends by itself.
     ``pausable`` says that pausing mail would end it sooner. ``earlier`` is for
-    a change behind the held one, whose own status is at ``url`` ("" when this
-    reader may not see it).
+    a change behind another: that ``EarlierChange``, which the emails hold.
+    ``known`` is False when it waits for something that can't be named.
     """
 
     unsettled: int = 0
     url: str = ""
     pausable: bool = False
-    earlier: bool = False
+    earlier: EarlierChange | None = None
+    known: bool = True
 
 
 def mail_wait(status, reader_id):
@@ -78,10 +104,49 @@ def mail_wait(status, reader_id):
     """
     if status.state not in UNFINISHED:
         return None
+    return _optional(_mail_wait, status, reader_id)
+
+
+def waiting_change(reader_id):
+    """The ``MailWait`` of the change that one reviewed now would be behind.
+
+    None when nothing waits, or when it could not be read. Its ``earlier``
+    names the waiting change for ``reader_id``.
+    """
+    return _optional(_waiting_change, reader_id)
+
+
+def applied_instead(status, reader_id):
+    """The ``EarlierChange`` that made ``status``'s change fail, or None.
+
+    A change fails as made from old settings (``stale_base``) when another one,
+    made earlier from the same settings, was applied before it. A live end date
+    is also refused so when only the campaign moved: then there is none.
+    """
+    if status.state != "failed" or status.failure_code != "stale_base":
+        return None
+    return _optional(_applied_instead, status, reader_id)
+
+
+def follows_another(status):
+    """Whether a change was recorded earlier from the same settings as this one.
+
+    The answer never changes, so Change status can keep the room of the longer
+    reason from the start, for such a change alone. A finished change needs no
+    room, so nothing is read for one.
+    """
+    if status.state not in UNFINISHED:
+        return False
+    return bool(_optional(_follows_another, status))
+
+
+def _optional(read, *arguments):
+    """``read``'s answer, or None (logged) when it fails: the reason is extra, and
+    every review of a settings change reads it."""
     try:
         with transaction.atomic():
-            return _mail_wait(status, reader_id)
-    except DatabaseError as error:
+            return read(*arguments)
+    except (ConfigError, DatabaseError, LookupError, ValueError) as error:
         emit_failure(
             error,
             event=Event.REPORT_SHAPING_FAILED,
@@ -91,36 +156,109 @@ def mail_wait(status, reader_id):
         return None
 
 
-def _mail_wait(status, reader_id):
-    """``mail_wait`` for an unfinished change, letting a failed read out."""
-    from parishkit.stewardship.runtime_process import next_configuration_request
+def _next():
+    """The change the installer would take next and the runtime row, or None.
 
-    from .configuration_request_reads import readable_status
+    A change made from settings that have changed since is passed over: it is
+    refused at the next pass, so it holds nothing.
+    """
+    from parishkit.stewardship.runtime_process import configuration_queue
+
     from .request_models import ConfigurationChangeRequest
     from .runtime_models import SystemConfiguration
 
     runtime = SystemConfiguration.objects.first()
-    first = ConfigurationChangeRequest.objects.filter(
-        pk=next_configuration_request()
-    ).first()
-    if (
-        runtime is None
-        or first is None
-        # Made from settings that have changed since: refused, not held.
-        or runtime.active_configuration_id != first.base_id
-        or status.base_digest != runtime.active_configuration.digest
-        or (held := _held(first, runtime)) is None
-    ):
+    if runtime is None:
         return None
+    queue = configuration_queue().filter(base_id=runtime.active_configuration_id)
+    first = ConfigurationChangeRequest.objects.filter(pk=queue.first()).first()
+    return None if first is None else (first, runtime)
+
+
+def _mail_wait(status, reader_id):
+    """``mail_wait`` for an unfinished change, letting a failed read out."""
+    found = _next()
+    if found is None:
+        return None
+    first, runtime = found
     if first.pk == status.request_id:
-        return held
+        return _held(first, runtime)
+    if status.base_digest != runtime.active_configuration.digest:
+        return None
+    return _behind(first, runtime, reader_id)
+
+
+def _waiting_change(reader_id):
+    """``waiting_change``, letting a failed read out."""
+    found = _next()
+    return None if found is None else _behind(*found, reader_id)
+
+
+def _behind(first, runtime, reader_id):
+    """The wait of a change behind ``first``, or None while that one only takes
+    the usual seconds."""
+    from .admin_editing import database_now
+
+    held = _held(first, runtime)
+    if held is None:
+        if database_now() - first.created_at < timedelta(seconds=WAITING_SECONDS):
+            return None
+        held = MailWait(known=False)
+    return replace(held, earlier=_named(first, reader_id))
+
+
+def _named(request, reader_id):
+    """``request`` as an ``EarlierChange`` for this reader."""
+    from .actor_names import actor_names, actor_of
+    from .configuration_request_reads import readable_status
+
+    own = str(request.actor_id) == str(reader_id)
     try:
-        readable_status(first.pk, reader_id)
+        readable_status(request.pk, reader_id)
+        url = reverse("admin:configuration_request", args=[request.pk])
     except LookupError:
-        return MailWait(earlier=True)
-    return MailWait(
-        earlier=True, url=reverse("admin:configuration_request", args=[first.pk])
+        url = ""
+    return EarlierChange(
+        request.created_at,
+        None
+        if own
+        else actor_of(
+            actor_names([request.actor_id]), request.actor_id, _("a former user")
+        ),
+        url,
     )
+
+
+def _applied_instead(status, reader_id):
+    """``applied_instead`` for such a failure, letting a failed read out."""
+    from .request_models import ConfigurationChangeRequest
+    from .runtime_models import ConfigurationActivation
+
+    requests = ConfigurationChangeRequest.objects
+    made_at = requests.filter(pk=status.request_id).values("created_at")[:1]
+    activation = (
+        ConfigurationActivation.objects.filter(
+            predecessor__digest=status.base_digest, request__created_at__lt=made_at
+        )
+        .select_related("request")
+        .order_by("sequence")
+        .first()
+    )
+    # One made on the server has no Administrator to name.
+    if activation is None or activation.request.authority != "admin":
+        return None
+    return _named(activation.request, reader_id)
+
+
+def _follows_another(status):
+    """``follows_another``, letting a failed read out."""
+    from .request_models import ConfigurationChangeRequest
+
+    requests = ConfigurationChangeRequest.objects
+    made_at = requests.filter(pk=status.request_id).values("created_at")[:1]
+    return requests.filter(
+        base__digest=status.base_digest, created_at__lt=made_at
+    ).exists()
 
 
 def _held(request, runtime):

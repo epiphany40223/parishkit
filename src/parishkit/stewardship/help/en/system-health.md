@@ -237,6 +237,12 @@ In Production, [off-site copies](help:off-site-backups) that are not set up
 are a Warning, since every backup then stays on this server; in Testing the
 summary only says so.
 
+For some minutes after each backup, this section says that the newest backup is
+not copied off-site yet. That is normal. It can take longer while the server's
+internet connection is bad, also after an update that failed and was put back.
+If no copy is made within six hours, this section shows a problem, and an alert
+goes out.
+
 The page sees only finished backups. A failed scheduled backup leaves no
 record, and neither does a copy made outside this application, so the page
 can only say that none has finished since a given time. The schedule is set

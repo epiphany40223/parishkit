@@ -30,7 +30,11 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from parishkit.config import ConfigError
-from parishkit.google.auth import refused_request_times
+from parishkit.google.auth import (
+    refused_credential,
+    refused_request_times,
+    require_token_answer,
+)
 
 from .backup import (
     DUMP,
@@ -128,7 +132,8 @@ class DriveFailure(Exception):
         ),
         "permission": (
             "The delegated mailbox user can see the folder but cannot add files "
-            "to it. Give that user Content manager access to the shared drive."
+            "to it. If Google Drive is full, make room there. Otherwise, give that "
+            "user Content manager access to the shared drive."
         ),
         "not_folder": "That link is not a Google Drive folder.",
         "credential": (
@@ -241,7 +246,9 @@ def workspace_session(credential_value, *, subject, profile, redirect=None):
     connection three more times, which could hold a short "Test access"
     check four times as long; this one tries once, so a token fetch waits
     at most one request timeout (name resolution aside) and its timeout is
-    logged like any other request's (#357 review L3).
+    logged like any other request's (#357 review L3). A token answer that
+    can't be read, such as a web page, is a ``TransportError`` like no answer
+    (#4105).
     """
     import requests
     from google.auth.transport.requests import AuthorizedSession, Request
@@ -252,6 +259,14 @@ def workspace_session(credential_value, *, subject, profile, redirect=None):
     from .accounts.policy_schema import normalized_email
     from .mail_catcher import admit_real_workspace
 
+    class TokenRequest(Request):
+        """google-auth's token transport, refusing what it can't read."""
+
+        def __call__(self, *args, **kwargs):
+            response = super().__call__(*args, **kwargs)
+            require_token_answer(response.status, response.data)
+            return response
+
     try:
         admit_real_workspace(profile, redirect)
         info = workspace_info(credential_value)
@@ -260,7 +275,7 @@ def workspace_session(credential_value, *, subject, profile, redirect=None):
         )
     except ConfigError:
         raise DriveFailure("credential") from None
-    return AuthorizedSession(credentials, auth_request=Request(requests.Session()))
+    return AuthorizedSession(credentials, auth_request=TokenRequest(requests.Session()))
 
 
 class _BudgetSpent(Exception):
@@ -393,8 +408,12 @@ class DriveClient:
                     drive_failure="unavailable",
                 )
                 raise DriveFailure("unavailable", retryable=False) from None
-            # An unauthorized client means the delegation lacks the Drive scope.
-            raise DriveFailure("authorization") from None
+            if refused_credential(error):
+                # Most often the delegation lacks the Drive scope.
+                raise DriveFailure("authorization") from None
+            # Google's token address is away for a moment (#4105): tried
+            # again like Drive itself.
+            raise DriveFailure("unavailable") from None
         except _BudgetSpent:
             raise self._budget_spent() from None
         except (Timeout, TimeoutError):
@@ -549,6 +568,8 @@ def _classify(response):
             return "api_disabled"
         if reason in {"rateLimitExceeded", "userRateLimitExceeded"}:
             return "unavailable"
+        # A full Drive too (storageQuotaExceeded, teamDriveFileLimitExceeded):
+        # the stored categories are fixed, so the message names both causes.
         return "permission"
     if response.status_code == 404:
         return "not_found"

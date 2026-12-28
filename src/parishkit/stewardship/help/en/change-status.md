@@ -4,6 +4,8 @@ audience: staff
 group: page
 summary: Follow one settings change until it is applied, and see why one was not.
 pages: [configuration_request]
+covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/review-earlier-change.html
 roles: [administrator]
 phase: any
 ---
@@ -22,15 +24,32 @@ affects is still being sent, or is marked
   [pause mail](page:delivery_control) until the change is applied.
 - Not sure it arrived: choose the link and settle the email.
 
-If an earlier change waits like that, a later one can't be applied after it. The page
-says so: once the earlier one is applied, make the later one again.
+## An earlier change is still waiting {#earlier}
+
+Changes are applied in the order they were made, whoever made them. A change made
+while an earlier one waits fails once that one is applied, even if it is about
+something else. The review says so before you apply it, and names the earlier
+change:
+
+1. Choose **Cancel**. What you entered stays on the page: copy it.
+2. If the earlier change waits for an email, settle the email, or
+   [pause mail](page:delivery_control).
+3. Once the earlier change is finished, open the page again from the menu and make
+   your change again. The review then no longer names an earlier change.
+
+If you applied it anyway, this page says **Not applied** once the earlier change is
+applied. The earlier change's settings are then in use, without yours. If you
+corrected an email twice, correct it again before you resume mail.
+
+## Not applied {#not-applied}
 
 When it says **Not applied**, it says why, and nothing was changed. The reason
 can be that your account may no longer make the change. If the change did not
 pass its checks, start it again.
 
-If the settings changed after you reviewed the change, go back to the page where
-you made it, if it is still open, and review it again. Otherwise start again.
+If an earlier change was applied first, open the page from the menu and make the
+change again. If the page where you made it is still open, copy what you typed
+there first.
 
 ## Cancel a stuck end-date change {#cancel}
 

@@ -278,7 +278,7 @@ def test_token_exchange_reuses_closed_context_and_transport(monkeypatch):
             response = request(
                 GOOGLE_TOKEN_URI, method="POST", body=b"synthetic", headers={}
             )
-            assert response.status == 200 and response.data == b"synthetic"
+            assert response.status == 200 and response.data == b"{}"
             with pytest.raises(ValueError):
                 request("https://unrelated.invalid/", method="POST")
 
@@ -291,7 +291,7 @@ def test_token_exchange_reuses_closed_context_and_transport(monkeypatch):
     )
     session = SimpleNamespace(
         request=lambda *args, **kwargs: SimpleNamespace(
-            status_code=200, content=b"synthetic", headers={}
+            status_code=200, content=b"{}", headers={}
         )
     )
     assert isinstance(_credentials(b"synthetic", SETTINGS, session), Credentials)

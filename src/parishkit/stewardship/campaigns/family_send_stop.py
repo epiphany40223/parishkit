@@ -17,7 +17,7 @@ the stop. A Production stop is always in force: its send is already one
 Production cycle's.
 """
 
-from django.db.models import F
+from django.db.models import F, Q
 
 from .credential_models import CampaignCredentialState
 from .delivery_control_models import FamilySendStop
@@ -228,6 +228,24 @@ def occurrence_stopped(occurrence, mode):
             definition_id=occurrence.definition_id,
             revision_id=occurrence.revision_id,
         )
+        .exists()
+    )
+
+
+def follow_up_stopped(occurrence, mode, accepted_at):
+    """Whether a stop ends the later tries of an email accepted at ``accepted_at``.
+
+    Either a stop of ``occurrence``'s own send, or one of the same schedule
+    made after the email was accepted (#4136): the schedule's text or time was
+    changed in between, so that stop names a later revision. A stop from
+    before the acceptance does not count: the email is then the one that Send
+    to the rest sent. A stop carried to a changed email keeps its first time
+    (frozen file 0216), so it does not count for that email either.
+    """
+    return (
+        _in_force(occurrence.definition.campaign_id, mode, occurrence.production_cycle)
+        .filter(definition_id=occurrence.definition_id)
+        .filter(Q(revision_id=occurrence.revision_id) | Q(created_at__gt=accepted_at))
         .exists()
     )
 

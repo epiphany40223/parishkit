@@ -2,17 +2,19 @@
 
 Usage: python -m parishkit.stewardship.quality_database_hints RUN_ID ...
 
-Each RUN_ID is a full CI run whose stewardship-postgresql-shard jobs all
-succeeded. The tool fetches their logs with ``gh`` (read-only; ``--cache``
-keeps them for a rerun), reads each database test's ``CI_PROGRESS ... END``
-seconds and each baseline file's seconds from its part's progress lines,
-divides out each runner's speed, and applies #2739's rule: refit a hint off
-by more than about 30% or 15 s. It prints the proposed changes to
-quality_sharding's MODULE_SECONDS, SLOW_TEST_SECONDS, CASE_SECONDS,
+Each RUN_ID is a dispatched full CI run (jobs=all) whose
+stewardship-postgresql-shard jobs all succeeded. A pull request's run is
+refused: it measures no coverage (#4088), so its tests take about a quarter
+less time, each by its own share. The tool fetches their logs with ``gh``
+(read-only; ``--cache`` keeps them for a rerun), reads each database test's
+``CI_PROGRESS ... END`` seconds and each baseline file's seconds from its
+part's progress lines, divides out each runner's speed, and applies #2739's
+rule: refit a hint off by more than about 30% or 15 s. It prints the proposed
+changes to quality_sharding's MODULE_SECONDS, SLOW_TEST_SECONDS, CASE_SECONDS,
 DEFAULT_SECONDS and the BASELINE_* hints as diff lines, then each job's
-replayed seconds with the present and the proposed hints, and a check that
-fits on all runs but one and replays on the one left out. It never edits a
-file: paste what you accept, note the run IDs there, and rerun.
+replayed seconds with the present and the proposed hints, and a check that fits
+on all runs but one and replays on the one left out. It never edits a file:
+paste what you accept, note the run IDs there, and rerun.
 docs/guides/stewardship-test-efficiency.md ("Refitting the hints") has the
 procedure.
 """
@@ -664,7 +666,7 @@ def fold_measured(measurements, runs):
 def main(argv=None):
     """Fetch the runs' shard logs and print the proposal and its replay."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("runs", nargs="+", help="full CI run IDs")
+    parser.add_argument("runs", nargs="+", help="dispatched full CI run IDs")
     parser.add_argument(
         "--cache",
         type=Path,
@@ -676,6 +678,14 @@ def main(argv=None):
         # The latest attempt lists every job once, a rerun's and the copies
         # of those that had already succeeded (quality_hint_logs.run_jobs).
         logs = fetch_logs(args.runs, SHARD_JOB, cache, successful=True, latest=True)
+        # Unmeasured since #4088, so its seconds are no full run's.
+        requests = {run for run, job, _ in logs if job.get("event") == "pull_request"}
+        if requests:
+            parser.exit(
+                1,
+                "Pull request runs, which measure no coverage; name dispatched"
+                f" full runs (jobs=all): {', '.join(sorted(requests))}\n",
+            )
         jobs = sharding.job_count(sharding.DATABASE_PARTITIONS)
         found = defaultdict(int)
         for run, _, _ in logs:

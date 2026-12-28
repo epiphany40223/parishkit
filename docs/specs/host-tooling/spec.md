@@ -2528,10 +2528,11 @@ common engine (HT-R-034) to the checks.
     for the copy**), the run is abandoned: the background services start
     again on the release that ran.
   - *A site already down:* when a failed change has left the site down,
-    each way out needs the link: `--resume`, Stewardship's scripted
-    rollback, and its updater's going back by itself (P-7), each of which
-    makes a new backup with its off-site copy. A bad link then keeps the site
-    down longer. The check would not have helped: it could only have put the
+    each way out that a person takes needs the link: `--resume` and
+    Stewardship's scripted rollback, each of which makes a new backup with its
+    off-site copy. A bad link then keeps the site down longer. (Its updater's
+    going back by itself, P-7, does not wait for that copy: `rollback`,
+    **Without the copy**.) The check would not have helped: it could only have put the
     resume off. The scripts alone can do without the link, when a person says
     so ([HT-R-033](#host-state-and-locks), **Without the internet**).
   - *What stays:* on a night when the copy fails, the background services,
@@ -5793,8 +5794,7 @@ from the timer or by hand with `update --now`
     *When to read it*), then runs the target's host half, which this run
     has already verified and taken out, in its `rollback` mode with the
     replaced release's image. That is the scripted rollback, so it makes a
-    new backup with its off-site copy first
-    ([HT-R-041](#backups-and-downgrades)). It has the limit, the grace and the
+    new backup first ([HT-R-041](#backups-and-downgrades)). It has the limit, the grace and the
     held locks of the change itself, and reports in `back-progress`, beside
     `change-progress`; both are removed while the next change is fetched.
     Unlike a rollback by hand, it carries the export download window and
@@ -5811,12 +5811,55 @@ from the timer or by hand with `update --now`
     anew, unless the update found it stopped (`barrier`), and sees the site
     serve. `barrier_off` then has nothing left to do, and asks nothing: a
     failed answer or a signal there would hold a site that runs.
-  - **It needs the internet,** for its backup's off-site copy. If that fails,
-    nothing is started: `web` and every background service stay stopped, the
-    maintenance page is up, the site is held, and the server's own notice
-    needs the same link. The way without the internet
-    ([HT-R-033](#host-state-and-locks)) stays a person's to choose; "What to
-    do next" names the runbook's section on it.
+  - **Without the copy.** *Decided (2026-12-28,
+    [#4116](https://github.com/epiphany40223/parishkit/issues/4116)):* going
+    back goes on without its backup's off-site copy, since a bad link may be
+    why the update failed, and would then keep the site down.
+    - *Why it is safe:* the backup from the start of the same update is
+      off-site, minutes old. **The proof** above shows it: the host half
+      writes `phase=stopped`, without `resumed=yes`, only after that copy
+      was made, and an update never goes on without it. The host half does
+      this in no other mode, nor for a rollback by hand, and the core asks for
+      `rollback` only after that proof. After a lost power, or in a
+      `--resume`, nothing goes back by itself, so nothing is excused.
+    - *Still required:* the backup itself. When the copy did not succeed, the
+      script proves the set whole on the server, as for a run without the
+      internet
+      ([operations spec](../stewardship/operations/spec.md#production-upgrades)).
+      A backup that failed or is not whole ends going back, with the site held
+      as before.
+    - *Its limit* is ten minutes, or what is left of the 45 (HT-R-047, **One
+      limit for the copy**) if that is less: twice the longest that the uploader
+      waits for a stalled upload, so one stall does not lose the copy.
+      With less than a minute left it is not begun.
+    - *The copy lock.* Cron may have begun to copy the same set over the same
+      link, which can hold the lock for hours. The script waits two minutes
+      for it, stops that upload and tries again, twice at most, also when its
+      own copy was made. Not covered: an upload of a backup that cron makes
+      between the failed update and going back. The updater waits for that
+      one before it calls the script, as for every one-off container, and
+      after an hour the site is held.
+    - *A name that cannot be looked up* does not end it either: the egress
+      probe then gets a fixed public address, as for a run without the
+      internet, and says so.
+    - *The copy comes later.* The uploader's next pass that reaches Drive
+      copies the set, as after any outage: it is newer than every set copied,
+      and local retention keeps each set for a week and the newest 14.
+    - *What is said.* The host half writes `copy=missing`; its transcript, the
+      update log and, if going back then fails, the server's own notice say
+      that the new backup is not off-site yet, and the first two that the one
+      from the start of the update is. In the portal, Home's line on the failed
+      update does not: it stays until a newer release runs, long after the copy
+      was made. System health's Backups section says it instead, with the time of
+      the last copy, and the alert on failed copies opens and ends as for any
+      other backup.
+    - *Between two releases.* The updater asks for nothing new. One that does
+      not know `copy=missing` passes it over, and an older host half still ends
+      without its copy, with the site held.
+    - *Rejected:* going back without any new backup, which could lose what
+      Families entered since the first one if going back failed too.
+    - The ways on after a going back that failed still need the link, so "What
+      to do next" names the runbook's section on a bad one.
   - **What is said.** The log says that it goes back, and where to follow it;
     then that the replaced release runs again. Only at the run's very end,
     with the mark written and the record gone, does it say that nothing needs
@@ -5844,8 +5887,10 @@ from the timer or by hand with `update --now`
     fails at each phase, at the wait, at the scheduler, at the mark and at the
     record; a signal and a lost power at each step; what ends the hold after
     each; and, with the real script, one with a migration still to come,
-    one whose off-site copy fails, and one that keeps both settings, or
-    cannot read them.
+    one that keeps both settings, or cannot read them, and one whose off-site
+    copy fails, hangs, is not begun, or is held up by another upload, with a
+    whole backup and without; and an upgrade, also a resumed one, that ends at
+    each of the same failures.
   - **The scheduler left stopped.** *(Proposed,
     [#3664](https://github.com/epiphany40223/parishkit/issues/3664))* A
     change that fails before the updater started the new scheduler leaves
@@ -6382,6 +6427,7 @@ is shown.
     | `phase=online` | after | `web` answers as healthy |
     | `background=started` | before | the first background service is started |
     | `files=SHA256` | after | *(Proposed, #3664)* everything but the last checks was done; the value is one digest of the Compose file, the rendered settings and the static files, as the change left them. Absent when they could not be read, or caddy does not run, healthy, on the rendered image and Caddyfile |
+    | `copy=missing` | after | *(Proposed, #4116)* only going back by itself (`rollback`, **Without the copy**): the backup is whole on the server, but has no off-site copy yet |
     | `undone=yes` | after | everything the script had stopped runs again, on the release it ran before |
     | `outcome=done` | last | the target runs and every check passed |
     | `outcome=abandoned` | last | the host is as the script found it: a failure in `phase=prepare` without `resumed=yes`, or `undone=yes` |
@@ -6467,6 +6513,8 @@ is shown.
     is three hours. Reaching it is an abandonment. It is below the
     backup's own limits, which Stewardship's operations spec
     [records as an exception](../stewardship/operations/spec.md#observability-and-health).
+    When the updater goes back, reaching it at the copy is no failure
+    (`rollback`, **Without the copy**).
     The longer limits, which add up to more than seven hours, stay for the
     scripted upgrade.
   - **Its clean-up is not cut short.** A signal during it, a first one

@@ -38,6 +38,12 @@ _CLOCK = Func(function="clock_timestamp", output_field=DateTimeField())
 # Rows a hint may claim, and rows a recovery hint may act on.
 _CLAIMABLE = Q(state__in=("queued", "retry_wait"), not_before__lte=_CLOCK)
 _RECOVERABLE = Q(state="abandoned") | Q(state="running", lease_expires_at__lte=_CLOCK)
+# Both together for the lookups of the turns beside a drain (waiting_mail.Turns),
+# which read the tasks as ``t``. The list of states lets them use an index.
+DUE_SQL = """t.state IN ('queued', 'retry_wait', 'abandoned', 'running')
+  AND CASE t.state WHEN 'abandoned' THEN true
+    WHEN 'running' THEN t.lease_expires_at <= clock_timestamp()
+    ELSE t.not_before <= clock_timestamp() END"""
 
 
 def _hint_actionable(run_id, condition):

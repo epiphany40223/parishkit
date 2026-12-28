@@ -7545,6 +7545,7 @@
     const parsed = new DOMParser().parseFromString(text, "text/html");
     const region = parsed.querySelector("[data-live-status][data-live-state]");
     if (!region) return null;
+    window.ParishDates?.localize(region); // An earlier change's time (#4103).
     return {
       state: region.getAttribute("data-live-state"),
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
@@ -8330,6 +8331,10 @@
     body.replaceChildren(
       ...(answer ? [...answer.childNodes].map((node) => document.importNode(node, true)) : []));
     body.querySelectorAll("template[data-review-next]").forEach((node) => node.remove());
+    // An earlier change that still waits (#4103) is said before the review,
+    // and with the dialog's description.
+    const earlier = body.querySelector("[data-review-earlier]");
+    if (earlier) body.prepend(earlier);
     // A body a sample's disclosure held at its height (data-keep-dialog-height)
     // starts free again with each answer.
     body.style.height = "";
@@ -8357,7 +8362,9 @@
       place.hidden = !place.textContent;
     }
     dialog.dataset.reviewDescribed ??= dialog.getAttribute("aria-describedby") || "";
-    const described = answer?.getAttribute("data-review-describedby") || dialog.dataset.reviewDescribed;
+    const described = [earlier?.id,
+      answer?.getAttribute("data-review-describedby") || dialog.dataset.reviewDescribed]
+      .filter(Boolean).join(" ");
     if (described) dialog.setAttribute("aria-describedby", described);
     else dialog.removeAttribute("aria-describedby");
     clearConfirmRefusal(dialog);

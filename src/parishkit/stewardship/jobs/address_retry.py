@@ -18,12 +18,14 @@ reference) to the addresses still refused, and only to them:
   than send a link whose token generation or epoch has changed or whose
   token is gone.
 - It sends only in the scope the message itself would need (see
-  ``retry_disposition``; the SQL guard checks it again): it waits out a
-  restore review, pause, go-live or purge gate or source reconciliation,
-  and it ends, unsent, when the campaign, mode or production cycle changed,
-  the Family is no longer eligible or deliverable at that address, a later
-  invitation or reminder to the Family was accepted, or it was restored
-  from a backup (it may have been sent after that backup was taken).
+  ``retry_disposition``; the SQL guard checks most of it again): it waits
+  out a restore review, pause, go-live or purge gate or source
+  reconciliation, and it ends, unsent, when the campaign, mode or production
+  cycle changed, an Administrator stopped the send, the Family has answered,
+  a reminder's Family is in the No-reminders WorkGroup, the Family is no
+  longer eligible or deliverable at that address, a later invitation or
+  reminder to the Family was accepted, or it was restored from a backup (it
+  may have been sent after that backup was taken).
 - Every envelope is the row's ``remaining`` positions, which only shrink: an
   address that accepted the email, in the original attempt or a follow-up,
   is never sent it again. "submitting" commits before any SMTP, and an
@@ -69,9 +71,17 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessTokenGeneration,
     FamilyCampaign,
 )
+from parishkit.stewardship.campaigns.family_send_stop import (
+    SEND_STOPPED,
+    follow_up_stopped,
+)
 from parishkit.stewardship.campaigns.link_tokens import token_context
 from parishkit.stewardship.campaigns.runtime_models import CampaignWorkGate
 from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
+from parishkit.stewardship.campaigns.schedule_recovery import (
+    FAMILY_RESPONDED,
+    WORKGROUP_EXCLUDED,
+)
 from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
     work_transaction,
@@ -87,10 +97,10 @@ from parishkit.stewardship.provider_checks import ProviderCheckDrainFailure
 from parishkit.stewardship.runtime_background import mail_authority
 from parishkit.stewardship.sender_name import configured_sender_name
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
+from parishkit.stewardship.source.workgroups import excluded_duids
 
 from .address_retry_models import HALTED, AddressRetry
 from .admission import _scope
-from .connection_reuse import drop_unusable
 from .dispatch import Handler, RecoveryPlan
 from .family_mail_content import (
     CODE_PLACEHOLDER,
@@ -110,6 +120,7 @@ from .models import TaskRun
 from .outbox_models import OutboxEvent, OutboxMessage
 from .outbox_storage import _status as delivery_status
 from .outbox_validation import RenderInput, SealedSubstitutions
+from .outcome_storage import store_outcome
 from .ownership import database_now, lock_task_claim
 from .phases import TaskPhase
 from .queues import WorkQueue
@@ -300,20 +311,29 @@ def retry_disposition(row):
     """Why the follow-up must not send now: an ending reason, "held", or None.
 
     It is held to the scope the message itself would need to be sent
-    (family_dispatch.sql's live check), and the SQL guard checks the same
-    again when it commits "submitting".
+    (family_dispatch.sql's live check, and what planning skips an unsent
+    email for). The SQL guard checks it again when it commits "submitting",
+    except for "send_stopped", "family_responded" and "workgroup_excluded"
+    (#4136): this function alone keeps those, in the same transaction. A
+    stop, an answer and a refresh each commit under the work-order lock held
+    here, so one that committed before this look is seen.
 
     Ending reasons, each final (the follow-up is cancelled, or failed when
     expired): "expired" (past its 7 days); "scope_replaced" (not the current
     Production campaign or production cycle any more); "restored" (it was
     open when the backup this database was restored from was taken, so it
     may have been sent since: never send it again); "campaign_closed";
+    "send_stopped" (an Administrator stopped this email's send, or, after it
+    was accepted, a later one of the same schedule);
     "credentials_changed" (the code and link it holds are no longer the
     Family's current ones); "superseded" (a later invitation or reminder to
-    the Family has been accepted since); and "recipients_changed" (the
-    Family is no longer eligible or deliverable, or an address still to
-    send is no longer one of its current, unrefused addresses; the message
-    itself would not be sent then either).
+    the Family has been accepted since); "family_responded" (the Family has
+    answered, online or on paper: planning then skips its invitation as well
+    as its reminders); "workgroup_excluded" (a reminder, never an
+    invitation, whose Family is in the No-reminders WorkGroup); and
+    "recipients_changed" (the Family is no longer eligible or deliverable, or
+    an address still to send is no longer one of its current, unrefused
+    addresses; the message itself would not be sent then either).
 
     "held" waits, as the message does: a restore review, delivery pause,
     go-live gate, purge (campaign work gate), source reconciliation, or
@@ -343,11 +363,13 @@ def retry_disposition(row):
         or scope.campaign.state not in {"scheduled", "active"}
     ):
         return "campaign_closed"
-    occurrence = ScheduleOccurrence.objects.only("production_cycle").get(
+    occurrence = ScheduleOccurrence.objects.select_related("definition").get(
         pk=message.semantic_key, outbox_id=message.pk
     )
     if occurrence.production_cycle != scope.campaign.production_cycle:
         return "scope_replaced"
+    if follow_up_stopped(occurrence, message.mode, row.source_event.created_at):
+        return SEND_STOPPED
     deployment = DeploymentCredentialState.objects.get()
     if (
         row.token_generation_id != scope.campaign.active_token_generation_id
@@ -374,6 +396,23 @@ def retry_disposition(row):
         .exists()
     ):
         return "superseded"
+    family = FamilyCampaign.objects.only(
+        "id",
+        "family_duid",
+        "active",
+        "email_eligible",
+        "email_deliverable",
+        "source_generation",
+        "effective_submission_id",
+    ).get(pk=message.family_id)
+    # Before any hold: a pause or an unsettled email changes neither, and the
+    # email's page should not say that the address is still being tried.
+    if family.effective_submission_id is not None:
+        return FAMILY_RESPONDED
+    if message.purpose == "reminder" and family.family_duid in excluded_duids(
+        scope.campaign.active_configuration.values
+    ):
+        return WORKGROUP_EXCLUDED
     # Another email to the Family whose provider outcome is unresolved: wait,
     # as the message itself would ("awaits an unresolved provider outcome").
     if (
@@ -400,9 +439,6 @@ def retry_disposition(row):
         .exists()
     ):
         return "held"
-    family = FamilyCampaign.objects.only(
-        "id", "active", "email_eligible", "email_deliverable", "source_generation"
-    ).get(pk=message.family_id)
     if family.source_generation != current.generation:
         return "held"
     with connection.cursor() as cursor:
@@ -802,10 +838,21 @@ def _execute(execution, *, store, private, public_origin, credential_path, circu
                 len(mail.recipients),
                 health=ProviderHealth.UNAVAILABLE,
             )
-    # A kept connection may have ended during SMTP (a PostgreSQL restart):
-    # replace it now, so recording the outcome does not fail and leave the
-    # follow-up to recovery as unknown (#365).
-    drop_unusable()
+    # PostgreSQL may have restarted during SMTP (#365) or drop out now (#4097):
+    # the outcome is stored all the same, not left to recovery as unknown.
+    row, wait = store_outcome(partial(_settle, execution, result))
+    observe_outcome(circuit, result)
+    if row.state == "waiting":
+        execution.transition(
+            "retryable_failure", retry_seconds=int(wait.total_seconds())
+        )
+    else:
+        execution.transition(TERMINAL_TRANSITIONS[row.state])
+
+
+def _settle(execution, result):
+    """Record one follow-up outcome, in one transaction; its row and next wait."""
+    claim = execution.claim
     with execution.control.lock, work_transaction():
         row = bound_retry(_status(lock_task_claim(claim)))
         if (row.state, row.run_id, row.task_fence) != (
@@ -819,13 +866,7 @@ def _execute(execution, *, store, private, public_origin, credential_path, circu
             row, actor_id=claim.worker_id, correlation_id=claim.run_id, **values
         )
         record_refusals(row, claim)
-    observe_outcome(circuit, result)
-    if row.state == "waiting":
-        execution.transition(
-            "retryable_failure", retry_seconds=int(wait.total_seconds())
-        )
-    else:
-        execution.transition(TERMINAL_TRANSITIONS[row.state])
+    return row, wait
 
 
 def _unavailable(execution):

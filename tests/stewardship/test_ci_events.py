@@ -57,7 +57,7 @@ EVERY = {*STEWARDSHIP_OUTPUTS, *SYNC_OUTPUTS, *STATEMENTS_OUTPUTS}
 ENGINES = "chromium firefox webkit"
 MAIN = "refs/heads/main"
 # A reference to a context, such as needs.sync-tests.result.
-REFERENCE = re.compile(r"\b(?:github|inputs|needs)\.[\w.-]+")
+REFERENCE = re.compile(r"\b(?:github|inputs|needs|steps)\.[\w.-]+")
 
 
 @functools.cache
@@ -94,11 +94,15 @@ class Run:
             "github.event.pull_request.draft": context.get("draft"),
             "inputs.jobs": context.get("jobs"),
             "inputs.product": context.get("product"),
+            # Set only by a gate whose jobs were skipped on purpose.
+            "steps.gate.outputs.intentional": None,
         }
         self.outputs = {name: str(name in on).lower() for name in EVERY}
         planned = "chromium" if event == "pull_request" else ENGINES
         self.outputs |= {"browser_engines": planned, "sync_browser_engines": planned}
         self.outputs |= context.get("outputs", {})
+        # What stewardship-operational says it ran (#4127).
+        self.scenarios = context.get("scenarios", "all")
         self.forced = forced or {}
         self.stopped = stopped
         self.results = {}
@@ -149,7 +153,9 @@ class Run:
             job, kind, output = match.groups()
             if kind == "result":
                 return self.results[job]
-            assert job == "decide", f"{reference}: only decide has outputs"
+            if (job, output) == ("stewardship-operational", "scenarios"):
+                return self.scenarios if self.results[job] == "success" else ""
+            assert job == "decide", f"{reference}: no such output is known here"
             return self.outputs.get(output, "") if self.results[job] else ""
         return self.context[reference]
 
@@ -261,6 +267,21 @@ def test_each_event_runs_what_decide_says(event, on, ran, red):
     pull_request = event["event"] == "pull_request"
     assert run.results["commits"] == ("success" if pull_request else "skipped")
     assert run.results["main-tree-evidence"] == "skipped"
+
+
+@pytest.mark.parametrize(
+    ("event", "red"),
+    [
+        (READY, set()),
+        (dispatch(), {"stewardship-compose"}),
+        (dispatch(product="stewardship"), {"stewardship-compose"}),
+        (dispatch("affected", ref="refs/heads/x"), {"stewardship-compose"}),
+    ],
+)
+def test_two_scenarios_pass_only_a_pull_requests_gate(event, red):
+    """Every other run needs all eight operational scenarios (#4127)."""
+    assert Run(**event, scenarios="two").red() == red
+    assert Run(**event).red() == set()
 
 
 def test_a_push_runs_only_the_evidence_check():
@@ -731,10 +752,98 @@ def test_the_coverage_gate_checks_the_parts_against_validates_split():
     assert names.index(fast) < names.index("Retain this job's baseline split")
     gate = named_steps("stewardship-postgresql")
     assert "validate" in jobs()["stewardship-postgresql"]["needs"]
-    assert (
-        '--baseline-split "$RUNNER_TEMP/baseline-splits/'
-        'stewardship-baseline-split-validate/baseline-split.json" '
-    ) in gate["Scoped line and branch coverage"]["run"]
+    for step in (ACCOUNT, COMBINE):
+        assert (
+            '--baseline-split "$RUNNER_TEMP/baseline-splits/'
+            'stewardship-baseline-split-validate/baseline-split.json"'
+        ) in gate[step]["run"]
+
+
+# The gate's step that checks a pull request's evidence, which holds no
+# coverage (#4088), and the one that checks and combines any other run's.
+ACCOUNT = "Require every database test once, without coverage"
+COMBINE = "Scoped line and branch coverage"
+REPORTS = {COMBINE, "Retain combined coverage", "Retain the database test map"}
+EVIDENCE = {"Download this run's partition evidence", "Install dependencies"}
+
+
+@pytest.mark.parametrize(
+    ("event", "selection", "measured", "checks"),
+    [
+        # A pull request, whatever its labels, measures nothing but checks
+        # that every test ran.
+        (READY, "all", False, EVIDENCE | {ACCOUNT}),
+        (READY, "", False, EVIDENCE | {ACCOUNT}),
+        # Its applied selection stops at the shards, as before (#2844).
+        (READY, "subset", False, set()),
+        # Every full run measures, on main (the nightly one, a release's) or
+        # on a branch (a release train's).
+        (dispatch(), "", True, EVIDENCE | REPORTS),
+        (dispatch(product="stewardship"), "", True, EVIDENCE | REPORTS),
+        (dispatch(ref="refs/heads/x"), "", True, EVIDENCE | REPORTS),
+        (dispatch("affected", ref="refs/heads/x"), "", False, set()),
+        (dispatch("affected", ref="refs/heads/x"), "subset", False, set()),
+    ],
+)
+def test_only_a_full_run_measures_but_every_whole_run_is_accounted_for(
+    tmp_path, event, selection, measured, checks
+):
+    """The shards measure exactly when the gate combines coverage, and a
+    pull request that ran every database test still has each accounted for
+    (#4088). The shard step's script says what it would run."""
+    run = Run(**event, outputs={"database_selection": selection})
+    assert run.results["stewardship-postgresql-shard"] == "success"
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+    python.chmod(0o755)
+    step = named_steps("stewardship-postgresql-shard")[
+        "Run isolated database partitions"
+    ]
+    assert step["env"]["EVENT"] == "${{ github.event_name }}"
+    env = {key: run.text(run.value(text)) for key, text in step["env"].items()}
+    env |= {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    script = {"run": step["run"].replace("${{ matrix.job }}", "4")}
+    done = run_step(script, **env)
+    assert done.returncode == 0, done.stderr
+    words = done.stdout.split()
+    assert words[:3] == ["-m", "parishkit.stewardship.quality_ci", "job"]
+    assert words[words.index("--count") + 1] == "33"
+    assert ("--no-coverage" not in words) == measured
+    assert ("--select" in words) == (selection == "subset")
+    after = {
+        name
+        for name, later in named_steps("stewardship-postgresql").items()
+        if name in {ACCOUNT, *REPORTS, *EVIDENCE} and run.value(later["if"])
+    }
+    assert after == checks
+    # The evidence the gate then checks was kept.
+    keep = named_steps("stewardship-postgresql-shard")[
+        "Retain successful partition evidence"
+    ]
+    assert bool(run.value(keep["if"])) == bool(checks)
+
+
+def test_the_accounting_can_fail_the_gate():
+    """Neither the shards' evidence nor its check is ever forgiven."""
+    shard = named_steps("stewardship-postgresql-shard")
+    gate = named_steps("stewardship-postgresql")
+    names = ("Run isolated database partitions",)
+    names += ("Retain successful partition evidence",)
+    for step in (*(shard[name] for name in names), *gate.values()):
+        assert "continue-on-error" not in step, step["name"]
+
+
+def test_a_merge_queue_would_pass_no_gate():
+    """No workflow runs for a merge queue. If one were added without a
+    decision on coverage, the gate would fail, not pass without tests."""
+    text = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "merge_group" not in yaml.safe_load(text)[True]
+    run = Run("merge_group")
+    assert run.results["stewardship-postgresql-shard"] == "skipped"
+    assert run.results["stewardship-postgresql"] == "failure"
 
 
 FAST = "Fast contracts beside the non-database suite or its split"

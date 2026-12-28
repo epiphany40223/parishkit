@@ -1460,7 +1460,7 @@ stops the background services, including one that keeps restarting
 a backup, abandoning the upgrade
 if that backup has no recorded off-host copy (in Production only the
 [copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
-counts, never the operator's own copy job; one exception is below); only
+counts, never the operator's own copy job; two exceptions are below); only
 then does it stop web,
 retarget the image, run migrations and grants when the upgrade check says
 they are needed, and restart services. It refuses before the retarget when
@@ -1500,6 +1500,12 @@ that name or at the copy, names the variable at its end. *Rejected:* going on
 without being told, since a person should know that the only backup is on the
 server; and trying the copy first, which on a slow link can take four hours
 with the site down.
+
+The second exception is the updater's: when it goes back by itself, it tries the
+copy for ten minutes and then goes on without it
+([#4116](https://github.com/epiphany40223/parishkit/issues/4116);
+[its rules](../../host-tooling/spec.md#stewardship)). A rollback by hand
+still needs its copy, unless a person sets the variable.
 
 *A connection that breaks*
 ([#4086](https://github.com/epiphany40223/parishkit/issues/4086)). A run by
@@ -2286,6 +2292,20 @@ connection that no longer answers (one `SELECT 1`, as the installers do
 since #639), so a PostgreSQL restart costs a reconnect, not a failed or
 uncertain message. TCP keepalives on the mail login's connections let the host notice
 a dead peer on an idle one.
+
+If the database drops out while an outcome is being recorded, the consumer
+still holds the mail service's answer. It tries again once a second for up to
+30 seconds, with no lock held and nothing sent again (#4097). That is longer
+than a restart of PostgreSQL normally takes, and shorter than what is left of
+the claim: about 40 seconds of a single Task's 60-second lease, and at least
+150 of a batch's 240. It also fits the 90 seconds of the liveness probe. The
+first loss leaves one WARNING in the process log (`task_failed`). An outcome
+that still can't be recorded is recovered as `delivery_unknown`, as after a
+crash. The same holds for every email the site sends, test emails included,
+and for Slack alerts. A test email's answer counts only until its own
+deadline, 30 seconds after its submission; stored later, it is
+`delivery_unknown`. The Slack test of the setup wizard and the mailbox check
+of a halted sender don't wait: whoever asked for one asks again.
 
 Operators should expect:
 
@@ -4753,7 +4773,28 @@ included, follows the ParishKit
 reach a kill path stubs it or runs isolated
 ([PS-R-017](../../process-safety/spec.md#tests)).
 
-`pytest-cov` always measures `src/parishkit/stewardship` plus the exact shared
+Every full CI run measures coverage; a pull request's run does not
+([#4088](https://github.com/epiphany40223/parishkit/issues/4088)).
+Decided by the Administrator on December 28, 2026. So a change that
+takes coverage below a floor fails the next full run, not its own, and no
+release ships without a full run that measured. A pull request that runs every
+database test must still prove that each ran exactly once, by the same checks
+as a full run
+([what the gate checks](../../../guides/stewardship-test-efficiency.md#what-the-coverage-gate-does)).
+
+Every full CI run of Stewardship starts the site in all eight operational
+scenarios: a configured site, first setup, completed setup and cancelled
+setup, each in the development and the Production topology. A pull request
+that changes only pages, help, documents and tests runs at most two of them:
+completed setup in the Production topology, with backup and restore, and a
+configured development site
+([#4127](https://github.com/epiphany40223/parishkit/issues/4127)).
+Decided by the Administrator on December 28, 2026. So a start-up fault that
+shows only in one of the other six fails the next full run, not that pull
+request, and no release ships without all eight
+([which paths qualify](../../../guides/stewardship-test-efficiency.md#two-operational-scenarios-on-pull-requests)).
+
+`pytest-cov` measures `src/parishkit/stewardship` plus the exact shared
 `src/parishkit` module paths listed in the checked-in
 `coverage-stewardship.toml` manifest. The manifest may add shared modules but
 cannot remove the stewardship package; missing, duplicate, non-Python, or
@@ -4761,10 +4802,10 @@ out-of-repository paths fail CI. Any shared module implemented or materially
 extended for stewardship must be added to the manifest in the same change;
 pre-existing unrelated tools remain excluded.
 
-Coverage runs with branch measurement. CI reads machine-readable coverage
-output and independently requires at least 80% line coverage and at least 80%
-branch coverage across the combined manifest scope; a blended percentage cannot
-mask either failure. Authorization, Family credential verification and
+Coverage runs with branch measurement. A full CI run reads machine-readable
+coverage output and independently requires at least 80% line coverage and at
+least 80% branch coverage across the combined manifest scope; a blended
+percentage cannot mask either failure. Authorization, Family credential verification and
 access-token exchange, submission transaction, three-way reconciliation,
 outbox idempotency, ParishSoft publication, encryption/signing-key rotation,
 secret replacement, rate limiting, and purge state transitions receive

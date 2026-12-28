@@ -5,7 +5,9 @@
 Use focused tests while implementing or correcting a finding. Commit and push
 coherent checkpoints early; let draft-PR CI run the complete acceptance suite
 while peer reviews proceed. Do not routinely repeat the same full suite locally
-and in CI. Required exact-head and coverage checks remain mandatory. Following
+and in CI. Required exact-head checks remain mandatory, and so do the coverage
+floors, in every full run ([what the gate checks](#what-the-coverage-gate-does)).
+Following
 the September 17 human decision, use protected auto-merge without a merge queue
 or its duplicate CI run. A superseded PR run is cancelled; main runs retain
 independent concurrency groups. The review gates are unchanged. This follows
@@ -47,7 +49,7 @@ output per group:
 
 | Group | Jobs |
 | --- | --- |
-| `postgresql` | database shards (and the combined coverage gate) |
+| `postgresql` | database shards (and, in a full run, the combined coverage gate) |
 | `browser` | browser engines |
 | `compose` | compose-core |
 | `operational` | operational scenarios |
@@ -72,6 +74,10 @@ output per group:
 | `ci.yml` changed only in Sync's jobs (see below) | all but `postgresql` |
 | CI, deployment and test infrastructure (see below) | all |
 | Anything else | all |
+
+When the `operational` group runs in a pull request's run, it may run two of
+its eight scenarios (see
+[Two operational scenarios](#two-operational-scenarios-on-pull-requests)).
 
 When the `browser` group runs in a pull request's run, it tests Chromium
 alone; every dispatch, and a pull request labelled `ci: all-engines`, tests
@@ -256,6 +262,57 @@ If a part nears its limit again, add a job (`quality_ci.ALONE_JOBS`) and name
 it in the gate's check of the halves ("Require every part of the non-database
 suite once"). More parts (`BASELINE_PARTS`) alone would put more processes on
 each of the two jobs.
+
+### Two operational scenarios on pull requests
+
+Decided by the Administrator on December 28, 2026
+([#4127](https://github.com/epiphany40223/parishkit/issues/4127)). The eight
+start-up scenarios of `stewardship-operational` cost about 18 runner minutes
+for each pull request that ran them, and in three weeks found no fault that
+came from application code. A pull request that changes only the paths in this
+list (`quality_paths.FEWER_SCENARIOS`) therefore runs two of them:
+
+- page templates (`.html`) and static files (`.css`, `.js`, `.svg`) under
+  `src/`;
+- help topics;
+- documentation, as [above](#path-based-job-skipping);
+- test Python (`tests/`), except what the scenarios load.
+
+The job then takes about 8 minutes instead of 18, an estimate from job logs
+until CI measures it. By the same list, about 53 of the 344 pull requests
+merged from December 17 to 28, 2026 that ran the job would have qualified, so
+the average saving is about 1.5 minutes.
+
+Everything else runs all eight, so a new kind of file does until someone adds
+it to the list: all Python outside `tests/`, the image and its inputs,
+settings, schema, migrations, scripts, workflows, tools and test data. So do a
+deleted test file, a deleted page or document that a scenario file names, an
+empty or unreadable list of changes, and every run that is not a pull
+request's, an `affected` dispatch included. When none of the changed paths
+needs the group (pages, help or documents without a test), the job is still
+skipped whole, as before.
+
+What the scenarios load is computed from the checkout
+(`quality_paths.scenario_files`): the import closure of
+`test_operational_compose.py` and its conftests, imports inside functions
+included, with the scripts those files read by name. A new helper joins the
+set by being used. `test_quality_paths.py` compares the set with what pytest
+really loads.
+
+The two scenarios are `complete-True`, the one that covers the most: it
+completes the setup wizard in the Production topology and rehearses backup and
+restore, and `configured-False`, a configured development site. They run side
+by side, each in a lane of its own. `decide`'s log says `operational_scenarios=two` or `all`
+and `operational_reason=`; the job's own log says which scenarios it ran, and
+why.
+
+The accepted risk: a start-up fault that shows only in one of the other six
+is found in the next full run, not in the pull request. Every full run of
+Stewardship has all eight, so no release ships without them. The job runs two
+only in a pull request's run, whatever `decide` said, and the
+`stewardship-compose` gate fails any other run that did not run all eight,
+which refuses it as
+[release evidence](#release-evidence).
 
 ### Deciding first
 
@@ -781,10 +838,11 @@ EnumMeta as M`). Full runs still execute every test, so such a miss
 surfaces at the next train or release run, never in release evidence.
 
 Coverage is evaluated only for full runs and release evidence, so an
-`affected` dispatch runs its shards without coverage and the gate skips the
-combined report. Selected or unmeasured partition evidence says so in its
-receipt, and `quality_ci combine` refuses it, so it can never become full-run
-evidence. A map that cannot be built is logged and skipped, never failing a
+`affected` dispatch, like a pull request
+([#4088](https://github.com/epiphany40223/parishkit/issues/4088)), runs its
+shards without coverage and the gate skips the combined report. Selected or
+unmeasured partition evidence says so in its receipt, and `quality_ci combine`
+refuses it, so it can never become full-run evidence. A map that cannot be built is logged and skipped, never failing a
 full run; later `affected` runs then fall back to the whole group. `tests/stewardship/test_quality_select.py` covers every selection
 rule and fallback.
 
@@ -1233,7 +1291,9 @@ request:
 
 - the coverage floor (80% of lines and of branches);
 - the checks that every partition reported, from an unchanged source
-  tree, and that every database test was accounted for;
+  tree, and that every database test was accounted for (a pull request that
+  runs every database test does make these,
+  [what the gate checks](#what-the-coverage-gate-does));
 - the check that the baseline split's parts cover the whole non-database
   baseline (`verify_baseline_split`); the gate still requires that both
   carriers made the same split ([Deciding first](#deciding-first)).
@@ -1768,7 +1828,10 @@ or was skipped on purpose: a ready (non-draft) `pull_request`, an
 `affected` dispatch or a `product=sync` dispatch of `main` (#2208), that
 job's group classified `false`, and the job `skipped`.
 `stewardship-compose` judges compose-core and the operational scenarios
-separately, so a template change can run one and skip the other.
+separately, so a template change can run one and skip the other. It accepts an
+operational job that ran two of its eight scenarios only in a ready pull
+request ([#4127](https://github.com/epiphany40223/parishkit/issues/4127)), and
+fails any run that does not say which it ran.
 `stewardship-browser` also fails any run but a pull request's whose browser
 plan lacks an engine (#2788), and any run whose plan is empty, so a
 dispatch's browser success always means every engine passed.
@@ -1782,8 +1845,10 @@ of `product=all` or `product=stewardship`, a `product=sync` dispatch of any
 other ref (even with `jobs=affected`), failures and cancellations still
 fail. A skip in a `product=sync` run logs that the run is no Stewardship
 evidence. The PostgreSQL gate combines coverage, and keeps the database
-test map, only when the shards ran and measured every test, never on an
-`affected` dispatch or a run that applied a selection. It also requires
+test map, only when the shards ran and measured every test, never on a pull
+request, an `affected` dispatch or a run that applied a selection. A pull
+request whose shards ran every test has each accounted for instead
+([what the gate checks](#what-the-coverage-gate-does)). It also requires
 `stewardship-baseline` to have passed exactly when the shards were skipped
 and `validate` ran its half of the non-database suite, and to have been
 skipped in every other run, and then checks both halves' splits and receipts
@@ -1917,9 +1982,11 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    `quality_select.APPLY_PULL_REQUESTS` off, `carriers only` means shard
    jobs 1 to 3 ran by design
    ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
-   A narrowed run does not check the coverage floor, that every partition
-   reported or that the baseline split covers the whole baseline; the next
-   full run of `main` does.
+   No pull request run checks the coverage floor
+   ([#4088](https://github.com/epiphany40223/parishkit/issues/4088)). A
+   narrowed run also does not check that every partition reported or that the
+   baseline split covers the whole baseline; one of every database test does.
+   The next full run of `main` checks all three.
 5. The run is on the current head; a cancelled, superseded or other-SHA run
    does not count.
 6. A green PR run that selected every relevant group is enough. A CI,
@@ -1929,7 +1996,11 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    (item 4) is enough too; label a risky change, such as shared test
    patching, fixtures or grants, `ci: all-database` and push or close and
    reopen, so every database test runs. Dispatched `jobs=all` runs are
-   release evidence, not merge evidence.
+   release evidence, not merge evidence. A change to how coverage is measured
+   or combined (`quality_ci.py`, `quality.py`, `coverage-stewardship.toml`,
+   the `coverage` or `pytest-cov` pins, the shard or gate jobs) also needs one
+   dispatched `jobs=all` run on its branch, because no pull request run
+   measures ([#4088](https://github.com/epiphany40223/parishkit/issues/4088)).
 7. An independent review, plus the other product's review when its files are
    touched. Changes to `release.sh`, `release_evidence.py` or the evidence
    parts of the workflows need two.
@@ -1967,7 +2038,7 @@ unavailable-service tests keep closed, is never assigned. Child output is relaye
 partition's last `CI_PROGRESS` record. A job fails if any of its partitions
 fails, after all of them finish; if the job is interrupted, or a partition
 cannot start, the partitions already running are stopped. The gate merges every
-job's artifact into one directory and combines coverage exactly as before; the
+job's artifact into one directory and checks it exactly as before; the
 path-selection skips above are unchanged.
 
 The packing is three per job, the smallest that frees at least eight slots:
@@ -2029,7 +2100,8 @@ need receipts. Each part's receipt records the count and digest of the whole
 suite, of its share and of the tests it completed after teardown (a part
 now collects only its share; see below). It
 stores digests, not node IDs, because a few parametrized node IDs carry
-megabytes of test data. `quality_ci combine` takes every part's share from a
+megabytes of test data. `quality_ci combine` (and `account`, in a pull
+request) takes every part's share from a
 split that no carrier made (`validate`'s, see [What the coverage gate
 does](#what-the-coverage-gate-does); without one it collects the unsplit
 baseline itself) and requires each receipt to match. It also requires the
@@ -2473,6 +2545,19 @@ what it replaces, not by a run's time. The longest database test is now the
 closure one, hinted at 182 s since #3334; the longest test of all is a 214 s
 baseline case.
 
+[#4125](https://github.com/epiphany40223/parishkit/issues/4125) took on the
+teardown: only
+[the tables that hold rows](stewardship-database-tests.md#emptying-the-tables-after-a-test)
+are emptied. On a developer's Mac that took 13 ms a test instead of 137, but CI's
+machines gain more. In the full trial run 52288257261, which also checked every
+flush, the teardown of 11,705 tests took 2,415 s. In six runs before it, it took
+4,413 to 5,384 s, always 16 to 17.5 % of the time of set-up and tests; in the trial
+it was 8 %. At the trial's speed that is about 2,700 s, or 15 machine minutes a
+run. Compare the shares, not a run's total: the trial had slow machines, and its
+396 tests that never flush were slower by the same factor as the others. Without
+coverage measurement about 12 to 14 minutes should remain: the teardown is mostly
+PostgreSQL's work, so it hardly gets shorter. No run has had both yet.
+
 ### Refitting the hints
 
 After #3365 and #3374 the scheduling hints in `quality_sharding` no longer
@@ -2487,9 +2572,11 @@ kinds of hint were
 refitted. Hints only move tests between partitions and parts; every test
 still runs in exactly one of them.
 
-To measure again, pick three or four recent full runs whose
-`stewardship-postgresql-shard` jobs all succeeded, with the present test
-costs (a run whose failed jobs were re-run and then passed counts: the tool
+To measure again, pick three or four recent dispatched full runs (`jobs=all`)
+whose `stewardship-postgresql-shard` jobs all succeeded, with the present test
+costs. A pull request's run measures no coverage since
+[#4088](https://github.com/epiphany40223/parishkit/issues/4088), so its times
+are not comparable, and the tool refuses it (a run whose failed jobs were re-run and then passed counts: the tool
 reads only its latest attempt), and run
 `python -m parishkit.stewardship.quality_database_hints RUN_ID ...`
 ([#3400](https://github.com/epiphany40223/parishkit/issues/3400); add
@@ -2565,8 +2652,45 @@ last, and on a carrier its database partition.
 
 ### What the coverage gate does
 
-In a run that measured every test, `stewardship-postgresql` downloads the 33
-partitions' evidence after the last shard and runs `quality_ci combine`. It
+Every run of all database tests ends in `stewardship-postgresql`, which
+downloads the 33 partitions' evidence after the last shard. A full run then
+runs `quality_ci combine`: it proves that every test ran, then applies the
+coverage floors and writes the test map. A pull request measures no coverage
+([#4088](https://github.com/epiphany40223/parishkit/issues/4088)) and runs
+`quality_ci account`, which is the first half of `combine`, the same code:
+
+- there is exactly one receipt for each of the 33 partitions;
+- each receipt has the expected count, schema and place of the baseline
+  parts, and was made from this same source tree;
+- each partition's `tests.json` has the digest its receipt names, and holds
+  this job's own collection of the database tests, with exactly the
+  partition's share of it selected and completed;
+- each of the nine baseline parts ran its whole share of `validate`'s split
+  once, and the shares cover the whole baseline;
+- every partition is of the run's kind: `combine` refuses one without
+  coverage, so release evidence stays measured, and `account` one with it;
+  both refuse a selected one.
+
+Without coverage the 33 partitions no longer show that their measured files
+belong to the checkout, and nothing checks the floors; both need the
+measurement itself. Two more kinds of fault pass a pull request and fail the
+next full run, so look for them when only the full run fails: a test that
+imports the package from another place, such as a built archive, whose
+measured path `combine` refuses with no more than a `ValueError`
+(`coverage_paused` in `tests/stewardship/host/test_check_host.py` avoids it),
+and a test whose upper time limit holds only without the tracer, which makes
+tests take about 1.3 to 1.4 times as long. The same database tests took 0.71 and 0.76 of the time
+in two unmeasured runs, against eight measured ones.
+
+What makes a run measure is its event, not its branch: every dispatch with
+`jobs=all`, on `main`, a tag or any branch, measures. A pull request never
+does, whatever its labels (`ci: all-engines` and `ci: all-database` choose
+tests, not measurement) and whatever its branch, a release train's
+included. There is no merge queue, and the gate would fail for its event.
+"Re-run failed jobs" adds the new receipts to those the passed jobs left, and
+the checks above hold for them together.
+
+The rest of this section describes `combine`. It
 was usually the last job of a pull request to end
 ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)). In the 93
 pull request runs of 2026-12-14 to 17 that combined coverage, it took a
@@ -2624,7 +2748,9 @@ and adds a margin table for all its children to the job summary. The
 warning never fails the job; a child stopped at its deadline fails as before
 and has no row. When a warning appears, treat it as the retune signal the
 sections above describe (more partitions, parts or carriers, or refit
-hints), before a slower runner turns it into a failure.
+hints), before a slower runner turns it into a failure. Since
+[#4088](https://github.com/epiphany40223/parishkit/issues/4088) only full runs
+come near the limit, about one a night: read their job summaries.
 
 ### Migrated template database
 
@@ -2778,7 +2904,10 @@ does not establish a need to restart Chromium and Firefox for every scenario.
 
 Measure the resulting GitHub jobs before claiming a speedup. Do not substitute a
 longer timeout for a performance fix, share mutable database rows/roles between
-concurrent cases, or waive coverage to reduce elapsed time.
+concurrent cases, or lower a coverage floor to reduce elapsed time. Pull
+requests leave the measurement to full runs, which every release needs
+([what the gate checks](#what-the-coverage-gate-does)); nothing else may drop
+it.
 
 ## Relevance and repeated-bootstrap audit
 

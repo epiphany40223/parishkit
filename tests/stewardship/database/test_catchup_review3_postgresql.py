@@ -98,8 +98,8 @@ def test_worker_cannot_forward_family_coverage_to_a_restore_held_selection(
             )
             with (
                 task_login(ServiceRole.WORKER, exact=True),
-                work_transaction(),
                 pytest.raises(IntegrityError, match="Recovery replacement requires"),
+                work_transaction(),
             ):
                 prepare_batch(demand, execution.claim)
         assert not ScheduleRecoveryReplacement.objects.exists()
@@ -140,8 +140,8 @@ def test_coalesced_family_coverage_rejects_inconsistent_semantic_evidence(
         with task_login(ServiceRole.WORKER, exact=True):
             execution = claim_hint(**execution_arguments(demand))
             with (
-                work_transaction(),
                 pytest.raises(IntegrityError, match="exact semantic outcome"),
+                work_transaction(),
             ):
                 prepare_batch(demand, execution.claim)
     assert not ScheduleOccurrence.objects.exists()
@@ -165,8 +165,8 @@ def test_worker_receipt_cannot_leave_mail_pending_for_a_live_responder(
         prefix = harness.campaign.active_configuration_id.hex + ":"
         with (
             task_login(ServiceRole.WORKER, exact=True),
-            work_transaction(),
             pytest.raises(IntegrityError, match="Family receipt lacks"),
+            work_transaction(),
         ):
             CatchUpCheckpoint.objects.create(
                 demand=demand,

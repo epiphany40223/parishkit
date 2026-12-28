@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from parishkit.config import ConfigError
 from parishkit.email.google_workspace import xoauth2_string
+from parishkit.google.auth import require_token_answer
 
 from .accounts.integration_candidates import GOOGLE_TOKEN_URI, workspace_candidate
 from .accounts.provider_context import validated_context
@@ -46,6 +47,7 @@ def _credentials(value, settings, session):
         if url != GOOGLE_TOKEN_URI or method != "POST":
             raise ValueError("Unsupported token exchange.")
         response = session.request(method, url, data=body, headers=headers)
+        require_token_answer(response.status_code, response.content)
         return SimpleNamespace(
             status=response.status_code, data=response.content, headers=response.headers
         )

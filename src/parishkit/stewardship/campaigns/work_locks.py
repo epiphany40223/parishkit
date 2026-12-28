@@ -149,15 +149,32 @@ def export_transaction(campaign_id):
         yield
 
 
+def refuse_lost_transaction():
+    """Raise if the current transaction can only be rolled back (#4097).
+
+    A best-effort step catches its own error in a savepoint and lets its owner
+    go on. If the connection ended there, nothing of the whole transaction can
+    be stored, but Django ends such a block without any error, and the caller
+    would report a success. Call it last in a transaction with such a step.
+    It doesn't see a raw cursor's error caught without a savepoint.
+    """
+    if connection.needs_rollback:
+        raise transaction.TransactionManagementError(
+            "The transaction was lost in a step whose error was caught."
+        )
+
+
 @contextmanager
 def work_transaction(*, wait_seconds=None):
     """Compose one ordered short transaction, including inside an existing owner.
 
-    ``wait_seconds`` is ``lock_work_order``'s.
+    ``wait_seconds`` is ``lock_work_order``'s. A block that ends well although
+    its transaction is lost raises (``refuse_lost_transaction``).
     """
     with transaction.atomic():
         lock_work_order(wait_seconds=wait_seconds)
         yield
+        refuse_lost_transaction()
 
 
 @contextmanager

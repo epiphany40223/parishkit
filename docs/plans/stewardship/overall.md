@@ -173,6 +173,13 @@ correction tests replace complete CI on every intermediate push. Ready
 candidates still require the full suite, with no reduced coverage floor or
 missing browser/container/database scenarios. Optimize test setup and scheduling
 before resuming feature development; no live or retained database may be deleted.
+Since [#4088](https://github.com/epiphany40223/parishkit/issues/4088) only full
+runs check the coverage floor, not ready pull requests, and since
+[#4127](https://github.com/epiphany40223/parishkit/issues/4127) a ready pull
+request that changes only pages, help, documents and tests runs two of the
+eight operational scenarios
+([operations spec](../../specs/stewardship/operations/spec.md#automated-tests)).
+Decided by the Administrator on December 28, 2026.
 
 Human clarification, September 18, 2026: Pika's `--force-round` is authorized
 when its default round cap would prevent the required review rounds. Preserve

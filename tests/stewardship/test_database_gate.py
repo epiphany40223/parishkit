@@ -367,6 +367,8 @@ OPERATIONAL_TEST = (
     "test_complete_foundation_bootstrap_and_online_exclusion"
 )
 OPERATIONAL_LANES = ("LANE_1", "LANE_2")
+# The lanes of a pull request with two of the eight scenarios (#4127).
+TWO_LANES = ("TWO_LANE_1", "TWO_LANE_2")
 # Docker's default address pools, from which it gives networks with no
 # subnet of their own (application-egress, ingress, a restore's scratch
 # network), 172.17-172.31 and 192.168: a lane's own subnets must stay out
@@ -396,7 +398,20 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
     assert step["env"].keys() == {
         "PARISHKIT_RUN_RUNTIME_TESTS",
         *OPERATIONAL_LANES,
+        *TWO_LANES,
         "LANE_2_NETWORKS",
+        "EVENT",
+        "SCENARIOS",
+        "REASON",
+    }
+    assert step["env"]["EVENT"] == "${{ github.event_name }}"
+    for name in ("scenarios", "reason"):
+        assert step["env"][name.upper()] == (
+            f"${{{{ needs.decide.outputs.operational_{name} }}}}"
+        )
+    # The gate judges what the step says it ran.
+    assert operational["outputs"] == {
+        "scenarios": f"${{{{ steps.{step['id']}.outputs.ran }}}}"
     }
     assert step["env"]["PARISHKIT_RUN_RUNTIME_TESTS"] == "1"
     # Each lane names pytest's case ids; no case is in both lanes.
@@ -404,6 +419,9 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
     assert all(lanes)
     cases = [case for lane in lanes for case in lane]
     assert len(cases) == len(set(cases))
+    two = [step["env"][lane] for lane in TWO_LANES]
+    assert two == ["complete-True", "configured-False"]
+    assert set(two) < set(cases)
     # Lane 1 keeps the default subnets; lane 2's are valid runtime networks
     # that overlap neither those nor a network Docker allocates itself.
     backend, proxy, offline = step["env"]["LANE_2_NETWORKS"].split()
@@ -470,6 +488,7 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
         "CORE_RUN": "${{ needs.decide.outputs.compose }}",
         "OPERATIONAL_RUN": "${{ needs.decide.outputs.operational }}",
+        "OPERATIONAL_RAN": "${{ needs.stewardship-operational.outputs.scenarios }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
@@ -516,6 +535,8 @@ sed() {
   case "$*" in
     *"[$SED_FAILING] "*) cat > /dev/null; return 2 ;;
   esac
+  # A Mac's `sed -u` writes a line in pieces, so two lanes could mix (#4130).
+  if test "$1" = -u && test "$(uname)" = Darwin; then shift; set -- -l "$@"; fi
   command sed "$@"
 }
 """
@@ -541,6 +562,10 @@ def run_operational_step(tmp_path, failing="", solo="", sed_failing="", **lanes)
         "SOLO": solo,
         "SED_FAILING": sed_failing,
         **step["env"],
+        "GITHUB_OUTPUT": str(record / "output"),
+        "EVENT": "workflow_dispatch",
+        "SCENARIOS": "all",
+        "REASON": "of a test",
         **lanes,
     }
     log = tmp_path / "step.log"
@@ -588,6 +613,39 @@ def test_operational_lanes_run_at_once_and_both_must_pass(tmp_path, failing):
         assert f"[{name}] stub ran\n" in output
         code = 1 if name == failing else 0
         assert f"[{name}] END exit {code} after " in output
+
+
+@pytest.mark.parametrize(
+    ("event", "scenarios", "ran"),
+    [
+        ("pull_request", "two", "two"),
+        ("pull_request", "all", "all"),
+        ("pull_request", "", "all"),
+        ("pull_request", "Two", "all"),
+        # Even a wrong decision runs all eight for any other event.
+        ("workflow_dispatch", "two", "all"),
+        ("push", "two", "all"),
+    ],
+)
+def test_only_a_pull_request_runs_two_scenarios(tmp_path, event, scenarios, ran):
+    """The step runs what it says, in its log and its output (#4127)."""
+    step, record, status, output = run_operational_step(
+        tmp_path, EVENT=event, SCENARIOS=scenarios, REASON="x.py changed"
+    )
+    assert status == 0, output
+    lanes = [
+        step["env"][lane] for lane in (TWO_LANES if ran == "two" else OPERATIONAL_LANES)
+    ]
+    for number, lane in enumerate(lanes, 1):
+        arguments = (record / f"lane-{number}.args").read_text().splitlines()
+        assert [item for item in arguments if "::" in item] == [
+            f"{OPERATIONAL_TEST}[{case}]" for case in lane.split()
+        ]
+    assert (record / "output").read_text() == f"ran={ran}\n"
+    assert (
+        f"Operational scenarios: {ran} of the eight, because x.py changed\n" in output
+    )
+    assert f"Running: {' '.join(lanes)}\n" in output
 
 
 def test_a_failing_output_filter_fails_its_lane(tmp_path):
@@ -731,6 +789,8 @@ sed() {
   case "$*" in
     *"[$SED_FAILING] "*) cat > /dev/null; return 2 ;;
   esac
+  # A Mac's `sed -u` writes a line in pieces, so two lanes could mix (#4130).
+  if test "$1" = -u && test "$(uname)" = Darwin; then shift; set -- -l "$@"; fi
   command sed "$@"
 }
 """

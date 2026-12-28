@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.reports import export_tasks
+from parishkit.stewardship.reports import export_cleanup, export_tasks
 
 
 @pytest.fixture
@@ -52,6 +52,37 @@ def test_a_second_guard_stop_ends_the_retries(abandoned, count, action):
         assert plan.retry_seconds == export_tasks.MAX_RETRY_SECONDS
     elif count == 0:
         assert plan.retry_seconds == 60  # attempt 2's ordinary backoff
+
+
+def test_a_held_campaign_leaves_the_export_abandoned_quietly(abandoned, monkeypatch):
+    """The turns beside a preparation try it each minute: no error each time."""
+
+    def held(*args, **options):
+        """The campaign's work is held."""
+        raise PermissionError("Campaign reporting is currently unavailable.")
+
+    monkeypatch.setattr(export_tasks, "admit_campaign", held)
+    status, _ = abandoned
+    assert export_tasks.recover_export(status(1)) is None
+    assert export_tasks.recover_export(status(5)).action == "recovery_fail"
+
+
+def test_a_held_campaign_leaves_the_cleanup_abandoned_quietly(monkeypatch):
+    """The removal of an export's file waits for the hold's end alike."""
+
+    def held(*args, **options):
+        """The campaign's work is held."""
+        raise PermissionError("Campaign reporting is currently unavailable.")
+
+    attempt = SimpleNamespace(request=SimpleNamespace(campaign_id=uuid4()))
+    done = []
+    monkeypatch.setattr(export_cleanup, "_attempt", lambda status: attempt)
+    monkeypatch.setattr(export_cleanup, "_complete", lambda attempt: bool(done))
+    monkeypatch.setattr(export_cleanup, "admit_campaign", held)
+    status = SimpleNamespace(state="abandoned", attempt=1)
+    assert export_cleanup.recover_cleanup(status) is None
+    done.append(True)
+    assert export_cleanup.recover_cleanup(status).action == "recovery_complete"
 
 
 def test_the_attempt_limit_still_applies_without_guard_stops(abandoned):

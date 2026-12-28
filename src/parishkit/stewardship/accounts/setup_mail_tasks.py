@@ -1,5 +1,6 @@
 """Compiled setup-mail Task ownership; no scheduled Family-mail fulfillment."""
 
+from functools import partial
 from time import monotonic
 
 from django.db import connection, connections
@@ -10,6 +11,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.jobs.dispatch import Handler, RecoveryPlan
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.outcome_storage import store_outcome
 from parishkit.stewardship.jobs.ownership import lock_task_claim
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
@@ -212,7 +214,7 @@ def _execute(execution):
             return
     # A failure committing either receipt is left for journal/Task recovery.
     # In particular, never overwrite known acceptance if Task completion fails.
-    result = finish_submission(row.pk, execution.claim, outcome)
+    result = store_outcome(partial(finish_submission, row.pk, execution.claim, outcome))
     execution.transition(
         "complete" if result.state == "accepted" else "permanent_failure"
     )

@@ -18,9 +18,10 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection, connections
+from django.urls import reverse
 from django.utils.html import escape
 
-from parishkit.stewardship.accounts import configuration_models
+from parishkit.stewardship.accounts import change_waits, configuration_models
 from parishkit.stewardship.accounts import family_send_rest_commands as rests
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
@@ -53,6 +54,7 @@ from .campaign_builders import campaign_clock
 from .role_grants import web_login
 from .task_logins import task_login
 from .taskrun_builders import act
+from .test_delivery_resolution_postgresql import resolve
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -621,10 +623,12 @@ def test_an_email_not_sure_it_arrived_blocks_the_preview_and_the_confirmation(
     """The stopped send's first email is not sure it arrived: the line and
     the preview say to resolve it on Sent mail first, linked to its view.
     A confirmation of a preview made before an email became unsure is
-    refused, and nothing is recorded."""
+    refused, and nothing is recorded. The email's page names the way on when
+    nobody can tell (#4113): recorded as not sent with No, its Family gets
+    the new send too."""
     harness, path = families
     admin, _ = signed_in()
-    _, _, later = stopped_after_first(
+    provider, reached, later = stopped_after_first(
         harness, path, monkeypatch, provider=Provider(Status.UNKNOWN)
     )
     words = "1 email of this send is not sure it arrived. Resolve it on"
@@ -635,7 +639,28 @@ def test_an_email_not_sure_it_arrived_blocks_the_preview_and_the_confirmation(
         body = post(admin, action="rest_preview").content.decode()
         assert 'data-rest-blocked="unknown"' in body and words in body
         assert 'name="token"' not in body
-    assert not requested().exists()
+        assert not requested().exists()
+        unsure = emails_of(invitation()).get(state="delivery_unknown")
+        shown = admin.get(reverse("admin:delivery", args=[unsure.pk]))
+        assert "“No”: Send to the rest emails this Family too" in shown.content.decode()
+        resolve(
+            harness,
+            PortalUser.objects.get(email="admin@example.org"),
+            unsure,
+            "confirm_unsent",
+        )
+        token = token_of(post(admin, action="rest_preview"))
+        assert rests.binding(token)["families"] == EXTRA + 1
+        assert post(admin, action="rest_confirm", token=token).status_code == 200
+        assert install(harness, requested().get().pk).state == "applied"
+    provider.status = Status.ACCEPTED
+    with campaign_clock(later + timedelta(minutes=1)):
+        send_everything(harness, path)
+    again = emails_of(invitation())
+    assert again.count() == EXTRA + 1
+    assert again.get(family_id=reached).state == "delivered"
+    unsure.refresh_from_db()
+    assert unsure.state == "permanent_failure"
 
 
 def test_a_confirmation_after_an_email_became_unsure_is_refused(
@@ -1211,6 +1236,46 @@ def test_a_pending_change_to_the_email_refuses_send_to_the_rest(
         assert refused.status_code == 409
         assert escape(str(rests.CHANGE_WAITING)) in refused.content.decode()
     assert not requested().exists()
+
+
+def test_send_to_the_rest_says_that_another_change_waits(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A change of something else still waits: the preview says so above its
+    button, since Send to the rest is recorded behind it and then fails, with
+    nothing sent (#4103)."""
+    harness, path = families
+    admin, _ = signed_in()
+    _, _, later = stopped_after_first(harness, path, monkeypatch)
+    monkeypatch.setattr(change_waits, "WAITING_SECONDS", 0)
+    with campaign_clock(later):
+        body = post(admin, action="rest_preview").content.decode()
+        assert "data-review-earlier" not in body
+        parish = harness.service.store.active().document()["sections"]["parish"][0]
+        first = pending_change(
+            harness,
+            [
+                {
+                    "operation": "update",
+                    "section": "parish",
+                    "id": parish["id"],
+                    "values": {"name": "Another name"},
+                }
+            ],
+        )
+        body = post(admin, action="rest_preview").content.decode()
+        notice = body.index("data-review-earlier")
+        assert notice < body.index("data-rest-final")
+        assert "Choose Keep it stopped." in body[notice:]
+        token = token_of_body(body)
+        assert post(admin, action="rest_confirm", token=token).status_code == 200
+        rest = requested().get().pk
+        assert install(harness, first.request_id).state == "applied"
+        assert install(harness, rest).failure_code == "stale_base"
+        assert offer_state(admin.get(PAGE).content.decode()) == "ready"
 
 
 def test_pk_admin_post_sends_to_the_rest_as_the_page_does(

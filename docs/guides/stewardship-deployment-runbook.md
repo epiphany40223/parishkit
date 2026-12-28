@@ -2231,7 +2231,10 @@ What to watch after deploying it:
   `WARNING` is a late source heartbeat (usually a slow promotion), an
   `ERROR` means the worker stopped the source process's container.
 - The general queue still waits behind a long general task (a large export or
-  fact rebuild); only source work moved. A promotion can also briefly wait
+  fact rebuild); only source work moved. During the preparation of
+  invitations or reminders it doesn't wait: the worker runs the other jobs
+  [between the batches](../specs/stewardship/background-processing/spec.md#bulk-family-send).
+  A promotion can also briefly wait
   for, or delay, a general task's short write transaction (#147).
 - A hint delivered twice may be claimed by nobody the second time; the
   durable row decides, so this shows only as a skipped duplicate.
@@ -2666,7 +2669,7 @@ runbook,
 
 ### On a server with the updater
 
-No server has the updater yet. Look with
+Some servers have the updater, others don't. Look with
 `sudo ls /var/lib/parishkit-stewardship`: if that directory is missing, or
 holds none of `state.json`, `changing` and `handoff`, skip this section. The
 scripts do nothing differently there. An upgrade makes the directory with one
@@ -2699,8 +2702,13 @@ site for a person. It ends in one of these ways:
   "Nothing needs doing now"): the old release runs again. The updater goes back
   by itself only when the update failed with the site down, before it began
   to change the database and before the new release sent mail or ran a task.
-  That makes a new backup with its off-site copy first, so the site stays
-  down that much longer. Follow it in the newest
+  That makes a new backup first, so the site stays down that much longer. It
+  tries that backup's off-site copy for ten minutes at most, then goes on
+  without it. The last lines then say "Going back went on without an
+  off-site copy of its own new backup". The backup from the start of the update is, and
+  the [uploader's cron line](stewardship-backup-runbook.md#the-uploaders-cron-line)
+  copies the new one once the internet works: check on System health that it
+  did. Follow it in the newest
   `/var/log/stewardship-rollback-*.log`; the newest
   `/var/log/stewardship-upgrade-*.log` says why the update failed. The
   Administrators are told once. The failed release is not tried again by
@@ -2719,8 +2727,10 @@ site for a person. It ends in one of these ways:
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
   If they say that going back was begun but did not finish, two transcripts
-  count: the rollback's and the update's. Going back needs the internet, for
-  its backup's off-site copy: if that is bad and will not be back soon, see
+  count: the rollback's and the update's. If they say that the newest backup is
+  not off-site yet, going back went on without that copy, and failed for
+  another reason. A `--resume` and a rollback by hand still need the internet:
+  if that is bad and will not be back soon, see
   [A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
   If the rollback's log says that a setting "is not kept", a `--resume` does
   not bring it back either: see **Failed, and rolled back** above.
@@ -3353,7 +3363,9 @@ The rollback was first rehearsed on a test server on December 24 and 25,
 ([its rules](../specs/host-tooling/spec.md#stewardship)), but that one keeps
 the export download window and the bulk send batch. A rollback by hand keeps
 neither: each comes from the deployment YAML or is the default (60 minutes,
-20 messages), and later upgrades do not bring the old value back.
+20 messages), and later upgrades do not bring the old value back. The
+updater's also goes on when its backup's off-site copy fails. A rollback by hand
+does not: if the site is down and the internet is bad, use the next section.
 
 ### A site that is down while the internet is bad
 

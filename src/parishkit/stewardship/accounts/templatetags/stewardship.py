@@ -1316,7 +1316,7 @@ class ButtonNode(template.Node):
 
 
 # The arguments {% reviewapply %} takes; every one is optional.
-REVIEW_APPLY_ARGUMENTS = frozenset({"id", "url", "action", "confirm"})
+REVIEW_APPLY_ARGUMENTS = frozenset({"id", "url", "action", "confirm", "change"})
 
 
 @register.tag
@@ -1347,8 +1347,10 @@ def reviewapply(parser, token):
     (``data-pk-confirm``: ``privileged``, ``irreversible``,
     ``acknowledgement`` or ``destructive``, as Email Ministry leaders'
     Apply, whose email cannot be recalled; the admin-automation spec's
-    "Command-line confirmation"). Only hidden
-    fields go between the tags: the script moves them, and anything else
+    "Command-line confirmation"). ``change=True`` says that Apply records a
+    settings change, which the installer then applies in its turn: while an
+    earlier change waits, the answer says so (``earlier_change``, #4103). Only
+    hidden fields go between the tags: the script moves them, and anything else
     would be lost from the dialog's body.
     """
     arguments = {}
@@ -1360,6 +1362,43 @@ def reviewapply(parser, token):
     nodelist = parser.parse(("endreviewapply",))
     parser.delete_first_token()
     return ReviewApplyNode(arguments, nodelist)
+
+
+@register.simple_tag(takes_context=True)
+def earlierchange(context, rest=False):
+    """``earlier_change`` where no {% reviewapply %} draws it: the review of a
+    new key, whose Apply posts the page's own form, and Send to the rest's
+    preview (``rest``), which has other buttons."""
+    return earlier_change(context, rest=rest)
+
+
+def earlier_change(context, *, rest=False):
+    """The review's notice that an earlier change still waits, or "" (#4103).
+
+    It names that change, what it waits for, and what to do, since this one
+    fails if it is applied now (``change_waits.waiting_change``). The dialog's
+    script moves it to the top of the review. ``rest`` words it for Send to the
+    rest. Nothing is said without a signed-in reader (a unit test). The page's
+    request is found as ``_viewer_allows`` finds it.
+    """
+    from parishkit.stewardship.accounts.change_waits import waiting_change
+    from parishkit.stewardship.accounts.policy import Capability, allows
+
+    request = getattr(context, "request", None) or context.get("request")
+    reader = getattr(request, "principal", None)
+    wait = waiting_change(reader.identity) if reader else None
+    if wait is None:
+        return ""
+    return mark_safe(  # noqa: S308 -- a template's own escaped output.
+        render_to_string(
+            "stewardship/review-earlier-change.html",
+            {
+                "wait": wait,
+                "may_settle": allows(reader, Capability.BACKGROUND_WORK),
+                "rest": rest,
+            },
+        )
+    )
 
 
 class ReviewApplyNode(template.Node):
@@ -1386,8 +1425,9 @@ class ReviewApplyNode(template.Node):
         request = context.get("request")
         url = values.get("url") or (request.get_full_path() if request else "")
         return format_html(
-            '<form{} method="post" action="{}" data-review-apply-form{}>{}'
+            '{}<form{} method="post" action="{}" data-review-apply-form{}>{}'
             '<input type="hidden" name="action" value="{}">{}</form>',
+            earlier_change(context) if values.get("change") else "",
             format_html(' id="{}"', values["id"]) if values.get("id") else "",
             url,
             format_html(' data-pk-confirm="{}"', values["confirm"])
