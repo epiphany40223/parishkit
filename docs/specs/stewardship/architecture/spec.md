@@ -334,7 +334,12 @@ Administration authentication uses Google through django-allauth with OAuth
 authorization code flow, state, nonce, and PKCE. Only a Google-verified email is
 accepted. The stable Google `sub` identifies the external account; normalized
 email is re-evaluated against the current Admin portal users on every login
-and privileged request. Password, recovery, signup, and non-Google authentication endpoints
+and privileged request. Google's identity token must carry Google's RS256
+signature, this site's client as its audience, Google as its issuer and the
+sign-in's own nonce. Its times (`iat`, `exp`, and `nbf` if present) may differ
+from the server's clock by up to 60 seconds, as in Sync
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)): the library
+allows no difference, so that a clock one second slow refused everybody. Password, recovery, signup, and non-Google authentication endpoints
 are disabled. The only exception is the
 [local test sign-in](../local-environment/spec.md#local-test-sign-in), which
 exists only in the LOCAL deployment profile. An
@@ -379,6 +384,16 @@ an address that reached its ten gets no callback through, whoever sends it. A
 callback reaches Google only with the one-use state of an initiation, so each
 account tried uses up one initiation, counted at the address that made it. The
 deployment-wide detector counts signed-but-denied callbacks too.
+
+A callback refused only for the time in its token counts nowhere
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)): neither
+toward its address's ten nor in the detector. The server's clock is at fault,
+and with it off every sign-in is refused, so ten tries would lock the network
+out as well. This opens no way to guess: the signature is checked before the
+times, so only a token that Google signed gets there, and each try used up one
+counted initiation. It leaves the anonymous `admin_login_denied` sample and one
+WARNING in the process log, `sign_in_refused_for_clock`
+([categories](../../../guides/stewardship-operational-alerts.md#process-log-warning-categories)).
 
 Somebody who goes Back to Google's list of accounts and chooses again sends a
 state that is already used up

@@ -164,7 +164,7 @@ def test_download_form_queues_each_format_from_a_protected_capture(
         assert response.status_code == 200
         assert not any(note in body for note in NOTES)
         if format == "csv":
-            rows = list(csv.reader(io.StringIO(body.decode())))
+            rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
             assert rows[0][:4] == ["Year", "Day 1", "Days", "Families on the day"]
             table = {row[0]: dict(zip(rows[0], row, strict=True)) for row in rows[1:]}
             current = table[next(name for name in table if "(so far)" in name)]

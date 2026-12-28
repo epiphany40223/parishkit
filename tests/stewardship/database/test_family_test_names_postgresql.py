@@ -122,7 +122,7 @@ def test_a_retained_export_renders_and_downloads_from_its_page(
         response, payload = search(browser, download, {})
     assert response.status_code == 200
     # Exactly the table, as the XLSX and PDF (#966): no metadata columns.
-    rows = list(csv.reader(io.StringIO(payload.decode())))
+    rows = list(csv.reader(io.StringIO(payload.decode("utf-8-sig"))))
     assert rows == [["Family", "Family DUID"], ["Example", "1"], ["", "999999"]]
 
 

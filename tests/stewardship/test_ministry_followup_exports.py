@@ -208,7 +208,7 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
     assert joined["Known primary Family address"] == (
         "1 Example Street\nExampleton, IN 46000"
     )
-    assert (joined["Gender"], joined["Age"]) == ("Female", "41")
+    assert (joined["Gender"], joined["Age"]) == ("Female", 41)
     assert joined["Current Ministry role"] == ""
     assert joined["Last contact"] == CONTACTED.astimezone(CHICAGO)
     # A leave has its role and the packet's email and phones, no join details.
@@ -461,7 +461,7 @@ def test_an_undecided_request_reads_to_review_in_every_format(reader):
     ]
     output = io.BytesIO()
     render_information(built, output, format="csv")
-    lines = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    lines = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert [line[column] for line in lines[1:]] == decisions
     output = io.BytesIO()
     render_information(built, output, format="xlsx")
@@ -565,7 +565,7 @@ def test_the_csv_is_exactly_the_table():
     """One header row, then one row a request, as every export's CSV."""
     output = io.BytesIO()
     render_information(document(), output, format="csv")
-    lines = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    lines = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert lines[0] == list(HEADINGS) and len(lines) == 5
     # No cell holds a request's submission time (2026-10-13).
     assert not any("2054-10-05" in cell for line in lines[1:] for cell in line)

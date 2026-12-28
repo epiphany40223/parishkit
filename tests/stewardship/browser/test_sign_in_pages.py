@@ -407,7 +407,7 @@ def test_a_busy_starts_link_opens_the_sign_in_page(page, component_origin):
     assert asked[1:] == [("POST", "/admin/login"), ("GET", "/admin/login")]
 
 
-@pytest.mark.parametrize("kind", ["no_access", "unfinished", "rate_limited"])
+@pytest.mark.parametrize("kind", ["no_access", "unfinished", "clock", "rate_limited"])
 def test_a_refused_pages_reload_never_sends_the_callback_again(
     page, component_origin, kind
 ):

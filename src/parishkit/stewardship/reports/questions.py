@@ -18,7 +18,6 @@ choice that the parish has removed since, which only a Testing answer can hold, 
 Everything is read in Python by the web login, in one statement for all Families.
 """
 
-import csv
 import io
 import re
 from collections import Counter
@@ -35,7 +34,7 @@ from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.snapshot_names import name_rows
 from parishkit.stewardship.source.source_status import NOT_IN_PARISHSOFT
 from parishkit.stewardship.web import dates
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 
 from . import testing_files
@@ -342,13 +341,14 @@ def file_rows(rows, zone, *, time_text=None):
 
 def answers_csv(rows, zone, *, testing=False):
     """The rows as CSV: one header row, then the table."""
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(HEADINGS)
-    writer.writerows(
-        [csv_cell(value) for value in line] for line in file_rows(rows, zone)
-    )
-    return testing_files.marked_csv(buffer.getvalue().encode("utf-8"), testing)
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        writer.writerow(HEADINGS)
+        writer.writerows(
+            [csv_cell(value) for value in line] for line in file_rows(rows, zone)
+        )
+    return buffer.getvalue()
 
 
 def answers_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False):

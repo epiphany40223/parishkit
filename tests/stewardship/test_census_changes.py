@@ -30,6 +30,7 @@ from parishkit.stewardship.reports.census_worklist import notice_name, worklist_
 from parishkit.stewardship.responses.refresh_checks import CheckState
 
 from .census_factory import SUBMITTED, address, row, shape
+from .spreadsheet_rows import assert_same_rows
 
 # Two email addresses as they are stored, and as Staff must type them.
 STORED = "a@example.org, b@example.org"
@@ -733,7 +734,7 @@ def test_csv_follows_the_page_column_order_in_the_chosen_zone():
     then Submitted and the latest resolution's three columns (#528), times
     in the chosen zone."""
     result = select(rows(), CensusQuery(), administrator=False)
-    text = census_csv(result, ZoneInfo("America/Chicago")).decode()
+    text = census_csv(result, ZoneInfo("America/Chicago")).decode("utf-8-sig")
     table = list(csv.reader(io.StringIO(text)))
     assert tuple(table[0]) == HEADINGS
     assert HEADINGS[:2] == ("Family", "ParishSoft status")
@@ -752,7 +753,7 @@ def test_downloads_put_a_missing_family_s_status_in_its_own_column():
     words in ParishSoft status, never the words in place of a name (#1216)."""
     result = {"rows": [shape(row(family_name=None)), shape(row(id="2"))]}
     zone = ZoneInfo("UTC")
-    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode())))
+    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode("utf-8-sig"))))
     assert [line[:3] for line in table] == [
         ["Family", "ParishSoft status", "Family DUID"],
         ["", "Not in ParishSoft", "7001"],
@@ -784,7 +785,7 @@ def test_downloads_put_a_member_s_status_beside_who(status, words):
     )
     result = {"rows": [left, shape(row(id="3", member_status="current")), family]}
     zone = ZoneInfo("UTC")
-    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode())))
+    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode("utf-8-sig"))))
     assert [line[3:6] for line in table] == [
         ["Who", "Member's ParishSoft status", "Member DUID"],
         ["Pat Sample", words, "41"],
@@ -813,7 +814,7 @@ def test_downloads_word_member_duid_as_the_page_does():
     family = row(id="3", entity_kind="family", entity_key="7001", field="home_address")
     result = {"rows": [shape(item) for item in (row(), proposed, family)]}
     zone = ZoneInfo("UTC")
-    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode())))
+    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode("utf-8-sig"))))
     assert [line[5] for line in table] == ["Member DUID", "41", "New Member", ""]
     sheet = workbook(result, zone)["Census changes"]
     assert sheet.max_column == len(HEADINGS)
@@ -901,8 +902,9 @@ def test_xlsx_report_information_states_what_the_pdf_frame_states():
 def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
     """One column set in every format (#966): CSV, XLSX and the PDF cards.
 
-    The XLSX cells are the CSV's; the PDF cards have the same headings and
-    values, only its Submitted time worded in the parish's date format.
+    The XLSX cells are the CSV's, but for a time, a date cell (#4067); the
+    PDF cards have the same headings and values, only its Submitted time worded
+    in the parish's date format.
     """
     zone = ZoneInfo("America/Chicago")
     # A formula-like name: the CSV guards it with an apostrophe, the XLSX
@@ -912,15 +914,11 @@ def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
         row(id="todo", handling="manual", field="suffix", family_name="=1+2")
     )
     result = select(given, CensusQuery(), administrator=False)
-    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode())))
+    table = list(csv.reader(io.StringIO(census_csv(result, zone).decode("utf-8-sig"))))
     book = workbook(result, zone)
-    sheet = [
-        ["" if value is None else value for value in values]
-        for values in book["Census changes"].iter_rows(values_only=True)
-    ]
     assert "'=1+2" in [values[0] for values in table]
     table = [[cell.removeprefix("'") for cell in values] for values in table]
-    assert sheet == table
+    assert_same_rows(book["Census changes"], table, zone)
     formula_like = [
         cell
         for values in book["Census changes"].iter_rows()
@@ -980,7 +978,7 @@ def test_shape_reads_the_latest_resolution():
     )
     assert shown["status_label"] == "Entered by hand"
     assert shown["resolution_at"] == when
-    text = census_csv({"rows": [shown]}, ZoneInfo("UTC")).decode()
+    text = census_csv({"rows": [shown]}, ZoneInfo("UTC")).decode("utf-8-sig")
     line = list(csv.reader(io.StringIO(text)))[1]
     assert line[13:] == [
         "staff@example.org",

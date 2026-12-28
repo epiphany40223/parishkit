@@ -111,7 +111,11 @@ Admin recovery of expired-file housekeeping is a separate operational workflow
 defined by [export cleanup recovery](../background-processing/spec.md#export-cleanup-recovery),
 not a permission granted by ordinary report access.
 
-CSV is UTF-8 with CRLF-compatible output, and is exactly the report's
+CSV is UTF-8 with CRLF-compatible output. Every CSV download starts with UTF-8's
+byte-order mark, once, before anything else (`web/exports.py`, `csv_writer`): without
+it Excel on Windows garbles accented names when the file is opened by double-click. A
+program reads the file as `utf-8-sig`. A stored export made earlier stays as it is
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). A CSV is exactly the report's
 table: one header row, then one row per record, with the same columns as the
 XLSX table and the PDF
 ([#966](https://github.com/epiphany40223/parishkit/issues/966)). Report
@@ -124,6 +128,11 @@ counted choice is the exception: its CSV opens with the file's
 formula-significant characters are neutralized, except canonical money
 amounts (below). XLSX uses freeze panes,
 filters, meaningful widths, types, repeated print headings, and no macros.
+XLSX dates and times are
+[native dates](../ui-conventions/spec.md#date-format), except
+[System logs'](../ui-conventions/spec.md#downloaded-files), and a column is wide enough for
+every number and date in it, which Excel would otherwise show as `####`
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
 XLSX money is a number cell with the dollar format `"$"#,##0.00`, so staff can
 sum it, and a negative amount shows as `-$50.00`. Each value is built exactly
 from whole cents and stored as a spreadsheet number (an IEEE double), which is
@@ -134,7 +143,10 @@ money is the
 canonical amount: a plain signed decimal with two places, such as `1234.50`
 or `-50.00`, with no dollar sign, thousands separator or formula-guard
 apostrophe, so spreadsheets and scripts read it as a number; unavailable
-money stays the word and an absent amount stays blank (#388 L5). PDF money
+money stays the word and an absent amount stays blank (#388 L5). The
+[Pledges](#pledges) list's CSV is a recorded exception: its amounts are the page's
+text, such as `$1,200.00`
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). PDF money
 is the page's text, such as `$1,234.50`. PDF
 uses parish branding, report-request/data-as-of time, page numbers, repeated
 table headings, and legible landscape layout where needed. The participation
@@ -251,7 +263,7 @@ sheet still says whom it is about (#1841). Styling never changes a cell's
 value or type. Every report workbook's document properties (Excel's File > Info) name its report as its
 PDF's page title does and "ParishKit Stewardship" as its author. Its
 creation time is a queued report's request time, or the download time of
-Limitations and Census changes, as its PDF's is, so a retried rendering
+Pledges, Limitations and Census changes, as its PDF's is, so a retried rendering
 states the same time; System logs, which has no PDF, also states its
 download time. The
 [past-campaign archive workbook](../campaign-history/spec.md#archive-workbook-format) is not a
@@ -3777,7 +3789,8 @@ the changes the parish added among their Family's, every format with the page's 
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)), audited with
 a count like the other report downloads. The PDF has a
 [record card](#file-design) for each change, titled by its Family, its times in
-the parish's date format; CSV and XLSX give them in ISO 8601. A card gives, in this
+the parish's date format; the CSV gives them in ISO 8601 and the XLSX as native
+dates. A card gives, in this
 order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
 Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
 decision, then the ParishSoft statuses.
@@ -5003,8 +5016,12 @@ section is the page.
   enter, Share methods to enter, ParishSoft annual pledge, Stage, Decision,
   Entered by, Entered at, Submitted, Last decision, Last decision at and
   Note (#2177 added the two share-method columns). Money keeps
-  its cents. The three "to enter" columns are filled only for To enter by hand,
-  Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
+  its cents. In the XLSX the four amounts are number cells, blank where there is no
+  amount; a Family that cannot contribute has those words in Annual pledge. Its
+  "Report information" sheet states what the PDF's page frame does, with the time
+  zone of its times
+  ([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). The three
+  "to enter" columns are filled only for To enter by hand, Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
   nothing is to be entered. ParishSoft annual pledge is the latest refresh
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's

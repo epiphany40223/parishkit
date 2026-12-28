@@ -63,7 +63,7 @@ def test_the_download_says_a_family_left_the_campaign(monkeypatch):
     monkeypatch.setattr(limitation_views, "link_families", left)
     result = {"members": [member], "families": [family], "contributions": [giving]}
     lines = limitation_views.export_body(7, result, "csv", ZoneInfo("UTC"))
-    lines = lines.decode().splitlines()
+    lines = lines.decode("utf-8-sig").splitlines()
     assert read == [(7, 3)]
     found = [line for line in lines if line.startswith(("Pat,", '"Example, Pat"'))]
     assert len(found) == 3

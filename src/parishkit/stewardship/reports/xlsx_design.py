@@ -19,7 +19,8 @@ changed value.
 """
 
 import io
-from datetime import UTC
+from datetime import UTC, date
+from decimal import Decimal
 from functools import cache
 from typing import NamedTuple
 
@@ -49,7 +50,7 @@ BAND_FILL = PatternFill("solid", fgColor=BAND, bgColor=BAND)
 RULE_BORDER = Border(bottom=Side("thin", color=_color("border")))
 
 # Fitted column widths (in characters) stay within these limits; longer
-# text wraps at the maximum. Only the first rows are measured, which is
+# text wraps at the maximum. Only the first rows' text is measured, which is
 # plenty to size a column and keeps large workbooks fast.
 MIN_WIDTH = 8
 MAX_WIDTH = 60
@@ -91,7 +92,17 @@ def _length(value):
         return 0
     if hasattr(value, "year"):
         return 19  # a date-time in Excel's built-in format
+    if isinstance(value, Decimal):
+        return len(f"{value:,.2f}") + 1  # an amount, as MONEY_FORMAT shows it
     return max(len(line) for line in str(value).split("\n"))
+
+
+def _must_fit(value):
+    """Whether Excel shows ``####`` for ``value`` in too narrow a column.
+
+    It does for a number or a date; text only wraps or runs on.
+    """
+    return isinstance(value, int | Decimal | date)
 
 
 def style_table(
@@ -105,8 +116,9 @@ def style_table(
     """Style one table whose headings are in ``header_row``; data below it.
 
     ``widths`` maps a heading to a fixed width for known long-text columns;
-    every other column fits its heading and its first ``SAMPLE_ROWS`` values
-    within ``MIN_WIDTH``..``MAX_WIDTH``. A column that hits the maximum wraps.
+    every other column fits its heading, its first ``SAMPLE_ROWS`` values and
+    every number and date (``_must_fit``) within ``MIN_WIDTH``..``MAX_WIDTH``.
+    A column that hits the maximum wraps.
     ``title`` (the report name) goes in the printed page header.
     """
     widths = widths or {}
@@ -122,11 +134,14 @@ def style_table(
         heading.alignment = HEADER_ALIGNMENT
         width = widths.get(heading.value)
         if width is None:
+            values = (
+                (row, sheet.cell(row, column).value)
+                for row in range(header_row + 1, last_row + 1)
+            )
             sample = (
-                sheet.cell(row, column).value
-                for row in range(
-                    header_row + 1, min(last_row, header_row + SAMPLE_ROWS) + 1
-                )
+                value
+                for row, value in values
+                if row <= header_row + SAMPLE_ROWS or _must_fit(value)
             )
             # Bold headings run wider; their words may still wrap.
             longest = max(

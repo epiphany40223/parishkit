@@ -612,7 +612,7 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
     """
     link_families(campaign_id, result["rows"])
     if fmt == "csv":
-        return testing_files.marked_csv(census_csv(result, zone), testing)
+        return census_csv(result, zone, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()

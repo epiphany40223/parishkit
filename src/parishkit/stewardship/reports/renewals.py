@@ -66,7 +66,6 @@ Members reported gone, one of the rosters and one of the Members, the last
 two over every snapshot the responses were checked against and the current one.
 """
 
-import csv
 import io
 import json
 from collections import Counter
@@ -105,7 +104,7 @@ from parishkit.stewardship.source.version_models import (
     SnapshotRoster,
 )
 from parishkit.stewardship.web import dates
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 from parishkit.stewardship.workflows.models import (
     ACCEPTED_OUTCOMES,
@@ -921,13 +920,14 @@ def file_rows(rows, zone, *, time_text=None):
 
 def renewals_csv(rows, zone, *, testing=False):
     """The rows as CSV: one header row, then the table (reports spec, #966)."""
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(HEADINGS)
-    writer.writerows(
-        [csv_cell(value) for value in line] for line in file_rows(rows, zone)
-    )
-    return testing_files.marked_csv(buffer.getvalue().encode("utf-8"), testing)
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        writer.writerow(HEADINGS)
+        writer.writerows(
+            [csv_cell(value) for value in line] for line in file_rows(rows, zone)
+        )
+    return buffer.getvalue()
 
 
 def summary_line(rows):

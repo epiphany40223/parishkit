@@ -14,10 +14,10 @@ restricted download login. Production exports' own tests pass unedited.
 """
 
 # ruff: noqa: F811 -- imported fixtures are injected by pytest name.
-
 import io
 import json
 import re
+from codecs import BOM_UTF8
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import partial
@@ -305,7 +305,7 @@ def test_the_review_lists_download_the_rehearsals_answers(found, google):
             response, body = search(admin, reverse(f"admin:{name}"), form)
             assert response.status_code == 200, (name, body)
             assert f'filename="{stem}-testing-2' in response["Content-Disposition"]
-            assert body.startswith(MARK + b"\r\n"), name
+            assert body.startswith(BOM_UTF8 + MARK + b"\r\n"), name
             assert words in body, name
             for other in (b"1111", b"3333", EARLIER.encode(), LIVE.encode()):
                 assert other not in body, (name, other)
@@ -368,7 +368,7 @@ def test_a_ministry_leaders_testing_file_keeps_published_contacts(
     browser, *_ = leader(harness, google)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = search(browser, route, step_one)
-        assert response.status_code == 200 and body.startswith(MARK)
+        assert response.status_code == 200 and body.startswith(BOM_UTF8 + MARK)
         assert "-testing-" in response["Content-Disposition"]
         assert EMAIL.encode() not in body and b"Not published" in body
         # Their Ministry's join, not the other Ministry's leave.

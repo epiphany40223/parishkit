@@ -192,6 +192,7 @@ def test_family_and_admin_refusals_take_their_own_base():
         ("wrong_codes", 'class="notice notice-warning" role="status"'),
         ("unavailable", 'class="notice notice-warning" role="status"'),
         ("unfinished", 'class="notice notice-warning" role="status"'),
+        ("clock", 'class="notice notice-warning" role="status"'),
         ("busy", 'class="notice notice-warning" role="status"'),
         ("rate_limited", 'class="notice notice-warning" role="status"'),
         ("", 'class="notice notice-warning" role="status"'),

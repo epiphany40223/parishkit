@@ -17,7 +17,6 @@ A campaign that doesn't ask about Ministries has the Families' answers only
 ``no_ministries``, and the page and its files then say nothing about them.
 """
 
-import csv
 import io
 import json
 import logging
@@ -42,7 +41,7 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
-from parishkit.stewardship.web.exports import csv_cell
+from parishkit.stewardship.web.exports import csv_cell, csv_writer
 
 from . import testing_files
 from .information_rendering import xlsx_cell
@@ -394,13 +393,15 @@ def export_tables(result, zone, *, time_text=iso_time):
     """Two plain tables (Members, then Families) with localized timestamps.
 
     ``time_text`` words each Submitted time already placed in
-    ``zone``: ISO 8601 for CSV and XLSX, the parish's compact date format
-    for the PDF. Every format reads these same rows (#966).
+    ``zone``: ISO 8601 for the CSV, the parish's compact date format for the
+    PDF. None (the XLSX) keeps it a time, which ``xlsx_cell`` writes as a date
+    cell (#4067). Every format reads these same rows (#966).
     """
 
     def instant(value):
         """Show each response time in the requested display timezone."""
-        return time_text(value.astimezone(zone))
+        local = value.astimezone(zone)
+        return local if time_text is None else time_text(local)
 
     members = [
         (
@@ -433,21 +434,22 @@ def export_tables(result, zone, *, time_text=iso_time):
     return members, families
 
 
-def limitations_csv(result, zone):
+def limitations_csv(result, zone, *, testing=False):
     """One CSV: the Member table, a blank line, then the Family table.
 
     Only the Family table in a campaign without Ministries (#3895).
     """
     members, families = export_tables(result, zone)
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    if not result.get("no_ministries"):
-        writer.writerow(MEMBER_HEADINGS)
-        writer.writerows([csv_cell(value) for value in row] for row in members)
-        writer.writerow([])
-    writer.writerow(FAMILY_HEADINGS)
-    writer.writerows([csv_cell(value) for value in row] for row in families)
-    return buffer.getvalue().encode("utf-8")
+    buffer = io.BytesIO()
+    with csv_writer(buffer) as writer:
+        testing_files.open_csv(writer, testing)
+        if not result.get("no_ministries"):
+            writer.writerow(MEMBER_HEADINGS)
+            writer.writerows([csv_cell(value) for value in row] for row in members)
+            writer.writerow([])
+        writer.writerow(FAMILY_HEADINGS)
+        writer.writerows([csv_cell(value) for value in row] for row in families)
+    return buffer.getvalue()
 
 
 def report_information(
@@ -478,7 +480,9 @@ def report_information(
 
 
 def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
-    """A literal-text sheet each for Members and Families, then report information.
+    """A sheet each for Members and Families, then report information.
+
+    Text is literal and Submitted a date cell.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
     as for ``limitations_pdf``; the "Report information" sheet and the
@@ -490,7 +494,7 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
 
     from .xlsx_design import describe, style_information, style_table
 
-    members, families = export_tables(result, zone)
+    members, families = export_tables(result, zone, time_text=None)
     sheets = [("Families", FAMILY_HEADINGS, families)]
     if result.get("no_ministries"):
         members = None

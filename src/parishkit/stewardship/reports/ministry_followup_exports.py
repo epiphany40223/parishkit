@@ -238,7 +238,8 @@ def _contact_values(details, action):
         phone,
         "\n".join(details["address_lines"]) or UNAVAILABLE,
         details["gender"] or UNAVAILABLE,
-        f"{details['age']:,}" if details["age"] is not None else UNAVAILABLE,
+        # A number, so the XLSX's cell is one (#4067).
+        details["age"] if details["age"] is not None else UNAVAILABLE,
         "",
     )
 
@@ -319,8 +320,8 @@ def queue_document(
     file, whose report details leave out ``LEADER_LEAVES_OUT`` (#2406).
     ``testing`` says the requests are a Testing rehearsal's, which every
     file then says (``testing_files``, #3151).
-    Every value is text or an aware time placed in ``zone``, so the CSV,
-    XLSX and PDF writers render the same cells.
+    Every value is text, an age or an aware time placed in ``zone``, so the
+    CSV, XLSX and PDF writers render the same cells.
     """
 
     def instant(value):

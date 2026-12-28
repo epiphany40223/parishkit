@@ -164,7 +164,8 @@ def ministry_document(payload, parameters, *, parish_name, requested_at, timezon
             common
             + (
                 gender_word(item["gender"]) or "Unavailable",
-                f"{item['age']:,}" if item["age"] is not None else "Unavailable",
+                # A number, so the XLSX's cell is one (#4067).
+                item["age"] if item["age"] is not None else "Unavailable",
                 "Not published"
                 if item["email_visibility"] == "not_published"
                 else emails or "Unavailable",

@@ -14,6 +14,8 @@ TEXTS = {
     b"perhaps by other people. We didn't check your code.",
     "unavailable": b"Sign-in is temporarily unavailable. Please try again later.",
     "unfinished": b"Signing in with Google didn't complete.",
+    "clock": b"The date and time on this site's server don't match Google's, so "
+    b"signing in with Google didn't complete.",
     "busy": b"Sign-in is busy right now. Wait a few seconds, then try again.",
     "rate_limited": b"Too many sign-in attempts. Wait ten minutes, then try again.",
 }
@@ -67,6 +69,7 @@ def test_admin_default_text_and_retry_route_are_unchanged():
         ("", ("danger", "alert", "error")),
         ("no_access", ("danger", "alert", "error")),
         ("unfinished", ("danger", "alert", "error")),
+        ("clock", ("danger", "alert", "error")),
         ("unavailable", ("warning", "status", "warning")),
         ("busy", ("warning", "status", "warning")),
         ("rate_limited", ("warning", "status", "warning")),
@@ -426,9 +429,9 @@ def test_no_denial_page_carries_the_google_account_guidance():
     The no-access page has its own wording with the verified address.
     """
     marker = b"Sign in with the email address the parish gave access to"
-    for kind in set(TEXTS) - {"busy", "rate_limited", "unfinished"}:
+    for kind in set(TEXTS) - {"busy", "rate_limited", "unfinished", "clock"}:
         assert marker not in login_denial(status=403, kind=kind).content
-    for kind in ("unfinished", "busy", "rate_limited", "unavailable", ""):
+    for kind in ("unfinished", "clock", "busy", "rate_limited", "unavailable", ""):
         assert marker not in login_denial(admin=True, kind=kind).content
 
 
@@ -456,7 +459,7 @@ def test_each_sign_in_refusal_says_which_kind_it_is():
 
 
 # The refusals that a reload can't help, or would count again (#4017).
-SPENT = ("no_access", "unfinished", "rate_limited")
+SPENT = ("no_access", "unfinished", "clock", "rate_limited")
 FIFTEEN = b"Too many sign-in attempts. Wait fifteen minutes, then try again."
 
 

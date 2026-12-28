@@ -496,6 +496,7 @@ def test_the_ungated_error_page_keeps_the_level_in_the_classic_notice():
         (429, "busy"),
         (429, "rate_limited"),
         (403, "unfinished"),
+        (403, "clock"),
         (403, ""),
     ],
 )

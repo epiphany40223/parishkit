@@ -750,7 +750,7 @@ def test_export_downloads_filtered_entries_as_csv_or_json_lines(auth_service, go
     assert response.status_code == 200
     assert response["Content-Type"] == "text/csv"
     assert "attachment" in response["Content-Disposition"]
-    lines = response.content.decode().splitlines()
+    lines = response.content.decode("utf-8-sig").splitlines()
     assert lines[0].startswith("Time,Source,Level,Type,Actor,Actor identifier")
     assert any(",ERROR,task_failed," in line for line in lines)
     assert not any(",WARNING," in line for line in lines)
@@ -1414,7 +1414,7 @@ def test_activity_groups_list_their_own_audit_and_operational_types(
         assert listed_types(linked) == expected
         # Both downloads hold exactly the page's entries.
         csv_file = export(browser, every | {"activity": "parishsoft"})
-        rows = list(csv.DictReader(io.StringIO(csv_file.content.decode())))
+        rows = list(csv.DictReader(io.StringIO(csv_file.content.decode("utf-8-sig"))))
         assert [row["Type"] for row in rows] == expected
         lines = export(browser, every | {"activity": "parishsoft", "format": "jsonl"})
         records = [json.loads(line) for line in lines.content.decode().splitlines()]
@@ -1532,7 +1532,7 @@ def test_refused_input_lists_only_the_refusal_entries(auth_service, google):
         assert listed_types(alone) == []
         assert b"This activity is made of operational entries only" in alone.content
         csv_file = export(browser, every | {"activity": "refused_input"})
-        rows = list(csv.DictReader(io.StringIO(csv_file.content.decode())))
+        rows = list(csv.DictReader(io.StringIO(csv_file.content.decode("utf-8-sig"))))
         assert [row["Type"] for row in rows] == expected
         lines = export(
             browser, every | {"activity": "refused_input", "format": "jsonl"}

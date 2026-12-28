@@ -107,7 +107,8 @@ says which Families get each.
 
 Tick **Include mailing columns** and choose **Apply filters**. The list keeps
 only the Families that get their invitation by post, with each one's addressee
-and mailing address. The export is then a mail-merge file.
+and mailing address. The export is then a mail-merge file. Choose XLSX for
+the mail merge: when Excel opens a CSV, it drops the zeros at the start of a ZIP code.
 
 These are the campaign Families that no Family head's valid email reaches and
 that have a usable mailing address. While the box is ticked,

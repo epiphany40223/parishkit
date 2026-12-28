@@ -36,7 +36,7 @@ HEADER_LINES = 4
 
 def csv_table(data):
     """A participation CSV's text after its header block: the table."""
-    lines = data.decode().split("\r\n")
+    lines = data.decode("utf-8-sig").split("\r\n")
     assert [line.split(",")[0] for line in lines[:3]] == [
         "Report",
         "Families counted",

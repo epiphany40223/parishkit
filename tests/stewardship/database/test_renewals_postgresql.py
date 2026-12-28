@@ -531,7 +531,7 @@ def test_downloads_carry_the_rows(response_service, google, settings):
             'filename="stewardship-memberships-to-renew-'
             in (response["Content-Disposition"])
         )
-        lines = body.decode().splitlines()
+        lines = body.decode("utf-8-sig").splitlines()
         assert lines[0] == (
             "Family,Family DUID,Member,Member DUID,Ministry,Status,Role,"
             "End date in ParishSoft,Answered"

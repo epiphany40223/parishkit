@@ -255,7 +255,8 @@ def test_the_export_renders_csv_and_xlsx_through_the_shared_renderer():
 
     output = io.BytesIO()
     timeline_pdf.render_timeline(document(), output, format="csv")
-    assert output.getvalue().startswith(b"When,What happened,Details")
+    opening = output.getvalue().decode("utf-8-sig")
+    assert opening.startswith("When,What happened,Details")
     output = io.BytesIO()
     timeline_pdf.render_timeline(document(), output, format="xlsx")
     assert output.getvalue().startswith(b"PK")

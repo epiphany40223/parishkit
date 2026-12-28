@@ -251,7 +251,7 @@ def test_complete_columns_and_csv_privacy(action):
     assert report.item_count == len(report.rows) == 52
     output = io.BytesIO()
     render_information(report, output, format="csv")
-    rows = list(csv.reader(io.StringIO(output.getvalue().decode())))
+    rows = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     # Exactly the table (#966): headings, then one row per result.
     assert len(rows) == 53 and tuple(rows[0]) == report.headings
     assert "hidden" not in output.getvalue().decode()
@@ -444,7 +444,7 @@ def test_same_named_new_members_are_numbered_in_form_order(action):
     assert [row[column] for row in report.rows] == labels
     output = io.BytesIO()
     render_information(report, output, format="csv")
-    text = output.getvalue().decode()
+    text = output.getvalue().decode("utf-8-sig")
     assert [row[column] for row in list(csv.reader(io.StringIO(text)))[1:]] == labels
     output = io.BytesIO()
     render_information(report, output, format="xlsx")

@@ -710,7 +710,12 @@ off. The page names the cause in plain language. The process log's
 WARNING `task_failed` line with `failure_kind` `backup_offsite_failed`
 carries only the category, as `drive_failure` (`authorization` for a
 missing Drive scope, `api_disabled`, `not_found`, `permission`,
-`credential`, `verification`, `unavailable` or `unexpected`).
+`credential`, `verification`, `unavailable` or `unexpected`). When Google
+refused the copy because the server's date and time are wrong, it is
+`unavailable` too, and one more line names `failure_kind`
+`google_refused_for_clock`
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)): correct the
+time and leave the key alone.
 
 Before uploading a set, the copy checks each sealed file against the
 SHA-256 the set's manifest recorded when it was written. A set that no

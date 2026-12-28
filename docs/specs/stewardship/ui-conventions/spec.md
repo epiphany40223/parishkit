@@ -7544,7 +7544,10 @@ Recorded exceptions to the rule above:
   (Administrator decision, 2026-10-11, on
   [#966](https://github.com/epiphany40223/parishkit/issues/966)). Its CSV
   and XLSX headings are still plain names; JSON Lines
-  keeps program keys.
+  keeps program keys. Its XLSX keeps each Time as ISO 8601 text, where every other
+  list has [native dates](#date-format), because Excel's built-in date format shows no
+  seconds and a log needs them
+  ([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
 - **Ministry requests, Export these requests:** the worklist's columns and
   the roster-entry ones, then each request's contact details from its request
   page (Email, Phones, Known primary Family address, Gender, Age, Current
