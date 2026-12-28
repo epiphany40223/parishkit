@@ -914,7 +914,7 @@ def _refused_for_good(store, request, refusals):
     if (
         now - first >= REFUSED_SECONDS
         and _selected_over(store) is None
-        and _status(request).state in {"validating", "prepared"}
+        and _status(request).state in {"validating", "prepared", "yaml_activated"}
     ):
         return True
     _refused.clear()
