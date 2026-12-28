@@ -22,7 +22,7 @@ applied. From the command line a removal's Apply needs --yes (``confirm``).
 {% else %}<p class="notice">{% blocktranslate with slot=review.label %}This image is uploaded but not yet in use. Apply the change to use it as: {{ slot }}.{% endblocktranslate %}</p>
 <figure>{% themepair of=review.slot %}<img src="{% url 'admin:branding_asset' review.asset.pk %}" alt="{{ review.label|scheme_alt:scheme }}" width="{{ review.asset.width }}" height="{{ review.asset.height }}" class="branding-preview artwork-{{ review.asset.label }}">{% endthemepair %}<figcaption>{{ review.asset.width|number }} × {{ review.asset.height|number }} {% translate "pixels" %}</figcaption></figure>
 <p>{% translate "Uploads that are never applied are discarded after a day." %}</p>{% endif %}
-{% url 'admin:artwork_settings' as apply_url %}{% if review.removing %}{% firstof "destructive" as confirm_kind %}{% endif %}{% reviewapply id="artwork-review-apply" url=apply_url confirm=confirm_kind %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
+{% url 'admin:artwork_settings' as apply_url %}{% if review.removing %}{% firstof "destructive" as confirm_kind %}{% endif %}{% reviewapply id="artwork-review-apply" url=apply_url confirm=confirm_kind change=True %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
 <input type="hidden" name="slot" value="{{ review.slot }}">{% if not review.removing %}
 <input type="hidden" name="bundle" value="{{ review.bundle }}">{% endif %}{% endreviewapply %}
 </div>

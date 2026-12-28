@@ -69,6 +69,8 @@ Users, and ``LEADERS_TAB`` and ``EMAILS_TAB`` after it the other two
   the request's own refusal (``APPLY_REFUSAL``), as a self-demotion is.
   ``NEW_REFUSED_FORM`` serves ``REVIEW_INVALID``'s page as a page of its
   own (#3073).
+- ``NEW_BEHIND``: New user whose Review (``REVIEW_BEHIND``) says that an
+  earlier change still waits (#4103).
 - ``NEW_LEADS_NONE``: New user whose Review (``REVIEW_LEADS_NONE``) says that
   the new Ministry leader's address leads nothing (#4054); ``NO_CAMPAIGN_LIST``:
   Users with no campaign that asks about Ministries, so nobody to import.
@@ -97,6 +99,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from django import forms
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.change_waits import EarlierChange, MailWait
 from parishkit.stewardship.accounts.leader_email_views import (
     IMPORTED,
     NO_CAMPAIGN,
@@ -161,6 +164,8 @@ NAMES_TAKEN = "/user-names-taken"
 REVIEW_POST = "/user-new/review"
 REVIEW_LEADS_NONE = "/user-new/review-leads-none"
 NEW_LEADS_NONE = "/user-new-leads-none"
+REVIEW_BEHIND = "/user-new/review-behind"
+NEW_BEHIND = "/user-new-behind"
 NO_CAMPAIGN_LIST = "/users-no-campaign"
 REVIEW_INVALID = "/user-new/review-invalid"
 REVIEW_STALE = "/user-new/review-stale"
@@ -561,6 +566,18 @@ def components(context, admin):
         "stewardship/user-review.html",
         {"change": change, "lines": [], "preview": "synthetic-preview"},
     )
+    # The notice as the review's Apply form draws it for a signed-in reader.
+    waiting = MailWait(
+        1,
+        "/live-change-email",
+        earlier=EarlierChange(
+            datetime(2026, 12, 28, 15, 42, tzinfo=UTC), url="/live-change-first"
+        ),
+    )
+    notice = render_to_string(
+        "stewardship/review-earlier-change.html", {"wait": waiting, "may_settle": True}
+    )
+    behind_review = review.replace("<form", f"{notice}<form", 1)
     (leads_none,), _patch = plan_changes(
         records,
         [{"email": "n@example.org", "name": "Smith, Ann", "role": "ministry_leader"}],
@@ -742,6 +759,7 @@ def components(context, admin):
         NEW_INVALID: _entry(values, records, post=REVIEW_INVALID),
         NEW_STALE: _entry(values, records, post=REVIEW_STALE),
         NEW_LEADS_NONE: _entry(values, records, post=REVIEW_LEADS_NONE),
+        NEW_BEHIND: _entry(values, records, post=REVIEW_BEHIND),
         **_pages(
             NO_CAMPAIGN_LIST,
             values | {"leaders_no_campaign": True},
@@ -877,6 +895,7 @@ def components(context, admin):
             ),
             REVIEW_POST: (200, None, review),
             REVIEW_LEADS_NONE: (200, None, leads_none_review),
+            REVIEW_BEHIND: (200, None, behind_review),
             EDIT_REVIEW: (200, None, edit_review),
             PLEDGES_REVIEW: (200, None, pledges_review),
             REVIEW_INVALID: (

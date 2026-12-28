@@ -1,0 +1,13 @@
+{% load i18n static %}{% comment %}
+  A review's notice that an earlier change still waits (#4103), drawn by
+  the reviewapply tag (change=True) and moved to the top of the review by
+  ui-v1.js, where it describes the dialog; the earlierchange tag draws it
+  for a new key, and for Send to the rest (``rest``). A change recorded now
+  fails once the earlier one is applied, so the notice says what to do
+  instead. One recorded after that need not fail, so it never says that this
+  change can't be applied. Apply
+  stays: the earlier change may yet fail, and this one is then applied. Its
+  links open a new tab, since leaving the page would lose what was typed. The
+  way back is by the menu: a corrected email has a new address of its own.
+{% endcomment %}<div class="notice notice-warning" id="review-earlier-change" data-review-earlier><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% include "stewardship/earlier-change.html" with change=wait.earlier new_tab=True %} {% translate "is still waiting to be applied." %}{% include "stewardship/earlier-change-reason.html" %}{% if may_settle and wait.unsettled %} <a href="{{ wait.url }}" target="_blank" rel="noopener">{% blocktranslate trimmed count counter=wait.unsettled %}Open the email{% plural %}Open these emails{% endblocktranslate %}<span class="visually-hidden"> {% translate "(new tab)" %}</span></a>{% elif may_settle and wait.known and wait.pausable %} {% url 'admin:delivery_control' as pause_url %}{% blocktranslate trimmed %}To have it applied sooner, <a href="{{ pause_url }}" target="_blank" rel="noopener">pause mail<span class="visually-hidden"> (new tab)</span></a>.{% endblocktranslate %}{% endif %}</p>
+<p>{% if rest %}{% translate "If you send it to the rest now, that fails once the earlier change is applied, and no email goes out. Choose Keep it stopped. When the earlier change is finished, choose Send to the rest again." %}{% else %}{% translate "If you apply this one now, it fails once the earlier one is applied. Choose Cancel and copy what you entered. When the earlier change is finished, open the page again from the menu and make this change again." %}{% endif %}</p></div></div>

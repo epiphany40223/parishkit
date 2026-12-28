@@ -199,8 +199,9 @@ def load_web_application(configuration, lease):
         ) from None
 
 
-def next_configuration_request():
-    """Select one resumable intent by its latest append-only checkpoint."""
+def configuration_queue():
+    """The ids of the resumable intents, by their latest append-only checkpoint,
+    in the order the installer takes them."""
     from django.db.models import OuterRef, Subquery
 
     from .accounts.request_models import (
@@ -221,8 +222,12 @@ def next_configuration_request():
         )
         .order_by("created_at", "pk")
         .values_list("pk", flat=True)
-        .first()
     )
+
+
+def next_configuration_request():
+    """Select one resumable intent: the oldest."""
+    return configuration_queue().first()
 
 
 # The longest gap between an idle installer's full passes (#639). The cheap

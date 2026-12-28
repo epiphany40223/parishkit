@@ -30,5 +30,5 @@ minutes, as every review does.
 {% if change.removes_administrator %}<p class="notice">{% translate "This person is no longer an Administrator from their next request." %}</p>{% endif %}
 {% if change.grants_pledges %}{# Granting the Family pledges designation (#3018) says what it shows, on New and Edit alike. #}<p class="notice notice-warning" id="user-review-pledges"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "This person will see each Family's pledge amounts, frequencies and share methods, Family codes and Open form." %}</span></p>{% endif %}
 {% if leads_none %}<p class="notice" id="user-review-leads-none">{% translate "In the latest ParishSoft data, this address leads none of this campaign's Ministries, so this person would see no requests. ParishSoft says who leads: give them a leader role there, with this address, then refresh." %}</p>{% endif %}
-{% url 'admin:users' as apply_url %}{% reviewapply id="user-review-apply" url=apply_url %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
+{% url 'admin:users' as apply_url %}{% reviewapply id="user-review-apply" url=apply_url change=True %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>
