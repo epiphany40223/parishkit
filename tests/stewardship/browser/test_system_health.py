@@ -29,6 +29,7 @@ from .system_health_components import (
     BACKUP_PREVIEW,
     BACKUP_REQUESTED,
     BACKUP_SIGNED_OUT,
+    CLOCK,
     DATED,
     DEBUG_LIVE,
     DEBUG_PAGE,
@@ -722,6 +723,29 @@ def test_fewer_families_are_a_warning_with_both_counts(
     expect(problem).to_contain_text("120 fewer Families")
     expect(problem).to_contain_text("1,380 now, 1,500 before.")
     expect(problem.get_by_role("link")).to_have_text("Refresh from ParishSoft")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # As in the speed's test: axe measures only what the top bar leaves.
+    page.evaluate("scrollTo(0, 0)")
+    assert _axe(page, axe_source) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_a_clock_set_back_says_by_how_much_and_when_work_goes_on(
+    page, component_origin, axe_source, width, scheme
+):
+    """#4141: Version and services is an Error, open, and its longest sentence fits,
+    with a local time that has its year."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + CLOCK)
+    expect(_word(page, "version")).to_have_text("Error")
+    problem = _band(page, "version").locator('[data-problem="clock_set_back"]')
+    expect(problem).to_be_visible()
+    expect(problem).to_contain_text("went back by about 3 days")
+    expect(problem).to_contain_text("Don't just wait that long")
+    when = problem.locator("time[data-local-instant]")
+    expect(when).to_have_text(re.compile(r"\b20\d\d\b.*\d:\d\d [AP]M"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # As in the speed's test: axe measures only what the top bar leaves.
     page.evaluate("scrollTo(0, 0)")

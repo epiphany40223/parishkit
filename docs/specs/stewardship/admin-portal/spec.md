@@ -15028,7 +15028,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the server's disk is nearly full (`disk_nearly_full`, [#3768](https://github.com/epiphany40223/parishkit/issues/3768)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | the server's disk is low (`disk_low`); an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the server's disk is nearly full (`disk_nearly_full`, [#3768](https://github.com/epiphany40223/parishkit/issues/3768)); the server's clock was set back (`clock_set_back`, [#4141](https://github.com/epiphany40223/parishkit/issues/4141)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | the server's disk is low (`disk_low`); an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
 
 **Take a backup now** and **Turn off debug logging** have regions that are
 always drawn, whatever the tile's state, and never removed. Take a backup
@@ -15220,6 +15220,19 @@ in registry order, so the page and Home cannot disagree.
   - The page itself writes no log entry and opens no incident; only a reading
     that fails has a line, in web's process log. It ends once enough space is
     free.
+- **The server's clock was set back**
+  ([#4141](https://github.com/epiphany40223/parishkit/issues/4141)).
+  `clock_set_back` ("The server's clock was set back") is an error while its
+  [incident](../background-processing/spec.md#the-servers-clock-was-set-back)
+  is open, listed after the disk. The sentence says by about how many minutes
+  (from two hours on: hours; from two days on: days), and asks first for the server
+  operator to check the server's date and time. Then it says what holds if they are
+  wrong (no sign-in with Google, email can be refused, correct them) and if they are
+  right (when queued work and email start again), after a step of more than a day
+  that waiting is not enough, and that the Family form keeps working.
+  - Both figures come from one query, made only while the incident is open. Once
+    the clock has caught up the line is gone, up to a minute before the incident
+    ends.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to

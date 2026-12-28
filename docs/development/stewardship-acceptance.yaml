@@ -306,6 +306,7 @@ sections:
     "How an incident ends": [BG-10]
     "Mail that waits for a person": [BG-10]
     "Families lost in a refresh": [BG-10]
+    "The server's clock was set back": [BG-10]
     "The server's updates": [BG-10]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]

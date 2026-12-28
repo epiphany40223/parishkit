@@ -89,6 +89,32 @@ has the rules. For operators:
   with `mrkdwn: false`. If it can't be tapped, check that the bare address can
   still be read and copied, and report it on the issue.
 
+## The server clock was set back
+
+This alert comes when the server's clock went back by more than five minutes
+([rules](../specs/stewardship/background-processing/spec.md#the-servers-clock-was-set-back)).
+Nothing needs restarting. Don't change times in the database.
+
+1. Check the time now, as the backup runbook's
+   [Check the host's clock](stewardship-backup-runbook.md#check-the-hosts-clock)
+   describes.
+2. **The time is wrong:** nobody can sign in to the Admin portal with Google, and
+   Google can refuse all email. Correct it at once, also during a send. Turn time
+   synchronization on (`sudo timedatectl set-ntp true`), then check again.
+3. **The time is wrong, and the server has no time service:** install one if you
+   can. Otherwise set the time by hand from a clock you trust
+   (`sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS'`, in the server's own time
+   zone), then check again. If somebody is still signed in, pause campaign mail
+   first and resume it after. If nobody is, don't wait for that. A time that is
+   too early makes the queued work wait longer.
+4. **The time is right:** the clock was ahead before, and has been corrected.
+   Leave it. Queued work and email start again at the time that System health
+   shows. Find out why the clock was ahead: often a virtual machine takes its time
+   from its host.
+5. **The time is right, and the wait is longer than a day:** queued email would go
+   out far too late. Pause campaign mail, and open a new issue that says how long
+   the wait is. Nothing on the server shortens it.
+
 ## Process-log warning categories
 
 Some advice is logged as a WARNING in the process log only, as a failure
@@ -137,7 +163,8 @@ category on a reviewed event, and never opens an incident or sends mail:
   then. One line for each email or request refused so. The
   "Email sending failed" and "Off-site backup copy failed" alerts open as for
   any outage. Google refuses the alert's own email too, so until the time is
-  right it reaches people only in Slack and on the Admin pages.
+  right it reaches people only in Slack and on the Admin pages. If the clock went
+  back, see [The server clock was set back](#the-server-clock-was-set-back).
 - `sign_in_refused_for_clock` (on `unstructured_log_suppressed`,
   [#4066](https://github.com/epiphany40223/parishkit/issues/4066)): an Admin
   sign-in was refused because the server's date and time differ from Google's
@@ -145,7 +172,8 @@ category on a reviewed event, and never opens an incident or sends mail:
   `error_class` says which way: `jwt.exceptions.ImmatureSignatureError` when
   the server's clock is behind, `jwt.exceptions.ExpiredSignatureError` when it
   is ahead by more than an hour. On the server, `timedatectl` shows the time
-  and whether it is synchronized; correct it. Nothing needs restarting.
+  and whether it is synchronized; correct it. Nothing needs restarting. If the
+  clock went back, see [The server clock was set back](#the-server-clock-was-set-back).
 - `sign_in_failed_at_google` (on `unstructured_log_suppressed`,
   [#4105](https://github.com/epiphany40223/parishkit/issues/4105)): an Admin
   sign-in didn't finish because Google didn't answer the server, or answered
@@ -165,6 +193,11 @@ category on a reviewed event, and never opens an incident or sends mail:
   takes, so [later ones wait or are lost](../specs/stewardship/background-processing/spec.md#the-servers-updates).
   No ordinary updater makes so many: look at the server's clock and at the
   update log on the server.
+- `server_clock_set_back` (on `unstructured_log_suppressed`,
+  [#4141](https://github.com/epiphany40223/parishkit/issues/4141)): the
+  worker found the server's clock more than five minutes behind the last task
+  that ended. `elapsed_seconds` is by how much. One line for each
+  [alert](#the-server-clock-was-set-back).
 
 ## Checkpoints
 

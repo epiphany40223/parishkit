@@ -911,6 +911,9 @@ FROZEN = {
     "0292_clock_set_back.sql": (
         "4dacf2200f8d0569c4cbb89461bf99a7d116c921a77db5cf2eafc94443c44506"
     ),
+    "0295_clock_alert.sql": (
+        "40025a90b9d16bb8fc9f3b8ab8ed8c018e3acbfe29b7a71576f5efb88e84996d"
+    ),
 }
 
 

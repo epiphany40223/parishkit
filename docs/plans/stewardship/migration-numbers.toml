@@ -482,3 +482,9 @@ number = 292
 issue = 4106
 branch = "pr/clock-set-back"
 status = "reserved"
+
+[[reservation]]
+number = 295
+issue = 4141
+branch = "pr/clock-alert"
+status = "reserved"

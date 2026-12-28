@@ -1339,6 +1339,8 @@ below holds only while the clock reads earlier than the stored time:
 Work that waits for a stored time still waits until the clock has reached it:
 a task queued or put off before the step, a task whose worker was lost, and the
 report totals ([#4141](https://github.com/epiphany40223/parishkit/issues/4141)).
+The Administrators are
+[told of the step](../background-processing/spec.md#the-servers-clock-was-set-back).
 
 #### Derived fact retention
 

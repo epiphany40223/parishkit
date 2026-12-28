@@ -94,6 +94,9 @@ PROVIDER_FAILURE_INCIDENT = "source_refresh_failed"
 # Read with them too: its problem is listed only with its counts, which are
 # read while it is open (``_families_lost``, #4052).
 FAMILIES_LOST_INCIDENT = "families_lost"
+# Likewise: by how much and until when is read while it is open
+# (``_clock_set_back``, #4141).
+CLOCK_INCIDENT = "clock_set_back"
 # The operator runbooks the page links, in the public repository's guides.
 RUNBOOKS = {
     "deployment": (
@@ -145,6 +148,8 @@ REGISTRY = {
     # The server's disk (#3768), before the services that a full one stops.
     NEARLY_FULL: ("version", "error"),
     LOW: ("version", "warning"),
+    # The server's clock was set back, so queued work and email wait (#4141).
+    CLOCK_INCIDENT: ("version", "error"),
     "not_running": ("version", "error"),
     "not_reported": ("version", "error"),
     # A Family's submit ended in an internal error (#3317).
@@ -415,7 +420,8 @@ class Problem:
     links. For ``family_pages_slow`` (#3802) ``detail`` is the slow step,
     "form" or "submit", or "both". ``disk`` is the ``DiskSpace`` whose
     figures the disk's two sentences state (#3768). ``lost`` is the
-    ``FamiliesLost`` whose counts ``families_lost``'s sentence states (#4052).
+    ``FamiliesLost`` whose counts ``families_lost``'s sentence states (#4052),
+    and ``clock`` the ``ClockSetBack`` of ``clock_set_back``'s (#4141).
     """
 
     kind: str
@@ -433,6 +439,7 @@ class Problem:
     task_id: str | None = None
     disk: DiskSpace | None = None
     lost: object = None
+    clock: object = None
 
     @property
     def names(self):
@@ -484,6 +491,7 @@ class Problem:
             "send_emails_failed": _("email failed before it was sent"),
             NEARLY_FULL: _("The server's disk is nearly full"),
             LOW: _("The server's disk is filling up"),
+            CLOCK_INCIDENT: _("The server's clock was set back"),
             "not_running": _("%(name)s not running"),
             "not_reported": _("%(name)s not reporting"),
             "source_failing": _("ParishSoft could not be reached"),
@@ -902,6 +910,7 @@ def find_problems(
     disk=None,
     backup_bytes=None,
     families_lost=None,
+    clock_set_back=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -937,7 +946,8 @@ def find_problems(
     which is no problem. ``disk`` is the server's ``DiskSpace`` (#3768), None or
     without figures when it could not be read, which is no problem either, and
     ``backup_bytes`` the newest backup's size, which an update needs room for.
-    ``families_lost`` is the ``FamiliesLost`` while its incident is open (#4052).
+    ``families_lost`` is the ``FamiliesLost`` while its incident is open (#4052),
+    and ``clock_set_back`` likewise the ``ClockSetBack`` (#4141).
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -986,6 +996,10 @@ def find_problems(
     disk_kind = None if disk is None else disk.state(backup_bytes)
     if disk_kind is not None:
         problems.append(Problem(disk_kind, disk=disk))
+    if clock_set_back is not None:
+        problems.append(
+            Problem(CLOCK_INCIDENT, at=clock_set_back.until, clock=clock_set_back)
+        )
     # Stopped processes are stated from the most recent report among them.
     problems += _grouped(
         "not_running",
@@ -2000,6 +2014,7 @@ def health_params():
             *INCIDENTS,
             PROVIDER_FAILURE_INCIDENT,
             FAMILIES_LOST_INCIDENT,
+            CLOCK_INCIDENT,
         ],
         "workgroup_key": EVIDENCE_KEY,
         "source_failures": [event.value for event in FAILURE_EVENTS],
@@ -2608,7 +2623,8 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
     from the applied configuration, so none costs a query, but the loaded
     ParishSoft organization's name, read only while a refused organization
     is open (#1554), the counts of Families lost in a refresh, read only while
-    that is (#4052), and the Family form's speed and the server's disk, which
+    that is (#4052), by how much the clock was set back, likewise (#4141), and
+    the Family form's speed and the server's disk, which
     are not in the database (``_speed``, ``_disk``). A configured
     backup key that cannot be read raises ``ConfigError`` (the page's 503),
     unless ``key_fallback``: Home then lists ``backup_key_unchecked``.
@@ -2647,6 +2663,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "disk": _disk(),
         "backup_bytes": facts.backup_bytes,
         "families_lost": _families_lost(facts.incidents, now),
+        "clock_set_back": _clock_set_back(facts.incidents, now),
     }
 
 
@@ -2683,6 +2700,16 @@ def _families_lost(incidents, now):
     if FAMILIES_LOST_INCIDENT not in incidents:
         return None
     return current_loss(now)
+
+
+def _clock_set_back(incidents, now):
+    """By how much the clock was set back and until when, while that incident is
+    open, else None (#4141). One query, and only then."""
+    from .jobs.clock_health import shown_step
+
+    if CLOCK_INCIDENT not in incidents:
+        return None
+    return shown_step(incidents[CLOCK_INCIDENT], now)
 
 
 def offsite_set_up(configuration):

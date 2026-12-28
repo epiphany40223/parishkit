@@ -1,5 +1,6 @@
 """Bounded, fenced intake of critical logs from Python and SQL domain producers."""
 
+from datetime import UTC, datetime
 from functools import partial
 from uuid import UUID, uuid5
 
@@ -22,6 +23,7 @@ from parishkit.stewardship.source.health import (
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .backup_health import needs_backup_observation, observe_backup_health
+from .clock_health import finished_after, needs_clock_observation, observe_clock
 from .disk_health import needs_disk_observation, observe_disk
 from .dispatch import Handler, RecoveryPlan
 from .due_work_health import needs_due_work_observation, observe_due_work_health
@@ -64,8 +66,8 @@ BATCH_SIZE = 50
 HEALTH_CHECKS = {
     "source_health_check": (Event.SOURCE_INVALID, "CRITICAL"),
     "mail_health_check": (Event.TASK_FAILED, "ERROR"),
-    # Also the checks of ``incident_ends`` and ``families_lost``, and an entry
-    # that could not be taken in, which need no word of their own.
+    # Also the checks of ``incident_ends``, ``families_lost`` and ``clock_health``,
+    # and an entry that could not be taken in, which need no word of their own.
     "due_work_health_check": (Event.TASK_FAILED, "ERROR"),
     "backup_health_check": (Event.TASK_FAILED, "ERROR"),
     "web_health_check": (Event.TASK_FAILED, "ERROR"),
@@ -83,8 +85,17 @@ def pending_logs():
 
 
 def _minute_key(now):
-    """The intake key for ``now``'s minute: one intake task per clock minute."""
-    return uuid5(NAMESPACE, str(int(now.timestamp()) // 60))
+    """The intake key for ``now``'s minute: one intake task per clock minute.
+
+    After the clock was set back its minutes come again, and each has its task
+    already: intake, and so every alert, would stop until the clock has caught up
+    (#4141). So the key then also holds how many tasks ended later than this minute,
+    a number that a further step back changes again. The next minute doesn't count:
+    a task may end in it between two reads of the clock.
+    """
+    minute = int(now.timestamp()) // 60
+    later = finished_after(datetime.fromtimestamp((minute + 2) * 60, UTC))
+    return uuid5(NAMESPACE, f"{minute}:{later}" if later else str(minute))
 
 
 def produce_collection(guard):
@@ -120,6 +131,7 @@ def produce_collection(guard):
             and not needs_disk_observation()
             and not needs_failed_send_observation()
             and not needs_incident_ends()
+            and not needs_clock_observation()
         ):
             return ()
         key = _minute_key(database_now())
@@ -280,6 +292,7 @@ def _execute(execution, read_disk):
             take_page(list(newest.order_by("-created_at", "-pk")[:BATCH_SIZE])[::-1])
             report("due_work_health_check", failure)
         for check, observe in (
+            ("due_work_health_check", observe_clock),
             ("source_health_check", observe_source_health),
             # Not source health's word, whose CRITICAL entry reads as a failed
             # refresh: this judges refreshes that worked (#4052).

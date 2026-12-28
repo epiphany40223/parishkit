@@ -878,6 +878,8 @@ FAMILY_SEARCH = (
 # which 0161's rerun brings back older, so it runs again last.
 # 0292 (#4106) creates nothing: it replaces six row guards, of which 0231's rerun
 # brings the form guard back older, so it runs again last.
+# 0295 (#4141) creates nothing: it replaces 0288's kinds and words, whose rerun
+# knows no clock that was set back, so it runs again whole, after it.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3674,6 +3676,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_accounts", "0053_clock_set_back")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0295 (#4141): 0288's rerun knows no clock that was set back.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_jobs", "0061_clock_alert")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

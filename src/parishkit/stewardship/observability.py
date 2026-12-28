@@ -302,6 +302,9 @@ class FailureKind(StrEnum):
     # (#4066, google.auth.refused_request_times): this server's clock is wrong.
     # WARNING, process log only, for each email or Drive request refused so.
     GOOGLE_CLOCK = "google_refused_for_clock"
+    # The server's clock was set back (#4141, jobs/clock_health.py). WARNING,
+    # process log only, once for each alert; ``elapsed_seconds`` is by how much.
+    CLOCK_SET_BACK = "server_clock_set_back"
 
 
 # The off-site copy's Drive failure categories, mirroring
