@@ -94,14 +94,19 @@ Family gets no reminder.
    Yes to "Send it again?". If you choose No, the Family doesn't get it, unless
    the email's text is corrected or you choose
    [Send to the rest](help:mail-queue#stop).
-5. If nobody can tell, leave it, unless mail is paused or halted, a corrected text
-   waits, or you need Send to the rest: this email then holds up the others. For a
-   corrected text, pause mail first, or the old text can go out. Answer "It was
-   not sent", then Yes. At worst, the Family gets the email twice.
+5. If nobody can tell about an email to a Family, leave it, unless it holds up
+   others: mail is paused or halted, a corrected text waits, or you need Send to
+   the rest. For a corrected text, pause mail first, or the old text can go out.
+   Answer "It was not sent", then Yes. At worst, it arrives twice.
 6. If you can't choose Yes, the page says why. For a stopped send, choose No: Send
-   to the rest then emails this Family too. If the Family has answered, choose No:
-   it needs no more email. For any other reason, or if the email isn't to a
-   Family, call your IT person.
+   to the rest then emails this Family too. If the Family has answered or can't be
+   emailed, or the campaign has ended, choose No: that frees the others. For any
+   other reason, call your IT person.
+7. If nobody can tell about a report, a test, a notice or a leader's email, leave
+   it, unless mail is halted. A report also holds up paused mail. Then answer "It
+   was not sent". For a report or a test, choose No; its page says more. For a
+   leader, once mail is running, apply Email Ministry leaders again on
+   [Users](page:users).
 
 If there are many, call your IT person first. For those that Google's log shows
 never went out, choose **Record as not sent** on [Sent mail](page:deliveries).

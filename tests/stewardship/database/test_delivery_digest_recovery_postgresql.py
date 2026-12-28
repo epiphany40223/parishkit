@@ -6,10 +6,12 @@ cohort, sent by the real report producer, worker and mail dispatch role.
 """
 
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
+from parishkit.stewardship import mail_halt_clear
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.campaigns.delivery_control_models import (
     DeliveryControlCommand,
@@ -31,6 +33,9 @@ from .report_builders import add_digest, begin, execute, prepare_due, produce, s
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login, web_login
 from .test_delivery_control_postgresql import accepted_sender_check
+from .test_delivery_resolution_postgresql import resolve
+from .test_policy_postgresql import user
+from .test_report_delivery_postgresql import submit
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -194,3 +199,48 @@ def test_prepared_report_resume_keeps_accepted_recipient_delivery(
                 )
         replacement = OutboxMessage.objects.get(pk=replacement.pk)
         assert replacement.state == "delivery_unknown" and replacement.attempt == 1
+
+
+def test_an_unsure_report_settled_as_not_sent_frees_the_resume_and_the_halt(
+    scheduled,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """Nobody can tell whether a report arrived (#4118): "It was not sent"
+    and No let mail resume and no longer hold a halt, and the resume makes
+    the report again. After Yes it would wait: the resume cancels an email
+    that was once unknown, which its successor waits on (#1872)."""
+    item = scheduled
+    add_digest(item.arguments[1].store, item.campaign)
+    due = item.campaign.active_configuration.starts_at + timedelta(days=1, hours=12)
+    with campaign_clock(due):
+        prepare_due()
+        # One email for each Administrator of the campaign, all unsure.
+        reports = {a: row.outbox for a, row in latest_recipients().items()}
+        for report in reports.values():
+            assert submit(report, Status.UNKNOWN).state == "delivery_unknown"
+        with web_login():
+            _, token = commands.preview_pause(*item.arguments, reason="Unsure report")
+            commands.confirm(*item.arguments, token=token)
+        accepted_sender_check(item, monkeypatch, tmp_path)
+        with web_login(), pytest.raises(StaleRecordError, match="resolved delivery"):
+            commands.preview_resume(*item.arguments, reason="Too early")
+        assert mail_halt_clear._unsettled()[0] == len(reports)
+        harness = SimpleNamespace(
+            service=item.arguments[1],
+            rings=SimpleNamespace(general=None, public=None),
+        )
+        for report in reports.values():
+            resolve(harness, user("admin@example.org"), report, "confirm_unsent")
+        assert mail_halt_clear._unsettled()[0] == 0
+        with web_login():
+            _, token = commands.preview_resume(*item.arguments, reason="Settled")
+            commands.confirm(*item.arguments, token=token)
+        item.campaign.refresh_from_db()
+        assert not item.campaign.delivery_paused
+        prepare_due()
+    again = {a: row.outbox for a, row in latest_recipients().items()}
+    assert again.keys() == reports.keys()
+    assert {message.state for message in again.values()} == {"pending"}
+    old = {message.pk for message in reports.values()}
+    assert old.isdisjoint(message.pk for message in again.values())

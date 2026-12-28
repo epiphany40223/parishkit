@@ -1012,8 +1012,27 @@ the top what happened and what to check, and asks one question
      Where **Yes** is unavailable because the send was stopped, the same
      holds with **No**, also when the message only holds up **Send to the
      rest**: that then emails this Family too, at worst a second time. Where
-     the Family has answered, **No** sends nothing and frees the others. For
-     any other reason, look in the email log.
+     the Family has answered or can no longer be emailed, the campaign has
+     ended, or the Family skips this reminder, **No** sends nothing and
+     frees the others. For any other reason, look in the email log.
+
+     The same holds for an email that is not to a Family
+     ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)), while
+     mail is halted or, for a report, paused in Production. Write in the
+     note that nobody could tell:
+     - **A report:** **It was not sent** and **No**. After a pause in an
+       open campaign, the resume makes a scheduled report again, unless the
+       report itself is paused. If it doesn't come, send it again from its
+       page once mail is running. At worst it arrives twice. Do not choose
+       **Yes** during a pause: the resume then replaces that email, and the
+       new report waits until you answer **Did it reach its recipient?** on
+       the replaced email's page.
+     - **A test** (of a report, or to a chosen Family): **It was not sent**
+       and **No**, also when it holds up another test or go-live.
+     - **A Ministry leader email:** **It was not sent**. Once mail is
+       running, apply the Email Ministry leaders review again on the Users
+       page.
+     - **A system notice:** **It was not sent**. It is not sent again.
 3. An answer the rules do not allow now is shown unavailable with its
    reason (for example "The Family has already responded" or "Campaign
    email is paused"); choose another answer. The per-kind rules for

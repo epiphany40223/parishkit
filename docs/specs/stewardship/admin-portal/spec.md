@@ -11532,10 +11532,13 @@ accept and confirm_unsent only, as for a chosen-Family test).
       paused mail, which the answer says.
     - No: "Where did you see that it was not sent?" → **Record as not
       sent** (`confirm_unsent`). For an invitation or a reminder the answer
-      says what can still send it, unless the Family has answered or the
-      campaign has ended, since the Family is still owed it:
+      says what can still send it, unless the Family has answered, the
+      campaign has ended or the Family skips this reminder
+      (`invitation_after_reminder`), since the Family is still owed it:
       [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
       or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
+      For a report whose Yes is available it says how the report comes
+      again.
   - "I can't tell yet": "What have you checked so far?" → **Save note**
     (`note`); the email stays Not sure it arrived. For an email to a Family
     whose Yes is available, the answer says to leave it so, unless mail is
@@ -11547,7 +11550,19 @@ accept and confirm_unsent only, as for a chosen-Family test).
     with the text in use, which could go out before the change is applied.
     Where Yes is unavailable because the send was stopped, it names No
     instead, also when only Send to the rest is held up, since that emails
-    the Family too; where the Family has answered, No sends nothing. For
+    the Family too; where the Family has answered or can no longer be
+    emailed (`family_unreachable`), the campaign has ended, or the Family
+    skips this reminder, No sends nothing.
+    An email that is not to a Family holds up others only while mail is
+    halted, a report also while mail is paused, and its answer says so
+    ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)): for a
+    report "It was not sent" and No, after which the resume of an open
+    Production campaign makes a scheduled report again, unless the report is
+    paused. Yes during a pause would leave the new report
+    [waiting](../report-emails/spec.md), since the resume cancels the email
+    once unknown. For a Ministry leader email or a notice it is "It was not
+    sent" alone. For a test, of a report or to a chosen Family, it is No;
+    one also holds up the next test, and a chosen-Family test go-live. For
     every other reason it says only that the email stays Not sure it
     arrived. The page reads neither the halt nor the waiting changes for
     these sentences.
