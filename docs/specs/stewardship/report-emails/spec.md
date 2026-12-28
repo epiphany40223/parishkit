@@ -1863,7 +1863,18 @@ is bound to the report's current revision; a changed report refuses it as
 stale. Send now is unavailable while another send of the report is being
 prepared or delivered, and refused while go-live is in progress ("Go-live is
 in progress, so this report email was not sent. Try again once go-live has
-finished or been stopped."), as a [test](#send-a-test-to-me) is. The row's last send then shows the manual send, and
+finished or been stopped."), as a [test](#send-a-test-to-me) is. It also waits
+for a [change to the campaign's email](../admin-portal/spec.md#live-delivery-pause)
+that is not applied yet, or the report would go out without it; once that change is
+overdue, the dialog warns in a notice of its own and the person decides
+([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). A line under the
+list, or once it is overdue a warning there, names the change and links its status;
+it stands last, so that a re-read that draws it moves no row. In Production one
+change has no such limit: while one that deletes this report, or takes a recipient
+out of it or off the Users page, is not applied, the report is not sent by hand,
+since that person would still get it and nothing can call an email back. In Testing
+every report email goes to the Testing recipient, so there that rule doesn't
+apply. The row's last send then shows the manual send, and
 the status line links its saved copy once it is made.
 
 ### Skip and unskip sends

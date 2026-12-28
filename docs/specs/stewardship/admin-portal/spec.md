@@ -9640,14 +9640,31 @@ that email was settled.
   recorded, mail was paused, or an email that a schedule sends was sent or settled)
   holds Resume no more. A failed email that was tried again after that doesn't start
   the 20 minutes again, or only one could go in each
-  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)). The page and the preview then warn that email goes out without the change,
-  and the person decides. The installer itself fails a change that the database
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)); nor does one that
+  Send now or a retry on Background work had made since the change was recorded
+  ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). The page and
+  the preview then warn that email goes out without the change, and the person
+  decides. The installer itself fails a change that the database
   keeps refusing after 15 minutes. While an email still holds the change there is
   no such limit, since a person can settle that email.
-- The same check, with the same limit, holds two other ways to send the old
-  text: the release of a closed campaign's held messages (below) and
+- The same check, with the same limit, holds the other ways in which a person
+  sends the old text: the release of a closed campaign's held messages (below) and
   [sending a failed email again](#resolution-questions)
-  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)); a report's
+  [Send now](../report-emails/spec.md#send-now), and Retry preparation and Retry
+  report work on a failed task's page
+  ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). Their buttons
+  are unavailable with the reason, and the page names the change; once it is
+  overdue the page warns. The forms of Send now and of the two retries then name
+  that change, so that the server sends only what was warned of, and a page of
+  theirs drawn without the warning is refused as out of date.
+- Retry report work is not held while live mail is paused: what it makes is held,
+  and Resume waits both for the change and for that report. The retry of a failed
+  Send now is the exception: in Production it waits, paused or not and however long,
+  while a [recipient's removal](../report-emails/spec.md#send-now) is not applied,
+  and its page says so. A retry that only
+  records a finished delivery never waits. Nor do the schedule and the worker's
+  own tries, which nobody chooses.
 - A change that ended Not applied since mail was paused holds nothing, but the
   page and the preview name it, with its Change status: such as the second of two
   corrections made from the same settings, whose text would otherwise be taken for
@@ -11227,7 +11244,8 @@ matching emails mix kinds, or when nothing qualifies any more. Send again and Tr
 again now are also refused while a change to the campaign's email
 [is not applied yet](#live-delivery-pause), which the refusal names; once that
 change holds nothing back any more, the review warns of it instead, and Apply and
-Continue send every reviewed email without that change
+Continue send every reviewed email without that change. Continue's own review
+refuses and warns in the same way for a change confirmed since the first review
 ([#4122](https://github.com/epiphany40223/parishkit/issues/4122));
 the dialog says so, and closing it leaves the page as it was. A page
 selection holds at most one page (100 emails); Select all N matching has

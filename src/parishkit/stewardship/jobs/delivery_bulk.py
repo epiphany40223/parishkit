@@ -411,6 +411,13 @@ def preview(actor_id, *, kind, ids, available, change=None):
     )
 
 
+def bind_change(binding, change):
+    """``binding``'s preview, signed again for the overdue ``change`` that
+    Continue's review warns of (#4129)."""
+    fields = {name: value for name, value in binding.items() if name in BINDING}
+    return sign(fields | {"change": str(change)})
+
+
 def load_preview(token, actor_id, note, *, checked=False):
     """The binding of a signed preview made for ``actor_id``, or refuse.
 

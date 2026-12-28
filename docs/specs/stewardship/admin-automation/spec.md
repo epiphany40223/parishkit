@@ -1512,7 +1512,9 @@ The view's answer maps in this order, and the first match wins:
   [#4111](https://github.com/epiphany40223/parishkit/issues/4111)), or a failed
   email sent again while a change to the campaign's email waits to be applied
   (`change_waiting`,
-  [#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+  [#4122](https://github.com/epiphany40223/parishkit/issues/4122)), as are a report's
+  Send now and the retry of a failed preparation
+  ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)).
   After a `post`, a page that draws its refusal in place
   also gives its own reason in `error.reason`, such as `stale_page`. A
   refused `get` takes its code from its status, as a `post` does (400

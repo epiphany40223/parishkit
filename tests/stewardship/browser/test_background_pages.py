@@ -40,6 +40,8 @@ PAGES = {
     "/background-task-downloading": (TASK, "This step shows no count yet"),
     "/background-task-refresh-failed": (TASK, "2,000 of 4,000 records checked"),
     "/background-task-retry-mail": (TASK, "Retry preparation"),
+    "/background-task-retry-waits": (TASK, "is waiting to be applied."),
+    "/background-task-retry-late": (TASK, "has still not been applied."),
     "/background-task-retry-report": (TASK, "Retry report work"),
     "/export-cleanup-task": (TASK, "Retry export cleanup"),
 }

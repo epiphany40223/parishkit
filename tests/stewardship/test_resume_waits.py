@@ -4,9 +4,11 @@ When it waits is read from PostgreSQL in ``test_resume_waits_postgresql.py``.
 """
 
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from html import unescape
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from django.template.loader import render_to_string
@@ -354,3 +356,52 @@ def test_a_release_says_which_change_it_waits_for(wait, words):
         [notice] = re.findall(r'(?s)data-mail-refused="resume">(.*?)</div></div>', html)
         assert plain(notice) == f"Nothing was released. {said} {words}"
         assert plain(html).count(f"{said} {words}") == 2
+
+
+@pytest.mark.parametrize("kind", ["family_preparation_retry_key", "digest_retry_key"])
+def test_a_retry_that_prepares_email_waits_or_warns(kind):
+    """On the failed task's page (#4129): unavailable with the reason, or, once the
+    change is overdue, a warning and a form that names the change."""
+    key, change = UUID(int=2), UUID(int=3)
+    wait = MailWait(
+        known=False,
+        earlier=EarlierChange(AT, url="/it"),
+        request_id=change,
+    )
+
+    def panel(wait, **context):
+        """The task page's retry panel."""
+        return render_to_string(
+            "stewardship/background-task.html",
+            {
+                "task": {"id": UUID(int=1), "state": "failed", "progress": {}},
+                "work": {},
+                "digest_retry_route": "admin:retry_report_email",
+                "retry_change": wait,
+                kind: key,
+            }
+            | context,
+        )
+
+    sent = "Email sent now would go out without it."
+    html = panel(wait)
+    assert f"{sent} Wait until Change status says Applied" in plain(html)
+    assert 'aria-describedby="reason-retry"' in html and str(key) not in html
+
+    html = panel(replace(wait, overdue=True))
+    assert "has still not been applied. Email sent now goes out" in plain(html)
+    assert f'name="despite" value="{change}"' in html and str(key) in html
+    # Never beside words that say the opposite.
+    assert "does not send any email right away" not in plain(html)
+
+    html = panel(None)
+    assert str(key) in html and "despite" not in html
+    if kind == "digest_retry_key":
+        # A Send now whose recipient was removed never goes, nor is it warned of.
+        for late in (None, replace(wait, overdue=True)):
+            html = panel(late, retry_removed="A recipient was removed.")
+            assert "A recipient was removed." in plain(html)
+            assert 'aria-describedby="reason-retry"' in html
+            assert str(key) not in html and "Email sent now goes out" not in html
+    else:
+        assert "does not send any email right away" in plain(html)

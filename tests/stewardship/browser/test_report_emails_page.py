@@ -14,8 +14,10 @@ from uuid import UUID
 
 import pytest
 
+from parishkit.stewardship.jobs.delivery_reads import CHANGE_WAITING_TEXT
+
 from .keyboard import tab_to_next, tab_to_previous
-from .report_emails_components import DAILY, OWED, PAGE, STAFF, WEEKLY
+from .report_emails_components import DAILY, LATE, OWED, PAGE, STAFF, WAITS, WEEKLY
 from .test_components import axe_violations
 from .waits import focused, has_text, hidden, visible
 
@@ -276,6 +278,49 @@ def test_a_resume_that_owes_an_email_cautions_as_it_opens(
     assert caution in shown.inner_text()
     expect(opened).to_have_accessible_description(re.compile(re.escape(caution)))
     assert axe_violations(page, axe_source) == []
+
+
+def test_send_now_says_that_it_waits_for_a_change(page, component_origin, axe_source):
+    """Unavailable, with the reason as its tip; the line under the list names the
+    change and links its status (#4129)."""
+    page.goto(component_origin + WAITS)
+    send = page.get_by_role("button", name="Send Weekly report now")
+    assert send.get_attribute("aria-disabled") == "true"
+    send.hover()
+    has_text(page.locator(TIP), f"Send Weekly report now: {CHANGE_WAITING_TEXT}")
+    send.click(force=True)
+    assert page.locator("dialog[open]").count() == 0
+    line = page.locator("#report-send-change")
+    visible(line.get_by_role("link", name="Change status"))
+    table = page.locator(".report-email-table").bounding_box()
+    assert line.bounding_box()["y"] >= table["y"] + table["height"]
+    assert axe_violations(page, axe_source) == []
+
+
+def test_send_now_warns_apart_from_its_words_of_an_overdue_change(
+    page, component_origin, axe_source
+):
+    """The warning is a notice of its own in the dialog, heard as it opens, and none
+    is drawn where no change is overdue (#4129)."""
+    from playwright.sync_api import expect
+
+    words = "still not been applied. Email sent now goes out without it."
+    page.goto(component_origin + LATE)
+    page.get_by_role("button", name="Send Weekly report now").click()
+    dialog = page.locator("#report-send-now-dialog")
+    warning = dialog.locator("[data-confirm-warning]")
+    visible(warning)
+    assert words in warning.inner_text()
+    assert "applied" not in dialog.locator("[data-confirm-body]").inner_text()
+    expect(dialog).to_have_accessible_description(re.compile(re.escape(words)))
+    assert axe_violations(page, axe_source) == []
+    dialog.get_by_role("button", name="Cancel").click()
+    visible(page.locator("#report-emails-table [data-resume-change]"))
+
+    page.goto(component_origin + PAGE)
+    page.get_by_role("button", name="Send Weekly report now").click()
+    visible(dialog)
+    hidden(warning)
 
 
 REFUSED = json.dumps(

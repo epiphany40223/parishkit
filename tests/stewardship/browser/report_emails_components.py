@@ -8,6 +8,7 @@ times and results only, never report data.
 """
 
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -15,8 +16,13 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.change_waits import EarlierChange, MailWait
 from parishkit.stewardship.accounts.past_sends import When, report_notice
 from parishkit.stewardship.help import rendering
+from parishkit.stewardship.jobs.delivery_reads import (
+    CHANGE_OVERDUE_TEXT,
+    CHANGE_WAITING_TEXT,
+)
 from parishkit.stewardship.reports.report_email_list import (
     ATTENTION_REASON,
     IN_PROGRESS_REASON,
@@ -38,6 +44,9 @@ STATES = "/report-emails-states"
 STAFF_STATES = "/report-emails-staff-states"
 # Paused reports that owe an email from before the pause (#3779).
 OWED = "/report-emails-owed"
+# A change to the campaign's email waits to be applied, and is overdue (#4129).
+WAITS = "/report-emails-waits"
+LATE = "/report-emails-late"
 NOW = datetime(2054, 10, 20, 12, 0, tzinfo=UTC)
 WEEKLY, DAILY, BUSY, GONE = (UUID(int=index) for index in (101, 102, 103, 104))
 
@@ -216,13 +225,30 @@ def owed_rows():
     ]
 
 
-def _page(context, admin, *, administrator, paging=None, url=None, shown=None):
+CHANGE = MailWait(
+    known=False,
+    earlier=EarlierChange(NOW, url="/admin/changes/1/"),
+    request_id=UUID(int=6),
+)
+
+
+def waiting_rows():
+    """The three reports while Send now waits for a change (#4129)."""
+    shown = rows()
+    for row in shown:
+        if row["actions"]["send_now"] is None:
+            row["actions"]["send_now"] = CHANGE_WAITING_TEXT
+    return shown
+
+
+def _page(context, admin, *, administrator, paging=None, url=None, shown=None, **more):
     """The page for an Administrator, or for Staff (no recipients or actions).
 
     ``url`` is the address of a page whose Weekly report has 60 past sends,
     too many for one page of them, so they have paging controls (#3147).
     ``paging`` is their navigator's choice (``WEEKLY_50``'s), drawn as
-    ``paged_sends`` draws it. ``shown`` replaces the three rows.
+    ``paged_sends`` draws it. ``shown`` replaces the three rows, and
+    ``more`` is added to the context.
     """
     shown = shown or rows()
     if url:
@@ -265,7 +291,8 @@ def _page(context, admin, *, administrator, paging=None, url=None, shown=None):
             "send_now_url": "/admin/mail/report-emails/manual-sends/",
             "render_url": RENDER,
             "test_url": TEST,
-        },
+        }
+        | more,
     )
 
 
@@ -292,6 +319,27 @@ def components(context, admin):
         OWED: (
             "text/html",
             _page(context, admin, administrator=True, shown=owed_rows()),
+        ),
+        WAITS: (
+            "text/html",
+            _page(
+                context,
+                admin,
+                administrator=True,
+                shown=waiting_rows(),
+                send_change=CHANGE,
+            ),
+        ),
+        LATE: (
+            "text/html",
+            _page(
+                context,
+                admin,
+                administrator=True,
+                send_change=replace(CHANGE, overdue=True),
+                send_warning=CHANGE_OVERDUE_TEXT,
+                despite=CHANGE.request_id,
+            ),
         ),
         STAFF_STATES: (
             "text/html",
@@ -363,8 +411,6 @@ def _daily_email(mode):
     bars, the funnel's and day-by-day tables' headers and the chart, whose
     image is pointed at ``PREVIEW_IMAGE`` as the view points it.
     """
-    from dataclasses import replace
-
     from parishkit.stewardship.reports.daily_digest import DAILY_BLOCKS
     from parishkit.stewardship.reports.report_blocks.compiler import compile_report
 

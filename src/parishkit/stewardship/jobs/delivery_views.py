@@ -702,14 +702,25 @@ def _bulk(request):
             with transaction.atomic():
                 _available()
                 count = delivery_bulk.left(binding)
+                change = _overtaken(binding["kind"], actor)
             if not count:
                 raise delivery_bulk.NothingToResolve("Nothing is left.")
+            token = request.POST["preview"]
+            if change is not None:
+                # What an earlier review warned of holds nothing back any more; any
+                # other change holds or warns as in a first review (#4129).
+                bound = str(change.request_id) == binding["change"]
+                if not (bound or change.overdue):
+                    raise ChangePending(change)
+                change = replace(change, overdue=True)
+                token = delivery_bulk.bind_change(binding, change.request_id)
             review = dict(
                 kind=binding["kind"],
                 count=count,
-                token=request.POST["preview"],
+                token=token,
                 note=binding["note"],
                 continuing=True,
+                change=change,
             )
             return _bulk_answer(request, dict(review=review, view=view))
         binding = delivery_bulk.load_preview(
@@ -744,6 +755,7 @@ def _bulk(request):
                 refused="change_waiting",
                 text=CHANGE_WAITING_TEXT,
                 change=error.change,
+                continuing=action == "continue",
             ),
             409,
         )
@@ -815,11 +827,7 @@ def _bulk_preview(request, actor):
             raise _BadSelection("Invalid email in the bulk selection.") from error
     else:
         raise _BadSelection("Invalid bulk selection.")
-    change = None
-    if kind in delivery_bulk.RETRIES:
-        change = overtaken_change(
-            SystemConfiguration.objects.get().current_campaign_id, actor.identity
-        )
+    change = _overtaken(kind, actor)
     review = delivery_bulk.preview(
         actor.identity,
         kind=kind,
@@ -830,6 +838,16 @@ def _bulk_preview(request, actor):
     if change is not None and not change.overdue:
         raise ChangePending(change)
     return review | {"change": change}
+
+
+def _overtaken(kind, actor):
+    """The change that a bulk action of this ``kind`` would send email without, or
+    None (#4122); recording emails as not sent sends nothing."""
+    if kind not in delivery_bulk.RETRIES:
+        return None
+    return overtaken_change(
+        SystemConfiguration.objects.get().current_campaign_id, actor.identity
+    )
 
 
 def _bulk_answer(request, context, status=200, error=None):
@@ -1227,22 +1245,35 @@ def preparation_retry(request, task_id, *, report=False):
         supplied = set(request.POST) - {"csrfmiddlewaretoken"}
         if (
             request.GET
-            or supplied != {"command_id"}
+            or not {"command_id"} <= supplied <= {"command_id", "despite"}
             or any(len(request.POST.getlist(key)) != 1 for key in request.POST)
         ):
             raise unexpected_fields(
                 request.GET,
                 request.POST,
-                allowed={"command_id", "csrfmiddlewaretoken"},
+                allowed={"command_id", "despite", "csrfmiddlewaretoken"},
             )
         command_id = UUID(request.POST["command_id"])
         with _command_scope(caller, service, actor):
             result = retry_preparation_task(
-                service.store, actor, task_id, command_id=command_id, kind=kind
+                service.store,
+                actor,
+                task_id,
+                command_id=command_id,
+                kind=kind,
+                despite=request.POST.get("despite"),
             )
         response = redirect("admin:background_task_page", task_id=result.run_id)
         response["Cache-Control"] = "no-store"
         return response
+    except ChangePending as error:
+        # Its own words: the page is not out of date, a change waits (#4129).
+        return _error(
+            ErrorCode.STALE,
+            409,
+            error,
+            back=reverse("admin:background_task_page", kwargs={"task_id": task_id}),
+        )
     except (StaleRecordError, TaskRetryConflict):
         return _error(ErrorCode.STALE, 409)
     except SHARED_REFUSALS as error:

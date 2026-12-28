@@ -29,7 +29,9 @@ Choose **New report email** to add one, or a report's name to edit it. The
 icons under **Actions** preview, edit, test, send now, pause, resume or delete
 a report:
 
-- Send now sends it at once, outside its schedule.
+- Send now sends it at once, outside its schedule. It is unavailable while a
+  change to an email or to the report's recipients waits to be applied. After
+  20 minutes it only warns you, unless the change removes a recipient.
 - Pause stops its sends until you resume it. Sends missed meanwhile aren't
   made later. A send still owed from before the pause goes out when you
   resume, to those who didn't get it, and Resume says so first.

@@ -30,6 +30,10 @@ A task's page updates itself while the task runs, and lists its history. A
 failed export cleanup, Family mail preparation or report task may offer a
 retry there.
 
+While a change to an email waits to be applied, a mail retry is
+unavailable, and the page names the change. If it still isn't applied after 20
+minutes, the page warns you instead.
+
 If many Family mail preparations failed, don't retry each one: see [Stop a
 send](help:mail-queue#stop). The failed tasks of a stopped send stay in the
 list, and their retry is refused.

@@ -892,6 +892,14 @@ CHANGE_WAITING_TEXT = _(
     "email marked Not sure it arrived, wait until the change is applied, then try "
     "again."
 )
+# The warning once such a change is overdue, where the page can't name it: a
+# report's Send now dialog (#4129).
+CHANGE_OVERDUE_TEXT = _(
+    "A change to the campaign's emails, their dates or the sender's settings has "
+    "still not been applied. Email sent now goes out without it. To have it go out "
+    "with the change, ask the server operator why it is not applied, and wait until "
+    "it is."
+)
 # The actions that a waiting change refuses. Never the resend of an email that is
 # Not sure it arrived: that email may be what holds the change.
 CHANGE_WAITS_FOR = frozenset({"retry_failed", "retry_unsent"})
@@ -1037,8 +1045,8 @@ def question_choices(
 
 
 def overtaken_change(campaign_id, reader_id=None):
-    """The confirmed change that an email of the campaign sent again now would go
-    out without (``change_waits.mail_change``), or None (#4122)."""
+    """The confirmed change that an email of the campaign sent or made by hand now
+    would go out without (``change_waits.mail_change``), or None (#4122, #4129)."""
     from parishkit.stewardship.accounts.change_waits import mail_change
     from parishkit.stewardship.campaigns.models import Campaign
 

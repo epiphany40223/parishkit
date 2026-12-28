@@ -18,7 +18,7 @@ from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
 from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.web.refusals import UserFacingStale
+from parishkit.stewardship.web.refusals import UserFacingStale, stale_page
 
 from .delivery_admin import authorize, evidence_note
 from .delivery_metadata import EVIDENCE_PURPOSES, NOTICE_ACTIONS, PURPOSES
@@ -106,10 +106,27 @@ class ChangePending(SendStopped):
     name it. A subclass of ``SendStopped``, so its own words are shown (HTTP 409).
     """
 
-    def __init__(self, change=None):
+    def __init__(self, change=None, text=CHANGE_WAITING_TEXT):
         """The one refusal, with its closed reason."""
-        UserFacingStale.__init__(self, CHANGE_WAITING_TEXT, reason="change_waiting")
+        UserFacingStale.__init__(self, text, reason="change_waiting")
         self.change = change
+
+
+def refuse_overtaking(campaign_id, despite=None):
+    """Refuse to have an email of the campaign made or sent by hand now while a
+    confirmed change to its email waits (``ChangePending``, #4129).
+
+    ``despite`` is the id of the overdue change that the page warned of: that one
+    holds nothing back. Another overdue one doesn't either, but the person was not
+    told of it, so the page is out of date. The caller holds the work lock, which
+    recording a change and applying it both take.
+    """
+    change = overtaken_change(campaign_id)
+    if change is None or str(change.request_id) == despite:
+        return
+    if not change.overdue:
+        raise ChangePending(change)
+    raise stale_page()
 
 
 def _change_holds(message, despite=None):

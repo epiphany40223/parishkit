@@ -17,10 +17,10 @@ earlier change counts as waiting when an email holds it now, or when it was
 recorded ``WAITING_SECONDS`` ago and is still not applied, whatever the reason.
 The second test can't come and go: a change only gets older.
 
-An action that lets held email go, or sends a failed one again, asks
-``mail_change`` first (#4111, #4122): it would overtake a change that the
-installer has not applied yet. ``not_applied`` names the changes that never will
-be, so that nobody takes the text in use for the corrected one.
+An action that lets held email go, sends a failed one again, or has a report or an
+email made now asks ``mail_change`` first (#4111, #4122, #4129): it would overtake a
+change that the installer has not applied yet. ``not_applied`` names the changes
+that never will be, so that nobody takes the text in use for the corrected one.
 
 The web login only reads: the queue, the configuration, the schedules' counts
 (``stewardship_schedule_work_summary``), and the ids, modes and states of the
@@ -52,9 +52,9 @@ SECTIONS = frozenset({"campaigns", "schedules"})
 WAITING_SECONDS = 30
 # How long a change that nothing holds any more may hold back email (#4111). The
 # installer applies it within about a minute, and fails one that the database
-# keeps refusing after 15 (``configuration_installation.REFUSED_SECONDS``); so
-# one older than this is stuck, such as behind a stopped installer or as an older
-# release left it (#4098), and may stay so.
+# keeps refusing after 15 (``configuration_installation.REFUSED_SECONDS``), also
+# one that an older release left half applied (#4098); so one older than this is
+# stuck, such as behind a stopped installer, and may stay so.
 OVERDUE_SECONDS = 20 * 60
 # The campaign's fields that move its email (``schedule_window_changed``).
 _DATES = frozenset({"timezone", "start_date", "end_date"})
@@ -344,8 +344,9 @@ def _overdue(change, campaign):
     it was recorded, mail was paused, or an email of a schedule was sent or
     settled. An email that failed and was tried again since then was let go
     because the change was overdue already, so it doesn't start the count again:
-    otherwise only one failed email could go every 20 minutes (#4122). A time still
-    to come (a rehearsal's clock) says nothing.
+    otherwise only one failed email could go every 20 minutes (#4122). Nor does one
+    that Send now or a retry of its preparation had made since then (``_by_hand``,
+    #4129). A time still to come (a rehearsal's clock) says nothing.
     """
     from parishkit.stewardship.jobs.delivery_resolution_models import (
         DeliveryResolution,
@@ -367,12 +368,74 @@ def _overdue(change, campaign):
         DeliveryResolution.objects.filter(
             action__in=_SETTLES, message_id__in=scheduled.values("pk")
         ).aggregate(at=Max("created_at"))["at"],
-        scheduled.exclude(pk__in=again.values("message_id")).aggregate(
-            at=Max("finished_at")
-        )["at"],
+        scheduled.exclude(pk__in=again.values("message_id"))
+        .exclude(_by_hand(change.created_at))
+        .aggregate(at=Max("finished_at"))["at"],
     )
     free = max((at for at in moments if at is not None and at <= now), default=now)
     return now - free >= timedelta(seconds=OVERDUE_SECONDS)
+
+
+def _by_hand(since):
+    """The emails that a person had made after ``since``: a report's Send now, and
+    what a Retry on Background work prepared."""
+    from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
+    from parishkit.stewardship.jobs.family_mail_models import FamilyMailPreparation
+    from parishkit.stewardship.jobs.models import TaskRun
+    from parishkit.stewardship.reports.report_email_models import (
+        ReportEmailManualRequest,
+        ReportEmailRecipient,
+    )
+
+    # A Send now's request and its preparation share their id.
+    sent_now = ReportEmailManualRequest.objects.filter(created_at__gt=since)
+    retried = TaskRun.objects.filter(
+        retry_command_id__isnull=False, created_at__gt=since
+    ).values("root_id")
+    reports = ReportEmailRecipient.objects.filter(outbox__isnull=False).filter(
+        Q(snapshot__preparation_id__in=sent_now.values("pk"))
+        | Q(snapshot__preparation__task_id__in=retried)
+    )
+    families = ScheduleOccurrence.objects.filter(
+        outbox_id__isnull=False,
+        pk__in=FamilyMailPreparation.objects.filter(task_id__in=retried).values(
+            "occurrence_id"
+        ),
+    )
+    return Q(pk__in=reports.values("outbox_id")) | Q(
+        pk__in=families.values("outbox_id")
+    )
+
+
+def queued_documents():
+    """The configuration in use, then what each unfinished change would make of it.
+
+    Nothing without such a change. One that can't be built is never applied, and is
+    left out.
+    """
+    from .request_admission import intake_base
+    from .request_models import ConfigurationChangeRequest
+    from .request_patch import build_candidate
+    from .runtime_models import SystemConfiguration
+
+    runtime = SystemConfiguration.objects.first()
+    queue = [] if runtime is None else list(_queue(runtime))
+    if not queue:
+        return []
+    _, base = intake_base(runtime.active_configuration.digest)
+    documents = [base.document()]
+    for request in ConfigurationChangeRequest.objects.filter(pk__in=queue):
+        try:
+            made = build_candidate(
+                base,
+                request.patch,
+                candidate_id=request.candidate_version_id,
+                request_schema=request.request_schema,
+            )
+        except ConfigError:
+            continue
+        documents.append(made.candidate.document())
+    return documents
 
 
 def _optional(read, *arguments):

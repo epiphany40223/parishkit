@@ -477,6 +477,28 @@ def task_status(request, task_id):
     return _finish_html(request, result, response, task_id, audit=False)
 
 
+def _retry_waits(task, reader_id):
+    """What a retry of the failed ``task`` waits for (#4129): the change that it would
+    go out without, or None, and why it can't go however old that is, or None. Only
+    what prepares email waits."""
+    if task["type"] == "report_email_prepare":
+        from parishkit.stewardship.reports.report_email_manual import (
+            RECIPIENT_REMOVED_TEXT,
+        )
+        from parishkit.stewardship.reports.report_email_retry import retry_waits
+
+        change, removed = retry_waits(task["id"], reader_id)
+        return change, RECIPIENT_REMOVED_TEXT if removed else None
+    if task["type"] == "family_mail_prepare":
+        from .delivery_reads import overtaken_change
+
+        change = overtaken_change(
+            SystemConfiguration.objects.get().current_campaign_id, reader_id
+        )
+        return change, None
+    return None, None
+
+
 @require_safe
 def task_page(request, task_id):
     """Render bounded chronological task history without exposing worker payloads."""
@@ -494,6 +516,15 @@ def task_page(request, task_id):
         sort=work["sort"],
     )
     kinds = refresh_kinds([task["root_id"]]) if task["type"] == REFRESH else {}
+    failed = task["state"] == "failed" and work["latest_run_id"] == task["id"]
+    try:
+        change, removed = (
+            _retry_waits(task, result.stewardship_read_identity)
+            if failed
+            else (None, None)
+        )
+    except (ConfigError, DatabaseError):
+        return _error(ErrorCode.UNAVAILABLE, 503)
     response = render(
         request,
         "stewardship/background-task.html",
@@ -518,6 +549,11 @@ def task_page(request, task_id):
             and work["latest_run_id"] == work["task"]["id"]
             else None,
             "digest_retry_route": "admin:retry_report_email",
+            # The change that this retry has to wait for, or, overdue, goes
+            # without (#4129).
+            "retry_change": change,
+            # Why it can't go even without an overdue change (#4129).
+            "retry_removed": removed,
             "history": history,
         },
     )

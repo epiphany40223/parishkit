@@ -888,3 +888,89 @@ def test_the_help_topic_says_how_often_the_list_updates():
     topic = (topics.DIRECTORY / "report-emails.md").read_text(encoding="utf-8")
     quoted = re.findall(r"updates itself every (\d+) seconds", " ".join(topic.split()))
     assert quoted == [str(int(every) // 1000)]
+
+
+def test_send_now_waits_for_a_change_that_is_not_applied():
+    """Until it is overdue (#4129), but always for one that removes a recipient; a
+    send in progress is said first."""
+    from parishkit.stewardship.accounts.change_waits import MailWait
+    from parishkit.stewardship.jobs.delivery_reads import CHANGE_WAITING_TEXT
+    from parishkit.stewardship.reports import report_email_list as listing
+    from parishkit.stewardship.reports.report_email_manual import (
+        RECIPIENT_REMOVED_TEXT,
+    )
+
+    late = MailWait(overdue=True)
+    assert listing._send_waits(None, False) is None
+    assert listing._send_waits(MailWait(), True) == CHANGE_WAITING_TEXT
+    assert listing._send_waits(late, False) is None
+    assert listing._send_waits(late, True) == RECIPIENT_REMOVED_TEXT
+    assert listing._send_waits(None, True) == RECIPIENT_REMOVED_TEXT
+    options = {"archived": False, "editable": True, "waits": CHANGE_WAITING_TEXT}
+    offered = listing.actions(listing.UPCOMING, **options)
+    assert offered["send_now"] == CHANGE_WAITING_TEXT and offered["edit"] is None
+    offered = listing.actions(listing.SENDING, **options)
+    assert offered["send_now"] == listing.IN_PROGRESS_REASON
+
+
+def test_a_report_loses_a_recipient_to_a_change(monkeypatch):
+    """By its own recipients, by a user who leaves the group, or by its deletion
+    (#4129); an added recipient or another report takes nobody away."""
+    from parishkit.stewardship.accounts import change_waits
+    from parishkit.stewardship.reports import report_email_cohort
+    from parishkit.stewardship.reports.report_email_cohort import losing_recipients
+
+    def document(recipients, *users):
+        """A configuration with one report, or none, and these Administrators."""
+        reports = [] if recipients is None else [recipients]
+        return {
+            "sections": {
+                "login_rules": [
+                    {
+                        "id": user,
+                        "values": {
+                            "kind": "user",
+                            "email": user,
+                            "role": "administrator",
+                        },
+                    }
+                    for user in users
+                ],
+                "schedules": [
+                    {"id": "r", "values": {"kind": "report", "recipients": each}}
+                    for each in reports
+                ],
+            }
+        }
+
+    monkeypatch.setattr(report_email_cohort, "_production", lambda: True)
+    group, outside = {"group": "administrators"}, {"address": "c@example.net"}
+    base = document([group, outside], "a@example.org", "b@example.org")
+    for changed, losing in (
+        (base, set()),
+        (document([group], "a@example.org", "b@example.org"), {"r"}),
+        (document([group, outside], "a@example.org"), {"r"}),
+        (document(None, "a@example.org", "b@example.org"), {"r"}),
+        (
+            document(
+                [group, outside, {"address": "d@example.net"}],
+                "a@example.org",
+                "b@example.org",
+            ),
+            set(),
+        ),
+    ):
+        documents = [base, base, changed]
+        monkeypatch.setattr(
+            change_waits, "queued_documents", lambda documents=documents: documents
+        )
+        assert losing_recipients() == losing
+    # In Testing nobody but the Testing recipient gets a report.
+    lost = [base, document(None)]
+    monkeypatch.setattr(change_waits, "queued_documents", lambda: lost)
+    assert losing_recipients() == {"r"}
+    monkeypatch.setattr(report_email_cohort, "_production", lambda: False)
+    assert losing_recipients() == set()
+    monkeypatch.setattr(report_email_cohort, "_production", lambda: True)
+    monkeypatch.setattr(change_waits, "queued_documents", lambda: [])
+    assert losing_recipients() == set()
