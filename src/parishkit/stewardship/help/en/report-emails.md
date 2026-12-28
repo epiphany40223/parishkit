@@ -30,9 +30,9 @@ icons under **Actions** preview, edit, test, send now, pause, resume or delete
 a report:
 
 - Send now sends it at once, outside its schedule. It is unavailable while a
-  change to an email or to the report's recipients waits to be applied. After
-  20 minutes it only warns you, unless the change takes a recipient off the
-  report.
+  change to an email or to the report's recipients waits to be applied. If
+  nothing holds the change, it only warns you after 20 minutes, unless the
+  change takes a recipient off the report.
 - Pause stops its sends until you resume it. Sends missed meanwhile aren't
   made later. A send still owed from before the pause goes out when you
   resume, to those who didn't get it, and Resume says so first.
