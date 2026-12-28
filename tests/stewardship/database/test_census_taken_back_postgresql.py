@@ -47,6 +47,7 @@ from ..census_factory import address
 from ..policy_factory import address as rule
 from .campaign_builders import change
 from .earlier_guards import definition_before
+from .plan_work import analyze_all
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -1207,6 +1208,7 @@ def test_only_a_change_that_can_have_the_note_is_read(response_service):
 
     def scans():
         """The plan lines of the page's read that call the function."""
+        analyze_all()
         with connection.cursor() as cursor:
             cursor.execute(f"EXPLAIN (ANALYZE, TIMING OFF) {ROWS}", values)
             return [line for (line,) in cursor.fetchall() if READING in line]
