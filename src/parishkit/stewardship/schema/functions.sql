@@ -5409,11 +5409,25 @@ CREATE FUNCTION public.stewardship_request_checkpoint_v2() RETURNS trigger
                             AND jsonb_array_length(intent.patch)=1
                             AND intent.patch->0->>'section'='campaigns'
                             AND intent.patch->0->>'operation'='update'
-                            AND intent.patch->0->'values' ? 'ministry_duids'
+                            AND intent.patch->0->'values' OPERATOR(pg_catalog.?) 'ministry_duids'
                             AND (intent.patch->0->'values') - 'ministry_duids'::text = '{}'::jsonb
                             AND EXISTS (SELECT 1 FROM stewardship_campaign c
                                 WHERE c.id::text=intent.patch->0->>'id' AND c.structural_locked)
                             AND current_user<>'pk_stewardship_web')
+                         -- A change that a release before #4091 left here, and that
+                         -- can't be applied any more: its base has changed, or it no
+                         -- longer passes the checks (#4098). Only the installer, which
+                         -- has seen the file agree with the database first. Not an
+                         -- operator's change or initial setup's, which have their own
+                         -- ways out, nor one being activated.
+                        OR (NEW.state='failed'
+                            AND NEW.failure_code IN ('stale_base','invalid_candidate')
+                            AND current_user='pk_stewardship_config_installer'
+                            AND intent.authority='admin'
+                            AND NOT EXISTS (SELECT 1 FROM stewardship_config_activation a
+                                WHERE a.request_id=NEW.request_id)
+                            AND NOT EXISTS (SELECT 1 FROM stewardship_setup_config_intent i
+                                WHERE i.request_id=NEW.request_id))
                         OR (NEW.state='failed' AND NEW.failure_code='invalid_candidate'
                         AND (EXISTS(SELECT 1 FROM stewardship_campaign_config_abort b
                             JOIN stewardship_campaign_config_intent i ON i.id=b.intent_id WHERE i.request_id=NEW.request_id) OR EXISTS (
