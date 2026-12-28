@@ -57,9 +57,49 @@ def test_the_dates_move_by_whole_weeks():
     assert values["financial_end"] == date(2056, 12, 31)
 
 
-def test_a_campaign_that_would_begin_in_the_past_gets_no_dates():
+def winter(document):
+    """Last year's campaign ran in the first weeks of the year it pledged for."""
+    campaign = document["campaign"]
+    campaign |= {"start_date": "2055-01-05", "end_date": "2055-02-07"}
+    campaign |= {"year_label": "2055", "name": "Stewardship 2055"}
+    campaign["financial"] |= {"start": "2055-01-01", "end": "2055-12-31"}
+    campaign["financial"] |= {
+        "comparison_start": "2054-01-01",
+        "comparison_end": "2054-12-31",
+    }
+
+
+@pytest.mark.parametrize(
+    ("today", "start"),
+    [
+        pytest.param(date(2056, 1, 4), date(2056, 1, 4), id="on-the-start"),
+        pytest.param(date(2056, 1, 5), None, id="a-day-after-the-start"),
+        pytest.param(date(2056, 2, 6), None, id="on-the-end"),
+    ],
+)
+def test_only_the_start_is_empty_until_the_end_has_passed(today, start):
+    """A file used a few days late still moves everything else on (#4171)."""
+    values = create.initial(setup(winter), SAME, today)
+    assert values.get("start_date") == start
+    assert values["end_date"] == date(2056, 2, 6)
+    assert (values["year_label"], values["name"]) == ("2056", "Stewardship 2056")
+    assert values["financial_start"] == date(2056, 1, 1)
+    assert values["financial_end"] == date(2056, 12, 31)
+    assert values["comparison_start"] == date(2055, 1, 1)
+    assert values["comparison_end"] == date(2055, 12, 31)
+
+
+def test_the_day_after_the_proposed_end_a_winter_file_is_old():
+    """Then nothing is guessed, and the name stays last year's."""
+    values = create.initial(setup(winter), SAME, date(2056, 2, 7))
+    dated = {"start_date", "end_date", "year_label", "financial_start"}
+    assert not (dated | {"comparison_start"}) & values.keys()
+    assert values["name"] == "Stewardship 2055"
+
+
+def test_a_campaign_that_would_be_over_gets_no_dates():
     """The person chooses both then: an old file is no reason to guess."""
-    values = create.initial(setup(), SAME, date(2055, 10, 1))
+    values = create.initial(setup(), SAME, date(2055, 10, 31))
     assert not {"start_date", "end_date"} & values.keys()
     # A year later would be a guess for these too.
     assert not {"year_label", "financial_start", "comparison_end"} & values.keys()

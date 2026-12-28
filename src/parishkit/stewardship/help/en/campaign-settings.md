@@ -51,7 +51,8 @@ Use the file that last year's site gave you under
    again later: [Pages and emails](page:content_catalog) links them until the campaign
    goes live.
 3. Choose **Use this file**. The form is filled in from it. The dates are last year's,
-   a year later. Check them, the Families, Ministries and funds, and everything else.
+   a year later. If that start has passed, the start date is empty: choose one. Check
+   the dates, the Families, Ministries and funds, and everything else.
 4. Under **Colors, dates and logos**, this site's own are chosen. Last year's change the
    whole site.
 5. Choose **Create the campaign and continue**, read the review, then choose Apply.
@@ -95,6 +96,11 @@ With Financial stewardship on, set the
 January 1 to December 31, 2027. Set it before going live, because it locks
 then. Check that the comparison period doesn't overlap the commitment period: a
 pledge dated in both would count in both.
+
+**Create the campaign** suggests both periods from the campaign's start date. A
+campaign that starts in January to March gets that calendar year, any other the
+next one, and the comparison period is the year before. Change them if your
+parish pledges for other dates.
 
 ## Choose the roles that count as active {#active-roles}
 

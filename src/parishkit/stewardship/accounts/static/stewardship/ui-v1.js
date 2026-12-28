@@ -6683,6 +6683,37 @@
     pruneCampaignUpdates();
     campaignUpdates.forEach(({update}) => update());
   });
+  // A new campaign's suggested period starts (data-suggested, #3256). The
+  // campaign's start date (data-suggested-by names it) decides the year once
+  // it has one: January to March its own, else the next, less
+  // data-suggested-back (#4171; campaign_forms.suggest_periods has the same
+  // rule for today's date, which stands in until then). A year still being
+  // typed (0002, 0020) is no start date yet.
+  const suggestedStart = (start) => {
+    const by = document.getElementById(start.dataset.suggestedBy);
+    const found = /^([12]\d{3})-(\d\d)-/.exec(by?.value || "");
+    if (!found) return null;
+    const year = Number(found[1]) + (Number(found[2]) > 3 ? 1 : 0);
+    return `${year - Number(start.dataset.suggestedBack)}-01-01`;
+  };
+  // The starts that still hold a suggestion: only these follow the start
+  // date, so what the person entered or cleared is never replaced.
+  const suggestedStarts = new WeakSet();
+  const suggestStart = (start) => {
+    start.value = suggestedStart(start) || start.dataset.suggested;
+    // Its end follows (wireFillsEnd), and the complete gate sees it.
+    start.dispatchEvent(new Event("input", {bubbles: true}));
+    suggestedStarts.add(start);
+  };
+  const wireSuggested = (root) => within(root, "input[data-suggested]").forEach((start) => {
+    start.addEventListener("input", () => suggestedStarts.delete(start));
+    document.getElementById(start.dataset.suggestedBy)?.addEventListener("input", () => {
+      const value = suggestedStart(start);
+      if (value && value !== start.value && suggestedStarts.has(start)) suggestStart(start);
+    });
+  });
+  wireSuggested(document);
+
   const wireCampaignModules = (root) => within(root, "[data-campaign-form]").forEach((form) => {
     form.querySelectorAll("[data-campaign-module]").forEach((group) => {
       const toggle = document.getElementById(group.dataset.campaignModule);
@@ -6696,13 +6727,8 @@
           if (ministries) Array.from(ministries.options).forEach((item) => {
             item.selected = true;
           });
-          // A new campaign's suggested period starts (data-suggested,
-          // #3256): each fills an empty start, and its end follows
-          // (wireFillsEnd).
           group.querySelectorAll("input[data-suggested]").forEach((start) => {
-            if (start.value) return;
-            start.value = start.dataset.suggested;
-            start.dispatchEvent(new Event("input", {bubbles: true}));
+            if (!start.value) suggestStart(start);
           });
           initialized = true;
         }
@@ -6796,6 +6822,7 @@
   document.addEventListener("parishkit:swap", (event) => {
     if (!(event.target instanceof Element)) return;
     pruneCampaignUpdates();
+    wireSuggested(event.target);
     wireCampaignModules(event.target);
     wireFillsEnd(event.target);
     lockLeaderRoles(event.target);

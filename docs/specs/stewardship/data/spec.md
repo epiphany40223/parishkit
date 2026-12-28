@@ -324,8 +324,8 @@ period still exists only while Financial stewardship is enabled.
   stays and is read by nothing: a saved value is kept and new saves store
   `false`; the deprecated commands' documents that still carry the retired
   member are accepted and it is ignored.
-- **Suggested dates.** Create the campaign suggests the next calendar year,
-  with this one as the comparison period
+- **Suggested dates.** Create the campaign suggests a calendar year by the
+  campaign's start date, with the year before as the comparison period
   ([first page](../admin-portal/spec.md#create-the-campaign)).
 - **Pledges** are matched by `pledgeStartDate` inside the commitment
   period, as before ([Financial stream](../review-pipeline/spec.md#financial-stream)).

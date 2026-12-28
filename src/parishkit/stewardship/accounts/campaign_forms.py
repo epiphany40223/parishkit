@@ -611,21 +611,26 @@ def initial_fields(values, *, digest):
 
 
 def suggest_periods(form, today):
-    """Suggest a new campaign's periods: next calendar year, and this one.
+    """Suggest a new campaign's periods: a calendar year, and the one before.
 
-    ``today`` is a date. The commitment period's suggested start is the next
-    January 1 and the comparison period's the one a year before it (#3256;
-    data spec, "Commitment period"). They are only offered: the page script
-    fills each empty start from its data-suggested when Financial
-    stewardship is first ticked on a new campaign, and its end follows
-    (data-fills-end), so a campaign without Financial stewardship posts no
-    period and any date can be changed.
+    A campaign that starts in January to March pledges for that same year,
+    any other for the next one (#4171; data spec, "Commitment period").
+    ``today``, a date, stands in for the start date while the form has none:
+    data-suggested is that January 1. Once the start date is filled in, the
+    page script (ui-v1.js, suggestedStart) works the year out from it by the
+    same rule, less data-suggested-back years. They are only offered: the
+    script fills each empty start when Financial stewardship is first ticked
+    on a new campaign, and its end follows (data-fills-end), so a campaign
+    without Financial stewardship posts no period and any date can be
+    changed (#3256).
     """
-    for name, year in (
-        ("financial_start", today.year + 1),
-        ("comparison_start", today.year),
-    ):
-        form.fields[name].widget.attrs["data-suggested"] = date(year, 1, 1).isoformat()
+    year = today.year if today.month <= 3 else today.year + 1
+    for name, back in (("financial_start", 0), ("comparison_start", 1)):
+        form.fields[name].widget.attrs |= {
+            "data-suggested": date(year - back, 1, 1).isoformat(),
+            "data-suggested-by": form.auto_id % form.add_prefix("start_date"),
+            "data-suggested-back": back,
+        }
     return form
 
 

@@ -1734,17 +1734,23 @@ def component_responses():
             },
         ),
         # Create the campaign offering its periods' suggested starts (#3256),
-        # as the server does for a day in December 2026.
-        (
-            "/campaign-create-suggested",
-            "campaign-create",
-            {
-                "admin_chrome": admin | {"campaign_wizard": campaign_wizard.creation()},
-                "form": suggest_periods(
-                    CampaignForm(previous={}, funds=[("9", "Offertory")]),
-                    date(2026, 12, 15),
-                ),
-            },
+        # as the server does shortly before and after New Year (#4171).
+        *(
+            (
+                path,
+                "campaign-create",
+                {
+                    "admin_chrome": admin
+                    | {"campaign_wizard": campaign_wizard.creation()},
+                    "form": suggest_periods(
+                        CampaignForm(previous={}, funds=[("9", "Offertory")]), today
+                    ),
+                },
+            )
+            for path, today in (
+                ("/campaign-create-suggested", date(2026, 12, 28)),
+                ("/campaign-create-suggested-january", date(2027, 1, 2)),
+            )
         ),
         # Create the campaign (#142) with a real parish's long Ministry list,
         # step 1 of the campaign wizard (#1404 PR 3).
