@@ -9547,12 +9547,11 @@ resent message returns to pending under the current pause hold: on an active
 campaign it is sent only after resume, subject to the resume's recovery plan
 like any held message (a later due reminder replaces a resent reminder; a
 Family's submission, lost eligibility or lost deliverable address cancels a
-resent invitation or reminder), and on a campaign closed while paused
+resent invitation or reminder; the resume makes a scheduled report again in
+place of its resent email, [without waiting](../report-emails/spec.md#catch-up-recovery-and-holds)),
+and on a campaign closed while paused
 it follows the held-message resolution below, where a message that resolution
-already released carries no new hold and is sent without waiting. A scheduled
-report's email is not resent during a pause that can still be resumed, since
-the resume makes that report again (`report_paused`,
-[Resolution questions](#resolution-questions)). Retries of
+already released carries no new hold and is sent without waiting. Retries of
 failed or unsent messages wait for resume. When the provider's own record
 shows an unknown message was not sent and no resend is wanted or admitted, an
 Admin records that with evidence instead: the message becomes a failed
@@ -11642,8 +11641,7 @@ accept and confirm_unsent only, as for a chosen-Family test).
   - "It was not sent" asks "Send it again?":
     - Yes: the duplicate-risk tick and "Why send it again?" → **Send it
       again** (`resend`). During a pause the resent email waits with the
-      paused mail, which the answer says. For a scheduled report it is
-      unavailable then (`report_paused`, below).
+      paused mail, which the answer says.
     - No: "Where did you see that it was not sent?" → **Record as not
       sent** (`confirm_unsent`). For an invitation or a reminder the answer
       says what can still send it, unless the Family has answered, the
@@ -11652,9 +11650,7 @@ accept and confirm_unsent only, as for a chosen-Family test).
       [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
       or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
       For a report whose Yes is available it says how the report comes
-      again; where Yes is unavailable for `report_paused`, that it is made
-      again once mail is resumed, and to send it again there if it doesn't come
-      (the campaign ended before the resume, or the report was paused).
+      again.
   - "I can't tell yet": "What have you checked so far?" → **Save note**
     (`note`); the email stays Not sure it arrived. For an email to a Family
     whose Yes is available, the answer says to leave it so, unless mail is
@@ -11692,8 +11688,10 @@ accept and confirm_unsent only, as for a chosen-Family test).
     again.
   - No: "Why leave it as failed?" → **Save note** (`note`); it stays Failed.
 - **Not sent (cancelled)**, only for a report email that was once unknown
-  and then cancelled and has no coverage decision yet (#1872), asks "Did it
-  reach its recipient?": "Yes, it was sent" → **Count as delivered**
+  and then cancelled, that nobody recorded as not sent since
+  ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)) and that has
+  no coverage decision yet (#1872), a safeguard, since every answer on these pages
+  settles that, asks "Did it reach its recipient?": "Yes, it was sent" → **Count as delivered**
   (`count_delivered`), and "No, or I can't tell" → **Count as not
   delivered** (`count_unsent`), each with its note. These answers send
   nothing, so they never wait for a background task; each records the
@@ -11721,7 +11719,6 @@ that applies:
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
 | `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
-| `report_paused` | A scheduled report's Production email that is Not sure it arrived; campaign email is paused and the campaign has not ended | Campaign email is paused, and this report is made again once mail is resumed, so choose No. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
@@ -11757,13 +11754,7 @@ The words name the control in quotation marks, since the reason is
 plain text on the page and on the command line.
 `invitation_after_reminder` is refused the same way, with its own words
 and reason ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)):
-the Family is not owed that reminder. So is `report_paused`
-([#4123](https://github.com/epiphany40223/parishkit/issues/4123)):
-the resume cancels a scheduled report's waiting email and makes the report
-again. Once unknown and then cancelled, that email would hold up the new report
-until somebody [settled it](../report-emails/spec.md#catch-up-recovery-and-holds);
-recorded as not sent, it holds up nothing. A Send now, which the resume
-only releases, and a report of a closed campaign can still be sent again. The
+the Family is not owed that reminder. The
 others but `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always

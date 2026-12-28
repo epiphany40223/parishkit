@@ -624,14 +624,25 @@ Report sends use the shared machinery unchanged:
     one that was never accepted. That is a message `submitting` or
     `delivery_unknown` (for example after a crash between the
     provider's acceptance and its record); one that was ever
-    `delivery_unknown` and has not since been delivered or finally
-    refused; or one `pending`, `retry_wait` or `permanent_failure` whose
+    `delivery_unknown` and has not since been delivered, finally
+    refused or recorded as not sent by a person; or one `pending`, `retry_wait` or `permanent_failure` whose
     own send's occurrence may still run (anything but succeeded, skipped
     or coalesced), because mail dispatch submits or retries a report
     message only while its occurrence is open;
   - otherwise (no earlier message, or only ones that can never be sent:
     cancelled, or unsent or refused in a send that has ended) the address
     gets its own message.
+
+  **Recorded as not sent**
+  ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)). Both answers to
+  "It was not sent" [on an unsure email's
+  page](../admin-portal/spec.md#resolution-questions) settle its unknown outcome:
+  **No**, and **Yes**, send it again, whose reader accepts that the recipient could
+  get a second copy. So when a resume cancels the email that was sent again and makes
+  the report again, the new send doesn't wait for a second answer. An answer settles
+  the tries before it: one that becomes unknown again later needs its own, and an
+  email that can still be sent holds the new send whatever was answered. The rule is
+  the comparison's, since frozen file 0293.
 
   A waiting send is never failed for waiting: its task retries with the
   usual backoff (at most every ten minutes) for as long as it takes, and
@@ -661,9 +672,10 @@ Report sends use the shared machinery unchanged:
   it waits on, never an address.
 
   **Ending a wait that cannot end** (#1872). An earlier message that was
-  once `delivery_unknown` and then ended `cancelled` (for example its
-  recipient was revoked, or the campaign closed) can never be delivered
-  or refused again, so nothing would settle it. Its Mail message page's
+  once `delivery_unknown` and then ended `cancelled`, and that nobody recorded as
+  not sent, can never be delivered or refused again, so nothing would settle it.
+  Since #4128 no answer given on the pages leads here, so the question below is
+  only a safeguard. Its Mail message page's
   outcome panel asks "Did it reach its recipient?" (see
   [resolution questions](../admin-portal/spec.md#resolution-questions)),
   each answer with the usual expected version and evidence note, and
@@ -674,11 +686,7 @@ Report sends use the shared machinery unchanged:
   is recorded once per message, as an evidence note and a
   `ReportEmailCoverageDecision`
   (`stewardship_report_email_coverage_decision`, frozen file 0164)
-  with the note's id, which the comparison reads. Sending an unsure email
-  again while mail is paused would lead here, since the resume cancels it, so
-  its page [doesn't offer that](../admin-portal/spec.md#resolution-questions)
-  (`report_paused`, #4123). An email sent again before the pause can still end
-  here. The decision's insert
+  with the note's id, which the comparison reads. The decision's insert
   guard admits it only from an Administrator, for a cancelled report email
   whose history includes `delivery_unknown`, at the email's current
   version, with that note.

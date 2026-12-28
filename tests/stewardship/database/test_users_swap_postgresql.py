@@ -874,6 +874,8 @@ FAMILY_SEARCH = (
 # 0017's list of the emails that a Restore review holds, so it runs again last.
 # 0290 (#4074) creates nothing: it replaces 0271's task-type creator map and 0205's
 # task login guard, which the reruns above bring back older, so it runs again last.
+# 0293 (#4128) creates nothing: it replaces 0164's comparison of a report send with the
+# earlier ones, which 0164's rerun brings back older, so it runs again last.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3656,6 +3658,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0035_boundary_retry")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0293 (#4128): 0164's rerun knows no person's answer.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0073_report_prior_answers")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

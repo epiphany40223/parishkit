@@ -905,6 +905,9 @@ FROZEN = {
     "0290_boundary_retry.sql": (
         "701da469fa19b2623a59c9b4e4fef3d97e332ffc47d5363838b5362195177de6"
     ),
+    "0293_report_prior_answers.sql": (
+        "08b5cf99f3e6de2ae01e4163a6b7e461700ac91e184fb65bc4b3555ec53996b6"
+    ),
 }
 
 

@@ -27,11 +27,9 @@ from .delivery_reads import (
     CHANGE_WAITS_FOR,
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
-    REPORT_PAUSED_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
     overtaken_change,
-    resume_replaces_report,
 )
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
 from .family_dispatch_grants import METADATA_FIELDS
@@ -78,21 +76,6 @@ class InvitationAfterReminder(SendStopped):
         UserFacingStale.__init__(
             self, INVITATION_AFTER_REMINDER_TEXT, reason="invitation_after_reminder"
         )
-
-
-class ReportPaused(SendStopped):
-    """A resend of a scheduled report's email that the resume replaces (#4123).
-
-    The report is made again once mail is resumed, so the answer is "It was
-    not sent" and No (``resume_replaces_report``). Refused with
-    ``REPORT_PAUSED_TEXT`` (HTTP 409, ``stale_version`` with the reason
-    ``report_paused``). A subclass, so every place that answers a stopped
-    send's refusal answers this one too.
-    """
-
-    def __init__(self):
-        """The one refusal, with its closed reason."""
-        UserFacingStale.__init__(self, REPORT_PAUSED_TEXT, reason="report_paused")
 
 
 class ChangePending(SendStopped):
@@ -426,9 +409,6 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
-        # Nor a report email that resuming the paused mail replaces (#4123).
-        if retry and resume_replaces_report(message.pk, message.purpose, message.state):
-            raise ReportPaused()
         # Nor a failed one while a change to the campaign's email waits (#3734,
         # #4122). Settling one that is Not sure it arrived stays possible, also
         # by a resend: it may be what the change waits for.

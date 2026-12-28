@@ -1936,6 +1936,8 @@ automation session named.
   arrived can't be sent again: its page draws that answer unavailable, and a
   `post` of it is refused (`stale_version`, with the new reason
   `report_paused`). Record it as not sent; the resume makes the report again.
+  Gone since #4128: that `post` is accepted again, and nothing gives the reason
+  `report_paused` any more.
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name
