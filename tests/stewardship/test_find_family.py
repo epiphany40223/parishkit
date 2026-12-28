@@ -28,7 +28,9 @@ CAMPAIGN = SimpleNamespace(
     state="active",
     ever_active=True,
     structural_locked=True,
-    active_configuration=SimpleNamespace(values={"modules": ["financial"]}),
+    active_configuration=SimpleNamespace(
+        values={"modules": ["financial"]}, ends_at=datetime(2154, 11, 10, tzinfo=UTC)
+    ),
 )
 FAMILY = UUID(int=7)
 PAGE = "{% extends 'stewardship/admin-page.html' %}{% block content %}{% endblock %}"

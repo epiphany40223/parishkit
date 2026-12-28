@@ -9,10 +9,14 @@
   session-v1.js opens this dialog five minutes before the session's deadline;
   "Stay signed in" posts to admin:session_renew, which counts as activity and
   renews only the idle deadline, never the absolute sign-in lifetime.
+  Once the session is over the page behind the dialog is hidden, and shows
+  again, with what was typed, when the same person (data-user) has signed in
+  again (#4061). So the way to do that opens in a new tab. A setup ends with
+  its sign-in, so its pages (data-setup) promise no return.
 {% endcomment %}
 <link rel="stylesheet" href="{% static 'stewardship/session-v1.css' %}">
 <script src="{% static 'stewardship/session-v1.js' %}" defer></script>
-<div data-admin-session data-server-now="{{ admin_chrome.server_now|instant }}" data-idle-deadline="{{ admin_chrome.idle_deadline|instant }}" data-absolute-deadline="{{ admin_chrome.absolute_deadline|instant }}" data-status-url="{% url 'admin:session_status' %}">
+<div data-admin-session{% if admin_chrome.setup_attempt %} data-setup{% endif %} data-user="{{ admin_chrome.user|default:'' }}" data-server-now="{{ admin_chrome.server_now|instant }}" data-idle-deadline="{{ admin_chrome.idle_deadline|instant }}" data-absolute-deadline="{{ admin_chrome.absolute_deadline|instant }}" data-status-url="{% url 'admin:session_status' %}">
   <dialog class="session-dialog" aria-labelledby="session-dialog-title" aria-describedby="session-dialog-message">
     <form method="post" action="{% url 'admin:session_renew' %}" data-session-renew>
       {% csrf_token %}
@@ -33,10 +37,11 @@
       </div>
       <div id="session-expired" hidden>
         <h2 id="session-expired-title">{% translate "You've been signed out" %}</h2>
-        <p id="session-ended-idle" data-session-ended="idle">{% translate "For security, you were signed out after a period of inactivity. Any change you had not saved was not kept." %}</p>
-        <p id="session-ended-limit" data-session-ended="limit" hidden>{% translate "Your sign-in reached its time limit, so you were signed out. Any change you had not saved was not kept." %}</p>
-        <p id="session-ended-other" data-session-ended="other" hidden>{% translate "You are no longer signed in. You may have signed out in another tab, or your access to the Admin portal ended. Any change you had not saved was not kept." %}</p>
-        <div class="session-dialog-actions">{% url 'admin:login' as button_href %}{% button variant="primary" href=button_href %}{% translate "Sign in again" %}{% endbutton %}</div>
+        <p id="session-ended-idle" data-session-ended="idle">{% translate "For security, you were signed out after a period of inactivity." %}</p>
+        <p id="session-ended-limit" data-session-ended="limit" hidden>{% translate "Your sign-in reached its time limit, so you were signed out." %}</p>
+        <p id="session-ended-other" data-session-ended="other" hidden>{% translate "You are no longer signed in. You may have signed out in another tab, or your access to the Admin portal ended." %}</p>
+        <p id="session-ended-next">{% if admin_chrome.setup_attempt %}{% translate "This page is hidden and can't be used any more. Sign in again in the new tab that opens, then open the setup overview." %}{% else %}{% translate "This page is hidden until you sign in again. Do that in the new tab that opens, with the same account, then come back here. Anything you typed and had not saved is still on this page." %}{% endif %}</p>
+        <div class="session-dialog-actions">{% url 'admin:login' as button_href %}{% button variant="primary" href=button_href target="_blank" rel="noopener" %}{% translate "Sign in again" %}<span class="visually-hidden"> {% translate "(new tab)" %}</span>{% endbutton %}</div>
       </div>
     </form>
     {% comment %}Inside the modal: a modal dialog makes the rest of the page inert, so a live region outside it would go unannounced.{% endcomment %}

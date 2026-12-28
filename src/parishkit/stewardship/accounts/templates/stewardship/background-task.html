@@ -27,6 +27,17 @@
 <section class="panel"><h2>{% translate "Retry report work" %}</h2>
 <p>{% translate "After fixing the problem, try again using the same report data as the original. The failed attempt stays in the history. A report email whose delivery is uncertain is never sent a second time by this retry." %}</p>
 {% url digest_retry_route task.id as retry_url %}{% translate "Retry report work" as retry_label %}{% include 'stewardship/background-retry.html' with action=retry_url key=digest_retry_key label=retry_label change=retry_change removed=retry_removed %}</section>
+{% endif %}
+{% if boundary.key %}{% comment %}The campaign's failed start or close (#4074). Families are let in and shut out by the clock whatever this task does, so the words say what waits instead.{% endcomment %}{% if boundary.kind == "start" %}{% translate "Retry starting the campaign" as retry_label %}{% else %}{% translate "Retry closing the campaign" as retry_label %}{% endif %}
+<section class="panel"><h2>{{ retry_label }}</h2>
+<p>{% if boundary.kind == "start" %}{% translate "The Family form opened on time, but the campaign isn't marked as started. After fixing the problem, retry it here. If the campaign has also ended by now, the retry closes it too." %}{% else %}{% translate "The Family form closed on time, but the campaign isn't marked as closed. Until it is, Finish the campaign is unavailable, and email held by a pause can't be released or cancelled. After fixing the problem, retry it here." %}{% endif %} {% translate "The failed attempt stays in the history." %}</p>
+<form method="post" action="{% url 'admin:retry_campaign_boundary' task.id %}">
+{% csrf_token %}<input type="hidden" name="command_id" value="{{ boundary.key }}">
+{% button type="submit" %}{{ retry_label }}{% endbutton %}
+</form></section>
+{% elif boundary %}
+<section class="panel"><h2>{% if boundary.refusal == "held" %}{% translate "Retry isn't available now" %}{% else %}{% translate "Nothing to retry" %}{% endif %}</h2>
+<p>{% if boundary.refusal == "held" %}{% translate "The campaign's start and end are on hold, for example because it isn't live or other work on it is under way. If this task is still needed after that, its retry is offered here." %}{% elif boundary.refusal == "replaced" %}{% translate "The campaign's dates were changed since, so this task is no longer used." %}{% elif boundary.kind == "start" %}{% translate "The campaign has started since, so this task has nothing left to do." %}{% else %}{% translate "The campaign has closed since, so this task has nothing left to do." %}{% endif %}</p></section>
 {% endif %}</div>
 {% if history %}{% translate "Task history pages" as history_label %}<div id="{{ history.anchor }}" data-table-region>{% include "stewardship/table-navigator.html" with table=history label=history_label %}
 <div class="table-scroll background-scroll" tabindex="0" role="region" aria-labelledby="task-history-caption"><table class="data-table whole-words background-table"><caption id="task-history-caption">{% translate "Task history" %}</caption>

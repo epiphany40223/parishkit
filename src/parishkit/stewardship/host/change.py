@@ -73,6 +73,7 @@ VALUES = {
     "migrations": ("started", "finished"),
     "background": ("started",),
     "undone": ("yes",),
+    "copy": ("missing",),
     "outcome": (DONE, ABANDONED, FAILED),
 }
 # What a name of a later contract may look like; anything else before the
@@ -164,7 +165,8 @@ WENT_UNSAID = (
     "If it ends refused, it says why; while the scheduler is stopped, refreshes, "
     "reminders and other tasks wait. Then do one of these.",
 )
-# Going back makes a second off-site copy, and so do both ways on.
+# Both ways on make a backup with its off-site copy; and going back, which goes
+# on without its copy (#4116), may have failed for something else of the link's.
 NO_LINK = (
     "If the server's internet connection is bad and will not be back soon: the "
     "deployment runbook, A site that is down while the internet is bad."
@@ -222,9 +224,10 @@ FIND_OUT = (
 # runs; and, once that is recorded too, that nobody need act (``ending``).
 GOING_BACK = (
     "Nothing of {new} had begun to change the database, to send mail or to run "
-    "tasks, so the site goes back to {old} by itself: a new backup with its "
-    "off-site copy, then the release before, with the site down until it runs. It "
-    f"may take an hour or more. Follow it in the newest {paths.BACK_TRANSCRIPTS}. "
+    "tasks, so the site goes back to {old} by itself: a new backup, with its "
+    "off-site copy if that works soon, then the release before, with the site down "
+    "until it runs. It may take an hour or more. Follow it in the newest "
+    f"{paths.BACK_TRANSCRIPTS}. "
     "Let it end by itself: stopped from here, it leaves the site for a person."
 )
 RUNS_AGAIN = "The site runs {old} again{but}."
@@ -240,6 +243,16 @@ NOT_KEPT = (
     'setting "is not kept", set it again as the deployment runbook says, On a '
     "server with the updater."
 )
+# Said at the end of a going back, however it ended, whose host half reported
+# ``copy=missing`` (#4116).
+NOT_COPIED = (
+    "Going back went on without an off-site copy of its own new backup. The backup "
+    "from the start of this update is off-site. The next off-site copy that works "
+    "makes up for it; System health shows whether one was made."
+)
+# The same in the failure's own words, for the e-mail: after ``WAITS``, this is as
+# long as a hook's reason may be (``output.shown``).
+NOT_OFF_SITE = ". The new backup is not off-site yet"
 STILL_STOPPED = ", its scheduler stopped as it was before the update"
 # The way on where only the old release's scheduler is missing: no migration and
 # no background service of the new one ever began, so it may be started.
@@ -487,7 +500,9 @@ class Change:
                     new = context.target.tag
                     context.note(WENT_BACK.format(new=new))
                     context.note(NOT_KEPT)
+                    self.uncopied(context)
                 elif self.went:
+                    self.uncopied(context)
                     self.advise(context)
                 return hook(context, given)
 
@@ -655,6 +670,7 @@ class Change:
             done = outcome(progress(back)) == DONE
             self.look = LOOK_DONE if done else LOOK_BACK
             self.back = WENT_UNSAID if done else ()
+            self.uncopied(context)
         self.way_back(context, None, found)
         self.advise(context)
         if how == DONE:
@@ -782,6 +798,15 @@ class Change:
             words["start"] = f"sudo {command('start all', files)}"
             self.back = tuple(line.format(**words) for line in WAY_BACK)
 
+    def uncopied(self, context):
+        """Whether going back went on without its backup's off-site copy
+        (#4116), as its report says; if so, say it."""
+        with contextlib.suppress(OSError, ValueError):
+            if progress(self.read(paths.BACK_PROGRESS)).get("copy") == "missing":
+                context.note(NOT_COPIED)
+                return True
+        return False
+
     def advise(self, context):
         """Say what a person does next, a message a line: the way back of a
         change that only stopped services, then the others (``OTHERWISE``);
@@ -805,12 +830,15 @@ class Change:
                 return self.go_back(context)
             except (HookFailed, OSError, ValueError) as why:
                 context.note(f"Going back failed: {why}.")
+                copy = NOT_OFF_SITE if self.uncopied(context) else ""
                 self.advise(context)
                 if self.idle:
-                    raise HookFailed(f"going back failed too. {WAITS}") from None
+                    said = f"going back failed too. {WAITS}{copy}"
+                    raise HookFailed(said) from None
                 said = f"the release before runs again, but {why}"
                 raise HookFailed(said) from None
             except (Interrupted, Unfinished):
+                self.uncopied(context)
                 self.advise(context)
                 raise
         self.advise(context)
@@ -824,7 +852,11 @@ class Change:
         makes a new backup, judged by its own report as ``change`` judges the
         upgrade; then that release's scheduler, unless the update found it
         stopped. ``HookFailed`` says why it did not, with ``idle`` still set
-        until the scheduler's start."""
+        until the scheduler's start.
+
+        That mode goes on without the backup's off-site copy (#4116). It may,
+        because it is only ever called from here, after ``UNBEGUN``, whose
+        ``phase=stopped`` proves that this same update's own copy was made."""
         old, new = context.running, context.target.tag
         files = before.compose(context)
         self.settled(context, files)

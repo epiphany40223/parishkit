@@ -10357,6 +10357,17 @@ BEGIN
             RAISE EXCEPTION 'This login cannot create this final setup load'
                 USING ERRCODE='42501';
         END IF;
+        -- Web creates a campaign's start or close only as its Retry (#4074):
+        -- the next run after a failed one. The scheduler alone makes the first.
+        IF current_user = 'pk_stewardship_web' AND NEW.task_type = 'campaign_boundary'
+           AND (NEW.retry_sequence > 0 AND EXISTS (
+               SELECT 1 FROM public.stewardship_task_run parent
+               WHERE parent.id = NEW.parent_id AND parent.root_id = NEW.root_id
+                 AND parent.task_type = NEW.task_type AND parent.state = 'failed'
+                 AND parent.retry_sequence = NEW.retry_sequence - 1)) IS NOT TRUE THEN
+            RAISE EXCEPTION 'This login cannot create this campaign start or close'
+                USING ERRCODE='42501';
+        END IF;
         RETURN NEW;
     END IF;
     -- The service whose compiled registry executes this type may claim,

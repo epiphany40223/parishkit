@@ -106,6 +106,9 @@
 #   - ends in every phase once its output has no reader (#4086);
 #   - in a rollback, carries the export download window and the bulk send
 #     batch over (#4082);
+#   - in a rollback, goes on without its backup's off-site copy (#4116), once
+#     that backup is proved whole on this server: the updater goes back only
+#     from an update that stopped web, so whose own backup was copied;
 #   - leaves the updater's state and locks to the updater (next).
 #
 # Under the updater alone, MODE may also be `check` (#3664): an upgrade's last
@@ -558,6 +561,11 @@ uploader_limit=$((copy_wait + 4 * 3600 + 600))
 verify_limit=1800
 # The wait for the copy lock of a run without the internet, whose site is down.
 offline_copy_wait=120
+# The copy's limit where the updater goes back (#4116), the site being down: two
+# of the uploader's longest waits for a stalled upload (backup_drive's
+# UPLOAD_SECONDS, five minutes), so that one stall does not lose the copy. It is
+# part of copy_window.
+back_copy_limit=600
 # Under the updater, one limit for the backup, its off-site copy and the waits
 # for the copy lock, counted from the backup's start: the background services
 # are stopped meanwhile, and the window is short. It is below the backup's own
@@ -2711,6 +2719,9 @@ if has_command "$new_commands" egress-probe; then
     else
         google=$(layout_limited 30 "resolving www.googleapis.com" getent ahostsv4 www.googleapis.com |
             awk 'NR == 1 { print $1 }') || google=""
+        # Nor does a dead link stop the updater from going back (#4116).
+        [ -n "$google" ] || [ "$going_back" = 0 ] ||
+            google=8.8.8.8 probe_note=" (without the internet)"
     fi
     if sockets=$(layout_limited 30 "listing the host's listening ports" ss -Htlnu); then
         listeners=$(gateway_listeners "$gateway" <<<"$sockets")
@@ -3114,8 +3125,9 @@ backup_is_here() {
     done <"$work/manifests"
     return 1
 }
-if [ "$recorded" = true ] && [ "$without_internet" = 1 ]; then
-    step "1. Checking the backup on this server; its off-site copy comes later"
+go_on_without_copy() {
+    # go_on_without_copy [MORE]: prove the backup whole on this server, or end
+    # the run; then say that its off-site copy is still to come, and MORE.
     if ! backup_is_here "$(jq -r '.manifest_digest // .reused_backup.manifest_digest // empty' <<<"$backup" 2>/dev/null || true)"; then
         echo "The backup is not whole on this server; abandoning the $mode." >&2
         exit 1
@@ -3124,10 +3136,14 @@ if [ "$recorded" = true ] && [ "$without_internet" = 1 ]; then
     copy_note="is ONLY on this server. It has no off-site copy yet"
     [ "$(jq -r '.backup_reused' <<<"$backup")" != true ] ||
         copy_note="may be ONLY on this server, unless the earlier run that made it copied it off-site"
-    copy_note="==> WARNING: this run's backup $copy_note. Once the internet works, the off-site uploader's cron line copies it; check on the System health page that it did."
+    copy_note="==> WARNING: this run's backup $copy_note. ${1-}Once the internet works, the off-site uploader's cron line copies it; check on the System health page that it did."
     offsite_ok=1 copy_missing=1
     echo "$copy_note"
     echo "$(date -u +%FT%TZ) $copy_note" >>"$logdir/stewardship-backup.log"
+}
+if [ "$recorded" = true ] && [ "$without_internet" = 1 ]; then
+    step "1. Checking the backup on this server; its off-site copy comes later"
+    go_on_without_copy
 # The off-site uploader (#235, operations specification, "Scripted
 # upgrades"): when the running image has its `upload` command and the
 # running Compose file has its service, it copies the step-1 set, whatever
@@ -3144,10 +3160,16 @@ elif [ "$recorded" = true ] && has_command "$running_commands" upload &&
     offsite_ok=0
     if [[ $digest =~ ^[0-9a-f]{64}$ ]]; then
         share_copy_window
+        if [ "$going_back" = 1 ] && [ "$uploader_limit" -gt "$back_copy_limit" ]; then
+            uploader_limit=$back_copy_limit
+            [ "$copy_wait" -le $((uploader_limit - 30)) ] || copy_wait=$((uploader_limit - 30))
+        fi
         step "1. Off-site copy by the uploader (waiting up to ${copy_wait}s for a running copy)"
         # Under the updater: a copy that cannot end in time is not begun.
-        [ "$uploader_limit" -ge 60 ] ||
-            { echo "The ${copy_window}s for the backup and its off-site copy are used up; abandoning the $mode." >&2; exit 1; }
+        if [ "$uploader_limit" -lt 60 ]; then
+            echo "The ${copy_window}s for the backup and its off-site copy are used up." >&2
+            [ "$going_back" = 1 ] || { echo "Abandoning the $mode." >&2; exit 1; }
+        fi
         # Not inside $(...): that subshell would hide the one-off's container
         # name and client from a signal's trap, which would also run only once
         # the copy ended. The result is the last line of its output (`oneoff`).
@@ -3155,7 +3177,7 @@ elif [ "$recorded" = true ] && has_command "$running_commands" upload &&
         stuck_on_internet=1
         [ "$resumed$under_update$profile" != 10production ] ||
             echo "    on a bad internet connection this can take hours. Ctrl-C on this server itself ends it, and the last lines then say how to go on. From another computer it ends only the view ($runbook, \"If an upgrade was interrupted\")"
-        if oneoff "$uploader_limit" "the off-site uploader" uploader \
+        if [ "$uploader_limit" -ge 60 ] && oneoff "$uploader_limit" "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
             --wait-lock "$copy_wait" --require-digest "$digest" >/dev/null; then
             uploaded=$(tail -1 "$work/oneoff.out")
@@ -3178,6 +3200,14 @@ elif [ "$recorded" = true ] && has_command "$running_commands" upload &&
         echo "The backup line names no manifest digest for the uploader to copy." >&2
     fi
 fi
+# Where the updater goes back (header; HT-R-047, "Going back without the copy"),
+# only the backup itself is required: the site is down, and the backup from the
+# start of the same update is off-site.
+if [ "$recorded" = true ] && [ "$offsite_ok" -ne 1 ] && [ "$going_back" = 1 ]; then
+    step "1. The off-site copy did not succeed: checking the backup on this server"
+    go_on_without_copy "The backup from the start of this update is off-site. "
+    announce copy=missing
+fi
 if [ "$recorded" != true ] || [ "$offsite_ok" -ne 1 ]; then
     # The EXIT trap restarts the background services (phase background).
     echo "The backup did not complete with its off-host copy; abandoning the $mode." >&2
@@ -3198,9 +3228,35 @@ step "1. Holding the off-site copy lock for the offline work"
 copy_backups=$(jq -er '.deployment.paths.backups' "$services/web.yaml" 2>/dev/null) ||
     { echo "Could not read the backups directory from $services/web.yaml; abandoning the $mode." >&2; exit 1; }
 share_copy_window
-# Without the internet it is held since the start. Never taken twice: opening
-# descriptor 9 again would let it go.
-if [ "$without_internet" = 0 ] && ! copy_lock_take "$copy_backups" "$copy_wait"; then
+stop_uploads() {
+    # Stop every off-site copy that still runs: cron may have started one of the
+    # same backup, which on a bad line holds the lock for up to four hours.
+    # Nothing is lost by it, since a later one copies the set again.
+    local ids
+    ids=$(limited "$query_limit" "finding the off-site copy that runs" docker ps --quiet \
+        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.service=backup-uploader") && [ -n "$ids" ] || return 1
+    echo "    stopping the off-site copy that holds the lock; a later one makes it again"
+    # shellcheck disable=SC2086 # one container id per word
+    limited "$query_limit" "stopping the off-site copy that runs" docker stop -t 20 $ids >/dev/null
+}
+hold_copy_lock() {
+    # Where the updater goes back, the site is down: the run waits for a copy
+    # only briefly, then stops it and tries again, twice, since cron may start
+    # the next one meanwhile. It tries again also when nothing was stopped: the
+    # copy may have ended by itself just then.
+    [ "$going_back" = 1 ] || { copy_lock_take "$copy_backups" "$copy_wait"; return; }
+    [ "$copy_wait" -le "$offline_copy_wait" ] || copy_wait=$offline_copy_wait
+    local _
+    for _ in 1 2; do
+        ! copy_lock_take "$copy_backups" "$copy_wait" || return 0
+        stop_uploads || true
+    done
+    copy_lock_take "$copy_backups" "$copy_wait"
+}
+# Without the internet it is held since the start. Never taken twice once held:
+# opening descriptor 9 again would let it go.
+if [ "$without_internet" = 0 ] && ! hold_copy_lock; then
     echo "An off-site copy is still running and holds the copy lock; abandoning the $mode." >&2
     echo "Try again later (a whole catch-up can take up to four hours)." >&2
     exit 1

@@ -18,7 +18,8 @@ access](page:automation_access).
 ## End a session {#sign-out}
 
 Choose the row's Sign out icon, then **Sign out**. The session ends at once,
-and the person's next click opens the sign-in page. They can sign in again
+and the person's next click opens the sign-in page. A page left open in that
+browser is hidden when somebody comes back to it. They can sign in again
 with Google if they still have access, so to stop that, delete their user on
 [Users](page:users).
 

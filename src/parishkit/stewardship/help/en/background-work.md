@@ -34,6 +34,15 @@ While a change to an email waits to be applied, a mail retry is
 unavailable, and the page names the change. If it still isn't applied after 20
 minutes, the page warns you instead.
 
+So does a failed start or end of the campaign. The Family form opens and
+closes on time without it, but until the campaign is marked as closed,
+[Finish the campaign](page:finish_campaign) stays unavailable.
+
+In the list, choose Failed under **Task state**: the task is called
+Campaign start or end. Find what went wrong, then choose **Retry closing the campaign** or
+**Retry starting the campaign**. If a retry would do nothing, for example
+because the end date was changed since, the page says so instead.
+
 If many Family mail preparations failed, don't retry each one: see [Stop a
 send](help:mail-queue#stop). The failed tasks of a stopped send stay in the
 list, and their retry is refused.

@@ -2765,8 +2765,13 @@ EXCUSED = {
     "updater_wait": "only a run that is not the updater's takes its locks",
     # #4023: a person brings back a site that is down; never under the updater.
     "offline_copy_wait": "only a person's run without the internet",
-    "verify_limit": "the same",
+    "verify_limit": "the same, or going back, which makes no migration (below)",
+    "back_copy_limit": "part of copy_window, which is counted",
 }
+# Going back without its copy (#4116) meets these besides: the backup found and
+# read, and an upload found and stopped, twice. It makes no migration.
+BACK_ONLY = {"query_limit": 5, "verify_limit": 1}
+UPGRADE_ONLY = ("the migration", "the report email conversion")
 
 
 def overrun(own, kill):
@@ -2892,6 +2897,11 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
         after = int(what.partition("=")[2]) if wrapper == "timeout" else kill[wrapper]
         whole += (seconds + after) * times
     assert whole == 59900
+    more = sum((own[name] + grace) * times for name, times in BACK_ONLY.items())
+    less = sum(s + kill["oneoff"] for _, s, what in LITERALS if what in UPGRADE_ONLY)
+    # Its first wait for the copy lock is within copy_window; two more may follow.
+    assert more + 2 * own["offline_copy_wait"] <= less
+    assert own["back_copy_limit"] < own["copy_window"]
     # The limit is that sum rounded up to whole hours: only a script that
     # hangs reaches it.
     hours = math.ceil(whole / 3600)

@@ -9,6 +9,7 @@ never the absolute lifetime.
 """
 
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.views.decorators.http import require_POST, require_safe
 
 from parishkit.config import ConfigError
@@ -25,6 +26,10 @@ def _deadlines(request, *, activity):
     Status reads are read-only, so they can neither renew nor revoke. The
     access gate lets both routes through in every portal state (setup,
     finishing, maintenance), so the views authenticate here themselves.
+
+    ``user`` tells an open page whether the person signed in now is the one
+    it was drawn for, and ``csrf_token`` keeps its forms working after a new
+    sign-in, which replaces the secret (#4061).
     """
     try:
         service = runtime()
@@ -45,6 +50,8 @@ def _deadlines(request, *, activity):
     response = JsonResponse(
         {
             "state": "active",
+            "user": str(principal.identity),
+            "csrf_token": get_token(request),
             "server_now": database_now().isoformat(),
             "idle_deadline": min(
                 row.expires_at, row.last_activity_at + ADMIN_IDLE

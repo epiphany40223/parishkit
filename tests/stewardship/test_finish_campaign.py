@@ -368,6 +368,7 @@ def test_the_archive_says_whether_a_new_file_is_needed(archive, state, words):
             "No backup has been copied.",
         ),
         ({"kind": "disabled", "message": "Turned off."}, "todo", "Turned off."),
+        ({"kind": "waiting", "message": "Not yet."}, "todo", "Not yet."),
         (
             {"kind": None, "message": None, "at": None},
             "todo",

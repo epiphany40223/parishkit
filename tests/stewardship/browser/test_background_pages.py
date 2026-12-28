@@ -43,6 +43,12 @@ PAGES = {
     "/background-task-retry-waits": (TASK, "is waiting to be applied."),
     "/background-task-retry-late": (TASK, "has still not been applied."),
     "/background-task-retry-report": (TASK, "Retry report work"),
+    "/background-task-retry-start": (TASK, "Retry starting the campaign"),
+    "/background-task-retry-close": (TASK, "Retry closing the campaign"),
+    "/background-task-close-done": (TASK, "The campaign has closed since"),
+    "/background-task-close-replaced": (TASK, "dates were changed since"),
+    "/background-task-close-held": (TASK, "Retry isn't available now"),
+    "/background-task-close-queued": (TASK, "Campaign start or end"),
     "/export-cleanup-task": (TASK, "Retry export cleanup"),
 }
 CLEANUP = "Cleanup retry unavailable"

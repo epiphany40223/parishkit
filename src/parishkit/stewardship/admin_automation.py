@@ -264,6 +264,7 @@ NOT_PERSONAL = frozenset(
         "background_task_status",
         "retry_family_preparation",
         "retry_report_email",
+        "retry_campaign_boundary",
         "retry_export_cleanup",
         "background_tasks",
         "background_counts",

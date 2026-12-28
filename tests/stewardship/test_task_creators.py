@@ -107,6 +107,11 @@ SITES = {
         WEB,
         {"accounts/setup_mail_views.py", "local/seed_web.py"},
     ),
+    # Background work's Retry of a failed start or close (#4074), which SQL
+    # admits from web only as that retry (frozen file 0290).
+    "campaigns/boundary_retry.py::retry_boundary": site(
+        "campaign_boundary", WEB, {"jobs/task_retries.py"}
+    ),
     "campaigns/cleanup_requests.py::retry_cleanup": site(
         "production_cleanup", WEB, {"accounts/go_live_progress.py"}
     ),

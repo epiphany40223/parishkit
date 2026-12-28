@@ -102,7 +102,6 @@ from .recipient_models import RecipientRefusal
 from .storage import TaskRetryConflict
 from .task_retries import (
     FAMILY_PREPARATION,
-    REPORT_EMAIL,
     background_principal,
     command_scope,
     retry_preparation_task,
@@ -1235,9 +1234,11 @@ def resolution_command(request, message_id):
 
 
 @require_POST
-def preparation_retry(request, task_id, *, report=False):
-    """Retry one explicitly selected local preparation after its cause is fixed."""
-    kind = REPORT_EMAIL if report else FAMILY_PREPARATION
+def preparation_retry(request, task_id, *, kind=FAMILY_PREPARATION):
+    """Retry one explicitly selected failed task after its cause is fixed.
+
+    ``kind`` is the route's: which retry of ``task_retries`` it posts to.
+    """
     try:
         service = runtime()
         caller = AdminCaller.from_request(request)

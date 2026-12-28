@@ -4,6 +4,7 @@ import json
 import logging
 import re
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from itertools import product
 from pathlib import Path
@@ -19,6 +20,9 @@ from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.content_tabs import tab_query
 
 from .family_pages_cases import asked, tick
+
+# The campaigns' end, far from now: nothing here is about its passing.
+END = datetime(2154, 11, 10, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
@@ -297,7 +301,7 @@ def test_share_options_is_offered_only_where_it_can_be_edited(
         state=state,
         ever_active=ever_active,
         structural_locked=locked,
-        active_configuration=SimpleNamespace(values={"modules": modules}),
+        active_configuration=SimpleNamespace(values={"modules": modules}, ends_at=END),
     )
     items = admin_context._navigation_items(
         SimpleNamespace(ministries=()), True, campaign, SimpleNamespace(mode=mode)
@@ -604,7 +608,7 @@ def _campaign(state="draft", modules=("financial", "ministry"), **facts):
         state=state,
         ever_active=facts.get("ever_active", state != "draft"),
         structural_locked=facts.get("locked", state != "draft"),
-        active_configuration=SimpleNamespace(values=values),
+        active_configuration=SimpleNamespace(values=values, ends_at=END),
     )
 
 
@@ -888,6 +892,7 @@ REASONS = (
     navigation.NOT_CONFIRMED,
     navigation.NO_SOURCE_DATA,
     navigation.NOT_CLOSED,
+    navigation.CLOSE_FAILED,
 )
 
 
@@ -906,6 +911,26 @@ def test_finish_the_campaign_opens_only_once_it_has_closed():
         elif campaign is not None:
             assert item.reason is navigation.NOT_CLOSED
     assert opened == {"closed", "archived", "purging"}
+
+
+def test_a_failed_close_is_the_reason_and_leads_to_its_task():
+    """Only then is the reason another one, and its page links the task (#4074)."""
+    task = uuid4()
+    state = navigation.MenuState(
+        CAMPAIGNS["active"], "production", lambda: True, lambda: task
+    )
+    reason = navigation.MENU_REASONS["finish_campaign"](state)
+    assert reason is navigation.CLOSE_FAILED
+    greyed = navigation.Greyed("Finish the campaign", reason, None)
+    label, url = navigation.failed_close_link(greyed, state).forward
+    assert (str(label), url) == (
+        "the failed task",
+        reverse("admin:background_task_page", args=[task]),
+    )
+    closed = state._replace(campaign=CAMPAIGNS["closed"])
+    assert navigation.MENU_REASONS["finish_campaign"](closed) is None
+    other = greyed._replace(reason=navigation.NOT_CLOSED)
+    assert navigation.failed_close_link(other, state) is other
 
 
 def _situations():

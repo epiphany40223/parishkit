@@ -41,9 +41,9 @@ test file into `BASELINE_PARTS` parts that run at the same time, dealt out to
 the carriers in turn (#1205, #2707); each carrier collects it once, in three
 processes, to split it (#3334, #3856), and each part collects only its own
 files (#2789). Each part writes a receipt that records the count and digest of
-the whole suite, of its share and of the tests it completed. Every part's
-coverage is merged into its carrier's raw coverage database before the
-partition's receipt is written. The required
+the whole suite, of its share and of the tests it completed. In a run that
+measures coverage, every part's is merged into its carrier's raw coverage
+database before the partition's receipt is written. The required
 `stewardship-postgresql` check independently collects the full database test
 universe, and takes the unsplit baseline from `validate`'s collection, made
 apart from the carriers'
@@ -51,8 +51,9 @@ apart from the carriers'
 requires successful receipts for all
 thirty-three exact partitions from the same source tree. It also requires each
 baseline part's receipt to match its share of that baseline, and the shares to
-be disjoint and to cover all of it. It then combines raw line/branch data before
-enforcing both 80% floors. Missing, failed, skipped, cancelled or stale
+be disjoint and to cover all of it. In a full run it then combines raw
+line/branch data before enforcing both 80% floors; a pull request measures no
+coverage (#4088). Missing, failed, skipped, cancelled or stale
 partition or baseline evidence cannot pass. Coverage percentages are never
 averaged across partitions.
 

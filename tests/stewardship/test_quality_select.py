@@ -1027,8 +1027,11 @@ def test_workflow_selects_only_on_affected_dispatches():
     shard = {
         step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
     }
-    measure = shard["Measure isolated database partitions"]["run"]
-    assert 'test "$JOBS" = affected; then set -- --no-coverage' in measure
+    measure = shard["Run isolated database partitions"]["run"]
+    assert (
+        'if test "$EVENT" = pull_request || test "$JOBS" = affected; '
+        "then set -- --no-coverage"
+    ) in measure
     assert 'test "$SELECTION" = subset' in measure
     # Any applied selection, a pull request's once SHADOW is off, skips
     # the coverage evidence and the map like an affected dispatch.
@@ -4351,7 +4354,7 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
         step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
     }
     names = list(shard)
-    measure = names.index("Measure isolated database partitions")
+    measure = names.index("Run isolated database partitions")
     # Any shadow decision's subset is worth comparing (#2844 step 2).
     condition = (
         "${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || "

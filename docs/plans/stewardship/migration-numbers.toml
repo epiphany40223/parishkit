@@ -464,3 +464,9 @@ number = 289
 issue = 4056
 branch = "pr/reminder-again"
 status = "reserved"
+
+[[reservation]]
+number = 290
+issue = 4074
+branch = "pr/retry-start-and-close"
+status = "reserved"

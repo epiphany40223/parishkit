@@ -1,8 +1,9 @@
 """Explicit retries of failed background tasks, moved out of the Admin views.
 
 A Background work task page offers **Retry** for a failed Family mail
-preparation, report email work (#1786), or export file cleanup, once its
-cause is fixed. The pages (``delivery_views.preparation_retry`` and
+preparation, report email work (#1786), start or close of the campaign
+(#4074), or export file cleanup, once its cause is fixed. The pages
+(``delivery_views.preparation_retry`` and
 ``export_views.retry_cleanup_command``, which ``pk-admin post`` reaches
 too) run these functions. Nothing here takes a request: the admission
 and command scope take an ``AdminCaller`` (a page may still pass its request,
@@ -16,9 +17,10 @@ from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.accounts.role_refusal import require
 from parishkit.stewardship.accounts.sessions import authenticated_admin
 
-# The three retries a task page can offer, by the kind of work that failed.
+# The retries a task page can offer, by the kind of work that failed.
 FAMILY_PREPARATION = "family_preparation"
 REPORT_EMAIL = "report_email"
+CAMPAIGN_BOUNDARY = "campaign_boundary"
 EXPORT_CLEANUP = "export_cleanup"
 
 
@@ -72,15 +74,15 @@ def command_scope(caller, service, actor, *, admit=background_principal):
 
 
 def retry_preparation_task(store, actor, task_id, *, command_id, kind, despite=None):
-    """Retry one selected failed Family preparation or report email run.
+    """Retry one selected failed preparation, report email, or start or close.
 
     Runs inside ``command_scope``. ``kind`` is the route's
-    (``FAMILY_PREPARATION`` or ``REPORT_EMAIL``); a task of another type is
-    missing (``TaskRun.DoesNotExist``). A Family preparation that is no
-    longer the chain's latest run, other than a replay of this command, is
-    stale; the report service checks that itself. ``despite`` is the overdue change
-    that the page warned of (``refuse_overtaking``, #4129). Returns the retry's
-    ``TaskStatus``.
+    (``FAMILY_PREPARATION``, ``REPORT_EMAIL`` or ``CAMPAIGN_BOUNDARY``); a
+    task of another type is missing (``TaskRun.DoesNotExist``). A Family
+    preparation that is no longer the chain's latest run, other than a replay
+    of this command, is stale; the other two services check that themselves.
+    ``despite`` is the overdue change that the page warned of
+    (``refuse_overtaking``, #4129). Returns the retry's ``TaskStatus``.
     """
     from parishkit.stewardship.reports.report_email_retry import (
         TASK_TYPES,
@@ -91,6 +93,10 @@ def retry_preparation_task(store, actor, task_id, *, command_id, kind, despite=N
     from .family_mail_tasks import TASK_TYPE, retry_preparation
     from .models import TaskRun
 
+    if kind == CAMPAIGN_BOUNDARY:
+        from parishkit.stewardship.campaigns.boundary_retry import retry_boundary
+
+        return retry_boundary(store, actor.identity, task_id, command_id=command_id)
     digest = kind == REPORT_EMAIL
     task = TaskRun.objects.get(
         pk=task_id, task_type__in=TASK_TYPES if digest else (TASK_TYPE,)

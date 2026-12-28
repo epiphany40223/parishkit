@@ -25,6 +25,7 @@ someone else accepted one census change, what its check is answered with.
 out, its pane showing the menu's reason (#2804).
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -60,6 +61,7 @@ CAMPAIGN = SimpleNamespace(
     structural_locked=True,
     active_configuration=SimpleNamespace(
         name="Stewardship 2027",
+        ends_at=datetime(2154, 11, 10, tzinfo=UTC),
         start_date=None,
         end_date=None,
         timezone="America/New_York",

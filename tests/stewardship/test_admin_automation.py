@@ -78,7 +78,7 @@ def test_the_route_set_is_the_admin_namespace_with_its_marks():
 
 def test_a_routes_fixed_arguments_are_not_page_arguments():
     """A page reference holds only the arguments its path captured: the
-    report email retry route's fixed ``report`` argument stays the view's,
+    report email retry route's fixed ``kind`` argument stays the view's,
     or its form's post would carry it as a query the view refuses."""
     from types import SimpleNamespace
     from uuid import uuid4

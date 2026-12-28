@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.config import ConfigError
 from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.family_delivery import (
     FamilyDeliveryMail,
@@ -315,16 +316,11 @@ def test_temporary_handshake_reply_retries_without_halting(monkeypatch, stage, c
     assert result.status is Status.UNAVAILABLE and "data" not in seen
 
 
-@pytest.mark.parametrize("retryable", [False, True])
-def test_token_refusal_distinguishes_retryable_provider_failure(monkeypatch, retryable):
-    """Credential refusal and temporary token service failure are separate."""
-    from google.auth.exceptions import RefreshError
-
-    result, seen = delivery(
-        monkeypatch, credential_error=RefreshError("private", retryable=retryable)
-    )
-    assert not seen
-    assert result.status is (Status.UNAVAILABLE if retryable else Status.SYSTEMIC)
+@pytest.mark.parametrize("error", [ConfigError("key"), ValueError("key")])
+def test_a_key_file_that_cannot_be_read_halts(monkeypatch, error):
+    """No answer of Google's is involved, so waiting cures nothing (#4105)."""
+    result, seen = delivery(monkeypatch, credential_error=error)
+    assert not seen and result.status is Status.SYSTEMIC
 
 
 def test_token_timeout_is_definitively_unsent(monkeypatch):
