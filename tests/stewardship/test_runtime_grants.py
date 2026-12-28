@@ -623,6 +623,10 @@ def test_the_worker_reads_only_whether_family_mail_is_halted():
         "sender_state",
         "reported_at",
     }
+    # The email's page says why a follow-up ended (#4136).
+    tables, columns = runtime_grants(ServiceRole.WEB)
+    assert retry not in tables
+    assert columns[retry] == {"SELECT": {"message_id", "created_at", "reason"}}
     tables, columns = runtime_grants(ServiceRole.SCHEDULER)
     assert retry not in tables and retry not in columns
     assert "SELECT" not in tables["stewardship_service_status"]
