@@ -491,7 +491,30 @@ start goes through them, and nothing else in the package may import
   `Supervisor.read_answer`). Standard input must be a terminal whose
   foreground group is the tool's and which gives its input a line at a
   time (`ICANON`). Unlike a terminal call, standard output and error
-  need not be terminals, so `sudo … | tee` can still be answered. The
+  need not be terminals, so `sudo … | tee` can still be answered.
+  *(Proposed, [#4080](https://github.com/epiphany40223/parishkit/issues/4080))*
+  For that the tool comes to the foreground first. sudo runs a command in a
+  terminal of its own, and starts one with a pipe among its standard
+  descriptors in the background of it. It brings the command forward once
+  the system has stopped it for touching the terminal (`SIGTTOU`). So a
+  tool in the background flushes the terminal's input once, which is due
+  before a question anyway, and looks again whether it is in the
+  foreground. It sets no modes for this: those read before the stop could be
+  a shell's own, and stale after it. Once in front it waits half a second,
+  and only then discards what was typed and asks: sudo passes on what was
+  typed earlier only from the moment it brings the tool forward, and a
+  stray Enter must not answer. It is the tool's own process and no
+  child: Ubuntu 26.04's sudo-rs (0.2.13) wakes only the command itself. So
+  the tool is started directly with sudo; from a script that sudo runs, with
+  a pipe, it could stay stopped for good, its locks held. This
+  was read in the source of both sudos;
+  [Stewardship's whole install in CI](../../host-tooling/spec.md#periodic-installer-tests)
+  runs the real ones. Started with `&` at a shell, the tool therefore stops
+  there until `fg`, its locks held and its limit not begun. HUP, INT and TERM
+  end that wait as they end any once the tool is resumed. In an orphaned
+  group, which nobody could wake, the system gives `EIO` instead, and where
+  `SIGTTOU` is ignored nothing stops the tool: in both it
+  refuses, saying to run it in the foreground. The
   terminal is standard input's, never `/dev/tty`, but it is opened
   again through `/proc/self/fd/0`, with
   `O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard

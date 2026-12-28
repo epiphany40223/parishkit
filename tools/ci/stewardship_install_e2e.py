@@ -9,7 +9,8 @@ a runner that GitHub throws away afterwards, which that workflow has prepared:
 
 SCRIPT.sh is the one-command script (#3215), piped into bash as a person does.
 ``--terminal`` installs nothing: it only shows that this system's sudo lets
-that script's installer ask at the terminal (``answered``).
+the installer's code ask at the terminal, started by that script and with its
+output piped to ``tee`` (``answered``, #4080).
 
 It installs packages, changes the firewall and trusts a certificate authority
 of its own, and cleans up nothing. So ``refusal`` comes before all else, and
@@ -33,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipapp
 from pathlib import Path
 
 # The workflow writes its run's ID there, on the server it prepared.
@@ -112,14 +114,19 @@ done
 cp "${0%/*}/../served/${1##*/}" "$to"
 """
 COSIGN = "#!/bin/sh\nexit 0\n"
-# Says whether it is in its terminal's foreground; ASKS then reads a line, but
-# only if it is, as the installer does.
+# Says whether it is in its terminal's foreground.
 PROBE = """\
 import os
-front = os.tcgetpgrp(2) == os.getpgrp()
-print("in front:", front, flush=True)
+print("in front:", os.tcgetpgrp(2) == os.getpgrp(), flush=True)
 """
-ASKS = PROBE + 'if front: print("typed:", input("A word: "))\n'
+# Asks one question with the installer's own code (parishkit.hosttools).
+ASKS = """\
+from parishkit.hosttools import host, supervise, syscalls
+sup = supervise.Supervisor(syscalls.Syscalls(), print, held=())
+sup.prepare()
+answer = host.Host(lambda *a: None, sup).answer("a word", "A word: ", 60)
+print("typed:", answer, flush=True)
+"""
 
 hidden = []  # the made-up Google secrets, which no line may show
 locks = []  # the lock that one case takes and the next lets go
@@ -375,11 +382,28 @@ def rehearsed(installer):
     return made
 
 
+def that_asks():
+    """A stand-in for the installer, for a system it does not support yet:
+    ``ASKS`` with this checkout's ``parishkit.hosttools``, in one file as the
+    installer is."""
+    folder, made = HOME / "asks", HOME / "asks.pyz"
+    shutil.rmtree(folder, ignore_errors=True)
+    package = folder / "parishkit"
+    shutil.copytree("src/parishkit/hosttools", package / "hosttools")
+    shutil.copyfile("src/parishkit/__init__.py", package / "__init__.py")
+    (folder / "__main__.py").write_text(ASKS)
+    zipapp.create_archive(folder, made)
+    return made
+
+
 def answered(installer, question, typed, said, status):
-    """``curl ... | sudo bash`` at a terminal, once with each sudo that is
-    here: ``installer`` shows its ``question``, takes what is ``typed``, and
-    ends with ``status``, having ``said`` that."""
+    """``curl ... | sudo bash`` and ``sudo INSTALLER | tee`` at a terminal,
+    once with each sudo that is here: ``installer`` shows its ``question``,
+    takes what is ``typed``, and ends with ``status``, having ``said`` that. A
+    line typed before the question must not answer it: sudo passes that on only
+    once it brings the installer forward."""
     script, probe = rehearsed(installer), HOME / "probe.py"
+    log = HOME / "tee.log"
     probe.write_text(PROBE)
     found = [shutil.which(name) for name in ("sudo", "sudo-rs", "sudo.ws")]
     for sudo in {os.path.realpath(each): each for each in found if each}.values():
@@ -387,10 +411,19 @@ def answered(installer, question, typed, said, status):
         # Else what follows would prove nothing.
         piped = Terminal(f"true | {sudo} /usr/bin/python3 {probe}").end()
         expect("in front: False" in piped, f"{sudo} starts a piped command in front")
-        run = Terminal(f"curl -fsSL file://{script} | {sudo} bash")
-        run.until(question)
-        os.write(run.ours, typed)
-        expect(said in run.end(status), f'it did not say "{said}"')
+        # Only for the log, to say what the run with tee proves.
+        Terminal(f"{sudo} /usr/bin/python3 {probe} | cat").end()
+        start = f"{sudo} /usr/bin/python3 -IS {installer}"
+        for line in (
+            f"curl -fsSL file://{script} | {sudo} bash",
+            f"set -o pipefail; {start} | tee {log}",
+        ):
+            run = Terminal(line)
+            os.write(run.ours, b"early\n")
+            run.until(question)
+            os.write(run.ours, typed)
+            expect(said in run.end(status), f'it did not say "{said}"')
+        expect(said in log.read_text(), f'the log of tee lacks "{said}"')
 
 
 def container(service):
@@ -519,7 +552,7 @@ def case_1(tag):
 
 
 def at_a_terminal(tag):
-    """the one command, with the real sudo, up to the first question"""
+    """the one command, and tee, with the real sudo, up to the first question"""
     answered(PYZ, QUESTION, b"\x04", ENDED, 1)  # Ctrl-D: no answer
 
 
@@ -705,9 +738,7 @@ def main(arguments):
         print(f"This installs a server, and refuses: {why}.", file=sys.stderr)
         return 2
     if arguments == ["--terminal"]:
-        asks = HOME / "asks.py"
-        asks.write_text(ASKS)
-        answered(asks, "A word: ", b"hello\n", "typed: hello", 0)
+        answered(that_asks(), "A word: ", b"hello\n", "typed: hello", 0)
         return 0
     installer, tag, *script = arguments
     shutil.copyfile(installer, PYZ)

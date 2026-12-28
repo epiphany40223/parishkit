@@ -544,12 +544,14 @@ for every change.
     branch's, stamped for the newest published release and that release's own
     installer, so that it downloads and checks real, signed files. If that
     release has no installer, it is left out.
-  - **At a terminal** *(Proposed, #3215)*: `curl … | sudo bash` with the real
-    sudo and the branch's own script, up to the installer's first question. The
+  - **At a terminal** *(Proposed, #3215, #4080)*: `curl … | sudo bash` with the
+    real sudo and the branch's own script, and `sudo python3 INSTALLER | tee`,
+    both up to the installer's first question. The
     installer is the branch's too, so no release is needed. The script's
     downloads come from the runner itself, and its cosign is a stand-in. A job
     of its own does the same on Ubuntu 24.04 and 26.04 with a stand-in for the
-    installer, which does not support 26.04 yet, and installs nothing.
+    installer, which does not support 26.04 yet; it asks with the installer's
+    own code, and installs nothing.
   - **After each release** *(Proposed,
     [#3689](https://github.com/epiphany40223/parishkit/issues/3689))* it is the
     file that the release published, fetched and checked with the
@@ -777,17 +779,12 @@ it needs.
       says where it is and when it may be deleted. With `--check-host` alone the installer is started as
       a child and not by `exec`, so that the file is removed too and nothing
       is changed ([HT-R-036](#checks-and-refusals)).
-    - **sudo's terminal.** sudo runs a command in a terminal of its own, and
-      starts one with a pipe on standard input, as here, in the background of
-      it, where the installer refuses to ask. sudo brings the command forward
-      once the system has stopped it for changing the terminal. So the
-      script's last process sets that terminal to what it is already, by a few
-      lines of `/usr/bin/python3`, and then becomes the installer. It has to be
-      that process and no child of it, such as `stty`: Ubuntu 26.04's sudo-rs
-      (0.2.13) wakes only the command itself, and a stopped child would hang
-      the script. This was read in the source of both sudos; the
-      [whole install in CI](#periodic-installer-tests) runs the real ones.
-      Started with `&`, the script waits there, stopped, until `fg`.
+    - **sudo's terminal.** sudo starts the script in the background of a
+      terminal of its own, since a pipe is its standard input. The installer
+      comes to the foreground by itself before it asks
+      ([Which terminal](#questions-and-answers)). For that it must be the very
+      process that sudo started, so the script ends with `exec` and starts no
+      child.
     - **Its programs** get an empty standard input and an environment of the
       script's own, as does the installer, but for its terminal. Without one
       the installer's standard input is empty, and the installer decides.
@@ -835,6 +832,19 @@ it needs.
     ([an answer at the terminal](../sync/host-tooling/spec.md#processes-and-signals));
     the bootstrap makes `/dev/tty` the standard input
     ([The one command](#the-one-command)).
+  - *(Proposed, [#4080](https://github.com/epiphany40223/parishkit/issues/4080))*
+    **From the background.** Its output may be a pipe:
+    `sudo python3 INSTALLER | tee install.log` is asked and answered as
+    without `tee`. sudo starts such a command in the background, and the
+    installer comes forward before its first question
+    ([an answer at the terminal](../sync/host-tooling/spec.md#processes-and-signals)).
+    The log then has all that the installer says, but no question and nothing
+    typed, since those are on the terminal alone. Started with `&` at a shell,
+    the installer stops before its first question and waits, with its locks,
+    until `fg`, as other programs do. With `tee`, sudo must start the
+    installer directly, not a script that starts it: sudo might wake the
+    script alone. A run that asks nothing (`--yes`,
+    `--check-host`) never stops so.
   - *(Proposed, #3653)* **Asking again.** Enter keeps the current answer:
     a text is checked again, a file in place is not read. A wrong answer
     is told why and asked again, three tries for each question; then the

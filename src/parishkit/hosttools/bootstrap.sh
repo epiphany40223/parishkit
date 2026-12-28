@@ -174,22 +174,12 @@ bootstrap() {
     fi
     # The installer starts its own file again while it runs, so that stays.
     printf '%s\n' "The installer passed its checks. It is $folder/$installer. You may delete that folder once the installer has ended."
-    # sudo gives a command a terminal of its own, and starts one with a pipe on
-    # standard input, as here, in the background of it. It brings the command
-    # forward once that is stopped for changing the terminal; until then the
-    # installer would refuse to ask. So this process sets the terminal to what
-    # it is already, and becomes the installer. It must be this very process,
-    # not a child such as stty: sudo-rs before 0.2.14 (Ubuntu 26.04) wakes this
-    # one alone, and would leave a child stopped for good. Where nobody could
-    # wake it, the system gives an error instead, and the installer decides.
+    # It asks at the terminal, in the background of which sudo started this
+    # script, and brings itself forward (syscalls.py's ready_input). For that
+    # it must be this very process and not a child: sudo-rs before 0.2.14
+    # (Ubuntu 26.04) wakes this one alone. Without a terminal, it decides.
     if { : </dev/tty; } 2>/dev/null; then
         exec </dev/tty
-        exec /usr/bin/python3 -ISc 'if True:
-            import contextlib, os, sys, termios
-            with contextlib.suppress(termios.error):
-                termios.tcsetattr(0, termios.TCSANOW, termios.tcgetattr(0))
-            os.execv("/usr/bin/python3", ["/usr/bin/python3", "-IS", *sys.argv[1:]])
-            ' "$folder/$installer" "$@"
     fi
     exec /usr/bin/python3 -IS "$folder/$installer" "$@"
 }

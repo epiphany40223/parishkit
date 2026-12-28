@@ -15,7 +15,7 @@ name: Stewardship install
 # stamped for the newest release and the installer that release published, so
 # it downloads and checks real files. The `terminal` job, and a case of the
 # whole install, show that the real sudo lets the installer ask, with the
-# branch's script alone and no published one.
+# branch's script alone and no published one, and with its output piped to tee.
 #
 # After each release both are the very files that the release published (#3689).
 # release.yml publishes with GitHub's own token, for which GitHub starts no
@@ -45,6 +45,10 @@ on:
       - "src/parishkit/hosttools/https.py"
       - "src/parishkit/hosttools/install*.py"
       - "src/parishkit/hosttools/questions.py"
+      # How it asks at the terminal, and comes to the foreground for that.
+      - "src/parishkit/hosttools/host.py"
+      - "src/parishkit/hosttools/supervise.py"
+      - "src/parishkit/hosttools/syscalls.py"
       - "src/parishkit/stewardship/host/docker_key.py"
       - "src/parishkit/stewardship/host/install*.py"
       - "src/parishkit/stewardship/host/tools.py"
@@ -67,9 +71,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `curl ... | sudo bash` at a terminal, with the sudo of each release and a
-  # stand-in for the installer: Ubuntu 24.04's sudo and 26.04's sudo-rs wake a
-  # command in the background differently. It installs nothing.
+  # `curl ... | sudo bash` and `sudo INSTALLER | tee` at a terminal, with the
+  # sudo of each release and a stand-in for the installer that asks with its
+  # code: Ubuntu 24.04's sudo and 26.04's sudo-rs wake a command in the
+  # background differently. It installs nothing.
   terminal:
     if: >-
       ${{ github.event_name == 'workflow_dispatch'

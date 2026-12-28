@@ -1011,14 +1011,12 @@ def test_a_terminal_that_cannot_be_asked_refuses_before_the_prompt(
     assert tool.finish() == 0 and b"go on?" not in tool.shown
 
 
-def test_a_tool_in_the_background_refuses_an_answer_and_is_not_stopped(terminal):
+def test_a_tool_in_the_background_is_stopped_before_it_asks(terminal):
+    # Until the shell's "fg", or until sudo brings it forward by itself
+    # (#4080; tests/stewardship/test_install_script_terminal.py does both).
     tool = terminal(ASK + "ask(2)" + END, foreground=False)
-    assert tool.result() == {
-        "refused": "NoTerminal",
-        "said": "the confirmation needs the terminal; run it in the foreground",
-    }
-    # 99 would be a tool the terminal stopped (SIGTTIN, SIGTTOU).
-    assert tool.finish() == 0 and b"go on?" not in tool.shown
+    assert tool.result() == {"tool_stopped": signal.SIGTTOU}
+    assert tool.finish() == 99 and b"go on?" not in tool.shown
 
 
 def test_a_terminal_that_hung_up_reads_as_the_end_of_input():

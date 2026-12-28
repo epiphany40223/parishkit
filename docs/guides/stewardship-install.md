@@ -179,6 +179,12 @@ python3 -IS parishkit-stewardship-install-X.Y.Z.pyz
 If it stops and you run it again, use the same file. If the connection broke, run
 `sudo -i` first.
 
+The installer keeps its own log, `/var/log/parishkit/stewardship-install.log`. To
+keep what it shows as well, add `| tee install.log` to the end of the line; its
+questions and your answers are not in that file. If you use `sudo` in that line
+in place of `sudo -i`, put it directly before `python3`. Do not end the line with `&`: the
+installer would stop at its first question until you type `fg`.
+
 ## Checking who made the installer
 
 Step 8's line does this by itself. For an installer that you fetched yourself,

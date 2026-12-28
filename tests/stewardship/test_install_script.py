@@ -41,15 +41,7 @@ from pathlib import Path
 here, name, given = Path(HERE), Path(sys.argv[0]).name, sys.argv[1:]
 world = json.loads((here / "world.json").read_text())
 note = {"name": name, "given": given, "env": dict(os.environ)}
-# The script's own few lines for the terminal, which start this again.
-if name == "python3" and given[0] == "-ISc":
-    os.execv(sys.executable, [sys.executable, *given])
-if name == "python3" and os.isatty(0):
-    # In the background a read would stop it.
-    note["foreground"] = os.tcgetpgrp(0) == os.getpgrp()
-    note["stdin"] = sys.stdin.readline() if note["foreground"] else None
-else:
-    note["stdin"] = sys.stdin.read()
+note["stdin"] = sys.stdin.read()
 if name == "python3":
     note["beside"] = sorted(p.name for p in Path(given[1]).parent.iterdir())
     note["installer"] = Path(given[1]).read_text()
@@ -137,7 +129,7 @@ class Server:
             "PATH=/usr/sbin:/usr/bin:/sbin:/bin": (1, f"PATH={self.bin}"),
             "</etc/os-release": (1, f"<{folder}/os-release"),
             "-r /etc/os-release": (1, f"-r {folder}/os-release"),
-            "/usr/bin/python3": (7, f"{self.bin}/python3"),
+            "/usr/bin/python3": (4, f"{self.bin}/python3"),
             '"/root/': (2, f'"{folder}/root/'),
             "/dev/tty": (2, "/dev/tty" if terminal else f"{folder}/tty"),
             '"$EUID"': (1, '"0"'),
