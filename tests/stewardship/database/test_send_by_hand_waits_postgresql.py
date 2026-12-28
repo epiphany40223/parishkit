@@ -48,7 +48,6 @@ from .report_builders import (
     set_user,
     settle_messages,
 )
-from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login
 from .taskrun_builders import act
 from .test_change_waits_postgresql import corrected_text, install, recorded
