@@ -30,6 +30,7 @@ from parishkit.stewardship.jobs.family_mail_dispatch import (
     begin_submission,
     finish_submission,
 )
+from parishkit.stewardship.jobs.mail_halt_models import MailboxCheck, MailHaltClear
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.storage import _status as task_status
@@ -62,6 +63,10 @@ from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_family_send_stop_postgresql import production, retry_now
 from .test_go_live_cleanup_postgresql import ready_cleanup  # noqa: F401
+from .test_mail_halt_clear_page_postgresql import PAGE as HEALTH
+from .test_mail_halt_clear_page_postgresql import STATUS as POLL
+from .test_mail_halt_clear_page_postgresql import halted, token_of
+from .test_mail_halt_clear_postgresql import dispatch_settle
 from .test_policy_postgresql import user
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 from .test_testing_pause_postgresql import control as switch_testing
@@ -410,3 +415,69 @@ def test_only_a_change_that_can_still_come_holds_mail(send):
     )
     assert send.confirm(shown).status_code == 302
     assert set(send.run()) == {"new"}
+
+
+def test_the_mail_queue_page_knows_that_mail_is_paused(send):
+    """Its note on why email waits names Paused, as its tiles count it."""
+    halted()
+    note = "These emails are counted below as {}Queued or Waiting to retry."
+    queue = reverse("admin:mail_queue")
+    assert note.format("") in words(send.get(queue))
+    send.pause()
+    assert note.format("Paused, ") in words(send.get(queue))
+
+
+def test_clear_the_halt_warns_of_a_change_that_is_never_applied(send):
+    """Nothing has held it for 20 minutes: the preview warns that email goes out
+    without it, as a resume does, and the person decides."""
+    change = send.correct()
+    send.settle()
+    aged(21)
+    halted()
+    preview = send.post(HEALTH, action="clear_preview")
+    text = preview.content.decode()
+    assert "Warning: A change to the campaign's emails" in words(preview)
+    assert "If you clear the halt now, email goes out without it." in words(preview)
+    assert status_link(change) in text
+    dispatch_settle(MailboxCheck.objects.get(), "passed")
+    assert 'data-clear-reason="ready"' in send.get(POLL).content.decode()
+    send.post(HEALTH, action="clear_confirm", token=token_of(text))
+    assert MailHaltClear.objects.count() == 1
+
+
+def test_clear_the_halt_waits_for_the_change_too(send):
+    """The same wait, with a halted mail sender instead of a pause: clearing would
+    send the old text. While mail is paused as well, Resume does the waiting."""
+    change = send.correct()
+    send.settle()
+    halted()
+    preview = send.post(HEALTH, action="clear_preview")
+    assert (
+        "is waiting to be applied. If the halt were cleared now, email would go out "
+        "without it. Wait until Change status says Applied, then confirm."
+    ) in words(preview)
+    assert status_link(change) in preview.content.decode()
+    token = token_of(preview.content.decode())
+    dispatch_settle(MailboxCheck.objects.get(), "passed")
+
+    def shown():
+        """The reason the polled status gives for Confirm."""
+        text = send.get(POLL).content.decode()
+        [found] = set(re.findall(r'data-clear-reason="(\w+)"', text))
+        return found
+
+    assert shown() == "change_waiting"
+    refused = send.post(HEALTH, action="clear_confirm", token=token)
+    assert refused.status_code == 409
+    assert "is waiting to be applied, and email sent now would go out" in words(refused)
+    assert not MailHaltClear.objects.exists()
+
+    send.pause()
+    assert shown() == "ready"
+    preview = send.post(HEALTH, action="clear_preview")
+    assert "data-clear-change" not in preview.content.decode()
+    assert send.installed(change) == "applied"
+    assert shown() == "ready"
+    cleared = send.post(HEALTH, action="clear_confirm", token=token)
+    assert cleared.status_code in {200, 302, 303}
+    assert MailHaltClear.objects.count() == 1

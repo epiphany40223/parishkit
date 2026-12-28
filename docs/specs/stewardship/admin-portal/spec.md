@@ -16438,12 +16438,23 @@ those.
 mail are waiting to be sent, whether mail is also paused by an
 Administrator (clearing does not resume a paused send), and the mailbox
 check. It also lists the emails in `delivery_unknown` that are not settled
-yet, with a link to settle them on Sent mail.
+yet, with a link to settle them on Sent mail. While mail is not paused it names a
+change to the campaign's email that is not applied yet, with who made it and when,
+and Change status linked for who may see it: to wait for it, or to pause mail so
+that the resume waits instead. Once that change holds nothing back any more (see
+below), it warns that email goes out without it, as a resume does
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)).
 
 **Unavailable when** (greyed, with the reason): no consumer is halted, or
 its halt is not recorded yet; the mailbox check is running, did not pass,
-did not answer, or passed more than five minutes ago; or any email in
-Sent mail is in `delivery_unknown` and not settled yet. Requiring settlement first
+did not answer, or passed more than five minutes ago; any email in
+Sent mail is in `delivery_unknown` and not settled yet; or, while mail is not
+paused, a change to the campaign's email is
+[not applied yet](#live-delivery-pause)
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)), since email
+would go out without it, such as with the text that made the mail service refuse
+it. That change stops holding the clear at the same moment as it stops holding a
+resume, and it is read only when nothing else is in the way. Requiring settlement first
 means the Administrator decides about every message Gmail may have accepted
 before sending starts again, so nothing is sent twice by mistake. The rule
 covers every unsettled `delivery_unknown` email, not only the halt's
@@ -16464,8 +16475,9 @@ without a recent sign-in; the halt matches the one the preview showed and
 is still current; the newest mailbox check was claimed after the halt
 began and passed within the last five minutes (a later check that was
 refused, unavailable or still running cancels an earlier pass); and no email in Sent mail is in
-`delivery_unknown`. The clear signal's guard repeats each check in the
-signal's own transaction, serialized by a transaction advisory lock, so two
+`delivery_unknown`. The clear signal's guard repeats each of these checks in the
+signal's own transaction (not the one for a waiting change, which only the web
+process makes), serialized by a transaction advisory lock, so two
 confirmations cannot both clear a halt.
 
 **Confirmation:** a confirm button. Nothing typed. The preview's signed

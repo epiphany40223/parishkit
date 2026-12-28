@@ -107,8 +107,12 @@ service that [refuses one email after
 another](help:system-health#emails-refused).
 
 Once it is fixed, **Clear the halt** starts sending again, after a mailbox
-check passes and every email that may have arrived is settled. Restarting the
-mail sender on the server clears it too. Not running means a sender has not
+check passes, every email that may have arrived is settled and no change to the
+emails is still waiting to be applied. Restarting the
+mail sender on the server clears it too, but doesn't wait for a changed text:
+[pause mail](page:delivery_control) first.
+
+Not running means a sender has not
 reported for more than three minutes, or keeps restarting.
 
 The alert about a halt stays open until the halt is over and the mail service

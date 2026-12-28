@@ -249,6 +249,36 @@ def test_which_changes_hold_mail(section, values, changes):
     assert changes_mail([item]) is changes
 
 
+@pytest.mark.parametrize("url", ["/it", ""])
+@pytest.mark.parametrize("overdue", [False, True])
+def test_clear_the_halt_names_the_change(overdue, url):
+    """In its preview: what to wait for, or the warning once it is overdue."""
+    wait = MailWait(known=False, overdue=overdue, earlier=EarlierChange(AT, url=url))
+    html = render_to_string(
+        "stewardship/system-health-halt-change.html", {"wait": wait}
+    )
+    if overdue:
+        until = "Change status says Applied." if url else "it is."
+        words = (
+            f"Warning: {MADE} has still not been applied. If you clear the halt now, "
+            "email goes out without it. To have it go out with the change, ask the "
+            "server operator why it is not applied, and clear the halt once " + until
+        )
+    else:
+        until = (
+            "Change status says Applied"
+            if url
+            else "it is applied, usually within a minute"
+        )
+        words = (
+            f"{MADE} is waiting to be applied. If the halt were cleared now, email "
+            f"would go out without it. Wait until {until}, then confirm. Or pause mail "
+            "first: you can then clear the halt, and the resume waits for the change."
+        )
+    assert plain(html) == words
+    assert html.count('<a href="/it">') == bool(url)
+
+
 def test_a_refused_change_fails_before_it_is_overdue():
     """The installer gives up a change that the database keeps refusing after
     ``REFUSED_SECONDS``, tried again within a minute: Change status then says so,
