@@ -1944,6 +1944,7 @@ is folded over two lines:
 | --- | --- | --- | --- |
 | the address | 5.1.1 to 5.1.4, 5.1.6, 5.1.10, 5.2.1, 5.2.2 or 5.2.4; a vague code (5.1.0, 5.2.0, 5.4.1, 5.5.0) whose text says that the recipient is unknown or rejected; or a plain 550, 551 or 553 with no enhanced code, unless its text speaks of spam or a policy | that address is set aside | Refused addresses lists it, and Sent mail marks the email |
 | a limit | 5.4.5, or the wording of the relay's daily limit for the whole organization (5.7.1) | the email waits and all mail is held, as at any [sending limit](#bulk-family-send) | System health and the notes on Sent mail and Mail queue |
+| a limit that may be this email's alone | the words "rate limited", as in `550 5.7.1 This email has been rate limited` ([#4093](https://github.com/epiphany40223/parishkit/issues/4093)) | this email waits, as at a [rate limit in reply to its data](#bulk-family-send), and other mail goes on until three Families met such a limit | the notes on Sent mail and Mail queue |
 | the sender | the relay's "Mail relay denied", "Invalid credentials for relay" or "Email sending denied" | all sending halts, as for any [relay refusal](#sending-through-the-workspace-smtp-relay) | the CRITICAL `mail_provider_failed` incident |
 | anything else | every other code: a policy (5.7.x), the sender's address (5.1.7, 5.1.8), the system, the protocol or the message; any other plain 5xx; a mailbox receiving too much mail; or lines whose codes disagree | the address is refused for now, exactly as by a 4xx | the email's page on Sent mail says "refused for now"; while the email waits, the [note on Sent mail and Mail queue](../admin-portal/spec.md#sending-limit-note) counts it |
 
@@ -2008,9 +2009,11 @@ email:
   include 5.2.3, an email longer than this mailbox's own limit; one too long
   for the mail service itself is 5.3.4, which counts.
 
-**What neither counts nor ends a row:** a limit, any temporary reply (4xx),
-an outage, a bad address and an uncertain outcome. A content refusal that the
-provider words as temporary (`421 4.7.0`) therefore only waits.
+**What neither counts nor ends a row:** a limit, also one with a
+permanent-looking code (`550 5.7.1 This email has been rate limited`), any
+temporary reply (4xx), an outage, a bad address and an uncertain outcome. A
+content refusal that the provider words as temporary (`421 4.7.0`) therefore
+only waits.
 
 **Which emails.** Those that the Family mail senders send, for one provider
 identity (the sender's settings and key), in Testing and Production alike:
@@ -2361,6 +2364,18 @@ tools (see the [intro spec](../../intro/spec.md)).
   answer Unavailable, not Refused. Each refused email or Drive request logs one
   WARNING, `google_refused_for_clock`; the two checks and a test email of the
   setup, which is not sent again, only report their outcome.
+- **Headers** ([#4093](https://github.com/epiphany40223/parishkit/issues/4093)).
+  Every email has a `Date`, the time of that try; a retry keeps its
+  `Message-ID`. Every email to a Family, Ministry leader emails, report emails
+  and their samples also carry `Auto-Submitted: auto-generated`
+  ([RFC 3834](https://www.rfc-editor.org/rfc/rfc3834)) and
+  `X-Auto-Response-Suppress: OOF, AutoReply` (Exchange and Outlook), which ask
+  mail programs for no out-of-office reply (`automatic_mail.py`). Not every
+  program obeys. They hold back no bounce and change nothing for a person who
+  reads or answers the email. Alerts, security notices and the `smoke` email
+  don't carry them: their address may open a ticket or page somebody, and such
+  a program can drop an email that calls itself automatic. No email has
+  `List-Unsubscribe`, which would suggest a mailing list.
 - **Admin console setup.** The relay must be turned on for the parish's
   domain before any email can go out. The
   [Google setup guide](../../../guides/stewardship-google-setup.md#turn-on-the-smtp-relay-service)
@@ -2670,7 +2685,18 @@ mail 200 earlier so receipts, report emails and alerts keep a reserve; capped ma
 waits as a hold, not a failed attempt. A provider refusal at Google's own
 daily or rate limit defers the message without spending its attempt budget,
 suppressing an address, or counting as a provider outage; a rate limit in
-reply to one message's DATA holds only that message, not all sending. It
+reply to one message's DATA holds only that message, not all sending. So does
+any reply to an address or to the data that says "rate limited", whatever its
+code, except a `421 4.7.x` to an address, which holds all mail. When three
+different Families' emails were held so with no email accepted in between, the
+limit is the sender's: all Family mail then waits 15 minutes, with the same
+CRITICAL log line and "Held at Gmail's sending limit" as at any rate limit,
+and goes on by itself. While the limit lasts, one more Family, not held
+before, is enough to wait again. One Family counts once, so its emails alone
+hold nobody else. A reply to the data that says that the recipient is getting
+too much mail (`4.2.1` or `5.2.1`) holds only that message and never counts.
+`550 5.7.28`, an unusual rate of unsolicited email that "has been blocked", is
+a refusal, not a limit. A message at a limit
 fails visibly after 48 hours of continuous limit refusals once no mail has
 been accepted in the last 24 hours, and after 7 days in any case; see
 [Family mail dispatch](../../../guides/stewardship-family-mail-dispatch.md).

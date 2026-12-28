@@ -1,11 +1,13 @@
 """The shared email document around sanitized stewardship email bodies."""
 
+import re
 from uuid import uuid4
 
 import pytest
 
 from parishkit.stewardship.family_delivery import FamilyDeliveryMail
 from parishkit.stewardship.mail_layout import (
+    BANNER_GROUND,
     FONT,
     LINK_STYLE,
     NOTICE_STYLE,
@@ -15,8 +17,8 @@ from parishkit.stewardship.mail_layout import (
     email_document,
 )
 from parishkit.stewardship.web.buttons import email_button
-from parishkit.stewardship.web.content import prepare_content
-from parishkit.stewardship.web.design_tokens import COLORS
+from parishkit.stewardship.web.content import email_banner, prepare_content
+from parishkit.stewardship.web.design_tokens import COLORS, PALETTES, using_palette
 
 BODY = prepare_content(
     "<h2>Welcome</h2><p>Dear Alex,</p><ul><li>One</li></ul>"
@@ -216,6 +218,34 @@ def test_routed_testing_banner_becomes_one_small_notice(family):
     assert page.index(notice) < page.index("Body")
     plain = email_document("<p>Body</p>", notice="Test <only>", family=family)
     assert "Test &lt;only&gt;</td>" in plain
+
+
+@pytest.mark.parametrize("code", sorted(PALETTES))
+@pytest.mark.parametrize(
+    "test", ["", "<h2>TEST</h2><p>Routed.</p>"], ids=["live", "testing"]
+)
+def test_the_banner_stands_on_the_cards_white_in_every_palette(code, test):
+    """Dark lettering on a transparent banner stays readable in a mail program's
+    dark mode, and nothing but the banner's own style differs (#4093)."""
+    banner = email_banner(
+        {"url": "https://example.org/branding/a.png", "width": 1200, "height": 300},
+        "Our campaign",
+    )
+    with using_palette(code):
+        page = email_document(test + banner + BODY.html, family=True)
+    assert page.count(BANNER_GROUND) == 1
+    (image,) = re.findall(r"<img [^>]*>", page)
+    assert image == re.search(r"<img [^>]*>", banner)[0].replace(
+        'border:0">', f'border:0{BANNER_GROUND}">'
+    )
+    # The same white as the card, so light mode looks as it did.
+    assert "max-width:600px;background-color:#ffffff;" in page
+    assert set(re.findall(r"#[0-9a-f]{6}", BANNER_GROUND)) == {"#ffffff"}
+    # Gmail for Android breaks an inline background-image; the colour comes
+    # first, for a program that drops the gradient.
+    assert "background-image" not in BANNER_GROUND
+    assert BANNER_GROUND.index("background-color:") < BANNER_GROUND.index("background:")
+    assert BANNER_GROUND not in email_document(test + BODY.html, family=True)
 
 
 def test_family_message_wraps_only_the_html_alternative():

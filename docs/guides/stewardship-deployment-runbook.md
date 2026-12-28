@@ -113,6 +113,10 @@ Collect, outside the runtime root and outside the repository:
   mailbox's Sent folder. The
   [Google setup guide](stewardship-google-setup.md#turn-on-the-smtp-relay-service)
   gives the Admin console steps.
+- **SPF, DKIM and DMARC** for the From address's domain, or many invitations
+  can land in spam. They can take several days, so start at least a week
+  before the first invitations: see the
+  [Google setup guide](stewardship-google-setup.md#set-up-spf-dkim-and-dmarc).
 - A newly generated deployment UUID, recorded where the operators keep it.
   Every offline command that confirms the deployment takes the same UUID.
   Each installation, including a reinstall from scratch, gets a new UUID; a

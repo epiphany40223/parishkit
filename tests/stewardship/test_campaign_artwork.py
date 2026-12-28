@@ -10,6 +10,7 @@ from parishkit.stewardship.campaigns.configuration import (
     ARTWORK_SLOTS,
     campaign_values,
 )
+from parishkit.stewardship.mail_layout import BANNER_GROUND
 from parishkit.stewardship.web.content import email_banner, prepare_artwork
 
 from .campaign_factory import campaign
@@ -182,6 +183,13 @@ def test_delivery_admits_one_leading_server_banner(html):
     mail = delivery(html)
     assert mail.html == html
     assert type(mail).from_payload(mail.payload()) == mail
+
+
+def test_the_sent_banner_has_a_light_ground_and_the_stored_one_does_not():
+    """The frame adds it as the message is built (#4093)."""
+    mail = delivery(TEST + banner() + BODY)
+    sent = mail.message().get_body(("html",)).get_content()
+    assert BANNER_GROUND in sent and BANNER_GROUND not in mail.html
 
 
 @pytest.mark.parametrize(

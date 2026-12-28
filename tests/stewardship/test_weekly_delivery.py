@@ -75,6 +75,8 @@ def test_real_compiler_decoder_and_mime_have_no_attachment_or_other_recipients()
     assert mime["To"] == "admin@example.org"
     assert mime["Cc"] is mime["Bcc"] is None
     assert mime["Message-ID"] == mail.message()["Message-ID"]
+    assert mime["Auto-Submitted"] == "auto-generated"
+    assert mime["X-Auto-Response-Suppress"] == "OOF, AutoReply"
     assert mime["Reply-To"] == SETTINGS["reply_to"]
     assert not list(mime.iter_attachments())
     assert {part.get_content_type() for part in mime.walk()} == {

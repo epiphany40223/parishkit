@@ -50,6 +50,9 @@ def test_readiness_message_roundtrip_mime_and_mandatory_routing():
     assert message["Reply-To"] == SETTINGS["reply_to"]
     assert message["Subject"] == "[TEST] Campaign preview"
     assert message["Message-ID"] == value.message()["Message-ID"]
+    # A sample has the headers of the email it stands for (#4093).
+    assert message["Auto-Submitted"] == "auto-generated"
+    assert message["X-Auto-Response-Suppress"] == "OOF, AutoReply"
     assert not message["Cc"] and not message["Bcc"]
     text, html = message.iter_parts()
     assert text.get_content().startswith("TEST — readiness sample")

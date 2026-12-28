@@ -158,6 +158,17 @@ def test_a_fresh_then_reused_connection_is_described(monkeypatch):
     assert not {"token_ms", "connect_ms", "auth_ms"} & set(second)
 
 
+def test_a_recipients_limit_is_stored_as_a_word_the_database_takes(monkeypatch):
+    """SQL admits three words for a limit; "recipient" (#4093) isn't one."""
+    server = Server()
+    session = smtp_session(monkeypatch, server)
+    server.faults = {
+        (1, "data"): (450, b"4.2.1 The user is receiving email too quickly")
+    }
+    result = session.deliver(mail())
+    assert result.limit == "recipient" and result.stats["limit"] == "message"
+
+
 def test_replacements_and_ends_are_named(monkeypatch):
     """stale, cap_messages, non_accepted and connect_failed are recorded."""
     server = Server()

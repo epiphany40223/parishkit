@@ -607,8 +607,6 @@ def delivery_bulk(
     from . import family_mail_delivery_tasks as single
     from . import refused_row
     from .family_mail_delivery_tasks import (
-        LIMIT_RETRY_SECONDS,
-        MAILBOX_LIMITS,
         OUTAGE_RECOVERY_SECONDS,
         _with_stats,
     )
@@ -812,7 +810,7 @@ def delivery_bulk(
                 )
             finally:
                 item.stats.update(submit_ms=elapsed_ms(calling), **session.take_stats())
-            _observe(item.result)
+            _observe(item.result, item.family_id)
             row.note(item.message_id, item.family_id, item.result)
         held = [item for item in context["items"] if item.held]
         if held:
@@ -842,7 +840,7 @@ def delivery_bulk(
                 helper="family_delivery_worker",
             )
 
-    def _observe(result):
+    def _observe(result, family_id):
         """React to one outcome as the single path does (circuit and limits)."""
         if circuit.observe(
             result.health, uncertain=result.status is FamilyDeliveryStatus.UNKNOWN
@@ -860,14 +858,7 @@ def delivery_bulk(
                     "minutes, then resumes automatically.",
                     OUTAGE_RECOVERY_SECONDS // 60,
                 )
-        if result.limit in MAILBOX_LIMITS and circuit.hold(
-            LIMIT_RETRY_SECONDS[result.limit]
-        ):
-            LOG.critical(
-                "Google Workspace refused mail at its %s sending limit; sending "
-                "pauses and resumes automatically.",
-                result.limit,
-            )
+        single.observe_limit(circuit, result, family_id)
 
     def finish_item(item, current):
         """Record one outcome and settle its task, as the single path does.

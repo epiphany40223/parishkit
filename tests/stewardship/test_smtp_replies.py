@@ -41,6 +41,37 @@ CUSTOMER_PEAK = (
     b"4.2.1 Peak SMTP relay limit exceeded for customer. This is a temporary\n"
     b"4.2.1 error. For more information on SMTP relay sending limits",
 )
+# "Rate limited", in Google's words, whatever the code (#4093).
+EMAIL_RATE = (
+    550,
+    b"5.7.1 This email has been rate limited. For more information, go to\n"
+    b"5.7.1 https://support.google.com/mail/answer/22839 - gsmtp",
+)
+SPF_RATE = (
+    451,
+    b"4.7.24 The SPF record of the sending domain has one or more suspicious\n"
+    b"4.7.24 entries. To protect our users from spam, email sent from your IP\n"
+    b"4.7.24 address has been temporarily rate limited.",
+)
+# A good mailbox that is getting too much mail just now, both codes.
+BUSY = (
+    550,
+    b"5.2.1 The user you are trying to contact is receiving email at\n"
+    b"5.2.1 a rate that prevents additional messages from being",
+)
+BUSY_FOR_NOW = (
+    450,
+    b"4.2.1 The user you are trying to contact is receiving email too\n"
+    b"4.2.1 quickly. Please resend your message at a later time.",
+)
+BUSY_WITHOUT_CODE = (550, b"The user is receiving email at a rate that")
+# A block, not a limit, although it speaks of a rate.
+BLOCKED_RATE = (
+    550,
+    b"5.7.28 There is an unusual rate of unsolicited email originating from\n"
+    b"5.7.28 your IP address. To protect our users from spam, email sent from\n"
+    b"5.7.28 your IP address has been blocked.",
+)
 DENIED = (
     550,
     b"5.7.0 Mail relay denied [203.0.113.10]. Invalid credentials for relay for "
@@ -88,7 +119,7 @@ REFUSALS = [
     ((550, b"Message refused for policy reasons"), "message"),
     ((553, b"Blocked, see our block list"), "message"),
     ((550, b"Relaying denied"), "message"),
-    ((550, b"The user is receiving email at a rate that"), "message"),
+    (BUSY_WITHOUT_CODE, "message"),
     ((552, b"Requested mail action aborted: exceeded storage"), "message"),
     ((554, b"Message rejected as spam"), "message"),
     ((554, b"Transaction failed"), "message"),
@@ -120,10 +151,9 @@ REFUSALS = [
     (POLICY, "message"),
     ((550, b"5.7.1 This message violates example.com email policy. - gcdp"), "message"),
     ((550, b"5.7.1 This message is likely unsolicited email."), "message"),
-    ((550, b"5.7.1 This email has been rate limited."), "message"),
     ((550, b"5.7.26 This email has been blocked because the sender is"), "message"),
     ((550, b"5.7.27 This message was blocked because it didn't pass SPF"), "message"),
-    ((550, b"5.7.28 There is an unusual rate of unsolicited email"), "message"),
+    (BLOCKED_RATE, "message"),
     ((550, b"5.7.30 This message was blocked because it didn't pass"), "message"),
     ((550, b"5.7.40 Your message was blocked because the sending"), "message"),
     ((550, b"5.7.32 Your email was blocked because the From: header"), "message"),
@@ -136,14 +166,7 @@ REFUSALS = [
     ((553, b"5.1.7 The sender address is not a valid RFC 5321 address"), "message"),
     ((550, b"5.1.8 Bad sender's system address"), "message"),
     # Google shares 5.2.1 with a good but busy mailbox.
-    (
-        (
-            550,
-            b"5.2.1 The user you are trying to contact is receiving email at\n"
-            b"5.2.1 a rate that prevents additional messages from being",
-        ),
-        "message",
-    ),
+    (BUSY, "message"),
     # Lines or classes that disagree must not cost an address.
     ((550, b"5.1.1 rejected\n5.7.1 by policy"), "message"),
     ((550, b"4.7.0 odd"), "message"),
@@ -188,6 +211,10 @@ def test_a_permanent_refusal_is_read_from_its_enhanced_code(reply, speaks_of):
         # Limits, the relay's refusal, temporary replies and malformed ones.
         (DAILY, None, None),
         (CUSTOMER_DAILY, None, None),
+        (EMAIL_RATE, None, None),
+        (BUSY, None, None),
+        # A block is a refusal, although it speaks of a rate.
+        (BLOCKED_RATE, "550 5.7.28", "550 5.7.28"),
         (DENIED, None, None),
         (RATE, None, None),
         ((451, b"4.7.1 Blocked for now"), None, None),
@@ -257,6 +284,35 @@ def test_every_named_refusal_survives_being_stored_as_two_numbers():
         ((450, b"4.2.1 Peak SMTP relay\n4.2.1 limit exceeded for"), "mail", "rate"),
         ((450, b"4.2.1 The user is receiving email at a rate"), "rcpt", None),
         ((550, b"5.7.1 Peak SMTP relay limit exceeded"), "rcpt", None),
+        # "Rate limited" is a limit under any code (#4093). Once a recipient
+        # is named it may be this email's alone, so it holds no other.
+        (EMAIL_RATE, "mail", "rate"),
+        (EMAIL_RATE, "rcpt", "message"),
+        (EMAIL_RATE, "data", "message"),
+        ((550, b"5.7.1 This email has been rate\n5.7.1 limited."), "data", "message"),
+        (SPF_RATE, "mail", "rate"),
+        (SPF_RATE, "rcpt", "message"),
+        (SPF_RATE, "data", "message"),
+        ((421, b"4.7.27 Your email has been rate limited"), "data", "message"),
+        # A 421 4.7.x to an address holds all mail, as it always has.
+        ((421, b"4.7.26 This email has been rate limited"), "rcpt", "rate"),
+        # A bad address stays one, whatever else the reply says.
+        ((550, b"5.1.1 No such user; rate limited"), "rcpt", None),
+        ((550, b"5.1.1 No such user; rate limited"), "data", None),
+        (BLOCKED_RATE, "mail", None),
+        (BLOCKED_RATE, "rcpt", None),
+        (BLOCKED_RATE, "data", None),
+        ((550, b"5.7.1 This message is likely unsolicited"), "data", None),
+        ((250, b"2.0.0 OK, not rate limited"), "data", None),
+        # A mailbox that gets too much mail: one address's own trouble at
+        # RCPT, the whole email's at DATA.
+        (BUSY, "rcpt", None),
+        (BUSY, "data", "recipient"),
+        (BUSY_FOR_NOW, "rcpt", None),
+        (BUSY_FOR_NOW, "data", "recipient"),
+        # Never all mail, even when Google also closes the connection.
+        ((421, b"4.7.0" + BUSY_FOR_NOW[1][5:]), "rcpt", "recipient"),
+        ((421, b"4.7.0" + BUSY_FOR_NOW[1][5:]), "data", "recipient"),
         # A phrase folded over two lines is still read.
         (
             (
@@ -289,8 +345,8 @@ def test_every_named_refusal_survives_being_stored_as_two_numbers():
         ("550", "", None),
     ],
 )
-def test_sending_limit_reads_only_the_enhanced_status_code(reply, stage, kind):
-    """Gmail's mailbox-wide daily and rate limits are recognized; nothing else is."""
+def test_sending_limit_recognizes_the_documented_limits(reply, stage, kind):
+    """Google's limits are recognized, by code or documented words; nothing else."""
     assert sending_limit(reply, stage=stage) == kind
 
 

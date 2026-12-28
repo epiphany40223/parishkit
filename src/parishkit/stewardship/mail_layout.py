@@ -147,6 +147,25 @@ _UNSTYLED_IMAGE = re.compile(
     r'<img (?=[^>]*\bsrc="[^"]*/files/[A-Za-z0-9_-]{43}")(?![^>]*\bstyle=)'
 )
 IMAGE_STYLE = "max-width:100%;height:auto;border:0;"
+# The campaign banner (web.content.email_banner) can be a transparent picture
+# with dark lettering, which vanishes when a mail program's dark mode darkens
+# the card behind it (#4093). So the picture gets the card's own white, which
+# nobody sees in light mode. It is given twice: many programs darken a
+# background colour but leave a background image alone, and a gradient of one
+# colour is one. The gradient must be in the ``background`` shorthand, never
+# ``background-image``, which Gmail for Android is reported to break inline
+# (github.com/hteumeuleu/email-bugs, issue 135), and must come last: a program
+# that can't read it then keeps the colour. One that ignores or darkens both
+# draws as before; Outlook for Windows draws no gradient. With pictures
+# blocked, a program that lightens text may show the banner's words white on
+# this white; the rest of the email stays readable. It is added here, not in
+# email_banner(), so stored emails and the check of their banner
+# (web.content.without_email_banner) stay as they are.
+_BANNER = re.compile(
+    r'(<img src="https://[^"]*/branding/[^"]*"[^>]*'
+    r' style="display:block;width:100%;[^">]*)(">)'
+)
+BANNER_GROUND = ";background-color:#ffffff;background:linear-gradient(#ffffff,#ffffff)"
 # The mandatory Testing banner that routing prepends to retained Family,
 # receipt and digest mail (and that the database checks), shown as a notice.
 _TEST_BANNER = re.compile(r"\A<h2>TEST</h2><p>([^<]*)</p>")
@@ -197,10 +216,12 @@ def _style_block(look):
 
 
 def _styled(html, look):
-    """Add the inline style of each bare sanitized tag, unstyled link and image."""
+    """Add the inline style of each bare sanitized tag, unstyled link and image,
+    and the banner's light ground."""
     styles = look.tag_styles()
     html = _BARE_TAG.sub(lambda match: f'<{match[1]} style="{styles[match[1]]}">', html)
     html = _UNSTYLED_IMAGE.sub(f'<img style="{IMAGE_STYLE}" ', html)
+    html = _BANNER.sub(rf"\1{BANNER_GROUND}\2", html, count=1)
     return _UNSTYLED_LINK.sub(f'<a style="{look.link_style()}" ', html)
 
 

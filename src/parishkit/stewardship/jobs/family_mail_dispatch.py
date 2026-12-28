@@ -115,15 +115,19 @@ RESERVED_SENDS = 200
 BULK_PURPOSES = frozenset({"initial", "reminder", "family_test"})
 # How long a Gmail sending-limit refusal holds the refused message: the daily
 # limit is re-probed hourly as the rolling day moves on; a rate limit clears
-# within minutes. Only the mailbox-wide limits also pause all other sending; a
-# rate limit answering one message's DATA ("message") holds that message only.
+# within minutes. The mailbox-wide limits also pause all other sending. A rate
+# limit answering one message's DATA ("message") holds that message only, until
+# LIMITED_ROW Families met one with nothing accepted in between: that is the
+# sender's limit, so it pauses all sending like "rate" (#4093). One mailbox's
+# own limit ("recipient") only ever holds its message.
 # A message refused at a limit for LIMIT_GIVE_UP while no mail
 # was accepted in the last ACCEPTANCE_WINDOW keeps failing for some other
 # reason, so it then fails visibly like any exhausted retry. Recent acceptances
 # mean the queue is still draining past a real but partial limit, so the
 # message keeps waiting, but never past LIMIT_GIVE_UP_ABSOLUTE.
-LIMIT_RETRY_SECONDS = {"daily": 3600, "rate": 900, "message": 900}
+LIMIT_RETRY_SECONDS = {"daily": 3600, "rate": 900, "message": 900, "recipient": 900}
 MAILBOX_LIMITS = frozenset({"daily", "rate"})
+LIMITED_ROW = 3
 LIMIT_GIVE_UP = timedelta(hours=48)
 LIMIT_GIVE_UP_ABSOLUTE = timedelta(days=7)
 ACCEPTANCE_WINDOW = timedelta(hours=24)

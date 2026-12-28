@@ -7,6 +7,7 @@ from uuid import UUID
 
 from parishkit.email.base import Email, InlineImage, build_message
 
+from .automatic_mail import ask_for_no_automatic_reply
 from .family_delivery import _deliver_validated, delivery_settings
 from .jobs.outbox_validation import mailbox, recipients
 from .mail_layout import REPORT_WIDTH, email_document
@@ -139,7 +140,7 @@ class DigestDeliveryMail:
         result["Message-ID"] = (
             f"<stewardship-{self.semantic_key.hex}@parishkit.invalid>"
         )
-        return result
+        return ask_for_no_automatic_reply(result)
 
 
 def _decoded(text):

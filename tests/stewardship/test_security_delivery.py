@@ -79,6 +79,10 @@ def test_closed_facts_roundtrip_and_generated_mime():
         "[TESTING] SECURITY: Administrator added to an exact address"
     )
     assert mime["Message-ID"] == sample.message()["Message-ID"]
+    assert len(mime.get_all("Date")) == 1
+    # An address that opens tickets may drop what calls itself automatic
+    # (automatic_mail.py).
+    assert mime["Auto-Submitted"] is mime["X-Auto-Response-Suppress"] is None
     assert not list(mime.iter_attachments())
     body = mime.get_body(preferencelist=("plain",)).get_content()
     assert "Target: new@example.org" in body and "By: admin@example.org" in body
