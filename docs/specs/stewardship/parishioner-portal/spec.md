@@ -1609,6 +1609,19 @@ divides evenly ($6,000 monthly) it is stated plainly ("$500 per month");
 otherwise it is "Approximately" a two-decimal amount, the annual total remains
 authoritative, and the page notes the final payment may differ slightly.
 
+Once the commitment period has begun, one sentence follows the amount of a
+weekly, monthly or quarterly payment: "That is for a full year of payments,
+from *start date*.", since a Family that starts later makes fewer payments
+(Administrator, 2026-12-28,
+[#4173](https://github.com/epiphany40223/parishkit/issues/4173)). The amount
+is not divided by the payments that are left, because the Family may already
+have given since the period began. The server's date in the campaign's time
+zone decides, never the browser's clock. A pledge given once annually, a
+pledge of $0 and Review have no such sentence. From then on the line keeps
+the room of its longest words, so nothing below it moves
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
+reader hears the sentence when it appears, not again as the amount changes.
+
 Review shows the financial answer in its "Your answer" box, a row for each
 fact: "Your *year* pledge" with the amount, followed in parentheses by the
 payment amount under the same exact-or-approximate rule; for a positive pledge,

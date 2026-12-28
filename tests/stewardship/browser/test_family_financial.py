@@ -45,13 +45,15 @@ def financial_form(
     pledge="1200.00",
     given="500.00",
     compared=None,
+    period=None,
 ):
     """Use the actual scoped Python presenter for the synthetic browser boundary.
 
     ``read`` is the day the giving data was read (the factory's own when
     None); ``pledge`` and ``given`` are the one comparison pledge and gift, or
     None for no such record. ``compared`` is the comparison period's first and
-    last day, calendar 2026 when None.
+    last day, calendar 2026 when None; ``period`` the commitment period's,
+    calendar 2055 when None.
     """
     form = ministry_form(census=census)
     if not ministry:
@@ -63,6 +65,9 @@ def financial_form(
     if compared:
         start, end = compared
         values["financial"] |= {"comparison_start": start, "comparison_end": end}
+    if period:
+        start, end = period
+        values["financial"] |= {"start": start, "end": end}
     # A Stewardship year label that disagrees with the 2055 period (#1923):
     # the pledge is still labeled by its period.
     values["year_label"] = "2054"
@@ -413,6 +418,125 @@ def test_exact_payments_are_not_called_approximate(page, component_origin, width
     ]
     for above, below in zip(boxes, boxes[1:], strict=False):
         assert above["y"] + above["height"] + 8 <= below["y"]
+
+
+FULL_YEAR = " That is for a full year of payments, from January 1, 2055."
+
+
+@pytest.mark.parametrize(
+    ("today", "period", "sentence"),
+    [
+        ("2054-12-31", None, ""),
+        ("2055-01-01", None, FULL_YEAR),
+        ("2055-12-31", None, FULL_YEAR),
+        ("2055-06-30", ("2055-07-01", "2056-06-30"), ""),
+        (
+            "2055-07-01",
+            ("2055-07-01", "2056-06-30"),
+            " That is for a full year of payments, from July 1, 2055.",
+        ),
+    ],
+    ids=["day-before", "first-day", "last-day", "july-day-before", "july-first-day"],
+)
+def test_a_payment_of_a_period_already_begun_is_for_a_full_year(
+    page, component_origin, today, period, sentence
+):
+    """#4173: from the period's first day, by the server's date (this browser's
+    clock is years earlier), an amount per week, month or quarter says that it
+    is for a full year of payments; one a year, $0 and Review never do."""
+    form = financial_form(period=period)
+    form["today"] = today
+    begin(page, component_origin, form, None)
+    pledge = show(page, page.get_by_label("Annual pledge in dollars"))
+    frequency = page.get_by_label("Pledge frequency")
+    payment = page.locator("#financial-installment")
+    pledge.fill("1200")
+    expect(payment).to_have_text(
+        "Enter a pledge and select a frequency to see the amount of each payment."
+    )
+    for choice, words in {
+        "weekly": f"Approximately $23.08 per week.{sentence} The annual total "
+        "remains $1,200; the final payment may differ slightly.",
+        "quarterly": f"$300 per quarter.{sentence}",
+        "annual": "$1,200 per year.",
+        "monthly": f"$100 per month.{sentence}",
+    }.items():
+        frequency.select_option(choice)
+        expect(payment).to_have_text(words)
+    page.get_by_label("I will send a check", exact=True).check()
+    review(page)
+    years = "2055–2056" if period else "2055"
+    expect(review_answer(page, f"Your {years} pledge")).to_have_text(
+        "$1,200 ($100 per month)"
+    )
+    assert "full year of payments" not in page.locator("main").inner_text()
+    page.get_by_role("button", name="Back to edit").click()
+    show(page, pledge).fill("0")
+    expect(payment).to_be_hidden()
+    expect(payment).not_to_contain_text("full year")
+    pledge.fill("1200")
+    frequency.select_option("monthly")
+    page.locator("#financial-cannot-give").check()
+    assert "full year of payments" not in page.locator("main").inner_text()
+
+
+# Record each text that the payment's live region gains, as a screen reader
+# hears it: a polite region that is not atomic says only what was added.
+HEAR = """(region) => {
+  window.heard = [];
+  new MutationObserver((changes) => changes.forEach((change) =>
+    change.addedNodes.forEach((added) => window.heard.push(added.textContent.trim()))
+  )).observe(region, {childList: true, subtree: true});
+}"""
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1366, 900)], ids=["phone", "laptop"])
+def test_the_full_year_sentence_moves_nothing_and_is_said_once(
+    page, component_origin, axe_source, size
+):
+    """#4173: once the period has begun, neither a frequency nor an amount moves
+    the share methods (UI-R-011), and typing never repeats the sentence."""
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    form = financial_form()
+    form["today"] = "2055-01-20"
+    begin(page, component_origin, form, None)
+    pledge = show(page, page.get_by_label("Annual pledge in dollars"))
+    frequency = page.get_by_label("Pledge frequency")
+    payment = page.locator("#financial-installment")
+    pledge.fill("1200")
+
+    def room():
+        """How far the share methods are below the frequency; both are drawn."""
+        boxes = [
+            page.locator(name).bounding_box()
+            for name in ("#financial-frequency", ".share-group")
+        ]
+        return boxes[1]["y"] - boxes[0]["y"]
+
+    place = room()
+    payment.evaluate(HEAR)
+    frequency.select_option("monthly")
+    expect(payment).to_have_text("$100 per month." + FULL_YEAR)
+    assert same_place(room(), place)
+    pledge.press("End")
+    for key in ("0", "1"):
+        pledge.press(key)
+        assert same_place(room(), place), key
+    expect(payment).to_contain_text("Approximately $10,000.08 per month.")
+    frequency.select_option("quarterly")
+    expect(payment).to_contain_text("per quarter." + FULL_YEAR)
+    assert same_place(room(), place)
+    # The observer's records are delivered before the next evaluate.
+    heard = page.evaluate("window.heard")
+    assert "$1,000 per month." in heard, heard
+    assert heard.count(FULL_YEAR.strip()) == 1, heard
+    # The invisible copy that keeps the room is nobody's to read.
+    assert page.locator("#financial-section").aria_snapshot().count("full year") == 1
+    assert axe_violations(page, axe_source) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    frequency.select_option("annual")
+    expect(payment).not_to_contain_text("full year")
+    assert same_place(room(), place)
 
 
 def test_uneven_weekly_payments_are_approximate(page, component_origin):
