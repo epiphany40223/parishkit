@@ -231,7 +231,7 @@ def financial_document(result, parameters, *, parish_name, requested_at, timezon
             ),
         ),
         (
-            "ParishSoft contributions through",
+            "ParishSoft giving data read through",
             through if isinstance(through, date) else UNPROVEN,
         ),
         # The population the figures count (ui-conventions "Population of

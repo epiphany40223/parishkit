@@ -63,6 +63,37 @@ def test_first_and_repeat_financial_presentation_does_not_prefill_comparison(ava
     assert financial_presentation(None, None, parish_name="Sample Parish") is None
 
 
+@pytest.mark.parametrize(
+    ("read", "ended"),
+    [("2026-12-30", False), ("2026-12-31", False), ("2027-01-01", True)],
+    ids=["day-before", "last-day", "day-after"],
+)
+def test_the_form_can_tell_an_ended_comparison_period(read, ended):
+    """#4161: family-v1.js words the history as past when through_date sorts
+    after the comparison period's end, so both are plain ISO dates; a gift
+    dated after the period never counts, and a newer read alone never makes
+    an open form stale."""
+    config = definition()
+    observation = giving_observation(cursor(config, read=read), config)
+    inputs = financial_inputs(
+        config,
+        observation,
+        family_duid=1,
+        pledges=[],
+        contributions=[
+            record("500.00", effective_date="2026-12-30"),
+            record("40.00", effective_date="2027-01-01"),
+        ],
+    )
+    form = financial_presentation(inputs, None, parish_name="Sample Parish")
+    assert form["through_date"] == read
+    assert form["comparison"]["end"] == "2026-12-31"
+    assert (form["through_date"] > form["comparison"]["end"]) is ended
+    assert form["contributions"]["display"] == "$500"
+    earlier = giving_observation(cursor(config), config)
+    assert replace(inputs, observation=earlier).comparison() == inputs.comparison()
+
+
 def test_pledge_years_come_from_the_periods_not_the_year_label():
     """Review's and the giving history's pledge years name their periods (#1923)."""
     values = configuration() | {"year_label": "2054"}

@@ -188,7 +188,7 @@ def test_rows_word_money_status_shares_and_local_instants():
     assert csv_text(metadata["ParishSoft comparison period"]) == (
         "2025-07-01 through 2026-06-30"
     )
-    assert metadata["ParishSoft contributions through"] == date(2026, 6, 30)
+    assert metadata["ParishSoft giving data read through"] == date(2026, 6, 30)
     assert metadata["Matching Families"] == "3"
     # The population the figures count, in the page's words (#2324): the
     # default, today's campaign Families.
@@ -319,7 +319,7 @@ def test_an_unproven_capture_says_unavailable_never_zero():
     """Without a proven giving read the file explains, and no total reads as zero."""
     built = document([row(source_pledge=MoneyAmount(None))], proven=False)
     metadata = dict(built.metadata)
-    assert metadata["ParishSoft contributions through"] == UNPROVEN
+    assert metadata["ParishSoft giving data read through"] == UNPROVEN
     assert metadata["ParishSoft giving read as of"] == "Unavailable"
     assert built.rows[0][7] == MoneyAmount(None)
 

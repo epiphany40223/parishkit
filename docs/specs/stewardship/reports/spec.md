@@ -4680,7 +4680,10 @@ comparison period is the
 campaign's configured comparison financial period, usually the giving year
 before the upcoming stewardship year that Families pledge for; the pledge
 total counts ParishSoft pledges dated in it, and the contribution total gifts
-dated in it up to the latest giving data read. Every
+dated in it up to the latest giving data read. The page names the period,
+then "Giving data read through *date*.", as the Family hub does, since that
+date may lie after the period's end
+([#4161](https://github.com/epiphany40223/parishkit/issues/4161)). Every
 export format (CSV, XLSX, PDF) heads those two aggregates "ParishSoft
 pledged" and "ParishSoft contributed" with the same years ("ParishSoft
 pledged (2026)"), and says "ParishSoft" rather than "Source" in the export
@@ -5409,7 +5412,8 @@ no membership after its end date). In order:
   in a campaign without a commitment period, nothing tells the new year's date
   from the old one's, and the row stays To renew.
 - **Leave to review:** it would be To renew, but whether the Member leaves is
-  still to be decided.
+  still to be decided. For a Confirmed leave that came back (**Leaves**, below)
+  also in place of Renewed and No end date.
 - **To renew:** the end date is not later yet. A membership ParishSoft no
   longer sends (it passed its end date, which drops it from ParishSoft's
   answer, or Staff ended it) stays To renew, and its End date cell says
@@ -5441,9 +5445,18 @@ tell, the row is Leave to review: never no row, and never To renew.
 | Still to review, whoever made it | Leave to review in place of To renew; any other Status stays |
 | Accepted or Entered by hand, also one the parish added or edited into this Ministry | No row |
 | The same, but in its latest answer the Family chose to continue | Leave to review |
-| Confirmed, and ParishSoft does not have the Member there on the first day of the commitment period, though perhaps until then | No row; Leave to review if a newer request about this Ministry is not accepted |
-| Confirmed, and ParishSoft has the Member there again | As a newer request says. With none: kept if the Family has since answered that the Member continues, else Leave to review |
+| Confirmed, and ParishSoft does not have the Member there on the [Ministry roster date](../review-pipeline/spec.md#ministry-roster-date), though perhaps until then | No row; Leave to review if a newer request about this Ministry is not accepted |
+| Confirmed, and ParishSoft has the Member there again | As a newer request says. With none: kept if the Family has since answered that the Member continues, else Leave to review, also in place of Renewed and No end date |
 | In the answer, with no request about it: Staff took back an Edit that the Family's form had shown, or the database [refused the request](../background-processing/spec.md#a-response-kept-without-its-ministry-changes) | Leave to review |
+
+A Confirmed leave comes back when, for example, a bulk change of end dates also
+extends the membership Staff had ended. The request stays Confirmed and no other
+count has it, so its new end date must not read as a renewal
+([#4156](https://github.com/epiphany40223/parishkit/issues/4156)). An answer
+says that the Member continues only if its form held the membership beyond the
+first day of the commitment period: until then the form still shows one that
+Staff ended for that day. Moving the request back to an open stage was rejected:
+a decided request would change with nobody's action.
 
 A Member the Family reports as moved or deceased has no Ministry part in that
 answer, so their memberships go by the report
