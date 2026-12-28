@@ -124,7 +124,9 @@ def test_the_context_holds_every_sync_and_shared_package_file(tracked, context):
     """Every tracked file of the package outside Stewardship and Statements
     is in the build; a new kind of file (a data file, an image) fails here
     until the ignore file admits it, rather than going missing from the
-    image."""
+    image. The one-command script (#3215) is read from the checkout when a
+    release is made, and by nothing in an image."""
+    release_only = {"src/parishkit/hosttools/bootstrap.sh"}
     package = [
         path
         for path in tracked
@@ -132,7 +134,8 @@ def test_the_context_holds_every_sync_and_shared_package_file(tracked, context):
         and not path.startswith((STEWARDSHIP, STATEMENTS))
     ]
     assert any(path.startswith("src/parishkit/sync/") for path in package)
-    assert not [path for path in package if path not in context]
+    assert release_only <= set(package)
+    assert not [p for p in package if p not in context and p not in release_only]
 
 
 def test_every_host_file_is_in_the_context(tracked, context):
