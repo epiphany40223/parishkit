@@ -498,6 +498,15 @@ def summary(target, record):
         message = _(
             "The key change did not finish within an hour, so it was undone. Try again."
         )
+        if target == "google_workspace":
+            # A wrong clock leaves Google's key check without a verdict until
+            # the deadline, and nothing else on the page names it (#4066).
+            message = _(
+                "The key change did not finish within an hour, so it was undone. "
+                "Perhaps Google could not be reached, or this server's date and "
+                "time are wrong. Ask the server operator to check the date and "
+                "time, then try again."
+            )
     elif row.state == "cancelled":
         message = _("The key change was cancelled.")
     else:

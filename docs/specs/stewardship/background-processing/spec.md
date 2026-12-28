@@ -2339,6 +2339,23 @@ tools (see the [intro spec](../../intro/spec.md)).
 - **Sign-in.** `AUTH XOAUTH2` as the delegated mailbox, with a token the
   service account obtains through domain-wide delegation, exactly as
   before the relay; no password is stored.
+- **A wrong server clock** ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
+  Each token request is signed with the server's own time, and Google refuses
+  one whose times are too far off with `invalid_grant`, the code it also gives
+  for a deleted key or a withdrawn delegation. Only when the answer's
+  description names both `iat` and `exp` is it a shared outage instead of a
+  systemic failure (`google.auth.refused_request_times`, for every kind of
+  email in the queue). Sending then pauses and goes on by itself once the clock
+  is right, three in a row raise the same alert as any outage, and an email kept
+  waiting fails after seven days as in any outage. If the clock was ahead, the
+  emails tried meanwhile and the end of the alert wait until the corrected clock
+  reaches the times recorded then. Any other `invalid_grant` halts sending. A
+  clock so far off that Google's certificate isn't valid yet, or no longer is,
+  fails the TLS check first and halts sending too. The mailbox check, the check
+  of a new key and the off-site copy to Google Drive use the same rule and
+  answer Unavailable, not Refused. Each refused email or Drive request logs one
+  WARNING, `google_refused_for_clock`; the two checks and a test email of the
+  setup, which is not sent again, only report their outcome.
 - **Admin console setup.** The relay must be turned on for the parish's
   domain before any email can go out. The
   [Google setup guide](../../../guides/stewardship-google-setup.md#turn-on-the-smtp-relay-service)

@@ -48,6 +48,7 @@ DENIED = {
     "unavailable": ("/sign-in/unavailable", "Sign-in temporarily unavailable"),
     "no_access": ("/sign-in/no-access", "No access with this account"),
     "unfinished": ("/sign-in/unfinished", "Sign-in didn't finish"),
+    "clock": ("/sign-in/clock", "Sign-in didn't finish"),
     "busy": ("/sign-in/busy", "Sign-in is busy right now"),
     "rate_limited": ("/sign-in/too-many", "Too many sign-in attempts"),
     "": ("/sign-in/denied", "Access unavailable"),

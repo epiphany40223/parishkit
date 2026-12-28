@@ -138,6 +138,7 @@ DENIAL_KINDS = frozenset(
         "unavailable",
         "no_access",
         "unfinished",
+        "clock",
         "busy",
         "rate_limited",
     }

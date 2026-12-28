@@ -23,6 +23,7 @@ from google.auth.exceptions import RefreshError, TransportError
 from parishkit.config import ConfigError
 from parishkit.email.base import Email, build_message
 from parishkit.email.google_workspace import xoauth2_string
+from parishkit.google.auth import refused_request_times
 
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.policy_schema import normalized_email
@@ -895,6 +896,10 @@ class SmtpSession:
         Token failures map exactly as a one-shot helper's always have: an
         interrupted or temporary exchange is UNAVAILABLE, a refused or
         malformed credential is SYSTEMIC. No SMTP command has been sent yet.
+        A request refused for its times is UNAVAILABLE too (#4066): this
+        server's clock is wrong, not the key, and sending goes on by itself
+        once it is right. The statistic ``clock_refused`` says so to the
+        parent, which logs it; the outage's own alert tells the Administrators.
         """
         if self.credentials is not None and not _expiring(self.credentials):
             return None
@@ -922,9 +927,12 @@ class SmtpSession:
         ):
             return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
         except RefreshError as error:
+            clock = refused_request_times(error)
+            if clock:
+                self.stats["clock_refused"] = True
             return FamilyDeliveryResult(
                 FamilyDeliveryStatus.UNAVAILABLE
-                if error.retryable
+                if clock or error.retryable
                 else FamilyDeliveryStatus.SYSTEMIC,
                 count,
             )

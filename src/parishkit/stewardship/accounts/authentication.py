@@ -19,12 +19,13 @@ from uuid import UUID
 import jwt
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter, get_adapter
-from allauth.socialaccount.internal import statekit
+from allauth.socialaccount.internal import jwtkit, statekit
 from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.base import AuthError
 from allauth.socialaccount.providers.google.views import (
+    CERTS_URL,
+    ID_TOKEN_ISSUER,
     GoogleOAuth2Adapter,
-    _verify_and_decode,
 )
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
 from allauth.socialaccount.providers.oauth2.views import OAuth2CallbackView
@@ -43,7 +44,13 @@ from django.views.decorators.http import (
 )
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.observability import debug_swallowed
+from parishkit.logging import log_extra
+from parishkit.stewardship.observability import (
+    FailureKind,
+    bound_correlation,
+    class_name_of,
+    debug_swallowed,
+)
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -134,6 +141,7 @@ def denial(
     account=None,
     link_address="",
     account_limit=False,
+    clock=False,
 ):
     """Retryable response, with no provider details, naming its refusal kind.
 
@@ -158,6 +166,8 @@ def denial(
     used or expired OAuth state, a recovery-epoch change) reads "Sign-in
     didn't finish". Google does the authentication, so only the person who
     just proved control of an address learns whether it has access.
+    ``clock`` is a sign-in refused for its token's times (#4066): the same
+    heading, with the server's date and time as the reason.
     Any other refusal keeps the generic "Access unavailable" text for a
     reader without a current session; a browser's page load by a signed-in
     reader is drawn by the browser-error middleware without the sign-in
@@ -212,7 +222,7 @@ def denial(
         kind = "no_access"
         extra = {"account": address, "csrf_token": get_token(request)}
     elif sign_in:
-        kind = "unfinished"
+        kind = "clock" if clock else "unfinished"
     else:
         kind = ""
     response = login_denial(admin=admin, status=status, kind=kind, **extra)
@@ -348,12 +358,86 @@ class GoogleBoundary(DefaultSocialAccountAdapter):
         """Discard provider exceptions, raw callback parameters and identity hints."""
         if kwargs.get("error") == AuthError.CANCELLED:
             raise ImmediateHttpResponse(denial(sign_in=True))
+        if isinstance(kwargs.get("exception"), TokenTimeRefused):
+            raise ImmediateHttpResponse(refused_for_time(request, kwargs["exception"]))
         try:
             delay = record_failure(request)
             response = denial(status=429 if delay else 403, retry=delay, sign_in=True)
         except LimiterUnavailable:
             response = denial(status=503, retry=5)
         raise ImmediateHttpResponse(response)
+
+
+# Tolerated difference, in seconds, between this server's clock and Google's,
+# for every time in an identity token (#4066); Sync's sign-in has the same
+# (sync/accounts/identity.py). The library allows none, so a clock one second
+# slow refused everybody.
+TOKEN_LEEWAY = 60
+
+
+class TokenTimeRefused(OAuth2Error):
+    """Google signed the token, but its times are off by more than the leeway."""
+
+
+def signed_claims(client_id, credential):
+    """The claims of an identity token that Google signed for this site.
+
+    allauth's own ``_verify_and_decode`` can't be given a tolerance, so this
+    makes its two calls itself: allauth still fetches Google's certificates and
+    picks the key (``jwtkit.fetch_key``), and PyJWT, called with a leeway,
+    still checks everything else as strictly. RS256 is named here, never taken
+    from the token.
+
+    PyJWT checks the signature before any claim, so ``TokenTimeRefused`` is
+    raised only for a token that Google signed.
+    """
+    _, key = jwtkit.fetch_key(
+        credential, CERTS_URL, jwtkit.lookup_kid_pem_x509_certificate
+    )
+    try:
+        claims = jwt.decode(
+            credential,
+            key,
+            algorithms=["RS256"],
+            audience=client_id,
+            issuer=ID_TOKEN_ISSUER,
+            leeway=TOKEN_LEEWAY,
+            options={"require": ["iss", "sub", "aud", "exp", "iat"]},
+        )
+    except (jwt.ExpiredSignatureError, jwt.ImmatureSignatureError) as error:
+        raise TokenTimeRefused("Verified identity is unavailable.") from error
+    jwtkit.verify_jti(claims)
+    return claims
+
+
+def refused_for_time(request, error):
+    """Refuse a sign-in for its token's times: the clock's fault, not a guess.
+
+    It doesn't count toward its network's failed callbacks or the abuse
+    detector (#4066): only a token Google signed gets here, through a one-use
+    state whose start was counted at the address that made it, and nothing was
+    learned from it. The anonymous audit sample stays. ``error_class`` tells
+    the operator which way the clock is off: ``ImmatureSignatureError`` when
+    it is behind Google's, ``ExpiredSignatureError`` when it is ahead.
+    """
+    LOGGER.warning(
+        "Admin sign-in refused: this server's date and time differ from "
+        "Google's by more than %d seconds.",
+        TOKEN_LEEWAY,
+        extra=log_extra(
+            {
+                "correlation_id": bound_correlation(),
+                "failure_kind": FailureKind.SIGN_IN_CLOCK,
+                "error_class": class_name_of(error.__cause__),
+            }
+        ),
+    )
+    mark_recorded(request)
+    try:
+        record_login_rejection("admin_login_denied")
+    except LimiterUnavailable:
+        return denial(status=503, retry=5)
+    return denial(sign_in=True, clock=True)
 
 
 class SignedGoogleAdapter(GoogleOAuth2Adapter):
@@ -367,7 +451,7 @@ class SignedGoogleAdapter(GoogleOAuth2Adapter):
         try:
             if jwt.get_unverified_header(credential).get("alg") != "RS256":
                 raise OAuth2Error("Verified identity is unavailable.")
-            claims = _verify_and_decode(app, credential, verify_signature=True)
+            claims = signed_claims(app.client_id, credential)
         except (jwt.PyJWTError, ValueError, KeyError, TypeError):
             raise OAuth2Error("Verified identity is unavailable.") from None
         state = request.stewardship_oauth_state
@@ -406,7 +490,9 @@ def verified_authentication_time(claims, state):
     issue time stands in: the nonce binds this token to a sign-in started
     here within 15 minutes. The instant is recorded on the session and on
     privileged actions; no action requires it to be recent (#1547). An
-    auth_time that is present is still validated.
+    auth_time that is present is still validated. The token's time may be
+    ahead of this server's by the tolerance its decoding allowed; auth_time
+    against iat compares Google's clock with itself, so it needs no more.
     """
     now = database_now()
     authenticated = claims["auth_time"] if "auth_time" in claims else claims["iat"]
@@ -415,7 +501,7 @@ def verified_authentication_time(claims, state):
         type(authenticated) is not int
         or type(initiated) is not int
         or not now.timestamp() - 900 <= initiated <= now.timestamp()
-        or not 0 < authenticated <= now.timestamp() + 30
+        or not 0 < authenticated <= now.timestamp() + TOKEN_LEEWAY
         or authenticated > claims["iat"] + 30
     ):
         raise OAuth2Error("Verified identity is unavailable.")
