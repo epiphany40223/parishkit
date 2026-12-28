@@ -99,9 +99,12 @@ FAMILY_HEADINGS = (
     "Submitted",
     "Stage",
 )
-# Each table's page heading, which the PDF prints above that table.
+# The heading the PDF prints above each table, on every page. The Families
+# table's names the second kind of answer only while the table has one: a reader
+# who may not see those answers isn't told of them (``family_caption``).
 MEMBER_CAPTION = "Members who cannot participate in Ministries"
 FAMILY_CAPTION = "Families that cannot attend Mass or prayer services"
+FAMILY_GIVE_CAPTION = f"{FAMILY_CAPTION}, or cannot contribute financially"
 # Relative PDF column widths, by heading: names and the response time get the
 # room; the Yes columns and DUIDs are short.
 PDF_WEIGHTS = {
@@ -372,6 +375,11 @@ def summary_line(result):
     return line + "."
 
 
+def family_caption(result):
+    """The PDF heading of the Families table, true of every row in it."""
+    return FAMILY_GIVE_CAPTION if result.get("contributions") else FAMILY_CAPTION
+
+
 def iso_time(moment):
     """A response time already in the display zone, as ISO 8601 seconds."""
     return moment.isoformat(timespec="seconds")
@@ -537,7 +545,7 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     Each table is its CSV/XLSX headings over ``export_tables``' rows, so the
     three files never disagree (#966); only Submitted reads in the
     parish's compact date format. The Families table starts on a new page,
-    and every page names its table with the page's table heading. The page
+    and every page names its table by what it lists. The page
     frame names the parish and campaign, the download time ``as_of`` in
     ``zone`` and both counts. The caller lends the parish's date format
     (``dates.using``). A campaign without Ministries has only the Families
@@ -591,7 +599,7 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     # Each page carries the drawer of the table it belongs to, so one frame
     # holds both tables and numbers their pages together.
     pages = []
-    tables = [(FAMILY_CAPTION, FAMILY_HEADINGS, families)]
+    tables = [(family_caption(result), FAMILY_HEADINGS, families)]
     if not result.get("no_ministries"):
         tables.insert(0, (MEMBER_CAPTION, MEMBER_HEADINGS, members))
     for caption, headings, rows in tables:

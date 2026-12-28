@@ -24,6 +24,7 @@ from parishkit.stewardship.reports import (
 )
 from parishkit.stewardship.reports.limitations import (
     FAMILY_CAPTION,
+    FAMILY_GIVE_CAPTION,
     MEMBER_CAPTION,
     PDF_WEIGHTS,
     PRIVACY,
@@ -449,7 +450,7 @@ def captured_pdf(monkeypatch, shaped):
 
     def keep_caption(canvas, x, y, value, size, face="regular", *args, **kwargs):
         """Note each caption drawn, then draw the text."""
-        if value in (MEMBER_CAPTION, FAMILY_CAPTION):
+        if value in (MEMBER_CAPTION, FAMILY_CAPTION, FAMILY_GIVE_CAPTION):
             captions.append((value, y))
         return text(canvas, x, y, value, size, face, *args, **kwargs)
 
@@ -465,8 +466,8 @@ def captured_pdf(monkeypatch, shaped):
     return body, drawn, captions
 
 
-def test_pdf_names_each_table_with_its_page_heading(monkeypatch):
-    """Every PDF page names its table as the page's table heading does."""
+def test_pdf_names_each_table_by_what_it_lists(monkeypatch):
+    """Every PDF page has its table's heading, clear of the table."""
     _, drawn, captions = captured_pdf(monkeypatch, shape_result(result()))
     assert [caption for caption, _ in captions] == [MEMBER_CAPTION, FAMILY_CAPTION]
     # Each caption sits in the room the tables leave below the header rule
@@ -550,6 +551,19 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
     )
 
 
+def test_pdf_heading_names_cannot_contribute_while_it_is_listed(monkeypatch):
+    """A Family that cannot contribute isn't under a heading about Mass alone
+    (#4077), and the longer heading fits the page."""
+    _, drawn, captions = captured_pdf(monkeypatch, with_contribution())
+    assert [caption for caption, _ in captions] == [
+        MEMBER_CAPTION,
+        "Families that cannot attend Mass or prayer services, "
+        "or cannot contribute financially",
+    ]
+    width = pdf_design.text_width(FAMILY_GIVE_CAPTION, pdf_design.LABEL_SIZE, "bold")
+    assert width < sum(drawn[1][0].widths)
+
+
 def test_without_ministries_the_files_hold_only_the_families(monkeypatch):
     """A campaign that doesn't ask about Ministries (#3895) gets one table in
     each file, and nothing counts Members."""
@@ -571,7 +585,7 @@ def test_without_ministries_the_files_hold_only_the_families(monkeypatch):
     # The page's Stage filter keeps the mark, so its file does too.
     assert at_stage(shaped, "to_review")["no_ministries"] is True
     _, _, captions = captured_pdf(monkeypatch, shaped)
-    assert [caption for caption, _ in captions] == [FAMILY_CAPTION]
+    assert [caption for caption, _ in captions] == [FAMILY_GIVE_CAPTION]
 
 
 def test_every_stage_counts_a_cannot_contribute_row_at_a_pledges_stage():

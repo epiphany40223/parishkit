@@ -5213,9 +5213,9 @@ The export pane below the table downloads the filtered list immediately as
 CSV (Members, then Families),
 XLSX (one sheet each, then a "Report information" sheet stating what the
 PDF's page frame states: parish, campaign, download time and zone, both
-counts and the privacy line) or PDF (one table each under the table's
-heading, the Families table starting on a new page, in the shared page frame
-with both counts), with times in the browser's zone
+counts and the privacy line) or PDF (one table each under a heading that
+says what it lists, the Families table starting on a new page, in the shared
+page frame with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
 Stage filter too. Each table lists its rows in the
 [order](../ui-conventions/spec.md#default-row-order) of the page's one
@@ -5229,7 +5229,10 @@ Pledges stage. Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
-Ministries column, which reads Yes on every row. ParishSoft status splits out the page's
+Ministries column, which reads Yes on every row. The PDF's heading over the
+Families names Cannot contribute financially only while such a row is listed
+([#4077](https://github.com/epiphany40223/parishkit/issues/4077)).
+ParishSoft status splits out the page's
 [badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
