@@ -26,7 +26,7 @@ from .user_components import (
     LIST,
     LIST_FOLLOW,
 )
-from .waits import eventually, has_attribute, hidden, styled, visible
+from .waits import eventually, has_attribute, hidden, painted, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -184,6 +184,59 @@ def test_a_tab_is_read_once_until_a_change_is_applied(page, component_origin):
     assert len(requests) == 1
     page.unroute_all(behavior="wait")
     assert page.evaluate("window.notReloaded === true")
+    assert not failures
+
+
+# The worst moment for an answer (#4148): its text arrives while the browser
+# reports sizes, so the script awaiting it goes on right after a size
+# observer's callback, inside that frame's reports. The observed box lies
+# deeper than anything on the page: whatever the script then changes or
+# observes is too shallow to be reported in that frame, which is an error.
+ANSWERS_AMID_SIZES = """(() => {
+  window.sizeErrors = [];
+  window.answersHeld = 0;
+  window.addEventListener("error", (event) => {
+    if (event.message.includes("ResizeObserver")) window.sizeErrors.push(event.message);
+  });
+  const text = Response.prototype.text;
+  Response.prototype.text = async function () {
+    const words = await text.call(this);
+    await new Promise((resolve) => {
+      const top = document.createElement("div");
+      top.style.cssText = "position: fixed; inset: 0 auto auto 0; width: 1px";
+      let box = top;
+      for (let depth = 0; depth < 60; depth += 1) {
+        box = box.appendChild(document.createElement("div"));
+      }
+      box.style.height = "1px";
+      document.body.append(top);
+      new ResizeObserver((_, observer) => {
+        observer.disconnect();
+        window.answersHeld += 1;
+        resolve();
+      }).observe(box);
+    });
+    return words;
+  };
+})();"""
+
+
+def test_an_answer_amid_size_reports_raises_no_error(page, component_origin):
+    """A tab's panel and an import's steps are drawn outside the browser's
+    size reports, though each answer arrives in the middle of them."""
+    page.add_init_script(ANSWERS_AMID_SIZES)
+    failures = open_users(page, component_origin, LIST_FOLLOW)
+    errors = {}
+    choose(page, "leaders")
+    painted(page)
+    errors["tab"] = page.evaluate("window.sizeErrors.splice(0)")
+    held = page.evaluate("window.answersHeld")
+    assert held
+    import_ann(page, then="Not now")
+    painted(page)
+    errors["import"] = page.evaluate("window.sizeErrors.splice(0)")
+    assert page.evaluate("window.answersHeld") > held
+    assert errors == {"tab": [], "import": []}
     assert not failures
 
 

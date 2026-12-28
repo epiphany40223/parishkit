@@ -2292,6 +2292,25 @@
     const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
     return {...headers, "X-Requested-With": "fetch", ...(drawn ? {[ANSWERS_HEADER]: drawn} : {})};
   };
+  // The text of an answer whose regions are swapped in, given in a task of
+  // its own. An answer can arrive while the browser reports sizes to the
+  // page's ResizeObservers; the script awaiting it would then go on right
+  // after an observer's callback, and swap the page in the middle of that
+  // frame's reports. What it changes there comes too late for some of them,
+  // which the browser raises as an error ("ResizeObserver loop completed
+  // with undelivered notifications", #4148). A message starts the task: a
+  // frame never comes in a window out of sight, where timers are slowed too.
+  // ``signal``: the request's, as another may overtake it meanwhile.
+  const answerText = async (response, signal) => {
+    const text = await response.text();
+    await new Promise((resolve) => {
+      const {port1, port2} = new MessageChannel();
+      port1.onmessage = () => { port1.close(); resolve(); };
+      port2.postMessage(null);
+    });
+    signal?.throwIfAborted();
+    return text;
+  };
   // A form marked data-csrf-header also sends its token in the X-CSRFToken
   // header: its server checks only the header, so that an unauthorized upload is
   // refused before its body is read (Past campaigns' archive Review, #1018; last
@@ -2584,7 +2603,7 @@
         credentials: "same-origin",
         headers: inPlaceHeaders(init.headers),
       });
-      text = await response.text();
+      text = await answerText(response, controller.signal);
     };
     try {
       // Only the page's own re-read has a time limit; one that is ended
@@ -5285,7 +5304,7 @@
     try {
       response = await fetch(url, {credentials: "same-origin", cache: "no-store",
         signal: controller.signal, headers: inPlaceHeaders(PASSIVE_READ)});
-      text = await response.text();
+      text = await answerText(response, controller.signal);
     } catch (error) {
       liveFailed(region, state);
       return;
@@ -7559,7 +7578,7 @@
   const readPage = async (url, init) => {
     const response = await fetch(url, {...init, credentials: "same-origin",
       headers: inPlaceHeaders(init?.headers)});
-    return {response, text: await response.text()};
+    return {response, text: await answerText(response, init?.signal)};
   };
   // Say in an open dialog that it still waits, and for what.
   const sayStill = (state) => {
@@ -11501,7 +11520,7 @@
             credentials: "same-origin", cache: "no-store", headers: {Accept: "text/html"}, signal
           });
           if (!response.ok) throw new Error("Critical problems unavailable");
-          return response.text();
+          return answerText(response, signal);
         });
         const fresh = new DOMParser().parseFromString(text, "text/html")
           .getElementById("critical-events");
