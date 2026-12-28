@@ -41,7 +41,7 @@ from parishkit.stewardship.sender_name import configured_sender_name
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.weekly_delivery import WeeklyDeliveryMail
 
-from .connection_reuse import drop_unusable, hint_kept, release
+from .connection_reuse import hint_kept, release
 from .dispatch import Handler, RecoveryPlan
 from .family_mail_dispatch import (
     CAPPED_RETRY_SECONDS,
@@ -71,6 +71,7 @@ from .family_mail_dispatch_recovery import (
     record_abandoned_submission,
 )
 from .models import TaskRun, TaskRunEvent
+from .outcome_storage import store_outcome
 from .ownership import database_now, lock_task_claim
 from .phases import TaskPhase
 from .queues import WorkQueue
@@ -1032,11 +1033,10 @@ def _execute(
         )
     stats["total_ms"] = elapsed_ms(started)
     result = _with_stats(result, stats)
-    # A kept connection may have been ended during SMTP (a PostgreSQL
-    # restart): replace it now, so recording an accepted outcome does not
-    # fail and leave the message to recovery as delivery_unknown (#365).
-    drop_unusable()
-    status, row = _settle(execution, message, result)
+    # PostgreSQL may have restarted during SMTP (#365) or drop out now (#4097):
+    # an accepted outcome is stored all the same, not left to recovery as
+    # delivery_unknown.
+    status, row = store_outcome(partial(_settle, execution, message, result))
     if row is None:
         observe_outcome(circuit, result, message.family_id)
     else:

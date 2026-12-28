@@ -2578,6 +2578,14 @@ lease expiry.
   deadline, recovery records each `delivery_unknown`, exactly as for one
   message, and none is sent again automatically. Lower B bounds how many an
   Administrator may need to settle.
+- **A database that drops out.** If the connection ends while outcomes are
+  being recorded, every outcome of that transaction is lost with it, also
+  those written before the cut. The consumer still holds the batch's answers
+  and statistics, so it
+  [waits without a lock](../operations/spec.md#kept-mail-connections) and
+  records them again, first and in the same order, then the rest of the
+  batch. An outcome whose commit worked but wasn't confirmed is found and
+  left as it is.
 - **Draining.** Only a hint for scheduled Family mail (or Family mail
   preparation) starts a drain: the consumer takes the hinted Task first, then
   further batches of due rows itself for up to 30 seconds, waiting up to
@@ -3788,7 +3796,8 @@ same limits, under the leader email owner:
   for recovery to mark "Not sure it arrived". A
   consumer that dies after the `submitting` commit leaves at most one batch
   uncertain; recovery records each `delivery_unknown` once its lease and
-  deadline pass.
+  deadline pass. A database that drops out meanwhile is waited for, as in the
+  [bulk Family send](../operations/spec.md#kept-mail-connections).
 - **Unchanged.** Replaying an Apply queues nothing more. Testing routing,
   Last emailed, Outgoing mail, Sent mail and the audit read the same rows.
   Leader emails count toward the daily sending limit's last-24-hour total

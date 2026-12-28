@@ -90,7 +90,6 @@ from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
 from .address_retry_models import HALTED, AddressRetry
 from .admission import _scope
-from .connection_reuse import drop_unusable
 from .dispatch import Handler, RecoveryPlan
 from .family_mail_content import (
     CODE_PLACEHOLDER,
@@ -110,6 +109,7 @@ from .models import TaskRun
 from .outbox_models import OutboxEvent, OutboxMessage
 from .outbox_storage import _status as delivery_status
 from .outbox_validation import RenderInput, SealedSubstitutions
+from .outcome_storage import store_outcome
 from .ownership import database_now, lock_task_claim
 from .phases import TaskPhase
 from .queues import WorkQueue
@@ -802,10 +802,21 @@ def _execute(execution, *, store, private, public_origin, credential_path, circu
                 len(mail.recipients),
                 health=ProviderHealth.UNAVAILABLE,
             )
-    # A kept connection may have ended during SMTP (a PostgreSQL restart):
-    # replace it now, so recording the outcome does not fail and leave the
-    # follow-up to recovery as unknown (#365).
-    drop_unusable()
+    # PostgreSQL may have restarted during SMTP (#365) or drop out now (#4097):
+    # the outcome is stored all the same, not left to recovery as unknown.
+    row, wait = store_outcome(partial(_settle, execution, result))
+    observe_outcome(circuit, result)
+    if row.state == "waiting":
+        execution.transition(
+            "retryable_failure", retry_seconds=int(wait.total_seconds())
+        )
+    else:
+        execution.transition(TERMINAL_TRANSITIONS[row.state])
+
+
+def _settle(execution, result):
+    """Record one follow-up outcome, in one transaction; its row and next wait."""
+    claim = execution.claim
     with execution.control.lock, work_transaction():
         row = bound_retry(_status(lock_task_claim(claim)))
         if (row.state, row.run_id, row.task_fence) != (
@@ -819,13 +830,7 @@ def _execute(execution, *, store, private, public_origin, credential_path, circu
             row, actor_id=claim.worker_id, correlation_id=claim.run_id, **values
         )
         record_refusals(row, claim)
-    observe_outcome(circuit, result)
-    if row.state == "waiting":
-        execution.transition(
-            "retryable_failure", retry_seconds=int(wait.total_seconds())
-        )
-    else:
-        execution.transition(TERMINAL_TRANSITIONS[row.state])
+    return row, wait
 
 
 def _unavailable(execution):

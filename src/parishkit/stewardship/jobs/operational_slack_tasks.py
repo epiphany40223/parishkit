@@ -28,6 +28,7 @@ from .operational_slack_storage import (
     latest_attempt,
     recover_submission,
 )
+from .outcome_storage import store_outcome
 from .ownership import database_now, lock_task_claim
 from .phases import TaskPhase
 from .queues import WorkQueue
@@ -266,7 +267,7 @@ def _execute(execution, *, store, credential_path):
                 ),
             )
             return
-    finish_submission(identifier, execution.claim, outcome)
+    store_outcome(partial(finish_submission, identifier, execution.claim, outcome))
     with work_transaction():
         attempts = preparation_attempts(_status(lock_task_claim(execution.claim)))
     if outcome == DeliveryOutcome.NOT_SENT and attempts < MAX_ATTEMPTS:
