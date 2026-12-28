@@ -1124,8 +1124,11 @@ heading's Help control opens.
    ("Day 1 = first invitation day"). The current campaign is drawn in the
    accent color, thick and solid; last year in the second color, dashed;
    every other year thin and muted grey with its year labeled at the line's
-   end; the prior-years average dark and dash-dotted. A vertical rule marks
-   day N. Pointing anywhere over the plot (or tapping it) picks the nearest
+   end; the prior-years average dark and dash-dotted. A day with no figure
+   on either side, such as the current campaign's first whole day, is a dot,
+   which the key shows on that line too
+   ([#4087](https://github.com/epiphany40223/parishkit/issues/4087)). A
+   vertical rule marks day N. Pointing anywhere over the plot (or tapping it) picks the nearest
    campaign day: the [hover guide line](../ui-conventions/spec.md#charts)
    and each line's point on that day appear, and
    one tooltip headed "Day 15" lists every line with a value that day, in

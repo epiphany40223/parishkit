@@ -36,6 +36,7 @@ and a legend's column count follows the panel's width
 or cut-off text.
 """
 
+import json
 import math
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
@@ -53,7 +54,14 @@ from .chart_specs import (
     hover_param,
     hovered,
 )
-from .comparison import band_label, money_text, share_text, value_text, years_label
+from .comparison import (
+    band_label,
+    lone_points,
+    money_text,
+    share_text,
+    value_text,
+    years_label,
+)
 
 # The day-by-day charts' plot height in CSS pixels. Fixed, so the end
 # labels can be spaced in pixels (``spread``); only the width follows the
@@ -79,6 +87,11 @@ STYLES = {
     AVERAGE: (COLORS["ink"], 2, [8, 3, 2, 3]),
     OTHER: (COLORS["control-border"], 1, [1, 0]),
 }
+# A dot stands for a day without neighbours, which no line can show (#4087):
+# its area in square pixels, and the key's symbol for a line that has one (a
+# line with a dot on it, in Vega's -1 to 1 symbol space).
+DOT_SIZE = 40
+DOTTED_SYMBOL = "M-1,0L1,0M-0.3,0A0.3,0.3,0,1,1,0.3,0A0.3,0.3,0,1,1,-0.3,0"
 # The comparison day's rule and every chart's own text.
 RULE = COLORS["muted"]
 # The pledge bands, lightest (smallest pledges) to darkest: lightness orders
@@ -419,7 +432,11 @@ def point_text(measure, value, carried):
 
 
 def line_rows(measure, line):
-    """One line's data rows for the spec (floats for Vega, text for people)."""
+    """One line's data rows for the spec (floats for Vega, text for people).
+
+    A day without neighbours is marked ``lone``: it is drawn as a dot.
+    """
+    lone = lone_points([value for _, value, _ in line.points])
     return [
         {
             "day": day,
@@ -433,7 +450,8 @@ def line_rows(measure, line):
             else format_date(line.dates[day], compact=True),
             "shown": point_text(measure, value, carried),
         }
-        for day, value, carried in line.points
+        | ({"lone": True} if index in lone else {})
+        for index, (day, value, carried) in enumerate(line.points)
     ]
 
 
@@ -612,6 +630,13 @@ def day_chart(measure, comparison):
         "symbolStrokeWidth": 3,
         "labelLimit": 160,
     }
+    dotted = sorted({row["series"] for row in rows if "lone" in row})
+    if dotted:
+        # The key shows the dot on the lines that have one.
+        encoding_series["color"]["legend"]["symbolType"] = {
+            "expr": f"indexof({json.dumps(dotted)}, datum.value) < 0"
+            f" ? 'stroke' : '{DOTTED_SYMBOL}'"
+        }
     layers = []
     # The grey lines first, so every highlighted line is drawn over them.
     for role in (OTHER, AVERAGE, LAST, CURRENT):
@@ -631,6 +656,24 @@ def day_chart(measure, comparison):
                     "y": y,
                     "detail": {"field": "line", "type": "nominal"},
                     **encoding_series,
+                },
+            }
+        )
+    if dotted:
+        layers.append(
+            {
+                "transform": [{"filter": "datum.lone"}],
+                "mark": {
+                    "type": "point",
+                    "filled": True,
+                    "size": DOT_SIZE,
+                    "opacity": 1,
+                    "aria": False,
+                },
+                "encoding": {
+                    "x": {"field": "day", "type": "quantitative"},
+                    "y": y,
+                    "color": encoding_series["color"],
                 },
             }
         )

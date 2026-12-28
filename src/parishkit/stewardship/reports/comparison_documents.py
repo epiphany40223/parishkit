@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.presentation import number
 
-from .comparison import PAGE_ONLY, WITHHELD
+from .comparison import PAGE_ONLY, WITHHELD, lone_points
 from .money import MoneyAmount
 from .participation import SCOPE_CHOICE_LABEL, SCOPE_LABELS
 
@@ -236,6 +236,8 @@ LINE_STYLES = {
     "average": ("ink", 1.6, (0, (8, 3, 2, 3))),
     "other": ("control-border", 0.8, "-"),
 }
+# The dot for a day without neighbours, which no line can show (#4087).
+DOT_SIZE = 5.0
 # The legend's order, and the names of the roles drawn for several years.
 LEGEND = ("current", "last", "average", "other")
 OTHER_YEARS = "Other years"
@@ -328,7 +330,8 @@ def draw_chart(canvas, chart, day, box):
 
     Lines are drawn bottom to top as captured (other years, average, last
     year, this campaign), each in its role's color, width and dash pattern;
-    a gap (None) breaks a line. A dotted rule marks the comparison day.
+    a gap (None) breaks a line, and a day without neighbours is a dot. A
+    dotted rule marks the comparison day.
     """
     from matplotlib.ticker import MaxNLocator
 
@@ -363,6 +366,18 @@ def draw_chart(canvas, chart, day, box):
             linestyle=dash,
             solid_capstyle="butt",
         )
+        for index in lone_points([point[1] for point in line["points"]]):
+            axes.plot(
+                days[index],
+                values[index],
+                color=canvas.color(color),
+                marker="o",
+                markersize=DOT_SIZE,
+                markeredgewidth=0,
+                # Whole on day 1, which is the plot's left edge.
+                clip_on=False,
+                zorder=3,
+            )
     if day:
         axes.axvline(day, color=canvas.color(MUTED), linewidth=0.8, linestyle=":")
         # "Day N" at the rule's top, on its right like the page's, in the
@@ -398,15 +413,18 @@ def draw_legend(canvas, charts, top):
     """One legend row for every chart: each role drawn, with its name.
 
     This campaign and last year are named as their lines are ("2027 (so
-    far)", "2026 (last year)"); the average and the other years by role.
+    far)", "2026 (last year)"); the average and the other years by role. A
+    line drawn with a dot has one here too.
     """
     from matplotlib.lines import Line2D
 
     from .pdf_design import INK, MARGIN, PAGE_HEIGHT, PAGE_WIDTH, safe, text_width
 
-    names = {}
+    names, dotted = {}, set()
     for chart in charts:
         for line in chart["lines"]:
+            if lone_points([point[1] for point in line["points"]]):
+                dotted.add(line["role"])
             if line["role"] == "last":
                 names.setdefault("last", f"{line['name']} (last year)")
             elif line["role"] == "other":
@@ -421,12 +439,16 @@ def draw_legend(canvas, charts, top):
         color, weight, dash = LINE_STYLES[role]
         canvas.figure.add_artist(
             Line2D(
-                (x / PAGE_WIDTH, (x + 22) / PAGE_WIDTH),
-                (1 - (top - 2.5) / PAGE_HEIGHT,) * 2,
+                [(x + step) / PAGE_WIDTH for step in (0, 11, 22)],
+                (1 - (top - 2.5) / PAGE_HEIGHT,) * 3,
                 transform=canvas.figure.transFigure,
                 color=canvas.color(color),
                 linewidth=weight,
                 linestyle=dash,
+                marker="o" if role in dotted else "",
+                markevery=[1],
+                markersize=DOT_SIZE,
+                markeredgewidth=0,
             )
         )
         canvas.text(x + 26, top, name, 7.5, "regular", INK)

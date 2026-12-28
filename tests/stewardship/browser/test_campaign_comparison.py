@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from .comparison_components import DAY_5, PAGE
+from .comparison_components import DAY_5, FIRST_DAY, PAGE
 from .test_charts import assert_clean, watch
 from .test_components import axe_violations
 from .test_dark_scheme import DARK_ADMIN, rgb
@@ -307,6 +307,29 @@ def test_charts_show_each_year_and_their_exact_values(page, component_origin):
     )
     expect(page.locator("#bands-current .chart-table")).to_have_count(0)
     assert hidden_summaries(page, "[data-chart='comparison-bands-spec']")
+    assert_clean(page, errors)
+
+
+def test_the_first_day_is_a_dot_on_the_chart_and_in_its_key(page, component_origin):
+    """One day makes no line, so this campaign is a dot on each day-by-day
+    chart, and its symbol in the key has the dot; the others' have none
+    (#4087)."""
+    errors = watch(page)
+    page.goto(component_origin + FIRST_DAY)
+    expect(page.locator("[data-chart][data-chart-state=rendered]")).to_have_count(DRAWN)
+    for key in ("families", "percent", "pledged"):
+        svg = page.locator(f"[data-chart='comparison-{key}-spec'] svg")
+        dot = svg.locator("g.mark-symbol.role-mark").first.locator("path")
+        expect(dot).to_have_count(1)
+        assert dot.get_attribute("opacity") == "1"
+        # Vega writes the dot's circle as curves ("C"); a plain line has none.
+        symbols = svg.locator("g.role-legend-symbol path").evaluate_all(
+            "(paths) => paths.map((path) => path.getAttribute('d').includes('C'))"
+        )
+        assert symbols == [True, False, False, False]
+        accent = svg.locator("g.role-legend-symbol path").first
+        assert dot.get_attribute("fill") == accent.get_attribute("stroke")
+    assert page.evaluate(COLLISIONS) == []
     assert_clean(page, errors)
 
 

@@ -50,6 +50,8 @@ NEWER = "/campaign-comparison-status-newer"
 REFUSED_UPDATING = "/campaign-comparison-refused-updating"
 # Batch 3 of #3196: the page drawn with its Help control.
 HELP_PAGE = "/page-help/campaign-comparison"
+# The campaign's first whole day, whose line is one dot (#4087).
+FIRST_DAY = "/campaign-comparison-first-day"
 
 
 def _series(active, anchors, last):
@@ -282,6 +284,17 @@ def components(context, admin):
         )
 
     current = comparison()
+    first = comparison(day=1)
+    first = replace(
+        first,
+        current=replace(
+            first.current,
+            days=1,
+            end=first.current.series[0],
+            series=first.current.series[:1],
+        ),
+        latest_day=1,
+    )
     status = figures_status("comparison", "historical", None, False)
     return {
         # The figures status every page here polls (#1586): still the
@@ -307,6 +320,7 @@ def components(context, admin):
         ),
         PAGE: page(comparison()),
         DAY_5: page(comparison(day=5)),
+        FIRST_DAY: page(first),
         "/campaign-comparison-crowded": page(comparison(crowded=True)),
         "/campaign-comparison-empty": page(comparison(imported=False, financial=False)),
     }
