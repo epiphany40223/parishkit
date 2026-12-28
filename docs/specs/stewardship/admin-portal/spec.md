@@ -9690,7 +9690,15 @@ resume is unavailable for each of these too, with every reason that is known,
 with where to act if a person can: Sent mail's list of the emails to settle,
 Background work, where a report whose preparation failed for good is retried, or
 Production activation, which shows the catch-up's progress and offers its
-Retry. The others end by themselves, so the page says to wait a minute. A preview sent anyway is refused with the same words, never with "This
+Retry. The others end by themselves, so the page says to wait a minute. A report's
+task that has to try again does so within 10 minutes, so for a report the page says
+that instead. A report that waits until an
+[earlier email](../report-emails/spec.md#catch-up-recovery-and-holds) is settled
+never goes on by itself: the page says so and links that email, or Sent mail, whose
+note lists them, if there are several. "Overdue report emails" on the same page
+has the same words, or, on a page without Preview resume such as a closed
+campaign's, says to wait for preparation and to settle uncertain deliveries
+([#4132](https://github.com/epiphany40223/parishkit/issues/4132)). A preview sent anyway is refused with the same words, never with "This
 information changed"
 ([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). That answer
 stays for a confirmation whose numbers did change. Resuming

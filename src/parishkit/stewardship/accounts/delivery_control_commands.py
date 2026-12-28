@@ -16,6 +16,7 @@ from parishkit.stewardship.campaigns.family_send_stop import stop_waits
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.jobs.delivery_reads import waiting_emails
 from parishkit.stewardship.jobs.stuck_mail import STUCK_SQL
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.storage import StaleRecordError
@@ -413,7 +414,7 @@ def _resume_available(campaign):
 
 
 # What ends by itself, so that the page says to wait a minute.
-_PASSING = frozenset({"submitting", "family", "digests"})
+_PASSING = frozenset({"submitting", "family"})
 
 
 def _resume_blocks(campaign, current, reader_id, recovery=None):
@@ -426,7 +427,9 @@ def _resume_blocks(campaign, current, reader_id, recovery=None):
     would go out without it. One that is ``overdue`` may never be applied, so it
     blocks nothing; the page warns of it instead. ``recovery`` holds the overdue
     plans' impacts (``family``, ``digests``), which wait while an email or a report
-    is still being prepared; an email named already explains theirs. ``minute``
+    is still being prepared; an email named already explains theirs. The reports'
+    block has its own words for how long (#4132): its ``waits`` are the earlier
+    emails that a report waits for until a person settles them. ``minute``
     marks the last block to wait a minute for, so the page says that once: also a
     change whose status this reader can't watch.
     """
@@ -448,6 +451,8 @@ def _resume_blocks(campaign, current, reader_id, recovery=None):
             for kind, impact in (recovery or {}).items()
             if impact["blocked"]
         ]
+        if blocks and blocks[-1]["kind"] == "digests" and reader_id is not None:
+            blocks[-1]["waits"] = waiting_emails(reader_id)
     passing = [
         block
         for block in blocks
@@ -689,6 +694,10 @@ def controls(campaign, runtime, reader_id=None):
         "testing": testing,
         "resume_available": resume,
         "resume_blocks": blocks,
+        # The same reason for the page's "Overdue report emails" (#4132).
+        "report_block": next(
+            (block for block in blocks if block["kind"] == "digests"), None
+        ),
         "resume_change": change,
         "resume_waits": _resume_waits(campaign),
         "resolve_available": resolve,

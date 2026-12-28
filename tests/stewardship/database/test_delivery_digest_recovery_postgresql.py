@@ -6,12 +6,15 @@ cohort, sent by the real report producer, worker and mail dispatch role.
 """
 
 from datetime import timedelta
+from html import unescape
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from django.http import QueryDict
+from django.urls import reverse
+from django.utils.html import strip_tags
 
 from parishkit.stewardship import mail_halt_clear
 from parishkit.stewardship.accounts import delivery_control_commands as commands
@@ -392,3 +395,65 @@ def test_an_unsure_send_now_can_be_sent_again_during_a_pause(
         for message in sent:
             message.refresh_from_db()
             assert message.state == "pending" and message.pause_hold_id is None
+
+
+def test_the_pause_page_says_what_a_waiting_report_waits_for(
+    scheduled,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """An unsure report is sent again, mail is paused before it went out, and the
+    resume makes the report again, which waits for the answer. At a second pause
+    Resume waits for that report: no report has failed and waiting doesn't help, so
+    the page links the email to settle. Then its task has yet to try again (#4132)."""
+    item = scheduled
+    add_digest(item.arguments[1].store, item.campaign)
+    due = item.campaign.active_configuration.starts_at + timedelta(days=1, hours=12)
+
+    def said():
+        """The reason of the refused preview, as the page and the refusal say it."""
+        with web_login():
+            page = item.browser.get(reverse("admin:delivery_control"))
+            answer = item.browser.post(
+                reverse("admin:delivery_control"),
+                {"action": "preview_resume", "reason": "Go on"},
+                HTTP_X_CSRFTOKEN=item.browser.cookies["pk_admin_csrf"].value,
+                HTTP_ACCEPT="text/html",
+            )
+        assert (page.status_code, answer.status_code) == (200, 409)
+        text = " ".join(unescape(strip_tags(page.content.decode())).split())
+        refused = " ".join(unescape(strip_tags(answer.content.decode())).split())
+        assert "uncertain delivery" not in text
+        for words in ("still being prepared.", "up to 10 minutes."):
+            # Under Overdue report emails and beside the button; the refusal adds
+            # its notice.
+            assert (text.count(words), refused.count(words)) == (2, 3)
+        return text, page.content.decode()
+
+    with campaign_clock(due):
+        prepare_due()
+        unsure = [
+            submit(row.outbox, Status.UNKNOWN) for row in latest_recipients().values()
+        ]
+        for message in unsure:
+            settle(item, message, "resend")
+        control(item, "pause")
+        accepted_sender_check(item, monkeypatch, tmp_path)
+        control(item, "resume")
+        prepare_due()
+        control(item, "pause")
+        accepted_sender_check(item, monkeypatch, tmp_path)
+        text, html = said()
+        assert "settled." in text and "look for a failed report" not in text
+        link = (
+            reverse("admin:delivery", args=[unsure[0].pk])
+            if len(unsure) == 1
+            else reverse("admin:deliveries")
+        )
+        assert f'<a href="{link}">' in html
+
+        for message in unsure:
+            message.refresh_from_db()
+            settle(item, message, "count_unsent")
+        text, _ = said()
+        assert "settled." not in text and "look for a failed report" in text

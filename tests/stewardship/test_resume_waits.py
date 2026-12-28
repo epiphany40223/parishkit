@@ -124,6 +124,7 @@ def test_the_reason_joins_a_missing_sender_check():
 
 
 MINUTE = "Wait a minute, then open this page again."
+TEN = "This can take up to 10 minutes. Then open this page again."
 FAILED = (
     "If it still says so, look for a failed report on Background work and choose "
     "Retry report work."
@@ -152,15 +153,15 @@ FAILED = (
         ),
         (
             "digests",
-            f"1 report is still being prepared. {MINUTE} {FAILED}",
-            f"1,234 reports are still being prepared. {MINUTE} {FAILED}",
+            f"1 report is still being prepared. {TEN} {FAILED}",
+            f"1,234 reports are still being prepared. {TEN} {FAILED}",
         ),
     ],
 )
 def test_each_known_refusal_is_said_before_the_button_is_pressed(kind, one, many):
     """With a count, and where to act: Sent mail's list of the emails to settle."""
     for count, words in ((1, one), (1234, many)):
-        block = {"kind": kind, "count": count, "minute": kind != "unknown"}
+        block = {"kind": kind, "count": count, "minute": kind in commands._PASSING}
         html = page(resume_blocks=[block])
         assert reason(html) == words
         again = f'<a href="{reverse("admin:delivery_control")}">open this page again'
@@ -176,12 +177,13 @@ def test_the_page_says_to_wait_a_minute_once(monkeypatch):
     wait = MailWait(known=False, earlier=EarlierChange(AT))
     monkeypatch.setattr(commands, "mail_change", lambda campaign, reader_id: wait)
     monkeypatch.setattr(commands, "_testing", lambda campaign: False)
+    monkeypatch.setattr(commands, "waiting_emails", lambda reader_id: [])
     none = {"submitting": 0, "unknown": 0}
     plans = {"family": {"blocked": 2}, "digests": {"blocked": 1}}
     blocks, _ = commands._resume_blocks(None, none, "reader", plans)
     assert reason(page(resume_blocks=blocks)) == (
-        f"{WAITS} The emails of 2 Families are still being prepared or sent. "
-        f"1 report is still being prepared. {MINUTE} {FAILED}"
+        f"{WAITS} The emails of 2 Families are still being prepared or sent. {MINUTE} "
+        f"1 report is still being prepared. {TEN} {FAILED}"
     )
     blocks, _ = commands._resume_blocks(None, none | {"submitting": 1}, "reader", plans)
     assert reason(page(resume_blocks=blocks)) == (
@@ -405,3 +407,51 @@ def test_a_retry_that_prepares_email_waits_or_warns(kind):
             assert str(key) not in html and "Email sent now goes out" not in html
     else:
         assert "does not send any email right away" in plain(html)
+
+
+@pytest.mark.parametrize("emails", [1, 2])
+def test_a_report_that_waits_for_an_earlier_email_says_so(emails):
+    """In both places of the page (#4132), with where to settle it; no failed report
+    is looked for, since there is none."""
+    waits = [{"id": UUID(int=number)} for number in range(1, emails + 1)]
+    block = {"kind": "digests", "count": 1, "waits": waits}
+    impact = dict.fromkeys(("selected", "slots", "unmaterialized", "prepared"), 1)
+    html = page(
+        resume_blocks=[block],
+        report_block=block,
+        digest_recovery=impact | {"blocked": 1},
+    )
+    words = reason(html)
+    after = "After that it can take up to 10 minutes. Then open this page again."
+    if emails == 1:
+        assert words == (
+            "1 report is still being prepared. A report waits until an earlier email "
+            "is settled. Open that email and say whether it reached its recipient. "
+            f"{after}"
+        )
+        link = reverse("admin:delivery", args=[waits[0]["id"]])
+    else:
+        assert words == (
+            "1 report is still being prepared. A report waits until earlier emails "
+            "are settled. Sent mail lists them under “A report email is waiting”: "
+            f"open each and say whether it reached its recipient. {after}"
+        )
+        link = reverse("admin:deliveries")
+    assert html.count(f'<a href="{link}">') >= 2
+    assert plain(html).count(words) == 2
+    # Held by an unsure email, the reports are explained beside the button.
+    html = page(
+        resume_blocks=[{"kind": "unknown", "count": 1}],
+        digest_recovery=impact | {"blocked": 1},
+    )
+    beside = "The reason beside Preview resume says what they wait for."
+    assert beside in plain(html)
+    assert "still being prepared" not in plain(html)
+    # A closed campaign's page has no Preview resume to point at.
+    html = page(
+        resume_available=False,
+        resolve_available=True,
+        digest_recovery=impact | {"blocked": 1},
+    )
+    assert "Preview resume" not in plain(html)
+    assert "Wait for preparation to finish, and resolve uncertain" in plain(html)
