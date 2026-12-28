@@ -11357,6 +11357,17 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     When an earlier email reached the Family, it says that instead.
 - **Not sent (cancelled)** (`cancelled`): the email was cancelled before it
   was sent; nothing is left to do.
+  - **A Family that could not be emailed**
+    ([#4056](https://github.com/epiphany40223/parishkit/issues/4056),
+    `delivery_reach.cancelled_next`). A Production invitation or reminder
+    cancelled because the Family was missing from ParishSoft's data
+    (`family_ineligible`) or had no usable address
+    (`no_deliverable_recipient`) says that instead, and what comes next: that
+    the Family has answered, that the email was made again (with a link to the
+    new one), that its invitation follows by itself once it can be emailed,
+    or its next reminder, as for an email that no address has. While the
+    Family is missing the page says to check its record in ParishSoft, and
+    doesn't say to give it the code, which opens nothing then.
 
 Reporting a bounce redraws only its own panel, so a delivered email's
 outcome panel names the newly set-aside address the next time the page is

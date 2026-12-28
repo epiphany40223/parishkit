@@ -46,6 +46,7 @@ whole.{% endcomment %}
 {% if not choices.reached.unavailable %}{% translate "Where did you see that it was sent?" as prompt %}{% translate "Counted as delivered." as message %}{% translate "Count as delivered" as label %}{% translate "The report's later sends then count it as sent and do not send it to them again." as extra %}{% include "stewardship/delivery-answer.html" with row=choices.reached panel="reached=yes" prompt=prompt message=message label=label extra=extra %}{% endif %}
 {% if not choices.not_reached.unavailable %}{% translate "Why count it as not delivered?" as prompt %}{% translate "Counted as not delivered." as message %}{% translate "Count as not delivered" as label %}{% translate "This counts every try to send it, including any before a resend, as not delivered: the report's later sends then send the recipient their own copy." as extra %}{% include "stewardship/delivery-answer.html" with row=choices.not_reached panel="reached=no" prompt=prompt message=message label=label extra=extra %}{% endif %}
 </div>{% endif %}
+{% elif cancelled %}{% include "stewardship/delivery-cancelled.html" with next=cancelled %}
 {% else %}<p>{% translate "This email was cancelled before it was sent, so nothing is left to do." %}</p>{% endif %}
 {% elif outcome == "still_sending" %}
 <div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-info" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg>{% translate "Still sending" %}</h2></div><div class="panel-body">

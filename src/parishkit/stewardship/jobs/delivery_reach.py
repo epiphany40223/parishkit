@@ -7,7 +7,9 @@ and it is never sent again: its fulfillment still stands. These reads let the
 Mail message and Refused address pages say so, and say which reminder reaches
 the Family next. An address reported or refused on one email is in doubt for
 the Family's other emails to it as well, since staff report a bounce once.
-Where a page can't be sure, it says so. These functions only read; planning
+Where a page can't be sure, it says so. ``cancelled_next`` answers the same
+question for an invitation or reminder that was cancelled because the Family
+was missing, or had no usable address (#4056). These functions only read; planning
 (``campaigns.family_schedule_planning.plan_family``) decides what is sent, and
 ``next_email`` follows its rules.
 """
@@ -16,11 +18,13 @@ from django.db.models import OuterRef, Subquery
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.deliverability_recovery import UNREACHABLE
 from parishkit.stewardship.campaigns.family_schedule_planning import (
     PREPARE_AHEAD,
     _invited_before,
 )
 from parishkit.stewardship.campaigns.family_send_stop import (
+    message_send_stopped,
     resend_cutoffs,
     stopped_definitions,
 )
@@ -292,6 +296,102 @@ def next_email(message, actor_id, refusals):
         eligible=family.email_eligible,
         paused=campaign.delivery_paused and state in {"reminder", "due", "soon"},
         needs_code=state in NEEDS_CODE and earlier is None,
+    )
+
+
+def _made_again(occurrence):
+    """The newest email of ``occurrence``'s send to its Family made after it.
+
+    A new invitation follows once the Family can be emailed again, and a
+    change of a send's text or time makes its emails anew. One that ended
+    without an email of its own doesn't count.
+    """
+    return (
+        ScheduleOccurrence.objects.filter(
+            definition_id=occurrence.definition_id,
+            mode=occurrence.mode,
+            target=occurrence.target,
+            slot=occurrence.slot,
+            created_at__gt=occurrence.created_at,
+        )
+        .exclude(state__in=("skipped", "coalesced"))
+        .order_by("-created_at", "-id")
+        .first()
+    )
+
+
+def _invited(campaign, family):
+    """Whether the Family's invitation reached it, as planning reads it."""
+    initial = list(
+        ScheduleDefinition.objects.filter(
+            campaign_id=campaign, kind="initial", current_revision__isnull=False
+        )
+    )
+    return _invited_before(initial, "production", f"family:{family.pk}", _now())
+
+
+def cancelled_next(message, actor_id):
+    """What comes next for a Family whose invitation or reminder was cancelled
+    because it was missing or had no usable address, else None (#4056).
+
+    ``reason`` is why it was cancelled. ``state`` is ``answered``, ``again``
+    (the email was made again, as ``message``, or is being made while that is
+    None), ``later``, ``closed``, ``unsure`` or ``held`` as in ``next_email``;
+    ``stopped`` (an invitation whose send was stopped); ``invitation`` (it
+    still needs its invitation, which planning makes again by itself); else
+    the next reminder's, as ``choose_reminder`` gives it. ``active`` says the
+    Family is in the campaign now; while it isn't, its code opens nothing, so
+    ``needs_code`` is False.
+    """
+    if (
+        message["mode"] != "production"
+        or message["state"] != "cancelled"
+        or message["purpose"] not in ("initial", "reminder")
+    ):
+        return None
+    occurrence = ScheduleOccurrence.objects.filter(outbox_id=message["id"]).first()
+    if occurrence is None or occurrence.reason not in UNREACHABLE:
+        return None
+    found = next_email(
+        message, actor_id, family_refusals(message["family__family_duid"])
+    )
+    family = FamilyCampaign.objects.get(pk=message["family_id"])
+    found |= dict(reason=occurrence.reason, active=family.active, message=None)
+    again = _made_again(occurrence)
+    if found["state"] == "answered":
+        return found
+    if again is not None:
+        return found | dict(
+            state="again", message=again.outbox_id, needs_code=False, paused=False
+        )
+    if found["state"] in {"later", "closed", "unsure", "held"}:
+        return found
+    invitation = message["purpose"] == "initial"
+    campaign = Campaign.objects.select_related("active_configuration").get(
+        pk=message["campaign_id"]
+    )
+    if invitation and message_send_stopped(message["id"]):
+        found |= dict(state="stopped", at=None)
+    elif invitation or not _invited(campaign.pk, family):
+        found |= dict(state="invitation", at=None)
+    elif not family.active:
+        # Planning makes no reminder for it, so one that falls due meanwhile
+        # still waits for it, as for a Family without any address.
+        state, at = choose_reminder(
+            _owed_reminders(campaign, family),
+            now=_now(),
+            ends_at=campaign.active_configuration.ends_at,
+            deliverable=False,
+            eligible=False,
+        )
+        found |= dict(state=state, at=at)
+    return found | dict(
+        paused=campaign.delivery_paused
+        and found["state"] in {"invitation", "reminder", "due", "soon"},
+        needs_code=family.active
+        and found["earlier"] is None
+        and (found["needs_code"] or found["state"] == "stopped")
+        and not (found["state"] == "invitation" and family.email_deliverable),
     )
 
 

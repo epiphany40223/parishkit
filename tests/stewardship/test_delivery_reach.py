@@ -397,3 +397,100 @@ def test_the_refused_address_page_says_that_clearing_sends_nothing_again():
     assert "clearing does not send it again." in nobody
     assert "The next reminder brings the Family its code and link." in nobody
     assert other in page("/delivery-refusal-bounce")
+
+
+def cancelled_words(state, *, reason="family_ineligible", **changed):
+    """What the page of a cancelled invitation or reminder says (#4056)."""
+    values = dict(
+        reason=reason,
+        state=state,
+        at=NOW,
+        earlier=None,
+        unsettled=UNSETTLED_ID,
+        message=None,
+        active=True,
+        eligible=True,
+        deliverable=True,
+        paused=False,
+        needs_code=False,
+    )
+    html = render_to_string(
+        "stewardship/delivery-cancelled.html", {"next": values | changed}
+    )
+    return words(html).replace("&#x27;", "'")
+
+
+GONE = dict(active=False, eligible=False, deliverable=False)
+
+
+@pytest.mark.parametrize(
+    ("state", "changed", "said"),
+    [
+        ("answered", {}, "The Family has already answered, so nothing is left to do."),
+        ("again", dict(message=UNSETTLED_ID), "made again: open the new email ."),
+        ("again", {}, "The email is being made again, so nothing is left to do."),
+        ("later", {}, "A later email with the Family's code and link was delivered"),
+        ("closed", GONE, "so no more invitations or reminders go out."),
+        ("stopped", {}, "so no new invitation goes out by itself."),
+        ("invitation", GONE, "soon after a ParishSoft refresh brings the Family back"),
+        ("invitation", {}, "The Family's invitation goes out by itself soon"),
+        (
+            "invitation",
+            dict(deliverable=False),
+            "goes out by itself soon after the Family has a working address.",
+        ),
+        ("reminder", GONE, "it gets the next reminder, which goes out on"),
+        ("reminder", {}, "The next reminder brings the Family its code and link."),
+        ("due", GONE, "it soon gets the latest reminder, although"),
+        ("due", {}, "A reminder that is already due brings the Family"),
+        ("none", GONE, "no reminder is left for it, even if it comes back."),
+        ("none", {}, "so no more invitations or reminders go to it."),
+    ],
+)
+def test_a_cancelled_email_says_why_and_what_comes_next(state, changed, said):
+    """Each state's own words, and never the old promise that nothing is left
+    to do while the Family still waits for an email."""
+    text = cancelled_words(state, **changed)
+    assert text.startswith("This email was cancelled before it was sent: ")
+    assert said in text
+    assert ("nothing is left to do" in text) is (
+        state == "answered" or (state == "again" and "message" not in changed)
+    )
+    # A missing Family's code opens nothing, and its record is what to check.
+    missing = changed == GONE and state != "closed"
+    assert ("check its record and email address in ParishSoft" in text) is missing
+    assert "Refused addresses" not in text or changed == dict(deliverable=False)
+
+
+def test_a_cancelled_email_names_each_reason_and_a_pause():
+    """The two reasons read apart, and a pause is said once."""
+    gone = cancelled_words("due", **GONE)
+    assert "ParishSoft's data did not have the Family in the campaign then" in gone
+    refused = cancelled_words(
+        "invitation",
+        reason="no_deliverable_recipient",
+        deliverable=False,
+        needs_code=True,
+        paused=True,
+    )
+    assert "the Family had no address then that could get email." in refused
+    assert "Give the Family its code now" in refused
+    assert refused.count("it waits until mail is resumed") == 1
+    assert cancelled_words("due", paused=True).count("Campaign email is paused") == 1
+
+
+def test_only_an_email_that_could_not_be_sent_asks_what_comes_next():
+    """Testing email, another state and another kind keep the short words; so
+    does another reason (database/test_reminder_again_postgresql.py)."""
+    message = dict(mode="production", state="cancelled", purpose="reminder")
+    for changed in (
+        dict(mode="testing"),
+        dict(state="delivered"),
+        dict(purpose="receipt"),
+    ):
+        assert delivery_reach.cancelled_next(message | changed, "actor") is None
+    plain = words(outcome(page("/delivery-cancelled")))
+    assert "so nothing is left to do." in plain
+    assert "nothing is left to do" not in words(
+        outcome(page("/delivery-cancelled-missing"))
+    )
