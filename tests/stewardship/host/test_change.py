@@ -2746,7 +2746,7 @@ CODE = "\n".join(
 # windows are shared by several calls, each of which may run past the
 # window by its own grace (OVERRUN).
 MEETS = {
-    "query_limit": 93,
+    "query_limit": 95,
     "check_limit": 5,
     "render_limit": 5,
     "stop_limit": 3,
@@ -2891,14 +2891,14 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     for (wrapper, seconds, what), (_, times) in LITERALS.items():
         after = int(what.partition("=")[2]) if wrapper == "timeout" else kill[wrapper]
         whole += (seconds + after) * times
-    assert whole == 59720
+    assert whole == 59900
     # The limit is that sum rounded up to whole hours: only a script that
     # hangs reaches it.
     hours = math.ceil(whole / 3600)
     assert (hours, docker.HOST_HALF_LIMIT) == (17, hours * 3600)
     # HT-R-047: at least an hour, and more than its longest clean-up, a
-    # start and what it asks around it.
-    assert docker.HOST_HALF_GRACE >= 3600 > own["up_limit"] + 5 * own["query_limit"]
+    # start, that of a service that kept restarting and what it asks around them.
+    assert docker.HOST_HALF_GRACE >= 3600 > own["up_limit"] + 6 * own["query_limit"]
     # The engine fails a hook that overran: what comes after it has time.
     rest = change.LIMITS["change"] - docker.HOST_HALF_LIMIT - docker.HOST_HALF_GRACE
     # Two waits for the one-off containers, a start of all or of the new

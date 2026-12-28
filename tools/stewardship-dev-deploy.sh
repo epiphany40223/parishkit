@@ -357,7 +357,8 @@ list_wanted
 # caddy stays up to serve its maintenance page while web is down (#162). An
 # older caddy still holds the startup-interlock lease, which would make every
 # offline step refuse, so that one (the first deploy of this change) stops.
-online=$("${dc[@]}" ps --services --status running | grep -vxE 'postgres|valkey|caddy' || true)
+# One that keeps restarting would take that lease too (#4091).
+online=$("${dc[@]}" ps --services --status restarting --status running | grep -vxE 'postgres|valkey|caddy' || true)
 legacy_caddy=0
 caddy_id=$("${dc[@]}" ps -q caddy 2>/dev/null || true)
 if [ -n "$caddy_id" ] &&
