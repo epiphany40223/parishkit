@@ -252,6 +252,7 @@ sections:
     "Refused claims": [BG-01]
     "Worker queues and processes": [BG-01, BG-05]
     "Campaign lifecycle boundaries": [BG-02]
+    "Retrying a failed start or close": [BG-02]
     "Reopen token preparation": [BG-02]
     "Production-transition cleanup": [BG-03]
     "Go-live sequencing": [BG-03]

@@ -310,7 +310,9 @@ def test_a_tick_the_server_cannot_answer_is_tried_once(page, component_origin, a
             route.fulfill(status=400, body="Refused", content_type="text/plain")
 
     page.route(lambda url: "ended=yes" in url, answer_route)
-    page.get_by_label("Include ended sessions").check()
+    # Not check(), which looks at the box again after the click: the browser's
+    # error page may have taken the page's place by then.
+    page.get_by_label("Include ended sessions").click()
     page.wait_for_timeout(3000)
     assert len(ticked) == 2, ticked
 

@@ -88,6 +88,28 @@ def test_status_is_passive_and_renewal_counts_as_activity(auth_service, google):
     assert instant(data["absolute_deadline"]) == row.expires_at
 
 
+def test_status_says_whose_session_it_is_and_keeps_old_forms_working(
+    auth_service, google
+):
+    """An open page compares the user it was drawn for with the status, and
+    takes its token: a new sign-in refuses the page's own (#4061)."""
+    browser, _ = signed_in()
+    page = browser.get("/admin/").content.decode()
+    old = browser.get(STATUS).json()
+    row = PortalSession.objects.get(revoked_at__isnull=True)
+    assert old["user"] == str(row.principal_id)
+    assert f'data-user="{old["user"]}"' in page
+    signed_in(browser)  # a new sign-in from the same browser
+    passive = {"HTTP_X_PARISHKIT_READ": "passive"}
+    answer = browser.get(STATUS, **passive)
+    new = answer.json()
+    assert new["user"] == old["user"] and not answer.cookies
+    refused = browser.post(RENEW, {"csrfmiddlewaretoken": old["csrf_token"]})
+    assert refused.status_code == 403
+    renewed = browser.post(RENEW, {"csrfmiddlewaretoken": new["csrf_token"]})
+    assert renewed.status_code == 200
+
+
 def test_renewal_never_extends_the_absolute_limit(auth_service, google):
     """Near the absolute limit, renewal reports that limit as the idle deadline."""
     browser, _ = signed_in()
@@ -147,6 +169,8 @@ def test_status_reads_deadlines_after_a_role_change(auth_service, google, monkey
     assert status.status_code == 200, status.content
     assert set(status.json()) == {
         "state",
+        "user",
+        "csrf_token",
         "server_now",
         "idle_deadline",
         "absolute_deadline",

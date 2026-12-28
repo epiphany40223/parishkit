@@ -4756,6 +4756,10 @@
   // (#1620), so a read the reader asked for never carries it. The server
   // sends no new session cookie with its answer, which may be ended (#3991).
   const PASSIVE_READ = {"X-ParishKit-Read": "passive"};
+  // A refused read may mean that the sign-in is over: session-v1.js asks,
+  // and if so hides the page (#4061). Reads that were stopped start again on
+  // its parishkit:signed-in, once the same person is signed in again.
+  const sessionDoubt = () => document.dispatchEvent(new Event("parishkit:session-doubt"));
   let rereadTimer = 0;
   let rereadFailures = 0;
   let rereadStopped = false;
@@ -4904,6 +4908,7 @@
       if (outcome === "refused") {
         rereadStopped = true;
         rereadProblem(link, UPDATES_REFUSED);
+        sessionDoubt();
         return;
       }
       if (outcome === "ok") {
@@ -4935,6 +4940,7 @@
   // or a read is refused.
   let follow = null;
   let followTimer = 0;
+  let followRefused = null; // the link whose read was refused
   // Follow-up reads failed in a row, across follow-ups, until one works.
   let followFailures = 0;
   const handBack = (link) => {
@@ -4972,7 +4978,9 @@
       }
       if (outcome === "refused") {
         follow = null;
+        followRefused = link;
         rereadProblem(link, UPDATES_REFUSED);
+        sessionDoubt();
         return;
       }
       if (outcome === "failed") {
@@ -5012,6 +5020,17 @@
     if (!event.persisted) return;
     rereadNow();
     if (follow) followNow();
+  });
+  document.addEventListener("parishkit:signed-in", () => {
+    if (rereadStopped) rereadProblem(rereadLink(), "");
+    rereadStopped = false;
+    rereadNow();
+    const refused = followRefused;
+    followRefused = null;
+    if (refused?.isConnected) {
+      rereadProblem(refused, "");
+      followUp(refused);
+    }
   });
   scheduleReread();
 
@@ -5280,6 +5299,7 @@
     if (elsewhere || [400, 401, 403, 404, 410].includes(response.status)) {
       state.stopped = true;
       liveProblem(region, UPDATES_REFUSED);
+      sessionDoubt();
       return;
     }
     if (!response.ok) {
@@ -5332,6 +5352,14 @@
   window.addEventListener("focus", liveCatchUp);
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) liveCatchUp();
+  });
+  document.addEventListener("parishkit:signed-in", () => {
+    document.querySelectorAll("[data-live-items]").forEach((region) => {
+      const state = liveState(region);
+      if (state.stopped) liveProblem(region, "");
+      state.stopped = false;
+    });
+    liveCatchUp();
   });
   liveTick();
 
@@ -11324,12 +11352,18 @@
     refresh();
   });
 
-  // Header counters stop polling for good once the Admin session has ended
-  // (401/403): repeating a refused request every 30 seconds only fills the
-  // logs, and the inactivity dialog (session-v1.js) tells the Admin to sign in.
-  const headerPolls = [];
+  // Header counters stop polling once the Admin session has ended (401/403):
+  // repeating a refused request every 30 seconds only fills the logs, and the
+  // inactivity dialog (session-v1.js) tells the Admin to sign in. They go on
+  // when it says that the same person has (#4061).
+  let headerRefused = false;
   function stopHeaderPolls() {
-    while (headerPolls.length) window.clearInterval(headerPolls.pop());
+    headerRefused = true;
+    sessionDoubt();
+  }
+  function headerRests() {
+    return document.hidden || headerRefused
+      || document.documentElement.hasAttribute("data-signed-out");
   }
   function signedOut(response) {
     return response.status === 401 || response.status === 403;
@@ -11344,7 +11378,7 @@
   const presenceLimit = limitedReads("the count of Families on the form");
   let presencePending = false;
   async function refreshPresence() {
-    if (document.hidden || presencePending || !presenceIndicator) return;
+    if (headerRests() || presencePending || !presenceIndicator) return;
     presencePending = true;
     const unavailable = document.querySelector("[data-presence-unavailable]");
     try {
@@ -11365,7 +11399,7 @@
   }
   if (presenceIndicator) {
     refreshPresence();
-    headerPolls.push(window.setInterval(refreshPresence, 30000));
+    window.setInterval(refreshPresence, 30000);
   }
 
   // A critical problem recorded after this page was drawn (#3766;
@@ -11497,7 +11531,7 @@
   const backgroundLimit = limitedReads("the count of background work");
   let backgroundPending = false;
   async function refreshBackground() {
-    if (document.hidden || backgroundPending || !backgroundIndicator) return;
+    if (headerRests() || backgroundPending || !backgroundIndicator) return;
     backgroundPending = true;
     const unavailable = document.querySelector("[data-background-unavailable]");
     const drawn = criticalDrawn;
@@ -11545,7 +11579,12 @@
       if (unavailable) unavailable.hidden = false;
     } finally { backgroundPending = false; }
   }
-  if (backgroundIndicator) headerPolls.push(window.setInterval(refreshBackground, 30000));
+  if (backgroundIndicator) window.setInterval(refreshBackground, 30000);
+  document.addEventListener("parishkit:signed-in", () => {
+    headerRefused = false;
+    refreshPresence();
+    refreshBackground();
+  });
 })();
 
 // The "i" toggletip is the family's shared script (parishkit/toggletip.js,

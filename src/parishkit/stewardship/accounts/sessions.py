@@ -107,7 +107,9 @@ class NamespacedSessionMiddleware:
         if session.accessed:
             patch_vary_headers(response, ("Cookie",))
         if session.is_empty():
-            if name in request.COOKIES:
+            # A read the page makes leaves an ended session's cookie alone: a
+            # slow answer would take away the one a new sign-in brought (#4061).
+            if name in request.COOKIES and not automatic_read(request):
                 response.delete_cookie(path=path, key=name, samesite="Lax")
         elif getattr(request, READ_AUTHORITY, None) is not None:
             # An automatic read on a session that the next request a person
@@ -547,7 +549,8 @@ def authenticated_admin(
     ``stale_authority`` (read-only checks only) admits a session whose roles or
     Ministries changed since it was issued, without rotating it: a changed role
     is not a signed-out session (#755). Only two callers use it: the session
-    status endpoint, which reveals nothing but deadlines, and the Google
+    status endpoint, which reveals only deadlines, whose session it is and
+    that person's CSRF token, and the Google
     callback, which only sends such a browser to Home (#4021). The next
     ordinary page rotates the session as usual.
 

@@ -1624,7 +1624,10 @@ tabs and the Review work counts
   (the sign-in ended, or access was removed) stops the updates and says so
   in the same words on every page ("Couldn't check for updates. Reload the
   page or sign in again."); the
-  Admin session's own dialog offers to sign in again. A failed automatic read never navigates.
+  Admin session's own dialog offers to sign in again. The updates start again
+  when it finds the same person signed in again
+  ([the page is hidden meanwhile](../architecture/spec.md#identity-and-session-security)).
+  A failed automatic read never navigates.
 - **Reload.** The page's address always identifies what is shown: view
   choices replace the address, and an in-place POST follows its
   Post/Redirect/Get redirect and puts that GET address in the address bar
@@ -3858,7 +3861,7 @@ changes that reason when the viewer's menu offers it (Campaign settings for
 a missing module, Go live while Production is not confirmed or in Testing
 mode, Production activation once the campaign has gone live, whether or not
 it has started, Refresh from ParishSoft before the first ParishSoft
-download), besides the usual
+download), or the failed task its reason names (#4074), besides the usual
 [way back or Home](#error-page-ways-on). The answer is HTTP 409 Conflict
 (the state does not allow it now, never 404 or 403), and scripts get the
 closed `not_available` code (not `unavailable`, which means an outage to

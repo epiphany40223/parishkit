@@ -33,6 +33,7 @@ from .send_progress_components import (
     status,
 )
 from .test_in_place import MARK, MARKED, VIEWPORT, scroll_below
+from .test_signed_out_page import signed_in
 from .waits import visible
 
 # Every engine, except where a test names its own.
@@ -302,6 +303,13 @@ def test_watching_outlasts_the_old_hour_while_the_send_progresses(
     page.clock.install(time=NOW)
     page.clock.pause_at(NOW + timedelta(seconds=1))
     page.route("**" + STATUS, respond)
+    # Still signed in, however long the watch, or the page would be hidden and
+    # its polls would rest (#4061).
+    code, answer = signed_in(minutes=240)
+    page.route(
+        "**/admin/session/status",
+        lambda route: route.fulfill(status=code, json=answer),
+    )
     page.goto(component_origin + PAGE)
     page.evaluate(COUNT_ARMED_POLLS)
     problem = page.locator(".live-status-problem")

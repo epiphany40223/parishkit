@@ -65,6 +65,7 @@ not_yet_specified:
     - /admin/setup/credentials/<>
     - /admin/setup/mail-test/status
     - /admin/setup/slack-test/status
+    - /admin/system/background/<>/campaign-boundary-retry/
     - /admin/system/background/<>/export-cleanup-retry/
     - /admin/system/background/<>/family-preparation-retry/
     - /admin/system/background/<>/report-email-retry/

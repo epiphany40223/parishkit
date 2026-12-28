@@ -2,6 +2,17 @@
    so the session warning can change without touching page layout styles. */
 .session-dialog { max-width: min(30rem, calc(100vw - 2rem)); padding: 1.5rem 1.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); color: var(--ink); box-shadow: 0 12px 40px rgb(16 24 40 / 28%); }
 .session-dialog::backdrop { background: rgb(16 24 40 / 45%); }
+/* The session is over (session-v1.js, #4061): only the dialog can be seen,
+   printed, found or read aloud. Invisible, not removed, so nothing moves or
+   is lost when the page shows again; !important, as parts of a page set
+   their own visibility. On paper the page takes no room either, or empty
+   sheets would follow the dialog's. */
+:root[data-signed-out] body :not(.session-dialog, .session-dialog *) { visibility: hidden !important; transition: none !important; }
+:root[data-signed-out] .session-dialog { visibility: visible; }
+@media print {
+  :root[data-signed-out] body :not(.session-dialog, .session-dialog *, :has(.session-dialog)) { display: none !important; }
+  :root[data-signed-out] :is(body, :has(.session-dialog)) { min-height: 0; margin: 0; padding: 0; }
+}
 .session-dialog h2 { margin-block: 0 .5rem; font-size: var(--heading-2); }
 .session-dialog form { margin: 0; }
 .session-dialog-countdown { margin-block: .75rem; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--warning-ink); }

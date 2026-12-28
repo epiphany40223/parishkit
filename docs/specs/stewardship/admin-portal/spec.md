@@ -192,7 +192,8 @@ sign-in's retry opens the Admin home, unless only its callback was busy. Only a
 GET is redirected, so nothing
 posted is ever replayed. Scripts and in-place controls keep the typed 403
 refusal, which the Admin base's session-ended dialog answers with its single
-Sign in again button. A form POST's page that shows the refusal offers
+Sign in again button, which opens a new tab; the page behind the dialog is
+[hidden meanwhile](../architecture/spec.md#identity-and-session-security). A form POST's page that shows the refusal offers
 exactly one sign-in link, returning to the page the form was posted from
 (its same-origin Referer, else the Admin home), and no "Return to the
 previous page" or "Go to Home" button, since every other page would
@@ -1921,7 +1922,7 @@ these groups, each listing the entries the viewer's role may open:
 | Campaign setup | No-reminders WorkGroup | `/admin/campaign/no-reminders-workgroup/` | Administrator | No current campaign, or it is archived |
 | Campaign setup | Go live | `/admin/campaign/go-live/` | Administrator | The campaign is not a draft (it points to Production activation) |
 | Campaign setup | Production activation | `/admin/campaign/production/` | Administrator | Production has not been confirmed for this campaign |
-| Campaign setup | Finish the campaign | `/admin/campaign/finish/` | Administrator | No current campaign, or it has not closed yet |
+| Campaign setup | Finish the campaign | `/admin/campaign/finish/` | Administrator | No current campaign, or it has not closed yet (or the [task that closes it failed](#finish-the-campaign)) |
 | Mail and Family portal | Pause and resume mail | `/admin/mail/controls/` | Administrator | No current campaign, or it is archived |
 | Mail and Family portal | Mail queue | `/admin/mail/queue/` | Administrator | Never |
 | Mail and Family portal | Family email history | `/admin/mail/family-history/` | Administrator | No current campaign |
@@ -2238,6 +2239,10 @@ Testing mode, with a rehearsal, they count the rehearsal's items, as their
 pages list them
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
 which takes one more small query, for its epoch.
+The last exception is a live campaign past its end that isn't marked closed: up
+to two small queries, each time the request loads the campaign (twice when
+Finish the campaign is opened directly), find whether the task that closes it
+failed ([Finish the campaign](#finish-the-campaign)).
 
 #### Home page
 
@@ -3378,7 +3383,8 @@ The Background work poll also carries what the
 needs. Family heartbeat and Admin background-indicator polling are presence-only
 requests: neither refreshes the authenticated session's idle-expiry timestamp.
 When the Admin session has ended, an indicator poll is refused and the page
-stops polling rather than repeating the refused request. Any Admin request made
+stops polling rather than repeating the refused request, until the same person
+is signed in again. Any Admin request made
 without a current session is refused with a plain explanation that the sign-in
 has ended and a link to sign in again, never a missing-capability message.
 The distinct Family activity-keepalive behavior is defined by the
@@ -11763,7 +11769,11 @@ links, and its one form downloads
 [next year's starting file](../campaign-setup-file/spec.md). It stores nothing
 and changes no state, so it can be opened and left at will. Until the campaign has closed, the menu entry is
 greyed with its reason
-([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). If the
+campaign's end has passed but the task that closes it failed, the reason says so,
+and the page opened directly links that task, where it can be
+[retried](../background-processing/spec.md#retrying-a-failed-start-or-close)
+([#4074](https://github.com/epiphany40223/parishkit/issues/4074)).
 
 One sentence at the top counts the rows at To do, and those that could not be
 checked. It never says that everything is done: at best, no row is marked To

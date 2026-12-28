@@ -253,7 +253,7 @@ class Dispatcher:
         if match.namespace != self.namespace or not match.url_name:
             return None
         # Only the arguments the path captured: a route's fixed extra
-        # arguments (``retry_report_email``'s ``report``) are its view's
+        # arguments (``retry_report_email``'s ``kind``) are its view's
         # own, and as page arguments a form's post would send them back as
         # a query the view refuses.
         return {

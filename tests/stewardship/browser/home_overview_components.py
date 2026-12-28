@@ -7,7 +7,7 @@ campaign-end list with its count and the updates line. The fold test reads
 it at 1366 x 768, with the sidebar, and at 390 px.
 """
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -61,6 +61,7 @@ CAMPAIGN = SimpleNamespace(
     structural_locked=True,
     active_configuration=SimpleNamespace(
         name="Stewardship 2027",
+        ends_at=datetime(2154, 11, 10, tzinfo=UTC),
         start_date=date(2026, 9, 1),
         end_date=date(2026, 10, 31),
         timezone="America/New_York",
