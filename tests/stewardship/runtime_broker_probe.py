@@ -32,6 +32,7 @@ def main():
     from parishkit.stewardship.deployment import ServiceRole, ValkeyConfiguration
     from parishkit.stewardship.jobs import broker
     from parishkit.stewardship.jobs.processes import serve_consumer
+    from parishkit.stewardship.jobs.waiting_mail import Turns
     from parishkit.stewardship.observability import configure_logging
 
     configure_logging()
@@ -58,9 +59,10 @@ def main():
     assert set(payload) == {"port", "expected", "mode"}
     stop, seen, ready, timers = Event(), [], [], []
 
-    def consume(args, kwargs, *, service, handlers, stop, queues):
+    def consume(args, kwargs, *, service, handlers, stop, queues, waiting):
         """No broker metadata may substitute any identity or additional arguments."""
         assert service is ServiceRole.WORKER and not kwargs
+        assert isinstance(waiting, Turns)
         assert args == (payload["expected"],) or args == [payload["expected"]]
         seen.append(args[0])
         stop.set()
