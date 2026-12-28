@@ -208,7 +208,10 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   not. No result can shorten an existing pause. A token request that Google
   refuses only for its times, because the server's clock is wrong, is such an
   outage too ([rule](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay),
-  [#4066](https://github.com/epiphany40223/parishkit/issues/4066)). Deterministic shared
+  [#4066](https://github.com/epiphany40223/parishkit/issues/4066)), and so is any
+  other answer of Google's token address that doesn't name a fault of the key or
+  its permissions, such as a web page or a 403 for the rate
+  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). Deterministic shared
   TLS/configuration/protocol faults (SYSTEMIC) stop the run immediately and
   stay stopped until the mail worker restarts or an Administrator clears the
   halt, since waiting cannot fix them.

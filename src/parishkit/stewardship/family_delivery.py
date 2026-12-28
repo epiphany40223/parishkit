@@ -23,7 +23,7 @@ from google.auth.exceptions import RefreshError, TransportError
 from parishkit.config import ConfigError
 from parishkit.email.base import Email, build_message
 from parishkit.email.google_workspace import xoauth2_string
-from parishkit.google.auth import refused_request_times
+from parishkit.google.auth import refused_credential, refused_request_times
 
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.policy_schema import normalized_email
@@ -37,7 +37,7 @@ from .mail_catcher import (
     workspace_transport,
 )
 from .mail_layout import email_document
-from .provider_check_worker import CheckSession
+from .provider_check_worker import CheckSession, OddProviderAnswer
 from .readiness_delivery import _credentials
 from .sender_name import apply_sender_name, clean_sender_name
 from .smtp_relay import admitted_ehlo_name, leaving, open_relay
@@ -896,9 +896,11 @@ class SmtpSession:
     def _token(self, count):
         """Keep a live token, or return the definitely-unsent result of failing.
 
-        Token failures map exactly as a one-shot helper's always have: an
-        interrupted or temporary exchange is UNAVAILABLE, a refused or
-        malformed credential is SYSTEMIC. No SMTP command has been sent yet.
+        Only an answer that names a fault of the key or its permissions
+        (``refused_credential``) or a malformed key file is SYSTEMIC. Any other
+        odd answer is Google being away for a moment, so UNAVAILABLE (#4105);
+        three in a row raise the outage's alert. No SMTP command has been sent
+        yet, so the email is certainly unsent.
         A request refused for its times is UNAVAILABLE too (#4066): this
         server's clock is wrong, not the key, and sending goes on by itself
         once it is right. The statistic ``clock_refused`` says so to the
@@ -927,19 +929,21 @@ class SmtpSession:
             requests.RequestException,
             TransportError,
             CredentialValidationUnavailable,
+            OddProviderAnswer,
         ):
             return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
         except RefreshError as error:
-            clock = refused_request_times(error)
-            if clock:
+            if refused_request_times(error):
                 self.stats["clock_refused"] = True
             return FamilyDeliveryResult(
-                FamilyDeliveryStatus.UNAVAILABLE
-                if clock or error.retryable
-                else FamilyDeliveryStatus.SYSTEMIC,
+                FamilyDeliveryStatus.SYSTEMIC
+                if refused_credential(error)
+                else FamilyDeliveryStatus.UNAVAILABLE,
                 count,
             )
         except Exception:
+            # A key file that can't be read or a defect here, never an answer:
+            # ``require_token_answer`` and ``CheckSession`` name those.
             return FamilyDeliveryResult(FamilyDeliveryStatus.SYSTEMIC, count)
 
     def _connect(self, count, transport):

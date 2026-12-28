@@ -2347,6 +2347,32 @@ tools (see the [intro spec](../../intro/spec.md)).
 - **Sign-in.** `AUTH XOAUTH2` as the delegated mailbox, with a token the
   service account obtains through domain-wide delegation, exactly as
   before the relay; no password is stored.
+- **What Google's token address answers**
+  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). Without
+  a token no email is handed over, so it is certainly not sent. Two kinds of
+  answer are told apart, for every kind of email in the queue:
+  - A fault of the key or its permissions halts sending, since a person must
+    act. Only an answer that names one counts: `invalid_grant` (but see a wrong
+    clock, below), `invalid_client`, `unauthorized_client`, `access_denied`,
+    `invalid_scope`, `disabled_client`, `deleted_client`,
+    `admin_policy_enforced` or `org_internal`, which are all the codes
+    [Google documents](https://developers.google.com/identity/protocols/oauth2/service-account)
+    for service accounts (`google.auth.refused_credential`). A key file that
+    can't be read halts too, and so does a certificate of Google's address that
+    can't be verified, as any TLS fault; the mailbox check calls that one
+    Unavailable.
+  - Anything else is a shared outage: no answer, a 429 or 5xx whatever it
+    says, another or no code, a 403 or 404 without one of those codes, a
+    redirect, a web page or an empty body, a 200 without a usable token. The
+    email stays due and is tried again after the pauses of
+    [any outage](../../../guides/stewardship-family-mail-dispatch.md). The third
+    in a row, usually within a few minutes while email is due, raises the alert
+    "Email sending failed", and System health says that the mail sender paused
+    after an outage and when it tries again. An email kept waiting fails after
+    seven days.
+
+  The mailbox check, the check of a new key and the `smoke` command use the same
+  rule: Refused for the first kind, Unavailable for the second.
 - **A wrong server clock** ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
   Each token request is signed with the server's own time, and Google refuses
   one whose times are too far off with `invalid_grant`, the code it also gives

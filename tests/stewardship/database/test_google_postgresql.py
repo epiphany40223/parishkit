@@ -11,11 +11,13 @@ from django.contrib.sessions.models import Session
 from django.db import connections
 from django.db.models import F
 from django.test import Client
+from requests import ReadTimeout
 
 from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.accounts.sessions import cleanup_admin_sessions
 from parishkit.stewardship.audit.models import AuditEvent
 
+from ..google_refusals import KEY_REFUSED, answer_tokens, error_body
 from ..policy_factory import address
 from .auth_builders import OMIT, auth_runtime, signed_in, start, unguarded
 
@@ -1140,6 +1142,49 @@ def test_only_a_verified_account_spares_its_network(auth_service, google):
     assert blocked.status_code == 429 and b"Wait ten minutes" in blocked.content
     assert len(google[1]) == exchanges
     assert not PortalSession.objects.exists()
+
+
+def callback(limiter, **answer):
+    """One new browser's sign-in, whose callback brings ``answer``."""
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    client = Client(enforce_csrf_checks=True)
+    state = start(client)["state"][0]
+    return client.get("/admin/oauth/callback", {"state": state, **answer})
+
+
+@pytest.mark.parametrize(
+    "answer", [(503, "<html>"), (429, ""), (200, ""), ReadTimeout("private")]
+)
+def test_googles_failure_does_not_lock_the_room_out(auth_service, monkeypatch, answer):
+    """#4105: more tries than the network's limit, and it is still open. The
+    limit of starts, which holds everybody, goes on counting."""
+    limiter = auth_service.limiter
+    asked = answer_tokens(monkeypatch, answer)
+    tries = limiter.limits.admin_callbacks + 2
+    for _ in range(tries):
+        response = callback(limiter, code="synthetic")
+        assert response.status_code == 403
+        assert b"Try signing in again" in response.content
+    assert len(asked) == tries and counted(limiter) == [0, 0]
+    assert limiter.client.zcard(limit_key(limiter, "window:admin_start")) == tries
+    assert not PortalSession.objects.exists()
+
+
+@pytest.mark.parametrize("query", [{"code": "made-up"}, {"error": "server_error"}])
+def test_what_a_visitor_can_make_up_still_locks_the_network(
+    auth_service, monkeypatch, query
+):
+    """#4105: a made-up code, or an error only claimed in the address, counts
+    to ten; then nothing of that network reaches Google."""
+    limiter = auth_service.limiter
+    asked = answer_tokens(monkeypatch, (400, error_body("invalid_grant", KEY_REFUSED)))
+    for _ in range(limiter.limits.admin_callbacks):
+        response = callback(limiter, **query)
+    assert counted(limiter) == [limiter.limits.admin_callbacks] * 2
+    assert response.status_code == 429
+    reached = len(asked)
+    assert callback(limiter, code="synthetic").status_code == 429
+    assert len(asked) == reached == (0 if "error" in query else 10)
 
 
 def test_accounts_without_access_keep_their_own_limits(auth_service, google):

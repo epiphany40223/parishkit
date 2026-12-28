@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,25 @@ TRANSIENT_GOOGLE_STATUSES = {429, 500, 502, 503, 504}
 # these explicit reasons are transient; other 403 responses remain permanent
 # authorization or permission failures.
 TRANSIENT_GOOGLE_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+# The ``error`` codes with which Google's token address says that a service
+# account, its key or its permissions are at fault, so that a person must act:
+# the "JWT error codes" of
+# https://developers.google.com/identity/protocols/oauth2/service-account
+# (read 2026-12-28), all of them. ``invalid_grant`` also means a wrong clock;
+# ``refused_request_times`` tells the two apart.
+CREDENTIAL_REFUSALS = frozenset(
+    {
+        "access_denied",
+        "admin_policy_enforced",
+        "deleted_client",
+        "disabled_client",
+        "invalid_client",
+        "invalid_grant",
+        "invalid_scope",
+        "org_internal",
+        "unauthorized_client",
+    }
+)
 LOGGER = logging.getLogger(__name__)
 
 
@@ -69,6 +90,52 @@ def refused_request_times(error: BaseException) -> bool:
     return isinstance(description, str) and all(
         re.search(rf"\b{claim}\b", description) for claim in ("iat", "exp")
     )
+
+
+def refused_credential(error: BaseException) -> bool:
+    """Whether Google's token address named a fault of the key or its permissions.
+
+    ``error`` is google-auth's ``RefreshError``. Waiting doesn't cure such a
+    fault, so callers stop and tell a person (#4105). Every other answer (an
+    unknown code, a 403 or 404 without one of ``CREDENTIAL_REFUSALS``, a web
+    page, a wrong clock) says nothing about the key: callers treat it as
+    Google being away for a moment and try again.
+    """
+    answer = error.args[1] if len(error.args) > 1 else None
+    code = answer.get("error") if isinstance(answer, Mapping) else None
+    return (
+        isinstance(code, str)
+        and code in CREDENTIAL_REFUSALS
+        and not getattr(error, "retryable", False)
+        and not refused_request_times(error)
+    )
+
+
+def require_token_answer(status: int, data: bytes) -> None:
+    """Raise google-auth's ``TransportError`` for a token answer it can't read.
+
+    Token transports call this before they hand an answer to google-auth,
+    which expects a JSON object. For an empty body or a proxy's web page it
+    would raise ``TypeError`` or ``ValueError``, as a defect or a broken key
+    does (#4105). A 200 whose token or lifetime is unusable is refused too, and
+    so is every 5xx, which judges no key whatever code it names.
+    """
+    from google.auth.exceptions import TransportError
+
+    if status >= 500:
+        raise TransportError("Google's token address is unavailable.")
+    try:
+        answer = json.loads(data.decode("utf-8"))
+        if not isinstance(answer, dict):
+            raise ValueError
+        if status == 200 and "access_token" in answer:
+            token, seconds = answer["access_token"], answer.get("expires_in")
+            if not isinstance(token, str) or not token:
+                raise ValueError
+            if seconds is not None:
+                datetime.now(UTC) + timedelta(seconds=int(seconds))
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        raise TransportError("Google's token answer can't be read.") from None
 
 
 def _import_google_auth() -> tuple[Any, Any]:
