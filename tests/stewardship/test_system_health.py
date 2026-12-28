@@ -4166,6 +4166,29 @@ def test_the_source_panel_names_giving_left_out_for_an_unlisted_family():
     assert "data-parishsoft-unlisted-giving" not in whole({"health": health()})
 
 
+def test_the_source_panel_names_memberships_parishsoft_holds_twice():
+    """#4157: how many, and the first few by Member DUID and Ministry, so
+    that staff can delete the extra row; a load without any draws nothing."""
+    one = {
+        "count": 1,
+        "limit": 20,
+        "records": [{"member": 34, "ministry": "Music & <Choir>"}],
+    }
+    drawn = whole({"health": health(), "doubled_memberships": one})
+    assert (
+        "Ministry memberships that ParishSoft holds more than once (1): the site "
+        "uses the one that ends last. Delete the extra one in ParishSoft."
+    ) in drawn
+    assert "<li>Member DUID 34 in Music &amp; &lt;Choir&gt;</li>" in drawn
+    assert "are listed" not in drawn
+    # Not 20: the notice must say the limit it is given.
+    many = one | {"count": 1234, "limit": 7, "records": one["records"] * 7}
+    drawn = whole({"health": health(), "doubled_memberships": many})
+    assert "more than once (1,234): the site" in drawn
+    assert "Only the first 7 are listed." in drawn
+    assert "data-parishsoft-doubled-memberships" not in whole({"health": health()})
+
+
 def test_a_backup_refused_for_its_key_is_a_backups_error():
     """#2548: a ``backup_key_unusable`` entry newer than the newest backup is
     the Backups tile's error, right after an overdue backup, with the

@@ -161,6 +161,19 @@ def test_ministry_roster_identity_includes_role_event_and_start_date(tmp_path):
     assert client.get_paginated("ministry/5/minister/list") == rows
 
 
+@pytest.mark.parametrize("changes", [{}, {"endDate": "2026-03-01"}])
+def test_only_a_roster_may_hold_one_identity_twice(tmp_path, changes):
+    """#4157: both rows reach the caller, which joins them; elsewhere two
+    different rows with one identity stay invalid."""
+    row = {"memberId": 1, "ministryTypeId": 5, "startDate": "2025-01-01"}
+    rows = [row, row | changes]
+    client = initialized(tmp_path, [page(rows)])
+    assert client.get_paginated("ministry/5/minister/list") == rows
+    client = initialized(tmp_path, [page([row, row | {"endDate": "2026-03-01"}])])
+    with pytest.raises(IncompleteSourceCollection, match="repeats"):
+        client.get_paginated("members/workgroup/4/list")
+
+
 @pytest.mark.parametrize(
     "row",
     [

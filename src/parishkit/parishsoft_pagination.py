@@ -112,11 +112,12 @@ class PageContract:
 class _Collection:
     """Validate identity, counts and embedded ordinals before retaining rows."""
 
-    def __init__(self, contract, identify, *, maximum):
+    def __init__(self, contract, identify, *, maximum, keep_repeats=False):
         """The owning endpoint supplies its exact immutable identity extractor."""
         self.contract, self.identify, self.maximum = contract, identify, maximum
+        self.keep_repeats = keep_repeats
         self.rows, self.identities = [], set()
-        # Rows the provider sent, counting exact same-page repeats that are not
+        # Rows the provider sent, counting same-page repeats whether or not
         # retained; embedded totals, ordinals and envelope totals count them.
         self.received = 0
         self.expected_total = None
@@ -130,6 +131,11 @@ class _Collection:
         on one page. Such an exact repeat within a page is kept once. A repeat
         with any differing field, or one spanning pages (the sign of a shifted
         or overlapping scan), still rejects the whole collection.
+
+        With ``keep_repeats`` every repeat within a page is kept, equal or
+        not, for a caller that joins them itself (#4157). One answer cannot
+        have shifted against itself, so such a repeat never means that a row
+        was missed; one spanning pages can, and is rejected as before.
         """
         if self.received + len(rows) > self.maximum:
             raise IncompleteSourceCollection("Source collection exceeds its row bound.")
@@ -137,7 +143,8 @@ class _Collection:
         for row in rows:
             identity = self.identify(row)
             repeat = identity in page and page[identity] == row
-            if identity in self.identities and not repeat:
+            kept = self.keep_repeats and identity in page
+            if identity in self.identities and not (repeat or kept):
                 if identity not in page:
                     # Seen on an earlier page: the scan shifted between pages.
                     raise ShiftedSourceScan(
@@ -170,7 +177,7 @@ class _Collection:
                         check="order_discontinuous",
                     )
             self.received += 1
-            if repeat:
+            if repeat and not kept:
                 continue
             page[identity] = row
             self.identities.add(identity)
@@ -276,8 +283,12 @@ def read_pages(
     page_size=500,
     maximum_records=100000,
     maximum_pages=2000,
+    keep_repeats=False,
 ):
     """Fetch one complete collection using only bounded, validated page positions.
+
+    ``keep_repeats`` returns every row of an identity that one page holds more
+    than once (``_Collection.add``).
 
     ``fetch`` receives a new mapping containing the contract's two paging fields.
     It owns HTTP, per-attempt fencing and aggregate byte/time budgets. Responses
@@ -296,7 +307,9 @@ def read_pages(
         or (contract.envelope and contract.zero_probe)
     ):
         raise ValueError("Invalid source pagination contract or bounds.")
-    collection = _Collection(contract, identify, maximum=maximum_records)
+    collection = _Collection(
+        contract, identify, maximum=maximum_records, keep_repeats=keep_repeats
+    )
     requests = 0
 
     def page(position):

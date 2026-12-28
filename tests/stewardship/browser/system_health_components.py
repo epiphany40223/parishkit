@@ -548,7 +548,16 @@ def closed_refusal(now):
     )
 
 
-# What the last load from ParishSoft says it left out (#1554, #2921).
+# What the last load from ParishSoft says it left out (#1554, #2921) or
+# joined (#4157).
+DOUBLED_MEMBERSHIPS = {
+    "count": 3,
+    "limit": 2,
+    "records": [
+        {"member": 34, "ministry": "Choir"},
+        {"member": 56, "ministry": "Hospitality and welcome at the doors"},
+    ],
+}
 ORGANIZATIONS = {"reached": 3, "skipped": 12, "organization": "Example Parish (1234)"}
 UNLISTED_GIVING = {
     "total": 3,
@@ -772,6 +781,7 @@ def components(context, admin):
             "dashboard": dashboard(closed, loaded={}),
             "organizations": ORGANIZATIONS,
             "unlisted_giving": UNLISTED_GIVING,
+            "doubled_memberships": DOUBLED_MEMBERSHIPS,
         }
     )
     failed = Problem(

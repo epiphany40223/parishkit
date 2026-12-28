@@ -156,6 +156,27 @@ def provider_pages(*, family_change=None, member_change=None):
     ]
 
 
+def minister(**changes):
+    """One row of a Ministry's roster, for the Member of ``provider_pages``."""
+    return {
+        "memberId": 1,
+        "ministryTypeId": 4,
+        "ministryRoleId": 2,
+        "ministryRoleName": "Member",
+        "ministryEventId": None,
+        "startDate": "2026-01-01T00:00:00",
+        "endDate": None,
+        **changes,
+    }
+
+
+def with_roster(values, *rows):
+    """Give the fixture one Ministry, "Choir" (4), whose roster is ``rows``."""
+    types = 8  # see provider_pages
+    ministry = [page([{"id": 4, "name": "Choir"}]), page(list(rows))]
+    return values[:types] + ministry + values[types + 1 :]
+
+
 def with_contact_list(values, *rows):
     """Replace the fixture's empty contact list pages with ``rows``.
 

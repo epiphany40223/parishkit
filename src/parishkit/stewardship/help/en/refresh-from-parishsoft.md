@@ -44,6 +44,10 @@ refresh waits to run may join that run.
   the week before. The message gives both counts and says what to do. [More about this
   warning](help:system-health#families-lost).
 
+A membership that ParishSoft holds twice doesn't stop a refresh. [System
+health lists them](help:system-health#doubled-memberships), so that you can
+delete the extra ones in ParishSoft.
+
 ## Load a new campaign's data {#load}
 
 At the campaign setup wizard's load step, this page reads the campaign's
