@@ -301,7 +301,8 @@ def test_testing_sends_test_emails_and_a_reminder_may_leave_its_series():
     )
     # A reminder's own line: Families reached late skip it (#2563).
     assert str(rests.REMINDERS_SKIPPED) not in html
-    assert str(rests.REMINDER_LATE) in html
+    # So do those that a later reminder reached (#4145).
+    assert f"{rests.REMINDER_LATE} {rests.REMINDER_OVERTAKEN}" in html
     assert PAUSED_LINE in html and "Testing mode" not in html
     assert (
         "Families who get it: 590 (the 588 the stop skipped and 2 whose email failed)."

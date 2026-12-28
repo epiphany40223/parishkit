@@ -377,8 +377,8 @@ def test_the_question_radios_are_in_no_form():
         ("initial", "family_responded", False),
         ("initial", "campaign_ended", False),
         ("reminder", "invitation_after_reminder", False),
-        # A corrected text still sends an overtaken reminder (#4143).
-        ("reminder", "later_reminder", True),
+        # A corrected text doesn't send an overtaken reminder either (#4145).
+        ("reminder", "later_reminder", False),
         ("receipt", None, False),
         ("admin_report", "not_admitted", False),
     ],
@@ -406,7 +406,7 @@ def test_no_says_what_still_sends_an_invitation_or_reminder(
         ("receipt", "family_unreachable", "“No”: this Family can't be emailed"),
         ("initial", "campaign_ended", "“No”: this email isn't sent again anyway."),
         ("reminder", "invitation_after_reminder", "“No”: this email isn't sent again"),
-        ("reminder", "later_reminder", "“No”: this Family has a later reminder"),
+        ("reminder", "later_reminder", "“No”: this email isn't sent again anyway."),
         ("initial", "not_admitted", None),
         (
             "admin_report",
@@ -441,6 +441,7 @@ def test_cannot_tell_yet_names_the_way_out_when_others_wait(purpose, refusal, wa
     holds_a_change = purpose == "admin_report" or refusal in {
         "campaign_ended",
         "invitation_after_reminder",
+        "later_reminder",
     }
     assert ("halted or a change to the emails waits." in html) is holds_a_change
 

@@ -299,6 +299,27 @@ def test_a_late_reminders_rows_are_skipped_with_their_own_reason():
         plan_recovery(rows, cutoff=NOW, late=1)
 
 
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ({}, "later_reminder"),
+        ({"deliverable": False}, "later_reminder"),
+        ({"excluded": True}, "workgroup_excluded"),
+        ({"responded": True}, "family_responded"),
+        ({"closed": True}, "campaign_closed"),
+    ],
+)
+def test_an_overtaken_reminders_rows_are_skipped_with_their_own_reason(values, reason):
+    """A reminder that a later one overtook is skipped (#4145), after a reason
+    that ends the Family's reminders altogether."""
+    rows = (slot(1), slot(2))
+    plan = plan_recovery(rows, cutoff=NOW, overtaken=True, **values)
+    assert plan.skipped == tuple(row.occurrence_id for row in rows)
+    assert (plan.reason, plan.selected, plan.coalesced) == (reason, None, ())
+    with pytest.raises(ValueError):
+        plan_recovery(rows, cutoff=NOW, overtaken=1)
+
+
 def test_a_stopped_invitation_holds_the_reminders_as_an_unfulfilled_one():
     """An undelivered invitation whose send was stopped: no reminder stands
     in for it until a schedule edit or the invitation is delivered."""

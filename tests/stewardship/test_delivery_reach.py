@@ -7,6 +7,7 @@ is sent, are in database/test_delivery_reach_postgresql.py.
 
 import re
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.template.loader import render_to_string
@@ -459,12 +460,24 @@ def test_a_cancelled_email_names_each_reason_and_a_pause():
     assert "Give the Family its code now" in refused
     assert refused.count("it waits until mail is resumed") == 1
     assert cancelled_words("due", paused=True).count("Campaign email is paused") == 1
+    # A later reminder reached the Family first (#4145): nothing comes next.
+    assert cancelled_words("", reason="later_reminder") == (
+        "This email was cancelled before it was sent: a later reminder had reached "
+        "the Family, or may have. Nothing is left to do."
+    )
 
 
-def test_only_an_email_that_could_not_be_sent_asks_what_comes_next():
+def test_only_an_email_that_could_not_be_sent_asks_what_comes_next(monkeypatch):
     """Testing email, another state and another kind keep the short words; so
     does another reason (database/test_reminder_again_postgresql.py)."""
-    message = dict(mode="production", state="cancelled", purpose="reminder")
+    occurrence = SimpleNamespace(reason="family_ineligible")
+    found = SimpleNamespace(first=lambda: occurrence)
+    monkeypatch.setattr(
+        delivery_reach,
+        "ScheduleOccurrence",
+        SimpleNamespace(objects=SimpleNamespace(filter=lambda **_: found)),
+    )
+    message = dict(id=1, mode="production", state="cancelled", purpose="reminder")
     for changed in (
         dict(mode="testing"),
         dict(state="delivered"),

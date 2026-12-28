@@ -3539,7 +3539,9 @@ reaches skips the reminders already sent and gets only those still to
 come, after its invitation. For a reminder sent to the rest, a Family
 whose invitation was delivered at or after the stopped reminder's time is
 not owed it either. Both are in
-[Reminders already sent](#reminders-already-sent). Everything that governs
+[Reminders already sent](#reminders-already-sent). Nor is a Family that
+[a later reminder](#an-earlier-reminder-after-a-later-one) has reached.
+Everything that governs
 any send still applies: the live-delivery pause, the mail halt, the
 rolling daily limit, Testing routing to the Testing recipient, and the
 Production cycle. Sent mail still refuses a per-Family resend of the
@@ -3716,6 +3718,44 @@ time" is the same either way.
 For the reminder's own time the worker, scheduler and mail-dispatch logins
 read which revisions a schedule selected (`stewardship_schedule_selection`,
 identifiers only).
+
+#### An earlier reminder after a later one
+
+A Family that a later reminder has reached, or may have, is no longer owed an
+earlier one ([#4145](https://github.com/epiphany40223/parishkit/issues/4145)).
+Without this rule it would come out of order whenever the earlier one gets a new
+version: its text is corrected, its time is changed to one already past, or it is
+sent to the rest.
+
+- **Which later reminder counts.** The one rule of Sent mail's `later_reminder`
+  ([Resolution questions](../admin-portal/spec.md#resolution-questions),
+  `campaigns/restore_review.py`): another reminder of the campaign, even one
+  removed since, in the same mode and Production cycle, that was delivered to the
+  Family, is being sent or has an unknown delivery. If the later one failed, was
+  stopped before it reached the Family, or is recorded as not sent, the earlier one
+  still goes. So it does to a Family that joined later and got neither.
+- **Which one is later: by due time.** The later reminder's time is that of the
+  email it sent. The earlier one's is its own time, as for
+  [a stopped reminder](#reminders-already-sent): the due time of its latest
+  selected revision set ahead, or, when none was, its earliest one's, and never
+  later than its current one's. So a changed text, a time changed to one already
+  past and Send to the rest keep it. A reminder moved to a time that is still ahead
+  counts from there: moved past the other one, it is the later one, and goes to
+  everyone who doesn't have it yet.
+- **Family planning** (`plan_family`) creates no occurrence for such a Family. It
+  skips an existing unused one with the reason `later_reminder`, and dispatch
+  cancels its unsent email, whose page says why. An email in use or not sure to
+  have arrived still holds the Family's other reminders until it is settled. As for
+  a WorkGroup, activation catch-up leaves the reminder to dispatch.
+- **The counts** (`send_progress`'s owed and `owed_afresh` reads) leave the Family
+  out, so the panel's send finishes, and Send to the rest, the review of a changed
+  text, Home and the Family's next reminder don't promise it. A skipped occurrence
+  counts as Not needed.
+- **The paused-delivery resume plan** makes nothing for it, and skips an existing
+  occurrence with the same reason (frozen migration 0294).
+
+Planning asks this in one query for each Family with a due reminder to plan, and
+none for any other.
 
 ## Submission confirmation
 

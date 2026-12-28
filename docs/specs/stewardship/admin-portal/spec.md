@@ -10140,7 +10140,8 @@ its outbox message state, or, before preparation, by its occurrence:
   [stopped the send](#stop-this-send) (`send_stopped`).
 - **Not needed** (shown when non-zero): skipped, coalesced or cancelled for
   any other reason, such as the Family having responded, a later email
-  replacing this one, or the campaign closing.
+  replacing this one, a later reminder having reached the Family first
+  (`later_reminder`), or the campaign closing.
 
 The total is sent, failed, uncertain and remaining; the other
 categories are shown beside it, not in it. The scheduler plans Families a
@@ -10448,9 +10449,10 @@ emailed, not responded, no fulfillment or restore hold of the schedule and,
 for a reminder, invitation delivered and not in the Reminder WorkGroup. For
 a stopped reminder (whose Send to the rest is due at once) the invitation
 must also have been delivered before the stopped reminder's time: a
-Family whose invitation came later skips that reminder. A stopped
-reminder re-dated to a later time instead is owed by the normal rules
-([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
+Family whose invitation came later skips that reminder. So does a Family that
+[a later reminder](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)
+has reached. A stopped reminder re-dated to a later time instead is owed by
+the normal rules ([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
 
 **Preview, then confirm, in place.** The button asks for a preview and
 changes nothing. The preview is of the send the line names (the same
@@ -10483,7 +10485,8 @@ focus. The panel's polling never replaces it. In this order it says:
   Families. They get only the reminders still to come, after the
   invitation." ([Reminders already sent](../background-processing/spec.md#reminders-already-sent));
   for a reminder, "Families whose invitation reached them after this
-  reminder's time skip it." (they are not in the count);
+  reminder's time skip it. So do Families that a later reminder has reached, or
+  may have." (none of them is in the count);
 - in Testing, "Testing mode: these emails go only to the Testing
   recipient.";
 - while mail is paused, "Mail is paused, so these emails wait until it
@@ -11590,6 +11593,10 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     email that no address has. While the
     Family is missing the page says to check its record in ParishSoft, and
     doesn't say to give it the code, which opens nothing then.
+  - **A reminder that a later one overtook** (`later_reminder`,
+    [An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)):
+    "This email was cancelled before it was sent: a later reminder had reached
+    the Family, or may have. Nothing is left to do."
 
 Reporting a bounce redraws only its own panel, so a delivered email's
 outcome panel names the newly set-aside address the next time the page is
@@ -11678,7 +11685,8 @@ accept and confirm_unsent only, as for a chosen-Family test).
       sent** (`confirm_unsent`). For an invitation or a reminder the answer
       says what can still send it, unless the Family has answered, the
       campaign has ended or the Family skips this reminder
-      (`invitation_after_reminder`), since the Family is still owed it:
+      (`invitation_after_reminder` or `later_reminder`), since the Family is
+      still owed it:
       [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
       or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
       For a report whose Yes is available it says how the report comes
@@ -11794,11 +11802,11 @@ earlier reminder would arrive out of order, which "Send again" on a
 [held email](#restore-release) refuses by the same rule. A later reminder whose
 arrival is not sure counts, as it does there: at worst the Family misses an
 older reminder. Once that one is recorded as not sent, or if it failed, the
-earlier one can be sent again. This covers sending again on Sent mail only: a
-corrected text or [Send to the rest](#send-to-the-rest) still sends the earlier
-one after the later. "I can't tell yet" therefore says to leave the email so
-unless mail is paused or halted or a corrected text waits, and then to answer
-No. So is `report_paused`
+earlier one can be sent again. A corrected text or
+[Send to the rest](#send-to-the-rest) doesn't send it either
+([An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)),
+so "I can't tell yet" says of it what it says of `invitation_after_reminder`: the
+email isn't sent again anyway. So is `report_paused`
 ([#4123](https://github.com/epiphany40223/parishkit/issues/4123)):
 the resume cancels a scheduled report's waiting email and makes the report
 again. Once unknown and then cancelled, that email would hold up the new report

@@ -665,8 +665,8 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # after them; 0179's ``CLOSURE_REPLACED_ONLY`` entry then finds 0210's guard
 # (its operators are qualified too) and leaves it.
 # 0211 (#2563) creates nothing: it replaces 0208's resume plan view, which
-# 0208's rerun (``CLOSURE_CREATED``) brings back older;
-# ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
+# 0208's rerun (``CLOSURE_CREATED``) brings back older; 0294 (#4145) replaces
+# it again, so only that file runs again.
 # 0212 (#205) creates one definer, granted to the worker
 # (runtime_grants.CLOSURE_FUNCTIONS), alters the confirmation table with
 # statements that can run again, and replaces in place guards and effects of
@@ -876,6 +876,8 @@ FAMILY_SEARCH = (
 # task login guard, which the reruns above bring back older, so it runs again last.
 # 0291 (#4098) creates nothing: it replaces the settings change's checkpoint guard,
 # which 0161's rerun brings back older, so it runs again last.
+# 0294 (#4145) creates nothing: it replaces 0211's resume plan, which 0208's rerun
+# brings back older; ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -1957,13 +1959,13 @@ CLOSURE_CONSTRAINTS = {
 
 # Run after ``CLOSURE_CONSTRAINTS``: closure migrations whose frozen files
 # replace a view in place, by view, with the text that marks the later
-# definition. 0211 (#2563) replaces 0208's resume plan, which 0208's rerun
-# above puts back older; its file only replaces that view, so it runs again
-# whole. So does 0267 (#3783), which replaces 0161's view.
+# definition. 0294 (#4145) replaces 0211's resume plan, itself 0208's, whose
+# rerun above puts back the oldest; its file only replaces that view, so it runs
+# again whole. So does 0267 (#3783), which replaces 0161's view.
 CLOSURE_REPLACED_VIEWS = {
     "public.stewardship_delivery_family_recovery": (
-        ("stewardship_jobs", "0046_resend_after_reminder"),
-        "'invitation_after_reminder'",
+        ("stewardship_campaigns", "0036_later_reminder"),
+        "'later_reminder'",
     ),
     "public.stewardship_delivery_digest_recovery": (
         ("stewardship_campaigns", "0031_resume_paused_reports"),

@@ -110,6 +110,11 @@ SEND_STOPPED = "send_stopped"
 # sent").
 INVITATION_AFTER_REMINDER = "invitation_after_reminder"
 
+# The skip reason of a reminder for a Family that a later reminder reached, or
+# may have (#4145): its text or time was changed, or it was sent to the rest,
+# after that. It never coalesces into anything.
+LATER_REMINDER = "later_reminder"
+
 
 def plan_recovery(
     slots,
@@ -124,6 +129,7 @@ def plan_recovery(
     stopped=False,
     initial_stopped=False,
     late=False,
+    overtaken=False,
 ):
     """Choose at most one due Family message or report email send.
 
@@ -141,7 +147,8 @@ def plan_recovery(
     ``late`` skips it as ``invitation_after_reminder``: the caller passes it
     only for a group of a stopped reminder's resend rows that the Family is
     no longer owed, because its invitation came after that reminder's time
-    (#2563).
+    (#2563). ``overtaken`` skips it as ``later_reminder``: the caller passes it
+    only for a group of reminders that a later one overtook (#4145).
     """
     if (
         type(slots) is not tuple
@@ -161,6 +168,7 @@ def plan_recovery(
                 stopped,
                 initial_stopped,
                 late,
+                overtaken,
             )
         )
     ):
@@ -196,6 +204,8 @@ def plan_recovery(
             if responded
             else WORKGROUP_EXCLUDED
             if excluded
+            else LATER_REMINDER
+            if overtaken
             else "no_deliverable_recipient"
             if not deliverable
             else ""

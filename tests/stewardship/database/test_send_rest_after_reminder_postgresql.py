@@ -942,6 +942,8 @@ def test_the_migrations_check_refuses_the_old_view_and_admits_the_new():
         cursor.execute(text)
         cursor.execute(text)
         cursor.execute(check)
+        # 0294 (#4145) replaced the view again: keep that one installed.
+        transaction.set_rollback(True)
 
 
 def owed_by(harness, definition, families_of):

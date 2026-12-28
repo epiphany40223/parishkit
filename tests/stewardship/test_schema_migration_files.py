@@ -908,6 +908,9 @@ FROZEN = {
     "0291_free_old_change.sql": (
         "7e13e29824a956de9a512e1bcd6efda8f1825313ae29669fd66b6d0424e8f992"
     ),
+    "0294_later_reminder.sql": (
+        "1062f89aa70f18ebe7dea4f87abbd115575bd1e9891111057c6b7b16cab335bc"
+    ),
 }
 
 

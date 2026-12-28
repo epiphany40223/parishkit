@@ -395,10 +395,11 @@ def overtaken_reminder(message_id):
 
     It exists when a later reminder reached the same Family or may have, by the
     rule of a restore's "send again" above: Sent mail then doesn't send the
-    earlier one again either. ``message_id`` is an email's id, or an
-    ``OuterRef`` to it. Only a reminder of the same Production cycle counts. The
-    rule above doesn't look at the cycle, since a hold has none, and the SQL
-    that it mirrors doesn't. Rows the web login reads.
+    earlier one again either, nor does planning (``OVERTAKEN_SQL``).
+    ``message_id`` is an email's id, or an ``OuterRef`` to it. Only a reminder of
+    the same Production cycle counts. The rule above doesn't look at the cycle,
+    since a hold has none, and the SQL that it mirrors doesn't. Rows the web
+    login reads.
     """
     later = _later_than(
         OuterRef("definition__campaign_id"),
@@ -409,6 +410,80 @@ def overtaken_reminder(message_id):
     return ScheduleOccurrence.objects.filter(
         Exists(later), outbox_id=message_id, definition__kind="reminder"
     )
+
+
+# A reminder schedule's own time, for Family planning and its counts (#4145): the
+# due time of its latest selected revision set ahead (due after the moment it was
+# made) or, when none was, of its earliest one, and never later than that of its
+# revision ``{revision}``. So a changed text, a time changed to one already past
+# and Send to the rest keep the time it had, while one moved to a time still ahead
+# counts from there. ``{revision}`` may be NULL: a revision not made yet, due now
+# (``send_progress.owed_afresh``). #2563 reads the same time of a stopped one
+# (``family_send_stop.RESEND_CUTOFF_SQL``).
+_OWN_TIME_SQL = (
+    "least(coalesce("
+    "(SELECT ar.due_at FROM stewardship_schedule_selection a "
+    "JOIN stewardship_schedule_revision ar ON ar.id=a.selected_revision_id "
+    "WHERE a.definition_id={definition} AND ar.due_at>ar.created_at "
+    "ORDER BY a.version DESC LIMIT 1), "
+    "(SELECT min(ar.due_at) FROM stewardship_schedule_selection a "
+    "JOIN stewardship_schedule_revision ar ON ar.id=a.selected_revision_id "
+    "WHERE a.definition_id={definition})), "
+    "coalesce((SELECT dr.due_at FROM stewardship_schedule_revision dr "
+    "WHERE dr.id={revision}), "
+    "date_trunc('minute',public.stewardship_campaign_now_v1())))"
+)
+# The targets of the Families that a later reminder reached or may have, so that the
+# reminder ``{definition}`` is no longer owed to them (#4145). The rule is
+# ``_later_than``'s in the same Production cycle, as ``overtaken_reminder``
+# reads it for an email that exists, here from the reminder's own time. The later
+# ones are found through their selected revisions, for the occurrences' index. The
+# paused-delivery resume plan (frozen file 0294) applies the same test. Counting
+# many Families, look their targets up in this list (IN), never join it: the
+# planner can't tell how long it is, and may go through all of it for each Family.
+OVERTAKEN_SQL = (
+    "SELECT lo.target FROM stewardship_schedule_definition ld "
+    "JOIN stewardship_schedule_selection ls ON ls.definition_id=ld.id "
+    "JOIN stewardship_schedule_occurrence lo "
+    "ON lo.revision_id=ls.selected_revision_id "
+    "WHERE ld.campaign_id={campaign} AND ld.kind='reminder' "
+    "AND ld.id<>{definition} AND lo.mode={mode} "
+    "AND lo.production_cycle={cycle} AND lo.due_at>" + _OWN_TIME_SQL + " "
+    "AND (EXISTS (SELECT 1 FROM stewardship_outbox_message lm "
+    "WHERE lm.id=lo.outbox_id AND lm.state IN ("
+    + ",".join(f"'{state}'" for state in REACHED)
+    + ")) OR EXISTS (SELECT 1 FROM stewardship_schedule_fulfillment lf "
+    "WHERE lf.occurrence_id=lo.id AND lf.disposition='delivered'))"
+)
+
+
+def overtaken_reminders(definitions, mode, target, cycle):
+    """The ids of the reminder schedules in ``definitions`` that a later reminder
+    overtook for the Family ``target`` (``OVERTAKEN_SQL``), in one query.
+
+    ``mode`` and ``cycle`` are the planning scope's (``cycle`` is 0 in Testing).
+    """
+    if not definitions:
+        return set()
+    rule = OVERTAKEN_SQL.format(
+        campaign="d.campaign_id",
+        definition="d.id",
+        revision="d.current_revision_id",
+        mode="%(mode)s",
+        cycle="%(cycle)s",
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT d.id FROM stewardship_schedule_definition d "
+            f"WHERE d.id=ANY(%(ids)s) AND EXISTS ({rule} AND lo.target=%(target)s)",
+            {
+                "ids": [row.pk for row in definitions],
+                "mode": mode,
+                "target": target,
+                "cycle": cycle,
+            },
+        )
+        return {row[0] for row in cursor.fetchall()}
 
 
 def _superseded(hold):
