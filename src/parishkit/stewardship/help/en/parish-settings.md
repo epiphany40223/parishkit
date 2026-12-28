@@ -24,6 +24,13 @@ placeholder. The time zone sets how dates are shown, and the zone of a new
 campaign draft when the browser reports none. Existing campaigns' time zones,
 dates, schedules and reports don't change.
 
+The email address given to Families for the parish isn't here. It is the
+Reply-to address under [Outgoing email addresses](help:integrations#addresses).
+
+A new parish name doesn't change a From name typed there, the campaign's
+name, or what you typed as plain words in your own pages and emails. Check those
+too. Emails already sent keep the old name.
+
 ## Choose the colors {#colors}
 
 **Colors** offers six palettes, each with a preview in light and in dark. Teal
