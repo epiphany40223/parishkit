@@ -4837,7 +4837,15 @@ The portals and the emails share one visual style
   In Family mail, a paragraph that holds only one bold link to such an
   address is a button and draws as the primary
   email button, with the same label and link; every other link stays a
-  link, and Admin mail is drawn as compiled. Content, links and codes never
+  link, and Admin mail is drawn as compiled. The campaign banner stands on the
+  card's own white, which light mode doesn't show, so that dark lettering on a
+  transparent banner stays readable when a mail program darkens the card
+  ([#4093](https://github.com/epiphany40223/parishkit/issues/4093)). It is a
+  background colour and a one-colour gradient, since many programs darken only
+  the first; one that darkens both draws the banner as before. Outlook for
+  Windows draws no gradient, so nothing changes there. With pictures blocked,
+  a program that lightens text may show the banner's alt text white on white.
+  The layout adds the ground, never the stored email. Content, links and codes never
   change for styling, and the plain-text alternative is unaffected. Every
   sender says whether it sends Family mail; there is no default. A change
   to Family mail's look ships after a Testing send to real mail programs,
