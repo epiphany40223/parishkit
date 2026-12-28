@@ -53,20 +53,65 @@ def valid_record(value):
     )
 
 
+def valid_refused_record(value):
+    """Whether ``value`` describes one refused gift or pledge (#4166).
+
+    (kind, ID, fund ID, date): the first two are a ``valid_record``; the date
+    is ISO text, or None when ParishSoft's can't be read.
+    """
+    if type(value) is not tuple or len(value) != 4 or not valid_record(value[:2]):
+        return False
+    fund, day = value[2:]
+    if type(fund) is not int or not 1 <= fund < 2**31:
+        return False
+    if day is None:
+        return True
+    try:
+        return type(day) is str and date.fromisoformat(day).isoformat() == day
+    except ValueError:
+        return False
+
+
 class InvalidSourceRecord(InvalidSourcePayload):
     """One gift or pledge is refused as invalid data (#4166).
 
-    Handled as every ``InvalidSourcePayload``; ``record`` names the record to
-    look up in ParishSoft, as (kind, numeric source ID) (``valid_record``),
-    for the worker's log.
+    Handled as every ``InvalidSourcePayload``; ``record`` describes the record
+    to correct in ParishSoft, for the worker's log (``valid_refused_record``).
+    ParishSoft doesn't show staff its ID, so the fund and the date are what
+    they find it by.
     """
 
     def __init__(self, message, *, record):
-        """Keep the record's kind and ID beside the fixed message."""
-        if not valid_record(record):
-            raise ValueError("A refused record must be a kind and ID.")
+        """Keep the record's description beside the fixed message."""
+        if not valid_refused_record(record):
+            raise ValueError("A refused record must be a kind, ID, fund and date.")
         super().__init__(message)
         self.record = record
+
+
+def valid_disagreement(value):
+    """Whether ``value`` is (disagreeing records, of how many): 1 <= n <= of."""
+    return (
+        type(value) is tuple
+        and len(value) == 2
+        and all(type(number) is int for number in value)
+        and 1 <= value[0] <= value[1]
+    )
+
+
+class GivingOwnersDisagree(InvalidSourcePayload):
+    """Too many gifts and pledges name a Member of another Family (#4166).
+
+    No single record is at fault, so none is named; ``disagreement`` is how
+    many of how many (``valid_disagreement``), for the worker's log.
+    """
+
+    def __init__(self, message, *, disagreement):
+        """Keep the two counts beside the fixed message."""
+        if not valid_disagreement(disagreement):
+            raise ValueError("A disagreement must be two counts.")
+        super().__init__(message)
+        self.disagreement = disagreement
 
 
 class SourceReferenceSkew(ShiftedSourceScan):

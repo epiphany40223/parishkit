@@ -18,10 +18,11 @@ from parishkit.parishsoft_source import CoherentParishSoftClient
 from parishkit.stewardship.campaigns.intervals import financial_period_end
 
 from .canonical import (
+    GivingOwnersDisagree,
     InvalidSourcePayload,
     InvalidSourceRecord,
     SourceReferenceSkew,
-    valid_record,
+    valid_refused_record,
 )
 from .corpus import _date, _id, _put
 from .windows import GivingPeriod, RefreshWindow
@@ -35,6 +36,8 @@ UNLISTED = object()
 FUND_NAME_LIMIT = 200
 # Each giving kind's collection name, as a shifted read logs it (#2911).
 COLLECTIONS = {"pledge": "pledges", "contribution": "contributions"}
+# Each giving kind's effective date, in ParishSoft's spelling.
+DATE_FIELDS = {"pledge": "pledgeStartDate", "contribution": "contributionDate"}
 # How the load treated a record that ParishSoft holds in an odd form and that
 # it keeps anyway (#4166): one naming a Family and a Member of another Family
 # (``_member_elsewhere``), by kind, and a pledge rounded to the cent.
@@ -43,6 +46,23 @@ ADJUSTMENTS = (
     "member_elsewhere_contribution",
     "rounded_pledge",
 )
+# A load is refused when more than DISAGREEING_LIMIT records, and more than one
+# in DISAGREEING_SHARE of those naming both a listed Family and a listed Member,
+# name a Member of another Family. A moved Member is an exception. As the rule,
+# ParishSoft has most likely filled the Family field with the parish-local
+# number, which can equal another Family's DUID: money would silently go to the
+# wrong households. The count keeps a small parish's few moved Members from
+# stopping its refreshes; the share does the same for a large parish's many.
+DISAGREEING_LIMIT = 20
+DISAGREEING_SHARE = 4
+
+
+class _AnswerFault(InvalidSourcePayload):
+    """ParishSoft's answer doesn't fit the question it was asked (#4166).
+
+    The record it was noticed on may be right, so it isn't named as one to
+    correct (``_naming``).
+    """
 
 
 @dataclass(frozen=True)
@@ -126,18 +146,29 @@ def _amount(value, *, kind="contribution"):
 
 
 @contextmanager
-def _naming(row, kind):
+def _naming(row, kind, fund):
     """Name the gift or pledge that a check inside refuses as invalid (#4166).
 
     The error keeps its message and gains the record's kind and ParishSoft
-    id. A row without a usable id cannot be named; its error passes as it is.
+    id, the ID of the ``fund`` that was asked for and the record's date, None
+    when that is what can't be read. A row without a usable id cannot be
+    named, and a fault of the whole answer is no record's; those errors pass
+    as they are.
     """
     try:
         yield
+    except _AnswerFault:
+        raise
     except InvalidSourcePayload as error:
-        field_name = "pledgeID" if kind == "pledge" else "contributionID"
-        record = (kind, row.get(field_name) if type(row) is dict else None)
-        if not valid_record(record):
+        if type(row) is not dict:
+            raise
+        try:
+            day = _date(row.get(DATE_FIELDS[kind]))
+        except InvalidSourcePayload:
+            day = None
+        identifier = row.get("pledgeID" if kind == "pledge" else "contributionID")
+        record = (kind, identifier, fund, day)
+        if not valid_refused_record(record):
             raise
         raise InvalidSourceRecord(str(error), record=record) from error
 
@@ -179,8 +210,9 @@ def _family(row, corpus, *, kind, identifier, tolerate_unlisted=False):
 
     A record naming a listed Family and a listed Member of another Family is
     the named Family's: the Member may have moved since (#4166). That holds
-    for a key that reaches several organizations too: the load holds the
-    configured organization's records alone, so neither is another parish's.
+    for a key that reaches several organizations too: the record carries its
+    own organization, and ``_record`` has refused any but the configured one.
+    ``load_giving`` refuses the load when such records are the rule.
     """
     family = row.get("familyID" if kind == "pledge" else "familyId")
     member = row.get("memberID" if kind == "pledge" else "memberId")
@@ -221,18 +253,17 @@ def _family(row, corpus, *, kind, identifier, tolerate_unlisted=False):
     return family_key
 
 
-def _member_elsewhere(row, corpus, *, kind, family):
-    """Whether a record kept for ``family`` names a Member of another Family.
+def _member_elsewhere(row, corpus, *, kind):
+    """Whether a record names a listed Family and a Member of another (#4166).
 
-    ``family`` is ``_family``'s answer for ``row`` (#4166).
+    None when it doesn't name both a listed Family and a listed Member, so
+    can't say. ``_family`` has checked both references.
     """
-    member = row.get("memberID" if kind == "pledge" else "memberId")
-    held = corpus["member"].get(str(member)) if member else None
-    return (
-        held is not None
-        and family is not UNLISTED
-        and held["family_key"] not in (None, family)
-    )
+    family = str(row.get("familyID" if kind == "pledge" else "familyId"))
+    member = str(row.get("memberID" if kind == "pledge" else "memberId"))
+    if family not in corpus["family"] or member not in corpus["member"]:
+        return None
+    return corpus["member"][member]["family_key"] not in (None, family)
 
 
 def _unlisted(row, corpus, *, kind, identifier, day, fund, amount):
@@ -261,7 +292,11 @@ def _unlisted(row, corpus, *, kind, identifier, day, fund, amount):
 
 
 def _record(row, *, kind, fund, organization_id):
-    """Require identity, tenant and a usable date before deciding period scope."""
+    """Require identity, tenant and a usable date before deciding period scope.
+
+    A record of another organization or fund than the one asked for, or that
+    doesn't say, is ParishSoft's fault and not the record's (``_AnswerFault``).
+    """
     if type(row) is not dict:
         raise InvalidSourcePayload("Source giving entry is not a record.")
     identifier = _id(row.get("pledgeID" if kind == "pledge" else "contributionID"))
@@ -270,11 +305,11 @@ def _record(row, *, kind, fund, organization_id):
         if kind == "pledge"
         else ("organizationId", "fundId")
     )
-    if _id(row.get(org_field)) != organization_id or _id(row.get(fund_field)) != fund:
-        raise InvalidSourcePayload(
-            "Source giving does not match its tenant/fund query."
-        )
-    day = _date(row.get("pledgeStartDate" if kind == "pledge" else "contributionDate"))
+    for name, asked in ((org_field, organization_id), (fund_field, fund)):
+        # The type too: True equals 1.
+        if type(row.get(name)) is not int or row[name] != asked:
+            raise _AnswerFault("Source giving does not match its tenant/fund query.")
+    day = _date(row.get(DATE_FIELDS[kind]))
     if day is None:
         raise InvalidSourcePayload("Source giving effective date is unavailable.")
     return identifier, date.fromisoformat(day)
@@ -303,7 +338,9 @@ def load_giving(client, *, corpus, window, as_of):
     Two odd records are kept instead of stopping every refresh, and listed in
     ``adjusted`` (#4166): one whose Member is in another Family than the one it
     names (``_family``), and a pledge with fractions of a cent (``_amount``).
-    A record that is still refused is named by the error (``_naming``).
+    A record that is still refused is named by the error (``_naming``). When
+    records of the first kind are the rule and not the exception, over all
+    funds and both kinds, the whole load is refused (``DISAGREEING_LIMIT``).
     """
     if not isinstance(client, CoherentParishSoftClient) or type(as_of) is not date:
         raise InvalidSourcePayload("Giving requires a coherent source client and date.")
@@ -317,6 +354,7 @@ def load_giving(client, *, corpus, window, as_of):
     unlisted = {"pledge": {}, "contribution": {}}
     unattributed = {}
     adjusted = {name: [] for name in ADJUSTMENTS}
+    comparable = 0  # records naming both a listed Family and a listed Member
     tolerate = client.organizations_reached == 1
     seen = {"pledge": {}, "contribution": {}}
     for fund in funds:
@@ -349,7 +387,7 @@ def load_giving(client, *, corpus, window, as_of):
                     else "offering/contributiondetail/list"
                 )
                 for row in client.get_paginated(endpoint, parameters):
-                    with _naming(row, kind):
+                    with _naming(row, kind, fund):
                         identifier, day = _record(
                             row,
                             kind=kind,
@@ -357,7 +395,7 @@ def load_giving(client, *, corpus, window, as_of):
                             organization_id=client.expected_organization_id,
                         )
                         if interval and not interval[0] <= day <= interval[1]:
-                            raise InvalidSourcePayload(
+                            raise _AnswerFault(
                                 "Source contribution ignores its date query."
                             )
                     matches = [
@@ -376,7 +414,7 @@ def load_giving(client, *, corpus, window, as_of):
                         if kind == "pledge"
                         else "contributionAmount"
                     )
-                    with _naming(row, kind):
+                    with _naming(row, kind, fund):
                         amount = _amount(given, kind=kind)
                         family = _family(
                             row,
@@ -406,7 +444,9 @@ def load_giving(client, *, corpus, window, as_of):
                             )
                         continue
                     seen[kind][identifier] = payload
-                    if _member_elsewhere(row, corpus, kind=kind, family=family):
+                    elsewhere = _member_elsewhere(row, corpus, kind=kind)
+                    comparable += elsewhere is not None
+                    if elsewhere:
                         adjusted[f"member_elsewhere_{kind}"].append(identifier)
                     if Decimal(amount) != given:  # only a pledge is rounded
                         adjusted["rounded_pledge"].append(identifier)
@@ -436,6 +476,12 @@ def load_giving(client, *, corpus, window, as_of):
                             reason="anonymous" if family is None else "unlisted",
                         )
                     )
+    disagreeing = sum(len(adjusted[f"member_elsewhere_{kind}"]) for kind in COLLECTIONS)
+    if disagreeing > DISAGREEING_LIMIT and disagreeing * DISAGREEING_SHARE > comparable:
+        raise GivingOwnersDisagree(
+            "Source giving names Members of other Families too often.",
+            disagreement=(disagreeing, comparable),
+        )
     return GivingResult(
         result["pledge"],
         result["contribution"],

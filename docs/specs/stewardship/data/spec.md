@@ -1250,8 +1250,8 @@ are kept:
   own. Giving the record to the Member's present Family would move money
   between households in a past year, and leaving it out would lose income
   with a known Family. This holds for a key that reaches several
-  organizations too: the load holds only the configured organization's
-  records, so neither is another parish's.
+  organizations too: each gift and pledge carries its own organization, and
+  one of any other than the configured organization fails the load.
 - **A pledge with fractions of a cent.** A pledge's amount is rounded to the
   cent, half up: an annual amount can be an installment times a number
   (12 × 83.333 = 999.996, stored as 1000.00). Every later comparison, such as
@@ -1266,16 +1266,33 @@ are kept:
 `rounded_pledge`) how many, and the first 20 ParishSoft record ids. The
 worker logs the same on one WARNING `task_started` line per load carrying
 `source_adjusted_giving`: numbers only, never a name or an amount. No System
-log entry is written and no page shows them, since nothing needs correcting.
-No schema change: the evidence is part of the existing cursor.
+log entry is written and no page shows them, since they normally need no
+correction. No schema change: the evidence is part of the existing cursor.
+
+**Too many Members in another Family.** A moved Member is an exception. If
+many records disagree, ParishSoft has most likely filled their Family field
+with the parish-local Family number, which can equal another Family's DUID,
+and money would go to the wrong Families. So the load fails as invalid data
+when more than 20 in-period records, and more than a quarter of those that
+name both a loaded Family and a loaded Member, name a Member of another
+Family. This is decided at the end of the load, over all funds and over gifts
+and pledges together; a record that two queries return counts once. The
+worker's CRITICAL `source_refresh_invalid` line then carries
+`source_giving_disagreement`: `records`, how many disagree, and `of`, how many
+name both.
 
 **Still refused.** Any other malformed in-scope record (a wrong type, an
 amount out of range, a contribution with fractions of a cent, a date that
 can't be read) fails the load as invalid data. The worker's log then names it
 on a CRITICAL `source_refresh_invalid` line carrying `source_refused_record`:
-`record_kind` (`pledge` or `contribution`) and `record`, its ParishSoft
-record id. A record without a usable id can't be named. The System log entry
-doesn't name the record: its stored form admits one only for a dangling
+`record_kind` (`pledge` or `contribution`), `record` (its ParishSoft record
+id), `fund` (the fund's ParishSoft ID) and `date` (a pledge's start date, a
+contribution's date; null if it can't be read). Staff can't see record ids in
+ParishSoft, so they find the record by fund and date. A record without a
+usable id isn't named. Neither is one that shows that ParishSoft's answer
+doesn't fit the query (another organization or fund, or a contribution outside
+the dates asked for): correcting that record would not help. The System log
+entry doesn't name the record: its stored form admits one only for a dangling
 reference.
 
 #### Giving attached to no current Family

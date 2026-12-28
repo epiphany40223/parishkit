@@ -88,7 +88,9 @@ def test_a_refused_gift_is_named_in_the_workers_log_and_the_failure_settles(
     invalid load, so the entry is as before and the worker's log names it."""
     credential, execution, lease, *_ = setup(tmp_path)
     begin_refresh_attempt(execution, lease, credential)
-    error = InvalidSourceRecord("PRIVATE", record=("contribution", 48213))
+    error = InvalidSourceRecord(
+        "PRIVATE", record=("contribution", 48213, 9, "2026-08-01")
+    )
     with (
         caplog.at_level("INFO", logger="parishkit.stewardship"),
         task_login(ServiceRole.WORKER),
@@ -107,7 +109,14 @@ def test_a_refused_gift_is_named_in_the_workers_log_and_the_failure_settles(
         line["source_refused_record"]
         for line in named
         if "source_refused_record" in line
-    ] == [{"record_kind": "contribution", "record": 48213}]
+    ] == [
+        {
+            "record_kind": "contribution",
+            "record": 48213,
+            "fund": 9,
+            "date": "2026-08-01",
+        }
+    ]
 
 
 def test_scope_change_can_only_reject_and_release_old_read(tmp_path):

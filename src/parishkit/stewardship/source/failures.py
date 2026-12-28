@@ -39,6 +39,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .attempts import _bindings
 from .canonical import (
+    GivingOwnersDisagree,
     InvalidSourcePayload,
     InvalidSourceRecord,
     SourceReferenceSkew,
@@ -107,11 +108,15 @@ class ReadFailure:
     # as (kind, numeric source ID) (canonical.RECORD_KINDS), or None. Only
     # a closed word and a number, never a name; logged with the failure.
     record: tuple | None = None
-    # For a gift or pledge refused as invalid data (#4166): that record, in
-    # the same form. Apart from ``record``: the durable entry's SQL check
-    # admits a record only for a dangling reference, so this one goes to the
-    # worker's log alone (``emit_refused_record``).
+    # For a gift or pledge refused as invalid data (#4166): that record, as
+    # (kind, ID, fund ID, date or None) (canonical.valid_refused_record).
+    # Apart from ``record``: the durable entry's SQL check admits a record
+    # only for a dangling reference, so this one goes to the worker's log
+    # alone (``emit_refused_giving``).
     refused: tuple | None = None
+    # For a load refused because too many gifts and pledges name a Member of
+    # another Family (#4166): how many of how many. Worker's log alone too.
+    disagreement: tuple | None = None
 
 
 def classify_read_failure(error, *, has_source_claim):
@@ -177,6 +182,9 @@ def classify_read_failure(error, *, has_source_claim):
                 failure,
                 refused=error.record
                 if isinstance(error, InvalidSourceRecord)
+                else None,
+                disagreement=error.disagreement
+                if isinstance(error, GivingOwnersDisagree)
                 else None,
             )
     if isinstance(error, SourceLeaseUnavailable):
@@ -301,19 +309,21 @@ def emit_shift(decision, task_id):
     )
 
 
-def emit_refused_record(decision, task_id):
-    """Name a gift or pledge refused as invalid in the process log (#4166).
+def emit_refused_giving(decision, task_id):
+    """Say in the process log which giving an invalid load was refused for (#4166).
 
-    Its kind and ParishSoft record id, so an operator can have it corrected;
-    the durable entry says only that a record was refused. Nothing for any
-    other failure.
+    One gift or pledge, by its kind, ParishSoft record id, fund ID and date,
+    so an operator can have it corrected; or how many of how many name a
+    Member of another Family. The durable entry says only that a record was
+    refused. Nothing for any other failure.
     """
-    if decision.refused is not None:
+    if decision.refused is not None or decision.disagreement is not None:
         emit(
             decision.event,
             level=logging.CRITICAL,
             task_id=task_id,
             source_refused_record=decision.refused,
+            source_giving_disagreement=decision.disagreement,
         )
 
 
@@ -518,7 +528,7 @@ def settle_failed_read(execution, error, *, source_claim=None):
         # Likewise a shifted read's check and collection, and a contact list
         # refused as cut short's counts, on one line (emit_shift).
         emit_shift(decision, result.run_id)
-        # And the gift or pledge an invalid load was refused for (#4166).
-        emit_refused_record(decision, result.run_id)
+        # And the giving an invalid load was refused for (#4166).
+        emit_refused_giving(decision, result.run_id)
         execution.control.finished.set()
         return result

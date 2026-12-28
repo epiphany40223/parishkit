@@ -654,6 +654,7 @@ def emit(
     source_doubled_memberships: dict | None = None,
     source_adjusted_giving: dict | None = None,
     source_refused_record: tuple | None = None,
+    source_giving_disagreement: tuple | None = None,
     drive_failure: str | None = None,
     notice_failure: str | None = None,
     timeout: str | None = None,
@@ -721,7 +722,11 @@ def emit(
     evidence (``source.loading.valid_adjusted_giving``: counts and record
     ids), only with ``TASK_STARTED``, for the same reason.
     ``source_refused_record`` is the gift or pledge a load was refused for,
-    (kind, numeric source ID) (``source.canonical.valid_record``), only with
+    (kind, numeric source ID, fund ID, date or None)
+    (``source.canonical.valid_refused_record``), and
+    ``source_giving_disagreement`` how many of how many gifts and pledges name
+    a Member of another Family, when a load is refused for that
+    (``source.canonical.valid_disagreement``); both only with
     ``SOURCE_INVALID`` (#4166).
 
     ``drive_failure`` is an off-site copy's Drive category; ``timeout`` names
@@ -822,7 +827,12 @@ def emit(
         event is not Event.SOURCE_INVALID
         or not _safe_refused_record(source_refused_record)
     ):
-        raise ValueError("A refused record is named by its kind and ID.")
+        raise ValueError("A refused record is named by its kind, ID, fund and date.")
+    if source_giving_disagreement is not None and (
+        event is not Event.SOURCE_INVALID
+        or not _safe_giving_disagreement(source_giving_disagreement)
+    ):
+        raise ValueError("A giving disagreement must be its two counts.")
     if drive_failure is not None and drive_failure not in DRIVE_FAILURES:
         raise ValueError("Drive failure categories must be reviewed values.")
     if notice_failure is not None and notice_failure not in NOTICE_FAILURES:
@@ -912,6 +922,7 @@ def emit(
                 "source_doubled_memberships": source_doubled_memberships,
                 "source_adjusted_giving": source_adjusted_giving,
                 "source_refused_record": source_refused_record,
+                "source_giving_disagreement": source_giving_disagreement,
                 "drive_failure": drive_failure,
                 "notice_failure": notice_failure,
                 "timeout": timeout,
@@ -1169,10 +1180,17 @@ def _safe_adjusted_giving(value):
 
 
 def _safe_refused_record(value):
-    """The record a load was refused for: a closed kind and an ID (#4166)."""
-    from .source.canonical import valid_record
+    """The record a load was refused for: kind, ID, fund ID and date (#4166)."""
+    from .source.canonical import valid_refused_record
 
-    return valid_record(value)
+    return valid_refused_record(value)
+
+
+def _safe_giving_disagreement(value):
+    """How many of how many gifts and pledges a load was refused for (#4166)."""
+    from .source.canonical import valid_disagreement
+
+    return valid_disagreement(value)
 
 
 def _safe_thresholds(value):
@@ -1551,12 +1569,23 @@ class SafeJsonFormatter(JsonLogFormatter):
             and isinstance(context, dict)
             and _safe_refused_record(context.get("source_refused_record"))
         ):
-            # Re-checked like the other fields, named as in source_shift.
-            kind, identifier = context["source_refused_record"]
-            safe.extra["source_refused_record"] = {
-                "record_kind": kind,
-                "record": identifier,
-            }
+            # Re-checked like the other fields, named as in source_shift and
+            # source_unlisted_giving. A date that can't be read is null.
+            safe.extra["source_refused_record"] = dict(
+                zip(
+                    ("record_kind", "record", "fund", "date"),
+                    context["source_refused_record"],
+                    strict=True,
+                )
+            )
+        if (
+            record.msg is Event.SOURCE_INVALID
+            and isinstance(context, dict)
+            and _safe_giving_disagreement(context.get("source_giving_disagreement"))
+        ):
+            # Re-checked like the other fields: two counts.
+            count, of = context["source_giving_disagreement"]
+            safe.extra["source_giving_disagreement"] = {"records": count, "of": of}
         if (
             record.msg is Event.SOURCE_MINISTRY_NAME_REPAIRED
             and isinstance(context, dict)

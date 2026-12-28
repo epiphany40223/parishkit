@@ -18,12 +18,13 @@ from test_parishsoft_source import source as client_factory
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.observability import Event, SafeJsonFormatter, emit
 from parishkit.stewardship.source.canonical import (
+    GivingOwnersDisagree,
     InvalidSourcePayload,
     InvalidSourceRecord,
 )
 from parishkit.stewardship.source.failures import (
     classify_read_failure,
-    emit_refused_record,
+    emit_refused_giving,
     failure_context,
 )
 from parishkit.stewardship.source.giving import GivingResult
@@ -102,7 +103,16 @@ def test_a_whole_load_still_refuses_a_gift_with_fractions_of_a_cent(tmp_path):
             provider_pages(),
             contributions=[contribution(4711, memberId=1, contributionAmount=1.001)],
         )
-    assert raised.value.record == ("contribution", 4711)
+    assert raised.value.record == ("contribution", 4711, 9, "2026-08-01")
+
+
+def test_a_whole_load_is_refused_when_most_gifts_name_a_moved_member(tmp_path):
+    """Then it isn't one moved Member but wrong Family numbers, and the money
+    would be another Family's."""
+    gifts = [contribution(identifier, memberId=1) for identifier in range(1, 22)]
+    with pytest.raises(GivingOwnersDisagree) as raised:
+        load(tmp_path, with_moved_member(provider_pages()), contributions=gifts)
+    assert raised.value.disagreement == (21, 21)
 
 
 def test_the_evidence_counts_all_and_lists_the_first(tmp_path):
@@ -168,11 +178,31 @@ def test_the_kept_records_are_logged_once_by_number(caplog):
         emit(Event.TASK_FAILED, source_adjusted_giving=value)
 
 
-def test_a_refused_record_is_named_in_the_log_by_kind_and_number(caplog):
-    """The worker's log names it. The durable entry cannot: its SQL check
-    admits a record only for a dangling reference, so the context stays as it
-    was and the settlement is not refused."""
-    error = InvalidSourceRecord("PRIVATE", record=("pledge", 4711))
+@pytest.mark.parametrize(
+    "error,word,logged",
+    [
+        (
+            InvalidSourceRecord("PRIVATE", record=("pledge", 4711, 9, "2026-01-01")),
+            "source_refused_record",
+            {"record_kind": "pledge", "record": 4711, "fund": 9, "date": "2026-01-01"},
+        ),
+        (
+            InvalidSourceRecord("PRIVATE", record=("contribution", 4711, 9, None)),
+            "source_refused_record",
+            {"record_kind": "contribution", "record": 4711, "fund": 9, "date": None},
+        ),
+        (
+            GivingOwnersDisagree("PRIVATE", disagreement=(21, 83)),
+            "source_giving_disagreement",
+            {"records": 21, "of": 83},
+        ),
+    ],
+)
+def test_the_log_says_which_giving_was_refused(caplog, error, word, logged):
+    """The worker's log names the record, with the fund and date that staff can
+    find it by, or says how many disagree. The durable entry cannot: its SQL
+    check admits a record only for a dangling reference, so the context stays
+    as it was and the settlement is not refused."""
     decision = classify_read_failure(error, has_source_claim=True)
     assert (decision.event, decision.failure, decision.retry) == (
         Event.SOURCE_INVALID,
@@ -181,35 +211,49 @@ def test_a_refused_record_is_named_in_the_log_by_kind_and_number(caplog):
     )
     result = SimpleNamespace(run_id=uuid4(), version=3)
     context = failure_context(decision, result, attempt=1, action="permanent_failure")
-    assert not {"record_kind", "record"} & set(context)
+    assert set(context) == {"failure", "task_id", "version", "attempt", "outcome"}
     assert sanitize(ContextKind.FAILURE, context)
     with caplog.at_level(logging.INFO, logger="parishkit.stewardship"):
-        emit_refused_record(decision, result.run_id)
+        emit_refused_giving(decision, result.run_id)
     ((line, text),) = lines(caplog)
     assert line["message"] == "source_refresh_invalid"
     assert line["extra"]["task_id"] == str(result.run_id)
-    assert line["extra"]["source_refused_record"] == {
-        "record_kind": "pledge",
-        "record": 4711,
-    }
+    assert {
+        key: value for key, value in line["extra"].items() if key.startswith("source_")
+    } == {word: logged}
     assert "PRIVATE" not in text
 
 
 def test_any_other_failure_names_no_refused_record(caplog):
-    """Nothing is logged, and only a kind and a number are accepted."""
+    """Nothing is logged, and only the exact forms are accepted."""
     decision = classify_read_failure(
         InvalidSourcePayload("PRIVATE"), has_source_claim=True
     )
     with caplog.at_level(logging.INFO, logger="parishkit.stewardship"):
-        emit_refused_record(decision, uuid4())
+        emit_refused_giving(decision, uuid4())
     assert not lines(caplog)
     for event, record in (
-        (Event.SOURCE_PROVIDER_FAILED, ("pledge", 1)),
-        (Event.SOURCE_INVALID, ("Example", 1)),
-        (Event.SOURCE_INVALID, ("pledge", "1")),
-        (Event.SOURCE_INVALID, ("pledge",)),
+        (Event.SOURCE_PROVIDER_FAILED, ("pledge", 1, 9, None)),
+        (Event.SOURCE_INVALID, ("Example", 1, 9, None)),
+        (Event.SOURCE_INVALID, ("pledge", "1", 9, None)),
+        (Event.SOURCE_INVALID, ("pledge", 1)),
+        (Event.SOURCE_INVALID, ("pledge", 1, None, None)),
+        (Event.SOURCE_INVALID, ("pledge", 1, "Example", None)),
+        (Event.SOURCE_INVALID, ("pledge", 1, 9, "Example")),
+        (Event.SOURCE_INVALID, ("pledge", 1, 9, "20260101")),
     ):
         with pytest.raises(ValueError, match="refused record"):
             emit(event, source_refused_record=record)
     with pytest.raises(ValueError, match="refused record"):
-        InvalidSourceRecord("PRIVATE", record=("pledge", 0))
+        InvalidSourceRecord("PRIVATE", record=("pledge", 0, 9, None))
+    for event, counts in (
+        (Event.SOURCE_PROVIDER_FAILED, (21, 83)),
+        (Event.SOURCE_INVALID, (84, 83)),
+        (Event.SOURCE_INVALID, (0, 83)),
+        (Event.SOURCE_INVALID, (True, 83)),
+        (Event.SOURCE_INVALID, (21,)),
+    ):
+        with pytest.raises(ValueError, match="disagreement"):
+            emit(event, source_giving_disagreement=counts)
+    with pytest.raises(ValueError, match="disagreement"):
+        GivingOwnersDisagree("PRIVATE", disagreement=(84, 83))

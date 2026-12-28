@@ -20,7 +20,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .failures import (
     ReadFailure,
     classify_read_failure,
-    emit_refused_record,
+    emit_refused_giving,
     emit_shift,
     failure_context,
     record_load_budget,
@@ -173,5 +173,5 @@ def _failed(execution, error, claim, *, store):
         # list's counts), in the worker's log too (#2911), once the failure
         # is recorded.
         emit_shift(decision, result.run_id)
-        # And the gift or pledge an invalid load was refused for (#4166).
-        emit_refused_record(decision, result.run_id)
+        # And the giving an invalid load was refused for (#4166).
+        emit_refused_giving(decision, result.run_id)
