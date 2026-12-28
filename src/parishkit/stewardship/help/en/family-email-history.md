@@ -24,9 +24,9 @@ Select a count to see those emails on [Sent mail](page:deliveries).
   is planned.
 - **First email** and **Latest result**: when the first email was prepared,
   and when the last one got its result. A Production reminder is prepared up
-  to two hours ahead, so its first email can be before Scheduled. Fixing an
-  email later, such as sending a failed one again, moves the latest result and
-  the duration.
+  to two hours ahead, so its first email can be before Scheduled. Sending a
+  failed email again, or a late reminder to a Family that is back, moves the
+  latest result and the duration.
 - **Total**: the emails Sent, Failed or Not sure it arrived, and any
   still to send. The counts under **Not in the total**, such as Families that
   already responded or are in the No-reminders WorkGroup, aren't part of it.

@@ -9274,11 +9274,13 @@ Held are:
 - an email the restored data still has live work for (pending or running);
 - with no work yet, the email for every Family, whatever its restored
   eligibility (the hold is inert for a Family that cannot be sent it);
-- an invitation whose latest attempt failed, or was skipped as undeliverable
-  or ineligible: a later deliverability change would retry it, and the lost
-  history may already have done so. "Send again" on such a hold only lets that
-  retry happen; it sends nothing until the Family's deliverability changes
-  again.
+- an invitation whose latest attempt failed, or an invitation or reminder
+  whose latest attempt was skipped as undeliverable or ineligible: a later
+  deliverability change would
+  [make it again](../background-processing/spec.md#bulk-family-send), and the
+  lost history may already have done so. "Send again" on such a hold only lets
+  that happen: once the Family's deliverability changes again, and for a
+  reminder only if no later one takes its place.
 
 These are left out:
 
@@ -9289,7 +9291,8 @@ These are left out:
   [delivery resolution](../background-processing/spec.md#family-invitations-and-reminders)
   settles after release (the Admin-only delivery warning);
 - other work that ended before the backup without sending (a reminder that
-  failed or was skipped, any coalesced email), which nothing revives.
+  failed, an email skipped for any other reason, such as a response, any
+  coalesced email), which nothing revives.
 
 Submission receipts and schedule revisions made after the backup are not held:
 a receipt belongs to a response the restore lost, and a lost revision is
@@ -9392,8 +9395,9 @@ reached one of its Families or is on its way (it would arrive out of order).
 A refused release says why: emails that still need a hold, or a purge or
 campaign change still running. Counts name only emails
 that would be sent now; holds of Families that cannot be emailed, reminders
-waiting for an undecided invitation, and invitations only a deliverability
-change would retry are shown apart. "Release the site" stays unavailable, with
+waiting for an undecided invitation, and emails that planning would not make
+again now (their Family has not come back since, or a later reminder takes
+their place) are shown apart. "Release the site" stays unavailable, with
 its reason beside it, until no email still needs a hold and no purge or
 campaign change is running (both read when the page is drawn, as the release
 reads them). Its preview says what
@@ -9955,7 +9959,9 @@ its outbox message state, or, before preparation, by its occurrence:
   v1 limit.
 - **Couldn't be emailed**: skipped or cancelled because the Family has no
   deliverable address (`no_deliverable_recipient`) or has left the campaign
-  (`family_ineligible`).
+  (`family_ineligible`). A Family whose email is made again once it can be
+  emailed moves to remaining, then to sent: each Family's newest email of the
+  send counts.
 - **Skipped: in the ParishSoft No-reminders WorkGroup** (shown when non-zero; a
   column of the send history): a reminder skipped, or its unsent email
   cancelled, because the Family is in the campaign's No-reminders WorkGroup
@@ -11344,9 +11350,10 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   - In both cases it then says what comes next: that the Family has
     answered, that a later email reached it, that the campaign is not open
     or the Family has left it, or the next reminder with its time
-    (browser-local) and that a working address is needed two hours before,
-    when reminders are prepared and skipped for a Family whose every address
-    is set aside. Otherwise it says that no reminder is left.
+    (browser-local), which waits past that time for a working address (a
+    reminder skipped meanwhile
+    [is made again](../background-processing/spec.md#bulk-family-send)).
+    Otherwise it says that no reminder is left.
   - It promises no reminder while another email to the Family is Not sure it
     arrived, or an email held since a restore waits for a decision: either
     keeps the reminders back, and the panel links where it is settled.
@@ -11365,7 +11372,8 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     (`no_deliverable_recipient`) says that instead, and what comes next: that
     the Family has answered, that the email was made again (with a link to the
     new one), that its invitation follows by itself once it can be emailed,
-    or its next reminder, as for an email that no address has. While the
+    or the reminder it gets next, which may be this one made again, as for an
+    email that no address has. While the
     Family is missing the page says to check its record in ParishSoft, and
     doesn't say to give it the code, which opens nothing then.
 

@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.campaigns.family_schedule_planning import PREPARE_AHEAD
 from parishkit.stewardship.jobs import delivery_reach
 from parishkit.stewardship.jobs.delivery_reach import (
     choose_reminder,
@@ -75,37 +74,23 @@ def test_who_has_a_delivered_email(outcomes, bounced, has):
 
 
 @pytest.mark.parametrize(
-    ("hours", "deliverable", "eligible", "expected"),
+    ("hours", "expected"),
     [
-        ((), False, True, ("none", None)),
-        # The next of several, whether or not an address works now.
-        ((100, 50), False, True, ("reminder", 50)),
-        ((100, 50), True, True, ("reminder", 50)),
-        # Planned at up to two hours before its time, and skipped for good
-        # while every address is set aside.
-        ((1, 50), False, True, ("reminder", 50)),
-        ((2,), False, True, ("soon", 2)),
-        ((2.1,), False, True, ("reminder", 2.1)),
-        ((1,), True, True, ("reminder", 1)),
-        # Already due: sent to a working address (after a pause, say), kept
-        # for a Family with no address at all, skipped for one set aside.
-        ((-1, 50), True, True, ("due", None)),
-        ((-1, 50), False, False, ("due", None)),
-        ((-1, 50), False, True, ("reminder", 50)),
-        ((-1,), False, True, ("none", None)),
+        ((), ("none", None)),
+        # The next of several, however near it is.
+        ((100, 50), ("reminder", 50)),
+        ((1, 50), ("reminder", 1)),
+        # Already due: it waits for the Family, and is made again if it was
+        # skipped meanwhile (#4056).
+        ((-1, 50), ("due", None)),
         # None goes out at or after the campaign's end.
-        ((24 * 30,), True, True, ("none", None)),
+        ((24 * 30,), ("none", None)),
     ],
 )
-def test_which_reminder_reaches_the_family_next(hours, deliverable, eligible, expected):
-    """The rules of planning, two hours ahead included."""
-    assert timedelta(hours=2) == PREPARE_AHEAD
+def test_which_reminder_reaches_the_family_next(hours, expected):
+    """The earliest still owed, or the one whose time has passed."""
     state, at = choose_reminder(
-        [NOW + timedelta(hours=value) for value in hours],
-        now=NOW,
-        ends_at=ENDS,
-        deliverable=deliverable,
-        eligible=eligible,
+        [NOW + timedelta(hours=value) for value in hours], now=NOW, ends_at=ENDS
     )
     assert state == expected[0]
     assert at == (expected[1] and NOW + timedelta(hours=expected[1]))
@@ -239,7 +224,6 @@ def next_words(state, *, deliverable=False, eligible=True, paused=False, earlier
         ("held", "until an Administrator decides on Held emails", True),
         ("reminder", "The next reminder brings the Family its code and link.", True),
         ("due", "A reminder that is already due brings the Family", True),
-        ("soon", "the last one may come too soon, on", True),
         ("none", "so no more invitations or reminders go to it.", True),
     ],
 )
@@ -255,17 +239,15 @@ def test_each_state_says_what_comes_next_and_what_to_do(state, said, code):
         )
 
 
-def test_the_next_reminder_names_its_time_and_the_two_hours():
-    """Only while no address works does the reminder depend on one."""
-    condition = "if it has a working address at least two hours before then"
+def test_the_next_reminder_names_its_time_and_waits_for_an_address():
+    """Only while no address works does the reminder depend on one, and then
+    it waits for one past its time (#4056)."""
+    condition = ", or later, once the Family has a working address."
     assert condition in next_words("reminder")
+    assert condition in next_words("reminder", eligible=False)
     assert condition not in next_words("reminder", deliverable=True)
     assert "it waits until mail is resumed" in next_words("reminder", paused=True)
     assert "paused" not in next_words("reminder")
-    # With no address in ParishSoft, the reminder waits for one past its time.
-    missing = next_words("reminder", eligible=False)
-    assert condition not in missing
-    assert ", or later, once the Family has a working address." in missing
 
 
 def test_an_earlier_email_that_arrived_spares_the_code():

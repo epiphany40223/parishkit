@@ -624,8 +624,8 @@ def _campaign_inputs(campaign_id, *, ahead):
 # campaign, read without the work-order lock and only through columns the
 # scheduler role may already read. They are the Family row's planning
 # columns (plan_family's FAMILY_FIELDS: eligibility, deliverability and the
-# effective response), its eligibility history (initial-invitation
-# recovery), its submissions (Testing responses), and the count and version
+# effective response), its eligibility history (an invitation or reminder
+# made again), its submissions (Testing responses), and the count and version
 # sum of its occurrences, fulfillments and restore holds, so an occurrence
 # moving through preparation or delivery queues its Family again. A source
 # promotion that rewrites the Family row without changing these columns
