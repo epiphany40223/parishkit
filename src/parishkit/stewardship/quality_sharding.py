@@ -531,6 +531,7 @@ MODULE_SECONDS = {
     "test_receipt_dispatch_postgresql.py": 3,
     "test_recovery_postgresql.py": 1,
     "test_refresh_checks_postgresql.py": 5,
+    "test_reminder_again_postgresql.py": 7,
     "test_reminder_workgroup_postgresql.py": 10,
     "test_reminder_workgroup_rename_postgresql.py": 9,
     "test_remove_mailing_address_postgresql.py": 7,

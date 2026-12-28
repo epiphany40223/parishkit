@@ -25,7 +25,11 @@ from parishkit.stewardship.source.workgroups import excluded_duids
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .credential_models import CampaignCredentialState, FamilyCampaign, RehearsalEpoch
-from .deliverability_recovery import prepare_initial_recovery
+from .deliverability_recovery import (
+    prepare_recovery,
+    recovery_event,
+    reminder_can_return,
+)
 from .family_send_stop import resend_cutoffs, stopped_definitions
 from .models import ActivationCatchUpDemand, CampaignWorkGate, RestoreDeliveryHold
 from .schedule_evaluation import SchedulePlan
@@ -342,13 +346,32 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 created += 1
             elif (
                 row is not None
-                and definition.kind == "initial"
                 and eligible
                 and not responded
                 and family["email_deliverable"]
                 and not closed
+                and (
+                    definition.kind == "initial"
+                    or (
+                        # A reminder skipped while the Family could not be
+                        # emailed (#4056). Catch-up at activation leaves it:
+                        # ordinary planning follows.
+                        not catchup
+                        and not workgroup
+                        and row.due_at <= scope.instant
+                        and recovery_event(row, family_id) is not None
+                        and reminder_can_return(
+                            row,
+                            definitions,
+                            soon=scope.instant + PREPARE_AHEAD,
+                            invited_before=lambda due: _invited_before(
+                                definitions, mode, target, due
+                            ),
+                        )
+                    )
+                )
             ):
-                recovered = prepare_initial_recovery(
+                recovered = prepare_recovery(
                     row,
                     family_id=family_id,
                     worker_id=worker_id,

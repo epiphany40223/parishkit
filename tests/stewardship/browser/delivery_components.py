@@ -970,6 +970,31 @@ def email_components(now):
             ),
         ),
     )
+    # A reminder cancelled while its Family was missing, which is still missing
+    # (#4056): why, and what comes next.
+    yield (
+        "/delivery-cancelled-missing",
+        "delivery",
+        delivery
+        | dict(
+            delivery=page_message
+            | dict(state="cancelled", purpose="reminder", finished_at=now),
+            refused=[],
+            cancelled=nobody["next"]
+            | dict(
+                reason="family_ineligible",
+                state="reminder",
+                at=now + timedelta(days=7),
+                message=None,
+                active=False,
+                eligible=False,
+                paused=False,
+                needs_code=False,
+                earlier=now - timedelta(days=9),
+            ),
+            **panel("cancelled", ("note",), task="cancelled"),
+        ),
+    )
     # Not delivered yet: the panel says why Report bounce is unavailable.
     yield (
         "/delivery-bounce-unavailable",

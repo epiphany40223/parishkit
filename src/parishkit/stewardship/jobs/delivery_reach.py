@@ -7,7 +7,9 @@ and it is never sent again: its fulfillment still stands. These reads let the
 Mail message and Refused address pages say so, and say which reminder reaches
 the Family next. An address reported or refused on one email is in doubt for
 the Family's other emails to it as well, since staff report a bounce once.
-Where a page can't be sure, it says so. These functions only read; planning
+Where a page can't be sure, it says so. ``cancelled_next`` answers the same
+question for an invitation or reminder that was cancelled because the Family
+was missing, or had no usable address (#4056). These functions only read; planning
 (``campaigns.family_schedule_planning.plan_family``) decides what is sent, and
 ``next_email`` follows its rules.
 """
@@ -16,11 +18,17 @@ from django.db.models import OuterRef, Subquery
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.deliverability_recovery import (
+    UNREACHABLE,
+    recovery_event,
+    reminder_can_return,
+)
 from parishkit.stewardship.campaigns.family_schedule_planning import (
     PREPARE_AHEAD,
     _invited_before,
 )
 from parishkit.stewardship.campaigns.family_send_stop import (
+    message_send_stopped,
     resend_cutoffs,
     stopped_definitions,
 )
@@ -44,7 +52,7 @@ WITHOUT = frozenset({"refused_for_now", "refused_permanently", "not_delivered"})
 UNSETTLED = frozenset({"retrying", "retry_unknown"})
 # The ``next_email`` states in which the Family needs its code, unless an
 # earlier email reached it.
-NEEDS_CODE = frozenset({"unsure", "held", "reminder", "due", "soon", "none"})
+NEEDS_CODE = frozenset({"unsure", "held", "reminder", "due", "none"})
 
 
 def who_has_it(recipients, reported):
@@ -98,34 +106,26 @@ def in_doubt(refusals, finished_at):
     ]
 
 
-def choose_reminder(due_times, *, now, ends_at, deliverable, eligible):
+def choose_reminder(due_times, *, now, ends_at):
     """Which of a Family's unsent reminders reaches it next: (state, due time).
 
-    ``due_times`` are those of the reminders still owed to it. A reminder is
-    planned up to ``PREPARE_AHEAD`` before its time, and skipped for good if
-    every address of the Family is set aside by then, so one that near is
-    only ``soon``: not to be counted on. A Family with no address at all in
-    ParishSoft (not ``eligible``) is not planned, so an overdue reminder
-    still waits for it (``due``).
+    ``due_times`` are those of the reminders still owed to it. One whose time
+    has passed waits until the Family can be emailed (``due``): planning makes
+    it then, or makes it again if it was skipped meanwhile (#4056).
     """
     open_times = sorted(due for due in due_times if due < ends_at)
-    waits = deliverable or not eligible
-    if waits and any(due <= now for due in open_times):
+    if any(due <= now for due in open_times):
         return "due", None
-    ahead = [due for due in open_times if due > now]
-    lead = now if waits else now + PREPARE_AHEAD
-    for due in ahead:
-        if due > lead:
-            return "reminder", due
-    return ("soon", ahead[-1]) if ahead else ("none", None)
+    return ("reminder", open_times[0]) if open_times else ("none", None)
 
 
 def _owed_reminders(campaign, family):
     """The due times of the reminders planning may still send ``family``.
 
     Leaves out, as planning does, a stopped send, a stopped reminder's resend
-    that the Family skips, a reminder already sent, skipped or held after a
-    restore, and every reminder of a No-reminders WorkGroup Family.
+    that the Family skips, a reminder already sent, held after a restore, or
+    skipped and not to be made again (``reminder_can_return``), and every
+    reminder of a No-reminders WorkGroup Family.
     """
     if family.family_duid in excluded_duids(campaign.active_configuration.values):
         return []
@@ -155,15 +155,37 @@ def _owed_reminders(campaign, family):
             **slots, state__in=("unreviewed", "assumed_delivered")
         ).values_list("definition_id", flat=True)
     )
-    gone |= set(
-        ScheduleOccurrence.objects.filter(
+    # Each reminder's newest attempt at its current version.
+    newest = (
+        ScheduleOccurrence.objects.select_related("definition")
+        .filter(
             **slots,
             production_cycle=cycle,
             revision_id__in=[row.current_revision_id for row in definitions],
         )
-        .exclude(state__in=("pending", "running"))
-        .values_list("definition_id", flat=True)
+        .order_by("definition_id", "-recovery_generation")
+        .distinct("definition_id")
     )
+    gone |= {
+        row.definition_id
+        for row in newest
+        if row.state not in ("pending", "running")
+        and not (
+            row.definition.kind == "reminder"
+            and (
+                not family.email_deliverable
+                or recovery_event(row, family.pk) is not None
+            )
+            and reminder_can_return(
+                row,
+                definitions,
+                soon=_now() + PREPARE_AHEAD,
+                invited_before=lambda due: _invited_before(
+                    definitions, mode, target, due
+                ),
+            )
+        )
+    }
     return [
         row.current_revision.due_at
         for row in definitions
@@ -275,8 +297,6 @@ def next_email(message, actor_id, refusals):
             _owed_reminders(campaign, family),
             now=now,
             ends_at=campaign.active_configuration.ends_at,
-            deliverable=family.email_deliverable,
-            eligible=family.email_eligible,
         )
         held = _held_kinds(family)
         if "initial" in held or (held and state == "none"):
@@ -290,8 +310,101 @@ def next_email(message, actor_id, refusals):
         unsettled=unsettled,
         deliverable=family.email_deliverable,
         eligible=family.email_eligible,
-        paused=campaign.delivery_paused and state in {"reminder", "due", "soon"},
+        paused=campaign.delivery_paused and state in {"reminder", "due"},
         needs_code=state in NEEDS_CODE and earlier is None,
+    )
+
+
+def _made_again(occurrence):
+    """The newest email of ``occurrence``'s send to its Family made after it.
+
+    A new one follows once the Family can be emailed again, and a
+    change of a send's text or time makes its emails anew. One that ended
+    without an email of its own doesn't count.
+    """
+    return (
+        ScheduleOccurrence.objects.filter(
+            definition_id=occurrence.definition_id,
+            mode=occurrence.mode,
+            target=occurrence.target,
+            slot=occurrence.slot,
+            created_at__gt=occurrence.created_at,
+        )
+        .exclude(state__in=("skipped", "coalesced"))
+        .order_by("-created_at", "-id")
+        .first()
+    )
+
+
+def _invited(campaign, family):
+    """Whether the Family's invitation reached it, as planning reads it."""
+    initial = list(
+        ScheduleDefinition.objects.filter(
+            campaign_id=campaign, kind="initial", current_revision__isnull=False
+        )
+    )
+    return _invited_before(initial, "production", f"family:{family.pk}", _now())
+
+
+def cancelled_next(message, actor_id):
+    """What comes next for a Family whose invitation or reminder was cancelled
+    because it was missing or had no usable address, else None (#4056).
+
+    ``reason`` is why it was cancelled. ``state`` is ``answered``, ``again``
+    (the email was made again, as ``message``, or is being made while that is
+    None), ``later``, ``closed``, ``unsure`` or ``held`` as in ``next_email``;
+    ``stopped`` (an invitation whose send was stopped); ``invitation`` (it
+    still needs its invitation, which planning makes again by itself); else
+    the next reminder's, as ``choose_reminder`` gives it. ``active`` says the
+    Family is in the campaign now; while it isn't, its code opens nothing, so
+    ``needs_code`` is False.
+    """
+    if (
+        message["mode"] != "production"
+        or message["state"] != "cancelled"
+        or message["purpose"] not in ("initial", "reminder")
+    ):
+        return None
+    occurrence = ScheduleOccurrence.objects.filter(outbox_id=message["id"]).first()
+    if occurrence is None or occurrence.reason not in UNREACHABLE:
+        return None
+    found = next_email(
+        message, actor_id, family_refusals(message["family__family_duid"])
+    )
+    family = FamilyCampaign.objects.get(pk=message["family_id"])
+    found |= dict(reason=occurrence.reason, active=family.active, message=None)
+    again = _made_again(occurrence)
+    if found["state"] == "answered":
+        return found
+    if again is not None:
+        return found | dict(
+            state="again", message=again.outbox_id, needs_code=False, paused=False
+        )
+    if found["state"] in {"later", "closed", "unsure", "held"}:
+        return found
+    invitation = message["purpose"] == "initial"
+    campaign = Campaign.objects.select_related("active_configuration").get(
+        pk=message["campaign_id"]
+    )
+    if invitation and message_send_stopped(message["id"]):
+        found |= dict(state="stopped", at=None)
+    elif invitation or not _invited(campaign.pk, family):
+        found |= dict(state="invitation", at=None)
+    elif not family.active:
+        # A reminder that falls due meanwhile waits for it to come back.
+        state, at = choose_reminder(
+            _owed_reminders(campaign, family),
+            now=_now(),
+            ends_at=campaign.active_configuration.ends_at,
+        )
+        found |= dict(state=state, at=at)
+    return found | dict(
+        paused=campaign.delivery_paused
+        and found["state"] in {"invitation", "reminder", "due"},
+        needs_code=family.active
+        and found["earlier"] is None
+        and (found["needs_code"] or found["state"] == "stopped")
+        and not (found["state"] == "invitation" and family.email_deliverable),
     )
 
 

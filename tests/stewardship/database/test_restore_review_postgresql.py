@@ -1009,6 +1009,35 @@ def test_an_invitation_a_deliverability_change_would_retry_is_held(
     assert held(target=f"family:{third.pk}", definition=initial).exists() is held_now
 
 
+@pytest.mark.parametrize(
+    ("state", "reason", "held_now"),
+    [
+        ("failed", "", False),
+        ("skipped", "no_deliverable_recipient", True),
+        ("skipped", "family_ineligible", True),
+        ("skipped", "family_responded", False),
+    ],
+)
+def test_a_reminder_that_a_return_would_make_again_is_held(
+    auth_service, google, state, reason, held_now
+):
+    """A reminder skipped for its Family's reach may have been made again after
+    the backup (#4056): hold it. Other ended ones never come back."""
+    live_campaign(auth_service)
+    third = FamilyCampaign.objects.get(family_duid=3)
+    reminder = (
+        ScheduleDefinition.objects.filter(kind="reminder")
+        .order_by("current_revision__due_at")
+        .first()
+    )
+    restored_occurrence(reminder, third, state, reason)
+    with campaign_clock(NOW):
+        begin()
+        signed_in()
+        as_web(list_held_emails_for)
+    assert held(target=f"family:{third.pk}", definition=reminder).exists() is held_now
+
+
 def test_emails_due_during_the_review_are_not_held(auth_service, google):
     """The cutoff is the restore: what falls due later was never sent."""
     live_campaign(auth_service)

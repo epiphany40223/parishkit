@@ -3722,18 +3722,22 @@ $$;
 -- generation, not another semantic slot. The ordinary occurrence guard retains
 -- lifecycle/current-revision/fulfillment admission; this proof adds the exact
 -- false-to-true edge after a terminal attempt and excludes unresolved siblings.
+-- A reminder (#4056) needs more: it was skipped before any try, its Family
+-- had the invitation before the reminder's time, and no later reminder replaces it.
 CREATE FUNCTION public.stewardship_initial_recovery_valid_v1(proposed jsonb)
 RETURNS boolean LANGUAGE plpgsql
 SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE family uuid; campaign uuid; event_time timestamptz; prior_deliverable boolean;
+    purpose text; own uuid := (proposed->>'definition_id')::uuid;
+    due timestamptz := (proposed->>'due_at')::timestamptz;
     generation bigint := (proposed->>'recovery_generation')::bigint;
     predecessor public.stewardship_schedule_occurrence%ROWTYPE;
 BEGIN
     IF generation=0 THEN RETURN true; END IF;
-    SELECT f.id,f.campaign_id INTO family,campaign
+    SELECT f.id,f.campaign_id,d.kind INTO family,campaign,purpose
     FROM public.stewardship_family_campaign f
     JOIN public.stewardship_schedule_definition d ON d.campaign_id=f.campaign_id
-    WHERE d.id=(proposed->>'definition_id')::uuid AND d.kind='initial'
+    WHERE d.id=(proposed->>'definition_id')::uuid AND d.kind IN ('initial','reminder')
       AND proposed->>'target'='family:'||f.id::text AND proposed->>'slot'='once'
       AND f.active AND f.email_eligible AND f.email_deliverable
       AND (proposed->>'mode'<>'production' OR f.effective_submission_id IS NULL);
@@ -3780,6 +3784,46 @@ BEGIN
              AND o.slot=proposed->>'slot'
              AND o.state IN ('pending','running','delivery_unknown','succeeded')
        ) THEN RETURN false; END IF;
+    IF purpose='reminder' AND (
+        -- No email of this reminder, of any version, was ever tried.
+        predecessor.state<>'skipped' OR EXISTS (
+            SELECT 1 FROM public.stewardship_schedule_occurrence o
+            LEFT JOIN public.stewardship_outbox_message m ON m.id=o.outbox_id
+            WHERE o.definition_id=own AND o.mode=proposed->>'mode'
+              AND o.target=proposed->>'target' AND (o.state<>'skipped' OR m.attempt>0)
+        ) OR EXISTS (
+            SELECT 1 FROM public.stewardship_schedule_fulfillment u
+            WHERE u.definition_id=own AND u.mode=proposed->>'mode'
+              AND u.target=proposed->>'target' AND u.slot=proposed->>'slot'
+        -- A later reminder has work for the Family, or is about to. Planning keeps
+        -- two hours; one here, so its earlier clock reading never disagrees.
+        ) OR EXISTS (
+            SELECT 1 FROM public.stewardship_schedule_definition d
+            JOIN public.stewardship_schedule_occurrence o ON o.definition_id=d.id
+            WHERE d.campaign_id=campaign AND d.kind='reminder' AND d.id<>own
+              AND o.mode=proposed->>'mode' AND o.target=proposed->>'target'
+              AND (o.due_at,d.id)>(due,own)
+        ) OR EXISTS (
+            SELECT 1 FROM public.stewardship_schedule_definition d
+            JOIN public.stewardship_schedule_revision v ON v.id=d.current_revision_id
+            WHERE d.campaign_id=campaign AND d.kind='reminder' AND d.id<>own
+              AND (v.due_at,d.id)>(due,own)
+              AND v.due_at<=public.stewardship_campaign_now_v1()+interval '1 hour'
+        -- The invitation reached the Family before this reminder's time (#2563).
+        ) OR NOT (EXISTS (
+            SELECT 1 FROM public.stewardship_schedule_definition d
+            JOIN public.stewardship_schedule_fulfillment u ON u.definition_id=d.id
+            WHERE d.campaign_id=campaign AND d.kind='initial' AND u.slot='once'
+              AND u.mode=proposed->>'mode' AND u.target=proposed->>'target'
+              AND u.disposition='delivered' AND u.created_at<due
+        ) OR EXISTS (
+            SELECT 1 FROM public.stewardship_schedule_definition d
+            JOIN public.stewardship_restore_delivery_hold h ON h.definition_id=d.id
+            WHERE d.campaign_id=campaign AND d.kind='initial' AND h.slot='once'
+              AND h.mode=proposed->>'mode' AND h.target=proposed->>'target'
+              AND h.state='assumed_delivered'
+        ))
+    ) THEN RETURN false; END IF;
     RETURN proposed->>'occurrence_key'=encode(sha256(convert_to(
         '["'||(proposed->>'revision_id')||'","'||(proposed->>'mode')||'","'
         ||(proposed->>'target')||'","'||(proposed->>'slot')||'",'||generation::text

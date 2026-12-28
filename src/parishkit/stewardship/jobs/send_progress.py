@@ -21,9 +21,10 @@ stop would settle nothing of that one, an earlier send with emails that failed
 before they were sent (``read_send``, #3917).
 
 Each Family counts once, by its newest occurrence of the send (a
-deliverability recovery replaces a failed invitation with a new occurrence of
-the same revision). An occurrence's email is the outbox message it points
-to; before preparation there is none yet, and the email still counts as
+deliverability recovery replaces an invitation or reminder that ended unsent
+with a new occurrence of the same revision). An occurrence's email is the
+outbox message it points to; before preparation there is none yet, and the
+email still counts as
 remaining, except for a reminder whose Family's invitation failed or is
 uncertain, or never reached the Family because an Administrator stopped it
 (#531), or is due but not delivered to the Family yet (#2563): planning

@@ -1,21 +1,85 @@
-"""Recover a terminal initial attempt only from a new durable eligibility edge.
+"""Make an email that ended unsent again, only from a new durable eligibility edge.
+
+An invitation that failed or was skipped, or a reminder that was skipped before any
+try to send it (#4056), once its Family can be emailed again.
 
 The ordinary Family planner owns the full group transaction, lifecycle admission
 and scheduler fence. This helper never revives old work, covers a semantic slot,
 creates provider work or interprets unknown acceptance as failure.
 """
 
+from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+
 from .credential_models import FamilyEligibilityChange
 from .schedule_models import ScheduleOccurrence
 from .schedules import occurrence_key
 from .work_locks import require_work_order
 
+# Why planning skips an email that the Family could not be sent: every address
+# is set aside, or the Family is missing (or has no address at all). Only an
+# email skipped for one of these is ever made again.
+UNREACHABLE = frozenset({"no_deliverable_recipient", "family_ineligible"})
 
-def prepare_initial_recovery(
-    previous, *, family_id, worker_id, correlation_id, pause_version
-):
+
+def reminder_can_return(previous, definitions, *, soon, invited_before):
+    """Whether a skipped reminder may be made again for its Family (#4056).
+
+    Beyond what an invitation needs, since a reminder is worth less than the
+    risk of sending one twice, or one that must not go:
+
+    - planning skipped it because the Family could not be emailed, and no
+      email of this reminder, of any version, was ever tried: a sent, refused,
+      failed or uncertain one never comes back, nor one that the bulk send
+      took up and let go unsent, since a try is counted before the mail
+      service is asked;
+    - no later reminder replaces it: none is due by ``soon`` (the current time
+      plus PREPARE_AHEAD, within which two reminders merge into the later one),
+      and none, removed or not, has work for the Family already, whatever
+      became of it;
+    - the Family had its invitation before this reminder's time
+      (``invited_before``, given that time), as the rule of #2563 asks.
+
+    ``definitions`` are the campaign's current ones. The caller applies the
+    rules that every reminder has: a live stop, an answer, the No-reminders
+    WorkGroup, a restore's hold and the campaign's end.
+    ``stewardship_initial_recovery_valid_v1`` refuses a row that breaks these.
+    """
+    if previous.state != "skipped" or previous.reason not in UNREACHABLE:
+        return False
+    mine = (previous.due_at, previous.definition_id)
+    if any(
+        row.kind == "reminder"
+        and row.pk != previous.definition_id
+        and mine < (row.current_revision.due_at, row.pk)
+        and row.current_revision.due_at <= soon
+        for row in definitions
+    ):
+        return False
+    outboxes = []
+    for definition_id, state, outbox_id, due_at in ScheduleOccurrence.objects.filter(
+        definition__kind="reminder",
+        mode=previous.mode,
+        target=previous.target,
+    ).values_list("definition_id", "state", "outbox_id", "due_at"):
+        if definition_id != previous.definition_id:
+            if mine < (due_at, definition_id):
+                return False
+        elif state != "skipped":
+            return False
+        elif outbox_id is not None:
+            outboxes.append(outbox_id)
+    if (
+        outboxes
+        and OutboxMessage.objects.filter(pk__in=outboxes, attempt__gt=0).exists()
+    ):
+        return False
+    return invited_before(previous.due_at)
+
+
+def prepare_recovery(previous, *, family_id, worker_id, correlation_id, pause_version):
     """Return a fresh generation-bound attempt, or the untouched terminal row.
 
+    For an invitation, or a reminder that ``reminder_can_return`` allows.
     History is written atomically with source promotion (and later suppression
     changes). Reading the last false state and its first subsequent true state
     avoids mistaking unrelated eligibility-history updates for recovery. Source
@@ -26,31 +90,8 @@ def prepare_initial_recovery(
     their statement timestamps therefore follows the serialized owner order.
     """
     require_work_order()
-    if previous.state not in {"failed", "skipped"} or (
-        previous.state == "skipped"
-        and previous.reason not in {"no_deliverable_recipient", "family_ineligible"}
-    ):
-        return previous
-    history = FamilyEligibilityChange.objects.filter(family_id=family_id)
-    last_false = (
-        history.filter(email_deliverable=False)
-        .order_by("-family_version")
-        .values_list("family_version", flat=True)
-        .first()
-    )
-    if last_false is None:
-        return previous
-    event = (
-        history.filter(email_deliverable=True, family_version__gt=last_false)
-        .order_by("family_version")
-        .values("family_version", "created_at")
-        .first()
-    )
-    if (
-        event is None
-        or event["family_version"] <= previous.recovery_generation
-        or event["created_at"] <= previous.updated_at
-    ):
+    event = recovery_event(previous, family_id)
+    if event is None:
         return previous
     generation = event["family_version"]
     return ScheduleOccurrence.objects.create(
@@ -75,3 +116,33 @@ def prepare_initial_recovery(
         correlation_id=correlation_id,
         pause_version=pause_version,
     )
+
+
+def recovery_event(previous, family_id):
+    """The Family's return to being emailable after ``previous`` ended, or None."""
+    if previous.state not in {"failed", "skipped"} or (
+        previous.state == "skipped" and previous.reason not in UNREACHABLE
+    ):
+        return None
+    history = FamilyEligibilityChange.objects.filter(family_id=family_id)
+    last_false = (
+        history.filter(email_deliverable=False)
+        .order_by("-family_version")
+        .values_list("family_version", flat=True)
+        .first()
+    )
+    if last_false is None:
+        return None
+    event = (
+        history.filter(email_deliverable=True, family_version__gt=last_false)
+        .order_by("family_version")
+        .values("family_version", "created_at")
+        .first()
+    )
+    if (
+        event is None
+        or event["family_version"] <= previous.recovery_generation
+        or event["created_at"] <= previous.updated_at
+    ):
+        return None
+    return event

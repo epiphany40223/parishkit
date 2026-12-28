@@ -71,7 +71,7 @@ from .delivery_metadata import (
     STATES,
     recipient_scope,
 )
-from .delivery_reach import refusal_unreached, unreached
+from .delivery_reach import cancelled_next, refusal_unreached, unreached
 from .delivery_reads import (
     LISTING_FILTERS,
     REFUSAL_SORTING,
@@ -901,6 +901,8 @@ def delivery_detail(request, message_id):
         outcome panel says when no address is known to have the email
         (``delivery_reach``, #3743). The panel then still says so once every
         refusal is cleared, since that does not bring the email.
+        ``cancelled`` is what comes next after an invitation or reminder that
+        was cancelled because the Family could not be emailed (#4056).
         """
         data = read_detail(message_id, request.GET, actor=actor.identity)
         window = data["window"]
@@ -923,6 +925,7 @@ def delivery_detail(request, message_id):
             recipients=recipients,
             bounce=bounce,
             unreached=nobody,
+            cancelled=cancelled_next(delivery, actor.identity),
             refused=data["refused"],
             events=data["events"],
             task=data["task"],
