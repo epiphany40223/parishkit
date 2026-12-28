@@ -103,6 +103,7 @@
 #     that is not, so that the maintenance page shows;
 #   - gives the backup and its off-site copy one limit of 45 minutes;
 #   - keeps a shell waiting beside it until its last call has ended;
+#   - ends in every phase once its output has no reader (#4086);
 #   - in a rollback, carries the export download window and the bulk send
 #     batch over (#4082);
 #   - leaves the updater's state and locks to the updater (next).
@@ -152,8 +153,23 @@ if [ "$mode" = check ]; then
     checks_only=1 mode=upgrade
 fi
 log=$logdir/stewardship-$mode-$(date -u +%Y%m%dT%H%M%SZ).log
-exec > >(tee -a "$log") 2>&1
-tee_pid=$!
+# Run by hand, a connection that breaks while the site is down must not end the
+# run (#4086). So where this server's `tee` has -p (it is asked: GNU's and
+# uutils' have it, a Mac's has not) the log's tee goes on without a reader, and
+# a `cat` behind it shows the output. That one dies at the first line after the
+# break, as the tee itself does otherwise, and `step` then decides (`unwatched`).
+# Under the updater nothing of this: its pipe and its signals end the run.
+view_pid=""
+if [ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] && tee -p </dev/null >/dev/null 2>&1; then
+    exec 11> >(exec cat)
+    view_pid=$!
+    exec > >(exec tee -p -a "$log" >&11 11>&-) 2>&1
+    tee_pid=$!
+    exec 11>&-
+else
+    exec > >(tee -a "$log") 2>&1
+    tee_pid=$!
+fi
 # The log, reachable from inside a pipeline whose output is filtered.
 exec 3>&2
 echo "Log: $log"
@@ -373,9 +389,10 @@ finish() {
     # waited for only once it has ended (a wait would never return). Its
     # number came straight from $!, and kill -0 sends no signal. Closing 7 lets
     # the shell that waits for the calls end meanwhile (under the updater).
+    # The `cat` that shows the output, where there is one, ends after the tee.
     exec >&- 2>&- 3>&- 7>&-
     tries=0
-    while kill -0 "$tee_pid" 2>/dev/null; do
+    while kill -0 "$tee_pid" 2>/dev/null || kill -0 "${view_pid:-$tee_pid}" 2>/dev/null; do
         [ "$tries" -lt 50 ] || exit "$rc"
         sleep 0.1
         tries=$((tries + 1))
@@ -587,8 +604,9 @@ stop_oneoff() {
         echo "    one-off container $name was already gone, or could not be removed ($1): look with \`docker ps\` before a repeat"
     fi
 }
-# A signal (Ctrl-C or kill on the host; SIGPIPE once a dropped ssh session
-# has taken tee's output away) ends the run like a failure, but first kills
+# A signal (Ctrl-C or kill on the host, HUP from a terminal that closes; SIGPIPE
+# once a dropped ssh session has ended a tee without -p) ends the run like a
+# failure, in every phase, but first kills
 # and removes the one-off container a step-4 command left running (`oneoff`
 # below): stopping the `docker compose run` client alone leaves it running.
 # Then it stops the background call the run was waiting for (`job`: a
@@ -688,8 +706,35 @@ runbook=docs/guides/stewardship-deployment-runbook.md
 
 began=$(date -u +%s)
 last=$began
+unwatched() {
+    # Whether the output has lost its reader (`view_pid`, a $! of this shell, at
+    # the top). kill -0 sends no signal.
+    [ -n "$view_pid" ] && ! kill -0 "$view_pid" 2>/dev/null
+}
+last_look() {
+    # last_look LINE: the `cat` finds out only at a line after the break: give
+    # it one, and a moment, before a step that must not go on unseen.
+    [ -z "$view_pid" ] || { echo "$1"; sleep 0.5; }
+}
 step() {
     # Timestamp each step and say how long the previous one took.
+    #
+    # And once nobody sees the output any more: before the retarget, end here.
+    # The clean-up then leaves the site up, as it was, and whoever pressed
+    # Ctrl-C at another computer (which looks the same from here) meant that; a
+    # run nobody watches must not take the site down. With the site down for
+    # good unless the run ends well (from the retarget on, or since before the
+    # run), go on.
+    if unwatched; then
+        case "$phase:$resumed" in
+            offline:* | online:* | *:1)
+                view_pid=""
+                echo "    the connection that showed this output is gone; the run goes on, and this log has the rest" ;;
+            *)
+                echo "The connection that showed this output is gone, and nothing was retargeted: ending the run." >&2
+                exit 141 ;;
+        esac
+    fi
     now=$(date -u +%s)
     echo "==> $(date -u +%H:%M:%S) (+$((now - last))s) $*"
     last=$now
@@ -1719,10 +1764,33 @@ case "${STEWARDSHIP_WITHOUT_INTERNET:-0}" in
             echo "    docker ps --filter label=com.docker.compose.project=$project --filter label=com.docker.compose.service=backup-uploader" >&2
             echo "then stop it with \`docker stop NAME\`, and run this command again at once, before cron" >&2
             echo "starts the next (every five minutes). Leave the uploader's cron line as it is." >&2
+            echo "If none runs, an earlier upgrade or rollback may still go on: see $runbook," >&2
+            echo "\"If an upgrade was interrupted\"." >&2
             exit 1
         fi ;;
     *) echo "STEWARDSHIP_WITHOUT_INTERNET must be 0 or 1; refusing." >&2; exit 1 ;;
 esac
+other_run() {
+    # Whether another run of this script is past its backup, and so holds the
+    # upgrade lock (below) alone; backups only share it, as this does for a
+    # moment. A run whose connection broke may still go on, unseen (#4086), and
+    # what follows could stop PostgreSQL under its migration. A directory that
+    # cannot be read is no answer here: the run refuses it where it needs it.
+    # Descriptor 11, for this moment only.
+    local dir rc=0
+    dir=$(jq -er '.deployment.paths.config' "$services/web.yaml" 2>/dev/null) || return 1
+    { [ -d "$dir" ] && [ ! -L "$dir" ]; } || return 1
+    { exec 11<"$dir"; } 2>/dev/null || return 1
+    flock -n -s -E 75 11 || rc=$?
+    exec 11<&-
+    [ "$rc" -eq 75 ]
+}
+if [ "$under_update" = 0 ] && other_run; then
+    echo "Another upgrade or rollback still runs on this server; refusing. Wait until it has" >&2
+    echo "ended, and read the last lines of the newest $logdir/stewardship-upgrade-*.log or" >&2
+    echo "stewardship-rollback-*.log ($runbook, \"If an upgrade was interrupted\")." >&2
+    exit 1
+fi
 # Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
 # consumer) would be lost when the services are recreated below; the
 # runbook says to repeat them by hand, so refuse and let the operator
@@ -3085,6 +3153,7 @@ if [ "$without_internet" = 0 ] && ! copy_lock_take "$copy_backups" "$copy_wait";
 fi
 
 # Step 2: the site is down from here; caddy serves its maintenance page.
+last_look "    held; web stops next"
 step "2. Stopping web"
 announce phase=stopped
 stopped_at=$(date -u +%s)
@@ -3134,6 +3203,7 @@ fi
 # not just after, with the site left down.
 step "2. Checking that nothing holds the startup interlock"
 interlock_free "$run_dir/startup.lock" || exit 1
+last_look "    nothing holds it; the retarget is next"
 
 step "3. Retargeting the image"
 announce phase=offline

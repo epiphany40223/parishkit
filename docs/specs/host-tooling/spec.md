@@ -6240,7 +6240,10 @@ is shown.
     - `PARISHKIT_UPDATE_RUN_ID`: the run's ID. It alone makes the run the
       updater's. Set but empty is refused. Without it the script behaves,
       and prints, as it always did, but on a host with the tools' state
-      ([HT-R-033](#host-state-and-locks)).
+      ([HT-R-033](#host-state-and-locks)), and but for output that has lost
+      its reader: that ends the updater's run at its next line in every
+      phase, and a run by hand only while the site is up
+      ([#4086](https://github.com/epiphany40223/parishkit/issues/4086)).
     - *(Proposed, #3214)* The mode `rollback` in place of `upgrade`, with the
       replaced release's image and the schema argument 0, to go back by
       itself (P-7). It always was a mode of the script and reports in the

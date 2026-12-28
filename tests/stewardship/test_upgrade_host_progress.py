@@ -674,6 +674,103 @@ def test_a_session_dropped_during_the_clean_up_keeps_its_end_in_the_log(
     assert last_logged(tmp_path).endswith(end)
 
 
+GONE = "connection that showed this output is gone"
+
+
+def without_a_reader(monkeypatch, tmp_path, run, call, *, knows_p=True, **options):
+    """A run whose output loses its reader during `call`: calls, log, tee's options.
+
+    ``knows_p`` False is a `tee` that has no -p, as the Mac's.
+    """
+    refuses = "" if knows_p else '[ "$1" != -p ] || exit 1; '
+    asked = '[ "$1" != -p ] || echo p >>"$FAKE_STATE/tee"; '
+    real = shutil.which("tee")
+    executable_stub(tmp_path / "bin", "tee", f'{asked}{refuses}exec {real} "$@"')
+    signalled(monkeypatch, tmp_path, group=False)
+    calls, _, _ = run(
+        tmp_path, hold=call, interrupt=(call, 0), drop_output=True, **options
+    )
+    (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+    return calls, log.read_text(), (tmp_path / "state" / "tee").exists()
+
+
+@pytest.mark.parametrize(
+    ("call", "options"),
+    [(" retarget-image ", {}), ("-T backup-worker", {"web_down": 1})],
+    ids=["after the retarget", "web was down already"],
+)
+def test_a_run_by_hand_goes_on_without_a_reader_while_the_site_is_down(
+    tmp_path, monkeypatch, call, options
+):
+    """#4086: ending there would leave the maintenance page up until somebody
+    comes back. The log has every line, the last one too."""
+    calls, log, _ = without_a_reader(monkeypatch, tmp_path, by_hand, call, **options)
+    assert log.count(GONE) == 1 and "the run goes on" in log
+    assert "all 5 online services healthy" in log and "INTERRUPTED" not in log
+    assert last_logged(tmp_path).startswith("    Record in the operators' notes.")
+    assert any(call.endswith(" up --detach --wait web") for call in calls)
+
+
+@pytest.mark.parametrize("call", ["-T backup-worker", " stop web"])
+def test_a_run_by_hand_without_a_reader_ends_before_the_retarget(
+    tmp_path, monkeypatch, call
+):
+    """Ctrl-C at another computer looks the same, and an end changes nothing.
+    Also when it comes at the last long call before the retarget."""
+    calls, log, _ = without_a_reader(monkeypatch, tmp_path, by_hand, call, status=141)
+    assert GONE in log and "nothing was retargeted: ending the run." in log
+    assert not any(" retarget-image " in call for call in calls)
+    assert last_logged(tmp_path).startswith("==> Started again, on the release")
+    assert services_down(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("run", "knows_p"),
+    [(by_hand, False), (update, True)],
+    ids=["a tee without -p", "the updater's"],
+)
+def test_other_runs_without_a_reader_end_as_ever(tmp_path, monkeypatch, run, knows_p):
+    """At their next output; the updater's own run never asks `tee` for -p."""
+    _, log, asked = without_a_reader(
+        monkeypatch, tmp_path, run, " retarget-image ", knows_p=knows_p, status=141
+    )
+    assert asked is (run is by_hand)
+    assert "INTERRUPTED: SIGPIPE received in phase offline" in log and GONE not in log
+    assert last_logged(tmp_path) == REPEAT
+
+
+def test_a_terminal_that_closes_ends_a_run_by_hand_in_every_phase(
+    tmp_path, monkeypatch
+):
+    """On the server itself (or `ssh -t`): HUP to the whole group, the tee and
+    its reader included, and nobody reads the output. A signal always ends it."""
+    signalled(monkeypatch, tmp_path, group=True)
+    call = " retarget-image "
+    by_hand(
+        tmp_path,
+        status=128 + signal.SIGHUP,
+        hold=call,
+        interrupt=(call, signal.SIGHUP),
+        drop_output=True,
+    )
+    (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+    assert "INTERRUPTED: SIGHUP received in phase offline" in log.read_text()
+    assert last_logged(tmp_path) == REPEAT
+
+
+def test_a_run_by_hand_refuses_beside_another_that_goes_on(tmp_path):
+    """That one may be unseen and past its backup: this one touches nothing.
+
+    Not under the updater, whose locks keep a second run away.
+    """
+    held = {"flock_fail": 75, "flock_fail_on": " 11"}
+    calls, output, _ = by_hand(tmp_path / "hand", status=1, web_down=1, **held)
+    assert "Another upgrade or rollback still runs on this server; refusing." in output
+    assert "Failed before anything stopped; nothing changed." in output
+    assert not any(" stop " in call or " run " in call for call in calls)
+    update(tmp_path / "updater", **held)
+
+
 REPEAT = "    Re-run with the same digest, or roll back (runbook, Rollback)."
 ALL = "web worker scheduler mail-dispatch caddy"
 BACKGROUND = "worker scheduler mail-dispatch"

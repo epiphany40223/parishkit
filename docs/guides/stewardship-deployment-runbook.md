@@ -1076,9 +1076,9 @@ container is removed by name, and the upgrade is abandoned with the
 background services restarted. The ssh to the host has a limit of its own
 (`STEWARDSHIP_UPGRADE_TIMEOUT`, two days by default, above the host half's
 worst case) and keepalives that end a session whose network has gone after
-about an hour (long on purpose: a dropped session during a quiet offline
-step would end the host half at its next output and leave the maintenance
-page up); without `timeout` or `gtimeout` the script refuses before any ssh
+about an hour; what the host half then does is under
+[If an upgrade was interrupted](#if-an-upgrade-was-interrupted). Without
+`timeout` or `gtimeout` the script refuses before any ssh
 (on a Mac, `brew install coreutils` provides `gtimeout`). A kill of either ssh call (this one or the pruning's, below) is
 also appended to the operator log, `STEWARDSHIP_OPS_LOG` (default
 `~/.local/state/parishkit/stewardship-ops.log`), since the host half may
@@ -1173,6 +1173,51 @@ by the script's stand-in tests so far; #460 tracks their rehearsal. For a
 release that announces a schema or grant change, run the script with
 `STEWARDSHIP_SCHEMA_CHANGE=1` and watch step 4, or take the manual steps
 above.
+
+#### If an upgrade was interrupted
+
+This is for an upgrade or a rollback by hand. For an update of the updater's
+own, see [On a server with the updater](#on-a-server-with-the-updater).
+
+Keep the window open and the computer awake until the last line. If the
+connection breaks all the same, the window is closed, or somebody presses
+Ctrl-C on the computer where the script was started, only the view ends: the
+server gets no signal. How far the run was then decides what it does
+([#4086](https://github.com/epiphany40223/parishkit/issues/4086)):
+
+- **Before `3. Retargeting the image`, on a site that was up:** the command
+  in hand finishes or reaches its limit. The run then ends at its next step
+  and starts again what it had stopped, which may take up to 50 minutes. The
+  site is then as it was before.
+- **From that step on, or if web was down when the run began:** the run goes
+  on to its end, though nobody sees it. If it ended there, the maintenance
+  page would stay up until somebody came back. (Where the server's `tee` has
+  no `-p`, the run ends at its next output all the same. Ubuntu's has it.)
+
+The server may notice a lost network only after many minutes. Until then the
+run goes on as if you watched, so it may also have done the whole upgrade. The
+log says which.
+
+A script started at a prompt on the server is different, also when you reached
+that prompt with `ssh`: Ctrl-C there is a signal, and so is the end of that
+terminal or connection (HUP). Either ends the run at once, also while the site
+is down. So work in `tmux` there.
+
+Before you repeat a run that did not end in front of you, look on the server:
+
+1. Read the last lines of the newest `/var/log/stewardship-upgrade-*.log`, or
+   `stewardship-rollback-*.log`. They say how the run ended and what to do.
+2. Make sure that it no longer runs:
+   `ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing, and `docker ps`
+   shows no container whose name has `-upgrade-` or `-rollback-` in it. If it
+   still runs, wait for its end.
+3. If the log says `all N online services healthy`, the run is done: repeat
+   nothing. Otherwise do what the last lines say, or run the same command
+   again.
+
+A new run refuses with "Another upgrade or rollback still runs on this server"
+beside one that is past its backup. It does not see one that is not yet that
+far, so look first.
 
 ### Database connection sources (#2111)
 
@@ -1719,14 +1764,9 @@ the run at once, with the services still stopped and no last line. The host
 half refuses to start (exit 2) when one of HUP, INT, TERM or CHLD was
 ignored when it started (under `nohup`, for example), since an interrupt
 could then not stop it cleanly. A dropped ssh session, or a
-Ctrl-C where the script was started from, ends only the view and delivers no
-signal: the running command finishes or reaches its limit, the run ends at
-its next output and starts services again as above, and its last lines are
-in the log on the host. Nothing refuses a second run beside it. So before
-you repeat a run that did not end in front of you, look on the host: at the
-last lines of the newest `/var/log/stewardship-upgrade-*.log`, that it no
-longer runs (`ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing), and
-that no one-off container is left (`docker ps`). A step-4 command that fails
+Ctrl-C where the script was started from, delivers no signal: see
+[If an upgrade was interrupted](#if-an-upgrade-was-interrupted), also before
+you repeat a run that did not end in front of you. A step-4 command that fails
 has all of its output printed and logged after a `FAILED:` line, not only
 its last line, less what may carry database values: a PostgreSQL `DETAIL`
 line is withheld, and a Python traceback is reduced to its exception's
@@ -3367,7 +3407,9 @@ If it refuses:
   the message gives (with `sudo`), and run the script again at once: cron
   starts the next upload within five minutes, and once the script holds the
   lock none can start. Leave the uploader's cron line in place, whatever other
-  sections say: the run needs it.
+  sections say: the run needs it. If no upload runs, an earlier upgrade or
+  rollback may still go on:
+  [If an upgrade was interrupted](#if-an-upgrade-was-interrupted).
 - **"The backup is not whole on this server":** the disk may be failing. Look
   at it before anything else. The site stays down, on the release it had.
 

@@ -426,6 +426,7 @@ def test_a_hung_host_half_ssh_is_killed_and_recorded_locally(tmp_path):
     )
     assert line
     assert f"Recorded in {log}" in result.stderr
+    assert "it may still go on, on the host. Before you repeat it, see" in result.stderr
     recorded = log.read_text()
     assert line.group(0) in recorded and "stewardship-upgrade.sh: " in recorded
     assert len((tmp_path / "ssh.calls").read_text().splitlines()) == 1
@@ -4961,9 +4962,11 @@ def test_without_both_keys_step_1_keeps_the_backup_lines_rule(tmp_path, case):
 
 
 def flock_calls(tmp_path):
-    """The flock stand-in's recorded calls, one per line."""
+    """The flock stand-in's recorded calls, one per line, but for a run by
+    hand's first question, whether another run goes on (`other_run`)."""
     path = tmp_path / "state" / "flock"
-    return path.read_text().splitlines() if path.exists() else []
+    calls = path.read_text().splitlines() if path.exists() else []
+    return [call for call in calls if call != "-n -s -E 75 11"]
 
 
 def assert_lock_waits(calls, limit):

@@ -306,16 +306,19 @@ HOST_TOOLS = ROOT / "tools"
 HOST_KILLS = {
     "stewardship-upgrade-host.sh": [
         'if [ "${output_gone-0}" = 0 ] && kill -0 "$tee_pid" 2>/dev/null; then',
-        'while kill -0 "$tee_pid" 2>/dev/null; do',
+        'while kill -0 "$tee_pid" 2>/dev/null || '
+        'kill -0 "${view_pid:-$tee_pid}" 2>/dev/null; do',
         'kill -s TERM "$pid" 2>/dev/null || true',
         'kill -s KILL -- "-$pid" 2>/dev/null'
         ' || kill -s KILL "$pid" 2>/dev/null || true',
         'limited "$query_limit" "killing the one-off container $name" '
         'docker kill "$name" >/dev/null 2>&1 || true',
+        '[ -n "$view_pid" ] && ! kill -0 "$view_pid" 2>/dev/null',
     ],
 }
-# $! variables: tee_pid only gets `kill -0`; job is what stop_job signals.
-HOST_DIRECT = {"stewardship-upgrade-host.sh": ["tee_pid", "job"]}
+# $! variables: tee_pid and view_pid (the `cat` behind the tee, #4086) only get
+# `kill -0`; job is what stop_job signals.
+HOST_DIRECT = {"stewardship-upgrade-host.sh": ["tee_pid", "view_pid", "job"]}
 # A line printed for a person who meets a lock of the updater's that is held
 # (#3550), the startup interlock held before the retarget (#3622), or the
 # restore's own lock (#3983): the script itself never runs fuser.
