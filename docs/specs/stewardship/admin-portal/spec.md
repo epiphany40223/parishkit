@@ -11531,7 +11531,11 @@ accept and confirm_unsent only, as for a chosen-Family test).
       again** (`resend`). During a pause the resent email waits with the
       paused mail, which the answer says.
     - No: "Where did you see that it was not sent?" → **Record as not
-      sent** (`confirm_unsent`).
+      sent** (`confirm_unsent`). For an invitation or a reminder the answer
+      says what can still send it, unless the Family has answered or the
+      campaign has ended, since the Family is still owed it:
+      [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
+      or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
   - "I can't tell yet": "What have you checked so far?" → **Save note**
     (`note`); the email stays Not sure it arrived.
 - **Failed** asks "Send it again?":

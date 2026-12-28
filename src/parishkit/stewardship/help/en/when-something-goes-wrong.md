@@ -90,8 +90,10 @@ Family gets no reminder.
 3. If it isn't there, that proves nothing: many mailboxes keep no copy of these
    emails. Ask your IT person to look in Google's email log.
 4. Only if that log shows that it never went out, answer "It was not sent", then
-   Yes to "Send it again?". If you choose No, the Family doesn't get it. If you
-   can't tell, leave it.
+   Yes to "Send it again?". If you choose No, the Family doesn't get it, unless
+   the email's text is corrected or you choose
+   [Send to the rest](help:mail-queue#stop).
+   If you can't tell, leave it.
 
 If there are many, call your IT person first. For those that Google's log shows
 never went out, choose **Record as not sent** on [Sent mail](page:deliveries).

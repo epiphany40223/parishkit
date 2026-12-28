@@ -306,6 +306,21 @@ def fixture_page(path):
     raise LookupError(path)
 
 
+def unknown_panel(purpose, refusal=None):
+    """The panel of a ``purpose`` email Not sure it arrived, whose Yes is
+    unavailable for ``refusal``, if given."""
+    pages = {name: context for name, _, context in components(NOW)}
+    context = pages["/delivery-unknown-paused"]
+    resend = context["choices"]["resend"] | dict(
+        unavailable=refusal, reason=UNAVAILABLE_REASONS.get(refusal)
+    )
+    context = context | dict(
+        delivery=context["delivery"] | dict(purpose=purpose),
+        choices=context["choices"] | dict(resend=resend),
+    )
+    return panel(render_to_string("stewardship/delivery.html", context))
+
+
 def panel(html):
     """The outcome panel's markup (the #delivery-resolve region)."""
     start = html.index('<div id="delivery-resolve"')
@@ -351,6 +366,28 @@ def test_the_question_radios_are_in_no_form():
             "note",
             "duplicate_acknowledged",
         }
+
+
+@pytest.mark.parametrize(
+    ("purpose", "refusal", "goes_again"),
+    [
+        ("initial", None, True),
+        ("reminder", None, True),
+        ("initial", "send_stopped", True),
+        ("initial", "family_responded", False),
+        ("initial", "campaign_ended", False),
+        ("receipt", None, False),
+    ],
+)
+def test_no_says_what_still_sends_an_invitation_or_reminder(
+    purpose, refusal, goes_again
+):
+    """Recorded as not sent, an invitation or reminder is still owed to its
+    Family, so a corrected text sends it (#4112); a receipt isn't, nor any
+    to a Family that has answered or after the campaign."""
+    html = unknown_panel(purpose, refusal)
+    assert ("unless the email's text is corrected" in html) is goes_again
+    assert ("failed and not sent again; no address" in html) is not goes_again
 
 
 def test_what_to_check_names_where_it_was_sent_and_when():
