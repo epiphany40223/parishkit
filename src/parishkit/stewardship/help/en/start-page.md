@@ -115,6 +115,10 @@ campaign. **Open the getting-started guide** opens the help centre.
   brought, or whose email address changed in ParishSoft, in the past 7 days.
 - If you leave a new leader out on purpose, there is nothing to do: the line goes
   by itself. After a longer absence, look at Leaders to add yourself.
+- When a line says that Ministry memberships end too early, they end on or before
+  the campaign's last day. Give them [a later end date in
+  ParishSoft](help:ministries#ending) before the date in the line. Leave those
+  that should end. The line then stays until they have ended.
 - Read **ParishSoft Ministry changes**, when it shows. It names those
   Ministries, also after the campaign closes, and the other changes of the past
   7 days. Families can't see a Ministry that is no longer in ParishSoft, and its

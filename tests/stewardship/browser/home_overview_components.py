@@ -15,6 +15,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import admin_context, admin_navigation
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
+from parishkit.stewardship.accounts.memberships_ending import EndingMemberships
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.update_settings_form import USUAL
 from parishkit.stewardship.campaigns.domain import Percentage
@@ -50,6 +51,9 @@ STOPPED_PATH = "/home-stopped-invitation"
 STOPPED_REMINDER_PATH = "/home-stopped-reminder"
 # The same with new Ministry leaders who aren't users yet (#4064).
 NEW_LEADERS_PATH = "/home-new-leaders"
+# The same with Ministry memberships that end before the campaign does (#4152),
+# at the line's longest.
+MEMBERSHIPS_ENDING_PATH = "/home-memberships-ending"
 # A busy Home in the campaign's last week (#527), and once it has closed.
 LAST_WEEK_PATH = "/home-overview-last-week"
 CLOSED_OVERVIEW_PATH = "/home-overview-closed"
@@ -244,6 +248,11 @@ def components(context, admin):
         STOPPED_PATH: home(states[PATH], stopped_send=invitation, **leaderless),
         STOPPED_REMINDER_PATH: home(states[PATH], stopped_send=reminder),
         NEW_LEADERS_PATH: home(states[PATH], new_leaders=71, **leaderless),
+        MEMBERSHIPS_ENDING_PATH: home(
+            states[PATH],
+            memberships_ending=EndingMemberships(1972, date(2026, 9, 30)),
+            **leaderless,
+        ),
         LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
         CLOSED_OVERVIEW_PATH: home(
             states[PATH],

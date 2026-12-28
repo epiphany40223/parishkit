@@ -235,6 +235,13 @@ def summary(actor, configuration, now):
             # the two link. One query for both, and none without a campaign
             # that asks about Ministries.
             result |= home_leader_counts(campaign, now)._asdict()
+        if refreshed_at is not None:
+            from .memberships_ending import ending_memberships
+
+            # Ministry memberships that end before the campaign does (#4152), for
+            # those who may refresh ParishSoft's data. One query, only while the
+            # campaign is scheduled or active.
+            result["memberships_ending"] = ending_memberships(campaign)
         # A hold exists only after a restore, which leaves its id on the
         # runtime row already loaded; a deployment never restored skips the
         # query, so Home's query budget is unchanged for it.

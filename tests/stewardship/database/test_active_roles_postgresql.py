@@ -148,6 +148,11 @@ PYTHON_ASKS = {
     # The review of a Ministry change (#4079) hands its rows to held.
     "accounts/campaign_ministry_changes.py": "reports/renewals.py",
 }
+# Modules whose own SQL reads the rows and asks the database's rule of them.
+PYTHON_ASKS_SQL = {
+    # Home's count of memberships that end before the campaign does (#4152).
+    "accounts/memberships_ending.py",
+}
 PYTHON_EXEMPT = {
     "campaigns/active_roles.py": "lists every role, for the setting itself",
     "responses/grants.py": "names the tables a login may read",
@@ -159,7 +164,8 @@ PYTHON_EXEMPT = {
 
 
 def test_no_python_reader_of_the_roster_goes_around_the_rule():
-    """Each module that reads roster rows asks ``role_counts``, or is listed."""
+    """Each module that reads roster rows asks ``role_counts`` or, in its SQL, the
+    database's own rule; or it is listed."""
     found = {
         path.relative_to(PACKAGE).as_posix()
         for path in PACKAGE.rglob("*.py")
@@ -168,11 +174,13 @@ def test_no_python_reader_of_the_roster_goes_around_the_rule():
         and path.relative_to(PACKAGE).parts[0] != "local"
         and ROSTER_READ.search(path.read_text(encoding="utf-8"))
     }
-    assert found == PYTHON_ASKS.keys() | PYTHON_EXEMPT.keys()
+    assert found == PYTHON_ASKS.keys() | PYTHON_ASKS_SQL | PYTHON_EXEMPT.keys()
     for module in PYTHON_ASKS.values():
         assert "role_counts(row, inactive_roles)" in (PACKAGE / module).read_text(
             encoding="utf-8"
         ), module
+    for module in PYTHON_ASKS_SQL:
+        assert ASKS in (PACKAGE / module).read_text(encoding="utf-8"), module
 
 
 @pytest.mark.usefixtures("before_0276")
