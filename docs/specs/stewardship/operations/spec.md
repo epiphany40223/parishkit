@@ -4635,10 +4635,13 @@ and a stored schedule's quick settings play no part in any of these facts.
   actually called ParishSoft count, scheduled or manual; a
   refresh cancelled because a newer one superseded it, a held or skipped
   slot, a run refused before calling ParishSoft, and a quick update
-  retired without calling it (#1147) are not attempts. One
+  retired without calling it (#1147) are not attempts. A refresh refused
+  because too much changed did get its answer, so it counts as one, at the
+  time it was refused, not as a failure
+  ([#4152](https://github.com/epiphany40223/parishkit/issues/4152)). One
   line is shown, the first that applies:
   1. "Failing since 09:15" when the newest attempt failed; the time is the
-     start of the earliest failed attempt after the newest successful one.
+     start of the earliest failed attempt after ParishSoft's newest answer.
   2. "Not checked since 02:00" when no attempt has succeeded within the
      schedule's longest gap between two full times plus the lateness
      margin; the time is the newest success. Time during which

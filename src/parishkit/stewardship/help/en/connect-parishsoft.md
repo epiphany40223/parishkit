@@ -50,7 +50,9 @@ schedule first.
 
 The Connection line says whether ParishSoft answers:
 
-- “working”, with the time of the last answer.
+- “working”, with the time of the last answer. It says so too when a refresh was
+  [refused because too much changed](help:system-health#refresh): ParishSoft did
+  answer.
 - “failing since”, with the time of the first failure.
 - “not checked since”, when no refresh has read ParishSoft for too long, with
   the time of the last one that did. It says “not checked yet” before the

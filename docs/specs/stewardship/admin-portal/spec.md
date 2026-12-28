@@ -15996,8 +15996,13 @@ refresh status leaves out its late notice, which `source_late` already
 states, and, while `source_failed` is listed, its failed notice, keeping a
 failure's "See what went wrong" link and when changes appear. While
 ParishSoft is not answering, `source_failing` is listed instead of
-`source_failed`, so the failed notice stays in full. Home and the refresh pages keep those
-notices.
+`source_failed`, so the failed notice stays in full. A refused large change is
+no such case: ParishSoft answered that refresh
+([connection](../operations/spec.md#parishsoft-data-age-and-connection)), so
+`source_failed` stands beside the refusal, and `source_failing` only once a
+later refresh gets no answer
+([#4152](https://github.com/epiphany40223/parishkit/issues/4152)). Home and
+the refresh pages keep those notices.
 
 While the ParishSoft refresh tile is Working, its summary names the first
 of these that holds:

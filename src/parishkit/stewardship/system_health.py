@@ -1029,6 +1029,8 @@ def find_problems(
         # A mismatch alone opens no provider-failure incident, so a real
         # outage after the key is fixed (that incident opens, the mismatch
         # one waits for the next good refresh) is still said.
+        # A refused large change needs no such rule: it is an answer to the
+        # connection itself (data_age.FACTS_SQL, #4152).
         unreachable = (
             "source_tenant_mismatch" not in incidents
             or PROVIDER_FAILURE_INCIDENT in incidents

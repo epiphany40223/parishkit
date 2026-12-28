@@ -48,6 +48,10 @@ from .cadence import (
 # evidence.
 HELD_EVENT = "source_refresh_held"
 HELD_SCHEMA = "schedule"
+# What the worker logs, as CRITICAL, when it refuses a read because too much
+# changed. ParishSoft answered that read, so it is no connection failure
+# (#4152), although its snapshot is rejected like a failed one's.
+REFUSED_EVENT = "source_destructive_change"
 
 
 @dataclass(frozen=True)
@@ -69,7 +73,9 @@ class SourceFacts:
 
     Every time is a snapshot's start except ``answered_at`` (when ParishSoft
     last finished answering) and ``held_at`` (the newest scheduler send-hold
-    entry since the newest success).
+    entry since the newest success). A read refused because too much changed
+    counts as answered when it was refused: ``success_at`` and ``answered_at``
+    are then that time, and only a later failed read is ``newest_failed``.
     """
 
     full_started_at: datetime | None = None
@@ -208,7 +214,11 @@ def connection_state(
 # quick update recorded as unchanged, #630); a failed attempt is one rejected
 # after it called ParishSoft. A delta retired without reading ParishSoft
 # (#1147, ``snapshots.mark_retired``) is neither: it is left out by its
-# cursor, so historic rejected deltas, which did read, still count.
+# cursor, so historic rejected deltas, which did read, still count. Nor is a
+# read refused because too much changed (#4152). The web login may not read
+# which snapshot was refused, but one refresh runs at a time, so any that
+# started before the newest refusal had ended by then: failures count from
+# that time on.
 # ``%(as_of)s`` limits the facts to what was known at a past instant (the
 # digest's observation).
 FACTS_SQL = (
@@ -218,12 +228,20 @@ FACTS_SQL = (
     "AND (cursor->>'schema') IS DISTINCT FROM 'source-retired-v1' "
     "AND (%(as_of)s::timestamptz IS NULL OR started_at<=%(as_of)s)), "
     "ok AS (SELECT started_at, completed_at FROM s WHERE state<>'rejected' "
-    "ORDER BY started_at DESC LIMIT 1) "
+    "ORDER BY started_at DESC LIMIT 1), "
+    "refused AS (SELECT max(created_at) AS at FROM stewardship_operational_log "
+    "WHERE level='CRITICAL' AND event=%(refused_event)s "
+    "AND (%(as_of)s::timestamptz IS NULL OR created_at<=%(as_of)s)), "
+    # greatest() leaves out a null, so either may be missing.
+    "answered AS (SELECT greatest((SELECT started_at FROM ok),at) AS since, "
+    "greatest((SELECT completed_at FROM ok),at) AS at FROM refused) "
     "SELECT (SELECT max(started_at) FROM s WHERE kind='full' AND state='promoted'), "
-    "(SELECT started_at FROM ok), (SELECT completed_at FROM ok), "
-    "(SELECT state FROM s ORDER BY started_at DESC LIMIT 1)='rejected', "
+    "(SELECT since FROM answered), (SELECT at FROM answered), "
+    "(SELECT state='rejected' "
+    "AND started_at>coalesce((SELECT at FROM refused),'-infinity') "
+    "FROM s ORDER BY started_at DESC LIMIT 1), "
     "(SELECT min(started_at) FROM s WHERE state='rejected' "
-    "AND started_at>coalesce((SELECT started_at FROM ok),'-infinity')), "
+    "AND started_at>coalesce((SELECT since FROM answered),'-infinity')), "
     "(SELECT max(created_at) FROM stewardship_operational_log "
     "WHERE level='INFO' AND event=%(event)s AND schema=%(schema)s "
     "AND created_at>coalesce((SELECT started_at FROM ok),'-infinity') "
@@ -249,7 +267,12 @@ def facts_from_row(row):
 
 def facts_params(as_of=None):
     """The named parameters ``FACTS_SQL`` takes."""
-    return {"as_of": as_of, "event": HELD_EVENT, "schema": HELD_SCHEMA}
+    return {
+        "as_of": as_of,
+        "event": HELD_EVENT,
+        "schema": HELD_SCHEMA,
+        "refused_event": REFUSED_EVENT,
+    }
 
 
 def source_facts(as_of=None):

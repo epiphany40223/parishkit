@@ -42,6 +42,7 @@ from parishkit.stewardship.source.cadence import RefreshSlot
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.failures import settle_failed_read
 from parishkit.stewardship.source.leases import acquire_source
+from parishkit.stewardship.source.loading import DestructiveSourceChange
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
@@ -419,8 +420,9 @@ def test_the_worker_reads_the_catch_up_evidence_and_the_digest_facts(day):
     assert age.connection.state == "unknown" and age.data_as_of is None
 
 
-def failed_attempt(credential):
-    """One refresh attempt that called ParishSoft and failed (a 503, retrying)."""
+def failed_attempt(credential, error=None, state="retry_wait"):
+    """One refresh attempt that called ParishSoft and ended in ``error``, its
+    task then in ``state``: by default a 503, retrying."""
     execution = claim(command())
     with execution.effect():
         lease = acquire_source(
@@ -431,10 +433,20 @@ def failed_attempt(credential):
         )
     attempt = begin_refresh_attempt(execution, lease, credential)
     result = settle_failed_read(
-        execution, ParishSoftAPIError(503, "x", "x"), source_claim=lease
+        execution, error or ParishSoftAPIError(503, "x", "x"), source_claim=lease
     )
-    assert result.state == "retry_wait"
+    assert result.state == state
     return attempt.snapshot
+
+
+def refused_change(credential):
+    """A read refused because too much changed: when the worker refused it."""
+    failed_attempt(credential, DestructiveSourceChange("x"), "failed")
+    return (
+        OperationalLog.objects.filter(event="source_destructive_change")
+        .latest("created_at")
+        .created_at
+    )
 
 
 def status():
@@ -473,6 +485,42 @@ def test_a_failed_attempt_reads_failing_since_its_start(tmp_path):
     publish(credential)
     failed = failed_attempt(credential)
     assert status().connection == Connection("failing", failed.started_at)
+
+
+def test_a_refused_large_change_is_an_answer(tmp_path):
+    """ParishSoft answered a read refused because too much changed (#4152): the
+    line says so, also after an outage. A failure after it is an outage since
+    that failure, not since the refusal, until the next refusal; the data keeps
+    its age throughout. A report on an earlier moment knows no later refusal."""
+    credential, *_ = configured(tmp_path)
+    full = publish(credential)
+    gone = ParishSoftAPIError(404, "x", "x")
+    first = failed_attempt(credential, gone, "failed")
+    assert status().connection.state == "failing"
+    with transaction.atomic():
+        before = database_now()
+    refused_at = refused_change(credential)
+    found = status()
+    assert found.connection == Connection("working", refused_at)
+    assert found.data_as_of == full.started_at and found.failed_at is not None
+    with task_login(ServiceRole.WORKER), transaction.atomic():
+        assert data_age.data_age_at(database_now()).connection == found.connection
+        earlier = data_age.data_age_at(before).connection
+    assert earlier == Connection("failing", first.started_at)
+    outage = failed_attempt(credential, gone, "failed")
+    assert status().connection == Connection("failing", outage.started_at)
+    again = refused_change(credential)
+    assert again > refused_at
+    assert status().connection == Connection("working", again)
+    outage = failed_attempt(credential)
+    assert status().connection == Connection("failing", outage.started_at)
+
+
+def test_a_refused_first_load_is_an_answer(tmp_path):
+    """Before any data the line needs no earlier success to say it."""
+    credential, *_ = configured(tmp_path)
+    refused_at = refused_change(credential)
+    assert status().connection == Connection("working", refused_at)
 
 
 def test_a_refusal_before_calling_parishsoft_is_not_an_attempt(tmp_path):
