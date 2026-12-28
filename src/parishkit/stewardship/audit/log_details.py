@@ -296,6 +296,9 @@ REFUSAL_TEXT = {
     "change_waiting": gettext_lazy(
         "a change to the campaign's email was waiting to be applied"
     ),
+    "recipient_leaving": gettext_lazy(
+        "a change that takes the email's recipient away was waiting to be applied"
+    ),
     "send_stopped": gettext_lazy("the email's send was stopped"),
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"

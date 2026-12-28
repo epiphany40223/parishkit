@@ -950,13 +950,15 @@ class StewardshipAdapter(SessionAdapter):
         page again would not help, only a few seconds do. So is a resume that
         waits for something else to be done first, or a release of held messages
         that does (``resume_refused``, #4111, #4122), and a retry of a failed
-        email that waits for a change (``change_waiting``, #4122).
+        email that waits for a change (``change_waiting``, #4122) or whose
+        recipient one takes away (``recipient_leaving``, #4137).
         """
         codes = {
             "stale_page": "stale_version",
             "site_busy": "not_available",
             "resume_refused": "not_available",
             "change_waiting": "not_available",
+            "recipient_leaving": "not_available",
         }
         return codes.get(reason) or super().refusal_code(reason)
 

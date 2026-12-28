@@ -27,9 +27,11 @@ from .delivery_reads import (
     CHANGE_WAITS_FOR,
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
+    RECIPIENT_LEAVING_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
     overtaken_change,
+    recipient_leaving,
 )
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
 from .family_dispatch_grants import METADATA_FIELDS
@@ -93,6 +95,22 @@ class ChangePending(SendStopped):
         """The one refusal, with its closed reason."""
         UserFacingStale.__init__(self, text, reason="change_waiting")
         self.change = change
+
+
+class RecipientLeaving(SendStopped):
+    """A failed report email tried again although a change not applied yet takes its
+    recipient away (#4137): out of the report, off the Users page, or with the report.
+
+    That person must not get it, however long the change waits, and nothing can call
+    an email back. The report's other recipients' emails can be tried again. A
+    subclass of ``SendStopped``, so its own words are shown (HTTP 409).
+    """
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(
+            self, RECIPIENT_LEAVING_TEXT, reason="recipient_leaving"
+        )
 
 
 def refuse_overtaking(campaign_id, despite=None):
@@ -409,6 +427,13 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
+        # Nor a failed report email to somebody whom a waiting change takes out of the
+        # report (#4137). Read here as well as on the page, since the change may have
+        # been recorded after the page was drawn.
+        if action in CHANGE_WAITS_FOR and recipient_leaving(
+            message.pk, message.purpose
+        ):
+            raise RecipientLeaving()
         # Nor a failed one while a change to the campaign's email waits (#3734,
         # #4122). Settling one that is Not sure it arrived stays possible, also
         # by a resend: it may be what the change waits for.

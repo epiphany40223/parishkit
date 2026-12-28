@@ -17,6 +17,8 @@ from django.db import connection
 
 from parishkit.stewardship.accounts.models import AddressRule
 
+from .report_email_models import ReportEmailRecipient
+
 ADMINISTRATOR, STAFF = "administrator", "staff"
 
 
@@ -71,8 +73,9 @@ def frozen_cohort(values, configuration_id):
 
 
 def losing_recipients():
-    """The ids (text) of the reports that a change not applied yet takes a recipient
-    from: out of the report, or, as a user, out of its groups (#4129).
+    """The reports that a change not applied yet takes recipients from, by id (text),
+    each with those recipients' addresses: out of the report, or, as a user, out of
+    its groups (#4129).
 
     A person who was just removed must not get a report that somebody sends now,
     however long the change waits. None outside Production, where every report email
@@ -81,12 +84,33 @@ def losing_recipients():
     from parishkit.stewardship.accounts.change_waits import queued_documents
 
     if not _production():
-        return set()
+        return {}
     active, *changed = [_addresses(each) for each in queued_documents()] or [{}]
-    return {
-        report
+    lost = {
+        report: set().union(
+            *(addresses - after.get(report, set()) for after in changed)
+        )
         for report, addresses in active.items()
-        if any(addresses - after.get(report, set()) for after in changed)
+    }
+    return {report: addresses for report, addresses in lost.items() if addresses}
+
+
+def leaving_recipients(message_ids):
+    """Those of the report emails ``message_ids`` whose own recipient a change not
+    applied yet takes away (``losing_recipients``, #4137).
+
+    Such an email is not tried again; the report's other recipients' emails can be.
+    """
+    losing = losing_recipients()
+    if not losing:
+        return set()
+    rows = ReportEmailRecipient.objects.filter(outbox_id__in=message_ids).values_list(
+        "outbox_id", "address", "snapshot__preparation__definition_id"
+    )
+    return {
+        message
+        for message, address, report in rows
+        if address in losing.get(str(report), ())
     }
 
 

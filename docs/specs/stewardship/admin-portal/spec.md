@@ -11262,7 +11262,12 @@ again now are also refused while a change to the campaign's email
 change holds nothing back any more, the review warns of it instead, and Apply and
 Continue send every reviewed email without that change. Continue's own review
 refuses and warns in the same way for a change confirmed since the first review
-([#4122](https://github.com/epiphany40223/parishkit/issues/4122));
+([#4122](https://github.com/epiphany40223/parishkit/issues/4122)). They leave out a
+report email whose own recipient a waiting change takes away
+([`recipient_leaving`](#resolution-questions)): the review counts the others and says
+how many are left out and why, and with no other email it is refused. One whose
+recipient is removed after the review is skipped at Apply with that reason
+([#4137](https://github.com/epiphany40223/parishkit/issues/4137));
 the dialog says so, and closing it leaves the page as it was. A page
 selection holds at most one page (100 emails); Select all N matching has
 no such limit.
@@ -11723,6 +11728,7 @@ that applies:
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
+| `recipient_leaving` | A failed report email, or one that failed before it was sent, in Production; a change that is not applied yet takes its recipient out of the report or off the Users page, or deletes the report | A change that removes this recipient from the report or from Users, or deletes the report, is waiting to be applied, so this email is not sent again. |
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
@@ -11740,7 +11746,15 @@ again. Yes for a report's email says while a change waits that the change may
 cancel that email. This replaces the refusal of a report's
 email while any settings change was being applied, which had no limit
 ([#3734](https://github.com/epiphany40223/parishkit/issues/3734),
-[#4122](https://github.com/epiphany40223/parishkit/issues/4122)). `send_stopped`
+[#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+`recipient_leaving` has no such limit, since the person who was removed must not get
+the report, however long the change waits, and nothing can call an email back
+([#4137](https://github.com/epiphany40223/parishkit/issues/4137)). It goes by the
+email's own address, so the report's other recipients' emails can be tried again as
+above, and it is read before `change_waiting`. In Testing every report email goes to
+the Testing recipient, so there it doesn't apply. It is refused like `change_waiting`
+(409; `not_available` with the reason `recipient_leaving` on the command line), and
+like it never applies to an email that is Not sure it arrived. `send_stopped`
 applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
 whole send, so a resend would only be cancelled. The server refuses one
 too, with the same words (409; `stale_version` with the reason
@@ -11755,7 +11769,7 @@ plain text on the page and on the command line.
 `invitation_after_reminder` is refused the same way, with its own words
 and reason ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)):
 the Family is not owed that reminder. The
-others but `change_waiting` apply only after
+others but `recipient_leaving` and `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already

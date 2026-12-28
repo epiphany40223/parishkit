@@ -893,6 +893,13 @@ CHANGE_WAITING_TEXT = _(
     "email marked Not sure it arrived, wait until the change is applied, then try "
     "again."
 )
+# Why a failed report email is not tried again while a change that takes its own
+# recipient away waits to be applied, however long (#4137): its page's reason, a
+# bulk action's, and resolve_delivery's refusal.
+RECIPIENT_LEAVING_TEXT = _(
+    "A change that removes this recipient from the report or from Users, or deletes "
+    "the report, is waiting to be applied, so this email is not sent again."
+)
 # The warning once such a change is overdue, where the page can't name it: a
 # report's Send now dialog (#4129).
 CHANGE_OVERDUE_TEXT = _(
@@ -952,6 +959,7 @@ UNAVAILABLE_REASONS = {
         "to be open, campaign email not paused, up-to-date ParishSoft data, "
         "and no other email already covering this one."
     ),
+    "recipient_leaving": RECIPIENT_LEAVING_TEXT,
     "change_waiting": CHANGE_WAITING_TEXT,
 }
 
@@ -1023,6 +1031,16 @@ def overtaken_change(campaign_id, reader_id=None):
     from parishkit.stewardship.campaigns.models import Campaign
 
     return mail_change(Campaign.objects.get(pk=campaign_id), reader_id)
+
+
+def recipient_leaving(message_id, purpose):
+    """Whether a waiting change takes the recipient of this report email away
+    (``leaving_recipients``, #4137). Nothing is read for any other email."""
+    if purpose != "admin_report":
+        return False
+    from parishkit.stewardship.reports.report_email_cohort import leaving_recipients
+
+    return bool(leaving_recipients([message_id]))
 
 
 def retry_refusal(message):
@@ -1423,13 +1441,17 @@ def read_detail(message_id, parameters, actor=None):
     # Read only for an email that could be tried again otherwise, and for a report
     # that can be sent again, which the change may then cancel.
     held_back = CHANGE_WAITS_FOR.intersection(actions)
+    # Looked at first (#4137): once that change is applied, or overdue, the email is
+    # still not for this recipient.
+    leaving = bool(held_back) and recipient_leaving(message_id, message["purpose"])
     change = (
         overtaken_change(message["campaign_id"], actor)
-        if held_back or ("resend" in actions and message["purpose"] == "admin_report")
+        if (held_back and not leaving)
+        or ("resend" in actions and message["purpose"] == "admin_report")
         else None
     )
     change_holds = bool(held_back) and change is not None and not change.overdue
-    if change_holds:
+    if leaving or change_holds:
         actions = [action for action in actions if action not in CHANGE_WAITS_FOR]
     notes, notes_following = window.rows(
         DeliveryResolution.objects.filter(message_id=message_id)
@@ -1461,7 +1483,9 @@ def read_detail(message_id, parameters, actor=None):
     # or a reminder the Family skips (#2563), is the cause whatever the
     # admission said.
     refusal = (
-        "change_waiting"
+        "recipient_leaving"
+        if leaving
+        else "change_waiting"
         if change_holds
         else (
             "send_stopped"

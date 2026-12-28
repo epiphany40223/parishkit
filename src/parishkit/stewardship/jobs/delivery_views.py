@@ -95,7 +95,12 @@ from .delivery_reads import (
     with_user_links,
     with_waits,
 )
-from .delivery_resolution import ChangePending, SendStopped, resolve_delivery
+from .delivery_resolution import (
+    ChangePending,
+    RecipientLeaving,
+    SendStopped,
+    resolve_delivery,
+)
 from .models import TaskRun
 from .outbox_models import OutboxMessage
 from .recipient_models import RecipientRefusal
@@ -616,6 +621,11 @@ BULK_REFUSALS = {
         "(before it was sent), Failed (when it was sent) or Not sure it "
         "arrived. Then select again."
     ),
+    "recipient_leaving": _(
+        "Nothing was sent. A change that removes the recipient of each selected "
+        "email from its report or from Users, or deletes the report, is waiting to be "
+        "applied."
+    ),
     "selection": _(
         "The selected emails could not be read, or more than one page of "
         "them was selected, so nothing was changed. Close this, then select "
@@ -758,6 +768,8 @@ def _bulk(request):
             ),
             409,
         )
+    except RecipientLeaving:
+        return _bulk_answer(request, dict(refused="recipient_leaving"), 409)
     except (StaleRecordError, TaskRetryConflict, signing.BadSignature) as error:
         return _bulk_answer(request, dict(refused="changed"), 409, error)
     except SHARED_REFUSALS as error:
@@ -794,7 +806,8 @@ def _bulk_preview(request, actor):
     ``delivery_bulk.SELECTION_LIMIT``); Select all N matching posts
     ``scope=matching`` with the view's filters, and the emails are read
     again from them, refused when they mix kinds. An action that sends is refused
-    while a change to the campaign's email waits (``ChangePending``, #4122).
+    while a change to the campaign's email waits (``ChangePending``, #4122), and it
+    leaves out an email whose recipient a waiting change takes away (#4137).
     Runs inside the caller's transaction; returns ``delivery_bulk.preview``'s
     answer, with an overdue ``change`` to warn of.
     """
@@ -833,6 +846,7 @@ def _bulk_preview(request, actor):
         ids=ids,
         available=available,
         change=change and change.request_id,
+        without=delivery_bulk.leaving(kind, ids),
     )
     if change is not None and not change.overdue:
         raise ChangePending(change)

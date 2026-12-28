@@ -1880,9 +1880,12 @@ list, or once it is overdue a warning there, names the change and links its stat
 it stands last, so that a re-read that draws it moves no row. In Production one
 change has no such limit: while one that deletes this report, or takes a recipient
 out of it or off the Users page, is not applied, the report is not sent by hand,
-since that person would still get it and nothing can call an email back. In Testing
-every report email goes to the Testing recipient, so there that rule doesn't
-apply. The row's last send then shows the manual send, and
+since that person would still get it and nothing can call an email back. A failed
+email of a report is not tried again either while such a change takes its own
+recipient away ([`recipient_leaving`](../admin-portal/spec.md#resolution-questions),
+[#4137](https://github.com/epiphany40223/parishkit/issues/4137)). In Testing
+every report email goes to the Testing recipient, so there neither rule
+applies. The row's last send then shows the manual send, and
 the status line links its saved copy once it is made.
 
 ### Skip and unskip sends

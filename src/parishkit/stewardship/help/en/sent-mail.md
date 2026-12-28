@@ -155,6 +155,9 @@ Send again and Try again now wait while a change to the campaign's emails, their
 dates or the sender's settings is waiting to be applied, or the emails would go out
 without it. The message names the change.
 
+They leave out a report email if a waiting change removes its recipient from the
+report or from Users, or deletes the report. The message says how many.
+
 Each action shows how many emails it covers and asks for a note. Nothing
 changes until you confirm it. Each email is then checked on its own. One that
 changed since, or whose Family has answered, is skipped, and the page says why.
@@ -174,6 +177,10 @@ waiting to be applied, such as a corrected text. Its page names the change.
 Once that is applied, open the email's page again. If the change was to this
 email's own text or date, Families still owed it get the new one by themselves. If
 you can still choose Yes, send it again.
+
+A failed report email can't be sent again while a waiting change removes its
+recipient from the report or from Users, or deletes the report. After a removal, the
+emails to the report's other recipients still can.
 
 An email marked Not sure it arrived never waits for a change.
 

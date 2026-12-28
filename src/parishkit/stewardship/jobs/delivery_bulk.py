@@ -79,7 +79,7 @@ from parishkit.stewardship.storage import StaleRecordError, StorageInvariantErro
 from .delivery_admin import evidence_note
 from .delivery_metadata import PURPOSES, messages
 from .delivery_reads import UNAVAILABLE_REASONS, offered_actions, read_detail
-from .delivery_resolution import ChangePending, resolve_delivery
+from .delivery_resolution import ChangePending, RecipientLeaving, resolve_delivery
 from .delivery_resolution_models import DeliveryResolution
 from .outbox_models import OutboxEvent, OutboxMessage
 from .storage import TaskRetryConflict
@@ -359,7 +359,17 @@ def matching_ids(values, *, snapshot, actor, among):
     return [message_id for message_id in among if message_id in listed]
 
 
-def preview(actor_id, *, kind, ids, available, change=None):
+def leaving(kind, ids):
+    """Those of the selected emails that a waiting change takes the recipient of
+    away (``leaving_recipients``, #4137), for an action that sends."""
+    if kind not in RETRIES:
+        return set()
+    from parishkit.stewardship.reports.report_email_cohort import leaving_recipients
+
+    return leaving_recipients(ids)
+
+
+def preview(actor_id, *, kind, ids, available, change=None, without=frozenset()):
     """Bind the selected messages to a signed preview.
 
     ``ids`` are the selected message ids (a page's ticked rows, or every
@@ -373,7 +383,10 @@ def preview(actor_id, *, kind, ids, available, change=None):
     the review dialog asks for it, and Apply posts it
     (``load_preview``). ``change`` is the id of the overdue change that the review
     warns of (#4122): Apply sends every email without it, also those that it would
-    hold again by then.
+    hold again by then. ``without`` are the selected emails to leave out because
+    their recipient is ``leaving``: the review counts them apart
+    (``left_out``), and with no other email it is refused (``RecipientLeaving``).
+    One whose recipient is taken away after the review is skipped at Apply.
     """
     if kind not in KINDS:
         raise ValueError("Invalid bulk resolution choice.")
@@ -383,7 +396,9 @@ def preview(actor_id, *, kind, ids, available, change=None):
         raise NothingToResolve("No email qualifies for this action any more.")
     if any(available.get(message_id, {}).get("kind") != kind for message_id in ids):
         raise SelectionChanged("A selected email no longer qualifies.")
-    chosen = set(ids)
+    chosen = set(ids) - without
+    if not chosen:
+        raise RecipientLeaving()
     # The candidates' order (oldest first), whatever order the rows posted.
     items = [item for message_id, item in available.items() if message_id in chosen]
     counts = {}
@@ -404,6 +419,7 @@ def preview(actor_id, *, kind, ids, available, change=None):
     return dict(
         kind=kind,
         count=len(items),
+        left_out=len(ids) - len(items),
         purposes=[
             (purpose, counts[purpose]) for purpose in PURPOSES if purpose in counts
         ],
@@ -510,8 +526,8 @@ def skip_reason(message_id, kind, error):
     """
     from parishkit.stewardship.campaigns.family_send_stop import message_send_stopped
 
-    if isinstance(error, ChangePending):
-        return "change_waiting"
+    if isinstance(error, (ChangePending, RecipientLeaving)):
+        return error.refusal.reason
     try:
         with transaction.atomic():
             choices = read_detail(message_id, QueryDict())["choices"]

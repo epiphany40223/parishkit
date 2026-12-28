@@ -50,7 +50,7 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import operational_fanout
 from parishkit.stewardship.jobs.delivery_metadata import matching
 from parishkit.stewardship.jobs.delivery_reads import read_detail, read_listing
-from parishkit.stewardship.jobs.delivery_resolution import ChangePending
+from parishkit.stewardship.jobs.delivery_resolution import RecipientLeaving
 from parishkit.stewardship.jobs.delivery_states import DeliveryAction
 from parishkit.stewardship.jobs.dispatch import claim_hint, execute_hint
 from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
@@ -729,8 +729,8 @@ def test_an_edit_resends_only_to_those_who_did_not_get_it(live_response_service)
 
 
 def test_try_again_is_refused_until_a_change_is_applied(live_response_service, google):
-    """Between Apply and the change taking effect, which cancels the email,
-    nothing may set it going; the refusal says why."""
+    """Between Apply and the change taking effect, which deletes the report and so
+    cancels the email, nothing may set it going; the refusal says why (#4137)."""
     harness = live_response_service
     with campaign_clock(INSTANT):
         identifier, ids = stuck_report(harness)
@@ -738,7 +738,7 @@ def test_try_again_is_refused_until_a_change_is_applied(live_response_service, g
         assert post_change(admin, "delete", identifier).status_code == 302
         message = OutboxMessage.objects.get(pk=ids[0])
         keys = dict(general=None, public=None)
-        with pytest.raises(ChangePending, match="is waiting to be applied"):
+        with pytest.raises(RecipientLeaving, match="or deletes the report, is waiting"):
             resolve(harness, administrator(), message, "retry_unsent", **keys)
         assert shown(ids[0]) == "stuck"
         assert len(apply_requests(harness.service.store)) == 1

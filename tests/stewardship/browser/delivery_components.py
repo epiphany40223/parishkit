@@ -1074,6 +1074,13 @@ def email_components(now):
             ("note", "retry_failed"),
             dict(change=MailWait(known=False, earlier=made, overdue=True)),
         ),
+        # A failed report email whose recipient a waiting change takes away (#4137).
+        (
+            "/delivery-failed-leaving",
+            "permanent_failure",
+            ("note",),
+            dict(refusal="recipient_leaving"),
+        ),
         # Failed, and the Family has responded, so it is not sent again.
         (
             "/delivery-failed-responded",

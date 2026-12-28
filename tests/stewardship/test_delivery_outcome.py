@@ -463,6 +463,15 @@ def test_no_for_a_report_says_how_it_comes_again():
     assert "failed and not sent again" not in html
 
 
+def test_a_failed_report_to_a_removed_recipient_says_why_it_stays():
+    """Yes is unavailable with its reason; leaving it as failed stays (#4137)."""
+    html = panel(fixture_page("/delivery-failed-leaving"))
+    said = 'value="yes" disabled aria-describedby="reason-retry-recipient_leaving"'
+    assert said in html
+    assert "removes this recipient from the report or from Users" in html
+    assert 'id="answer-send_again"' not in html and 'id="answer-keep_failed"' in html
+
+
 def test_what_to_check_names_where_it_was_sent_and_when():
     """Not sure it arrived names the routed addresses, the type and the last
     attempt's time (browser-local)."""
