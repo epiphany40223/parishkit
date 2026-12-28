@@ -375,6 +375,8 @@ halts sending too; its
    refuses mail after sign-in shows only when mail is sent, so with
    `--send-to` the one smoke message tests that too. `unavailable` means an outage, a wrong server clock or a failure the
    check could not explain; treat it as the provider until shown otherwise.
+   Replace no key for it. Sending goes on by itself, unless System health says
+   that the mail sender is halted: then clear the halt once the check passes.
 3. Only when the admin console shows the delegation, mailbox and relay are fine and
    the check still says `invalid`, replace the service-account key, as
    [Replacing a provider credential](#replacing-a-provider-credential) below
