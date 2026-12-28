@@ -85,6 +85,7 @@ ODD_ANSWERS = {
 def answer_tokens(monkeypatch, *answers):
     """Let Google's token address give ``answers`` in turn, the last for good.
 
+    One is a status and a body, or the exception of a request that got none.
     The product's own HTTP session, google-auth and the classification all
     run; only the network and the key's signature are left out. Returns the
     addresses asked.
@@ -94,8 +95,12 @@ def answer_tokens(monkeypatch, *answers):
     def send(adapter, request, **kwargs):
         """One finished HTTP answer."""
         asked.append(request.url)
-        status, body = waiting.pop(0) if len(waiting) > 1 else waiting[0]
+        answer = waiting.pop(0) if len(waiting) > 1 else waiting[0]
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer
         response = requests.Response()
+        response.headers["Content-Type"] = "application/json; charset=utf-8"
         response.status_code, response.request = status, request
         response.url = request.url
         response.raw = io.BytesIO(body if isinstance(body, bytes) else body.encode())
