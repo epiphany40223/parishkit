@@ -26,6 +26,10 @@ What a row is, read with no schema change:
   still to review ends nothing yet. Each request's stage, its choice and
   "Family chose to continue" come from the code that owns them
   (``workflows.review.placement``, ``ministry_rule``, ``asked_again``).
+- **What an earlier form showed.** A Family that answers again after a leave
+  was Confirmed no longer has that Ministry on its form. The membership goes by
+  its request all the same (``left_before``, #4159), else nothing would tell that
+  ParishSoft has the Member in it again.
 - **A Member reported as moved or deceased.** The answer then has no Ministry
   part for them. Their memberships are kept once Staff Ignore the report, and
   wait like a leave while it is to review (``staying``, #4035).
@@ -67,7 +71,7 @@ A row's **Status** (``status_of``):
 
 The rows are read in Python, by the web login, from tables it already reads
 for the Family form (``responses/grants.py``): one read of the responses, one
-of their configurations, two of the requests to leave, up to three of the
+of their configurations, two of the Ministry requests, up to three of the
 Members reported gone, one of the rosters and one of the Members, the last
 two over every snapshot the responses were checked against and the current one.
 """
@@ -81,7 +85,7 @@ from functools import reduce
 from operator import or_
 from types import MappingProxyType
 
-from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Q, Subquery
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.active_roles import (
@@ -247,7 +251,9 @@ class Leave:
     it belongs to: the one that asked, or the latest when the parish added it.
     ``decided_at`` is when it was accepted, ``confirmed_at`` when a refresh
     Confirmed it, and ``undone_at`` when a response last undid it ("Family
-    chose to continue"), each None if never.
+    chose to continue"), each None if never. ``was_confirmed`` stays True once
+    Staff send a Confirmed one back, and ``joined_since`` is whether a newer
+    request to join the same Ministry stands.
     """
 
     request: Standing
@@ -255,6 +261,8 @@ class Leave:
     decided_at: object = None
     confirmed_at: object = None
     undone_at: object = None
+    was_confirmed: bool = False
+    joined_since: bool = False
 
     def undone(self, answer, stopped):
         """Whether the Family's ``answer``, a ``Response``, chose to continue.
@@ -453,8 +461,8 @@ def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True
     - Confirmed, and ParishSoft has them again: a newer request decides. With
       none, they stay if the Family has answered so since, on a form that held
       the membership for the coming period; else they came back. A newer join
-      needs no look: its form had the Member out, so only a later answer, which
-      kept the membership, gives it a row at all.
+      needs no look here: its form had the Member out, so the answer is a later
+      one, which kept the membership (``left_before`` skips the others).
     - Asked for in the answer, with no request about it: nobody decided it. An
       Edit that Staff took back leaves this, as does a fault (#3307).
     """
@@ -489,6 +497,32 @@ def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True
     return None if waiting else False
 
 
+def left_before(responses, answered, leaves):
+    """Memberships a Confirmed leave took off the Family's later forms (#4159).
+
+    ``{(Member, Ministry): response}``, the last one whose form still showed it:
+    the later ones say nothing of it. ``responses`` are one Family's, oldest
+    first. Only a leave a refresh has Confirmed counts, also once Staff sent it
+    back, so that the row stays while they decide it again; and none with a newer
+    join, which says why the Member is in the Ministry.
+    """
+    latest = responses[-1]
+    shown = answered.get(latest.form, {})
+    found = {}
+    for response in reversed(responses[:-1]):
+        for member in response.members:
+            for leave in leaves.get((latest.family_duid, member), ()):
+                key = (member, str(leave.request.now[1]))
+                if (
+                    leave.was_confirmed
+                    and not leave.joined_since
+                    and key not in shown
+                    and key in answered.get(response.form, {})
+                ):
+                    found.setdefault(key, response)
+    return found
+
+
 def held_on(membership, day):
     """Whether a ``Held`` (or None) still holds on ``day``, an end date being
     the first day it doesn't; without a ``day``, whether there is one."""
@@ -517,10 +551,11 @@ def kept_rows(
     roster by the roles that count now and by any role, and ``members_now``
     its Member records by DUID text. A Member the response does not answer for
     (moved out, deceased, added on the form) has no row, nor has a Ministry
-    they leave. ``commitment`` is the first day of the commitment period, which
-    a leave is dated for and a new membership must cover (``began_covered``),
-    and ``reports`` are ``read_reports``: a Member reported
-    gone who stays after all is judged by the last answer that had them.
+    they leave. A membership only an earlier form showed has one if its Confirmed
+    leave no longer holds (``left_before``). ``commitment`` is the first day of
+    the commitment period, which a leave is dated for and a new membership must
+    cover (``began_covered``), and ``reports`` are ``read_reports``: a Member
+    reported gone who stays after all is judged by the last answer that had them.
     ``refreshed`` is the current snapshot's refresh date, None if not recorded.
     Names are added later.
     """
@@ -531,15 +566,20 @@ def kept_rows(
     day = max(filter(None, (commitment, refreshed)), default=None)
     for responses in families:
         latest = responses[-1]
-        for (member, ministry), shown_then in answered.get(latest.form, {}).items():
+        earlier = left_before(responses, answered, leaves)
+        for member, ministry in (*answered.get(latest.form, {}), *earlier):
             person = (latest.family_duid, member)
             gone = member_gone(members_now.get(member), latest.family_duid)
             stays = type(latest.members.get(member)) is dict or staying(
                 reports.get(person, frozenset()), gone=gone
             )
-            if stays is False:
+            before = earlier.get((member, ministry))
+            if stays is False or (before and gone):
                 continue
-            answer = next((r for r in reversed(responses) if member in r.members), None)
+            answer = before or next(
+                (r for r in reversed(responses) if member in r.members), None
+            )
+            shown_then = answered[(before or latest).form][(member, ministry)]
             now = today.get((member, ministry))
             leaving = leave_of(
                 int(ministry),
@@ -635,17 +675,16 @@ def read_leaves(campaign_id, scope):
     """The ``Leave``s in ``scope``, by (Family DUID, Member DUID text).
 
     A withdrawn or replaced request says nothing any more. Two statements
-    whatever the number of rows: the requests with their Confirmed check, and
-    which of the accepted ones the Family undid (``asked_again``).
+    whatever the number of rows: the requests with their Confirmed check, joins
+    included for ``joined_since``, and which of the accepted leaves the Family
+    undid (``asked_again``).
     """
-    checks = RefreshCheck.objects.filter(
-        request_id=OuterRef("pk"), item_version=OuterRef("version"), outcome="confirmed"
-    )
-    rows = list(
+    checks = RefreshCheck.objects.filter(request_id=OuterRef("pk"), outcome="confirmed")
+    current = checks.filter(item_version=OuterRef("version"))
+    found = list(
         MinistryRequest.objects.filter(
             submission__campaign_id=campaign_id,
             entity_kind="member",
-            action="leave",
             **{f"submission__{name}": value for name, value in scope.answers.items()},
         )
         .exclude(state__in=MINISTRY_HISTORY)
@@ -653,10 +692,19 @@ def read_leaves(campaign_id, scope):
             family_duid=F("submission__family__family_duid"),
             family_version=F("submission__family_version"),
             confirmed_at=Subquery(
-                checks.order_by("created_at").values("created_at")[:1]
+                current.order_by("created_at").values("created_at")[:1]
             ),
+            was_confirmed=Exists(checks),
         )
     )
+    rows = [row for row in found if row.action == "leave"]
+    # The newest join of each Member and Ministry, as asked and as edited.
+    joins = {}
+    for row in found:
+        if row.action == "join":
+            for ministry in {row.ministry_duid, row.current_ministry_duid}:
+                key = (row.family_duid, row.entity_key, ministry)
+                joins[key] = max(row.family_version, joins.get(key, 0))
     accepted = [
         {"id": str(row.pk), "state": row.state}
         for row in rows
@@ -676,13 +724,17 @@ def read_leaves(campaign_id, scope):
             added=row.parish_added,
             confirmed=row.confirmed_at is not None,
         )
-        leaves.setdefault((row.family_duid, row.entity_key), []).append(
+        person = (row.family_duid, row.entity_key)
+        joined = joins.get((*person, row.current_ministry_duid), 0)
+        leaves.setdefault(person, []).append(
             Leave(
                 standing(row, stage),
                 row.family_version,
                 row.resolved_at,
                 row.resolved_at if old else row.confirmed_at,
                 undone.get(str(row.pk)),
+                old or row.was_confirmed,
+                joined > row.family_version,
             )
         )
     return leaves

@@ -357,6 +357,67 @@ def test_a_confirmed_leave_that_came_back_is_never_renewed(then, now, leaves, st
     assert row["status"] == status
 
 
+LEFT = {"was_confirmed": True, "confirmed_at": BEFORE}
+STAYS, LEAVES = {"join": [], "leave": []}, {"join": [], "leave": [4]}
+
+
+@pytest.mark.parametrize(
+    ("leaves", "end", "changes", "status"),
+    [
+        ([made("confirmed", **LEFT)], "2028-01-31", {}, LEAVE_TO_REVIEW),
+        ([made("confirmed", **LEFT)], "2027-01-31", {}, LEAVE_TO_REVIEW),
+        # Still out of the Ministry: the leave is done.
+        ([made("confirmed", **LEFT)], "out", {}, None),
+        # Sent back: to enter again, then open, then turned down.
+        ([made("accepted", was_confirmed=True)], "2028-01-31", {}, None),
+        ([made("open", was_confirmed=True)], "2027-01-31", {}, LEAVE_TO_REVIEW),
+        ([made("ignored", was_confirmed=True)], "2027-01-31", {}, TO_RENEW),
+        ([made("ignored", was_confirmed=True)], "2028-01-31", {}, RENEWED),
+        ([made("ignored", was_confirmed=True)], "out", {}, TO_RENEW),
+        # A newer join says why; a leave no refresh Confirmed is not looked for.
+        ([made("confirmed", joined_since=True, **LEFT)], "2028-01-31", {}, None),
+        ([made("ignored")], "2028-01-31", {}, None),
+        ([], "2028-01-31", {}, None),
+        # The Member left the Family, or the last answer reports that they did.
+        ([made("confirmed", **LEFT)], "2028-01-31", {"members_now": {}}, None),
+        ([made("confirmed", **LEFT)], "2028-01-31", {"last": {}}, None),
+        # A form between showed it, and the Family kept it or left again.
+        (
+            [made("confirmed", **LEFT)],
+            "2028-01-31",
+            {"middle": STAYS},
+            RENEWED,
+        ),
+        (
+            [made("confirmed", **LEFT), made("confirmed", version=2, **LEFT)],
+            "2028-01-31",
+            {"middle": LEAVES},
+            LEAVE_TO_REVIEW,
+        ),
+    ],
+)
+def test_a_membership_only_an_earlier_form_showed(leaves, end, changes, status):
+    """It goes by its leave, once Confirmed (#4159): the last form had no word
+    of it. ``changes`` are what the case has otherwise."""
+    last = changes.get("last", {"11": STAYS})
+    families = [response({"11": LEAVES})]
+    if "middle" in changes:
+        families.append(replace(response({"11": changes["middle"]}), version=2))
+    families.append(replace(response(last, snapshot="without"), version=3))
+    held = renewals.held([roster(end="2027-01-31")], frozenset())
+    now = {} if end == "out" else renewals.held([roster(end=end)], frozenset())
+    rows = renewals.kept_rows(
+        [families],
+        {families[0].form: held, families[-1].form: {}},
+        now,
+        now,
+        changes.get("members_now", HERE),
+        {(7, "11"): leaves},
+    )
+    assert [row["status"] for row in rows] == ([] if status is None else [status])
+    assert all(row["named_in"] == "without" for row in rows)
+
+
 def test_a_role_that_does_not_count_is_no_return():
     """The Member left, and ParishSoft keeps them in a role that doesn't count:
     the leave stays done, so there is no row (#4156)."""
