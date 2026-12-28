@@ -5312,8 +5312,9 @@ without scrolling. **Exception:** Home after a close while mail is paused
   line that reports a problem is a [status indicator](#status-indicators)
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for
-  someone's decision rather than a problem (notices to acknowledge, held
-  emails) is an information notice, with no state word or icon
+  someone's decision rather than a problem (new Ministry leaders to import,
+  notices to acknowledge, held emails) is an information notice, with no
+  state word or icon
   ([Home page](../admin-portal/spec.md#home-page)). The lines sit
   together in one compact row under the page heading, wrapping on a phone,
   and are left out when there is nothing to count. They are page-load

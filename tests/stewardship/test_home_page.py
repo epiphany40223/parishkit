@@ -61,6 +61,12 @@ def text(html, marker):
             "2 background tasks failed in the past 24 hours.",
         ),
         (
+            "new_leaders",
+            "data-home-new-leaders",
+            "1 new Ministry leader in ParishSoft can't sign in yet.",
+            "2 new Ministry leaders in ParishSoft can't sign in yet.",
+        ),
+        (
             "automation_pending",
             "data-home-automation",
             "1 automation notice to acknowledge.",
@@ -138,6 +144,21 @@ def test_a_stopped_send_stands_by_its_urgency(kind):
     assert html.count("data-home-stopped-send") == 1
     places = [html.index(f"data-home-{name}") for name in order]
     assert places == sorted(places)
+
+
+def test_new_leaders_are_information_that_leads_to_their_import():
+    """A parish may leave a leader out on purpose (#4064), so the line is no
+    warning: it comes after the warnings, first of what waits for a decision,
+    and links the tab that imports them. It alone draws the row."""
+    html = home(
+        {"ministry_catalog": gone(1), "new_leaders": 2, "automation_pending": 1}
+    )
+    assert '<li class="notice notice-info" data-home-new-leaders>' in html
+    assert '<a href="/admin/users/?tab=leaders">See Leaders to add</a>' in html
+    order = ("missing-ministries", "new-leaders", "automation")
+    places = [html.index(f"data-home-{name}") for name in order]
+    assert places == sorted(places)
+    assert 'class="home-alerts"' in home({"new_leaders": 1})
 
 
 def gone(count, campaign_id="c"):

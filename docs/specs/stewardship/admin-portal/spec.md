@@ -2255,8 +2255,9 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ParishSoft" links, with "See which", the panel of
    [Ministry catalog changes](#catalog-change-notice) lower on Home, only
    while the campaign's Ministries can still change
-   ([#3885](https://github.com/epiphany40223/parishkit/issues/3885)); "N
-   automation notices to acknowledge" links the
+   ([#3885](https://github.com/epiphany40223/parishkit/issues/3885)); "N new
+   Ministry leaders in ParishSoft can't sign in yet." links Leaders to add
+   (below); "N automation notices to acknowledge" links the
    notices on [Automation access](../admin-automation/spec.md) (each
    Administrator's own); and undecided held emails link
    [Held emails](#restore-release). An integration
@@ -2264,7 +2265,7 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, a campaign not live near its
    start, a stopped invitation, missing campaign Ministries, an unfinished key
-   switch) shows its state word and icon; the notices and
+   switch) shows its state word and icon; the new-leader, notices and
    held-email lines are information notices, with no state word or icon
    (#2757).
    **Not live near its start**
@@ -2315,6 +2316,36 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    - **Cost.** A campaign where no send was ever stopped costs Home no further
      query. With several stopped sends, the offer reads each until one can be
      sent.
+
+   **New Ministry leaders**
+   ([#4064](https://github.com/epiphany40223/parishkit/issues/4064)): "3 new
+   Ministry leaders in ParishSoft can't sign in yet." ("1 new Ministry leader
+   …"), with "See Leaders to add", which links
+   [that tab](#parishsoft-ministry-leaders-without-a-user), for those who may
+   import there.
+   - **Who counts.** A person on that tab whom a refresh brought there in the
+     past 7 days, the time for which Home shows
+     [Ministry catalog changes](#catalog-change-notice) too: every leader role
+     they hold in the campaign's Ministries became current in that time; or they
+     had no usable email before; or their email changed, and only the old one is
+     a user's, so that they no longer see their Ministries. A leader who gets
+     one more Ministry isn't new, nor is one whose role is only edited, such as
+     given an end date. A role with another start date is another role.
+   - **People, not rows.** Somebody who is a user by any of their addresses
+     isn't counted, though the tab keeps a row for the other address. Two
+     people who share an address count as two.
+   - **It ends** once they are imported, or by itself after the 7 days. The
+     site has no way to record that a leader is left out on purpose, and
+     the tab lists such a leader for good. A count of the whole tab would
+     then stand on Home every day, so the line tells of what is new and the
+     tab's own number keeps the total. For the same reason it is an
+     information line, never a warning.
+   - **Not counted:** leaders who come with a change of the campaign's
+     Ministries or leader roles, as the Administrator who makes it sees them on
+     the tab; and somebody whose Member or Family record became active again,
+     since their roles and address are older.
+   - **When.** In a draft, scheduled, open or closed campaign that asks about
+     Ministries.
 
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
@@ -2681,11 +2712,12 @@ the 24-hour count and the campaign Families with a response ride on the
 Responses statement; the days left are computed from the campaign's dates
 and the snapshot's clock; the failed-task line is one count where the list
 was one query; and the automation notice line is one count where the panel
-was two. The Ministries without a leader (#3801) are one count, read only
-when their fact may show. It reads the records itself rather than through
-the tab's function, whose audit event would be written at every view of
-Home; a PostgreSQL test holds the count to the tab. It turns JIT off first,
-for the rest of Home's snapshot, as the
+was two. The Ministries without a leader (#3801) and the new Ministry leaders
+(#4064) are one query, read only while the current campaign asks about
+Ministries. It reads the records itself rather than through the tabs'
+functions, whose audit events would be written at every view of Home;
+PostgreSQL tests hold both counts to their tabs. It turns JIT off first, for
+the rest of Home's snapshot, as the
 [leaders definition](../data/spec.md#ministry-leaders) does. Home no longer
 reads the unreachable-Family count or the off-site copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
@@ -12397,7 +12429,9 @@ case-insensitive, as sign-in matches). When several leader Members list one
 address, it is one row: the Member that the
 [Name default order](#name-from-parishsoft) puts first gives the Name and
 Member DUID, and Ministries led is the union, as their sign-in scope would
-be. Leaders with no usable email are not rows; a muted line under the table
+be. The tab has no way to leave somebody out for good;
+[Home](#home-page) counts only those who are new. Leaders with no usable email
+are not rows; a muted line under the table
 counts them, since they cannot sign in or be imported, and says that the
 Ministries page's [Leaders tab](#ministry-leaders-tabs) names them.
 
