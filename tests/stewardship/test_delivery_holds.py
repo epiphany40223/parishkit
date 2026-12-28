@@ -14,7 +14,7 @@ from parishkit.stewardship.jobs.family_mail_dispatch import (
 NOW = datetime(2026, 10, 9, 15, 0, tzinfo=UTC)
 
 
-def note(on_queue=False, **holds):
+def note(on_queue=False, paused=False, **holds):
     """Render the note for ``holds`` (None draws nothing)."""
     values = dict(
         halted=False,
@@ -28,7 +28,11 @@ def note(on_queue=False, **holds):
     )
     return render_to_string(
         "stewardship/delivery-holds.html",
-        {"holds": values | holds if holds else None, "on_queue": on_queue},
+        {
+            "holds": values | holds if holds else None,
+            "on_queue": on_queue,
+            "paused": paused,
+        },
     )
 
 
@@ -116,3 +120,12 @@ def test_the_mail_queue_names_its_own_columns():
     assert "counted below as Queued or Waiting to retry" in html
     assert "show below as Still sending" not in html
     assert "show below as Still sending" in note(throttled=2)
+
+
+def test_the_mail_queue_names_paused_while_mail_is_paused():
+    """A pause moves waiting emails to the Paused tile, so the note names it, and
+    only then; Sent mail's words stay (#4111)."""
+    html = note(on_queue=True, paused=True, throttled=2)
+    assert "counted below as Paused, Queued or Waiting to retry." in html
+    assert "Paused" not in note(on_queue=True, throttled=2)
+    assert "show below as Still sending" in note(paused=True, throttled=2)
