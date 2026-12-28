@@ -14,9 +14,11 @@ from uuid import uuid4
 import pytest
 from django.db import connection, connections
 
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole, ValkeyConfiguration
 from parishkit.stewardship.jobs import family_mail_builds, family_mail_bulk
 from parishkit.stewardship.jobs.broker import HINT_TASK, build_broker
+from parishkit.stewardship.jobs.dispatch import claim_hint
 from parishkit.stewardship.jobs.family_mail_tasks import TASK_TYPE as PREPARE
 from parishkit.stewardship.jobs.family_mail_tasks import preparation_handler
 from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
@@ -26,12 +28,14 @@ from parishkit.stewardship.jobs.operational_fanout import fanout_handler
 from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
 from parishkit.stewardship.jobs.operational_storage import record_observation
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.scanning import RecentHints
 from parishkit.stewardship.jobs.scheduler import (
     scan_newest,
     scan_once,
     scheduler_session,
 )
+from parishkit.stewardship.jobs.storage import change_run
 from parishkit.stewardship.jobs.waiting_jobs import preparing as preparation_due
 from parishkit.stewardship.jobs.waiting_jobs import waiting
 from parishkit.stewardship.reports.directories import DirectoryQuery
@@ -126,6 +130,43 @@ def take(handlers, run_id):
     connections.close_all()
 
 
+def behind(statement, *values):
+    """Change the database from another connection, as somebody else would."""
+    other = connections["default"].copy(alias="somebody-else")
+    try:
+        with other.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+            cursor.execute("SET session_replication_role = replica")
+            cursor.execute(statement, values)
+    finally:
+        other.close()
+
+
+def claimed(handlers, task, lease):
+    """A worker took this job; its lease ends ``lease`` from now."""
+    with task_login(ServiceRole.WORKER, exact=True):
+        assert claim_hint(
+            task.pk, queue=WorkQueue.GENERAL, worker_id=uuid4(), handlers=handlers
+        )
+    behind(
+        "UPDATE stewardship_task_run SET lease_expires_at=clock_timestamp()+%s"
+        " WHERE id=%s",
+        lease,
+        task.pk,
+    )
+
+
+def actions(task):
+    """What happened to one Task, in order, without its worker's own steps."""
+    return [
+        action
+        for action in TaskRunEvent.objects.filter(run=task)
+        .order_by("version")
+        .values_list("action", flat=True)
+        if action not in {"heartbeat", "progress"}
+    ]
+
+
 def first_preparation(hints):
     """The first hint of a preparation, as the worker meets it."""
     kinds = dict(TaskRun.objects.values_list("pk", "task_type"))
@@ -181,15 +222,11 @@ def test_an_export_asked_for_during_a_preparation_runs_before_the_next_batch(
     def build(task_id, **options):
         """Somebody asks for the export while the first batch is built."""
         if not built:
-            other = connections["default"].copy(alias="asking")
-            with other.cursor() as cursor:
-                cursor.execute("RESET SESSION AUTHORIZATION")
-                cursor.execute("SET session_replication_role = replica")
-                cursor.execute(
-                    "UPDATE stewardship_task_run SET not_before=%s WHERE id = ANY(%s)",
-                    [due_at, names],
-                )
-            other.close()
+            behind(
+                "UPDATE stewardship_task_run SET not_before=%s WHERE id = ANY(%s)",
+                due_at,
+                names,
+            )
         built.append(task_id)
         return real(task_id, **options)
 
@@ -271,6 +308,74 @@ def test_a_job_that_cannot_run_is_tried_once_and_the_preparation_goes_on(
     assert task.state == ("queued" if fault == "refused" else "running")
     assert finished() == [PREPARE] * (EXTRA + 1)
     assert OutboxMessage.objects.filter(purpose="initial").count() == EXTRA + 1
+
+
+@pytest.mark.parametrize("state", ["running", "abandoned"])
+def test_a_job_whose_worker_died_runs_again_during_the_preparation(
+    preparing, monkeypatch, state
+):
+    """It is recovered in a turn, waits as ever, and runs in a later turn.
+
+    A job whose worker lives is left alone (#4121).
+    """
+    harness, root = preparing
+    handlers = registry(harness, root)
+    dead, alive = export(harness), alert()
+    claimed(handlers, dead, timedelta(seconds=-1))
+    claimed(handlers, alive, timedelta(minutes=10))
+    if state == "abandoned":
+        dead.refresh_from_db()
+        with task_login(ServiceRole.WORKER, exact=True), work_transaction():
+            change_run(
+                run_id=dead.pk,
+                action="lease_expired",
+                expected_version=dead.version,
+                actor_id=None,
+                correlation_id=dead.correlation_id,
+                admit=handlers[EXPORT].admit,
+            )
+    alive.refresh_from_db()
+    waits = []
+    real = family_mail_builds.build_preparation
+
+    def build(task_id, **options):
+        """Half a minute passes for the recovered export during one email."""
+        row = TaskRun.objects.get(pk=dead.pk)
+        if row.state == "retry_wait" and not waits:
+            waits.append((row.not_before - row.updated_at).total_seconds())
+            behind(
+                "UPDATE stewardship_task_run SET not_before=clock_timestamp()"
+                " WHERE id=%s",
+                dead.pk,
+            )
+        return real(task_id, **options)
+
+    monkeypatch.setattr(family_mail_builds, "build_preparation", build)
+    # The preparation's handler takes the function above when it is made.
+    handlers = registry(harness, root)
+    take(handlers, first_preparation(published(harness.service.store)))
+    assert len(waits) == 1 and 29 < waits[0] < 31
+    recovered = ["claim", "lease_expired", "recovery_retry"]
+    assert actions(dead)[-5:] == [*recovered, "claim", "complete"]
+    assert finished()[-1] == PREPARE
+    version = alive.version
+    alive.refresh_from_db()
+    assert (alive.state, alive.version) == ("running", version)
+    prepared_once()
+
+
+def test_a_job_that_always_kills_its_worker_ends_failed(preparing):
+    """The fifth lost lease is the last: no turn starts it again."""
+    harness, root = preparing
+    handlers = registry(harness, root)
+    task = export(harness)
+    claimed(handlers, task, timedelta(seconds=-1))
+    behind("UPDATE stewardship_task_run SET attempt=5, fence=5 WHERE id=%s", task.pk)
+    handlers[EXPORT] = replace(handlers[EXPORT], execute=pytest.fail)
+    take(handlers, first_preparation(published(harness.service.store)))
+    assert actions(task)[-2:] == ["lease_expired", "recovery_fail"]
+    assert finished() == [PREPARE] * (EXTRA + 1)
+    prepared_once()
 
 
 def test_the_lookup_sees_its_own_queue_only(preparing):

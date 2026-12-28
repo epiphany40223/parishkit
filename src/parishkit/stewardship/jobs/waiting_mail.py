@@ -25,6 +25,12 @@ to turn: forty older leader emails don't hold up a receipt. One that is refused
 (its sender is paused, say) is left alone for ``REFUSED_SECONDS``, so it can't
 keep the others from their turn.
 
+**An email whose process died** after the claim is due too, once its lease has
+ended (#4121). A turn recovers it by the rules of its own hint
+(``dispatch.recover_hint``): one never handed over goes out in a later turn,
+after the usual wait and within its usual attempts; one that the provider may
+have is recorded as uncertain. The drained kinds wait for their own hints.
+
 ``Turns`` holds these rules. The preparation of the invitations gives the other
 jobs of its queue their turns by the same rules (#4114, jobs/waiting_jobs.py).
 """
@@ -32,6 +38,8 @@ jobs of its queue their turns by the same rules (#4114, jobs/waiting_jobs.py).
 from time import monotonic
 
 from django.db import connection
+
+from .dispatch import DUE_SQL
 
 # Most seconds the other emails take before a batch, plus the last one's own
 # time (a helper gets at most 30 s).
@@ -47,7 +55,7 @@ UNPAID_SECONDS = 120
 # now (``family_address_retry``) belongs to the invitation or reminder itself
 # and waits with it. The setup wizard's test (``setup_mail_test``) may wait two
 # minutes for its key, and no campaign can be sending before the setup is done.
-WAITING_SQL = """
+WAITING_SQL = f"""
 SELECT t.id, coalesce(m.purpose, t.task_type) AS kind,
   row_number() OVER (
     PARTITION BY coalesce(m.purpose, t.task_type) ORDER BY t.not_before, t.id
@@ -55,10 +63,11 @@ SELECT t.id, coalesce(m.purpose, t.task_type) AS kind,
 FROM stewardship_task_run t
 LEFT JOIN stewardship_outbox_message m
   ON t.task_type = 'outbox_delivery' AND m.id = t.domain_request_id
-WHERE t.state IN ('queued', 'retry_wait') AND t.not_before <= clock_timestamp()
+WHERE {DUE_SQL}
   AND (t.task_type = 'campaign_mail_test'
-    OR (t.task_type = 'outbox_delivery' AND m.state IN ('pending', 'retry_wait')
-      AND m.purpose <> ALL(%s)))
+    OR (t.task_type = 'outbox_delivery' AND m.purpose <> ALL(%s)
+      AND (m.state IN ('pending', 'retry_wait')
+        OR t.state IN ('abandoned', 'running'))))
   AND t.id <> ALL(%s::uuid[])
 ORDER BY place, t.not_before, t.id
 LIMIT %s
@@ -82,8 +91,8 @@ class Turns:
 
     The others are emails in a mail process and jobs in the general worker.
     ``lookup(drained, left)`` finds the due ones, as ``waiting`` does.
-    ``run(run_id)`` runs one Task by the ordinary path and says whether it
-    ran; it reports its own errors. ``failed(error)`` reports a lookup that
+    ``run(run_id)`` runs or recovers one Task by the ordinary path and says
+    whether it did; it reports its own errors. ``failed(error)`` reports a lookup that
     failed (all from ``broker.turns_beside``).
     """
 

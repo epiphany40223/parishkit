@@ -123,6 +123,18 @@ def test_queued_export_behind_a_refresh_names_it_and_its_start():
     assert "data-live-pending" in html
 
 
+@pytest.mark.parametrize("state", ["retry_wait", "abandoned"])
+def test_an_export_that_is_tried_again_is_no_failure(state):
+    """The page keeps watching, and offers Cancel but no Retry (#4121)."""
+    html = _export(state, None)
+    assert "Trying again in a moment" in html and "data-live-pending" in html
+    assert 'id="export-cancel"' in html and 'id="export-retry"' not in html
+    assert "The file could not be created" not in html
+    failed = _export("failed", None)
+    assert "The file could not be created" in failed
+    assert 'id="export-retry"' in failed and "data-live-pending" not in failed
+
+
 def test_queued_export_with_nothing_named_ahead_gives_the_generic_reason():
     """Other queued-behind cases say so plainly, with the time waited."""
     html = _export("queued", QueueWait(QUEUED, "12 seconds ago"))

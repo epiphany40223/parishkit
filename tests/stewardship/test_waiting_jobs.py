@@ -67,6 +67,30 @@ def test_a_job_has_its_own_style_and_leaves_no_session_behind(monkeypatch):
         assert (dates._resolver.get(), design_tokens._lent.get()) == drain
 
 
+@pytest.mark.parametrize("queue", [WorkQueue.MAIL, WorkQueue.GENERAL])
+def test_a_task_that_did_not_run_is_recovered(monkeypatch, queue):
+    """Only then, and not once the process is told to stop (#4121)."""
+    stop, recovered = Event(), []
+    monkeypatch.setattr(broker, "execute_hint", lambda *args, **options: ran)
+    monkeypatch.setattr(
+        broker,
+        "recover_hint",
+        lambda run_id, **options: recovered.append(run_id) or found,
+    )
+    monkeypatch.setattr(
+        "parishkit.stewardship.jobs.connection_reuse.release", lambda: None
+    )
+    ran, found, task = True, True, uuid4()
+    assert broker.run_waiting(queue, {}, stop, task) and recovered == []
+    ran = False
+    assert broker.run_waiting(queue, {}, stop, task) and recovered == [task]
+    found = False
+    assert not broker.run_waiting(queue, {}, stop, task)
+    stop.set()
+    assert not broker.run_waiting(queue, {}, stop, task)
+    assert recovered == [task] * 2
+
+
 @pytest.mark.parametrize("job", [60, 300])
 def test_a_long_job_is_paid_back_before_the_next_one(job):
     """The preparation keeps about half of the time, and no job is cut off."""

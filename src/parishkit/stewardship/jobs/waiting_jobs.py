@@ -20,19 +20,19 @@ are not in this queue: they have their own, and mostly their own process.
 
 from django.db import connection
 
-from .dispatch import _CLAIMABLE
+from .dispatch import _CLAIMABLE, DUE_SQL
 from .models import TaskRun
 
 # Most jobs one turn looks at: enough for one of every kind there is.
 TURN_JOBS = 40
 
-WAITING_SQL = """
-SELECT id, task_type,
-  row_number() OVER (PARTITION BY task_type ORDER BY not_before, id) AS place
-FROM stewardship_task_run
-WHERE state IN ('queued', 'retry_wait') AND not_before <= clock_timestamp()
-  AND task_type = ANY(%s) AND id <> ALL(%s::uuid[])
-ORDER BY place, not_before, id
+WAITING_SQL = f"""
+SELECT t.id, t.task_type,
+  row_number() OVER (PARTITION BY t.task_type ORDER BY t.not_before, t.id) AS place
+FROM stewardship_task_run t
+WHERE {DUE_SQL}
+  AND t.task_type = ANY(%s) AND t.id <> ALL(%s::uuid[])
+ORDER BY place, t.not_before, t.id
 LIMIT %s
 """
 

@@ -2613,6 +2613,13 @@ lease expiry.
     Often there is time for only one, so the kind that went longest ago comes
     first, also from one batch to the next: many emails of one kind don't
     hold up another. One that is refused is left alone for a minute.
+  - Such an email whose process died after the claim is recovered in a turn
+    once its lease has ended, by the rules of its own hint
+    ([#4121](https://github.com/epiphany40223/parishkit/issues/4121)). One
+    never handed over goes out in a later turn, after the usual wait and
+    within its usual attempts (a template's test email is not retried). One
+    that the provider may have becomes `delivery_unknown` and is never sent
+    again. An email of the kind being sent still waits for its own hint.
   - They may take as long as the batches took, at most 30 seconds at a time;
     the email that uses this up is finished. So the invitations keep about
     half of each consumer's time, however many receipts are waiting, and a
@@ -2639,16 +2646,21 @@ lease expiry.
     does a second preparation. Where one process takes both queues, they wait
     for the preparation as before.
   - A job is never cut off to end a turn: its own time limits apply, and its
-    lease renewal keeps the process alive. A long one is paid back: the next
-    turn comes only when the batches have run about as long. So a preparation
-    takes about twice as long at most, plus the last job.
+    lease renewal keeps the process alive. A long one is paid back, unless it
+    ended the process: the next turn comes only when the batches have run
+    about as long. So a preparation takes about twice as long at most, plus
+    the last job.
   - While a preparation is due, a job whose own hint is read counts too: it
     uses up the same share, and while the batches are owed time it is left
     for a later turn or its next hint. If no batch comes for 2 minutes,
     because every preparation is held, such jobs run freely until one does.
   - The oldest job of each kind goes first. One that is refused is logged and
-    left alone for a minute. One that breaks off after its claim is logged,
-    and waits for its lease to end and then for its own hint.
+    left alone for a minute. One that breaks off after its claim is logged
+    and, once its lease has ended, recovered in a turn, with the usual waits
+    and limits of its retries. So one job that ends the process each time
+    can't stop the preparation: batches run until its lease and its wait are
+    over. Several such jobs can delay it, since a new process starts with a
+    turn. A preparation whose own worker died still waits for its own hint.
 - **Mailbox key changes.** While the Workspace mailbox key is being
   replaced, or the key a batch would use does not match, a send batch leaves
   every message to the per-task path.

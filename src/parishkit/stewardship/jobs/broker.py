@@ -438,8 +438,9 @@ def turns_beside(consumed, handlers, stop):
 
 
 def run_waiting(queue, handlers, stop, run_id):
-    """Run one Task beside a drain, as its own hint would; whether it ran.
+    """Run or recover one Task beside a drain, as its own hint would.
 
+    Returns whether it did either; if not, the Task is left alone for a while.
     A failure is this Task's own and never ends the drain it runs in. A fatal
     one stops the process as ever; ``stop_consumer`` then names the hinted
     Task, so this one is named here.
@@ -451,14 +452,17 @@ def run_waiting(queue, handlers, stop, run_id):
         # A mail process keeps the style it read before the drain, since
         # nothing may be read once a send is recorded. A job gets its own, as
         # after a hint: the drain may have begun before a settings change.
+        options = dict(queue=queue, worker_id=uuid4(), handlers=handlers)
         with parish_style() if general else nullcontext():
-            ran = execute_hint(
-                run_id, queue=queue, worker_id=uuid4(), handlers=handlers, stop=stop
-            )
+            done = execute_hint(run_id, **options, stop=stop)
+            if not done and not (stop is not None and stop.is_set()):
+                # Its worker died after the claim (#4121), or another process
+                # has it by now: only the locked row decides.
+                done = recover_hint(run_id, **options)
         if general:
             # What a job set for its database session ends with it.
             connection_reuse.release()
-        return ran
+        return done
     except FATAL_FAILURES as error:
         emit_failure(error, level=logging.CRITICAL, name_class=True, task_id=run_id)
         raise
