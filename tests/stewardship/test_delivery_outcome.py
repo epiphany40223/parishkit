@@ -390,6 +390,34 @@ def test_no_says_what_still_sends_an_invitation_or_reminder(
     assert ("failed and not sent again; no address" in html) is not goes_again
 
 
+@pytest.mark.parametrize(
+    ("purpose", "refusal", "way_out"),
+    [
+        ("initial", None, "“Yes”: at worst, this Family gets the email twice."),
+        ("reminder", None, "If a corrected text waits, pause mail first"),
+        ("receipt", None, "“Yes”: at worst, this Family gets the email twice."),
+        ("initial", "send_stopped", "“No”: Send to the rest emails this Family too"),
+        ("reminder", "family_responded", "“No”: this Family has answered"),
+        ("initial", "campaign_ended", None),
+        ("admin_report", None, None),
+    ],
+)
+def test_cannot_tell_yet_names_the_way_out_when_others_wait(purpose, refusal, way_out):
+    """Beside "I can't tell yet" a Family email's page says when to answer
+    "It was not sent" all the same (#4113): then Yes, or No for a stopped
+    send or a Family that has answered. No other email's page does."""
+    html = unknown_panel(purpose, refusal)
+    assert html.count("It stays Not sure it arrived.") == 1
+    assert ("Leave it so, unless" in html) is (way_out is not None)
+    assert way_out is None or way_out in html
+
+
+def test_cannot_tell_yet_of_a_leader_email_names_no_way_out():
+    """The decision (#4113) is about a Family's email."""
+    html = panel(fixture_page("/delivery-leader"))
+    assert "It stays Not sure it arrived.<" in html
+
+
 def test_what_to_check_names_where_it_was_sent_and_when():
     """Not sure it arrived names the routed addresses, the type and the last
     attempt's time (browser-local)."""

@@ -424,7 +424,8 @@ send, use **Send a test to me** on a report email, which is refused while mail
 is paused), and the **Still sending (queued)**
 and **Still sending (waiting to retry)** lists on the deliveries page are no
 longer growing and their messages move on as their due times pass. Do not resend by hand outside the
-portal, and do not resolve a `delivery_unknown` message without evidence. The
+portal, and do not resolve a `delivery_unknown` message without evidence, but for the
+[one exception](#messages-in-delivery_unknown) in step 2 there. The
 [gate round 3 ledger](stewardship-gate-round3-fixes-reviews.md) records how
 this procedure was checked against the code.
 
@@ -999,7 +1000,20 @@ the top what happened and what to check, and asks one question
        **Send to the rest**.
    - **I can't tell yet** → **Save note**: the message stays unresolved,
      blocks schedule edits for its occurrence and stays listed until you
-     answer again.
+     answer again. Leave it so until somebody can look in the email log.
+     The one exception, for an email to a Family: mail is paused or halted,
+     or a corrected text waits, and nobody can tell. The message then
+     blocks the resume (in Production), the clearing of the halt or the new
+     text, and so every other Family. If a corrected text waits, pause mail
+     first, or the old text can go out. Then answer **It was not sent** and
+     **Yes**: at worst that one Family gets the email twice. Write in the
+     note that nobody could tell
+     ([#4113](https://github.com/epiphany40223/parishkit/issues/4113)).
+     Where **Yes** is unavailable because the send was stopped, the same
+     holds with **No**, also when the message only holds up **Send to the
+     rest**: that then emails this Family too, at worst a second time. Where
+     the Family has answered, **No** sends nothing and frees the others. For
+     any other reason, look in the email log.
 3. An answer the rules do not allow now is shown unavailable with its
    reason (for example "The Family has already responded" or "Campaign
    email is paused"); choose another answer. The per-kind rules for

@@ -13,7 +13,8 @@ specs:
 ---
 
 While emails go out, never restart or update the site. Never record an email as
-not sent unless Google's email log shows it: a Family could get it twice.
+not sent unless Google's email log shows it: a Family could get it twice. The one
+exception is under "Not sure it arrived" below.
 
 Print this page before the campaign, with your IT person's phone number on it.
 When you call, read out what the page says, word for word.
@@ -93,7 +94,14 @@ Family gets no reminder.
    Yes to "Send it again?". If you choose No, the Family doesn't get it, unless
    the email's text is corrected or you choose
    [Send to the rest](help:mail-queue#stop).
-   If you can't tell, leave it.
+5. If nobody can tell, leave it, unless mail is paused or halted, a corrected text
+   waits, or you need Send to the rest: this email then holds up the others. For a
+   corrected text, pause mail first, or the old text can go out. Answer "It was
+   not sent", then Yes. At worst, the Family gets the email twice.
+6. If you can't choose Yes, the page says why. For a stopped send, choose No: Send
+   to the rest then emails this Family too. If the Family has answered, choose No:
+   it needs no more email. For any other reason, or if the email isn't to a
+   Family, call your IT person.
 
 If there are many, call your IT person first. For those that Google's log shows
 never went out, choose **Record as not sent** on [Sent mail](page:deliveries).

@@ -11537,7 +11537,20 @@ accept and confirm_unsent only, as for a chosen-Family test).
       [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
       or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
   - "I can't tell yet": "What have you checked so far?" → **Save note**
-    (`note`); the email stays Not sure it arrived.
+    (`note`); the email stays Not sure it arrived. For an email to a Family
+    whose Yes is available, the answer says to leave it so, unless mail is
+    paused or halted or a corrected text waits, which this email then holds
+    up for every other Family: then "It was not sent" and Yes, at worst a
+    second copy for that one Family (the Administrator's decision,
+    [#4113](https://github.com/epiphany40223/parishkit/issues/4113)). If a
+    corrected text waits, mail is paused first: Yes makes the email again
+    with the text in use, which could go out before the change is applied.
+    Where Yes is unavailable because the send was stopped, it names No
+    instead, also when only Send to the rest is held up, since that emails
+    the Family too; where the Family has answered, No sends nothing. For
+    every other reason it says only that the email stays Not sure it
+    arrived. The page reads neither the halt nor the waiting changes for
+    these sentences.
 - **Failed** asks "Send it again?":
   - Yes: "Why send it again?" → **Send it again** (`retry_failed`). The
     email gets its
