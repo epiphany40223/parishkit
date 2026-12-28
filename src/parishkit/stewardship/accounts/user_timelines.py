@@ -95,7 +95,7 @@ SESSION_WORDS = {
     "admin_step_up": _("Confirmed Google sign-in again"),
     "admin_reauthenticated": _("Earlier session ended"),
     "admin_logout": _("Signed out"),
-    "admin_timeout": _("Signed out after inactivity"),
+    "admin_timeout": _("Session timed out"),
     "admin_revoked": _("Session ended"),
     "admin_privileges_changed": _("Session replaced"),
     "admin_login_refused": _("Sign-in refused"),

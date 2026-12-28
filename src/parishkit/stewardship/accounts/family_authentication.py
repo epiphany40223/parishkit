@@ -656,11 +656,17 @@ def authenticated_family(
         if (
             keepalive
             and row.last_keepalive_at is not None
+            # A later one was recorded before the clock was set back (#4106).
+            and row.last_keepalive_at <= now
             and now < row.last_keepalive_at + timedelta(minutes=5)
         ):
             keepalive = False
         if activity or keepalive:
-            row.last_activity_at = now
+            # Activity never precedes the sign-in. When the server's clock was
+            # set back to before it (#4106), the stored instant stays and the
+            # Family's open form goes on, within the limits it had.
+            if now >= row.authenticated_at:
+                row.last_activity_at = now
             if keepalive:
                 row.last_keepalive_at = now
             row.version += 1

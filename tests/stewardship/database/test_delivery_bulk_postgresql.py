@@ -206,7 +206,12 @@ def test_record_as_not_sent_reviews_the_selection_then_skips_what_changed(
     shown = outgoing(browser, action="continue", preview=resumed, note=NOTE)
     assert shown.status_code == 200
     assert shown.context["review"] | dict(token=None) == dict(
-        kind="confirm_unsent", count=1, token=None, note=NOTE, continuing=True
+        kind="confirm_unsent",
+        count=1,
+        token=None,
+        note=NOTE,
+        continuing=True,
+        change=None,
     )
     refused(
         outgoing(browser, action="continue", preview=resumed, note="Other"),

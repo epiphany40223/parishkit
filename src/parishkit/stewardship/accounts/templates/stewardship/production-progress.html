@@ -17,7 +17,8 @@
   stewardship-go-live.css);
   the preview compared with the preparation outcomes is in a disclosure.
   A scheduled campaign says when it starts and, until then, when its
-  invitation goes out (#4019), and offers Cancel go-live,
+  invitation goes out (#4019), or that it waits while mail is paused
+  (#4146), and offers Cancel go-live,
   which opens the review dialog, while the start has not passed and live
   delivery is not paused.
 
@@ -65,11 +66,11 @@
 </dl></section>{% endfor %}
 </details>
 {% elif state == 'scheduled' %}<p data-production-start>{% translate "Scheduled to start" %} <time data-local-instant datetime="{{ campaign.active_configuration.starts_at|instant }}">{{ campaign.active_configuration.starts_at|instant }}</time>. {% translate "Emails follow the mail schedules from then." %}</p>
-{% include "stewardship/planned-invitation.html" with at=invitation_at only %}
+{% include "stewardship/planned-invitation.html" with at=invitation_at held=invitation_held only %}
 {% if cancel_unavailable == 'paused' %}{% url 'admin:delivery_control' as controls_url %}<p data-production-cancel-unavailable="paused">{% translate "Cancel go-live isn't available while live mail delivery is paused. To cancel, resume mail first on" %} <a href="{{ controls_url }}">{% translate "Pause and resume mail" %}</a>.</p>{% elif cancel_unavailable == 'started' %}<p data-production-cancel-unavailable="started">{% translate "The start time has passed, so go-live can no longer be cancelled." %}</p>{% endif %}
 {% elif state == 'closed' %}<p>{% translate "The campaign has closed. Its mail and responses stay in their reports." %}</p>
 {% else %}<p>{% translate "This campaign was confirmed before its start date, so its mail follows the normal mail schedules. There is no initial mail to prepare here. For delivery, see" %} <a href="{{ outgoing_url }}">{% translate "Sent mail" %}</a>.</p>
-{% include "stewardship/planned-invitation.html" with at=invitation_at only %}
+{% include "stewardship/planned-invitation.html" with at=invitation_at held=invitation_held only %}
 {% endif %}
 </section>
 <div class="campaign-step-actions go-live-actions production-actions" data-production-actions>

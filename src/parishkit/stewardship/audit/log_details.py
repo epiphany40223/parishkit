@@ -292,13 +292,18 @@ REFUSAL_TEXT = {
     ),
     "send_work_blocks": gettext_lazy("sending in progress blocked the change"),
     "site_busy": gettext_lazy("another change was being applied"),
+    "resume_refused": gettext_lazy("something had to be done before mail resumed"),
+    "change_waiting": gettext_lazy(
+        "a change to the campaign's email was waiting to be applied"
+    ),
+    "recipient_leaving": gettext_lazy(
+        "a change that takes the email's recipient away was waiting to be applied"
+    ),
     "send_stopped": gettext_lazy("the email's send was stopped"),
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"
     ),
-    "report_paused": gettext_lazy(
-        "mail was paused, and the report is made again once it is resumed"
-    ),
+    "later_reminder": gettext_lazy("a later reminder had reached the Family"),
     "publication_off": gettext_lazy("Update ParishSoft is switched off"),
     "publication_nothing_approved": gettext_lazy(
         "nothing was Ready to update in ParishSoft"

@@ -446,6 +446,11 @@ def admit_refresh_metadata(action, status):
                     raise StorageInvariantError("Source ownership is not initialized.")
                 return False
             now = database_now()
+            if lease.updated_at > now:
+                # The clock was set back since the lease was written (#4106), so
+                # its deadlines say nothing yet. The claimed refresh puts them
+                # right (``leases.follow_clock``) and waits for what is left.
+                return True
             # Do not burn attempts while another owner or its drain window is
             # known to prevent acquisition. A later claim/acquire race still
             # uses the executor's explicit contention-wait settlement.

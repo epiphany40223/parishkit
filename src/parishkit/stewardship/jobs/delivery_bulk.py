@@ -79,7 +79,7 @@ from parishkit.stewardship.storage import StaleRecordError, StorageInvariantErro
 from .delivery_admin import evidence_note
 from .delivery_metadata import PURPOSES, messages
 from .delivery_reads import UNAVAILABLE_REASONS, offered_actions, read_detail
-from .delivery_resolution import ChangePending, resolve_delivery
+from .delivery_resolution import ChangePending, RecipientLeaving, resolve_delivery
 from .delivery_resolution_models import DeliveryResolution
 from .outbox_models import OutboxEvent, OutboxMessage
 from .storage import TaskRetryConflict
@@ -109,18 +109,15 @@ SKIP_REASONS = UNAVAILABLE_REASONS | {
         "It changed since the review, for example because somebody else already "
         "handled it."
     ),
-    "change_pending": _(
-        "A settings change that may cancel it is being applied. Look at it again "
-        "once the change is applied."
-    ),
     "failed": _(
         "Something went wrong while it was prepared, so nothing was done with it. "
         "Open it and try it alone. If that fails too, look at System health."
     ),
 }
 # Its number goes up when the binding's shape changes, so that a review made
-# before an update is refused as expired (``skipped`` holds reasons since #3916).
-SALT = "parishkit.stewardship.delivery-bulk-2"
+# before an update is refused as expired (``skipped`` holds reasons since #3916,
+# ``change`` is bound since #4122).
+SALT = "parishkit.stewardship.delivery-bulk-3"
 PREVIEW_SECONDS = 15 * 60
 # The most rows one page selection may post: Sent mail's largest page
 # (``web.tables.WINDOW_SIZES``). Select all N matching has no such limit;
@@ -157,6 +154,7 @@ BINDING = {
     "note_digest",
     "items",
     "skipped",
+    "change",
     "issued",
 }
 
@@ -227,14 +225,17 @@ def candidates(kind):
     included only when its own page offers ``kind`` now: the campaign is not
     archived and its exports are admitted, the latest delivery task failed,
     and, for a retry, the message's resend admission holds and it is not a
-    Family email of a stopped send (#531) or a reminder the Family skips
-    because its invitation came later (#2563).
+    Family email of a stopped send (#531), a reminder the Family skips
+    because its invitation came later (#2563), or one that a later reminder
+    overtook (#4143).
 
     ``retry_unsent`` is stricter than the page: it leaves out a message that
     was ever ``delivery_unknown``. A person who sent such an email again
     accepted the risk of a second copy for that one email, on its page, and
     an earlier try may have arrived, so no bulk action repeats it (#3916).
-    Only this read applies that rule: the SQL guard can't tell a bulk action
+    A settings change that waits to be applied is not looked at here, so the
+    boxes don't come and go with it: the review says it (#4122).
+    Only this read applies the rule above: the SQL guard can't tell a bulk action
     from the page's. What keeps it true until the email is handled is the
     version read here, which every change of the email raises and both
     ``resolve_delivery`` and the guard compare. Never apply without it.
@@ -245,6 +246,7 @@ def candidates(kind):
         MESSAGE_STOPPED_SQL,
     )
     from parishkit.stewardship.campaigns.models import Campaign
+    from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
 
     from .models import TaskRun
 
@@ -278,9 +280,9 @@ def candidates(kind):
     rows = rows.annotate(task_state=Subquery(latest))
     if kind in RETRIES:
         # The same per-message admission the message's page reads, which
-        # also offers no resend of a stopped send's email (#531) or of a
-        # reminder the Family skips (#2563).
-        rows = rows.annotate(
+        # also offers no resend of a stopped send's email (#531), of a
+        # reminder the Family skips (#2563) or of an overtaken one (#4143).
+        rows = rows.exclude(Exists(overtaken_reminder(OuterRef("pk")))).annotate(
             can_retry=RawSQL(
                 "stewardship_delivery_retry_admitted_v1(stewardship_outbox_message.id)"
                 " AND NOT "
@@ -359,7 +361,17 @@ def matching_ids(values, *, snapshot, actor, among):
     return [message_id for message_id in among if message_id in listed]
 
 
-def preview(actor_id, *, kind, ids, available):
+def leaving(kind, ids):
+    """Those of the selected emails that a waiting change takes the recipient of
+    away (``leaving_recipients``, #4137), for an action that sends."""
+    if kind not in RETRIES:
+        return set()
+    from parishkit.stewardship.reports.report_email_cohort import leaving_recipients
+
+    return leaving_recipients(ids)
+
+
+def preview(actor_id, *, kind, ids, available, change=None, without=frozenset()):
     """Bind the selected messages to a signed preview.
 
     ``ids`` are the selected message ids (a page's ticked rows, or every
@@ -371,7 +383,12 @@ def preview(actor_id, *, kind, ids, available):
     Returns ``kind``, ``count``, ``purposes`` (``(purpose, count)`` pairs
     in ``PURPOSES`` order) and ``token``. The binding has no note yet:
     the review dialog asks for it, and Apply posts it
-    (``load_preview``).
+    (``load_preview``). ``change`` is the id of the overdue change that the review
+    warns of (#4122): Apply sends every email without it, also those that it would
+    hold again by then. ``without`` are the selected emails to leave out because
+    their recipient is ``leaving``: the review counts them apart
+    (``left_out``), and with no other email it is refused (``RecipientLeaving``).
+    One whose recipient is taken away after the review is skipped at Apply.
     """
     if kind not in KINDS:
         raise ValueError("Invalid bulk resolution choice.")
@@ -381,7 +398,9 @@ def preview(actor_id, *, kind, ids, available):
         raise NothingToResolve("No email qualifies for this action any more.")
     if any(available.get(message_id, {}).get("kind") != kind for message_id in ids):
         raise SelectionChanged("A selected email no longer qualifies.")
-    chosen = set(ids)
+    chosen = set(ids) - without
+    if not chosen:
+        raise RecipientLeaving()
     # The candidates' order (oldest first), whatever order the rows posted.
     items = [item for message_id, item in available.items() if message_id in chosen]
     counts = {}
@@ -395,17 +414,26 @@ def preview(actor_id, *, kind, ids, available):
             "note_digest": None,
             "items": [[str(item["id"]), item["version"]] for item in items],
             "skipped": [],
+            "change": None if change is None else str(change),
             "issued": int(time.time()),
         }
     )
     return dict(
         kind=kind,
         count=len(items),
+        left_out=len(ids) - len(items),
         purposes=[
             (purpose, counts[purpose]) for purpose in PURPOSES if purpose in counts
         ],
         token=token,
     )
+
+
+def bind_change(binding, change):
+    """``binding``'s preview, signed again for the overdue ``change`` that
+    Continue's review warns of (#4129)."""
+    fields = {name: value for name, value in binding.items() if name in BINDING}
+    return sign(fields | {"change": str(change)})
 
 
 def load_preview(token, actor_id, note, *, checked=False):
@@ -438,6 +466,7 @@ def load_preview(token, actor_id, note, *, checked=False):
         or type(binding["skipped"]) is not list
         or type(binding["issued"]) is not int
         or not (binding["note_digest"] is None or type(binding["note_digest"]) is str)
+        or not (binding["change"] is None or type(binding["change"]) is str)
     ):
         raise ValueError("Invalid bulk resolution preview.")
     # Continue re-signs the preview, so its own signature is fresh; the
@@ -499,8 +528,8 @@ def skip_reason(message_id, kind, error):
     """
     from parishkit.stewardship.campaigns.family_send_stop import message_send_stopped
 
-    if isinstance(error, ChangePending):
-        return "change_pending"
+    if isinstance(error, (ChangePending, RecipientLeaving)):
+        return error.refusal.reason
     try:
         with transaction.atomic():
             choices = read_detail(message_id, QueryDict())["choices"]
@@ -562,6 +591,7 @@ def apply_preview(
                         expected_version=version,
                         action=kind,
                         note=binding["note"],
+                        despite=binding["change"],
                         preparation_inputs=preparation_inputs,
                     )
             except (

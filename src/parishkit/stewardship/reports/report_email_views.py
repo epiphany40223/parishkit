@@ -101,6 +101,8 @@ CHANGE_FIELDS = frozenset({"base_digest", "operation", "report"})
 # (#3779): the mode, so whom it goes to, and ``sends=now`` when Resume sends it.
 RESUME_FIELDS = frozenset({"mode", "sends"})
 SEND_NOW_FIELDS = frozenset({"report", "revision", "command_id", "configuration_id"})
+# The overdue change that Send now's dialog warned of (#4129), when there is one.
+SEND_NOW_OPTIONAL = frozenset({"despite"})
 # Send now's refusal by its database guard: the report changed since the
 # page was drawn, or another send of it is still open (0161).
 SEND_REFUSED = _(
@@ -146,13 +148,14 @@ def _paging_query(paging):
     return f"?{query}" if query else ""
 
 
-def _context(system, *, administrator, requested, paging):
+def _context(system, *, administrator, requested, paging, reader_id=None):
     """The page's template context for the current campaign (or none).
 
     ``paging`` holds the Past sends navigators' choices (``paged_sends``).
     The refresh address keeps them, so a row action's redraw shows the
     pages the reader had open; the quiet re-read reads the page's own
-    address, which the navigators keep current.
+    address, which the navigators keep current. ``reader_id`` is the reader
+    (``listing``).
     """
     campaign = system.current_campaign
     query = _paging_query(paging)
@@ -170,6 +173,7 @@ def _context(system, *, administrator, requested, paging):
         timezone.now(),
         administrator=administrator,
         parameters=paging,
+        reader_id=reader_id,
     )
     names = {row["id"]: row["name"] for row in view["rows"]}
     if requested is not None:
@@ -242,6 +246,7 @@ def report_emails(request):
                 paging={
                     key: value for key, value in selected.items() if key != "requested"
                 },
+                reader_id=actor.identity,
             )
         response = render(request, "stewardship/report-emails.html", context)
         _recheck(request, service)
@@ -373,7 +378,7 @@ def report_email_send_now(request, campaign_id):
         paging = filters(request.GET, allowed=sends_parameters(request.GET))
         if request.FILES:
             raise unexpected_fields(request.FILES, allowed=())
-        posted = _posted(request.POST, SEND_NOW_FIELDS)
+        posted = _posted(request.POST, SEND_NOW_FIELDS, SEND_NOW_OPTIONAL)
         report = str(UUID(posted["report"]))
         command_id = UUID(posted["command_id"])
         system = SystemConfiguration.objects.select_related("current_campaign").get()
@@ -393,6 +398,7 @@ def report_email_send_now(request, campaign_id):
                     UUID(posted["revision"]),
                     command_id=command_id,
                     configuration_id=UUID(posted["configuration_id"]),
+                    despite=posted.get("despite"),
                 )
         except DatabaseError as error:
             if _guard_refused(error):

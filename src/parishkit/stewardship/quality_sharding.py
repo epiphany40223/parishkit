@@ -571,6 +571,7 @@ MODULE_SECONDS = {
     "test_roster_entries_postgresql.py": 5,
     "test_schema_fingerprint_postgresql.py": 1,
     "test_secret_requests_postgresql.py": 1,
+    "test_send_by_hand_waits_postgresql.py": 8,
     "test_send_rest_after_reminder_postgresql.py": 16,
     "test_series_in_force_postgresql.py": 4,
     "test_settle_leader_emails_postgresql.py": 5,
@@ -668,6 +669,10 @@ SNAPSHOT_AFFINITY = {
             "go_live_confirm",
             "testing_exports",
             "testing_pause",
+        )
+        + (
+            f"{_DATABASE}resume_waits_postgresql.py"
+            "::test_a_testing_resume_waits_for_the_change_too",
         ),
     ),
     # The scheduled campaign: ready_cleanup, ready_links and the confirmed

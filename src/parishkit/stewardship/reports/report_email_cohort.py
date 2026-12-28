@@ -17,6 +17,8 @@ from django.db import connection
 
 from parishkit.stewardship.accounts.models import AddressRule
 
+from .report_email_models import ReportEmailRecipient
+
 ADMINISTRATOR, STAFF = "administrator", "staff"
 
 
@@ -68,6 +70,75 @@ def frozen_cohort(values, configuration_id):
         "record_id", "email", "roles"
     )
     return resolve_cohort(values, rules)
+
+
+def losing_recipients():
+    """The reports that a change not applied yet takes recipients from, by id (text),
+    each with those recipients' addresses: out of the report, or, as a user, out of
+    its groups (#4129).
+
+    A person who was just removed must not get a report that somebody sends now,
+    however long the change waits. None outside Production, where every report email
+    goes to the Testing recipient.
+    """
+    from parishkit.stewardship.accounts.change_waits import queued_documents
+
+    if not _production():
+        return {}
+    active, *changed = [_addresses(each) for each in queued_documents()] or [{}]
+    lost = {
+        report: set().union(
+            *(addresses - after.get(report, set()) for after in changed)
+        )
+        for report, addresses in active.items()
+    }
+    return {report: addresses for report, addresses in lost.items() if addresses}
+
+
+def leaving_recipients(message_ids):
+    """Those of the report emails ``message_ids`` whose own recipient a change not
+    applied yet takes away (``losing_recipients``, #4137).
+
+    Such an email waits at mail dispatch and is not sent again by hand; the report's
+    other recipients' emails go out.
+    """
+    losing = losing_recipients()
+    if not losing:
+        return set()
+    rows = ReportEmailRecipient.objects.filter(outbox_id__in=message_ids).values_list(
+        "outbox_id", "address", "snapshot__preparation__definition_id"
+    )
+    return {
+        message
+        for message, address, report in rows
+        if address in losing.get(str(report), ())
+    }
+
+
+def _production():
+    """Whether report emails go to their real recipients."""
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+
+    return SystemConfiguration.objects.filter(mode="production").exists()
+
+
+def _addresses(document):
+    """Each report's recipient addresses in one configuration, by its id."""
+    from parishkit.stewardship.accounts.users_schema import record_roles
+
+    sections = document["sections"]
+    rules = [
+        (row["id"], row["values"]["email"], record_roles(row["values"]))
+        for row in sections.get("login_rules", [])
+        if row["values"].get("email")
+    ]
+    return {
+        row["id"]: {
+            member["address"] for member in resolve_cohort(row["values"], rules)
+        }
+        for row in sections.get("schedules", [])
+        if row["values"].get("kind") == "report"
+    }
 
 
 def still_recipient(definition_id, member):

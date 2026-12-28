@@ -19,10 +19,16 @@ from parishkit.stewardship.campaigns.domain import Percentage
 from .test_prerequisite_gates import family_page
 
 
-def bulk_review(kind="retry_failed", count=12, continuing=False):
+def bulk_review(kind="retry_failed", count=12, continuing=False, left_out=0):
     """Sent mail's bulk review answer for ``count`` emails of ``kind``."""
     review = Value(
-        kind=kind, count=count, continuing=continuing, purposes=[], note="n", token="t"
+        kind=kind,
+        count=count,
+        continuing=continuing,
+        left_out=left_out,
+        purposes=[],
+        note="n",
+        token="t",
     )
     return render_to_string(
         "stewardship/delivery-bulk-review.html", {"review": review, "view": []}
@@ -51,6 +57,20 @@ def test_send_again_accepts_with_the_send(count, continuing, send):
     assert "Apply" not in text
     # No sample: each email goes again as it was made, with its own code.
     assert "See the email" not in text
+
+
+@pytest.mark.parametrize(
+    ("left_out", "words"),
+    [
+        (0, None),
+        (1, "1 selected email is left out: a change to the report or to Users"),
+        (2, "2 selected emails are left out: a change to the report or to Users"),
+    ],
+)
+def test_the_review_says_which_emails_it_leaves_out(left_out, words):
+    """A report email whose recipient a waiting change removes is not sent (#4137)."""
+    text = bulk_review(left_out=left_out)
+    assert words in text if words else "left out" not in text
 
 
 @pytest.mark.parametrize(

@@ -86,8 +86,8 @@ finish, and nothing is sent twice. If you then fix the email's text, the send
 stays stopped.
 
 An address the mail service [refused for now](help:sent-mail#one) isn't tried
-again after a stop. But once the send has nothing else left to send, you can't
-stop it, and such an address is still tried.
+again after a stop. If such tries are all that is left of a send, the panel says
+so, and you can stop them too. The stop counts them.
 
 You can also stop a send that is over but has emails that failed before they
 were prepared or sent. If many couldn't be prepared, that is quicker than

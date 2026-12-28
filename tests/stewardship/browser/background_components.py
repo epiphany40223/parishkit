@@ -7,12 +7,14 @@ task type and phase this version has no words for, which the page shows by
 their internal names: long values with no space to break at.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.campaign_wizard import task_stages
+from parishkit.stewardship.accounts.change_waits import EarlierChange, MailWait
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.models import TASK_STATES
@@ -108,6 +110,13 @@ def components(context, admin):
             }
             | extra,
         )
+
+    change = MailWait(
+        1,
+        "/mail/sent/1/",
+        earlier=EarlierChange(now, url="/admin/changes/1/"),
+        request_id=UUID(int=4),
+    )
 
     def task(kind, state, steps, *, active=True, label=None, latest=None, **extra):
         """The page of a task of ``kind`` in ``state``, whose history is
@@ -240,6 +249,21 @@ def components(context, admin):
         # Each Retry panel; the export cleanup's is /export-cleanup-task.
         "/background-task-retry-mail": task(
             mail, "failed", failed, family_preparation_retry_key=str(UUID(int=2))
+        ),
+        # The same while a change to the email waits, and once it is overdue (#4129).
+        "/background-task-retry-waits": task(
+            mail,
+            "failed",
+            failed,
+            family_preparation_retry_key=str(UUID(int=2)),
+            retry_change=change,
+        ),
+        "/background-task-retry-late": task(
+            mail,
+            "failed",
+            failed,
+            family_preparation_retry_key=str(UUID(int=2)),
+            retry_change=replace(change, overdue=True),
         ),
         "/background-task-retry-report": task(
             "report_email_prepare",

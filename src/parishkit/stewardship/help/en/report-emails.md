@@ -29,7 +29,10 @@ Choose **New report email** to add one, or a report's name to edit it. The
 icons under **Actions** preview, edit, test, send now, pause, resume or delete
 a report:
 
-- Send now sends it at once, outside its schedule.
+- Send now sends it at once, outside its schedule. It is unavailable while a
+  change to an email or to the report's recipients waits to be applied. After
+  20 minutes it only warns you, unless the change takes a recipient off the
+  report.
 - Pause stops its sends until you resume it. Sends missed meanwhile aren't
   made later. A send still owed from before the pause goes out when you
   resume, to those who didn't get it, and Resume says so first.
@@ -39,6 +42,10 @@ a report:
 
 A report goes to an outside address until you take that address off, even if
 its owner becomes a Ministry leader.
+
+Once you remove a recipient, an email that is still waiting to go to that person
+isn't sent. The other recipients get theirs. Until the change is applied, the
+report shows Sending and can't be changed. Sent mail says what the email waits for.
 
 When a report's Status is Needs attention, choose **Check it on Sent mail**.
 If its email failed before it was sent, open that email and

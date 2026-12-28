@@ -66,7 +66,11 @@ def control(request, campaign_id):
     except commands.SenderCheckRequired:
         return _sender_check_required(request, service, campaign_id)
     except SiteBusy as error:
-        return _site_busy(request, service, campaign_id, error)
+        return _refused(request, service, campaign_id, error, site_busy=error.refusal)
+    except commands.ResumeRefused as error:
+        return _refused(
+            request, service, campaign_id, error, resume_refused=error.blocks
+        )
     except ObjectDoesNotExist:
         return error_response(LookupError("Delivery controls are unavailable."))
     except ERRORS as error:
@@ -109,14 +113,17 @@ def _typed(request):
     }
 
 
-def _site_busy(request, service, campaign_id, error):
-    """Draw the page again when a post met another change being applied (#4099).
+def _refused(request, service, campaign_id, error, **refusal):
+    """Draw the page again when a post met another change being applied (#4099),
+    or a resume or a release met something that has to be done first (#4111,
+    #4122).
 
-    Nothing was done. The page says so (``SiteBusy``) and its form keeps what
-    was typed, but not the preview: the change being applied may be one that a
-    preview does not outlive. No page can be drawn while the settings file is
-    ahead of the database, so the drawing (never the action) is tried again
-    for at most ``WEB_HOLD_SECONDS``; then the plain error page says the same.
+    Nothing was done. The page says so (``refusal`` is the context of its words)
+    and its form, if it is still offered, keeps what was typed, but not the
+    preview: the change being applied may be one that a preview does not
+    outlive. No page can be drawn while the settings file is ahead of the
+    database, so the drawing (never the action) is tried again for at most
+    ``WEB_HOLD_SECONDS``; then the plain error page says the same.
     """
 
     def drawn():
@@ -130,7 +137,7 @@ def _site_busy(request, service, campaign_id, error):
         # By its action: another Administrator may have paused mail just now,
         # and a reason for pausing is none for resuming.
         context["typed"] = {str(action).removeprefix("preview_"): typed}
-        context["site_busy"] = error.refusal
+        context.update(refusal)
         response = render(
             request, "stewardship/delivery-control.html", context, status=409
         )

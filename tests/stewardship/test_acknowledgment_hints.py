@@ -80,6 +80,15 @@ def test_cancel_go_live_waits_for_a_reason():
     assert 'type="checkbox"' not in html
 
 
+def test_cancel_go_live_names_the_leader_emails_its_counts_leave_out():
+    """They belong to no campaign, so no count holds them, but mail dispatch
+    cancels them once the mode has changed (#4146)."""
+    assert (
+        "Emails to Ministry leaders that have not been sent are cancelled too, "
+        "soon afterwards, but aren't counted here."
+    ) in cancel_review()
+
+
 @pytest.mark.parametrize("reason", ["Fix dates", " x ", "\tWrong start", "", "   "])
 def test_the_reason_pattern_accepts_what_the_server_accepts(reason):
     """A reason of only spaces is empty, as the server's ``strip()`` says."""

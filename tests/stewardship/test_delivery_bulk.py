@@ -18,6 +18,7 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.jobs import delivery_bulk
 from parishkit.stewardship.jobs.delivery_reads import offered_actions
+from parishkit.stewardship.jobs.delivery_resolution import RecipientLeaving
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
 ACTOR = uuid4()
@@ -93,6 +94,21 @@ def test_a_preview_refuses_an_action_or_selection_that_does_not_fit(kind, ids, e
         delivery_bulk.preview(ACTOR, kind=kind, ids=ids, available=AVAILABLE)
 
 
+def test_a_preview_leaves_out_who_is_being_removed():
+    """Counted apart, and never bound (#4137); with no other email it is refused."""
+    bound = dict(kind="retry_failed", available=AVAILABLE)
+    review = delivery_bulk.preview(
+        ACTOR, ids=[OTHER, FAILED], without={FAILED}, **bound
+    )
+    assert (review["count"], review["left_out"]) == (1, 1)
+    binding = signing.loads(review["token"], salt=delivery_bulk.SALT, max_age=60)
+    assert binding["items"] == [[str(OTHER), 5]]
+    with pytest.raises(RecipientLeaving):
+        delivery_bulk.preview(ACTOR, ids=[FAILED], without={FAILED}, **bound)
+    # Recording emails as not sent sends nothing, so nobody is looked up.
+    assert delivery_bulk.leaving("confirm_unsent", [UNSURE]) == set()
+
+
 def resolutions(monkeypatch, done):
     """Stand in for the resolution table, holding the command ids ``done``.
 
@@ -157,6 +173,7 @@ def token(**binding):
         note_digest=delivery_bulk.note_digest("Evidence"),
         items=[[str(uuid4()), 3]],
         skipped=[],
+        change=None,
         issued=int(time.time()),
     )
     return signing.dumps(values | binding, salt=delivery_bulk.SALT, compress=True)
@@ -168,8 +185,10 @@ def test_a_preview_binds_its_administrator_and_shape():
     assert loaded["kind"] == "confirm_unsent" and loaded["note"] == "Evidence"
     with pytest.raises(PermissionError):
         delivery_bulk.load_preview(token(), uuid4(), "Evidence")
+    signed = token()
+    altered = signed[:-1] + ("A" if signed[-1] != "A" else "E")
     with pytest.raises(signing.BadSignature):
-        delivery_bulk.load_preview(token()[:-3] + "abc", ACTOR, "Evidence")
+        delivery_bulk.load_preview(altered, ACTOR, "Evidence")
     for binding in (
         dict(kind="resend"),
         dict(items=[]),
@@ -266,6 +285,7 @@ def binding(count):
         note_digest=None,
         items=[[str(uuid4()), 2] for _ in range(count)],
         skipped=[],
+        change=None,
         issued=int(time.time()),
         note="Evidence",
     )

@@ -24,7 +24,7 @@ from .failures import (
     failure_context,
     record_load_budget,
 )
-from .leases import acquire_source, release_source, verify_source
+from .leases import acquire_source, follow_clock, release_source, verify_source
 from .outcomes import failure_action, retry_delay
 from .rejection import reject_snapshot
 from .setup_completion import complete_setup
@@ -77,6 +77,7 @@ def _execute(execution, *, store, credential_path, general, mac, public):
         raise StorageInvariantError("Final setup requires a maintained execution.")
     claim = None
     try:
+        follow_clock(execution.claim)
         with execution.effect():
             claim = acquire_source(
                 task_id=execution.claim.run_id,

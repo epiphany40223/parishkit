@@ -2369,7 +2369,12 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    strip: status, dates, days left (or days until it opens), the next
    planned Family mailing (in a draft labelled "Next Family mailing, once
    live", since nothing goes to Families before then,
-   [#3885](https://github.com/epiphany40223/parishkit/issues/3885)),
+   [#3885](https://github.com/epiphany40223/parishkit/issues/3885); while
+   live mail is paused "Next Family mailing, once mail is resumed", or, for
+   one that fell due since the pause began, "Overdue Family mailing, once
+   mail is resumed" with the time it was planned for, leaving out a
+   [stopped send](../background-processing/spec.md#stopping-a-family-send),
+   [#4146](https://github.com/epiphany40223/parishkit/issues/4146)),
    "ParishSoft data as of" and, when there are any,
    Ministries with no leader (below); and, for viewers who may read campaign
    reports, the **Responses** stat tiles for one population, the campaign
@@ -8499,8 +8504,12 @@ The page, **Preview and test email**, is laid out for a campaign leader
   noun: invitation, reminder, confirmation email). Then one information
   notice, "Tests come to you, never to Families", which gives the Testing
   recipient's address and, in Testing, says no Family gets anything until
-  go-live. It is an information notice, not the warning other Testing and
-  sample notices are, since nothing in it is a caution (D3; see
+  go-live. For a scheduled or active campaign, where a test needs a pause, it
+  adds that the campaign's emails wait until mail is resumed, with a link to
+  Pause and resume mail
+  ([#4146](https://github.com/epiphany40223/parishkit/issues/4146)). It is
+  an information notice, not the warning other Testing and sample notices
+  are, since nothing in it is a caution (D3; see
   [Notices](../ui-conventions/spec.md#shared-visual-style)).
 - **1. Send a sample test** (D1, D2): what it sends, a help line on what Go
   live needs, **Send sample test** with its reserved status line, which
@@ -9111,12 +9120,18 @@ outcome.
      outcomes stays in a disclosure under the boxes.
    - **Scheduled.** "Scheduled to start Sat, Nov 7, 9:00 AM. Emails follow
      the mail schedules from then.", then the invitation's planned send, as
-     on Confirm Production. Secondary: **Cancel go-live**, while the
+     on Confirm Production. While live mail is paused the same line adds "Mail
+     is paused, so it goes out only once mail is resumed.", also once the
+     planned time has passed ("was planned for",
+     [#4146](https://github.com/epiphany40223/parishkit/issues/4146)); a
+     stopped invitation has no line then, since resuming sends none of it.
+     Secondary: **Cancel go-live**, while the
      start has not passed and live delivery is not paused; otherwise a line
      says why it is not offered.
    - A campaign confirmed before its start that has since started, and a
      closed campaign, say so in one line, with no action; the started one
-     adds the invitation's planned send while it is still ahead.
+     adds the invitation's planned send while it is still ahead or a pause
+     holds it, in the same words.
    - While a direct activation's initial mail preparation is unfinished,
      the page draws the Go live step bar (Step 4 of 4: Activation, 3 of 4
      steps completed), above its self-updating part, so a page being
@@ -9138,10 +9153,15 @@ outcome.
    - **Cancel go-live dialog** (a full review), in place of the separate
      page. Its Review shows the cancellation counts (scheduled mail runs
      recorded and to cancel, unsent messages to cancel, failed runs and
-     delivered messages kept in history), the caution "Testing data deleted
-     earlier is not restored; going live again starts from Check.", then the
-     reason field (required, at most 2,000 characters; Apply is unavailable
-     until it holds more than spaces,
+     delivered messages kept in history), a sentence that unsent
+     [Ministry leader emails](../background-processing/spec.md#ministry-leader-emails)
+     are cancelled too, soon afterwards, but not counted (they belong to no
+     campaign; mail dispatch cancels each when it is next due and the mode
+     has changed,
+     [#4146](https://github.com/epiphany40223/parishkit/issues/4146)), the
+     caution "Testing data deleted earlier is not restored; going live again
+     starts from Check.", then the reason field (required, at most 2,000
+     characters; Apply is unavailable until it holds more than spaces,
      [prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
      Apply is the acknowledgement that the deleted Testing data cannot be
      restored (as Start go-live's is); there is no separate tick box. Mail
@@ -9547,12 +9567,11 @@ resent message returns to pending under the current pause hold: on an active
 campaign it is sent only after resume, subject to the resume's recovery plan
 like any held message (a later due reminder replaces a resent reminder; a
 Family's submission, lost eligibility or lost deliverable address cancels a
-resent invitation or reminder), and on a campaign closed while paused
+resent invitation or reminder; the resume makes a scheduled report again in
+place of its resent email, [without waiting](../report-emails/spec.md#catch-up-recovery-and-holds)),
+and on a campaign closed while paused
 it follows the held-message resolution below, where a message that resolution
-already released carries no new hold and is sent without waiting. A scheduled
-report's email is not resent during a pause that can still be resumed, since
-the resume makes that report again (`report_paused`,
-[Resolution questions](#resolution-questions)). Retries of
+already released carries no new hold and is sent without waiting. Retries of
 failed or unsent messages wait for resume. When the provider's own record
 shows an unknown message was not sent and no resend is wanted or admitted, an
 Admin records that with evidence instead: the message becomes a failed
@@ -9620,15 +9639,97 @@ the form keeps its reason and choices to be previewed again
 ([#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
 No page can be drawn between the installer's switch of the settings file and
 its activation, so the drawing is tried again for at most 3 seconds; after that
-the error page says the same. Resume is refused
+the error page says the same.
+
+**A change that is not applied yet**
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). A confirmed
+change to the campaign's email holds Resume until it is applied, or the held
+email would go out without it, such as with the text that was just corrected. It
+is a change of a mail schedule, an email's text, the campaign's dates or
+timezone, or the From, Reply-to or sending mailbox's address, whoever made it.
+It can
+[wait](../ui-conventions/spec.md#accessibility-and-client-behavior) for an email
+that is Not sure it arrived, and the installer applies it up to a minute after
+that email was settled.
+
+- Preview resume is unavailable meanwhile and says so: which change waits (who
+  made it and when), what it waits for if an email holds it, and to wait until
+  Change status says Applied, linked for who may see it. A preview or a
+  confirmation sent anyway is refused with the same words. The confirmation looks
+  again under the work order, which recording and applying a change take too, so
+  no change can slip in between.
+- In Testing too, since Resume sends the held Testing email.
+- A change made from settings that have been replaced since is never applied, and
+  holds nothing.
+- A change may never be applied: the installer is stopped, or an older release
+  left it half done
+  ([#4098](https://github.com/epiphany40223/parishkit/issues/4098)). So one that
+  is not applied 20 minutes after the last moment an email can have held it (it was
+  recorded, mail was paused, or an email that a schedule sends was sent or settled)
+  holds Resume no more. A failed email that was tried again after that doesn't start
+  the 20 minutes again, or only one could go in each
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)); nor does one that
+  Send now or a retry on Background work had made since the change was recorded
+  ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). The page and
+  the preview then warn that email goes out without the change, and the person
+  decides. The installer itself fails a change that the database
+  keeps refusing after 15 minutes. While an email still holds the change there is
+  no such limit, since a person can settle that email.
+- The same check, with the same limit, holds the other ways in which a person
+  sends the old text: the release of a closed campaign's held messages (below) and
+  [sending a failed email again](#resolution-questions)
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)); a report's
+  [Send now](../report-emails/spec.md#send-now), and Retry preparation and Retry
+  report work on a failed task's page
+  ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). Their buttons
+  are unavailable with the reason, and the page names the change; once it is
+  overdue the page warns. The forms of Send now and of the two retries then name
+  that change, so that the server sends only what was warned of, and a page of
+  theirs drawn without the warning is refused as out of date.
+- Retry report work is not held while live mail is paused: what it makes is held,
+  and Resume waits both for the change and for that report. The retry of a failed
+  Send now is the exception: in Production it waits, paused or not and however long,
+  while a [recipient's removal](../report-emails/spec.md#send-now) is not applied,
+  and its page says so. A retry that only
+  records a finished delivery never waits. Nor do the schedule and the worker's
+  own tries, which nobody chooses.
+- A change that ended Not applied since mail was paused holds nothing, but the
+  page and the preview name it, with its Change status: such as the second of two
+  corrections made from the same settings, whose text would otherwise be taken for
+  the one in use. One that the installer is yet to refuse for that reason is named
+  too. One that a person cancelled is not, nor one that was made again (a later
+  change, which was applied, still waits or is named itself, sets the same fields),
+  nor one of a reminder or report that was removed since. A reminder or report that
+  was added again counts as the same one by its date or name. The preview of a
+  release names it as well
+  ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+- Rejected: applying the change as part of Resume, since only the installer applies
+  changes and the person confirmed the numbers they saw; and a hint without a
+  refusal, since an email can't be called back.
+
+In Production Resume is also refused
 while any message is still being handed to the mail service or not sure it
-arrived (resolve those first, as above), while a Family group is blocked or a
+arrived (resolve those first, as above), while a Family's email or a
 report is still being prepared, and, after a direct activation, until the
 [activation catch-up](../background-processing/spec.md#activation-catch-up)
-has finished. Until then Preview resume is shown unavailable, with that
-reason and a link to Production activation, which shows the catch-up's
-progress and offers its Retry
-([#3722](https://github.com/epiphany40223/parishkit/issues/3722)). Resuming
+has finished
+([#3722](https://github.com/epiphany40223/parishkit/issues/3722)). Preview
+resume is unavailable for each of these too, with every reason that is known,
+with where to act if a person can: Sent mail's list of the emails to settle,
+Background work, where a report whose preparation failed for good is retried, or
+Production activation, which shows the catch-up's progress and offers its
+Retry. The others end by themselves, so the page says to wait a minute. A report's
+task that has to try again does so within 10 minutes, so for a report the page says
+that instead. A report that waits until an
+[earlier email](../report-emails/spec.md#catch-up-recovery-and-holds) is settled
+never goes on by itself: the page says so and links that email, or Sent mail, whose
+note lists them, if there are several. "Overdue report emails" on the same page
+has the same words, or, on a page without Preview resume such as a closed
+campaign's, says to wait for preparation and to settle uncertain deliveries
+([#4132](https://github.com/epiphany40223/parishkit/issues/4132)). A preview sent anyway is refused with the same words, never with "This
+information changed"
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). That answer
+stays for a confirmation whose numbers did change. Resuming
 before the campaign starts has no recovery plan,
 because no campaign email is due yet. Under Campaign and
 affected-work locks, it applies the normal overdue Family-mail/report-email coalescing
@@ -9660,7 +9761,11 @@ atomic workflow clears the durable pause control; closed campaigns do not use
 the ordinary Resume action. Reopen readiness is blocked until the prior pause
 and held-message state is resolved. The form offers only choices the server's
 rules accept (#563): a message type appears only while it has held messages;
-Release only while no sender check is needed or it has passed; Cancel only for
+Release only while no sender check is needed or it has passed, and no change to
+the campaign's email is [not applied yet](#live-delivery-pause), which the page
+then names, with the same words and limit as for Resume
+([#4122](https://github.com/epiphany40223/parishkit/issues/4122));
+Cancel only for
 types with no email still being handed to the mail service or not sure it
 arrived; Clear only when the pause would clear with no type selected; and the
 types only for Release or Cancel, which need at least one ticked. With no
@@ -9716,7 +9821,9 @@ later. The command line reaches the same controls through the page
   still gets the ordinary delivery retries. It does not wait for email
   still being handed to the mail service or not sure it arrived: Resume
   touches only held email, and those keep their own handling on
-  [Sent mail](#sent-mail). Confirming rechecks the held counts and the
+  [Sent mail](#sent-mail). It does wait for
+  [a change that is not applied yet](#live-delivery-pause), and so for an
+  email that holds that change. Confirming rechecks the held counts and the
   Administrator's session; if the counts changed (a receipt or a newly
   prepared email was held meanwhile), it releases nothing and asks for a
   new preview. So while a send is still preparing its emails, each newly
@@ -9807,8 +9914,8 @@ operating mode's queued emails of every kind:
 - **Waiting to retry**: waiting to retry and not held by the pause. The
   follow-ups to the addresses of already delivered Family emails
   ([addresses refused for now](../background-processing/spec.md#addresses-refused-for-now))
-  are not counted: the web login cannot read their state, and their emails
-  are already Delivered.
+  are not counted, since their emails are already Delivered; the Family send
+  panel [counts them](#stop-this-send) once nothing else of the send is left.
 - **Paused**: waiting for their turn or to retry, and held by the
   [live delivery pause](#live-delivery-pause) (the message carries a pause
   hold). Its explanation line says whether live delivery is paused now
@@ -9854,7 +9961,8 @@ Ministry leader emails, which belong to no campaign.
 **Why email waits.** Above the updated region, the
 [sending limit note](#sending-limit-note) is drawn by Sent mail's own
 template, once per page load, so it never appears or vanishes under the
-pointer. The one link on the heading's data line, under the heading (it
+pointer. It says which tiles count the emails it is about: Queued or Waiting to
+retry, and Paused too while mail is paused. The one link on the heading's data line, under the heading (it
 stood above the heading before the page converted,
 [#2766](https://github.com/epiphany40223/parishkit/issues/2766); as the
 [page help convention](../ui-conventions/spec.md#page-help) allows), leads
@@ -10157,10 +10265,19 @@ progress, held or paused, or has an
 [email that failed before it was sent](#emails-that-failed-before-they-were-sent),
 which a stop cancels, or one that could not be prepared, whose Family a stop
 skips ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)). It
+is offered too when all that is left are
+[follow-ups to an address refused for now](../background-processing/spec.md#addresses-refused-for-now),
+which a stop ends
+([#4139](https://github.com/epiphany40223/parishkit/issues/4139)): the panel
+then shows the send as the last one, says how many of its emails are still tried
+so, and names the button. An email whose text or time was changed since is still
+the send shown; the stop then names the schedule's new version, and so stops
+that too. If only its text was corrected, the stopped send still shows what went
+out. Beside emails that failed before they were sent, the panel doesn't name the
+button for the follow-ups, since a stop cancels those emails; the preview counts
+both. Follow-ups of a send older than the one shown offer no stop. The button
 appears and goes with the send as the panel updates. It is not offered for
-any other finished send or to anyone else: when only
-[follow-ups to an address refused for now](../background-processing/spec.md#addresses-refused-for-now)
-are left, no stop is offered, and they go on. The panel
+any other finished send or to anyone else. The panel
 of a stopped send says **Stopped**, with the time and the Administrator who
 stopped it, and shows its Stopped count. While go-live's
 [catch-up](../background-processing/spec.md#activation-catch-up) is
@@ -10190,12 +10307,22 @@ will not go out:
   resolve on Sent mail, as now.
 - **Being prepared** (shown when non-zero): emails a worker is preparing at
   this moment. The worker stops them when it next checks.
+- **Still being tried at an address that refused it for now** (shown when
+  non-zero, [#4139](https://github.com/epiphany40223/parishkit/issues/4139)):
+  delivered emails with a follow-up that this stop ends. Each ends when its next
+  try is due, up to 12 hours later, and the address that took the email keeps
+  it. The count is not part of the counts that the stop records, since
+  the stop itself settles nothing of them. If the last of them ends by itself
+  while the preview is open, and nothing else is left, confirming is refused as
+  a send that finished.
 
 The preview's caution says that email may keep going out while it is open,
 that confirming stops every email of the send that has not gone out at that
-moment, and that the Families it skips get nothing from this send until
-**Send to the rest**, which the line below the panel then offers, sends
-it to them ([Send to the rest](#send-to-the-rest)).
+moment, and that the Families it skips, those who join later and those whose
+email failed get nothing from this send until **Send to the rest**, which the
+line below the panel then offers, sends it to them
+([Send to the rest](#send-to-the-rest)). The last two matter most for a send
+that is otherwise finished, where the stop cancels nothing.
 For an invitation it adds "Reminders whose time passes before the
 invitation reaches them are skipped for those Families.": they are held,
 not sent ([Family send progress](#family-send-progress)), and skipped once
@@ -10205,7 +10332,9 @@ the invitation is sent to the rest
 **Stop this send** confirms and
 **Cancel** closes the preview. Confirming records the stop with the counts
 it applied at that moment, which may differ from the preview's while the
-send moves; the outcome line says how many emails it cancelled. A preview
+send moves; the outcome line says how many emails it cancelled and, in
+Production, that addresses that refused an email for now aren't tried again.
+A preview
 lasts five minutes. An expired preview, a send that changed (a schedule
 edit made a new revision, the mode changed or the send finished) or a
 stop already made is refused in place with its error code, and the preview
@@ -10989,11 +11118,15 @@ Mail dispatch holds an unsent Family email (an invitation, reminder,
 confirmation or chosen-Family test) while something keeps it from going out,
 and looks at it again every 30 seconds for as long as that lasts. Its page and
 its row on Sent mail say what it waits for, with a link to where a person can
-act ([#3734](https://github.com/epiphany40223/parishkit/issues/3734)).
+act ([#3734](https://github.com/epiphany40223/parishkit/issues/3734)). So do
+those of a report email that waits because its recipient
+[is being removed](../report-emails/spec.md#resolving-recipients)
+([#4144](https://github.com/epiphany40223/parishkit/issues/4144)).
 
 **One decision.** The reason is dispatch's own: the code that holds an email
 names a reason (`jobs/mail_holds.py`), and the pages run that same code
-without its locks (`jobs/hold_facts.py`). The words belong to the reason
+without its locks (`jobs/hold_facts.py`, and for a report email
+`report_email_cohort.leaving_recipients`). The words belong to the reason
 (`mail_holds.WORDS`), so a new reason without words fails a test. A page
 changes nothing about whether or when an email is sent.
 
@@ -11010,6 +11143,7 @@ changes nothing about whether or when an email is sent.
 | The campaign isn't open for sending | Mail queue | No |
 | The Families are being brought up to date with ParishSoft | Refresh from ParishSoft | No |
 | Another email to the Family is being handed to the mail service | none | No |
+| A report email: a change that takes its recipient off the report is not applied yet | none | Only if the change is stuck; the page says whom to ask after 20 minutes |
 
 - **Tone.** A wait that lasts until a person acts is a warning, with its icon
   and the word Warning
@@ -11037,12 +11171,12 @@ changes nothing about whether or when an email is sent.
   Family first. No page names these. An email's page says only that it is queued
   while no mail sender runs, or while a confirmation, which may go out past the
   limit on Family email, waits at the server's full daily limit; System health
-  shows both. A report email's own waits are in the
+  shows both. A report email's other waits are in the
   [report emails spec](../report-emails/spec.md#catch-up-recovery-and-holds).
 
 The list judges a page's waiting emails together: the number of queries does not
-grow with the emails, and is zero when no Family email on the page waits. No
-lock is taken.
+grow with the emails, and is zero when no Family or report email on the page
+waits. No lock is taken.
 
 #### Sending limit note
 
@@ -11130,7 +11264,8 @@ a selection box only when one of the actions covers it, by the rules its own
 page uses (`delivery_reads.offered_actions`): an email of the current
 campaign, which is not archived and whose exports are admitted, whose latest
 delivery task failed, and, for Send again and Try again now, whose resend
-admission holds. A chosen-Family test and a report email test are never sent
+admission holds and that no later reminder overtook (`later_reminder`,
+[#4143](https://github.com/epiphany40223/parishkit/issues/4143)). A chosen-Family test and a report email test are never sent
 again in bulk, and a duplicate-risk resend is never offered in bulk.
 Operational and security notices, Ministry leader emails and the emails of an
 earlier campaign have no box: bulk actions stay campaign-scoped, and a notice
@@ -11170,7 +11305,18 @@ signed preview that binds every selected email's identity and version and
 the Administrator, and expires after 15 minutes. The server refuses the
 whole review, changing nothing, when any selected email no longer
 qualifies for the action (it changed since the list was drawn), when the
-matching emails mix kinds, or when nothing qualifies any more;
+matching emails mix kinds, or when nothing qualifies any more. Send again and Try
+again now are also refused while a change to the campaign's email
+[is not applied yet](#live-delivery-pause), which the refusal names; once that
+change holds nothing back any more, the review warns of it instead, and Apply and
+Continue send every reviewed email without that change. Continue's own review
+refuses and warns in the same way for a change confirmed since the first review
+([#4122](https://github.com/epiphany40223/parishkit/issues/4122)). They leave out a
+report email whose own recipient a waiting change takes away
+([`recipient_leaving`](#resolution-questions)): the review counts the others and says
+how many are left out and why, and with no other email it is refused. One whose
+recipient is removed after the review is skipped at Apply with that reason
+([#4137](https://github.com/epiphany40223/parishkit/issues/4137));
 the dialog says so, and closing it leaves the page as it was. A page
 selection holds at most one page (100 emails); Select all N matching has
 no such limit.
@@ -11461,6 +11607,12 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     When an earlier email reached the Family, it says that instead.
 - **Not sent (cancelled)** (`cancelled`): the email was cancelled before it
   was sent; nothing is left to do.
+  - **A report email** says why
+    ([#4144](https://github.com/epiphany40223/parishkit/issues/4144)): this
+    person is no longer a recipient of the report (`recipient_revoked`), or the
+    report was changed or deleted (`schedule_replaced`, `schedule_removed`), and
+    is sent again with the change if this send is still in its schedule. For any
+    other reason it says only that the email was cancelled.
   - **A Family that could not be emailed**
     ([#4056](https://github.com/epiphany40223/parishkit/issues/4056),
     `delivery_reach.cancelled_next`). A Production invitation or reminder
@@ -11555,8 +11707,7 @@ accept and confirm_unsent only, as for a chosen-Family test).
   - "It was not sent" asks "Send it again?":
     - Yes: the duplicate-risk tick and "Why send it again?" → **Send it
       again** (`resend`). During a pause the resent email waits with the
-      paused mail, which the answer says. For a scheduled report it is
-      unavailable then (`report_paused`, below).
+      paused mail, which the answer says.
     - No: "Where did you see that it was not sent?" → **Record as not
       sent** (`confirm_unsent`). For an invitation or a reminder the answer
       says what can still send it, unless the Family has answered, the
@@ -11565,9 +11716,7 @@ accept and confirm_unsent only, as for a chosen-Family test).
       [a changed text](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
       or [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
       For a report whose Yes is available it says how the report comes
-      again; where Yes is unavailable for `report_paused`, that it is made
-      again once mail is resumed, and to send it again there if it doesn't come
-      (the campaign ended before the resume, or the report was paused).
+      again.
   - "I can't tell yet": "What have you checked so far?" → **Save note**
     (`note`); the email stays Not sure it arrived. For an email to a Family
     whose Yes is available, the answer says to leave it so, unless mail is
@@ -11582,8 +11731,13 @@ accept and confirm_unsent only, as for a chosen-Family test).
     the Family too; where the Family has answered or can no longer be
     emailed (`family_unreachable`), the campaign has ended, or the Family
     skips this reminder, No sends nothing.
+    For those two last reasons the answer says to leave it so, unless mail is
+    paused or halted or a change to the emails waits, which a failed email sent
+    again and a release of held messages wait for too
+    ([#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
     An email that is not to a Family holds up others only while mail is
-    halted, a report also while mail is paused, and its answer says so
+    halted, a report also while mail is paused or a change to the emails waits,
+    and its answer says so
     ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)): for a
     report "It was not sent" and No, after which the resume of an open
     Production campaign makes a scheduled report again, unless the report is
@@ -11600,8 +11754,10 @@ accept and confirm_unsent only, as for a chosen-Family test).
     again.
   - No: "Why leave it as failed?" → **Save note** (`note`); it stays Failed.
 - **Not sent (cancelled)**, only for a report email that was once unknown
-  and then cancelled and has no coverage decision yet (#1872), asks "Did it
-  reach its recipient?": "Yes, it was sent" → **Count as delivered**
+  and then cancelled, that nobody recorded as not sent since
+  ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)) and that has
+  no coverage decision yet (#1872), a safeguard, since every answer on these pages
+  settles that, asks "Did it reach its recipient?": "Yes, it was sent" → **Count as delivered**
   (`count_delivered`), and "No, or I can't tell" → **Count as not
   delivered** (`count_unsent`), each with its note. These answers send
   nothing, so they never wait for a background task; each records the
@@ -11629,14 +11785,41 @@ that applies:
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
 | `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
-| `report_paused` | A scheduled report's Production email that is Not sure it arrived; campaign email is paused and the campaign has not ended | Campaign email is paused, and this report is made again once mail is resumed, so choose No. |
+| `later_reminder` | A reminder; a later reminder of the same campaign, mode and Production cycle was delivered to the Family, is being sent or has an unknown delivery | A later reminder has reached this Family, or may have, so this earlier one is not sent again. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
+| `recipient_leaving` | A report email that failed, also before it was sent, or that is Not sure it arrived, in Production; a change to the report or to Users (a removal, or a new role) that is not applied yet takes its recipient off the report, or deletes it | A change to the report or to Users that takes this recipient off the report, or deletes it, is waiting to be applied, so this email is not sent again. |
+| `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-The last eight apply only to the two send-again answers. `send_stopped`
+From `send_stopped` on they apply only to the send-again answers.
+`change_waiting` never applies to an email that is Not sure it arrived: Yes to
+"Send it again?" is one way to settle the email that holds the change. The server
+looks again under the work order and refuses the retry with those words (409;
+`not_available` with the reason `change_waiting` on the command line). After the
+[20 minutes](#live-delivery-pause) in which nothing held the change, the email can
+be sent again and the panel warns that it goes out without the change. A change of
+the email's own schedule (its text or its date) replaces the failed email once it
+is applied, and a Family still owed that email gets the new one. After any other
+change, such as a new Reply-to address, the email stays Failed and can be sent
+again. Yes for a report's email says while a change waits that the change may
+cancel that email. This replaces the refusal of a report's
+email while any settings change was being applied, which had no limit
+([#3734](https://github.com/epiphany40223/parishkit/issues/3734),
+[#4122](https://github.com/epiphany40223/parishkit/issues/4122)).
+`recipient_leaving` has no such limit, since the person who was removed must not get
+the report, however long the change waits, and nothing can call an email back
+([#4137](https://github.com/epiphany40223/parishkit/issues/4137)). It goes by the
+email's own address, so the report's other recipients' emails can be tried again as
+above, and it is read before `change_waiting`. It applies to an email that is Not
+sure it arrived too: Yes is unavailable, and No still settles the email, which the
+change may wait for
+([#4144](https://github.com/epiphany40223/parishkit/issues/4144)). In Testing
+every report email goes to the Testing recipient, so there it doesn't apply. It is
+refused like `change_waiting` (409; `not_available` with the reason
+`recipient_leaving` on the command line). `send_stopped`
 applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
 whole send, so a resend would only be cancelled. The server refuses one
 too, with the same words (409; `stale_version` with the reason
@@ -11650,14 +11833,18 @@ The words name the control in quotation marks, since the reason is
 plain text on the page and on the command line.
 `invitation_after_reminder` is refused the same way, with its own words
 and reason ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)):
-the Family is not owed that reminder. So is `report_paused`
-([#4123](https://github.com/epiphany40223/parishkit/issues/4123)):
-the resume cancels a scheduled report's waiting email and makes the report
-again. Once unknown and then cancelled, that email would hold up the new report
-until somebody [settled it](../report-emails/spec.md#catch-up-recovery-and-holds);
-recorded as not sent, it holds up nothing. A Send now, which the resume
-only releases, and a report of a closed campaign can still be sent again. The
-other five apply only after
+the Family is not owed that reminder. So is `later_reminder`
+([#4143](https://github.com/epiphany40223/parishkit/issues/4143)): the
+earlier reminder would arrive out of order, which "Send again" on a
+[held email](#restore-release) refuses by the same rule. A later reminder whose
+arrival is not sure counts, as it does there: at worst the Family misses an
+older reminder. Once that one is recorded as not sent, or if it failed, the
+earlier one can be sent again. This covers sending again on Sent mail only: a
+corrected text or [Send to the rest](#send-to-the-rest) still sends the earlier
+one after the later. "I can't tell yet" therefore says to leave the email so
+unless mail is paused or halted or a corrected text waits, and then to answer
+No. The
+others but `recipient_leaving` and `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already
@@ -16461,12 +16648,23 @@ those.
 mail are waiting to be sent, whether mail is also paused by an
 Administrator (clearing does not resume a paused send), and the mailbox
 check. It also lists the emails in `delivery_unknown` that are not settled
-yet, with a link to settle them on Sent mail.
+yet, with a link to settle them on Sent mail. While mail is not paused it names a
+change to the campaign's email that is not applied yet, with who made it and when,
+and Change status linked for who may see it: to wait for it, or to pause mail so
+that the resume waits instead. Once that change holds nothing back any more (see
+below), it warns that email goes out without it, as a resume does
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)).
 
 **Unavailable when** (greyed, with the reason): no consumer is halted, or
 its halt is not recorded yet; the mailbox check is running, did not pass,
-did not answer, or passed more than five minutes ago; or any email in
-Sent mail is in `delivery_unknown` and not settled yet. Requiring settlement first
+did not answer, or passed more than five minutes ago; any email in
+Sent mail is in `delivery_unknown` and not settled yet; or, while mail is not
+paused, a change to the campaign's email is
+[not applied yet](#live-delivery-pause)
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)), since email
+would go out without it, such as with the text that made the mail service refuse
+it. That change stops holding the clear at the same moment as it stops holding a
+resume, and it is read only when nothing else is in the way. Requiring settlement first
 means the Administrator decides about every message Gmail may have accepted
 before sending starts again, so nothing is sent twice by mistake. The rule
 covers every unsettled `delivery_unknown` email, not only the halt's
@@ -16487,8 +16685,9 @@ without a recent sign-in; the halt matches the one the preview showed and
 is still current; the newest mailbox check was claimed after the halt
 began and passed within the last five minutes (a later check that was
 refused, unavailable or still running cancels an earlier pass); and no email in Sent mail is in
-`delivery_unknown`. The clear signal's guard repeats each check in the
-signal's own transaction, serialized by a transaction advisory lock, so two
+`delivery_unknown`. The clear signal's guard repeats each of these checks in the
+signal's own transaction (not the one for a waiting change, which only the web
+process makes), serialized by a transaction advisory lock, so two
 confirmations cannot both clear a halt.
 
 **Confirmation:** a confirm button. Nothing typed. The preview's signed
@@ -17439,7 +17638,8 @@ types internal type names one at a time:
 - `admin_logout`, `admin_timeout`, `admin_revoked`,
   `admin_reauthenticated` and `admin_privileges_changed`, the
   [session endings](../architecture/spec.md#identity-and-session-security)
-  (sign out, inactivity or absolute expiry, access removed, all sessions
+  (sign out, inactivity, absolute expiry or a server clock
+  [set back](../data/spec.md) to before the sign-in, access removed, all sessions
   signed out or an Administrator signing the session out on
   [Signed-in sessions](#signed-in-sessions), a new sign-in that replaced the
   previous session, and a session replaced by one carrying the person's

@@ -377,8 +377,11 @@ def test_the_question_radios_are_in_no_form():
         ("initial", "family_responded", False),
         ("initial", "campaign_ended", False),
         ("reminder", "invitation_after_reminder", False),
+        # A corrected text still sends an overtaken reminder (#4143).
+        ("reminder", "later_reminder", True),
         ("receipt", None, False),
         ("admin_report", "not_admitted", False),
+        ("admin_report", "recipient_leaving", False),
     ],
 )
 def test_no_says_what_still_sends_an_invitation_or_reminder(
@@ -404,14 +407,15 @@ def test_no_says_what_still_sends_an_invitation_or_reminder(
         ("receipt", "family_unreachable", "“No”: this Family can't be emailed"),
         ("initial", "campaign_ended", "“No”: this email isn't sent again anyway."),
         ("reminder", "invitation_after_reminder", "“No”: this email isn't sent again"),
+        ("reminder", "later_reminder", "“No”: this Family has a later reminder"),
         ("initial", "not_admitted", None),
         (
             "admin_report",
             None,
             "If it doesn't once mail is running, send it again",
         ),
-        ("admin_report", "report_paused", "usually comes again by itself."),
         ("admin_report", "not_admitted", "“No”: at worst, the report didn't"),
+        ("admin_report", "recipient_leaving", "“No”: at worst, the report didn't"),
         (
             "admin_report_test",
             "not_admitted",
@@ -433,6 +437,13 @@ def test_cannot_tell_yet_names_the_way_out_when_others_wait(purpose, refusal, wa
     assert html.count("It stays Not sure it arrived.") == 1
     assert ("Leave it so, unless" in html) is (way_out is not None)
     assert way_out is None or way_out in html
+    # A failed email, or a release after the campaign, may wait for the change
+    # that this one holds (#4122).
+    holds_a_change = purpose == "admin_report" or refusal in {
+        "campaign_ended",
+        "invitation_after_reminder",
+    }
+    assert ("halted or a change to the emails waits." in html) is holds_a_change
 
 
 @pytest.mark.parametrize(
@@ -457,15 +468,45 @@ def test_no_for_a_report_says_how_it_comes_again():
     assert "failed and not sent again" not in html
 
 
-def test_a_report_that_a_resume_makes_again_asks_for_no():
-    """While mail is paused Yes is unavailable for a scheduled report, whose
-    reason says to choose No, and No says that the report comes again (#4123)."""
-    html = unknown_panel("admin_report", "report_paused")
-    assert 'value="yes" disabled aria-describedby="reason-again"' in html
-    assert "made again once mail is resumed, so choose No." in html
-    assert "recorded as failed, and the report is made again" in html
-    assert "If it doesn't come, send it again here." in html
-    assert "not sent again; no address" not in html and "Send it again<" not in html
+def test_a_failed_report_to_a_removed_recipient_says_why_it_stays():
+    """Yes is unavailable with its reason; leaving it as failed stays (#4137)."""
+    html = panel(fixture_page("/delivery-failed-leaving"))
+    said = 'value="yes" disabled aria-describedby="reason-retry-recipient_leaving"'
+    assert said in html
+    assert "to Users that takes this recipient off the report" in html
+    assert 'id="answer-send_again"' not in html and 'id="answer-keep_failed"' in html
+
+
+def test_an_unsure_report_to_a_removed_recipient_can_only_be_settled():
+    """Yes is unavailable with its reason, and No records it as not sent (#4144)."""
+    html = panel(fixture_page("/delivery-unknown-leaving"))
+    assert 'name="again" value="yes" disabled aria-describedby="reason-again"' in html
+    assert "to Users that takes this recipient off the report" in html
+    assert 'id="answer-resend"' not in html and 'id="answer-not_sent"' in html
+
+
+def test_a_report_to_a_removed_recipient_waits_and_promises_no_next_try():
+    """It says what follows, and whom to ask if nothing does (#4144)."""
+    html = panel(fixture_page("/delivery-waiting-leaving"))
+    assert "Once it is applied, this email is cancelled." in html
+    assert "Next attempt" not in html and "Warning:" not in html
+    assert "after 20 minutes, ask the server operator why." in html
+
+
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        ("recipient_revoked", "because this person is no longer a recipient"),
+        ("schedule_replaced", "because the report was changed or deleted. If this"),
+        ("schedule_removed", "because the report was changed or deleted. If this"),
+        ("scope_replaced", "was cancelled before it was sent, so nothing is left"),
+    ],
+)
+def test_a_cancelled_report_email_says_why(reason, words):
+    """An unnamed reason keeps the general sentence (#4144)."""
+    pages = {name: context for name, _, context in components(NOW)}
+    context = pages["/delivery-cancelled-leaving"] | dict(cancel_reason=reason)
+    assert words in panel(render_to_string("stewardship/delivery.html", context))
 
 
 def test_what_to_check_names_where_it_was_sent_and_when():

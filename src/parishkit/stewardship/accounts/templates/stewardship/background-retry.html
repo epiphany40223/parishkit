@@ -1,0 +1,15 @@
+{% load i18n stewardship %}{% comment %}
+  A retry that prepares email, on its task's page (#4129): ``action`` and ``key``
+  are its form's, ``label`` its button's. While ``change`` (a MailWait) waits, the
+  button is unavailable, with the reason; once it is overdue, a warning stands
+  before the form, which then names that change as the one to go without. ``removed``
+  is why it can't go even then: a Send now whose recipient was removed.
+{% endcomment %}{% if change and not change.overdue %}<p class="help" id="reason-retry">{% include 'stewardship/resume-change.html' with wait=change alone=True send_now=True %}</p>
+<p>{% button type="button" aria-disabled=True aria-describedby="reason-retry" %}{{ label }}{% endbutton %}</p>
+{% elif removed %}<p class="help" id="reason-retry">{{ removed }}</p>
+<p>{% button type="button" aria-disabled=True aria-describedby="reason-retry" %}{{ label }}{% endbutton %}</p>
+{% else %}{% if change %}{% include 'stewardship/resume-change-notice.html' with wait=change send_now=True %}
+{% endif %}<form method="post" action="{{ action }}">
+{% csrf_token %}<input type="hidden" name="command_id" value="{{ key }}">{% if change %}<input type="hidden" name="despite" value="{{ change.request_id }}">{% endif %}
+{% button type="submit" %}{{ label }}{% endbutton %}
+</form>{% endif %}

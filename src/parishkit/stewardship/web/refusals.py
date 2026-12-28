@@ -715,6 +715,10 @@ STEP_REASONS = {
     # drawn ("changed" is above).
     "empty": "stale_page",
     "mixed": "stale_page",
+    # A confirmed change to the campaign's email waits to be applied (#4122).
+    "change_waiting": "change_waiting",
+    # Every selected email goes to a recipient whom one takes away (#4137).
+    "recipient_leaving": "recipient_leaving",
     # A hand-built selection the page never posts (a malformed id, more
     # than a page of ids).
     "selection": "unexpected_fields",

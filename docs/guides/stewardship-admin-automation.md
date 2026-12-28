@@ -723,9 +723,10 @@ The queue offers `stop_preview` only while the send shown can be stopped.
 While mail is still being prepared after going live, the form is listed as
 not available, with the reason, and posting it is refused.
 The preview shows the page's counts (emails cancelled now, being handed to
-the mail service, not sure they arrived, being prepared, and Families not
-reached yet) and offers `stop_confirm`, a privileged action that needs
-`--yes`, and `stop_cancel`. System logs show `family_send_stopped` with
+the mail service, not sure they arrived, being prepared, still tried at an
+address that refused them for now, and Families not reached yet) and offers
+`stop_confirm`, a privileged action that needs `--yes`, and `stop_cancel`.
+System logs show `family_send_stopped` with
 `automation_fresh_gate` beside it. Posting the same saved confirm again
 returns the same stop and records nothing. The Families a stop skipped get
 nothing more from that send; to email them, use Send to the rest (below).
@@ -1919,11 +1920,40 @@ automation session named.
 
 - `pk-help/1` (#3805): additive. `topics` lists the help centre's topics, which
   was empty, beside `usage`, and `help TOPIC` prints one, which was exit 2.
+- `pk-page/1` (#4122): a change of meaning, kept on version 1. A `post` that
+  sends a failed email again while a change to the campaign's email waits to be
+  applied is refused as `not_available`, with the new reason `change_waiting`;
+  for a report's email it was `stale_version`. A report's email that is Not sure
+  it arrived is no longer refused for such a change.
+- `pk-page/1` (#4129): a change of meaning, kept on version 1. A report's Send
+  now, and the retry of a failed Family or report preparation, are refused in the
+  same way (`not_available`, reason `change_waiting`), and so is a bulk
+  Continue. Once the change is overdue, the forms of Send now and of the retries
+  have a new field, `despite`, which names it; a saved page without it is refused
+  (`stale_version`). Send now of a report that is about to lose a recipient is
+  refused for as long as that change waits, in Production.
 - `pk-page/1` (#4123): a change of meaning, kept on version 1. While
   Production mail is paused, a scheduled report's email that is Not sure it
   arrived can't be sent again: its page draws that answer unavailable, and a
   `post` of it is refused (`stale_version`, with the new reason
   `report_paused`). Record it as not sent; the resume makes the report again.
+  Gone since #4128: that `post` is accepted again, and nothing gives the reason
+  `report_paused` any more.
+- `pk-page/1` (#4137): a change of meaning, kept on version 1. In Production a
+  `post` that sends a failed report email again is refused as `not_available`, with
+  the new reason `recipient_leaving`, while a change to the report or to Users that
+  takes its recipient off the report, or deletes it, waits to be applied. A bulk review
+  leaves such emails out and says how many; with no other email it is refused in the
+  same way. Since #4144 the same holds for sending again a report email that is Not
+  sure it arrived; the answers that settle it are accepted as before.
+- `pk-page/1` (#4139): a change of meaning, kept on version 1. The Mail queue
+  offers `stop_preview` too while all that is left of a send are emails still
+  tried at an address that refused them for now, and the preview counts them.
+- `pk-page/1` (#4143): a change of meaning, kept on version 1. A failed
+  reminder can't be sent again once a later reminder reached the Family, or may
+  have: its page draws that answer unavailable, Sent mail gives it no box, and a
+  `post` of it is refused (`stale_version`, with the new reason
+  `later_reminder`).
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name

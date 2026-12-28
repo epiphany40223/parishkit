@@ -62,10 +62,10 @@ removed, and the
 [Family-mail resolution guide](stewardship-family-mail-resolution.md) and the
 Admin portal specification state the rule.
 
-Since [#4123](https://github.com/epiphany40223/parishkit/issues/4123)
-a scheduled report is the exception: the resume makes it again, so its page and
-the server refuse the resend while the campaign can still resume, and the
-Administrator records the email as not sent instead.
+A scheduled report's resent email is not the one that goes out: the resume cancels
+it and makes the report again. Since
+[#4128](https://github.com/epiphany40223/parishkit/issues/4128) the new report
+doesn't wait for another answer about the old email.
 
 ## Schema
 

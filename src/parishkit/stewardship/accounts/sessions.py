@@ -613,7 +613,13 @@ def authenticated_admin(
             return None
         now = database_now()
         reason = None
-        if now >= min(row.expires_at, row.last_activity_at + ADMIN_IDLE):
+        if (
+            now >= min(row.expires_at, row.last_activity_at + ADMIN_IDLE)
+            # The server's clock was set back to before the sign-in (#4106): no
+            # limit can be judged, and SQL refuses every privileged action on
+            # such a session. A new sign-in has the right times.
+            or now < row.authenticated_at
+        ):
             reason = "admin_timeout"
         elif caller.session.get("recovery_epoch") != revocation_epoch():
             reason = "admin_revoked"

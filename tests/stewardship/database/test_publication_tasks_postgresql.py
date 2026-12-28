@@ -13,6 +13,7 @@ notes 1 and 3 are the worker's, in test_publication_worker_postgresql).
 import json
 from dataclasses import replace
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
 
 import pytest
@@ -23,6 +24,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint, recover_hint
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status, enqueue
 from parishkit.stewardship.responses import publication_tasks as tasks
@@ -38,7 +40,10 @@ from parishkit.stewardship.responses.models import (
 )
 from parishkit.stewardship.responses.publication_plans import confirmation_counts
 from parishkit.stewardship.responses.publication_worker import PublicationDisabled
+from parishkit.stewardship.source.leases import SourceLeaseUnavailable
+from parishkit.stewardship.source.models import SourceMutationLease
 
+from .clock_jumps import lease_ahead
 from .task_logins import task_login
 from .test_census_review_postgresql import forge as forge_review
 from .test_census_review_postgresql import review
@@ -221,6 +226,33 @@ def test_preflight_plans_and_a_confirmed_run_publishes(world):
     assert TaskRun.objects.filter(task_type=tasks.PUBLICATION_TASK_TYPE).count() == 1
     assert world.execute(run.run_id) and state(run) == "succeeded"
     assert len(world.gateway.writes) == 1
+    assert proposal(world.first) == "published"
+
+
+def test_a_confirmed_run_waits_only_for_what_was_left_before_a_step(world):
+    """The clock was set back since the last request (#4106): the first try is
+    refused, but moves the lease's times back for good; the next one publishes
+    once the rest of that request's safety time has passed."""
+    plan = world.planned(uuid4())
+    _, run = world.confirm(plan)
+    lease_ahead(4)
+    with pytest.raises(SourceLeaseUnavailable):
+        world.execute(run.run_id)
+    assert world.gateway.writes == []
+    with transaction.atomic():
+        lease = SourceMutationLease.objects.get()
+        left = (lease.external_deadline - database_now()).total_seconds()
+    assert left <= 4
+    sleep(max(left, 0) + 0.05)
+    end = "lease_expires_at=clock_timestamp()-interval '1 second'"
+    now = "not_before=clock_timestamp()"
+    for change in (end, now):
+        owner(
+            f"UPDATE stewardship_task_run SET {change} WHERE root_id=%s", [run.root_id]
+        )
+        if change == end:
+            world.recover(run.run_id)
+    assert world.execute(run.run_id) and state(run) == "succeeded"
     assert proposal(world.first) == "published"
 
 

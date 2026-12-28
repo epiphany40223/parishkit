@@ -41,7 +41,7 @@ from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from django.db import connection, transaction
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
@@ -346,16 +346,25 @@ def release_refusal(runtime=None):
 def _later_reached(definition, mode, due_at):
     """Later reminders of ``definition``'s campaign that reached a Family or may have.
 
+    ``definition`` is the earlier reminder's, as ``_later_than`` reads it.
+    """
+    return _later_than(definition.campaign_id, definition.pk, mode, due_at)
+
+
+def _later_than(campaign_id, definition_id, mode, due_at):
+    """Reminders after ``due_at`` that reached a Family or may have.
+
     A later reminder counts once it was delivered, is being submitted or its
-    delivery is unknown, even if it was removed since; ``definition`` never
-    counts itself (migration 0048).
+    delivery is unknown, even if it was removed since; ``definition_id``, the
+    earlier reminder's, never counts itself (migration 0048). Each argument is
+    a value, or an ``OuterRef`` in a subquery (``overtaken_reminder``).
     """
     later = ScheduleOccurrence.objects.filter(
-        definition__campaign_id=definition.campaign_id,
+        definition__campaign_id=campaign_id,
         definition__kind="reminder",
         mode=mode,
         due_at__gt=due_at,
-    ).exclude(definition_id=definition.pk)
+    ).exclude(definition_id=definition_id)
     return later.filter(
         Q(outbox_id__in=OutboxMessage.objects.filter(state__in=REACHED).values("id"))
         | Q(
@@ -379,6 +388,27 @@ def later_reminder_reached(definition, mode, target, due_at):
     callers here only give a plain reason first.
     """
     return _later_reached(definition, mode, due_at).filter(target=target).exists()
+
+
+def overtaken_reminder(message_id):
+    """The occurrence of a reminder email that a later reminder overtook (#4143).
+
+    It exists when a later reminder reached the same Family or may have, by the
+    rule of a restore's "send again" above: Sent mail then doesn't send the
+    earlier one again either. ``message_id`` is an email's id, or an
+    ``OuterRef`` to it. Only a reminder of the same Production cycle counts. The
+    rule above doesn't look at the cycle, since a hold has none, and the SQL
+    that it mirrors doesn't. Rows the web login reads.
+    """
+    later = _later_than(
+        OuterRef("definition__campaign_id"),
+        OuterRef("definition_id"),
+        OuterRef("mode"),
+        OuterRef("due_at"),
+    ).filter(target=OuterRef("target"), production_cycle=OuterRef("production_cycle"))
+    return ScheduleOccurrence.objects.filter(
+        Exists(later), outbox_id=message_id, definition__kind="reminder"
+    )
 
 
 def _superseded(hold):

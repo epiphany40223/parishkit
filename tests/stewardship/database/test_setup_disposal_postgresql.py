@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
+from contextlib import nullcontext
 from threading import Event
 from uuid import uuid4
 
@@ -14,11 +15,16 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import Execution, Handler
 from parishkit.stewardship.jobs.ownership import TaskClaim, database_now
 from parishkit.stewardship.jobs.queues import WorkQueue
-from parishkit.stewardship.source.leases import acquire_source, release_source
+from parishkit.stewardship.source.leases import (
+    SourceLeaseUnavailable,
+    acquire_source,
+    release_source,
+)
 from parishkit.stewardship.source.setup_disposal import dispose_batch
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
+from .clock_jumps import lease_ahead, lease_follows
 from .role_grants import web_login
 from .setup_builders import pages, prepared, run
 from .setup_request_budgets import short_request_budgets
@@ -114,7 +120,8 @@ def test_live_setup_payload_delete_is_denied_even_to_worker(setup_service, monke
     assert SourceSnapshot.objects.get().state == "ready"
 
 
-def test_scheduler_queues_once_and_worker_cancels_unstarted_load(setup_service):
+@pytest.mark.parametrize("left", [0, 60], ids=["now", "clock_back"])
+def test_scheduler_queues_once_and_worker_cancels_unstarted_load(setup_service, left):
     """No-data cancellation still closes original queued work without provider I/O."""
     from parishkit.stewardship.jobs.dispatch import execute_hint
     from parishkit.stewardship.jobs.models import TaskRun
@@ -131,13 +138,21 @@ def test_scheduler_queues_once_and_worker_cancels_unstarted_load(setup_service):
         identifiers = produce_setup_cleanup(guard)
         assert len(identifiers) == 1
         assert produce_setup_cleanup(guard) == ()
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+    if left:
+        lease_ahead(left)
+    refused = pytest.raises(SourceLeaseUnavailable) if left else nullcontext()
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True), refused:
         assert execute_hint(
             identifiers[0],
             queue=WorkQueue.SOURCE,
             worker_id=uuid4(),
             handlers={"setup_source_cleanup": cleanup_handler()},
         )
+    if left:
+        # Claimed, though the deadline read an hour ahead (#4106); the next try
+        # waits only for what is left.
+        assert lease_follows()
+        return
     assert TaskRun.objects.get(pk=identifiers[0]).state == "succeeded"
     assert TaskRun.objects.get(pk=original.run_id).state == "cancelled"
 

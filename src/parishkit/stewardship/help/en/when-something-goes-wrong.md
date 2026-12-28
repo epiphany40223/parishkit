@@ -71,7 +71,8 @@ site: use the bulletin or your usual parish email. For the other Families:
 3. Correct the text on [Pages and emails](page:content_catalog), under
    **Emails**. Wait until the change says Applied. If it waits, it says why.
    Another mistake? Correct it only after that.
-4. Go back, choose **Preview resume** and confirm. They get the new text.
+4. Go back, choose **Preview resume** and confirm. They get the new text. If the
+   button is unavailable, the page says what is still missing.
 
 - **The reply address is wrong:** pause, correct **Reply-to address** on
   [Outgoing email addresses](page:integration_settings/email), send the test
@@ -100,13 +101,16 @@ Family gets no reminder.
    the rest. For a corrected text, pause mail first, or the old text can go out.
    Answer "It was not sent", then Yes. At worst, it arrives twice.
 6. If you can't choose Yes, the page says why. For a stopped send, choose No: Send
-   to the rest then emails this Family too. Choose No too if the Family has
-   answered or can't be emailed, if the campaign has ended, or for a report while
-   mail is paused. For any other reason, call your IT person.
+   to the rest then emails this Family too. If the Family has answered, can't be
+   emailed or has a later reminder, the campaign has ended, or a report's recipient
+   is being removed, choose No: that frees the others.
+
+   For any other reason, call your IT person.
 7. If nobody can tell about a report, a test, a notice or a leader's email, leave
-   it, unless mail is halted. A report also holds up paused mail. Then answer "It
-   was not sent". For a report or a test, choose No; its page says more. For a
-   leader, once mail is running, apply Email Ministry leaders again on
+   it, unless mail is halted. A report also holds up paused mail or a waiting
+   change. Then answer "It was not sent". For a report or a test, choose No. For
+   a leader, once mail is running, apply Email Ministry leaders
+   again on
    [Users](page:users).
 
 If there are many, call your IT person first. For those that Google's log shows
