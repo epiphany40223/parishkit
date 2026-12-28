@@ -699,6 +699,80 @@ def test_a_doubled_membership_is_staged_once_and_the_refresh_promotes(
     assert stored["endDate"] is None
 
 
+def test_an_odd_gift_and_pledge_are_staged_and_the_refresh_promotes(
+    tmp_path, monkeypatch, caplog
+):
+    """#4166: a gift names Family 1 and a Member who is in Family 2 now, and a
+    pledge has fractions of a cent. Both are staged under the Family they
+    name, the pledge to the cent, SQL admits and promotes the snapshot, and
+    the worker's one WARNING names them by number. Before, every refresh
+    failed as invalid data."""
+    import logging
+    from uuid import uuid4
+
+    from parishsoft_samples import page
+
+    from parishkit.stewardship.observability import SafeJsonFormatter
+    from parishkit.stewardship.source.loading import ADJUSTED_GIVING_KEY
+    from parishkit.stewardship.source.snapshots import reconstruct_snapshot
+    from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow
+
+    from ..source_samples import contribution, pledge, with_moved_member
+
+    credential, execution, lease, *_ = setup(tmp_path)
+    remaining, _ = fake_provider(monkeypatch, with_moved_member(pages()))
+    real = loading.load_giving
+
+    def with_giving(client, *, corpus, window, as_of):
+        """The real giving read, over one period holding the load's date."""
+        start = as_of.replace(month=1, day=1)
+        selected = RefreshWindow(
+            window.campaign_id or uuid4(),
+            (GivingPeriod(start, start.replace(month=12, day=31), (9,)),),
+        )
+        uneven = pledge(
+            4711,
+            organizationID=12345,
+            currentPledgeAmount=999.996,
+            pledgeStartDate=start.isoformat(),
+        )
+        moved = contribution(
+            4712,
+            organizationId=12345,
+            memberId=1,
+            contributionDate=as_of.isoformat(),
+        )
+        remaining.extend([page([uneven]), page([moved])])
+        return real(client, corpus=corpus, window=selected, as_of=as_of)
+
+    monkeypatch.setattr(loading, "load_giving", with_giving)
+    with caplog.at_level(logging.WARNING, logger="parishkit.stewardship"):
+        result = run(credential, execution, lease)
+    assert not remaining and result.state == "ready"
+    adjusted = {
+        "member_elsewhere_contribution": {"count": 1, "records": [4712]},
+        "rounded_pledge": {"count": 1, "records": [4711]},
+    }
+    assert result.cursor["load"][ADJUSTED_GIVING_KEY] == adjusted
+    logged = [
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records
+        if record.name == "parishkit.stewardship"
+    ]
+    assert [line.get("source_adjusted_giving") for line in logged] == [adjusted]
+    with execution.effect():
+        promote_snapshot(result.pk, lease, admit=permit, reconcile=permit)
+    stored = reconstruct_snapshot(result.pk, kinds=("pledge", "contribution"))
+    kept = {
+        kind: [(row["family_key"], row["amount"]) for row in rows.values()]
+        for kind, rows in stored.items()
+    }
+    assert kept == {
+        "pledge": [("1", "1000.00")],
+        "contribution": [("1", "100.25")],
+    }
+
+
 def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
     tmp_path, monkeypatch, caplog
 ):

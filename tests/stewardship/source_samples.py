@@ -177,6 +177,22 @@ def with_roster(values, *rows):
     return values[:types] + ministry + values[types + 1 :]
 
 
+def with_moved_member(values):
+    """Add a second Family (2) to the fixture and put its one Member (1) there."""
+    first, person = values[1][0], values[4][0]
+    families = [
+        first | {"totalResults": 2},
+        first | family(2, total=2, row=2) | {"familyID": 12},
+    ]
+    return [
+        values[0],
+        families,
+        *values[2:4],
+        [person | {"familyDUID": 2}],
+        *values[5:],
+    ]
+
+
 def with_contact_list(values, *rows):
     """Replace the fixture's empty contact list pages with ``rows``.
 

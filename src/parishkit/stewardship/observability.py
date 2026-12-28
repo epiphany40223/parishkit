@@ -652,6 +652,9 @@ def emit(
     source_organizations: dict | None = None,
     source_unlisted_giving: dict | None = None,
     source_doubled_memberships: dict | None = None,
+    source_adjusted_giving: dict | None = None,
+    source_refused_record: tuple | None = None,
+    source_giving_disagreement: tuple | None = None,
     drive_failure: str | None = None,
     notice_failure: str | None = None,
     timeout: str | None = None,
@@ -714,7 +717,17 @@ def emit(
     ParishSoft holds more than once (#4157), in its evidence's log form
     (``source.loading.logged_doubled_memberships``: the count, and Member
     DUIDs and Ministry IDs; never a name), only with ``TASK_STARTED``, for
-    the same reason.
+    the same reason. ``source_adjusted_giving`` is a load's gifts and
+    pledges kept although ParishSoft holds them oddly (#4166), exactly its
+    evidence (``source.loading.valid_adjusted_giving``: counts and record
+    ids), only with ``TASK_STARTED``, for the same reason.
+    ``source_refused_record`` is the gift or pledge a load was refused for,
+    (kind, numeric source ID, fund ID, date or None)
+    (``source.canonical.valid_refused_record``), and
+    ``source_giving_disagreement`` how many of how many gifts and pledges name
+    a Member of another Family, when a load is refused for that
+    (``source.canonical.valid_disagreement``); both only with
+    ``SOURCE_INVALID`` (#4166).
 
     ``drive_failure`` is an off-site copy's Drive category; ``timeout`` names
     the limit that stopped work, with that limit and the elapsed time in
@@ -805,6 +818,21 @@ def emit(
         or not _safe_doubled_memberships(source_doubled_memberships)
     ):
         raise ValueError("A doubled membership's detail must be its numbers.")
+    if source_adjusted_giving is not None and (
+        event is not Event.TASK_STARTED
+        or not _safe_adjusted_giving(source_adjusted_giving)
+    ):
+        raise ValueError("Adjusted giving detail must be its counts and record ids.")
+    if source_refused_record is not None and (
+        event is not Event.SOURCE_INVALID
+        or not _safe_refused_record(source_refused_record)
+    ):
+        raise ValueError("A refused record is named by its kind, ID, fund and date.")
+    if source_giving_disagreement is not None and (
+        event is not Event.SOURCE_INVALID
+        or not _safe_giving_disagreement(source_giving_disagreement)
+    ):
+        raise ValueError("A giving disagreement must be its two counts.")
     if drive_failure is not None and drive_failure not in DRIVE_FAILURES:
         raise ValueError("Drive failure categories must be reviewed values.")
     if notice_failure is not None and notice_failure not in NOTICE_FAILURES:
@@ -892,6 +920,9 @@ def emit(
                 "source_organizations": source_organizations,
                 "source_unlisted_giving": source_unlisted_giving,
                 "source_doubled_memberships": source_doubled_memberships,
+                "source_adjusted_giving": source_adjusted_giving,
+                "source_refused_record": source_refused_record,
+                "source_giving_disagreement": source_giving_disagreement,
                 "drive_failure": drive_failure,
                 "notice_failure": notice_failure,
                 "timeout": timeout,
@@ -1139,6 +1170,27 @@ def _safe_doubled_memberships(value):
     from .source.loading import valid_doubled_memberships
 
     return valid_doubled_memberships(value, logged=True) is not None
+
+
+def _safe_adjusted_giving(value):
+    """A load's odd gifts and pledges it kept, in their evidence's shape (#4166)."""
+    from .source.loading import valid_adjusted_giving
+
+    return valid_adjusted_giving(value) is not None
+
+
+def _safe_refused_record(value):
+    """The record a load was refused for: kind, ID, fund ID and date (#4166)."""
+    from .source.canonical import valid_refused_record
+
+    return valid_refused_record(value)
+
+
+def _safe_giving_disagreement(value):
+    """How many of how many gifts and pledges a load was refused for (#4166)."""
+    from .source.canonical import valid_disagreement
+
+    return valid_disagreement(value)
 
 
 def _safe_thresholds(value):
@@ -1505,6 +1557,35 @@ class SafeJsonFormatter(JsonLogFormatter):
             safe.extra["source_doubled_memberships"] = logged_doubled_memberships(
                 context["source_doubled_memberships"]
             )
+        if (
+            record.msg is Event.TASK_STARTED
+            and isinstance(context, dict)
+            and _safe_adjusted_giving(context.get("source_adjusted_giving"))
+        ):
+            # Re-checked like the other fields: counts and record ids only.
+            safe.extra["source_adjusted_giving"] = context["source_adjusted_giving"]
+        if (
+            record.msg is Event.SOURCE_INVALID
+            and isinstance(context, dict)
+            and _safe_refused_record(context.get("source_refused_record"))
+        ):
+            # Re-checked like the other fields, named as in source_shift and
+            # source_unlisted_giving. A date that can't be read is null.
+            safe.extra["source_refused_record"] = dict(
+                zip(
+                    ("record_kind", "record", "fund", "date"),
+                    context["source_refused_record"],
+                    strict=True,
+                )
+            )
+        if (
+            record.msg is Event.SOURCE_INVALID
+            and isinstance(context, dict)
+            and _safe_giving_disagreement(context.get("source_giving_disagreement"))
+        ):
+            # Re-checked like the other fields: two counts.
+            count, of = context["source_giving_disagreement"]
+            safe.extra["source_giving_disagreement"] = {"records": count, "of": of}
         if (
             record.msg is Event.SOURCE_MINISTRY_NAME_REPAIRED
             and isinstance(context, dict)

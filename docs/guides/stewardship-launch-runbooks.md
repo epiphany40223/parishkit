@@ -716,6 +716,35 @@ one:
   the limit and ParishSoft's status, and report it if loads keep
   approaching the limit.
 
+A `source_refresh_invalid` entry with `invalid_payload` ("ParishSoft returned
+a record the system could not accept") is not retried, and every refresh fails
+until the cause is corrected. For gifts and pledges, the worker's log says
+more (`docker compose ... logs worker | grep source_refresh_invalid`):
+
+- **`source_refused_record`** names one gift or pledge to correct:
+  `record_kind` is `contribution` or `pledge`, `record` its ParishSoft record
+  id, `fund` the fund's ParishSoft ID, and `date` the contribution's date or
+  the pledge's start date. Staff can't see record ids in ParishSoft, so look
+  for the record by fund and date. The site shows funds by name only: if the
+  campaign has several, look on that date in each of its pledge funds. A
+  `date` of null means that the date itself is missing or can't be read.
+  Correct the record in ParishSoft, then use **Refresh now**.
+- **`source_giving_disagreement`** says that too many gifts and pledges name a
+  Member of another Family: `records` of them, `of` all that name both a
+  Family and a Member. The refresh is refused when they are more than 20 and
+  more than a quarter, because ParishSoft then most likely sends wrong Family
+  numbers, and money would go to the wrong Families. Don't correct single
+  records: compare a few gifts with ParishSoft, and report it.
+- **Neither.** The record isn't a gift or pledge or has no usable id, or
+  ParishSoft's answer itself is wrong. If **Refresh now** fails the same way,
+  report it.
+
+A gift whose Member has moved to another Family, and a pledge with fractions of
+a cent, no longer cause this
+([#4166](https://github.com/epiphany40223/parishkit/issues/4166)): they are
+kept, and a WARNING line carrying `source_adjusted_giving` counts them and
+lists their record ids. They normally need no correction.
+
 ### Accepting a large ParishSoft change
 
 A refresh is refused with `source_destructive_change` when a record count

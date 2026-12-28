@@ -10,11 +10,13 @@ from test_parishsoft_source import initialized
 
 from parishkit.parishsoft_pagination import ShiftedSourceScan
 from parishkit.stewardship.source.canonical import (
+    GivingOwnersDisagree,
     InvalidSourcePayload,
+    InvalidSourceRecord,
     SourceReferenceSkew,
 )
 from parishkit.stewardship.source.corpus import normalize_core
-from parishkit.stewardship.source.giving import _amount, load_giving
+from parishkit.stewardship.source.giving import _amount, _naming, load_giving
 from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow
 
 from .source_samples import TODAY, contribution, pledge, source, window
@@ -167,18 +169,55 @@ def test_explicit_anonymous_and_member_attributed_records(tmp_path):
     [
         {"familyID": True},
         {"familyID": "11"},
-        {"familyID": 2, "memberID": 3},
-        {"fundID": 10},
-        {"organizationID": 6},
+        {"memberID": -3},
         {"pledgeStartDate": None},
         {"currentPledgeAmount": None},
-        {"currentPledgeAmount": 1.001},
+        {"currentPledgeAmount": "1200"},
+        {"currentPledgeAmount": 10**20},
     ],
 )
 def test_invalid_pledge_does_not_become_verified_zero(tmp_path, changes):
-    """Any in-scope validation failure invalidates the complete giving load."""
-    with pytest.raises(InvalidSourcePayload):
-        read(tmp_path, [pledge(**changes)])
+    """Any in-scope validation failure invalidates the complete giving load,
+    and names the pledge to correct, by fund and date too (#4166)."""
+    with pytest.raises(InvalidSourceRecord) as raised:
+        read(tmp_path, [pledge(7, **changes)])
+    day = None if "pledgeStartDate" in changes else "2026-01-01"
+    assert raised.value.record == ("pledge", 7, 9, day)
+
+
+@pytest.mark.parametrize(
+    "changes,day",
+    [
+        ({"contributionAmount": 1.001}, "2026-08-01"),
+        ({"familyId": True}, "2026-08-01"),
+        ({"contributionDate": "PRIVATE"}, None),
+    ],
+)
+def test_an_invalid_contribution_is_refused_and_named(tmp_path, changes, day):
+    """Money received has whole cents; a contribution is never rounded (#4166)."""
+    with pytest.raises(InvalidSourceRecord) as raised:
+        read(tmp_path, contributions=[contribution(8, **changes)])
+    assert raised.value.record == ("contribution", 8, 9, day)
+    assert "PRIVATE" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "giving",
+    [
+        {"pledges": [pledge(7, fundID=10)]},
+        {"pledges": [pledge(7, organizationID=6)]},
+        {"pledges": [pledge(7, organizationID=None)]},
+        {"contributions": [contribution(8, fundId=10)]},
+        {"contributions": [contribution(8, organizationId=6)]},
+        {"contributions": [contribution(8, contributionDate="2025-01-01")]},
+    ],
+)
+def test_an_answer_that_does_not_fit_the_query_names_no_record(tmp_path, giving):
+    """The load is refused, but the record may be right: correcting it in
+    ParishSoft would not help (#4166)."""
+    with pytest.raises(InvalidSourcePayload, match="query") as raised:
+        read(tmp_path, **giving)
+    assert not isinstance(raised.value, InvalidSourceRecord)
 
 
 @pytest.mark.parametrize("changes", [{"familyID": 999}, {"memberID": 999}])
@@ -376,11 +415,224 @@ def test_overlapping_periods_keep_one_unattributed_record(tmp_path):
     assert result.anonymous_contributions == 1
 
 
-def test_family_and_member_disagreeing_still_fail_with_one_organization(tmp_path):
-    """#2921 leaves the disagreement check unchanged: both are listed, and
-    they name different Families."""
-    with pytest.raises(InvalidSourcePayload, match="disagree"):
-        read(tmp_path, [pledge(familyID=2, memberID=3)])
+@pytest.mark.parametrize("reached", [1, 2])
+def test_a_record_stays_with_the_family_it_names_when_its_member_moved(
+    tmp_path, reached
+):
+    """#4166: Member 3 is in Family 2 now. A record naming Family 1 and that
+    Member is still Family 1's, however many organizations the key reaches:
+    the record's own organization was checked. It is listed; one
+    that names only the Member follows the Member and is not odd."""
+    data = source()
+    data.members[3]["familyDUID"] = 2
+    result, _ = read(
+        tmp_path,
+        [pledge(7, memberID=3), pledge(5, memberID=3), pledge(6)],
+        [contribution(8), contribution(9, familyId=None)],
+        data=data,
+        reached=reached,
+    )
+    assert {key: row["family_key"] for key, row in result.pledges.items()} == {
+        "7": "1",
+        "5": "1",
+        "6": "1",
+    }
+    assert result.contributions["8"]["family_key"] == "1"
+    assert result.contributions["9"]["family_key"] == "2"
+    assert result.adjusted == {
+        "member_elsewhere_pledge": (5, 7),
+        "member_elsewhere_contribution": (8,),
+    }
+    assert not result.unattributed
+
+
+def test_an_unlisted_family_with_a_listed_member_is_not_the_members(tmp_path):
+    """The record names a Family that is gone, so no Family gets it (#2921),
+    and it is not counted as a moved Member's (#4166)."""
+    result, _ = read(tmp_path, [pledge(7, familyID=999, memberID=3)])
+    assert not result.pledges and not result.adjusted
+    assert [record["id"] for record in result.unlisted_pledges] == [7]
+
+
+def test_ordinary_giving_lists_no_odd_record(tmp_path):
+    """A Member in the named Family and whole cents are not odd (#4166)."""
+    result, _ = read(tmp_path, [pledge(memberID=3)], [contribution()])
+    assert result.adjusted == {}
+
+
+def test_a_pledge_with_fractions_of_a_cent_is_rounded_and_confirms(tmp_path):
+    """#4166: 12 x 83.333 is stored as $1,000.00, so it equals a Family's
+    answer of $1,000.00 and the refresh confirms the entered pledge."""
+    from parishkit.stewardship.pipeline import RefreshOutcome, Stage, refresh_outcome
+    from parishkit.stewardship.responses.financial_inputs import family_total
+
+    result, _ = read(tmp_path, [pledge(7, currentPledgeAmount=999.996), pledge(8)])
+    assert result.pledges["7"]["amount"] == "1000.00"
+    assert result.adjusted == {"rounded_pledge": (7,)}
+    (period,) = window().periods
+    total = family_total([result.pledges["7"]], period, family_duid=1)
+    assert total.canonical == "1000.00"
+    outcome = refresh_outcome(
+        Stage.ENTERED_BY_HAND,
+        refreshed=Decimal(total.canonical),
+        answered_against=Decimal(0),
+        carried_forward=Decimal("1000.00"),
+        marked_against=Decimal(0),
+        full_refreshes_unchanged=1,
+        not_seen_after=2,
+    )
+    assert outcome is RefreshOutcome.CONFIRMED
+
+
+def test_an_overlap_lists_an_odd_record_once(tmp_path):
+    """A gift that two period queries return is one odd record (#4166)."""
+    selected = window()
+    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
+    data = source()
+    data.members[3]["familyDUID"] = 2
+    client = initialized(
+        tmp_path, [page([]), page([contribution()]), page([contribution()])]
+    )
+    result = load_giving(
+        client,
+        corpus=normalize_core(data, as_of=TODAY),
+        window=selected,
+        as_of=TODAY,
+    )
+    assert result.adjusted == {"member_elsewhere_contribution": (1,)}
+
+
+def moved():
+    """The shared source with its one Member, 3, in Family 2, and a second fund."""
+    data = source()
+    data.members[3]["familyDUID"] = 2
+    data.funds[10] = data.funds[9] | {"fundId": 10, "name": "Building"}
+    return data
+
+
+def owners(record, field, *, wrong, right, first=1):
+    """``wrong`` records naming Family 1 and Member 3, who is in Family 2, then
+    ``right`` ones naming Family 2, numbered from ``first``."""
+    return [
+        record(first + index, **{field: 1 if index < wrong else 2})
+        for index in range(wrong + right)
+    ]
+
+
+@pytest.mark.parametrize(
+    "wrong,right,refused",
+    [
+        (20, 0, None),  # every one, but too few to be the rule
+        (21, 0, (21, 21)),
+        (21, 63, None),  # exactly a quarter
+        (21, 62, (21, 83)),
+    ],
+)
+def test_a_load_whose_owners_often_disagree_is_refused(tmp_path, wrong, right, refused):
+    """#4166: more than 20 records and more than a quarter of those naming
+    both a listed Family and a listed Member. Records naming only one of them
+    say nothing about it and aren't counted."""
+    others = [
+        contribution(1000, memberId=None),
+        contribution(1001, familyId=None),
+        contribution(1002, familyId=999),
+        contribution(1003, memberId=999),
+        contribution(1004, familyId=None, memberId=None),
+    ]
+    rows = [*owners(contribution, "familyId", wrong=wrong, right=right), *others]
+    if refused is None:
+        result, _ = read(tmp_path, contributions=rows, data=moved())
+        assert len(result.adjusted["member_elsewhere_contribution"]) == wrong
+        return
+    with pytest.raises(GivingOwnersDisagree) as raised:
+        read(tmp_path, contributions=rows, data=moved())
+    assert raised.value.disagreement == refused
+    assert not isinstance(raised.value, InvalidSourceRecord)
+
+
+@pytest.mark.parametrize("wrong,refused", [(5, None), (6, (21, 21))])
+def test_disagreeing_owners_are_counted_over_funds_and_kinds(tmp_path, wrong, refused):
+    """Neither a fund nor a kind reaches the limit alone; the decision is the
+    whole load's, so an early fund doesn't refuse it either (#4166)."""
+
+    def member_pledge(identifier, **changes):
+        """A pledge naming Member 3."""
+        return pledge(identifier, memberID=3, **changes)
+
+    pages = [
+        page(owners(member_pledge, "familyID", wrong=5, right=0)),
+        page(owners(contribution, "familyId", wrong=5, right=0)),
+        page(
+            [
+                row | {"fundID": 10}
+                for row in owners(member_pledge, "familyID", wrong=5, right=0, first=50)
+            ]
+        ),
+        page(
+            [
+                row | {"fundId": 10}
+                for row in owners(
+                    contribution, "familyId", wrong=wrong, right=0, first=50
+                )
+            ]
+        ),
+    ]
+    client = initialized(tmp_path, pages)
+
+    def load():
+        """Both funds, each with its pledges and contributions."""
+        return load_giving(
+            client,
+            corpus=normalize_core(moved(), as_of=TODAY),
+            window=window(funds=(9, 10)),
+            as_of=TODAY,
+        )
+
+    if refused is None:
+        assert {key: len(ids) for key, ids in load().adjusted.items()} == {
+            "member_elsewhere_pledge": 10,
+            "member_elsewhere_contribution": 10,
+        }
+        return
+    with pytest.raises(GivingOwnersDisagree) as raised:
+        load()
+    assert raised.value.disagreement == refused
+
+
+@pytest.mark.parametrize("wrong,refused", [(20, None), (21, (21, 22))])
+def test_an_overlap_counts_a_disagreeing_record_once(tmp_path, wrong, refused):
+    """Two period queries that return the same gifts don't double them (#4166)."""
+    selected = window()
+    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
+    rows = owners(contribution, "familyId", wrong=wrong, right=1)
+    client = initialized(tmp_path, [page([]), page(rows), page(rows)])
+
+    def load():
+        """The same period, asked for twice."""
+        return load_giving(
+            client,
+            corpus=normalize_core(moved(), as_of=TODAY),
+            window=selected,
+            as_of=TODAY,
+        )
+
+    if refused is None:
+        assert len(load().adjusted["member_elsewhere_contribution"]) == wrong
+        return
+    with pytest.raises(GivingOwnersDisagree) as raised:
+        load()
+    assert raised.value.disagreement == refused
+
+
+def test_a_row_without_a_usable_id_is_refused_unnamed():
+    """There is nothing to look up, so the error passes as it is (#4166)."""
+    for row in ({"pledgeID": "PRIVATE"}, {}, None):
+        with (
+            pytest.raises(InvalidSourcePayload, match="odd") as raised,
+            _naming(row, "pledge", 9),
+        ):
+            raise InvalidSourcePayload("odd")
+        assert not isinstance(raised.value, InvalidSourceRecord)
 
 
 @pytest.mark.parametrize("reached", [None, 0, 2, 3])
@@ -436,6 +688,41 @@ def test_amounts_require_exact_finite_cent_values(value):
     """Float/string coercion and rounding cannot alter financial source evidence."""
     with pytest.raises(InvalidSourcePayload):
         _amount(value)
+
+
+@pytest.mark.parametrize(
+    "value,text",
+    [
+        ("999.996", "1000.00"),
+        ("0.005", "0.01"),
+        ("0.0049", "0.00"),
+        ("-0.001", "0.00"),
+        ("-12.345", "-12.35"),
+        ("99999999999999999999.99", "99999999999999999999.99"),
+    ],
+)
+def test_a_pledges_amount_is_rounded_half_up_to_the_cent(value, text):
+    """#4166: a pledge is a promise, often an installment times a number."""
+    assert _amount(Decimal(value), kind="pledge") == text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        1.2,
+        "1.20",
+        None,
+        Decimal("NaN"),
+        Decimal("1e20"),
+        # Rounds up to the bound.
+        Decimal("99999999999999999999.999"),
+    ],
+)
+def test_a_pledges_amount_keeps_its_type_and_range_checks(value):
+    """Rounding is no way past the other checks (#4166)."""
+    with pytest.raises(InvalidSourcePayload):
+        _amount(value, kind="pledge")
 
 
 def test_negative_adjustments_and_negative_zero_are_exact():

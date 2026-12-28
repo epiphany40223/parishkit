@@ -2295,8 +2295,12 @@
       // "towards your <year> pledge of $y" only when there was one to give
       // towards; otherwise "in <year>". The server names the years (#1923).
       const pledged = value.pledge.available && Number(value.pledge.amount) > 0;
+      // Data read after the comparison period's last day tells of a year that
+      // is over (#4161). Both are the server's ISO dates, so they compare as text.
+      const ended = value.through_date > value.comparison.end;
       node("p", "As of " + calendarDate(value.through_date) +
-        ", you have contributed " + value.contributions.display + (pledged ?
+        (ended ? ", our records show that you contributed " : ", you have contributed ") +
+        value.contributions.display + (pledged ?
           " towards your " + value.comparison.years + " pledge of " + value.pledge.display + "." :
           " in " + value.comparison.years + "."), parent);
     }

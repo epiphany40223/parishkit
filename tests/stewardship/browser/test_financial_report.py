@@ -66,7 +66,10 @@ def test_financial_mobile_keyboard_and_accessibility(
         page.locator("[data-stat=annual-total] .stat-value").inner_text()
         == "$62,959.50"
     )
-    assert page.get_by_text("contributions through June 30, 2026", exact=False).count()
+    # Two sentences (#4161): the read may be later than the period's end.
+    assert page.get_by_text(
+        ". Giving data read through June 30, 2026.", exact=False
+    ).count()
     # The share filter offers escaped labels and keeps the current choice.
     assert page.get_by_label("Share method", exact=True).input_value() == ONLINE
     chosen = page.locator("#filter-share option:checked")

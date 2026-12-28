@@ -1,5 +1,6 @@
 """Failed read cleanup is atomic and cannot become a new-work gate bypass."""
 
+import json
 from dataclasses import replace
 from uuid import uuid4
 
@@ -14,10 +15,11 @@ from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.audit.services import operational
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
-from parishkit.stewardship.observability import Event
+from parishkit.stewardship.observability import Event, SafeJsonFormatter
 from parishkit.stewardship.source.attempts import begin_refresh_attempt
 from parishkit.stewardship.source.canonical import (
     InvalidSourcePayload,
+    InvalidSourceRecord,
     SourceReferenceSkew,
 )
 from parishkit.stewardship.source.failures import settle_failed_read
@@ -77,6 +79,44 @@ def test_rejection_release_failure_and_private_free_log_commit_together(
     assert log.level == "CRITICAL" and log.context["task_id"] == str(result.run_id)
     assert log.correlation_id == execution.correlation_id
     assert "PRIVATE" not in str(OperationalLog.objects.values().get())
+
+
+def test_a_refused_gift_is_named_in_the_workers_log_and_the_failure_settles(
+    tmp_path, caplog
+):
+    """#4166: the durable entry's SQL check has no place for the record of an
+    invalid load, so the entry is as before and the worker's log names it."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    begin_refresh_attempt(execution, lease, credential)
+    error = InvalidSourceRecord(
+        "PRIVATE", record=("contribution", 48213, 9, "2026-08-01")
+    )
+    with (
+        caplog.at_level("INFO", logger="parishkit.stewardship"),
+        task_login(ServiceRole.WORKER),
+    ):
+        result = settle_failed_read(execution, error, source_claim=lease)
+    assert result.state == "failed"
+    log = OperationalLog.objects.get(event="source_refresh_invalid")
+    assert log.context["failure"] == "invalid_payload"
+    assert not {"record_kind", "record"} & set(log.context)
+    named = [
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records
+        if record.name == "parishkit.stewardship"
+    ]
+    assert [
+        line["source_refused_record"]
+        for line in named
+        if "source_refused_record" in line
+    ] == [
+        {
+            "record_kind": "contribution",
+            "record": 48213,
+            "fund": 9,
+            "date": "2026-08-01",
+        }
+    ]
 
 
 def test_scope_change_can_only_reject_and_release_old_read(tmp_path):

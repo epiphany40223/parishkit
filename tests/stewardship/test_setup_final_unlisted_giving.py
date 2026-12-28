@@ -52,6 +52,10 @@ def test_the_setup_final_load_logs_giving_left_out_for_an_unlisted_owner(
     monkeypatch.setattr(
         final, "log_doubled_memberships", lambda *a, **k: logged.append((a, k))
     )
+    # And for odd gifts and pledges that were kept (#4166).
+    monkeypatch.setattr(
+        final, "log_adjusted_giving", lambda *a, **k: logged.append((a, k))
+    )
     claim = MagicMock()
     # Ownership checks in verify() must see the claim and status agree.
     monkeypatch.setattr(
@@ -79,4 +83,4 @@ def test_the_setup_final_load_logs_giving_left_out_for_an_unlisted_owner(
             execution, claim, store=None, credential_path=Path("unused")
         )
 
-    assert logged == [((evidence,), {"task_id": execution.claim.run_id})] * 2
+    assert logged == [((evidence,), {"task_id": execution.claim.run_id})] * 3

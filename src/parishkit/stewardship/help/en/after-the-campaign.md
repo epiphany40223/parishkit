@@ -105,7 +105,10 @@ the [Report emails](page:report_emails), don't come along, so write them down to
 
 ### A change stays at Not seen in ParishSoft {#not-seen}
 
-Check that it was typed for the right Family or Member. See
+Check that it was typed for the right Family or Member. A pledge must also be
+on one of the campaign's pledge funds and start inside the
+[commitment period](help:glossary#commitment-period): correct the one you
+typed, don't add a second. See
 [When ParishSoft doesn't match](help:census-changes#mismatch). For a Ministry
 request, also check
 [its dates and role](help:ministry-requests#not-seen).
