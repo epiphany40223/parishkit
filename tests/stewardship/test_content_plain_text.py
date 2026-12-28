@@ -39,19 +39,15 @@ def test_text_from_the_earlier_generator_still_counts_as_generated():
 def test_every_default_generates_the_same_text_either_way():
     """The defaults have no indented source, so matches_default is unaffected.
 
-    Covers the current and retired defaults, including both confirmation
-    variants (with and without a pledge).
+    Covers the current and retired defaults, whose confirmations are with and
+    without a pledge.
     """
     retired_emails = [e for es in content_defaults.RETIRED_EMAILS.values() for e in es]
-    confirmations = [
-        content_defaults._confirmation(content_defaults._GIVE_ONLINE),
-        content_defaults._confirmation(content_defaults._GIVE_ONLINE_PLEDGE),
-    ]
     for html in (
         *content_defaults.PAGES.values(),
         *(email.html for email in content_defaults.EMAILS.values()),
         *(html for pages in content_defaults.RETIRED_PAGES.values() for html in pages),
-        *(email.html for email in [*retired_emails, *confirmations]),
+        *(email.html for email in retired_emails),
     ):
         assert _legacy_generated(_parts(html)) == prepare_content(html).text
 

@@ -60,6 +60,10 @@ filled in with sample data there, use
 **Reset to the default text** fills in the default, asking first if you have
 typed something. Nothing changes until you apply it.
 
+An update can bring better default texts. Your campaign's emails keep the text
+they have, also those you never changed. To get the newer text, choose Reset to
+the default text there.
+
 To take an email away, choose Delete this email at the end of its page; on a
 Family page it is Remove this page's text. You see what goes before anything
 changes. An email that a mail schedule sends can't be deleted until the

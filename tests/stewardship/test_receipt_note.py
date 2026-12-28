@@ -4,13 +4,17 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.accounts.content_defaults import (
+    RETIRED_EMAILS,
+    email_text,
+)
 from parishkit.stewardship.accounts.content_forms import (
     default_values,
     matches_default,
     sample_render,
 )
 from parishkit.stewardship.accounts.receipt_note import fold, legacy_note
-from parishkit.stewardship.web.content import SafeContent
+from parishkit.stewardship.web.content import SafeContent, prepare_content
 
 from .campaign_factory import campaign
 from .content_factory import content
@@ -56,10 +60,17 @@ def test_legacy_note_selects_only_the_campaigns_note():
     assert legacy_note(records[:2], owner) is None
 
 
-def test_default_pair_folds_into_the_new_default_email():
-    """An untouched pre-#260 email and note fold into exactly today's default."""
+def test_default_pair_folds_into_the_default_email_of_its_time():
+    """An untouched pre-#260 email and note fold into exactly the default that
+    followed them. That one is retired since #4071, so the pair keeps its words
+    and still counts as Default text."""
     owner = str(uuid4())
-    old_email = default_values("email", "confirmation", campaign_id=owner)
+    retired = RETIRED_EMAILS["confirmation"][-1]
+    old_email = default_values("email", "confirmation", campaign_id=owner) | {
+        "subject": retired.subject,
+        "html": prepare_content(retired.html).html,
+        "text": email_text(retired.html),
+    }
     contact = "{{ parish_phone }} or email {{ parish_email }}"
     old_email["html"] = old_email["html"].replace(
         f"<p>If anything needs to change, please contact the parish office at "
