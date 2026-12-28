@@ -177,7 +177,8 @@ itself:
    it pushed, attests its provenance, and publishes the GitHub Release, whose
    notes name the digest to deploy.
 4. `stewardship-install.yml` then installs a site with the published
-   installer, usually within an hour. **Nobody is told if it fails**, so look:
+   installer and its one-command script, usually within an hour. **Nobody is
+   told if it fails**, so look:
    `gh run list --workflow stewardship-install.yml --event workflow_run`. The
    release stands; fix forward under the next version number.
 

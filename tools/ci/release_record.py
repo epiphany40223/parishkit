@@ -9,20 +9,22 @@ holds the record's rules, so that the workflow and its tests share them.
 
     release_record.py write --tag TAG --image IMAGE --services FILE
         --updater-sha256 SHA256 --previous TAG --fingerprint FILE
-        --installer FILE --out DIR
+        --installer FILE --script FILE --out DIR
 
 release.yml's sign-release job, once the image is pushed and smoke-tested:
 writes DIR/release.json, DIR/schema-fingerprint.json, the installer (#3689) as
-DIR/parishkit-stewardship-install-X.Y.Z.pyz and DIR/SHA256SUMS, each created
-new (a re-run never overwrites a record), then checks them as below.
+DIR/parishkit-stewardship-install-X.Y.Z.pyz, the one-command script (#3215) as
+the same name with .sh, and DIR/SHA256SUMS, each created new (a re-run never
+overwrites a record), then checks them as below.
 IMAGE is the pushed image by digest; --services is the JSON the pushed image
 prints when asked which PostgreSQL, Valkey and Caddy images it pins (as the
 upgrade's host half asks it, #3126); --updater-sha256 is the sha256 of the
 updater's zipapp taken out of the pushed image, which release_host_files.py
 held to a rebuild from the checkout (#3582); --previous is the newest release
 before this one (release_evidence.py previous-release); --fingerprint is the
-schema fingerprint that release_fingerprint.py made, and --installer the
-installer's zipapp that the job built, each copied as it is. The record's
+schema fingerprint that release_fingerprint.py made, --installer the
+installer's zipapp that the job built, and --script the script stamped for that
+very file (parishkit.stewardship.host.bootstrap), each copied as it is. The record's
 upgrade field is upgrade()'s, below.
 
     release_record.py floor --tag TAG --previous TAG
@@ -49,10 +51,11 @@ first. Every other release has none.
         [--services FILE] [--updater-sha256 SHA256]
 
 What a downloader checks once cosign has verified the build-provenance
-bundles of the four files for the release's exact identity: SHA256SUMS names
-release.json, schema-fingerprint.json and the installer, with their sha256; the
-fingerprint is this product's and the tag's version's, and lists a schema; the
-installer is a zipapp stamped with that version; and release.json
+bundles of the five files for the release's exact identity: SHA256SUMS names
+release.json, schema-fingerprint.json, the installer and the one-command script,
+with their sha256; the fingerprint is this product's and the tag's version's,
+and lists a schema; the installer is a zipapp stamped with that version, and the
+script with that version and that installer's sha256; and release.json
 holds exactly the record's fields, for this product and the tag's version, each
 image by digest (the application image from the release's own package), the
 version it upgrades from older than this one, and the updater the image
@@ -74,7 +77,8 @@ for this slice; it is not the host's reader. Records are immutable, so the
 updater must accept these ones as they are: no schema_change (read as "may
 change"), no accepted_schema_differences, up to the first release with a
 schema fingerprint (#3496) a SHA256SUMS that names release.json alone, up to
-the first with the installer (#3689) one that does not name it, and, up to
+the first with the installer (#3689) or the script (#3215) one that does not
+name it, and, up to
 the first release whose image carries the updater (#3582), no updater (read
 as "no newer updater": the running one carries on).
 
@@ -116,6 +120,8 @@ INSTALLER = "parishkit-stewardship-install"
 # installer is about a megabyte too.
 LIMIT = 64 * 1024
 FINGERPRINT_LIMIT = INSTALLER_LIMIT = 16 * 1024 * 1024
+# The one-command script's last line, whole: without it nothing runs.
+SCRIPT_END = '\n{ bootstrap "$@"; }\n'
 # The one package the application image may come from, by digest alone: the
 # repository release.yml pushes to (a test holds it to the production
 # renderer's PRODUCTION_IMAGE_PATTERN). A downloader stamps it, as Sync's
@@ -436,9 +442,32 @@ def check_installer(data, version):
         raise Refused(f"the installer is not {INSTALLER} of {version}")
 
 
+def script_name(version):
+    """The one-command script's name as an asset of the release (#3215)."""
+    return f"{INSTALLER}-{version}.sh"
+
+
+def check_script(data, version, installer):
+    """Refuse bytes that aren't the one-command script of this release and of
+    ``installer``, its installer's bytes (host-tooling spec, HT-R-008): once
+    published, a script with another sha256 could only ever refuse."""
+    text = data.decode("ascii", "replace")
+    wanted = {
+        "release": version,
+        "installer": installer_name(version),
+        "installer_sha256": hashlib.sha256(installer).hexdigest(),
+    }
+    for name, value in wanted.items():
+        found = re.findall(rf"^ *{name}=(.*)$", text, re.MULTILINE)
+        if found != [f"'{value}'"]:
+            raise Refused(f"the one-command script's {name} is not {value}")
+    if re.search(r"@[A-Z0-9_]+@", text) or not text.endswith(SCRIPT_END):
+        raise Refused("the one-command script is not whole")
+
+
 def write(args):
-    """Write the record, the fingerprint, the installer and SHA256SUMS, each
-    new."""
+    """Write the record, the fingerprint, the installer, the one-command
+    script and SHA256SUMS, each new."""
     version = version_of(args.tag)
     previous = version_of(args.previous, release_tags.PREFIXES)
     if not APPLICATION.fullmatch(args.image):
@@ -463,11 +492,14 @@ def write(args):
     check_fingerprint(fingerprint, version)
     installer = read(args.installer, INSTALLER_LIMIT)
     check_installer(installer, version)
+    script = read(args.script)
+    check_script(script, version, installer)
     data = (json.dumps(record, indent=2) + "\n").encode()
     files = {
         NAME: data,
         FINGERPRINT: fingerprint,
         installer_name(version): installer,
+        script_name(version): script,
     }
     files[SUMS] = "".join(
         f"{hashlib.sha256(content).hexdigest()}  {name}\n"
@@ -504,16 +536,18 @@ def check(args):
     folder = Path(args.dir)
     lines = read(folder / SUMS).decode("ascii", "replace").splitlines()
     named = [SUMS_LINE.fullmatch(line) for line in lines]
-    installer = installer_name(version)
-    if [line and line.group(2) for line in named] != [NAME, FINGERPRINT, installer]:
+    installer, script = installer_name(version), script_name(version)
+    wanted = [NAME, FINGERPRINT, installer, script]
+    if [line and line.group(2) for line in named] != wanted:
         raise Refused(
-            f"{SUMS} does not name exactly {NAME}, {FINGERPRINT} and {installer}, "
-            "each as 'SHA256  NAME'"
+            f"{SUMS} does not name exactly {NAME}, {FINGERPRINT}, {installer} and "
+            f"{script}, each as 'SHA256  NAME'"
         )
     data = (
         read(folder / NAME),
         read(folder / FINGERPRINT, FINGERPRINT_LIMIT),
         read(folder / installer, INSTALLER_LIMIT),
+        read(folder / script),
     )
     for line, content in zip(named, data, strict=True):
         if hashlib.sha256(content).hexdigest() != line.group(1):
@@ -524,6 +558,7 @@ def check(args):
         raise Refused(f"{NAME} of {args.tag} cannot be used: {reason}")
     check_fingerprint(data[1], version)
     check_installer(data[2], version)
+    check_script(data[3], version, data[2])
     if args.image is not None and record["stewardship_image"] != args.image:
         raise Refused(
             f"{NAME} names {record['stewardship_image']}, not the pushed {args.image}"
@@ -572,6 +607,7 @@ def main(argv=None):
     make.add_argument("--previous", required=True)
     make.add_argument("--fingerprint", required=True)
     make.add_argument("--installer", required=True)
+    make.add_argument("--script", required=True)
     make.add_argument("--out", required=True)
     look = sub.add_parser("check")
     look.add_argument("--dir", required=True)

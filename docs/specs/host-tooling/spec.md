@@ -540,10 +540,23 @@ for every change.
     release, and has no option for a test. A change that needs both the
     installer and the image is red until its release, so the job is no
     required check.
+  - **The one-command script** *(Proposed, #3215)* on a pull request is the
+    branch's, stamped for the newest published release and that release's own
+    installer, so that it downloads and checks real, signed files. If that
+    release has no installer, it is left out.
+  - **At a terminal** *(Proposed, #3215, #4080)*: `curl … | sudo bash` with the
+    real sudo and the branch's own script, and `sudo python3 INSTALLER | tee`,
+    both up to the installer's first question. The
+    installer is the branch's too, so no release is needed. The script's
+    downloads come from the runner itself, and its cosign is a stand-in. A job
+    of its own does the same on Ubuntu 24.04 and 26.04 with a stand-in for the
+    installer, which does not support 26.04 yet; it asks with the installer's
+    own code, and installs nothing.
   - **After each release** *(Proposed,
     [#3689](https://github.com/epiphany40223/parishkit/issues/3689))* it is the
     file that the release published, fetched and checked with the
-    [guide's commands](../../guides/stewardship-install.md), and the cases are
+    [guide's commands](../../guides/stewardship-install.md), as is its
+    one-command script *(Proposed, #3215)*, and the cases are
     the release's own. The end of a successful release run starts it, so it can
     neither delay nor fail a release. A red run alerts nobody: whoever
     [makes the release](../../guides/stewardship-operator-scripts.md#making-a-release)
@@ -554,17 +567,19 @@ for every change.
     server trusts. The test puts it where Caddy keeps its own while an install
     is stopped, so the Caddyfile stays Production's and nobody is asked for
     one.
-  - **The cases**, on one server in this order: `--check-host`; runs
-    of which each stops after one more of the first start's commands, and one
+  - **The cases**, on one server in this order: `--check-host`, by the
+    installer and by the one-command script piped into bash, which must leave
+    nothing; runs, the first of them started by the script if it is the
+    release's own, of which each stops after one more of the first start's commands, and one
     is killed while its command goes on; a run stopped between the import's
     commit and its record of it, where a lock in the database holds it; a run
     to the end, which must run the import alone again, with the site's inner
     page, the updater, its timer and the firewall looked at; and a repair with
     another Google client, after which only `web` is new and the backups' cron
     lines run and stay quiet.
-  - **Not proved there:** a public certificate, the ports as the Internet sees
-    them, a Google sign-in, a restart of the server, somebody's SSH session,
-    Docker's default image store (the runner uses the older one, for a mirror
+  - **Not proved there:** the questions answered at the terminal by a person; a
+    public certificate, the ports as the Internet sees them, a Google sign-in,
+    a restart of the server, somebody's SSH session, Docker's default image store (the runner uses the older one, for a mirror
     of Docker Hub), and the times on a small server. A person's install on a
     real server proves those.
 - **One whole update in CI**
@@ -643,11 +658,14 @@ statement of what its upgrade needs.
     *(Proposed, [#3689](https://github.com/epiphany40223/parishkit/issues/3689):
     the job that signs builds it, from the tagged checkout, and the job that
     publishes uploads only those bytes)*;
-  - and with it *(Proposed, #3689: later, after the first install on a real
-    server)* the one-command script (below, "the bootstrap script"),
+  - and with it the one-command script (below, "the bootstrap script"),
     `parishkit-PRODUCT-install-X.Y.Z.sh`, with its own sha256 in
     `SHA256SUMS` and its own build-provenance attestation, as the
-    installer has.
+    installer has *(Proposed,
+    [#3215](https://github.com/epiphany40223/parishkit/issues/3215): now, and
+    no longer only after the first install on a real server (#3689); the job
+    that signs stamps it, for the installer it has just built, and the job that
+    publishes uploads only those bytes)*.
 - **Stewardship's release workflow** (`.github/workflows/release.yml`)
   gains what Sync's has and it lacks today: the cosign signature, the
   SBOM, attestations pushed to the registry and `release.json`; and, as
@@ -741,9 +759,39 @@ it needs.
     standard input; with no terminal, only `--yes` with saved or given
     answers (see [Questions and answers](#questions-and-answers)) can go
     on.
-  - It starts only `uname`, `curl`, `sha256sum`, `mktemp` and cosign,
+  - It starts only `uname`, `curl`, `sha256sum`, `mktemp`, *(Proposed,
+    #3215)* `chmod`, `rm` and cosign,
     and signals nothing: it has no kill path (the shell clauses of
     [process safety](../process-safety/spec.md#shell-scripts) apply).
+    `chmod` makes the checked cosign a program, and `rm` removes the
+    downloads.
+  - *(Proposed, #3215)* **As built.** The template is
+    `parishkit.hosttools`'s `bootstrap.sh`, for every product, and
+    `bootstrap.py` stamps it.
+    - **The last line** calls the function inside a `{ …; }` group. Without
+      the group, a download cut just before the arguments would run without
+      them, so a `--check-host` would become an install.
+    - **Under another shell** it says to use bash. It is written so that `sh`
+      can read all of it.
+    - **What stays.** A run that stops removes its directory. Before the
+      installer starts, cosign and the bundle are removed. The installer's own
+      file stays, since it starts itself again while it runs, and the script
+      says where it is and when it may be deleted. With `--check-host` alone the installer is started as
+      a child and not by `exec`, so that the file is removed too and nothing
+      is changed ([HT-R-036](#checks-and-refusals)).
+    - **sudo's terminal.** sudo starts the script in the background of a
+      terminal of its own, since a pipe is its standard input. The installer
+      comes to the foreground by itself before it asks
+      ([Which terminal](#questions-and-answers)). For that it must be the very
+      process that sudo started, so the script ends with `exec` and starts no
+      child.
+    - **Its programs** get an empty standard input and an environment of the
+      script's own, as does the installer, but for its terminal. Without one
+      the installer's standard input is empty, and the installer decides.
+    - **Downloads** use no proxy, as the tools' own do. Each has a limit of
+      its own, 900 s and a size.
+    - **A release with minor releases** (the RHEL family's, HT-R-001) cannot
+      be stamped yet: the script compares whole versions.
   - *Why:* with the script intact, the stamped checksums and the
     identity-pinned attestation make the installer that runs exactly
     the one the release workflow built; checking the host first means an
@@ -752,9 +800,18 @@ it needs.
     the stamps and the curl options; a container test feeds it a changed
     installer, a changed cosign, a cut-short script, an unsupported
     `/etc/os-release` and an arm64 `uname -m`, and each runs nothing.
+    *(Proposed, #3215)* That test needs no container, since it can reach
+    nothing real: every program is a stand-in, and every path of the server's
+    in the script is replaced by one of the test's
+    (`tests/stewardship/test_install_script.py`). With a real terminal, whose
+    test wakes the script as each sudo does, it runs in a container alone
+    (`test_install_script_terminal.py`). The real path is the
+    [whole install's](#periodic-installer-tests).
 - **HT-R-009 Version-pinned documentation.** Install guides give the
   newest release's pinned URL, never one that follows `main` or the
-  latest release.
+  latest release. *(Proposed, #3215)* So that no release has to change a
+  guide, each release's own notes have the finished line, its number filled in,
+  and the guide says to copy it from the newest release's.
 
 ## Questions and answers
 
@@ -775,6 +832,19 @@ it needs.
     ([an answer at the terminal](../sync/host-tooling/spec.md#processes-and-signals));
     the bootstrap makes `/dev/tty` the standard input
     ([The one command](#the-one-command)).
+  - *(Proposed, [#4080](https://github.com/epiphany40223/parishkit/issues/4080))*
+    **From the background.** Its output may be a pipe:
+    `sudo python3 INSTALLER | tee install.log` is asked and answered as
+    without `tee`. sudo starts such a command in the background, and the
+    installer comes forward before its first question
+    ([an answer at the terminal](../sync/host-tooling/spec.md#processes-and-signals)).
+    The log then has all that the installer says, but no question and nothing
+    typed, since those are on the terminal alone. Started with `&` at a shell,
+    the installer stops before its first question and waits, with its locks,
+    until `fg`, as other programs do. With `tee`, sudo must start the
+    installer directly, not a script that starts it: sudo might wake the
+    script alone. A run that asks nothing (`--yes`,
+    `--check-host`) never stops so.
   - *(Proposed, #3653)* **Asking again.** Enter keeps the current answer:
     a text is checked again, a file in place is not read. A wrong answer
     is told why and asked again, three tries for each question; then the
@@ -6430,7 +6500,9 @@ slices this draft proposes:
    ([#3655](https://github.com/epiphany40223/parishkit/issues/3655) to
    [#3685](https://github.com/epiphany40223/parishkit/issues/3685)), which
    each Stewardship release publishes as one signed file *(Proposed,
-   [#3689](https://github.com/epiphany40223/parishkit/issues/3689))*.
+   [#3689](https://github.com/epiphany40223/parishkit/issues/3689))*, with
+   its bootstrap beside it *(Proposed,
+   [#3215](https://github.com/epiphany40223/parishkit/issues/3215))*.
 9. The periodic installer job (P-2e); for Stewardship, *(Proposed, #3688)* the
    [whole install in CI](#periodic-installer-tests).
 10. The Python port of Stewardship's host half, splitting the coarse

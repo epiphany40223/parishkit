@@ -488,9 +488,10 @@ class Syscalls:
 
     def ready_input(self, what, fd):
         """Make the terminal open at ``fd`` ready for a question: refuse
-        (``NoTerminal``) unless the tool is its foreground group and it
-        gives its input a line at a time, then discard what was typed
-        before now."""
+        (``NoTerminal``) unless the tool is its foreground group, or is
+        brought there once the system stopped it for touching it (as sudo
+        does), and it gives its input a line at a time; then discard what
+        was typed before now."""
         raise NotImplementedError
 
     def flush_input(self, what, fd):
@@ -774,7 +775,12 @@ class Supervisor:
             raise ValueError(f"{what}: limit must be a positive number")
         if self._acts_on_interrupts():
             raise Interrupted(self.interrupts.first)
-        self.syscalls.ready_input(what, fd)
+        try:
+            self.syscalls.ready_input(what, fd)
+        finally:
+            # A signal while it came to the foreground ends the run, whether
+            # the terminal is ready or not, and before the question is shown.
+            self.check()
         start = self.syscalls.now()
         while not prompt():
             try:

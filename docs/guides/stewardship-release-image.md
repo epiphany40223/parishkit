@@ -165,12 +165,14 @@ both in GHCR; then `release.json`
 ([the release record](../specs/host-tooling/spec.md#the-release-record),
 written by `tools/ci/release_record.py`, whose docstring lists its fields),
 the schema fingerprint, `schema-fingerprint.json`, *(Proposed, #3689)* the
-installer, `parishkit-stewardship-install-X.Y.Z.pyz`, and `SHA256SUMS` of those
-three, each with its own build-provenance attestation kept as a Sigstore bundle
+installer, `parishkit-stewardship-install-X.Y.Z.pyz`, *(Proposed, #3215)* the
+one-command script, `parishkit-stewardship-install-X.Y.Z.sh`, and `SHA256SUMS` of
+those four, each with its own build-provenance attestation kept as a Sigstore bundle
 (the file's name with `.sigstore.json` after it).
 The signing job builds the installer itself, from the tagged checkout and before
 it signs anything, so no other job can change what it attests. The same tag
-always gives the same bytes. If the build fails, nothing is signed or published.
+always gives the same bytes. It then stamps the script with that installer's
+sha256. If either fails, nothing is signed or published.
 The record names the image the image job pushed, the PostgreSQL, Valkey and
 Caddy images that image pins (asked of it as the upgrade asks it), the
 floor as the oldest release it upgrades from, the updater's zipapp that
@@ -202,11 +204,13 @@ against job outputs, since the SBOM action's JavaScript environment holds
 the run's artifact token and so could replace an artifact, but not a job
 output: the release notes must have the checksum the `validate` job
 output, the record must name the image the image job output, and the installer
-must have the checksum the signing job output. It writes the notes'
-`Application image:` line from the image job's output too. (For the same
+and the script must have the checksums the signing job output. It writes the notes'
+`Application image:` line from the image job's output too, and *(Proposed,
+#3215)* the finished one-command line for a new server, which the
+[install guide](stewardship-install.md) says to copy. (For the same
 reason the signing job, before it signs anything, takes only the fingerprint
 whose checksum the `schema-fingerprint` job output.) Then the publish job uploads
-the eight files to the draft before it publishes it, never replacing one;
+the ten files to the draft before it publishes it, never replacing one;
 when an earlier attempt of that job already uploaded one, it must be the
 very same file.
 
@@ -241,7 +245,7 @@ the release workflow's "Verify as a host will" step does: for `ID`
 and the issuer `https://token.actions.githubusercontent.com`,
 `cosign verify-blob-attestation --bundle release.json.sigstore.json --type
 https://slsa.dev/provenance/v1` on `release.json` (and the same for
-`schema-fingerprint.json`, `SHA256SUMS` and the installer),
+`schema-fingerprint.json`, `SHA256SUMS`, the installer and the script),
 `sha256sum --check SHA256SUMS` (in the workflow,
 `tools/ci/release_record.py check`, which also checks the record's fields),
 then `cosign verify` and

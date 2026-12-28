@@ -55,7 +55,10 @@ structural rule holds every other module to that). What it does:
 - **An answer at the terminal** (B-13, B-14): through the descriptor the
   host opened for it, standard input's own terminal opened again,
   non-blocking. The tool must be that terminal's foreground group (a
-  read from the background would stop it), and the terminal must give
+  read from the background would stop it). In the background, where sudo
+  starts a tool whose output goes to ``tee`` or whose input is a pipe, it
+  first lets itself be stopped once, for which sudo brings it forward
+  (``ready_input``). And the terminal must give
   its input a line at a time (``ICANON``), so that one read takes a
   whole line; then what was typed before is discarded
   (``tcflush``). The wait is the selector's, with the wakeup
@@ -77,6 +80,15 @@ from .supervise import Syscalls as Decisions
 
 # How long a wait may be when a child has no pidfd to wake it.
 UNWATCHED_POLL = 0.1
+
+# How long a tool that sudo brought to the foreground waits before it discards
+# what was typed. Until then sudo leaves that in the person's own terminal; it
+# starts to pass it on in the same turn in which it resumes the tool (sudo
+# 1.9.15p5's exec_pty.c, sudo-rs 0.2.13's parent.rs), so within milliseconds.
+# Half a second is no bound that sudo gives, only ample room for a slow server.
+# The question is shown right after the discard, so a line that arrives later
+# was typed with the question there, and is an answer.
+SETTLE = 0.5
 
 # Every child's environment starts from this, and a call may not replace it.
 BASE_ENVIRONMENT = {"PATH": layout.PROGRAM_PATH, "LC_ALL": "C.UTF-8"}
@@ -328,9 +340,33 @@ class Syscalls(Decisions):
         """Refuse (``NoTerminal``) unless the tool is the foreground
         group of the terminal open at ``fd`` and that terminal gives
         its input a line at a time; then discard what was typed before
-        (``flush_input``). In that order: a tool in the background that
-        flushed its terminal would be stopped (``SIGTTOU``)."""
+        (``flush_input``).
+
+        A tool in the background first asks to come forward (#4080). sudo
+        gives a command a terminal of its own, and starts one in the
+        background of it if any of its standard descriptors is a pipe
+        (``sudo TOOL | tee``, ``curl | sudo bash``). It brings the command
+        forward once the system stopped that for touching the terminal
+        (``SIGTTOU``). The touch is the flush, which is due anyway and
+        changes no mode: modes read before the stop could be stale after
+        it, since a shell has its own while it waits for a line. It must be
+        this process that is stopped, not a child of it: sudo-rs before
+        0.2.14 (Ubuntu 26.04) wakes the command alone. At a shell, a tool
+        started with ``&`` stays stopped until ``fg``. Where nobody could
+        wake it (an orphaned group), the system gives an error (``EIO``) in
+        place of the stop, and the tool refuses; as it does where
+        ``SIGTTOU`` is ignored, so that nothing stops it.
+
+        Once in front, it waits ``SETTLE`` seconds, less if a signal comes:
+        only now does sudo pass on what was typed earlier, which the last
+        flush must find, or a stray Enter would answer the question."""
         try:
+            if os.tcgetpgrp(fd) != os.getpgrp():
+                with contextlib.suppress(NoTerminal):
+                    self.flush_input(what, fd)
+                if os.tcgetpgrp(fd) == os.getpgrp():
+                    self.wait([], self.now() + SETTLE)
+            # Only now: both may have changed while it was stopped.
             foreground = os.tcgetpgrp(fd)
             by_line = termios.tcgetattr(fd)[3] & termios.ICANON
         except (OSError, termios.error):
