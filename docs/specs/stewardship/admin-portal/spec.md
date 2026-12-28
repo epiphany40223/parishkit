@@ -10183,7 +10183,10 @@ send moves; the outcome line says how many emails it cancelled. A preview
 lasts five minutes. An expired preview, a send that changed (a schedule
 edit made a new revision, the mode changed or the send finished) or a
 stop already made is refused in place with its error code, and the preview
-must be requested again. A preview made by another Administrator is refused
+must be requested again. So is a stop confirmed at the very moment another
+change is being applied
+([#4091](https://github.com/epiphany40223/parishkit/issues/4091)); it says
+so. A preview made by another Administrator is refused
 in place as theirs; any other permission refusal is the usual closed
 refusal. A sign-in that ended before the stop was recorded, including one
 the database's own check finds ended after the page's checks passed, is

@@ -25,6 +25,8 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from parishkit.stewardship.accounts import family_send_stop_commands as stops
+from parishkit.stewardship.accounts.authority import AuthorityChanging
+from parishkit.stewardship.accounts.installation_lock import INSTALLER_LOCK
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.catchup_preparation import prepare_batch
@@ -61,6 +63,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
 
 from ..policy_factory import address
+from .activation_builders import activation_window
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
@@ -748,6 +751,67 @@ def test_the_mail_queue_previews_and_stops_a_send_in_place(
         assert 'data-stop-refused="changed"' in refused.content.decode()
         send_all(harness, path)
     assert provider.calls == []
+
+
+def test_a_stop_beside_another_change_says_that_the_site_is_busy(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+):
+    """Confirmed while the installer applies a change (#4091): refused in place,
+    with the button still there, and the next try stops the send."""
+    admin, _ = signed_in()
+    other = connection.copy()
+    with campaign_clock(due()):
+        plan()
+        token = token_of(post(admin, action="stop_preview"))
+        try:
+            with other.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_lock(%s,%s)", INSTALLER_LOCK)
+            busy = post(admin, action="stop_confirm", token=token)
+        finally:
+            other.close()
+        body = busy.content.decode()
+        assert busy.status_code == 409 and 'data-stop-refused="changed"' in body
+        assert f"{escape(stops.SITE_BUSY)} Nothing was stopped." in body
+        assert 'value="stop_preview"' in body
+        assert not FamilySendStop.objects.exists()
+        again = token_of(post(admin, action="stop_preview"))
+        assert post(admin, action="stop_confirm", token=again).status_code == 200
+    assert FamilySendStop.objects.count() == 1
+
+
+def test_a_stop_while_the_settings_file_is_ahead_says_so_too(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Between the installer's switch and its activation (#4091) no page can be
+    drawn: the refusal waits until the change is applied, and is not lost."""
+    harness, _ = families
+    store, met = harness.service.store, []
+    admin, _ = signed_in()
+    with campaign_clock(due()):
+        plan()
+        token = token_of(post(admin, action="stop_preview"))
+        base, admit = store.active(), mail_queue_views._principal
+
+        def admitted(*args, **kwargs):
+            """The change is applied once the first admission has met it."""
+            try:
+                return admit(*args, **kwargs)
+            except AuthorityChanging:
+                met.append(True)
+                store.select(base)
+                raise
+
+        monkeypatch.setattr(mail_queue_views, "_principal", admitted)
+        with activation_window(store):
+            busy = post(admin, action="stop_confirm", token=token)
+    assert met == [True] and busy.status_code == 409
+    assert f"{escape(stops.SITE_BUSY)} Nothing was stopped." in busy.content.decode()
+    assert not FamilySendStop.objects.exists()
 
 
 def test_an_expired_or_overtaken_preview_stops_nothing(
