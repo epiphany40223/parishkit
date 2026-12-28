@@ -60,6 +60,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
+from .activation_builders import activation_window, assert_site_busy, installer_busy
 from .auth_builders import signed_in, unguarded
 from .confirmation_builders import prepare
 from .leader_builders import grant_role
@@ -601,26 +602,19 @@ def test_confirmation_readiness_follows_the_attempt_hold(confirmable, monkeypatc
     assert not ProductionConfirmation.objects.exists()
 
 
-def test_apply_while_another_installer_runs_is_a_409(confirmable):
-    """Another installer owns the deployment: a recoverable 409, nothing done."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    from parishkit.stewardship.accounts.installation_lock import installation_lock
-
-    browser = confirmable[0]
+def test_confirm_production_beside_another_change_says_so(confirmable):
+    """The installer's lock is taken, or the settings file is ahead of the
+    database (#4099): nothing is confirmed, and the same Apply then works."""
+    browser, _, arguments, _ = confirmable
     token = binding(review(browser))
-
-    def submit():
-        """Own the HTTP database handle solely within this competing thread."""
-        connection.close()
-        try:
-            return apply(browser, token).status_code
-        finally:
-            connection.close()
-
-    with installation_lock(), ThreadPoolExecutor(max_workers=1) as pool:
-        assert pool.submit(submit).result(timeout=30) == 409
+    with installer_busy():
+        assert_site_busy(apply(browser, token))
+    with activation_window(arguments[1].store):
+        assert_site_busy(review(browser))
+        assert_site_busy(apply(browser, token))
     assert not ProductionConfirmation.objects.exists()
+    assert apply(browser, token).status_code == 303
+    assert ProductionConfirmation.objects.count() == 1
 
 
 def waiting(pid):

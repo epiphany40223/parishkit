@@ -460,6 +460,25 @@ and the Admin sign-in refusals take the same levels:
   level of its own: "The server could not be reached" and "saved but not
   applied yet" are warnings, since only waiting clears them; a status that
   can no longer be checked and a change that was not applied are errors.
+- **Another change being applied.** An action on Pause and resume mail, the
+  Go live page or Production activation that meets another change being
+  applied at that very moment does nothing and says so in one wording,
+  "Another change is being applied at this moment, so nothing was done. Try
+  again in a few seconds."
+  ([#4099](https://github.com/epiphany40223/parishkit/issues/4099);
+  `web/refusals.py` `SiteBusy`, raised by `activation_hold.py`
+  `refuse_while_changing`). Confirming Stop this send says the same with its
+  own button's name. Any other action that finds the settings file ahead of
+  the database still gets the general "temporarily unavailable" answer (503).
+  - It is a 409 and so the error notice, an exception to
+    [UI-R-025](../../ui-conventions/spec.md#buttons-and-status), under which
+    a refusal that only waiting clears is a warning: the site is up, and the
+    action was refused and must be chosen again, so it is said at once, at
+    the level Stop this send has.
+  - Unlike any other refusal it leaves a review dialog's Apply available and
+    gives it focus, since the same request works a moment later, so nothing
+    typed there is typed again. Apply still waits for the dialog's required
+    fields.
 - A campaign wizard step's save, and its Keep as is and go back, say a
   refusal in the action row's reserved status line, with the icon and colour
   of the same levels, so nothing moves
@@ -2881,7 +2900,10 @@ directly, without the dialog (rule 5).
   other refusal that is not about a field's value is shown inside the
   dialog, below its buttons so they never move, with the server's
   explanation and fix (such as reloading to start from the current
-  settings); the dialog can then be closed. The page behind is not redrawn,
+  settings); the dialog can then be closed. Apply is then unavailable, except
+  when [another change was being
+  applied](#accessibility-and-client-behavior) at that moment. The page
+  behind is not redrawn,
   and the form keeps the reader's values at the version they came from,
   never the current one, so a stale page can never quietly propose undoing a
   change made elsewhere. The words for a form of typed values say to copy them

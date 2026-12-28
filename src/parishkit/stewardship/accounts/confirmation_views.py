@@ -27,6 +27,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
+from parishkit.stewardship.activation_hold import refuse_while_changing
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
@@ -36,7 +37,6 @@ from . import confirmation_progress, go_live_check, stages, withdrawal_commands
 from .admin_caller import AdminCaller
 from .admin_editing import principal
 from .authentication import runtime
-from .installation_lock import ConfigurationBusy
 from .integration_views import ERRORS, _checked
 from .setup_views import _closed, error_response
 
@@ -116,20 +116,18 @@ def progress(request, campaign_id):
             raise unexpected_fields()
         _closed(request, {"action", *_FIELDS[action]})
         if action == "review_cancel":
-            return _review(request, service, campaign_id)
+            with refuse_while_changing():
+                return _review(request, service, campaign_id)
         if action == "cancel":
             return _apply(request, service, campaign_id)
-        confirmation_progress.retry_shown(
-            request, service, campaign_id, control=request.POST.get("control", "")
-        )
+        with refuse_while_changing():
+            confirmation_progress.retry_shown(
+                request, service, campaign_id, control=request.POST.get("control", "")
+            )
         return _checked(
             request,
             service,
             HttpResponseRedirect(reverse("admin:production_progress"), status=303),
-        )
-    except ConfigurationBusy:
-        return error_response(
-            StaleRecordError("Another configuration operation is finishing; try again.")
         )
     except ObjectDoesNotExist:
         return error_response(LookupError("Production progress is unavailable."))
@@ -278,13 +276,14 @@ def _apply(request, service, campaign_id):
     """The dialog's Apply, through ``apply_cancel``: open Check, which says
     when go-live was cancelled, or draw the refusal inside the dialog (a
     missing reason is a 400, the rest 409s)."""
-    refusal = apply_cancel(
-        request,
-        service,
-        campaign_id,
-        review=request.POST.get("review", ""),
-        reason=request.POST.get("reason", ""),
-    )
+    with refuse_while_changing():
+        refusal = apply_cancel(
+            request,
+            service,
+            campaign_id,
+            review=request.POST.get("review", ""),
+            reason=request.POST.get("reason", ""),
+        )
     if refusal is None:
         return _check(request, service)
     refused, inventory = refusal
