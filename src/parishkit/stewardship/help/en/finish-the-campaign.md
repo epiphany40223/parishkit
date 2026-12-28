@@ -43,8 +43,9 @@ can't be sure: they stay at **Look** and say what to check.
   after a refresh or two.
 - **Email not sent yet**: [release or cancel](help:pause-and-resume-mail) what
   a pause holds, and decide what is on [Held emails](page:held_emails). The
-  rest of the [Mail queue](page:mail_queue) goes out by itself; its number here
-  is everything on that page but **Paused**.
+  rest of the [Mail queue](page:mail_queue) normally goes out by itself; its
+  number here is everything on that page but **Paused**. One that stays may be
+  [an email that can't go out](help:finish-the-campaign#cannot-go-out).
 - **Email that failed or may not have arrived**: settle each one on
   [Sent mail](page:deliveries).
 - **Final archive file**: [download it](help:past-campaigns#archive) and keep
@@ -58,6 +59,25 @@ can't be sure: they stay at **Look** and say what to check.
 
 One Family's answer can be on two lists: a Cannot contribute answer is on both
 Pledges and Limitations.
+
+## An email that can't go out {#cannot-go-out}
+
+A receipt waits for as long as its Family is out of the campaign, has no email
+address, or has every address set aside. The email's own page on Sent mail says
+which. Once that is corrected, it goes out by itself. If the Family really
+left, drop the receipt instead:
+
+1. Let the other email go out first, and settle the emails in the next row,
+   **Email that failed or may not have arrived**. Step 3 cancels every held
+   receipt, not only this one.
+2. On [Pause and resume mail](page:delivery_control), preview and confirm a
+   pause. It holds everything not sent yet, this receipt too.
+3. Under **Resolve held messages** there, choose **Cancel selected held
+   messages**, tick the submission receipts, then preview and confirm.
+4. If report emails were held too, release or cancel them there. The pause
+   ends with the last of them. If an email was still being sent or marked Not
+   sure it arrived then, settle it, come back and choose **Clear a fully
+   resolved pause**.
 
 ## Download next year's starting file {#starting-file}
 
