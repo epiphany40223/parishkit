@@ -351,7 +351,7 @@ WORKBOOKS = {
     "information": lambda: written(render_information, information(), format="xlsx"),
     "limitations": lambda: limitations.limitations_xlsx(shaped(), ZONE, **NAMES),
     "census": lambda: census_changes.census_xlsx(EMPTY, ZONE, **NAMES),
-    "pledges": lambda: pledge_review_views.pledges_xlsx([], ZONE, testing=True),
+    "pledges": lambda: pledge_review_views.pledges_xlsx([], ZONE, **NAMES),
     "renewals": lambda: renewals.renewals_xlsx(
         [], ZONE, **NAMES, filters="Every status."
     ),

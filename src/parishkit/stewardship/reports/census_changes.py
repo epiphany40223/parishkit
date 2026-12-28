@@ -1522,12 +1522,21 @@ def iso_time(moment):
 
 
 def export_rows(result, zone, *, time_text=iso_time):
-    """The filtered rows as plain text, times in the requested timezone.
+    """The filtered rows' cells, times in the requested timezone.
 
     ``time_text`` words the Submitted and Recorded at times already placed
-    in ``zone``: ISO 8601 for CSV and XLSX, the parish's compact date format
-    for the PDF.
+    in ``zone``: ISO 8601 for the CSV, the parish's compact date format for
+    the PDF. None (the XLSX) keeps them times, which ``xlsx_cell`` writes as
+    date cells (#4067), and a missing one None, a truly empty cell.
     """
+
+    def instant(value):
+        """One time in the display zone, or blank."""
+        if not value:
+            return None if time_text is None else ""
+        local = value.astimezone(zone)
+        return local if time_text is None else time_text(local)
+
     return [
         (
             # A Family the data no longer has: a blank name and the shared
@@ -1554,12 +1563,10 @@ def export_rows(result, zone, *, time_text=iso_time):
             f"{row['stage_label']}. {row['entry_note']}"
             if row.get("entry_note")
             else row["stage_label"],
-            time_text(row["submitted_at"].astimezone(zone)),
+            instant(row["submitted_at"]),
             # The latest Entered in ParishSoft, Ignore or Reopen (#528).
             row.get("resolution_by") or "",
-            time_text(row["resolution_at"].astimezone(zone))
-            if row.get("resolution_at")
-            else "",
+            instant(row.get("resolution_at")),
             row.get("resolution_note") or "",
         )
         for row in result["rows"]
@@ -1598,7 +1605,9 @@ def report_information(count, zone, *, parish, campaign, as_of, testing=False):
 
 
 def census_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
-    """A literal-text sheet of the filtered rows, then report information.
+    """A sheet of the filtered rows, then report information.
+
+    Text is literal and the two times are date cells.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
     as for ``census_pdf``; the "Report information" sheet and the
@@ -1609,7 +1618,7 @@ def census_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
 
     return table_workbook(
         HEADINGS,
-        export_rows(result, zone),
+        export_rows(result, zone, time_text=None),
         sheet_title=TITLE,
         freeze_first_column=True,
         information=report_information(

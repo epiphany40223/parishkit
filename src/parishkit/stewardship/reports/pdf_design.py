@@ -205,9 +205,14 @@ def wrap_text(text, width, size, face="regular"):
 
 
 def safe(value):
-    """Report text for a value: parish date format, unsupported glyphs escaped."""
+    """Report text for a value: parish date format, unsupported glyphs escaped.
+
+    A whole number (an age) is grouped as on the page.
+    """
     from .information_rendering import visible_text
 
+    if type(value) is int:
+        return f"{value:,}"
     return visible_text(dates.display_text(value), supported=pdf_glyphs())
 
 

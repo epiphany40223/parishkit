@@ -440,7 +440,11 @@ def case_pledges_to_enter(monkeypatch):
     zone = ZoneInfo("America/Chicago")
     rows = [pledge_row()]
     headers = csv_headers(pledge_review_views.pledges_csv(rows, zone))
-    sheets, labels = xlsx_headers(pledge_review_views.pledges_xlsx(rows, zone))
+    sheets, labels = xlsx_headers(
+        pledge_review_views.pledges_xlsx(
+            rows, zone, parish="P", campaign="C", as_of=SUBMITTED
+        )
+    )
     seen = pdf_capture(
         monkeypatch,
         lambda: pledge_review_views.pledges_pdf(

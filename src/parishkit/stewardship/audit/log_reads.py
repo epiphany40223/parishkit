@@ -462,6 +462,8 @@ def export_body(rows, fmt, zone, *, as_of):
     """
     records = [
         {
+            # Text in the XLSX too: Excel's own date format, which every other
+            # list's times have, shows no seconds, and a log needs them.
             "time": row["created_at"].astimezone(zone).isoformat(),
             "source": str(row["source"]),
             "level": row["level"] or "",

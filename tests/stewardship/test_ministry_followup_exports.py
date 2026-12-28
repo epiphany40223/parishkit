@@ -208,7 +208,7 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
     assert joined["Known primary Family address"] == (
         "1 Example Street\nExampleton, IN 46000"
     )
-    assert (joined["Gender"], joined["Age"]) == ("Female", "41")
+    assert (joined["Gender"], joined["Age"]) == ("Female", 41)
     assert joined["Current Ministry role"] == ""
     assert joined["Last contact"] == CONTACTED.astimezone(CHICAGO)
     # A leave has its role and the packet's email and phones, no join details.

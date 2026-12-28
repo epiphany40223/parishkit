@@ -394,13 +394,15 @@ def export_tables(result, zone, *, time_text=iso_time):
     """Two plain tables (Members, then Families) with localized timestamps.
 
     ``time_text`` words each Submitted time already placed in
-    ``zone``: ISO 8601 for CSV and XLSX, the parish's compact date format
-    for the PDF. Every format reads these same rows (#966).
+    ``zone``: ISO 8601 for the CSV, the parish's compact date format for the
+    PDF. None (the XLSX) keeps it a time, which ``xlsx_cell`` writes as a date
+    cell (#4067). Every format reads these same rows (#966).
     """
 
     def instant(value):
         """Show each response time in the requested display timezone."""
-        return time_text(value.astimezone(zone))
+        local = value.astimezone(zone)
+        return local if time_text is None else time_text(local)
 
     members = [
         (
@@ -478,7 +480,9 @@ def report_information(
 
 
 def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
-    """A literal-text sheet each for Members and Families, then report information.
+    """A sheet each for Members and Families, then report information.
+
+    Text is literal and Submitted a date cell.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
     as for ``limitations_pdf``; the "Report information" sheet and the
@@ -490,7 +494,7 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
 
     from .xlsx_design import describe, style_information, style_table
 
-    members, families = export_tables(result, zone)
+    members, families = export_tables(result, zone, time_text=None)
     sheets = [("Families", FAMILY_HEADINGS, families)]
     if result.get("no_ministries"):
         members = None

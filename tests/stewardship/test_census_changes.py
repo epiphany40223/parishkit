@@ -30,6 +30,7 @@ from parishkit.stewardship.reports.census_worklist import notice_name, worklist_
 from parishkit.stewardship.responses.refresh_checks import CheckState
 
 from .census_factory import SUBMITTED, address, row, shape
+from .spreadsheet_rows import assert_same_rows
 
 # Two email addresses as they are stored, and as Staff must type them.
 STORED = "a@example.org, b@example.org"
@@ -901,8 +902,9 @@ def test_xlsx_report_information_states_what_the_pdf_frame_states():
 def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
     """One column set in every format (#966): CSV, XLSX and the PDF cards.
 
-    The XLSX cells are the CSV's; the PDF cards have the same headings and
-    values, only its Submitted time worded in the parish's date format.
+    The XLSX cells are the CSV's, but for a time, a date cell (#4067); the
+    PDF cards have the same headings and values, only its Submitted time worded
+    in the parish's date format.
     """
     zone = ZoneInfo("America/Chicago")
     # A formula-like name: the CSV guards it with an apostrophe, the XLSX
@@ -914,13 +916,9 @@ def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
     result = select(given, CensusQuery(), administrator=False)
     table = list(csv.reader(io.StringIO(census_csv(result, zone).decode())))
     book = workbook(result, zone)
-    sheet = [
-        ["" if value is None else value for value in values]
-        for values in book["Census changes"].iter_rows(values_only=True)
-    ]
     assert "'=1+2" in [values[0] for values in table]
     table = [[cell.removeprefix("'") for cell in values] for values in table]
-    assert sheet == table
+    assert_same_rows(book["Census changes"], table, zone)
     formula_like = [
         cell
         for values in book["Census changes"].iter_rows()

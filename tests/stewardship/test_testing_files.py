@@ -97,11 +97,13 @@ def test_a_census_file_says_testing_in_each_format(monkeypatch):
     assert "Testing" in " ".join(text for _kind, text in frames[1].footer_lines)
 
 
-def test_a_pledges_workbook_gains_a_sheet_only_in_testing():
-    """Its Production workbook is the list alone, so Testing adds the sheet."""
-    assert list(cells(pledge_review_views.pledges_xlsx([], UTC))) == ["Pledges"]
-    marked = cells(pledge_review_views.pledges_xlsx([], UTC, testing=True))
-    assert marked["Report information"] == [[DETAIL, NOTE]]
+def test_a_pledges_workbook_says_testing_in_its_report_information():
+    """The Production workbook with one more detail."""
+    plain = cells(pledge_review_views.pledges_xlsx([], UTC, **PLACE))
+    marked = cells(pledge_review_views.pledges_xlsx([], UTC, **PLACE, testing=True))
+    assert DETAIL not in {label for label, _value in plain["Report information"]}
+    assert marked["Report information"].pop() == [DETAIL, NOTE]
+    assert marked == plain
 
 
 @pytest.mark.parametrize("lean", [False, True])

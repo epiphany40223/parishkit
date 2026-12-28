@@ -13,6 +13,7 @@ import html
 import io
 import re
 from dataclasses import asdict
+from datetime import UTC
 
 import pytest
 from django.urls import reverse
@@ -21,6 +22,7 @@ from openpyxl import load_workbook
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.limitations import ANSWERS
 
+from ..spreadsheet_rows import assert_same_rows
 from ..test_financial_answers import CHECK, OPTIONS
 from .auth_builders import signed_in
 from .response_builders import (
@@ -156,7 +158,7 @@ def page_rows(browser, route, sort):
 
 
 def file_rows(browser, route, fields):
-    """The file's rows under each heading row, the CSV's and the XLSX's alike."""
+    """The CSV's rows under each heading row, which the XLSX has too."""
     response, body = search(browser, reverse(route), fields | {"format": "csv"})
     assert response.status_code == 200
     tables = [[]]
@@ -166,8 +168,7 @@ def file_rows(browser, route, fields):
     assert response.status_code == 200
     sheets = load_workbook(io.BytesIO(body)).worksheets
     for table, sheet in zip(tables, sheets, strict=False):
-        found = [[cell or "" for cell in row] for row in sheet.values]
-        assert found == table
+        assert_same_rows(sheet, table, UTC)
     return [table[1:] for table in tables]
 
 
