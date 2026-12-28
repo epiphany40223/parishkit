@@ -1734,7 +1734,8 @@ def component_responses():
             },
         ),
         # Create the campaign offering its periods' suggested starts (#3256),
-        # as the server does shortly before and after New Year (#4171).
+        # as the server does on a day that suggests 2027 and on one that
+        # suggests 2028 (#4171).
         *(
             (
                 path,
@@ -1749,7 +1750,7 @@ def component_responses():
             )
             for path, today in (
                 ("/campaign-create-suggested", date(2026, 12, 28)),
-                ("/campaign-create-suggested-january", date(2027, 1, 2)),
+                ("/campaign-create-suggested-autumn", date(2027, 9, 15)),
             )
         ),
         # Create the campaign (#142) with a real parish's long Ministry list,

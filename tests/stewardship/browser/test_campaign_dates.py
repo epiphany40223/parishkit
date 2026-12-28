@@ -118,29 +118,29 @@ def years(page):
     return int(dates[0][:4]), int(dates[2][:4])
 
 
-@pytest.mark.parametrize("path", ["", "-january"])
 @pytest.mark.parametrize(
-    ("start", "year"),
+    ("path", "today", "start", "year"),
     [
-        pytest.param("2027-01-05", 2027, id="winter"),
-        pytest.param("2027-03-31", 2027, id="last-day-of-march"),
-        pytest.param("2027-04-01", 2028, id="first-day-of-april"),
-        pytest.param("2027-10-03", 2028, id="autumn"),
+        pytest.param("-autumn", 2028, "2027-01-05", 2027, id="winter"),
+        pytest.param("-autumn", 2028, "2027-03-31", 2027, id="last-day-of-march"),
+        pytest.param("", 2027, "2027-04-01", 2028, id="first-day-of-april"),
+        pytest.param("", 2027, "2027-10-03", 2028, id="autumn"),
     ],
 )
 def test_the_start_date_decides_the_suggested_year(
-    page, component_origin, path, start, year
+    page, component_origin, path, today, start, year
 ):
-    """Set up on December 28 or January 2, a campaign gets the periods of its
-    start date (#4171), whether that is filled in before Financial
-    stewardship is ticked or after it."""
+    """A campaign gets the periods of its start date (#4171), not those that
+    the day it is set up suggests (``today``, always the other year here),
+    whether the date is filled in before Financial stewardship is ticked or
+    after it."""
     for first in (True, False):
         page.goto(component_origin + "/campaign-create-suggested" + path)
         if first:
             page.locator('[name="start_date"]').fill(start)
         page.get_by_label("Financial stewardship").check()
         if not first:
-            assert years(page) == (2027, 2026)
+            assert years(page) == (today, today - 1)
             page.locator('[name="start_date"]').fill(start)
         assert years(page) == (year, year - 1)
 

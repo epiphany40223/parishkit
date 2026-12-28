@@ -97,10 +97,13 @@ January 1 to December 31, 2027. Set it before going live, because it locks
 then. Check that the comparison period doesn't overlap the commitment period: a
 pledge dated in both would count in both.
 
-**Create the campaign** suggests both periods from the campaign's start date. A
-campaign that starts in January to March gets that calendar year, any other the
-next one, and the comparison period is the year before. Change them if your
-parish pledges for other dates.
+If you start fresh, **Create the campaign** suggests both periods from the
+campaign's start date. A campaign that starts in January to March gets that
+calendar year, any other the next one, and the comparison period is the year
+before.
+
+From last year's file, both periods are last year's, a year later. Change them
+if your parish pledges for other dates.
 
 ## Choose the roles that count as active {#active-roles}
 
