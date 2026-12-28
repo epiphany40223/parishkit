@@ -45,6 +45,8 @@ MISSING_PATH = "/home-missing-ministries"
 # fourth line. The reminder's has one Family left.
 STOPPED_PATH = "/home-stopped-invitation"
 STOPPED_REMINDER_PATH = "/home-stopped-reminder"
+# The same with new Ministry leaders who aren't users yet (#4064).
+NEW_LEADERS_PATH = "/home-new-leaders"
 # A busy Home in the campaign's last week (#527), and once it has closed.
 LAST_WEEK_PATH = "/home-overview-last-week"
 CLOSED_OVERVIEW_PATH = "/home-overview-closed"
@@ -227,6 +229,7 @@ def components(context, admin):
     } | {
         STOPPED_PATH: home(states[PATH], stopped_send=invitation, **leaderless),
         STOPPED_REMINDER_PATH: home(states[PATH], stopped_send=reminder),
+        NEW_LEADERS_PATH: home(states[PATH], new_leaders=71, **leaderless),
         LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
         CLOSED_OVERVIEW_PATH: home(
             states[PATH],

@@ -110,6 +110,11 @@ campaign. **Open the getting-started guide** opens the help centre.
   [Campaign settings](page:campaign_settings) before the campaign closes. You
   can't add it back unless ParishSoft lists it again. If it should still be
   there, check it in ParishSoft first.
+- When a line says that new Ministry leaders can't sign in yet, choose **See
+  Leaders to add** and import them there. It counts leaders whom a refresh
+  brought, or whose email address changed in ParishSoft, in the past 7 days.
+- If you leave a new leader out on purpose, there is nothing to do: the line goes
+  by itself. After a longer absence, look at Leaders to add yourself.
 - Read **ParishSoft Ministry changes**, when it shows. It names those
   Ministries, also after the campaign closes, and the other changes of the past
   7 days. Families can't see a Ministry that is no longer in ParishSoft, and its

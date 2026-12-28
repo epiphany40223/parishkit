@@ -100,6 +100,10 @@ skipped, and no existing user changes. If somebody else adds one of them before
 you apply, nothing is imported: import again. If a leader isn't listed, see
 [A leader is missing](help:ministries#missing).
 
+When a refresh brings new leaders, Home says how many can't sign in yet, for 7
+days or until you import them. The tab can list more: it keeps everyone you
+left out, and has a row for each address.
+
 Importing tells the leaders nothing. Once it is applied, the dialog usually
 offers to email them how to sign in, or says why it can't now. **Not now**
 skips the email, and **Email them now**, beside the import's status line,
