@@ -996,6 +996,19 @@ def email_components(now):
             **panel("cancelled", ("note",), task="cancelled"),
         ),
     )
+    # A reminder cancelled since a later one had reached the Family (#4145).
+    yield (
+        "/delivery-cancelled-overtaken",
+        "delivery",
+        delivery
+        | dict(
+            delivery=page_message
+            | dict(state="cancelled", purpose="reminder", finished_at=now),
+            refused=[],
+            cancelled=dict(reason="later_reminder"),
+            **panel("cancelled", ("note",), task="cancelled"),
+        ),
+    )
     # Not delivered yet: the panel says why Report bounce is unavailable.
     yield (
         "/delivery-bounce-unavailable",

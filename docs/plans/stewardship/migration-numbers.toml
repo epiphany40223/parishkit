@@ -488,3 +488,15 @@ number = 293
 issue = 4128
 branch = "pr/report-loose-ends"
 status = "reserved"
+
+[[reservation]]
+number = 294
+issue = 4145
+branch = "pr/late-reminder-planning"
+status = "reserved"
+
+[[reservation]]
+number = 295
+issue = 4141
+branch = "pr/late-reminder-planning"
+status = "reserved"

@@ -14,6 +14,7 @@ from parishkit.stewardship.accounts.system_health_views import (
 )
 from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.help import rendering
+from parishkit.stewardship.jobs.clock_health import ClockSetBack
 from parishkit.stewardship.mail_halt_clear import (
     ClearPreview,
     ClearState,
@@ -146,6 +147,8 @@ DISK = "/system-health-disk-"
 DISK_STATES = ("roomy", "unread", "elsewhere", "low", "full")
 # Accepted refreshes left many fewer Families in the campaign (#4052).
 FAMILIES_LOST = "/system-health-families-lost"
+# The server's clock went back by more than a day, its longest sentence (#4141).
+CLOCK = "/system-health-clock"
 # Take a backup now's line in each state a request can leave it in, besides
 # held (BACKUP_HELD), each on a page of its own.
 BACKUP_LINE = "/system-health-backup-line-"
@@ -851,6 +854,12 @@ def components(context, admin):
     fewer = Problem("families_lost", at=lost.since, lost=lost)
     model = replace(health(now, troubled=False), problems=(fewer,))
     extra[FAMILIES_LOST] = page(
+        values(False) | {"health": model, "dashboard": dashboard(model, loaded={})}
+    )
+    step = ClockSetBack(now, now + timedelta(days=3))
+    behind = Problem("clock_set_back", at=step.until, clock=step)
+    model = replace(health(now, troubled=False), problems=(behind,))
+    extra[CLOCK] = page(
         values(False) | {"health": model, "dashboard": dashboard(model, loaded={})}
     )
     for state in BACKUP_LINES:

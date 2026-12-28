@@ -72,6 +72,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     INVITED_BEFORE_SQL,
     RESEND_CUTOFF_SQL,
 )
+from parishkit.stewardship.campaigns.restore_review import OVERTAKEN_SQL
 
 from .stuck_mail import SHOWN_STATE_SQL
 
@@ -86,7 +87,7 @@ TENTH = Decimal("0.1")
 UPCOMING = timedelta(hours=1)
 # Skip and cancel reasons that mean the Family could not be emailed at all,
 # as opposed to no longer needing the email (it responded, a later email
-# replaced this one, or the campaign closed).
+# replaced this one or reached it first, or the campaign closed).
 UNREACHABLE_REASONS = ("no_deliverable_recipient", "family_ineligible")
 # A reminder skipped (or its prepared email cancelled) because the Family is
 # in the campaign's Reminder WorkGroup (#861) has its own bucket, so the
@@ -435,7 +436,8 @@ _SCOPE = (
 # in Production, a submission in the active rehearsal in Testing), with no
 # occurrence of the send's revision, no fulfillment of the schedule and no
 # restore hold on it, and, for a reminder, whose invitation was delivered
-# (before a stopped reminder's time, for its resend: ``_LATE``).
+# (before a stopped reminder's time, for its resend: ``_LATE``) and that no later
+# reminder has reached (``_NOT_OVERTAKEN``).
 # An undeliverable Family is skipped once planned, and an ineligible one is
 # never planned, so neither is owed. Each NOT EXISTS is an anti-join on the
 # Family's target, read through the definition's own index, so the cost
@@ -487,6 +489,20 @@ _LATE = (
     + " AS cutoff) t WHERE t.cutoff IS NOT NULL AND NOT "
     + INVITED_BEFORE_SQL.format(
         campaign="%(campaign)s", mode="%(mode)s", target=_TARGET, cutoff="t.cutoff"
+    )
+    + ")"
+)
+# A reminder is no longer owed to a Family that a later reminder reached, or may
+# have (#4145): planning makes nothing of it for that Family, so it would count as
+# remaining for good. %(revision)s is as in ``_LATE``.
+_NOT_OVERTAKEN = (
+    f" AND {_TARGET} NOT IN ("
+    + OVERTAKEN_SQL.format(
+        campaign="%(campaign)s",
+        definition="%(definition)s",
+        revision="%(revision)s::uuid",
+        mode="%(mode)s",
+        cycle="%(cycle)s",
     )
     + ")"
 )
@@ -551,7 +567,11 @@ def owed_statement(mode, kind):
     """The ``_OWED`` count for one mode and send kind."""
     return _OWED.format(
         responded=_RESPONDED[mode],
-        reminder=_INVITED + _LATE + _NOT_WORKGROUP if kind == "reminder" else "",
+        reminder=(
+            _INVITED + _LATE + _NOT_OVERTAKEN + _NOT_WORKGROUP
+            if kind == "reminder"
+            else ""
+        ),
     )
 
 
@@ -973,7 +993,8 @@ def owed_afresh(
     0 once the campaign's end has passed on the campaign clock, even before
     it is closed, since planning then emails nobody (#2563). For a reminder
     whose stopped send it resends, only Families whose invitation was
-    delivered before the stopped reminder's time count (``_LATE``). With
+    delivered before the stopped reminder's time count (``_LATE``), and for
+    any reminder only those that no later one reached (``_NOT_OVERTAKEN``). With
     ``failed_of`` (a revision), only those whose email of that revision
     failed are counted; with ``unsent_of``, only those whose email of that
     revision failed before it was sent.

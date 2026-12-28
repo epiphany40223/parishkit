@@ -104,6 +104,8 @@ REMINDERS_SKIPPED = _(
 REMINDER_LATE = _(
     "Families whose invitation reached them after this reminder's time skip it."
 )
+# Nor is one that a later reminder reached, or may have (#4145).
+REMINDER_OVERTAKEN = _("So do Families that a later reminder has reached, or may have.")
 NOT_KNOWN = _("not known yet")
 # A sample's link addresses, removed so nothing is followed from the page.
 _HREF = re.compile(r'\s+href="[^"]*"')

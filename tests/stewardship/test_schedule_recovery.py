@@ -171,6 +171,19 @@ def test_missing_cancellation_proof_defaults_to_held_not_permission():
     assert plan_recovery((row,), cutoff=NOW).blocked
 
 
+def test_the_latest_reminder_by_its_own_time_goes():
+    """One sent to the rest after a newer one's time merges into the newer one
+    that still waits (#4145); an own time must be in UTC."""
+    resent = replace(slot(1), due_at=NOW, own_at=NOW - timedelta(days=9))
+    newer = replace(slot(2), due_at=NOW - timedelta(hours=1))
+    for rows in ((resent, newer), (newer, resent)):
+        plan = plan_recovery(rows, cutoff=NOW)
+        assert plan.selected == newer.occurrence_id
+        assert plan.coalesced == (resent.occurrence_id,)
+    with pytest.raises(ValueError):
+        replace(resent, own_at=NOW.replace(tzinfo=None))
+
+
 def test_report_backlog_uses_its_latest_send():
     """A report's overdue sends coalesce into the latest (#1786)."""
     rows = tuple(
@@ -297,6 +310,27 @@ def test_a_late_reminders_rows_are_skipped_with_their_own_reason():
     )
     with pytest.raises(ValueError):
         plan_recovery(rows, cutoff=NOW, late=1)
+
+
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ({}, "later_reminder"),
+        ({"deliverable": False}, "later_reminder"),
+        ({"excluded": True}, "workgroup_excluded"),
+        ({"responded": True}, "family_responded"),
+        ({"closed": True}, "campaign_closed"),
+    ],
+)
+def test_an_overtaken_reminders_rows_are_skipped_with_their_own_reason(values, reason):
+    """A reminder that a later one overtook is skipped (#4145), after a reason
+    that ends the Family's reminders altogether."""
+    rows = (slot(1), slot(2))
+    plan = plan_recovery(rows, cutoff=NOW, overtaken=True, **values)
+    assert plan.skipped == tuple(row.occurrence_id for row in rows)
+    assert (plan.reason, plan.selected, plan.coalesced) == (reason, None, ())
+    with pytest.raises(ValueError):
+        plan_recovery(rows, cutoff=NOW, overtaken=1)
 
 
 def test_a_stopped_invitation_holds_the_reminders_as_an_unfulfilled_one():

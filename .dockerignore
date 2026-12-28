@@ -323,6 +323,8 @@
 !src/parishkit/stewardship/schema/migrations/0291_free_old_change.sql
 !src/parishkit/stewardship/schema/migrations/0292_clock_set_back.sql
 !src/parishkit/stewardship/schema/migrations/0293_report_prior_answers.sql
+!src/parishkit/stewardship/schema/migrations/0294_later_reminder.sql
+!src/parishkit/stewardship/schema/migrations/0295_clock_alert.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

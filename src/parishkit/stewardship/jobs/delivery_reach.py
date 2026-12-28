@@ -33,12 +33,14 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     stopped_definitions,
 )
 from parishkit.stewardship.campaigns.models import Campaign, RestoreDeliveryHold
+from parishkit.stewardship.campaigns.restore_review import overtaken_reminders
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleFulfillment,
     ScheduleOccurrence,
 )
+from parishkit.stewardship.campaigns.schedule_recovery import LATER_REMINDER
 from parishkit.stewardship.source.workgroups import excluded_duids
 
 from .delivery_metadata import FIELDS
@@ -123,7 +125,8 @@ def _owed_reminders(campaign, family):
     """The due times of the reminders planning may still send ``family``.
 
     Leaves out, as planning does, a stopped send, a stopped reminder's resend
-    that the Family skips, a reminder already sent, held after a restore, or
+    that the Family skips, a reminder of which a later one reached the Family or
+    may have (#4145), a reminder already sent, held after a restore, or
     skipped and not to be made again (``reminder_can_return``), and every
     reminder of a No-reminders WorkGroup Family.
     """
@@ -145,6 +148,8 @@ def _owed_reminders(campaign, family):
         for definition, cutoff in resend_cutoffs(definitions, mode, cycle).items()
         if not _invited_before(definitions, mode, target, cutoff)
     }
+    reminders = [row for row in definitions if row.kind == "reminder"]
+    gone |= overtaken_reminders(reminders, mode, target, cycle)
     gone |= set(
         ScheduleFulfillment.objects.filter(**slots).values_list(
             "definition_id", flat=True
@@ -350,6 +355,9 @@ def cancelled_next(message, actor_id):
     """What comes next for a Family whose invitation or reminder was cancelled
     because it was missing or had no usable address, else None (#4056).
 
+    A reminder cancelled because a later one had reached the Family, or may have
+    (#4145), has only its ``reason``, in Testing too: nothing comes next.
+
     ``reason`` is why it was cancelled. ``state`` is ``answered``, ``again``
     (the email was made again, as ``message``, or is being made while that is
     None), ``later``, ``closed``, ``unsure`` or ``held`` as in ``next_email``;
@@ -359,14 +367,19 @@ def cancelled_next(message, actor_id):
     Family is in the campaign now; while it isn't, its code opens nothing, so
     ``needs_code`` is False.
     """
-    if (
-        message["mode"] != "production"
-        or message["state"] != "cancelled"
-        or message["purpose"] not in ("initial", "reminder")
+    if message["state"] != "cancelled" or message["purpose"] not in (
+        "initial",
+        "reminder",
     ):
         return None
     occurrence = ScheduleOccurrence.objects.filter(outbox_id=message["id"]).first()
-    if occurrence is None or occurrence.reason not in UNREACHABLE:
+    if occurrence is not None and occurrence.reason == LATER_REMINDER:
+        return dict(reason=LATER_REMINDER)
+    if (
+        occurrence is None
+        or message["mode"] != "production"
+        or occurrence.reason not in UNREACHABLE
+    ):
         return None
     found = next_email(
         message, actor_id, family_refusals(message["family__family_duid"])

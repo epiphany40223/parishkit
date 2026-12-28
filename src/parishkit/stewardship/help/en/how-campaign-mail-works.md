@@ -63,8 +63,8 @@ The email's page on Sent mail says whether it can be sent again.
 
 ## Why a Family gets no email from a send {#none}
 
-- Not needed: the Family already responded, a later email replaced this one,
-  the schedule changed, or the campaign closed.
+- Not needed: the Family already responded, a later email replaced this one, a
+  later reminder reached it first, the schedule changed, or the campaign closed.
 - Couldn't be emailed: the Family has no address that can get email, or has
   left the campaign. Once it can be emailed again, its invitation goes out by
   itself, or the reminder it missed does, unless a later one takes its place.

@@ -61,7 +61,8 @@ Not sent), and Still sending those still on their way.
   [says what](help:sent-mail#held).
 - Not sent (cancelled): cancelled before it was sent. Its page says when the
   Family was missing from ParishSoft or had no working address, and what it
-  gets next, or why a report email was cancelled.
+  gets next, that a later reminder came first, or why a report email was
+  cancelled.
 
 A mark such as "1 address refused" means the mail service refused one of the
 Family's addresses for good, or that one was reported bounced. The email can
@@ -169,8 +170,8 @@ changes until you confirm it. Each email is then checked on its own. One that
 changed since, or whose Family has answered, is skipped, and the page says why.
 
 Send a failed reminder again before the next reminder goes out. A Family that
-the later one reached, or may have reached, can't be sent the older one again
-here.
+the later one reached, or may have reached, doesn't get the older one any more,
+even if you correct its text or choose [Send to the rest](help:mail-queue#stop).
 
 If some are left, choose **Continue**.
 
