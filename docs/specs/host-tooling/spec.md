@@ -643,11 +643,14 @@ statement of what its upgrade needs.
     *(Proposed, [#3689](https://github.com/epiphany40223/parishkit/issues/3689):
     the job that signs builds it, from the tagged checkout, and the job that
     publishes uploads only those bytes)*;
-  - and with it *(Proposed, #3689: later, after the first install on a real
-    server)* the one-command script (below, "the bootstrap script"),
+  - and with it the one-command script (below, "the bootstrap script"),
     `parishkit-PRODUCT-install-X.Y.Z.sh`, with its own sha256 in
     `SHA256SUMS` and its own build-provenance attestation, as the
-    installer has.
+    installer has *(Proposed,
+    [#3215](https://github.com/epiphany40223/parishkit/issues/3215): now, and
+    no longer only after the first install on a real server (#3689); the job
+    that signs stamps it, for the installer it has just built, and the job that
+    publishes uploads only those bytes)*.
 - **Stewardship's release workflow** (`.github/workflows/release.yml`)
   gains what Sync's has and it lacks today: the cosign signature, the
   SBOM, attestations pushed to the registry and `release.json`; and, as
@@ -6473,7 +6476,9 @@ slices this draft proposes:
    ([#3655](https://github.com/epiphany40223/parishkit/issues/3655) to
    [#3685](https://github.com/epiphany40223/parishkit/issues/3685)), which
    each Stewardship release publishes as one signed file *(Proposed,
-   [#3689](https://github.com/epiphany40223/parishkit/issues/3689))*.
+   [#3689](https://github.com/epiphany40223/parishkit/issues/3689))*, with
+   its bootstrap beside it *(Proposed,
+   [#3215](https://github.com/epiphany40223/parishkit/issues/3215))*.
 9. The periodic installer job (P-2e); for Stewardship, *(Proposed, #3688)* the
    [whole install in CI](#periodic-installer-tests).
 10. The Python port of Stewardship's host half, splitting the coarse

@@ -1221,17 +1221,20 @@ gh() {
     esac
 }
 """
-# Stewardship's release record (#3216) and installer (#3689), as the publish
-# job downloads them.
+# Stewardship's release record (#3216), installer (#3689) and one-command
+# script (#3215), as the publish job downloads them.
 INSTALLER = "parishkit-stewardship-install-1.2.3.pyz"
+SCRIPT = "parishkit-stewardship-install-1.2.3.sh"
 RECORD = (
     "release.json",
     "schema-fingerprint.json",
     INSTALLER,
+    SCRIPT,
     "SHA256SUMS",
     "release.json.sigstore.json",
     "schema-fingerprint.json.sigstore.json",
     f"{INSTALLER}.sigstore.json",
+    f"{SCRIPT}.sigstore.json",
     "SHA256SUMS.sigstore.json",
 )
 
@@ -1249,8 +1252,8 @@ NOTES = "\nEvidence.\n"
 
 def publish(tmp_path, product, recorded="x", **env):
     """Run a release workflow's publish step, with a record naming the image
-    recorded, the pushed image x and the notes' and the installer's own
-    checksums as Stewardship's job outputs (env may replace them); return
+    recorded, the pushed image x and the notes', the installer's and the
+    script's own checksums as Stewardship's job outputs (env may replace them); return
     its result and gh calls."""
     name, job = ("release.yml", "publish")
     if product == "sync":
@@ -1282,6 +1285,7 @@ def publish(tmp_path, product, recorded="x", **env):
             "INSTALLER_SHA256": hashlib.sha256(
                 record_file(INSTALLER).encode()
             ).hexdigest(),
+            "SCRIPT_SHA256": hashlib.sha256(record_file(SCRIPT).encode()).hexdigest(),
             **env,
         },
         capture_output=True,
@@ -1356,6 +1360,9 @@ def test_only_a_draft_is_ever_changed(tmp_path, product):
         # checksum to hold it to.
         ({"INSTALLER_SHA256": "0" * 64}, "is not the one the sign-release job built"),
         ({"INSTALLER_SHA256": ""}, "is not the one the sign-release job built"),
+        # The same of the one-command script (#3215).
+        ({"SCRIPT_SHA256": "0" * 64}, "is not the one the sign-release job made"),
+        ({"SCRIPT_SHA256": ""}, "is not the one the sign-release job made"),
     ],
 )
 def test_the_artifacts_must_match_the_job_outputs(tmp_path, change, error):
@@ -1381,15 +1388,31 @@ def test_the_notes_name_the_pushed_image_from_the_job_output(tmp_path):
     assert notes.endswith(f"{NOTES}\nApplication image: `{ref}`\n")
 
 
+def test_the_notes_have_the_finished_one_command(tmp_path):
+    """The line that a person copies (HT-R-009, #3215): the spec's own, with
+    this release's number in it and nothing left to fill in."""
+    result, _ = publish(
+        tmp_path, "stewardship", GITHUB_REPOSITORY="epiphany40223/parishkit"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    notes = (tmp_path / "notes.md").read_text()
+    (line,) = re.findall(r"^```sh\n(curl .*)\n```$", notes, re.M)
+    spec = (ROOT / "docs/specs/host-tooling/spec.md").read_text()
+    (decided,) = re.findall(r"^ *(curl .* \| sudo bash)$", spec, re.M)
+    assert line == decided.replace("X.Y.Z", "1.2.3")
+    guide = "blob/stewardship-v1.2.3/docs/guides/stewardship-install.md"
+    assert f"(https://github.com/epiphany40223/parishkit/{guide})" in notes
+
+
 def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
     """Stewardship's publish job, run again after it uploaded part of the
     record: what the draft has must be the very same file, and is not
     uploaded again; anything else leaves the draft unpublished (HT-R-007)."""
     earlier = tmp_path / "earlier-assets"
     earlier.mkdir()
-    for asset in RECORD[:4]:
+    for asset in RECORD[:5]:
         (earlier / asset).write_text(record_file(asset))
-    on_draft = "\n".join(RECORD[:4])
+    on_draft = "\n".join(RECORD[:5])
     result, calls = publish(
         tmp_path / "same", "stewardship", ASSETS=on_draft, EARLIER=str(earlier)
     )
@@ -1404,7 +1427,7 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
         call for call in calls if call.startswith(("release upload", "release edit"))
     ]
     assert writes == [
-        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[4:]),
+        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[5:]),
         f"release edit {tag} --title {tag} --notes-file notes.md "
         "--draft=false --latest",
     ]
