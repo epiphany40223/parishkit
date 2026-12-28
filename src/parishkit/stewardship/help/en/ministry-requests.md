@@ -214,14 +214,38 @@ To review.
 A Family sees a request the parish added as chosen. If it unticks an added
 join, or chooses to continue instead of an added leave, the request keeps its
 decision. Its row says Family unticked or Family chose to continue, with the
-date, for you to decide. So does a request already Entered by hand that the
-Family undid.
+date, for you to decide.
+
+A request already Entered by hand that the Family undid says the same:
+[look for those](help:ministry-requests#taken-back).
 
 If the Family took a New Member off altogether, a request of theirs already
 Entered by hand says Family removed this New Member.
 
 To send an added request back to To review, choose its filled **Accept**
 again. To drop it, choose **Ignore**, which you can undo like any decision.
+
+## A choice taken back after you entered it {#taken-back roles=administrator,staff}
+
+A Family can change its mind after you entered its request in ParishSoft. The
+row in this list says so, but Home and the menu don't count the request. Look now
+and then, and before you finish the campaign:
+
+1. Set **Stage** to **Entered by hand**, and choose **Apply filters**. Look on
+   every page of the list, under the stage, for Family unticked, Family chose to
+   continue or Family removed this New Member. Then do the same with
+   **Confirmed**.
+2. If you aren't sure what the Family wants, ask. It may have changed its answer
+   again after the date shown.
+3. If it wants what you entered, leave ParishSoft as it is. A join needs nothing
+   more. Send a leave back to To review as in step 5, but then **Accept** it and
+   mark it **Entered by hand** again.
+4. Otherwise correct ParishSoft, if nobody has yet: take the Member out of the
+   Ministry again, or put back one who stays after all.
+5. Choose the row's filled **Entered by hand** and say why, then its filled
+   **Accept**, then **Ignore**. On a Confirmed leave, choose the filled **Accept**
+   twice, then **Ignore**. A Confirmed join can stay as it is, and keeps these
+   words.
 
 ## Stages for Ministry leaders {#leader-stages roles=ministry_leader}
 
