@@ -329,6 +329,7 @@ CONVERTED_PARTS_GROUPS = {
         "system-health-panel-source.html",
         "system-health-panel-source-form.html",
         "parishsoft-unlisted-giving.html",
+        "parishsoft-doubled-memberships.html",
         # Slice 4: a Background task's state as a badge (#3074).
         "components/task-state-badge.html",
         # A report email's and an integration's state as a badge, and the

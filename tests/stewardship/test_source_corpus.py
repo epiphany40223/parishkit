@@ -9,7 +9,7 @@ from parishkit.stewardship.source.canonical import (
     SourceReferenceSkew,
     canonical_payload,
 )
-from parishkit.stewardship.source.corpus import normalize_core
+from parishkit.stewardship.source.corpus import _put, normalize_core
 
 from .source_samples import TODAY, source
 
@@ -170,13 +170,21 @@ def test_registration_metadata_is_not_coerced_into_parishioner_status(value):
         normalize_core(data, as_of=TODAY)
 
 
-def test_duplicate_or_dangling_roster_records_fail_before_staging():
-    """A second logical participation cannot overwrite a first normalized identity."""
+@pytest.mark.parametrize(
+    "kind", ["family", "member", "contact", "address", "ministry", "fund"]
+)
+def test_every_other_repeated_identity_is_still_an_error(kind):
+    """Only a doubled membership is joined (test_doubled_memberships, #4157)."""
+    corpus = {kind: {}}
+    _put(corpus, kind, "1", {"name": "Example"})
+    with pytest.raises(InvalidSourcePayload, match="repeats"):
+        _put(corpus, kind, "1", {"name": "Example"})
+
+
+def test_dangling_roster_records_fail_before_staging():
+    """A roster names only Members and Ministries that the load holds."""
     data = source()
     rows = data.ministry_type_memberships[4]["membership"]
-    rows.append(dict(rows[0]))
-    with pytest.raises(InvalidSourcePayload, match="repeats"):
-        normalize_core(data, as_of=TODAY)
     rows[:] = [{"memberId": 99}]
     with pytest.raises(SourceReferenceSkew, match="no retained Member") as raised:
         normalize_core(data, as_of=TODAY)
@@ -195,16 +203,6 @@ def test_duplicate_or_dangling_roster_records_fail_before_staging():
         "ministry_roster",
     )
     assert raised.value.record == ("ministry", 99)
-
-
-@pytest.mark.parametrize("changes", [{"endDate": "2026-09-10"}, {"trained": True}])
-def test_conflicting_same_stint_roster_rows_fail_closed(changes):
-    """End dates/flags are mutable facts, not permission to invent another stint."""
-    data = source()
-    rows = data.ministry_type_memberships[4]["membership"]
-    rows.append(dict(rows[0], **changes))
-    with pytest.raises(InvalidSourcePayload, match="repeats"):
-        normalize_core(data, as_of=TODAY)
 
 
 def test_null_roster_role_ids_use_distinct_names_without_changing_stint_identity():

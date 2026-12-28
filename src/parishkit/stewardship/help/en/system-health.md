@@ -16,6 +16,7 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-source-form.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-version.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-loaded-tip.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-doubled-memberships.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-giving.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-owner.html
   - src/parishkit/stewardship/jobs/incident_ends.py
@@ -234,6 +235,21 @@ code and link stay the same.
 The Warning ends by itself when most of them are back, or after a week. No
 message tells you that it ended. If the campaign loses more Families, another
 alert goes out. Once the campaign is closed, there is no such warning.
+
+### Memberships ParishSoft holds more than once {#doubled-memberships}
+
+ParishSoft can hold a Member's membership in a Ministry twice, with the same
+role and start date, for example after many dates were corrected at once. The
+site then uses the one that ends last. One without an end date counts as the
+last.
+
+The tile says how many there are and lists the first 20. Nothing stops working,
+but the extra ones can confuse people in ParishSoft:
+
+1. Look up the Member in ParishSoft by the DUID, and open the Ministry.
+2. Delete the extra membership. Keep the one with the right end date.
+
+The list is up to date again after the next refresh.
 
 ## Backups {#backups}
 

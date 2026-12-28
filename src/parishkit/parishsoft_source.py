@@ -586,6 +586,9 @@ class CoherentParishSoftClient(ParishSoftClient):
                 if identity == "roster"
                 else lambda row: _identifier(row, identity),
                 page_size=legacy_options.get("limit", 500),
+                # ParishSoft may hold one membership twice. The caller joins
+                # the rows; refusing them here would stop the load (#4157).
+                keep_repeats=identity == "roster",
             ),
         )
         # Legacy normalization accepts a sequence of email strings for general

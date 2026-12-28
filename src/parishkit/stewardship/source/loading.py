@@ -63,6 +63,18 @@ UNLISTED_GIVING_KEY = "unlisted_giving"
 UNLISTED_RECORD_LIMIT = 20
 # The description fields the log may carry: numbers and dates only.
 UNLISTED_LOGGED_FIELDS = ("id", "date", "fund", "family", "member")
+# Where a load's evidence records Ministry memberships ParishSoft holds more
+# than once, joined into one (#4157): ``{"count": N, "records": [...]}``, how
+# many Members and Ministries, and the first ``DOUBLED_RECORD_LIMIT`` by
+# Ministry and Member: the Member's DUID, the Ministry's ID and its name, so
+# staff can delete the extra row in ParishSoft. A load with none records
+# nothing here, so its evidence is exactly as before.
+DOUBLED_MEMBERSHIPS_KEY = "doubled_memberships"
+DOUBLED_RECORD_LIMIT = 20
+# The description fields the log may carry: numbers only.
+DOUBLED_LOGGED_FIELDS = ("member", "ministry")
+# The longest Ministry name such a description keeps.
+MINISTRY_NAME_LIMIT = 200
 # Where every full load's evidence records the configured organization's
 # cleaned ParishSoft name (#1554): ``{"name": "..."}``, or ``{"name": null}``
 # when ParishSoft reports none. Display text only; the ID stays the identity.
@@ -482,6 +494,123 @@ def log_unlisted_giving(evidence, *, task_id):
             level=logging.WARNING,
             task_id=task_id,
             source_unlisted_giving=logged_unlisted_giving(value),
+        )
+
+
+def doubled_membership_evidence(doubled, ministries):
+    """The load evidence for memberships ParishSoft holds twice, or {}.
+
+    ``doubled`` is the set of (Ministry ID, Member DUID) that
+    ``normalize_core`` filled, ``ministries`` the corpus's Ministries by key,
+    for their names (#4157).
+    """
+    if not doubled:
+        return {}
+    records = []
+    for ministry, member in sorted(doubled)[:DOUBLED_RECORD_LIMIT]:
+        name = ministries[str(ministry)].get("name")
+        records.append(
+            {
+                "member": member,
+                "ministry": ministry,
+                "ministry_name": name[:MINISTRY_NAME_LIMIT] if name else None,
+            }
+        )
+    return {DOUBLED_MEMBERSHIPS_KEY: {"count": len(doubled), "records": records}}
+
+
+def valid_doubled_memberships(value, *, logged=False):
+    """``value`` when it has the ``DOUBLED_MEMBERSHIPS_KEY`` evidence's shape.
+
+    ``logged`` checks the log line's form (``logged_doubled_memberships``),
+    without the Ministry's name.
+    """
+    fields = {*DOUBLED_LOGGED_FIELDS, *(() if logged else ("ministry_name",))}
+
+    def valid_record(record):
+        """One Member and Ministry, by ParishSoft's positive numbers."""
+        if type(record) is not dict or set(record) != fields:
+            return False
+        name = record.get("ministry_name")
+        return all(
+            type(record[field]) is int and 1 <= record[field] < 2**31
+            for field in DOUBLED_LOGGED_FIELDS
+        ) and (
+            name is None or (type(name) is str and 0 < len(name) <= MINISTRY_NAME_LIMIT)
+        )
+
+    if (
+        type(value) is dict
+        and set(value) == {"count", "records"}
+        and type(value["count"]) is int
+        and type(value["records"]) is list
+        and 1 <= len(value["records"]) <= min(value["count"], DOUBLED_RECORD_LIMIT)
+        and all(valid_record(record) for record in value["records"])
+        and len({(record["ministry"], record["member"]) for record in value["records"]})
+        == len(value["records"])
+    ):
+        return value
+    return None
+
+
+def logged_doubled_memberships(value):
+    """The log line's form of valid ``DOUBLED_MEMBERSHIPS_KEY`` evidence."""
+    return {
+        "count": value["count"],
+        "records": [
+            {field: record[field] for field in DOUBLED_LOGGED_FIELDS}
+            for record in value["records"]
+        ],
+    }
+
+
+def snapshot_doubled_memberships():
+    """The doubled memberships the current snapshot's load joined, or None.
+
+    For System health's ParishSoft panel (#4157): the ``count``, the
+    ``limit`` of those described, and ``records``, each with the ``member``
+    DUID and the ``ministry`` by name. None when there were none, or without
+    a current snapshot. One query.
+    """
+    from django.utils.translation import gettext as _
+
+    from .snapshot_models import SourceCurrent
+
+    row = SourceCurrent.objects.values_list(
+        f"snapshot__cursor__load__{DOUBLED_MEMBERSHIPS_KEY}", flat=True
+    ).first()
+    value = valid_doubled_memberships(row)
+    if value is None:
+        return None
+    return {
+        "count": value["count"],
+        "limit": DOUBLED_RECORD_LIMIT,
+        "records": [
+            {
+                "member": record["member"],
+                # A Ministry is named, never shown by its ID (ui-conventions).
+                "ministry": record["ministry_name"] or _("an unnamed Ministry"),
+            }
+            for record in value["records"]
+        ],
+    }
+
+
+def log_doubled_memberships(evidence, *, task_id):
+    """Log a WARNING when a load joined doubled memberships (#4157).
+
+    Called by each loader with the evidence it records, once per load. The
+    line carries numbers only, never a name.
+    """
+    from parishkit.stewardship.observability import Event, emit
+
+    value = valid_doubled_memberships(evidence.get(DOUBLED_MEMBERSHIPS_KEY))
+    if value is not None:
+        emit(
+            Event.TASK_STARTED,
+            level=logging.WARNING,
+            task_id=task_id,
+            source_doubled_memberships=logged_doubled_memberships(value),
         )
 
 
@@ -940,7 +1069,10 @@ def load_full_source(
         data.funds.update(load_funds(client, data.organization_id))
         if progress is not None:
             progress("funds", len(data.funds))
-        corpus = normalize_core(data, as_of=as_of, families=window.families)
+        doubled = set()
+        corpus = normalize_core(
+            data, as_of=as_of, families=window.families, doubled=doubled
+        )
         giving = load_giving(client, corpus=corpus, window=window, as_of=as_of)
         corpus.update(
             pledge=giving.pledges,
@@ -1025,6 +1157,8 @@ def load_full_source(
     # Only when giving was left out for a Member or Family the load does
     # not hold (#2921).
     evidence.update(unlisted_giving_evidence(giving))
+    # Only when ParishSoft holds a membership more than once (#4157).
+    evidence.update(doubled_membership_evidence(doubled, corpus["ministry"]))
     # Only for a load that read a shifted collection again (#2910).
     evidence.update(shift_reread_evidence(client))
     if accepted is not None:

@@ -199,6 +199,36 @@ def _put(corpus, kind, key, payload):
     corpus[kind][key] = json.loads(canonical)
 
 
+def _ends_last(membership):
+    """Order the stored rows of one doubled membership; the greatest is kept.
+
+    The one that ends last, where no end date is last. A current row comes
+    first of all: that changes the choice only for rows without a start date,
+    where one without an end date either counts as not current. Rows that end
+    together are ordered by their canonical text, so the choice never depends
+    on the order in which ParishSoft sends them.
+    """
+    end = membership["endDate"]
+    text, _ = canonical_payload(membership)
+    return membership["current"], end is None, end or "", text
+
+
+def _put_membership(corpus, key, payload):
+    """Store one roster row, joined with an earlier row of the same membership.
+
+    ParishSoft can hold one membership twice (#4157). One whole row is kept
+    (``_ends_last``), never a mix of two. Returns whether there was an
+    earlier row. Every other kind's repeated identity stays an error
+    (``_put``).
+    """
+    earlier = corpus["roster"].pop(key, None)
+    _put(corpus, "roster", key, payload)
+    if earlier is None:
+        return False
+    corpus["roster"][key] = max(earlier, corpus["roster"][key], key=_ends_last)
+    return True
+
+
 def _contact(
     corpus, kind, identifier, *, email, phones, available, publish_email, publish_phone
 ):
@@ -266,7 +296,7 @@ def _address(corpus, kind, identifier, fields, publishable):
         )
 
 
-def normalize_core(source, *, as_of, families=None):
+def normalize_core(source, *, as_of, families=None, doubled=None):
     """Build all explicit core collections, retaining inactive/empty source Families.
 
     Call the shared full loader with active_only=False, parishioners_only=False,
@@ -284,6 +314,10 @@ def normalize_core(source, *, as_of, families=None):
     included, follows the rule. Under a preset or Advanced rule each row
     also names the rule's digest (``campaign_families``), which the Families
     check (``families.family_eligibility``) reads.
+
+    ``doubled``, a set, receives the (Ministry ID, Member DUID) of every
+    membership that came in more than one roster row and was joined into one
+    (#4157), for the load's evidence.
     """
     if not isinstance(source, ParishSoftData) or type(as_of) is not date:
         raise InvalidSourcePayload(
@@ -410,7 +444,7 @@ def normalize_core(source, *, as_of, families=None):
             publish_phone=raw.get("primaryPublishPhone"),
         )
         _address(corpus, "family", identifier, raw, raw.get("primaryPublishAddress"))
-    _ministries(corpus, source, as_of)
+    _ministries(corpus, source, as_of, set() if doubled is None else doubled)
     for identifier, fund in _entries(source.funds, "fundId"):
         fund = dict(fund)
         for field in ("fundStartDate", "fundEndDate"):
@@ -435,8 +469,11 @@ def normalize_core(source, *, as_of, families=None):
     return corpus
 
 
-def _ministries(corpus, source, as_of):
-    """Retain catalog presence and dated roster evidence without fabricating status."""
+def _ministries(corpus, source, as_of, doubled):
+    """Retain catalog presence and dated roster evidence without fabricating status.
+
+    Adds each joined membership's (Ministry ID, Member DUID) to ``doubled``.
+    """
     for identifier, row in _entries(source.ministry_types, "id"):
         _put(
             corpus,
@@ -491,9 +528,8 @@ def _ministries(corpus, source, as_of):
             }
             encoded, _ = canonical_payload(identity)
             key = hashlib.sha256(encoded.encode()).hexdigest()
-            _put(
+            if _put_membership(
                 corpus,
-                "roster",
                 key,
                 {
                     **values,
@@ -505,4 +541,5 @@ def _ministries(corpus, source, as_of):
                         {"startDate": start, "endDate": end}, today=as_of
                     ),
                 },
-            )
+            ):
+                doubled.add((identifier, member_id))

@@ -651,6 +651,7 @@ def emit(
     source_reread_stop: tuple | None = None,
     source_organizations: dict | None = None,
     source_unlisted_giving: dict | None = None,
+    source_doubled_memberships: dict | None = None,
     drive_failure: str | None = None,
     notice_failure: str | None = None,
     timeout: str | None = None,
@@ -709,6 +710,11 @@ def emit(
     log form (``source.loading.logged_unlisted_giving``: counts, and each
     record's id, date, fund ID and Family and Member DUIDs; never a name or
     an amount), only with ``TASK_STARTED``, for the same reason.
+    ``source_doubled_memberships`` is a load's Ministry memberships that
+    ParishSoft holds more than once (#4157), in its evidence's log form
+    (``source.loading.logged_doubled_memberships``: the count, and Member
+    DUIDs and Ministry IDs; never a name), only with ``TASK_STARTED``, for
+    the same reason.
 
     ``drive_failure`` is an off-site copy's Drive category; ``timeout`` names
     the limit that stopped work, with that limit and the elapsed time in
@@ -794,6 +800,11 @@ def emit(
         or not _safe_unlisted_giving(source_unlisted_giving)
     ):
         raise ValueError("Unlisted giving detail must be its numbers and dates.")
+    if source_doubled_memberships is not None and (
+        event is not Event.TASK_STARTED
+        or not _safe_doubled_memberships(source_doubled_memberships)
+    ):
+        raise ValueError("A doubled membership's detail must be its numbers.")
     if drive_failure is not None and drive_failure not in DRIVE_FAILURES:
         raise ValueError("Drive failure categories must be reviewed values.")
     if notice_failure is not None and notice_failure not in NOTICE_FAILURES:
@@ -880,6 +891,7 @@ def emit(
                 "source_reread_stop": source_reread_stop,
                 "source_organizations": source_organizations,
                 "source_unlisted_giving": source_unlisted_giving,
+                "source_doubled_memberships": source_doubled_memberships,
                 "drive_failure": drive_failure,
                 "notice_failure": notice_failure,
                 "timeout": timeout,
@@ -1120,6 +1132,13 @@ def _safe_unlisted_giving(value):
     from .source.loading import valid_unlisted_giving
 
     return valid_unlisted_giving(value, logged=True) is not None
+
+
+def _safe_doubled_memberships(value):
+    """A load's doubled Ministry memberships, in their exact log form (#4157)."""
+    from .source.loading import valid_doubled_memberships
+
+    return valid_doubled_memberships(value, logged=True) is not None
 
 
 def _safe_thresholds(value):
@@ -1474,6 +1493,17 @@ class SafeJsonFormatter(JsonLogFormatter):
 
             safe.extra["source_unlisted_giving"] = logged_unlisted_giving(
                 context["source_unlisted_giving"]
+            )
+        if (
+            record.msg is Event.TASK_STARTED
+            and isinstance(context, dict)
+            and _safe_doubled_memberships(context.get("source_doubled_memberships"))
+        ):
+            # Re-checked like the other fields: numbers only.
+            from .source.loading import logged_doubled_memberships
+
+            safe.extra["source_doubled_memberships"] = logged_doubled_memberships(
+                context["source_doubled_memberships"]
             )
         if (
             record.msg is Event.SOURCE_MINISTRY_NAME_REPAIRED

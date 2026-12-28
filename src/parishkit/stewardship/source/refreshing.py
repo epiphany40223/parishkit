@@ -40,6 +40,7 @@ from .loading import (
     derived_baseline,
     derived_counts,
     load_full_source,
+    log_doubled_memberships,
     log_organizations,
     log_unlisted_giving,
     maximum_drop_percent,
@@ -477,6 +478,8 @@ def load_and_stage_attempt(execution, claim, credential):
     log_organizations(evidence, task_id=execution.claim.run_id)
     # Giving left out for a Member or Family ParishSoft does not list (#2921).
     log_unlisted_giving(evidence, task_id=execution.claim.run_id)
+    # Memberships ParishSoft holds more than once, joined into one (#4157).
+    log_doubled_memberships(evidence, task_id=execution.claim.run_id)
     if (evidence.get(FAMILIES) or {}).get("missing_groups"):
         emit(
             Event.TASK_STARTED,

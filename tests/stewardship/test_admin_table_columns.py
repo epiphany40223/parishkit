@@ -246,6 +246,9 @@ MEMBER_DUID_PAGES = {
     "ministry-requests.html",
     "ministry-worklist-add.html",
     "ministry-roster.html",
+    # The same panel names a membership ParishSoft holds twice by its Member's
+    # DUID and its Ministry, so that staff can delete the extra row (#4157).
+    "parishsoft-doubled-memberships.html",
     # System health's ParishSoft panel names a gift or pledge left out for a
     # Member ParishSoft no longer lists by that Member's DUID, the only way
     # staff can find the record in ParishSoft (#2921).

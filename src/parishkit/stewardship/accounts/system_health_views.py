@@ -129,6 +129,9 @@ def _context(health, extra, *, loaded):
         # The same panel's line for giving left out because it names a
         # Family or Member ParishSoft does not list (#2921); None otherwise.
         "unlisted_giving": extra.get("unlisted_giving"),
+        # The same panel's line for Ministry memberships ParishSoft holds
+        # more than once (#4157); None otherwise.
+        "doubled_memberships": extra.get("doubled_memberships"),
         "poll_interval": POLL_MILLISECONDS,
         "recheck_interval": RECHECK_MILLISECONDS,
     }
