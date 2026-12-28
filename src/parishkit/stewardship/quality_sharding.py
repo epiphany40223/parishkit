@@ -668,6 +668,10 @@ SNAPSHOT_AFFINITY = {
             "go_live_confirm",
             "testing_exports",
             "testing_pause",
+        )
+        + (
+            f"{_DATABASE}resume_waits_postgresql.py"
+            "::test_a_testing_resume_waits_for_the_change_too",
         ),
     ),
     # The scheduled campaign: ready_cleanup, ready_links and the confirmed
