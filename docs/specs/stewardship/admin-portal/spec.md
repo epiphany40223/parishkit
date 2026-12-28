@@ -66,7 +66,10 @@ has one fixed page; the reason within a kind is never shown:
    in a URL, query string or cookie, and logged no further than the existing
    named refusal ([#953](https://github.com/epiphany40223/parishkit/issues/953)).
 2. **Sign-in didn't finish** (heading). Google sign-in did not complete: it
-   was cancelled at Google, the provider returned an error, the OAuth state
+   was cancelled at Google, the provider returned an error or didn't answer,
+   too many sign-ins were
+   [waiting for it](../architecture/spec.md#identity-and-session-security)
+   ([#4109](https://github.com/epiphany40223/parishkit/issues/4109)), the OAuth state
    was expired, reused or already spent, or the recovery epoch changed
    during the sign-in. The page says "Signing in with Google didn't
    complete. This can happen if it was cancelled, the sign-in page was open

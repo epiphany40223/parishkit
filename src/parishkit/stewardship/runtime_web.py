@@ -363,9 +363,11 @@ def configure_web_runtime(configuration, *, allow_outage=False):
     from .campaigns.read_guards import DownloadPool, ReadLimits
 
     budget = configuration.runtime_budget
+    from .accounts.google_places import limit_google_places
     from .family_waits import limit_places
 
     limit_places(budget.web_threads)
+    limit_google_places(budget.web_threads)
     settings.STEWARDSHIP_DOWNLOAD_POOL = DownloadPool(
         ReadLimits(
             download_seconds=budget.download_seconds,

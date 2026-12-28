@@ -427,13 +427,23 @@ counts is decided by whose fault the failure can be:
 | Google's token has no identity token, one that doesn't fit this sign-in, or one whose key isn't among Google's certificates | The visitor's, who can change what Google is asked | Yes |
 | Google's token or certificate address doesn't answer, or answers with a 429, a 5xx, or a 200 that isn't a JSON object | Google's or the network's between | No |
 | Google's certificate address answers with any other 4xx | Google's: nothing of the visitor's is sent there | No |
+| Too many other sign-ins are waiting for Google | Google's, which is slow or doesn't answer | No |
 
-The last two open no way to guess: Google judged no code, and each try used up
-the one-use state of one counted initiation. While Google doesn't answer, each
-such try holds a request thread for some seconds; the limits on initiations and
-requests bound that. They leave the anonymous
+The last three open no way to guess: Google judged no code, and each try used up
+the one-use state of one counted initiation. They leave the anonymous
 `admin_login_denied` sample and one WARNING in the process log,
 `sign_in_failed_at_google`, and the page reads "Sign-in didn't finish".
+
+A sign-in asks Google from within its web request, on a thread that Families
+need too. So at most four requests to Google run at a time in one web process,
+and never on more than half of its threads
+([#4109](https://github.com/epiphany40223/parishkit/issues/4109)). A sign-in
+waits up to two seconds for its turn, in order of arrival. With the default 8
+threads in each process that is enough for a room of leaders while Google
+answers normally. A sign-in that gets no turn ends as the last row says; each
+web process logs at most one of those a minute. So while Google hangs, at least
+half of the threads are held by sign-ins for no more than those two seconds
+each.
 
 Somebody who goes Back to Google's list of accounts and chooses again sends a
 state that is already used up

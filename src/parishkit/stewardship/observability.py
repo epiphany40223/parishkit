@@ -293,8 +293,10 @@ class FailureKind(StrEnum):
     # WARNING, process log only; ``error_class`` says which way it is off.
     SIGN_IN_CLOCK = "sign_in_refused_for_clock"
     # An Admin sign-in didn't finish because Google didn't answer, or answered
-    # with a failure of its own (#4105, accounts/authentication.py). WARNING,
-    # process log only; ``error_class`` names the error's type.
+    # with a failure of its own (#4105, accounts/authentication.py), or because
+    # too many sign-ins were waiting for it (#4109: at most one line a minute
+    # from each web process). WARNING, process log only; ``error_class`` names
+    # the error's type.
     SIGN_IN_GOOGLE = "sign_in_failed_at_google"
     # Google refused a service account's token request for the times in it
     # (#4066, google.auth.refused_request_times): this server's clock is wrong.

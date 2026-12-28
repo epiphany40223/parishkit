@@ -76,6 +76,7 @@ from parishkit.stewardship.web.sign_out import is_unfinished, unfinished_redirec
 
 from .admin_session_store import SessionStore as AdminSessionStore
 from .auth_incidents import record_account_refusal, record_login_rejection
+from .google_places import GoogleBusy, busy_line_due, google_place
 from .limiting import Counter, Limiter, LimiterUnavailable
 from .models import OAuthStateConsumption, PolicyEpoch, PortalUser
 from .policy import current_principal
@@ -360,9 +361,19 @@ class GoogleBoundary(DefaultSocialAccountAdapter):
 
         allauth tells a refused code and a failure of Google's apart by
         nothing but text, so ``google_answered`` looks at each answer first.
+        Each request, its redirects and body included, holds one of the few
+        places for sign-ins at Google (#4109).
         """
         session = super().get_requests_session()
         session.hooks["response"].append(google_answered)
+        ask = session.request
+
+        def request(*args, **kwargs):
+            """allauth's own request with its time limit, once a place is free."""
+            with google_place():
+                return ask(*args, **kwargs)
+
+        session.request = request
         return session
 
     def on_authentication_error(self, request, provider, **kwargs):
@@ -480,6 +491,9 @@ def refused_for_time(request, error):
 def failed_at_google(request, error):
     """End a sign-in that Google didn't answer, or answered with a failure.
 
+    Or that found no place to ask Google (``GoogleBusy``, #4109). A burst of
+    those logs one line a minute from each web process.
+
     Like ``refused_for_time``, it counts neither toward its network's failed
     callbacks nor in the abuse detector (#4105): else ten tries of a room of
     Ministry leaders during Google's outage would lock the room out. Nobody
@@ -487,17 +501,18 @@ def failed_at_google(request, error):
     whose start was counted at the address that made it. ``error_class``
     tells the operator a timeout from a refused connection or an answer.
     """
-    LOGGER.warning(
-        "Admin sign-in didn't finish: Google didn't answer, or answered with "
-        "a failure.",
-        extra=log_extra(
-            {
-                "correlation_id": bound_correlation(),
-                "failure_kind": FailureKind.SIGN_IN_GOOGLE,
-                "error_class": class_name_of(error),
-            }
-        ),
-    )
+    if not isinstance(error, GoogleBusy) or busy_line_due():
+        LOGGER.warning(
+            "Admin sign-in didn't finish: Google didn't answer, answered with "
+            "a failure, or had too many sign-ins waiting for it.",
+            extra=log_extra(
+                {
+                    "correlation_id": bound_correlation(),
+                    "failure_kind": FailureKind.SIGN_IN_GOOGLE,
+                    "error_class": class_name_of(error),
+                }
+            ),
+        )
     return _refused_uncounted(request)
 
 
