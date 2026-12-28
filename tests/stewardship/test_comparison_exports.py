@@ -37,6 +37,7 @@ from parishkit.stewardship.reports.comparison_documents import (
 )
 from parishkit.stewardship.reports.comparison_exports import capture, headings
 from parishkit.stewardship.reports.money import MoneyAmount
+from parishkit.stewardship.web.design_tokens import PALETTES, using_palette
 
 from .comparison_samples import NOTE, comparison, series, year
 from .test_file_design import assert_framed, frames
@@ -373,6 +374,59 @@ def test_two_charts_fill_a_later_page_despite_float_rounding():
     frame = SimpleNamespace(body_top=top, body_bottom=bottom, body_height=bottom - top)
     _, _, pages = chart_layout(report, frame)
     assert len(pages[1][1]) == 2
+
+
+@pytest.mark.parametrize("palette", PALETTES)
+def test_the_pdf_draws_a_day_without_neighbours_as_a_dot(monkeypatch, palette):
+    """A first whole day, or a day between two gaps, is a dot in its line's
+    color, whole on the plot's left edge, on the chart and in the key (#4087)."""
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.colors import to_hex
+    from matplotlib.lines import Line2D
+
+    def dots(*days):
+        """The first page's dots as {(day, color)}, and its key's colors."""
+        found, seen = comparison(), []
+        current = replace(
+            found.current,
+            series=tuple(day for day in found.current.series if day.day in days),
+        )
+
+        def save(pdf, figure, **kwargs):
+            """Keep each page's marked lines before its figure is cleared."""
+            charted = [
+                line
+                for axes in figure.axes
+                for line in axes.lines
+                if line.get_marker() == "o"
+            ]
+            key = [
+                line
+                for line in figure.artists
+                if isinstance(line, Line2D) and line.get_marker() == "o"
+            ]
+            assert not any(line.get_clip_on() for line in charted)
+            seen.append(
+                (
+                    {
+                        (int(line.get_xdata()[0]), to_hex(line.get_color()))
+                        for line in charted
+                    },
+                    [to_hex(line.get_color()) for line in key],
+                )
+            )
+
+        monkeypatch.setattr(PdfPages, "savefig", save)
+        with using_palette(palette):
+            render(document(replace(found, current=current)), "pdf")
+        return seen[0]
+
+    accent = PALETTES[palette].light["accent"]
+    assert dots(1) == ({(1, accent)}, [accent])
+    # Day 2 unknown: a gap with a day on each side.
+    assert dots(1, 3) == ({(1, accent), (3, accent)}, [accent])
+    # A line everywhere: no dot.
+    assert dots(1, 2, 3) == (set(), [])
 
 
 def test_without_financial_stewardship_no_pledge_figure_leaves():

@@ -468,6 +468,20 @@ def change_text(kind, current, reference):
     return f"{ARROWS[direction]} {unit} {direction}"
 
 
+def lone_points(values):
+    """The positions of values with no value on either side (None is a gap).
+
+    A line needs two points, so both drawings of the day-by-day charts draw
+    a dot for each of these (#4087), as on a campaign's first whole day.
+    """
+    gaps = [value is None for value in (None, *values, None)]
+    return [
+        index
+        for index in range(len(values))
+        if gaps[index] and not gaps[index + 1] and gaps[index + 2]
+    ]
+
+
 def years_label(years):
     """ "2020–2026" or "2025" for the years an average covers."""
     numbers = sorted(year.year for year in years)

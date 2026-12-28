@@ -8,6 +8,7 @@ chart engine's own Vega-Lite (vl-convert). Every value is invented.
 """
 
 import json
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import pairwise
@@ -396,6 +397,51 @@ def test_a_day_without_figures_breaks_the_line():
     assert families.table.rows[1][1] == "—"
     # The summary still reads day 3's value.
     assert "2055 (so far) 36" in families.summary
+
+
+def test_a_day_without_neighbours_is_a_dot_and_the_key_shows_it():
+    """No line can show one point: the first whole day, or a day between two
+    gaps, is drawn as a dot, and so is its line's symbol in the key (#4087)."""
+
+    def drawn(*days):
+        """The Families chart's lone days and its key's symbol."""
+        chosen = [day for day in series([12, 24, 36, 48, 60]) if day.day in days]
+        current = year(2055, tuple(chosen), final=False, current=True)
+        spec = chart_by_key(
+            charts.day_charts(comparison(day=max(days), current=current)), "families"
+        ).spec
+        dots = [
+            layer
+            for layer in spec["layer"]
+            if layer.get("transform") == [{"filter": "datum.lone"}]
+        ]
+        found = [
+            (row["line"], row["day"])
+            for row in spec["data"]["values"]
+            if row.get("lone")
+        ]
+        assert len(dots) == bool(found)
+        legend = spec["layer"][0]["encoding"]["color"]["legend"]
+        if dots:
+            assert dots[0]["mark"]["opacity"] == 1
+            assert dots[0]["encoding"]["color"]["legend"] == legend
+        svg = vl_convert.vegalite_to_svg(json.dumps(spec))
+        circles = [
+            path
+            for path in re.findall(r"<path[^>]*>", svg)
+            if f'fill="{COLORS["accent"]}"' in path and 'opacity="1"' in path
+        ]
+        return found, legend["symbolType"], circles
+
+    found, symbol, circles = drawn(1)
+    assert found == [("current", 1)]
+    assert '["2055 (so far)"]' in symbol["expr"]
+    # The key's symbol and the dot itself.
+    assert len(circles) == 2
+    assert drawn(1, 3, 4)[0] == [("current", 1)]
+    assert drawn(1, 2, 4)[0] == [("current", 4)]
+    # A line everywhere: no dot, and the key's plain strokes.
+    assert drawn(1, 2, 3)[:2] == ([], "stroke")
 
 
 def test_end_labels_stay_below_the_day_label():
