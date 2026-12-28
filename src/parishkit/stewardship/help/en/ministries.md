@@ -88,7 +88,9 @@ the form:
 
 Home counts Members of the campaign's Families, in its Ministries, with a
 [role that counts as active](help:campaign-settings#active-roles). It doesn't
-count memberships that have already ended: ParishSoft no longer sends those.
+count memberships that have already ended: ParishSoft no longer sends those. Nor
+does it count one that a new membership in the same Ministry replaces by the
+campaign's first day, if the new one ends after the campaign's last day.
 
 If the line goes, or its number drops, on or after the date it named and nobody
 extended them, those memberships have ended. Extend them in ParishSoft all the

@@ -83,6 +83,7 @@ def test_a_campaign_that_families_answer_is_asked_about_once(database, state):
     assert asked == {
         "campaign": "c",
         "ministries": ["4", "9"],
+        "first_day": date(2054, 10, 5),
         "last_day": date(2054, 10, 31),
     }
 

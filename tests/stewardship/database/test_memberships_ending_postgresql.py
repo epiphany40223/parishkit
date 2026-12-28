@@ -295,18 +295,10 @@ def test_home_says_so_in_a_draft_near_its_start(response_service, google, monkey
     assert shown(browser) == (WORDS, 1)
 
 
-def test_a_draft_after_new_year_counts_those_that_end_with_the_year(
-    response_service,
-):
-    """A campaign from January 5 to February 7: a membership that ends on December
-    31 is counted in December, from 30 days before the start. The refresh of that
-    day takes it away, and nothing can count it when the campaign goes live."""
-    harness = response_service
-    ends = date(2054, 12, 31)
-    refresh(harness, [held(ends)], as_of=date(2054, 12, 1))
+def after_new_year(harness):
+    """Move the draft to January 5 to February 7, 2055, its invitation too."""
     configure(harness)
     store = harness.service.store
-    # The invitation moves along with the campaign.
     dates = {"start_date": "2055-01-05", "end_date": "2055-02-07"}
     patches = [
         {"operation": "update", "section": section, "id": str(key), "values": values}
@@ -319,25 +311,80 @@ def test_a_draft_after_new_year_counts_those_that_end_with_the_year(
     harness.campaign.refresh_from_db()
     assert harness.campaign.state == "draft"
 
-    def on(day):
-        """The count and first date at noon in New York on ``day``."""
-        noon = datetime(day.year, day.month, day.day, 17, tzinfo=UTC)
-        with web():
-            return ending_memberships(harness.campaign, noon)
 
-    assert on(date(2054, 12, 5)) is None
-    assert on(date(2054, 12, 6)) == (1, ends)
-    assert on(date(2054, 12, 30)) == (1, ends)
+def on(harness, day):
+    """The count and first date at noon in New York on ``day``, or None."""
+    noon = datetime(day.year, day.month, day.day, 17, tzinfo=UTC)
+    with web():
+        return ending_memberships(harness.campaign, noon)
+
+
+def test_a_draft_after_new_year_counts_those_that_end_with_the_year(
+    response_service,
+):
+    """A campaign from January 5 to February 7: a membership that ends on December
+    31 is counted in December, from 30 days before the start. The refresh of that
+    day takes it away, and nothing can count it when the campaign goes live."""
+    harness = response_service
+    ends = date(2054, 12, 31)
+    refresh(harness, [held(ends)], as_of=date(2054, 12, 1))
+    after_new_year(harness)
+    assert on(harness, date(2054, 12, 5)) is None
+    assert on(harness, date(2054, 12, 6)) == (1, ends)
+    assert on(harness, date(2054, 12, 30)) == (1, ends)
     refresh(harness, [held(ends)], as_of=ends)
-    assert on(ends) is None
+    assert on(harness, ends) is None
+
+
+# After a role that ends on December 31, the next one's start and end, and the date
+# Home names, for a campaign from January 5 to February 7.
+YEAR_END = date(2054, 12, 31)
+RENEWED = {
+    "for the year": ("2055-01-01", "2055-12-31", None),
+    "without an end": ("2055-01-01", None, None),
+    "until January": ("2055-01-01", "2055-01-31", date(2055, 1, 31)),
+    "until the last day": ("2055-01-01", "2055-02-07", date(2055, 2, 7)),
+    "until the day after": ("2055-01-01", "2055-02-08", None),
+    "over before the start": ("2055-01-01", "2055-01-05", YEAR_END),
+    "from the first day": ("2055-01-05", None, None),
+    "from the second day": ("2055-01-06", None, YEAR_END),
+    "from January 10": ("2055-01-10", None, YEAR_END),
+}
+
+
+def test_a_gap_before_the_start_loses_nothing(response_service):
+    """Nobody answers yet, so only a gap that reaches the first day counts, or a
+    renewal that itself ends too early, with its own date (#4170). Each case is
+    held to the form's rule on every day of the campaign; scheduled is the same."""
+    harness = response_service
+    today = date(2054, 12, 10)
+    refresh(harness, as_of=today)
+    after_new_year(harness)
+    days = [date(2055, 1, 5) + timedelta(days=n) for n in range(34)]
+    for name, (starts, ends, first) in RENEWED.items():
+        rows = [held(YEAR_END), held(ends, starts=starts)]
+        whole = all(
+            any(ministry_membership_is_current(row, today=day) for row in rows)
+            for day in days
+        )
+        assert whole is (first is None), name
+        refresh(harness, rows, as_of=today)
+        assert on(harness, today) == (first and (1, first)), name
+    starts, ends, _first = RENEWED["for the year"]
+    with campaign_clock(datetime(2054, 12, 10, 17, tzinfo=UTC)):
+        schedule_production(harness.campaign)
+        assert on(harness, today) == (1, YEAR_END)
+        refresh(harness, [held(YEAR_END), held(ends, starts=starts)], as_of=today)
+        assert on(harness, today) is None
 
 
 FAMILIES, SIZE = 400, 5
 
 
 def test_several_thousand_memberships_are_one_quick_pass(response_service):
-    """4,000 memberships of 2,000 Members, half of them ending: the plan visits
-    each a fixed number of times."""
+    """4,000 memberships of 2,000 Members, half of them renewed after a gap before
+    the start, for too short: the plan visits each of the 6,000 roles a fixed number
+    of times."""
     data = ministry_source()
     choir, pantry = [], []
     for number in range(FAMILIES):
@@ -353,10 +400,11 @@ def test_several_thousand_memberships_are_one_quick_pass(response_service):
                 "familyDUID": family,
                 "memberType": "Child" if place else "Head",
             }
-            choir.append(held(LAST, member=member))
+            choir.append(held("2054-09-20", member=member))
+            choir.append(held(LAST, starts="2054-09-21", member=member))
             pantry.append(held(AFTER, member=member))
     harness = response_service
-    refresh(harness, choir, pantry, data=data)
+    refresh(harness, choir, pantry, data=data, as_of=date(2054, 9, 1))
     configure(harness)
     harness = activate_response_service(harness)
     analyze_all()

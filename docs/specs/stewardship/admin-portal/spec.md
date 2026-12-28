@@ -2380,6 +2380,13 @@ and links, and the detail lives on the linked pages. In order, Home shows:
      ends the day after the last day isn't counted. A Member with several roles
      in a Ministry counts once, and only if the last of them ends too early; a
      new role that starts by the day the old one ends goes on from it.
+   - **A gap before the start** loses nothing, since no Family answers then
+     ([#4170](https://github.com/epiphany40223/parishkit/issues/4170)): one role
+     ends on December 31, the next starts on January 1, and the campaign starts
+     on January 5. When the current role ends on or before the start date and
+     another that counts holds that date, the end of that other one decides, and
+     is the date named. A gap that reaches the start date or lies inside the
+     campaign counts, with the date it begins.
    - **The date** is the first end date, a calendar date of the parish. The last
      day to extend is the day before. The line stays as it is once that date has
      come and the data is older; the next refresh takes the ended ones off the

@@ -9,7 +9,9 @@ A membership here is what the form shows: an active Member of a campaign Family,
 in one of the campaign's Ministries, by a current role that counts
 (``campaigns.active_roles``). With several roles, or a new one that starts by the
 day the old one ends (as Memberships to renew advises), the Member stays in the
-Ministry until the last of them ends.
+Ministry until the last of them ends. Before the campaign starts nobody misses a
+Member for a few days, so a new role that has begun by the first day does too,
+even if it leaves a gap before that (#4170).
 
 Only memberships still current in the data in use are counted. One that has ended
 is not: ParishSoft stops sending it the day after, so a count of those would fall
@@ -36,6 +38,9 @@ DRAFT_DAYS = 30
 # joins the roles that overlap or follow each other without a day between, so a
 # membership ends where the stretch it is in now does. A role without dates, or that
 # ends before it starts, is never current, so it has no span; range_agg skips it.
+# A stretch that is over by the campaign's first day gives way to the one that holds
+# that day (at most one, as stretches never overlap). The range is chosen, not its
+# end: one without an end has none to compare, so it is never counted.
 ENDING_SQL = """
 WITH pointer AS MATERIALIZED (
     SELECT snapshot_id FROM public.stewardship_source_current WHERE singleton
@@ -69,9 +74,15 @@ WITH pointer AS MATERIALIZED (
     FROM roster JOIN roles ON roles.role=roster.role
     GROUP BY roster.member_key, roster.ministry_key
 ), ending AS MATERIALIZED (
-    SELECT held.member_key, upper(stretch) AS ends
+    SELECT held.member_key, upper(kept.span) AS ends
     FROM held CROSS JOIN LATERAL unnest(held.spans) stretch
-    WHERE stretch && held.now AND upper(stretch)<=%(last_day)s
+    CROSS JOIN LATERAL (
+        SELECT coalesce((
+            SELECT later FROM unnest(held.spans) later
+            WHERE upper(stretch)<=%(first_day)s::date AND later @> %(first_day)s::date
+        ), stretch) AS span
+    ) kept
+    WHERE stretch && held.now AND upper(kept.span)<=%(last_day)s
 )
 SELECT count(*), min(ending.ends)
 FROM ending
@@ -125,7 +136,8 @@ def _counts(campaign, now):
 def ending_memberships(campaign, now):
     """What Home says of ``campaign``'s memberships that end too early, or None.
 
-    Those with an end date on or before the campaign's last day. One query, and
+    Those with an end date on or before the campaign's last day, unless a new one
+    has begun by its first day and goes on from there. One query, and
     none unless the campaign is scheduled, active or a draft near its start
     (``_counts``) and asks about Ministries.
     Home asks after ``home_leader_counts``, which has turned JIT off for the
@@ -146,6 +158,7 @@ def ending_memberships(campaign, now):
                 "roles": json.dumps(
                     {MINISTRY_INACTIVE_ROLES: values.get(MINISTRY_INACTIVE_ROLES) or []}
                 ),
+                "first_day": settings.start_date,
                 "last_day": settings.end_date,
             },
         )
