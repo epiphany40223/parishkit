@@ -908,6 +908,12 @@ FROZEN = {
     "0291_free_old_change.sql": (
         "7e13e29824a956de9a512e1bcd6efda8f1825313ae29669fd66b6d0424e8f992"
     ),
+    "0292_clock_set_back.sql": (
+        "4dacf2200f8d0569c4cbb89461bf99a7d116c921a77db5cf2eafc94443c44506"
+    ),
+    "0293_report_prior_answers.sql": (
+        "08b5cf99f3e6de2ae01e4163a6b7e461700ac91e184fb65bc4b3555ec53996b6"
+    ),
 }
 
 

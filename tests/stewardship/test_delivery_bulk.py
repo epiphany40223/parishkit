@@ -18,6 +18,7 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.jobs import delivery_bulk
 from parishkit.stewardship.jobs.delivery_reads import offered_actions
+from parishkit.stewardship.jobs.delivery_resolution import RecipientLeaving
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
 ACTOR = uuid4()
@@ -91,6 +92,21 @@ def test_a_preview_refuses_an_action_or_selection_that_does_not_fit(kind, ids, e
     """Resend is never offered in bulk; every selected email must fit."""
     with pytest.raises(error):
         delivery_bulk.preview(ACTOR, kind=kind, ids=ids, available=AVAILABLE)
+
+
+def test_a_preview_leaves_out_who_is_being_removed():
+    """Counted apart, and never bound (#4137); with no other email it is refused."""
+    bound = dict(kind="retry_failed", available=AVAILABLE)
+    review = delivery_bulk.preview(
+        ACTOR, ids=[OTHER, FAILED], without={FAILED}, **bound
+    )
+    assert (review["count"], review["left_out"]) == (1, 1)
+    binding = signing.loads(review["token"], salt=delivery_bulk.SALT, max_age=60)
+    assert binding["items"] == [[str(OTHER), 5]]
+    with pytest.raises(RecipientLeaving):
+        delivery_bulk.preview(ACTOR, ids=[FAILED], without={FAILED}, **bound)
+    # Recording emails as not sent sends nothing, so nobody is looked up.
+    assert delivery_bulk.leaving("confirm_unsent", [UNSURE]) == set()
 
 
 def resolutions(monkeypatch, done):

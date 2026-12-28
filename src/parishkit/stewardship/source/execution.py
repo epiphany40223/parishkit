@@ -30,7 +30,7 @@ from .credentials import SourceCredential
 from .drop_acceptance import require_live
 from .failures import settle_failed_read
 from .fallback import request_full_fallback
-from .leases import acquire_source, release_source
+from .leases import acquire_source, follow_clock, release_source
 from .outcomes import (
     _request,
     admit_refresh_metadata,
@@ -304,6 +304,7 @@ def _execute(execution, *, credential_path, reconcile):
             if request is None:
                 return
             credential = SourceCredential.read(credential_path)
+            follow_clock(execution.claim)
             # Reclaim corpora the previous refreshes superseded before taking
             # this refresh's own lease. At this point every earlier provider
             # request's safety deadline has long passed, so the compaction

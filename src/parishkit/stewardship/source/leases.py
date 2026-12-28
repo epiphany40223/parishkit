@@ -12,6 +12,8 @@ from datetime import timedelta
 from uuid import UUID
 
 from django.db import connection, transaction
+from django.db.models import F
+from django.db.models.functions import Now
 
 from parishkit.stewardship.jobs.ownership import (
     TaskClaim,
@@ -79,11 +81,49 @@ def _task(task_id, task_fence, worker_id):
 def _lease():
     """The migration seeds this row; missing durable ownership fails closed."""
     try:
-        return SourceMutationLease.objects.select_for_update().get(singleton=True)
+        lease = SourceMutationLease.objects.select_for_update().get(singleton=True)
     except SourceMutationLease.DoesNotExist:
         raise StorageInvariantError(
             "Source ownership has not been initialized."
         ) from None
+    if lease.updated_at > _now():
+        _follow_clock(lease)
+    return lease
+
+
+def _follow_clock(lease):
+    """Move a locked lease's times back with a clock that was set back (#4106).
+
+    The row was last written at a time still to come, so the clock was set back
+    since. All its times move back by the same step: what was left of each wait
+    at that write is left again, so no provider request is overlapped, and
+    nothing waits until the clock has caught up. SQL allows exactly this, and
+    only then: if the clock catches up just now, nothing changes.
+    """
+    back = F("updated_at") - Now()
+    SourceMutationLease.objects.filter(pk=lease.pk, updated_at__gt=Now()).update(
+        **{
+            name: F(name) - back
+            for name in (
+                "acquired_at",
+                "heartbeat_at",
+                "expires_at",
+                "external_deadline",
+            )
+        },
+        version=F("version") + 1,
+    )
+    lease.refresh_from_db()
+
+
+def follow_clock(claim):
+    """Commit the lease's step back, if any, before a task asks for it.
+
+    An acquisition that must still wait rolls back, and the step with it.
+    """
+    with transaction.atomic():
+        _task(claim.run_id, claim.fence, claim.worker_id)
+        _lease()
 
 
 def _owned(claim):

@@ -107,6 +107,9 @@ REASONS = frozenset(
         # Sent mail's retry of a failed email while a change to the campaign's
         # email waits to be applied (#4122): INFO, the page names the change.
         "change_waiting",
+        # Sent mail's retry of a failed report email to somebody whom a waiting
+        # change takes out of the report (#4137): INFO, the page says so.
+        "recipient_leaving",
         # Sent mail's resend of a Family email whose send an Administrator
         # stopped (#531): INFO, Send to the rest (#2546) emails the
         # Families the stop skipped.
@@ -118,9 +121,6 @@ REASONS = frozenset(
         # Sent mail's resend of a reminder email once a later reminder reached
         # the Family (#4143): INFO, the page already says so.
         "later_reminder",
-        # Sent mail's resend of a scheduled report's email while mail is
-        # paused (#4123): INFO, the resume makes the report again.
-        "report_paused",
         # Update ParishSoft's Check ParishSoft (#528, ADM-09; #1688): the
         # switch off, nothing Ready to update, a run unfinished, or other
         # campaign work holding the campaign. INFO: the page already draws

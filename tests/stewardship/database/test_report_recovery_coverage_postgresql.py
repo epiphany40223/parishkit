@@ -2,8 +2,9 @@
 
 Frozen file 0162's comparison (``stewardship_report_email_prior_v1``), the
 recipient guard that holds every recipient row to it, and the completion
-view that counts a covered recipient as delivered. Until the conversion
-admits report schedules no report send can run end to end, so the earlier
+view that counts a covered recipient as delivered; and file 0293's rule that an
+earlier email a person recorded as not sent counts as not sent (#4128). Until the
+conversion admits report schedules no report send can run end to end, so the earlier
 sends here are fixture rows inserted without their guards (in the test's
 own transaction, which is rolled back); the rows the tests check are
 inserted with the guard in force.
@@ -22,6 +23,9 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 
+from parishkit.stewardship.jobs.delivery_reads import coverage_undecided
+
+from .earlier_guards import FILES, definition_before
 from .test_scheduler_cheap_reads_postgresql import insert, loosen, scope
 
 pytestmark = pytest.mark.django_db
@@ -134,12 +138,22 @@ class Sends:
         )
         return message
 
-    def unknown_before(self, message):
+    def unknown_before(self, message, version=1):
         """Record that the message's outcome was once unknown (its history)."""
+        self.event(message, version, "delivery_unknown", "mark_unknown")
+
+    def event(self, message, version, state, action, reason=""):
+        """One step of the message's history."""
         insert(
             self.cursor,
             "stewardship_outbox_event",
-            {"message_id": q(message), "state": q("delivery_unknown")},
+            {
+                "message_id": q(message),
+                "version": str(version),
+                "state": q(state),
+                "action": q(action),
+                "reason": q(reason),
+            },
         )
 
     def settle(self, message, state):
@@ -294,10 +308,11 @@ def test_a_crash_between_acceptance_and_its_record_waits_for_the_outcome(
     ],
 )
 def test_an_unknown_outcome_in_the_history_stays_uncertain(sends, state, expected):
-    """A resend or idempotent retry after an unknown outcome is not proof.
+    """What happens after an unknown outcome is not proof by itself.
 
-    The earlier attempt may have been accepted, so only delivery or a final
-    refusal decides, even after the earlier send ended.
+    The earlier attempt may have been accepted, so only delivery, a final
+    refusal or a person's answer (below) decides, even after the earlier send
+    ended.
     """
     earlier = sends.send(["2026-10-05"])
     message = sends.message(earlier, state)
@@ -307,6 +322,101 @@ def test_an_unknown_outcome_in_the_history_stays_uncertain(sends, state, expecte
     assert answer["state"] == expected
     if expected == "covered":
         assert answer == covered(message)
+
+
+YES = ("pending", "authorize_resend", "admin_resend")
+NO = ("permanent_failure", "fail_unaccepted", "admin_confirmed_unsent")
+
+
+@pytest.mark.parametrize("answer", [YES, NO], ids=["yes", "no"])
+def test_an_email_recorded_as_not_sent_holds_nothing(sends, answer):
+    """An Administrator answered "It was not sent", with Yes or No to "Send it
+    again?", and the email then ended cancelled (#4128). A later try whose outcome
+    is unknown again needs its own answer. The email's page asks by the same rule."""
+    earlier = sends.send(["2026-10-05"])
+    message = sends.message(earlier, "cancelled")
+    recovery = sends.send(["2026-10-05"], occurrence="pending")
+    page = {"id": message, "purpose": "admin_report", "state": "cancelled"}
+    for version in (3, 6):
+        sends.unknown_before(message, version=version)
+        assert sends.prior(recovery) == uncertain(message)
+        assert coverage_undecided(page)
+        sends.event(message, version + 1, *answer)
+        assert sends.prior(recovery) == NONE
+        assert not coverage_undecided(page)
+    # Whatever was answered, one that is sent, unsure or can still go holds it.
+    for state in ("submitting", "delivery_unknown"):
+        sends.settle(message, state)
+        assert sends.prior(recovery) == uncertain(message)
+    sends.settle(message, "delivered")
+    assert sends.prior(recovery) == covered(message)
+
+
+def test_an_answered_email_that_can_still_be_sent_holds_the_send(sends):
+    """Yes, send it again: until that email is sent or cancelled, a new one could be
+    the second copy that nobody asked for."""
+    earlier = sends.send(["2026-10-05"], occurrence="pending")
+    message = sends.message(earlier, "pending")
+    sends.unknown_before(message, version=3)
+    sends.event(message, 4, *YES)
+    recovery = sends.send(["2026-10-05"], occurrence="pending")
+    assert sends.prior(recovery) == uncertain(message)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        ("retry_wait", "retry_unaccepted", "smtp_retry"),
+        ("permanent_failure", "fail_unaccepted", "smtp_refused"),
+    ],
+)
+def test_only_a_persons_answer_settles_an_unknown_outcome(sends, step):
+    """What the mail service said of a later try says nothing of the unknown one."""
+    earlier = sends.send(["2026-10-05"])
+    message = sends.message(earlier, "cancelled")
+    sends.unknown_before(message, version=3)
+    sends.event(message, 5, *step)
+    recovery = sends.send(["2026-10-05"], occurrence="pending")
+    assert sends.prior(recovery) == uncertain(message)
+
+
+def frozen():
+    """Migration 0293's frozen SQL."""
+    return (FILES / "migrations/0293_report_prior_answers.sql").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_the_migration_replaces_the_earlier_comparison(sends):
+    """On the earlier release's function, where an answered email still holds the
+    send, the file installs its own; rolled back here."""
+    earlier = sends.send(["2026-10-05"])
+    message = sends.message(earlier, "cancelled")
+    sends.unknown_before(message, version=3)
+    sends.event(message, 4, *YES)
+    recovery = sends.send(["2026-10-05"], occurrence="pending")
+    sends.cursor.execute(definition_before("0293", "stewardship_report_email_prior_v1"))
+    assert sends.prior(recovery) == uncertain(message)
+    sends.cursor.execute(frozen())
+    assert sends.prior(recovery) == NONE
+
+
+def test_the_migration_refuses_a_body_it_does_not_know():
+    """Its closing check fails when the function isn't installed as written, such
+    as while the earlier one is still there."""
+    text = frozen()
+    changed = text.replace("answer.version>ev.version", "answer.version>=ev.version")
+    old = definition_before("0293", "stewardship_report_email_prior_v1")
+    start = text.index("CREATE OR REPLACE FUNCTION")
+    kept = text[:start] + old + text[text.index("DO $check$") :]
+    assert changed != text
+    for sql in (changed, kept):
+        with (
+            pytest.raises(DatabaseError, match="not installed as written"),
+            transaction.atomic(),
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(sql)
 
 
 def test_only_the_same_reports_earlier_sends_count(sends):

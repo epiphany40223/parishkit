@@ -758,7 +758,10 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
             "post", Response(409, landed, False, answer, answer), {}
         )
 
-    from parishkit.stewardship.jobs.delivery_resolution import ChangePending
+    from parishkit.stewardship.jobs.delivery_resolution import (
+        ChangePending,
+        RecipientLeaving,
+    )
 
     adapter = admin_automation.StewardshipAdapter()
     busy = outcome(SiteBusy())
@@ -771,6 +774,9 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
     held = outcome(ChangePending())
     assert (held["result"], held["reason"]) == ("refused", "change_waiting")
     assert adapter.refusal_code(held["reason"]) == "not_available"
+    leaving = outcome(RecipientLeaving())
+    assert (leaving["result"], leaving["reason"]) == ("refused", "recipient_leaving")
+    assert adapter.refusal_code(leaving["reason"]) == "not_available"
     # A page that is out of date stays so.
     stale = outcome(UserFacingStale("Changed", reason="stale_page"))
     assert adapter.refusal_code(stale["reason"]) == "stale_version"
