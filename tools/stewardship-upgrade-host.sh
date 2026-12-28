@@ -61,14 +61,14 @@
 #
 # In both modes the export download window (#1398) is carried over, and
 # PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES (15-240) changes it.
-# A rollback never renders it, for the same reason as the latency: it is
-# 60 minutes there until the next upgrade sets it again.
+# A rollback by hand never passes it on, for the same reason as the latency: it
+# is 60 minutes there unless the deployment YAML sets it.
 #
 # An upgrade carries the bulk send batch (`bulk_send_batch`, #2520) over
 # when it is not the default 20. The bulk Family send is the only path since
 # #2520, so there is no switch to carry; a v1.33.0 deployment with the switch
-# off moves to the bulk path by a normal upgrade. A rollback passes no bulk
-# variable at all and renders the previous release's own default.
+# off moves to the bulk path by a normal upgrade. A rollback by hand passes no
+# bulk variable at all and renders the previous release's own default.
 #
 # In both modes, the release that converts sign-in rules to users (#952)
 # needs the offline conversion between two migrations (operations
@@ -103,6 +103,9 @@
 #     that is not, so that the maintenance page shows;
 #   - gives the backup and its off-site copy one limit of 45 minutes;
 #   - keeps a shell waiting beside it until its last call has ended;
+#   - ends in every phase once its output has no reader (#4086);
+#   - in a rollback, carries the export download window and the bulk send
+#     batch over (#4082);
 #   - leaves the updater's state and locks to the updater (next).
 #
 # Under the updater alone, MODE may also be `check` (#3664): an upgrade's last
@@ -150,8 +153,23 @@ if [ "$mode" = check ]; then
     checks_only=1 mode=upgrade
 fi
 log=$logdir/stewardship-$mode-$(date -u +%Y%m%dT%H%M%SZ).log
-exec > >(tee -a "$log") 2>&1
-tee_pid=$!
+# Run by hand, a connection that breaks while the site is down must not end the
+# run (#4086). So where this server's `tee` has -p (it is asked: GNU's and
+# uutils' have it, a Mac's has not) the log's tee goes on without a reader, and
+# a `cat` behind it shows the output. That one dies at the first line after the
+# break, as the tee itself does otherwise, and `step` then decides (`unwatched`).
+# Under the updater nothing of this: its pipe and its signals end the run.
+view_pid=""
+if [ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] && tee -p </dev/null >/dev/null 2>&1; then
+    exec 11> >(exec cat)
+    view_pid=$!
+    exec > >(exec tee -p -a "$log" >&11 11>&-) 2>&1
+    tee_pid=$!
+    exec 11>&-
+else
+    exec > >(tee -a "$log") 2>&1
+    tee_pid=$!
+fi
 # The log, reachable from inside a pipeline whose output is filtered.
 exec 3>&2
 echo "Log: $log"
@@ -169,6 +187,10 @@ resumed=0
 without_internet=0
 stuck_on_internet=0
 copy_missing=0
+# By hand: the online services that did not run although web did (step 1).
+idle=()
+# Whether this run has started web (step 6): it may then run, though unhealthy.
+web_tried=0
 # Where the last lines send whoever rolls back a run that left web down.
 roll_back="runbook, Rollback"
 # What those lines say of a web that started healthy.
@@ -322,6 +344,12 @@ finish() {
             tell "    is on this server, where this release must be already ($runbook,"
             tell "    \"A site that is down while the internet is bad\")."
         fi
+        case "$phase:${#idle[@]}" in
+            prepare:0 | background:0) ;;
+            prepare:* | background:*)
+                tell "==> Not running since before this run: ${idle[*]}. Email and alerts may wait for them."
+                tell "    If nobody stopped them on purpose, start them: ${dc[*]} up --detach --wait ${idle[*]}" ;;
+        esac
         case "$phase" in
             prepare) tell "==> Failed before anything stopped; nothing changed." ;;
             background | stopped) if [ "$resumed" = 1 ]; then
@@ -332,6 +360,8 @@ finish() {
                 tell "    nothing is started; caddy serves the maintenance page. Re-run with the same"
                 tell "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
                 tell "    the users upgrade)$beside_again, or roll back ($roll_back)."
+            elif [ "$phase${background:-none}$under_update" = backgroundnone0 ]; then
+                tell "==> Failed before web stopped; no background service ran, so none is started."
             elif [ "$phase" = background ]; then
                 tell "==> Failed before web stopped; restarting the background services."
                 restart_background
@@ -352,7 +382,12 @@ finish() {
                 [ -z "$updater_next" ] || tell "$updater_next" ;;
             offline)
                 stop_unseen_web
-                tell "==> Failed with web stopped: caddy serves the maintenance page."
+                if [ "$web_tried$under_update" = 10 ]; then
+                    tell "==> Failed: web was started, but was not seen healthy. If visitors see errors and not"
+                    tell "    the maintenance page, stop it: ${dc[*]} stop web"
+                else
+                    tell "==> Failed with web stopped: caddy serves the maintenance page."
+                fi
                 if [ "$mode" = rollback ]; then
                     tell "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
                     tell "    refused, see the runbook's Rollback section (a field the newer release added)."
@@ -371,9 +406,10 @@ finish() {
     # waited for only once it has ended (a wait would never return). Its
     # number came straight from $!, and kill -0 sends no signal. Closing 7 lets
     # the shell that waits for the calls end meanwhile (under the updater).
+    # The `cat` that shows the output, where there is one, ends after the tee.
     exec >&- 2>&- 3>&- 7>&-
     tries=0
-    while kill -0 "$tee_pid" 2>/dev/null; do
+    while kill -0 "$tee_pid" 2>/dev/null || kill -0 "${view_pid:-$tee_pid}" 2>/dev/null; do
         [ "$tries" -lt 50 ] || exit "$rc"
         sleep 0.1
         tries=$((tries + 1))
@@ -585,8 +621,9 @@ stop_oneoff() {
         echo "    one-off container $name was already gone, or could not be removed ($1): look with \`docker ps\` before a repeat"
     fi
 }
-# A signal (Ctrl-C or kill on the host; SIGPIPE once a dropped ssh session
-# has taken tee's output away) ends the run like a failure, but first kills
+# A signal (Ctrl-C or kill on the host, HUP from a terminal that closes; SIGPIPE
+# once a dropped ssh session has ended a tee without -p) ends the run like a
+# failure, in every phase, but first kills
 # and removes the one-off container a step-4 command left running (`oneoff`
 # below): stopping the `docker compose run` client alone leaves it running.
 # Then it stops the background call the run was waiting for (`job`: a
@@ -686,8 +723,35 @@ runbook=docs/guides/stewardship-deployment-runbook.md
 
 began=$(date -u +%s)
 last=$began
+unwatched() {
+    # Whether the output has lost its reader (`view_pid`, a $! of this shell, at
+    # the top). kill -0 sends no signal.
+    [ -n "$view_pid" ] && ! kill -0 "$view_pid" 2>/dev/null
+}
+last_look() {
+    # last_look LINE: the `cat` finds out only at a line after the break: give
+    # it one, and a moment, before a step that must not go on unseen.
+    [ -z "$view_pid" ] || { echo "$1"; sleep 0.5; }
+}
 step() {
     # Timestamp each step and say how long the previous one took.
+    #
+    # And once nobody sees the output any more: before the retarget, end here.
+    # The clean-up then leaves the site up, as it was, and whoever pressed
+    # Ctrl-C at another computer (which looks the same from here) meant that; a
+    # run nobody watches must not take the site down. With the site down for
+    # good unless the run ends well (from the retarget on, or since before the
+    # run), go on.
+    if unwatched; then
+        case "$phase:$resumed" in
+            offline:* | online:* | *:1)
+                view_pid=""
+                echo "    the connection that showed this output is gone; the run goes on, and this log has the rest" ;;
+            *)
+                echo "The connection that showed this output is gone, and nothing was retargeted: ending the run." >&2
+                exit 141 ;;
+        esac
+    fi
     now=$(date -u +%s)
     echo "==> $(date -u +%H:%M:%S) (+$((now - last))s) $*"
     last=$now
@@ -1646,9 +1710,6 @@ case "$checks_only$mode" in
 esac
 [ "$previous$checks_only" != "${image}0" ] || echo "    (same digest: re-running the $mode)"
 [ "$clock" = real ] || echo "    local deployment in $clock clock mode (debug logging $debug)"
-# What names the kept static trees: the digest's hex in Production, the
-# tag's <commit>[-dirty]-<epoch> part for a LOCAL image.
-if [ "$profile" = local ]; then image_id=${image##*:}; else image_id=${image##*sha256:}; fi
 # Under the updater the scheduler is the updater's, which stopped it, and is
 # never in the lists of services this script stops, starts and checks.
 not_ours='postgres|valkey'
@@ -1689,6 +1750,17 @@ if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
 fi
 [ "$resumed" = 0 ] ||
     echo "    web is not running: repeating a run that left the maintenance page up; a failure before the retarget starts nothing"
+# Docker starts nothing again that an earlier run had stopped when it was killed
+# or the server restarted, and web alone looks like a site that works (#4086).
+# Said here and by a run that fails before it stops web; not started unasked,
+# since a person may have stopped them. The updater sees to its own.
+if [ "$under_update$resumed" = 00 ]; then
+    for service in "${wanted[@]}"; do
+        grep -qxF "$service" <<<"$running" || idle+=("$service")
+    done
+    [ "${#idle[@]}" -eq 0 ] ||
+        echo "    web runs, but not: ${idle[*]}. This run starts them only at its end, if it gets there"
+fi
 case "${STEWARDSHIP_WITHOUT_INTERNET:-0}" in
     0) ;;
     1)
@@ -1717,10 +1789,33 @@ case "${STEWARDSHIP_WITHOUT_INTERNET:-0}" in
             echo "    docker ps --filter label=com.docker.compose.project=$project --filter label=com.docker.compose.service=backup-uploader" >&2
             echo "then stop it with \`docker stop NAME\`, and run this command again at once, before cron" >&2
             echo "starts the next (every five minutes). Leave the uploader's cron line as it is." >&2
+            echo "If none runs, an earlier upgrade or rollback may still go on: see $runbook," >&2
+            echo "\"If an upgrade was interrupted\"." >&2
             exit 1
         fi ;;
     *) echo "STEWARDSHIP_WITHOUT_INTERNET must be 0 or 1; refusing." >&2; exit 1 ;;
 esac
+other_run() {
+    # Whether another run of this script is past its backup, and so holds the
+    # upgrade lock (below) alone; backups only share it, as this does for a
+    # moment. A run whose connection broke may still go on, unseen (#4086), and
+    # what follows could stop PostgreSQL under its migration. A directory that
+    # cannot be read is no answer here: the run refuses it where it needs it.
+    # Descriptor 11, for this moment only.
+    local dir rc=0
+    dir=$(jq -er '.deployment.paths.config' "$services/web.yaml" 2>/dev/null) || return 1
+    { [ -d "$dir" ] && [ ! -L "$dir" ]; } || return 1
+    { exec 11<"$dir"; } 2>/dev/null || return 1
+    flock -n -s -E 75 11 || rc=$?
+    exec 11<&-
+    [ "$rc" -eq 75 ]
+}
+if [ "$under_update" = 0 ] && other_run; then
+    echo "Another upgrade or rollback still runs on this server; refusing. Wait until it has" >&2
+    echo "ended, and read the last lines of the newest $logdir/stewardship-upgrade-*.log or" >&2
+    echo "stewardship-rollback-*.log ($runbook, \"If an upgrade was interrupted\")." >&2
+    exit 1
+fi
 # Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
 # consumer) would be lost when the services are recreated below; the
 # runbook says to repeat them by hand, so refuse and let the operator
@@ -1789,12 +1884,42 @@ fi
 database=$(jq -er '.deployment.postgres.name' "$services/web.yaml")
 origin=$(jq -er '.deployment.public_origin' "$services/web.yaml")
 
-[ -r "$services/worker.yaml" ] || { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
+# The updater goes back by itself (#4082) to the release that ran minutes ago
+# with the bulk send batch and the export download window of worker.yaml: the
+# failed release's retarget carries both over (or renders the deployment YAML's
+# where the site had the default), and replaces that file whole or not at all.
+# So that release knows them, unlike one that a rollback by hand may go to. One
+# that cannot be read, or is outside the limits that every release has had, is
+# left out and said: neither may stop this rollback.
+going_back=0
+[ "$mode$under_update" != rollback1 ] || going_back=1
+kept_setting() {
+    # kept_setting KEY DEFAULT LEAST MOST WHAT: print worker.yaml's KEY; or say
+    # that WHAT is not kept, and print DEFAULT.
+    local value
+    value=$(jq -r --arg key "$1" --arg default "$2" \
+        '.deployment | objects | .[$key] // $default' "$services/worker.yaml" 2>/dev/null) || value=""
+    if ! [[ $value =~ ^[1-9][0-9]{0,2}$ ]] || [ "$value" -lt "$3" ] || [ "$value" -gt "$4" ]; then
+        echo "    the $5 is not kept: $services/worker.yaml gives no usable value; it is $2 unless the deployment YAML sets $1" >&2
+        value=$2
+    fi
+    echo "$value"
+}
+[ -r "$services/worker.yaml" ] || [ "$going_back" = 1 ] ||
+    { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
 switches=()
 # The batch the retarget is given, or empty when it renders its own (the
 # operator YAML's bulk_send_batch, else the default 20).
 batch=""
-if [ "$mode" = upgrade ]; then
+window=""
+if [ "$going_back" = 1 ]; then
+    kept_batch=$(kept_setting bulk_send_batch 20 1 100 "bulk send batch")
+    if [ "$kept_batch" != 20 ]; then
+        switches=(-e "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=$kept_batch")
+        echo "    bulk send batch is $kept_batch; keeping it"
+    fi
+    window=$(kept_setting export_download_window_minutes 60 15 240 "export download window")
+elif [ "$mode" = upgrade ]; then
     # Carry the bulk send batch over (runbook step 6 note): a retarget-image
     # without the variable renders the operator YAML's value or the default.
     # A v1.33.0 render with the switch off has no key even when the operator
@@ -1814,7 +1939,7 @@ fi
 # Carry the export download window over too (#1398): a retarget-image
 # without the variable renders the documents with the 60-minute default.
 # An operator changes it with PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES.
-window=${PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES:-$(jq -er '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}
+window=${window:-${PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES:-$(jq -er '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}}
 # Bounded here, before anything stops, as the SMTP latency is: the loader's
 # own refusal would come only at the retarget, with web already down.
 if ! [[ $window =~ ^[0-9]{1,3}$ ]] || [ "$((10#$window))" -lt 15 ] || [ "$((10#$window))" -gt 240 ]; then
@@ -1823,15 +1948,22 @@ if ! [[ $window =~ ^[0-9]{1,3}$ ]] || [ "$((10#$window))" -lt 15 ] || [ "$((10#$
 fi
 # Base ten, so 060 is 60 (the default, which renders nothing).
 window=$((10#$window))
-if [ "$mode" = rollback ] && [ "$window" != 60 ]; then
+if [ "$mode$going_back" = rollback0 ] && [ "$window" != 60 ]; then
     # The previous release may not know the setting; its loader refuses an
-    # unknown variable, after web had stopped. It renders the default.
-    echo "    the export download window (${window} minutes) is not carried into a rollback; it is 60 minutes until the next upgrade sets it again"
+    # unknown variable, after web had stopped. It renders the
+    # deployment YAML's, or the default.
+    echo "    the export download window (${window} minutes) is not carried into a rollback; it is 60 minutes unless the deployment YAML sets export_download_window_minutes"
     window=60
 fi
-if [ "$window" != 60 ]; then
+# An operator's own 60 is passed too: the deployment YAML may set another.
+if [ "$window" != 60 ] ||
+    { [ "$mode" = upgrade ] && [ -n "${PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES:-}" ]; }; then
     switches+=(-e "PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES=$window")
     echo "    export download window is $window minutes; keeping it"
+else
+    # None is passed, and the deployment YAML may set another: step 6 then
+    # only checks that the documents agree.
+    window=""
 fi
 if [ "$profile" = local ]; then
     # The rehearsal's modeled Gmail latency (BG-12), which the deployment
@@ -2022,31 +2154,25 @@ for service in postgres valkey caddy; do
     image_can_move "$service" "$reference" || { echo "Refusing the $mode." >&2; exit 1; }
 done
 
-# An upgrade collects the new release's static tree; a rollback reuses the
-# tree the upgrade kept for the previous release when it is still there and
-# holds files (the static storage keeps no manifest to verify against, so
-# an empty or missing tree is the cue to collect again).
-kept="$root/cache/static.$image_id"
-if [ "$mode" = rollback ] && [ -n "$(find "$kept" -type f -print -quit 2>/dev/null)" ]; then
-    step "1. Using the kept static tree $kept"
-    static_src=$kept
-else
-    step "1. Collecting static files into cache/static.next"
-    rm -rf "$root/cache/static.next"
-    install -d -o 10001 -g 10001 -m 0700 "$root/cache/static.next"
-    # Named like a one-off, so a kill at the limit (or a signal's trap,
-    # through stop_oneoff) removes the container, not only its client. Its
-    # last output line is printed, as before, also when it fails.
-    oneoff_name=$oneoff_prefix-collect-static
-    rc=0
-    limited "$render_limit" "collecting the static files" "${isolated[@]}" --name "$oneoff_name" \
-        --mount "type=bind,source=$root/cache/static.next,target=$root/cache/static.next" \
-        "$image" collect-static --destination "$root/cache/static.next" >"$work/collect-static.out" || rc=$?
-    oneoff_name=""
-    tail -1 "$work/collect-static.out"
-    [ "$rc" -eq 0 ] || exit "$rc"
-    static_src="$root/cache/static.next"
-fi
+# The target release's static tree, collected from its own image, by a rollback
+# too (#4086). The tree an upgrade kept under a release's name may be another
+# release's: an upgrade that failed after the retarget and was repeated takes
+# the new release for the one it replaces, and no check looks at these files.
+step "1. Collecting static files into cache/static.next"
+rm -rf "$root/cache/static.next"
+install -d -o 10001 -g 10001 -m 0700 "$root/cache/static.next"
+# Named like a one-off, so a kill at the limit (or a signal's trap,
+# through stop_oneoff) removes the container, not only its client. Its
+# last output line is printed, as before, also when it fails.
+oneoff_name=$oneoff_prefix-collect-static
+rc=0
+limited "$render_limit" "collecting the static files" "${isolated[@]}" --name "$oneoff_name" \
+    --mount "type=bind,source=$root/cache/static.next,target=$root/cache/static.next" \
+    "$image" collect-static --destination "$root/cache/static.next" >"$work/collect-static.out" || rc=$?
+oneoff_name=""
+tail -1 "$work/collect-static.out"
+[ "$rc" -eq 0 ] || exit "$rc"
+static_src="$root/cache/static.next"
 
 # The updater's status directory, which the Compose file of #3553 and later
 # mounts read-only into web and worker (HT-R-031 of the host-tooling
@@ -2993,7 +3119,7 @@ elif [ "$recorded" = true ] && has_command "$running_commands" upload &&
         uploaded=""
         stuck_on_internet=1
         [ "$resumed$under_update$profile" != 10production ] ||
-            echo "    on a bad internet connection this can take hours; Ctrl-C ends it, and the last lines then say how to go on"
+            echo "    on a bad internet connection this can take hours. Ctrl-C on this server itself ends it, and the last lines then say how to go on. From another computer it ends only the view ($runbook, \"If an upgrade was interrupted\")"
         if oneoff "$uploader_limit" "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
             --wait-lock "$copy_wait" --require-digest "$digest" >/dev/null; then
@@ -3046,6 +3172,7 @@ if [ "$without_internet" = 0 ] && ! copy_lock_take "$copy_backups" "$copy_wait";
 fi
 
 # Step 2: the site is down from here; caddy serves its maintenance page.
+last_look "    held; web stops next"
 step "2. Stopping web"
 announce phase=stopped
 stopped_at=$(date -u +%s)
@@ -3095,6 +3222,7 @@ fi
 # not just after, with the site left down.
 step "2. Checking that nothing holds the startup interlock"
 interlock_free "$run_dir/startup.lock" || exit 1
+last_look "    nothing holds it; the retarget is next"
 
 step "3. Retargeting the image"
 announce phase=offline
@@ -3362,14 +3490,16 @@ else
     aside="$root/cache/static.${previous:+${previous##*sha256:}}"
 fi
 [ -n "$previous" ] || aside="$root/cache/static.previous"
-# Copy to a temporary name first, so an interrupted copy never leaves a
-# half-kept tree under the digest's name for a later rollback to trust.
+# Kept for a person to look at; nothing reads it, since it may be another
+# release's (step 1). Copy to a temporary name first, so an interrupted copy
+# never leaves half a tree under the digest's name (the tag's part after the
+# colon for a LOCAL image).
 if ! [ -e "$aside" ]; then
     rm -rf "$aside.tmp"
     cp -a "$root/cache/static" "$aside.tmp"
     mv "$aside.tmp" "$aside"
 fi
-trap 'echo "Static refresh failed partway. Restore with: find $root/cache/static -mindepth 1 -delete && cp -a $aside/. $root/cache/static/" >&2' ERR
+trap 'echo "Static refresh failed partway: repeat the $mode, which collects the files again." >&2' ERR
 find "$root/cache/static" -mindepth 1 -delete
 # BSD find only warns when a delete fails; GNU find exits nonzero. Check the
 # tree is really empty before copying over whatever is left.
@@ -3380,7 +3510,7 @@ rm -rf "$root/cache/static.next"
 echo "    replaced tree kept at $aside"
 
 step "6. Starting web"
-web_ok=0
+web_ok=0 web_tried=1
 compose_quiet "$up_limit" "starting web" up --detach --wait --wait-timeout "$wait_timeout" web && web_ok=1
 if ! caddyfile_loaded; then
     echo "    Caddyfile changed: recreating caddy"
@@ -3552,9 +3682,11 @@ fi
 # Every role's document is rendered from the same inputs; web (which
 # enforces the window on pages and downloads), the worker and the
 # scheduler (which publish and clean up exports) are checked.
+expected=${window:-$(jq -r '.deployment.export_download_window_minutes // 60' "$services/worker.yaml")}
+[ -n "$window" ] || [ "$expected" = 60 ] || echo "    export download window is $expected minutes, from the deployment YAML"
 for role in web worker scheduler; do
     rendered=$(jq -r '.deployment.export_download_window_minutes // 60' "$services/$role.yaml")
-    [ "$rendered" = "$window" ] || problems+=("$role: export download window is $rendered minutes, not $window")
+    [ "$rendered" = "$expected" ] || problems+=("$role: export download window is $rendered minutes, not $expected")
 done
 if [ "$profile" = local ]; then
     rendered=$(jq -r '.deployment.local_smtp_latency_ms // 0' "$services/mail-dispatch.yaml")

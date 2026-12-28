@@ -823,8 +823,8 @@ under the older release can't draw the form of a release with
    aside stays mounted in its place. Never skip emptying it: `caddy` sends
    a file's `.gz` copy to every browser that accepts gzip (#3095), so a
    leftover `.gz` from another release would be served in place of the new
-   file. Keep the old tree until the release is
-   accepted; a rollback copies it back the same way.
+   file. Keep the old tree until the release is accepted. A rollback does
+   not use it, but collects the previous release's files again.
 6. **Start and check.** Start `web` alone first with `up --detach --wait web`
    on the same Compose file (`compose.json`, or the one the deployment
    already runs under) and project name: every other online service imports
@@ -999,7 +999,9 @@ failure before `web` stops brings only the background services back; a
 failure after `web` stops but before the retarget starts every online
 service of the current file again; a failure from the retarget on leaves
 `caddy`'s maintenance page up and says to re-run with the same digest or
-roll back. Every step is timed, and the log is also kept on the host as
+roll back. If `web` had started by then but never became healthy, visitors may
+see errors instead of that page: stop it with the command the last lines give.
+Every step is timed, and the log is also kept on the host as
 `/var/log/stewardship-upgrade-TIMESTAMP.log`, with the backup's result
 appended to `/var/log/stewardship-backup.log`.
 
@@ -1034,7 +1036,20 @@ repeat, it means the first run's set.
 If the repeat instead ends with `The backup did not complete with its
 off-host copy; abandoning the upgrade`, the maintenance page stays up and
 nothing is started; read the backup and uploader lines above it (also in
-`stewardship-backup.log`). Until step 4's `database-grants` runs, the new
+`stewardship-backup.log`).
+
+First rule out a simple cause, since a restore drops what Families sent after
+the first run's backup: `df -h` must show free space on the disk that holds the
+runtime root, and `docker ps` must show `postgres` as healthy. If the disk is
+full, free space and repeat the upgrade. Never delete anything under the
+runtime root for that, above all no backup set: the first run's is the way
+back. Never run a `docker ... prune` either: it can remove the release you may
+have to go back to. Move large files that are not ParishKit's, or enlarge the
+disk. If PostgreSQL does not run, see [Service images](#service-images-3126).
+Don't restore for either. Go on here only if the disk has space, PostgreSQL is
+healthy, and the repeat ends the same way again.
+
+Until step 4's `database-grants` runs, the new
 release's backup and uploader work against the previous release's grants
 and tables. So restore the first run's set with the previous release
 ([Rollback](#rollback)) when:
@@ -1076,9 +1091,9 @@ container is removed by name, and the upgrade is abandoned with the
 background services restarted. The ssh to the host has a limit of its own
 (`STEWARDSHIP_UPGRADE_TIMEOUT`, two days by default, above the host half's
 worst case) and keepalives that end a session whose network has gone after
-about an hour (long on purpose: a dropped session during a quiet offline
-step would end the host half at its next output and leave the maintenance
-page up); without `timeout` or `gtimeout` the script refuses before any ssh
+about an hour; what the host half then does is under
+[If an upgrade was interrupted](#if-an-upgrade-was-interrupted). Without
+`timeout` or `gtimeout` the script refuses before any ssh
 (on a Mac, `brew install coreutils` provides `gtimeout`). A kill of either ssh call (this one or the pruning's, below) is
 also appended to the operator log, `STEWARDSHIP_OPS_LOG` (default
 `~/.local/state/parishkit/stewardship-ops.log`), since the host half may
@@ -1173,6 +1188,72 @@ by the script's stand-in tests so far; #460 tracks their rehearsal. For a
 release that announces a schema or grant change, run the script with
 `STEWARDSHIP_SCHEMA_CHANGE=1` and watch step 4, or take the manual steps
 above.
+
+#### If an upgrade was interrupted
+
+This is for an upgrade or a rollback by hand. For an update of the updater's
+own, see [On a server with the updater](#on-a-server-with-the-updater).
+
+Keep the window open and the computer awake until the last line. If the
+connection breaks all the same, the window is closed, or somebody presses
+Ctrl-C on the computer where the script was started, only the view ends: the
+server gets no signal. How far the run was then decides what it does
+([#4086](https://github.com/epiphany40223/parishkit/issues/4086)):
+
+- **Before `3. Retargeting the image`, on a site that was up:** the command
+  in hand finishes or reaches its limit. The run then ends at its next step
+  and starts again what it had stopped, which may take up to 50 minutes. The
+  site is then as it was before.
+- **From that step on, or if web was down when the run began:** the run goes
+  on to its end, though nobody sees it. If it ended there, the maintenance
+  page would stay up until somebody came back. (Where the server's `tee` has
+  no `-p`, the run ends at its next output all the same. Ubuntu's has it.)
+
+The server may notice a lost network only after many minutes. Until then the
+run goes on as if you watched, so it may also have done the whole upgrade. The
+log says which.
+
+A script started at a prompt on the server is different, also when you reached
+that prompt with `ssh`: Ctrl-C there is a signal, and so is the end of that
+terminal or connection (HUP). Either ends the run at once, also while the site
+is down. So work in `tmux` there.
+
+Before you repeat a run that did not end in front of you, look on the server:
+
+1. Read the last lines of the newest `/var/log/stewardship-upgrade-*.log`, or
+   `stewardship-rollback-*.log`. They say how the run ended and what to do.
+2. Make sure that it no longer runs:
+   `ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing, and `docker ps`
+   shows no container whose name has `-upgrade-` or `-rollback-` in it. If it
+   still runs, wait for its end.
+3. If the log says `all N online services healthy`, the run is done: repeat
+   nothing. Otherwise do what the last lines say, or run the same command
+   again.
+
+A new run refuses with "Another upgrade or rollback still runs on this server"
+beside one that is past its backup. It does not see one that is not yet that
+far, so look first.
+
+**After a `kill -9`, or if the server restarted during an upgrade,** there is
+no last line, and the site may work while the services that send email, refresh
+the data and report problems stay stopped: Docker starts nothing again that was
+stopped on purpose. Look in the run's log for "3. Retargeting the image" and
+for "web is not running: repeating a run". If it has one of them, start nothing
+by hand: run the same command again. Only if it has neither, see what runs, and
+start what is stopped:
+
+```sh
+sudo docker compose ls --all
+sudo docker compose -f COMPOSE_FILE -p PROJECT config --services
+sudo docker compose -f COMPOSE_FILE -p PROJECT ps
+sudo docker compose -f COMPOSE_FILE -p PROJECT up --detach --wait SERVICES
+```
+
+The first shows the project and its file. SERVICES are the names that the
+second lists and the third does not show as running. A run that finds `web` running but other
+services stopped names them, and names them again with the command if it fails
+before it stops `web`. It starts them only at its own good end. If somebody
+stopped one on purpose, leave that one out.
 
 ### Database connection sources (#2111)
 
@@ -1715,18 +1796,14 @@ did not, what is still stopped and the command that starts it. (When the
 updater ran it, that line gives no command. The updater's own last lines say
 what to do, on its screen and in
 `/var/log/parishkit/stewardship-update.log`.) Never use `kill -9`: it ends
-the run at once, with the services still stopped and no last line. The host
+the run at once, with the services still stopped and no last line
+([what to do then](#if-an-upgrade-was-interrupted)). The host
 half refuses to start (exit 2) when one of HUP, INT, TERM or CHLD was
 ignored when it started (under `nohup`, for example), since an interrupt
 could then not stop it cleanly. A dropped ssh session, or a
-Ctrl-C where the script was started from, ends only the view and delivers no
-signal: the running command finishes or reaches its limit, the run ends at
-its next output and starts services again as above, and its last lines are
-in the log on the host. Nothing refuses a second run beside it. So before
-you repeat a run that did not end in front of you, look on the host: at the
-last lines of the newest `/var/log/stewardship-upgrade-*.log`, that it no
-longer runs (`ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing), and
-that no one-off container is left (`docker ps`). A step-4 command that fails
+Ctrl-C where the script was started from, delivers no signal: see
+[If an upgrade was interrupted](#if-an-upgrade-was-interrupted), also before
+you repeat a run that did not end in front of you. A step-4 command that fails
 has all of its output printed and logged after a `FAILED:` line, not only
 its last line, less what may carry database values: a PostgreSQL `DETAIL`
 line is withheld, and a Python traceback is reduced to its exception's
@@ -2537,9 +2614,9 @@ so roll back by database restore (below) or roll forward with a fix. For a
 release that qualifies:
 stop the online services, run `retarget-image` with the previous digest (in
 that previous image), pull, put the previous release's static tree back
-*in place*, as step 5 refreshes it (empty `cache/static` and copy the kept
-tree's contents into it, or collect into an empty `cache/static.next` in
-the previous image and copy that in), because the running `caddy` has
+*in place*, as step 5 refreshes it (collect into an empty `cache/static.next`
+in the previous image, empty `cache/static` and copy that in; a tree kept
+aside can be another release's), because the running `caddy` has
 `cache/static` bind-mounted; emptying it first matters, since a leftover
 `.gz` copy would be served in place of its file. Then start, applying
 step 6's rule to recreate
@@ -2614,18 +2691,45 @@ site for a person. It ends in one of these ways:
 - **Nothing to do:** no newer release is published, or none newer than one
   that failed here; the lines before then name the failed one.
 - **Done:** the new release runs.
+- **Failed, and rolled back** ("Rolled back to stewardship-vX.Y.Z", then
+  "Nothing needs doing now"): the old release runs again. The updater goes back
+  by itself only when the update failed with the site down, before it began
+  to change the database and before the new release sent mail or ran a task.
+  That makes a new backup with its off-site copy first, so the site stays
+  down that much longer. Follow it in the newest
+  `/var/log/stewardship-rollback-*.log`; the newest
+  `/var/log/stewardship-upgrade-*.log` says why the update failed. The
+  Administrators are told once. The failed release is not tried again by
+  itself: wait for a newer one or, once the cause is gone, run
+  `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
+  Unlike a rollback by hand, this keeps how long an export can be downloaded
+  and the bulk send batch. Only if the rollback's log says that one of them
+  "is not kept" could it not be read: it is then 60 minutes, or 20, unless the
+  deployment YAML sets it, and later updates do not bring it back. The failed
+  update's log has the old values:
+  `sudo sh -c 'grep "keeping it" /var/log/stewardship-upgrade-*.log'` (only
+  that log's lines count; a setting without one had the default). If the site
+  had another, write it in the YAML, under `deployment:`, as
+  `export_download_window_minutes` or `bulk_send_batch`. The next update uses
+  it.
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
+  If they say that going back was begun but did not finish, two transcripts
+  count: the rollback's and the update's. Going back needs the internet, for
+  its backup's off-site copy: if that is bad and will not be back soon, see
+  [A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
+  If the rollback's log says that a setting "is not kept", a `--resume` does
+  not bring it back either: see **Failed, and rolled back** above.
   Read it, then do one of these. (To find those lines again later:
   `sudo grep -A 20 "What to do next" /var/log/parishkit/stewardship-update.log`;
   the last ones shown count. But if a `--resume` was begun after them, they
   no longer hold: read the log's last lines instead, and go on with the
   change or go back, as below.)
   - **Start the services again,** only if "What to do next" gives "The
-    shortest way back", and no `--resume`, restore, rollback or upgrade by
-    hand was begun since. The update had then only stopped services and changed
-    nothing, but could not start them all again (because the disk was full,
-    for example):
+    shortest way back" (or one of the two texts below), and no `--resume`,
+    restore, rollback or upgrade by hand was begun since. The update had then
+    only stopped services and changed nothing, but could not start them all
+    again (because the disk was full, for example):
     1. Put right what failed, such as the full disk.
     2. Wait until `sudo docker ps` shows no one-off container of the
        project, as **Go back** below says.
@@ -2635,6 +2739,11 @@ site for a person. It ends in one of these ways:
        stopped on purpose, mail-dispatch above all, decide about it first.
     4. Run `sudo parishkit-stewardship-update --record-running`. It checks
        that the site serves as before, and ends the hold.
+
+    If the last lines say "The release before runs again, but its scheduler
+    did not start", do steps 1 and 2, run the command they give, which starts
+    the scheduler alone, then step 4. If they say that going back "had
+    finished, but its last steps were not recorded", do step 1, then step 4.
 
     The newer release stays marked as failed here, so the timer does not
     install it. Install it with
@@ -2670,8 +2779,8 @@ site for a person. It ends in one of these ways:
     stopped, the next `--resume` is a whole one, with downtime. If the site
     serves, `--record-running` records the release without it.
   - **Go back:** wait until `sudo docker ps` shows no one-off container of
-    the project (one named `PROJECT-upgrade-…`, or with `run` in its name),
-    since one may still be working. Then follow steps 1 to 6, with the
+    the project (one named `PROJECT-upgrade-…` or `PROJECT-rollback-…`, or
+    with `run` in its name), since one may still be working. Then follow steps 1 to 6, with the
     [scripted rollback](#scripted-rollback) at step 2.
 - **Stopped part-way** (Ctrl-C, a dropped session, or the updater stopped):
   the upgrade is stopped too, and given up to an hour to clean up first. Let
@@ -3213,10 +3322,11 @@ bulk send setting at all (not even the batch), so the previous release
 renders its own bulk settings from the deployment YAML: a rollback to a
 release that still had the bulk switch (1.33.0 or earlier) renders it off
 unless the deployment YAML sets `bulk_family_send: true`, as the script
-prints, and with it off that release sends one at a time. It skips step 4, puts the previous
-release's static tree back in place from the copy the upgrade kept at
-`cache/static.PREVIOUS_DIGEST` (collecting it again in the previous image
-when that copy is missing or empty, as above), keeps the replaced tree
+prints, and with it off that release sends one at a time. It skips step 4, collects the previous
+release's static files again in the previous image and refreshes them in place
+(never from the copy kept at `cache/static.PREVIOUS_DIGEST`, which can be
+another release's after an upgrade that failed and was repeated,
+[#4086](https://github.com/epiphany40223/parishkit/issues/4086)), keeps the replaced tree
 under the replaced digest's name, and starts and checks as step 6 does,
 reading the service list from the re-rendered file so a service only the
 newer release had is neither started nor reported. The required backup
@@ -3234,10 +3344,12 @@ database restore ([Service images](#service-images-3126)).
 A rollback from the release that added PostgreSQL's source rules also
 stops everything but `caddy` once and must run from that release's
 checkout (see [Database connection sources](#database-connection-sources-2111)).
-The rollback has not yet been rehearsed on a host; that is tracked in
-issue #460 and belongs on the
-[local laptop environment](../specs/stewardship/local-environment/spec.md)
-(#476).
+The rollback was first rehearsed on a test server on December 24 and 25,
+2026. The updater runs the same one when it goes back by itself
+([its rules](../specs/host-tooling/spec.md#stewardship)), but that one keeps
+the export download window and the bulk send batch. A rollback by hand keeps
+neither: each comes from the deployment YAML or is the default (60 minutes,
+20 messages), and later upgrades do not bring the old value back.
 
 ### A site that is down while the internet is bad
 
@@ -3333,7 +3445,9 @@ If it refuses:
   the message gives (with `sudo`), and run the script again at once: cron
   starts the next upload within five minutes, and once the script holds the
   lock none can start. Leave the uploader's cron line in place, whatever other
-  sections say: the run needs it.
+  sections say: the run needs it. If no upload runs, an earlier upgrade or
+  rollback may still go on:
+  [If an upgrade was interrupted](#if-an-upgrade-was-interrupted).
 - **"The backup is not whole on this server":** the disk may be failing. Look
   at it before anything else. The site stays down, on the release it had.
 

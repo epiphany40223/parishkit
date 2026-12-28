@@ -439,12 +439,14 @@ def test_one_that_changed_nothing_puts_the_update_off(host, reports, half):
 @pytest.mark.parametrize(
     ("reports", "half", "left"),
     [
-        # It says it failed: before the first change to the database, with
-        # a migration partly done, and with the new release serving.
+        # It says it failed: before the first change to the database, but
+        # with the new release serving (one that fails before that goes back
+        # by itself: ``test_going_back``); with a migration partly done; and
+        # with all of the new release running.
         (
-            (*GOOD[:5], "outcome=failed"),
+            (*GOOD[:5], "phase=online", "outcome=failed"),
             None,
-            {"migrations": "none", "background": False, "writers_stopped": True},
+            {"migrations": "none", "background": False, "writers_stopped": False},
         ),
         (
             (*GOOD[:6], "outcome=failed"),
@@ -604,7 +606,7 @@ def test_a_failure_that_leaves_the_scheduler_stopped_says_so(
         ((*GOOD[:4], "outcome=failed"), None, True),
         # Past the point of no return, or ``web`` was down before.
         ((*GOOD[:3], "migrations=started", "outcome=failed"), None, False),
-        ((*GOOD[:5], "outcome=failed"), None, False),
+        ((*GOOD[:5], "phase=online", "outcome=failed"), None, False),
         (GOOD[:5], Outcome(137), False),
         ((*GOOD[:8], "outcome=failed"), None, False),
         ((*GOOD[:9], "outcome=failed"), None, False),
@@ -2669,6 +2671,9 @@ def test_the_real_host_half_takes_the_arguments_and_variables_it_is_given():
     assert usage == "REPO IMAGE ROOT PROJECT YAML UUID SCHEMA_CHANGE MODE"
     names = ("-", "<image>", "<root>", "<project>", "<yaml>", "<uuid>", "<schema>")
     assert docker.CALLS["host half"][2:] == (*names, "upgrade")
+    # Going back (P-7), which never migrates: what a person's rollback gives.
+    assert docker.CALLS["host back"][2:] == (*names[:-1], "0", "rollback")
+    assert '\n    0rollback) step "Rolling ' in TEXT
     # Its last checks alone, which it makes for the updater only (#3664).
     assert docker.CALLS["host checks"][2:] == (*names, "check")
     refused = '= check ]; then\n    [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ] ||'
@@ -2914,6 +2919,12 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     around = docker.ONE_OFF_WAIT + docker.LIMITS["start new"]
     around += docker.LIMITS["render"] + docker.LIMITS["query"]
     assert rest >= around + (12 + len(SERVED)) * docker.QUERY
+    # Going back (P-7): the host half again, two waits and the old release's
+    # scheduler, with the questions around them.
+    rest = change.LIMITS["rollback"] - docker.HOST_HALF_LIMIT
+    rest -= docker.HOST_HALF_GRACE + waits
+    around = docker.LIMITS["start new"] + (2 + len(SERVED)) * docker.QUERY
+    assert rest >= around
     # The next run's undo: a wait, a start of all, and its questions.
     undo = docker.ONE_OFF_WAIT + docker.LIMITS["start all"] + 3 * docker.QUERY
     assert change.LIMITS["undo"] >= undo

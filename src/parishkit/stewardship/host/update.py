@@ -169,7 +169,7 @@ def module(source):
         product.name,
         paths.LAYOUT,
         paths.FILES,
-        asked | changes.hooks() | notice.HOOKS,
+        asked | changes.hooks() | changes.ending(notice.HOOKS),
         product.image_field,
         limits=before.LIMITS | change.LIMITS,
         covers={"change": change.COVERS},

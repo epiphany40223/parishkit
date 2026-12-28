@@ -1499,6 +1499,18 @@ without being told, since a person should know that the only backup is on the
 server; and trying the copy first, which on a slow link can take four hours
 with the site down.
 
+*A connection that breaks*
+([#4086](https://github.com/epiphany40223/parishkit/issues/4086)). A run by
+hand whose output nobody sees any more goes on to its end from the retarget
+on, or when web was down as it began: ending would leave the maintenance page
+up until somebody comes back. Before that it ends at its next step, and its
+clean-up leaves the site as it was, because Ctrl-C at the computer it was
+started from looks the same on the server, and a run nobody watches must not
+take the site down. A signal ends it in every phase. A run by hand refuses,
+before it touches any service, beside another that holds the upgrade lock,
+since that one may go on unseen. None of this holds for the updater's runs
+([HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater)).
+
 After the services have started, no check passes without an answer
 ([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Four
 questions are asked once more, under the same limit
