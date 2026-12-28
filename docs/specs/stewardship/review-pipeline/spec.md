@@ -3290,7 +3290,10 @@ Each page has, top to bottom:
   envelope *e*)", the Family's name opening the Family hub (for Staff and
   Administrators, `family_link`; plain text for a Ministry leader), and
   ", envelope *e*" only when the Family's ParishSoft envelope number is
-  set and not 0. On a Family page that line is the heading. On a Member
+  set and not 0, and never for a Ministry leader, who has no use for it
+  (Staff and Administrators who also lead a Ministry see it;
+  [#4060](https://github.com/epiphany40223/parishkit/issues/4060)).
+  On a Family page that line is the heading. On a Member
   page the heading is "Member: *Member name* (DUID *n*)", the Member
   named as the hub's tab names them, the name opening the hub's tab for
   that Member (for Staff and Administrators; plain text for a Ministry
