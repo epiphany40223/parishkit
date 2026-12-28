@@ -200,14 +200,14 @@ def _submit(request, waits):
         # Separate cookie namespace middleware clears this empty Family store;
         # the independently authenticated Admin cookie remains untouched.
         request.session = import_module(settings.SESSION_ENGINE).SessionStore()
-        # The Thank You page names the confirmation email's From only when
-        # one was queued (#3092). It has no recap of the response, even of
-        # one put onto a newer form (#3627), but ``notes`` names, a line each,
-        # what such a Submit could not keep (#3371), and only when there is
-        # one, so an ordinary reply stays as it was. ``unsaved`` is what the
-        # page must say was not saved, and ``told`` whether Administrators
-        # have an entry that says so.
-        reply = {"accepted": True, "confirmation": result.confirmation}
+        # The Thank You page has no recap of the response, even of one put
+        # onto a newer form (#3627), and says nothing of the confirmation
+        # email (#4165), so an ordinary reply carries neither. ``notes``
+        # names, a line each, what such a Submit could not keep (#3371), and
+        # only when there is one. ``unsaved`` is what the page must say was
+        # not saved, and ``told`` whether Administrators have an entry that
+        # says so.
+        reply = {"accepted": True}
         if result.notes:
             reply["notes"] = list(result.notes)
         if unsaved is not None:

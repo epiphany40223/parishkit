@@ -2412,11 +2412,13 @@ campaign that already exists keeps the text it has, even a copy that was
 never edited (Administrator), and that copy still reads as Default text.
 The earlier default repeats the page's "Thank you!" heading, says the
 Family may close the page, and always promises the confirmation email, which
-the page now names only when one is sent
-([Thank You page](../parishioner-portal/spec.md#review-and-submission)). So
-an Administrator whose campaign was created before that change reviews its
-Thank You text, edited or not, and drops what the page now shows itself (the
-editor's label says what that is) or resets it to the default text.
+not every Family gets. The page itself says nothing of that email
+([Thank You page](../parishioner-portal/spec.md#review-and-submission)), so
+the text is the place to mention it. An Administrator whose campaign was
+created before that change reviews its Thank You text, edited or not: drops
+the heading, which the page shows itself, and drops the promise of an email or
+words it so that it is true for a Family without an email address (the note
+above the text in the editor says both), or resets it to the default text.
 
 The invitation, reminder and confirmation defaults were made clearer
 ([#4071](https://github.com/epiphany40223/parishkit/issues/4071)). The
