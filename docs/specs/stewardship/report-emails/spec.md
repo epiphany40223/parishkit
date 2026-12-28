@@ -624,14 +624,25 @@ Report sends use the shared machinery unchanged:
     one that was never accepted. That is a message `submitting` or
     `delivery_unknown` (for example after a crash between the
     provider's acceptance and its record); one that was ever
-    `delivery_unknown` and has not since been delivered or finally
-    refused; or one `pending`, `retry_wait` or `permanent_failure` whose
+    `delivery_unknown` and has not since been delivered, finally
+    refused or recorded as not sent by a person; or one `pending`, `retry_wait` or `permanent_failure` whose
     own send's occurrence may still run (anything but succeeded, skipped
     or coalesced), because mail dispatch submits or retries a report
     message only while its occurrence is open;
   - otherwise (no earlier message, or only ones that can never be sent:
     cancelled, or unsent or refused in a send that has ended) the address
     gets its own message.
+
+  **Recorded as not sent**
+  ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)). Both answers to
+  "It was not sent" [on an unsure email's
+  page](../admin-portal/spec.md#resolution-questions) settle its unknown outcome:
+  **No**, and **Yes**, send it again, whose reader accepts that the recipient could
+  get a second copy. So when a resume cancels the email that was sent again and makes
+  the report again, the new send doesn't wait for a second answer. An answer settles
+  the tries before it: one that becomes unknown again later needs its own, and an
+  email that can still be sent holds the new send whatever was answered. The rule is
+  the comparison's, since frozen file 0293.
 
   A waiting send is never failed for waiting: its task retries with the
   usual backoff (at most every ten minutes) for as long as it takes, and
@@ -661,9 +672,10 @@ Report sends use the shared machinery unchanged:
   it waits on, never an address.
 
   **Ending a wait that cannot end** (#1872). An earlier message that was
-  once `delivery_unknown` and then ended `cancelled` (for example its
-  recipient was revoked, or the campaign closed) can never be delivered
-  or refused again, so nothing would settle it. Its Mail message page's
+  once `delivery_unknown` and then ended `cancelled`, and that nobody recorded as
+  not sent, can never be delivered or refused again, so nothing would settle it.
+  Since #4128 no answer given on the pages leads here, so the question below is
+  only a safeguard. Its Mail message page's
   outcome panel asks "Did it reach its recipient?" (see
   [resolution questions](../admin-portal/spec.md#resolution-questions)),
   each answer with the usual expected version and evidence note, and
@@ -674,11 +686,7 @@ Report sends use the shared machinery unchanged:
   is recorded once per message, as an evidence note and a
   `ReportEmailCoverageDecision`
   (`stewardship_report_email_coverage_decision`, frozen file 0164)
-  with the note's id, which the comparison reads. Sending an unsure email
-  again while mail is paused would lead here, since the resume cancels it, so
-  its page [doesn't offer that](../admin-portal/spec.md#resolution-questions)
-  (`report_paused`, #4123). An email sent again before the pause can still end
-  here. The decision's insert
+  with the note's id, which the comparison reads. The decision's insert
   guard admits it only from an Administrator, for a cancelled report email
   whose history includes `delivery_unknown`, at the email's current
   version, with that note.
@@ -762,6 +770,28 @@ Administrator recheck does
   An address whose owner has since become a Ministry leader stays one
   (Administrator decision, December 27, 2026, #4032): an Administrator put
   it there knowingly.
+
+A removal that is confirmed but not applied yet counts too
+([#4144](https://github.com/epiphany40223/parishkit/issues/4144)): in
+Production, while a change to the report or to Users that takes a recipient off
+the report (a removal, or a new role), or deletes it, is not applied, the email to
+that person is not sent, however long that lasts, since nothing can call an email
+back. This
+is one rule, by the email's own address, and mail dispatch asks it before every
+submission, so it doesn't matter what makes the email go out: the send's own
+first try, a later try after a temporary refusal, **Retry report work** or
+Resume. The removal itself refuses none of these; a change to the report still
+holds Retry report work and Resume until it is applied or overdue, as
+[any change to the campaign's email](../admin-portal/spec.md#live-delivery-pause)
+does. The other recipients' emails go out. The email waits without spending a
+try, and Sent mail says
+[what it waits for](../admin-portal/spec.md#what-a-waiting-email-waits-for).
+Until then the report shows Sending and can't be changed, as during any send.
+Once the change is applied, the recheck above cancels it, or, when the report
+itself was changed or deleted, the email is cancelled with the report's other
+unsent emails; its page says which. If the change is refused or withdrawn, the
+email goes out. In Testing every report email goes to the Testing recipient, so
+nothing waits for it there.
 
 What follows a failed recheck (the `recipient_revoked` cancellation, a
 `permanent_failure` that can no longer be retried, completion, reopening
@@ -1870,11 +1900,17 @@ overdue, the dialog warns in a notice of its own and the person decides
 ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)). A line under the
 list, or once it is overdue a warning there, names the change and links its status;
 it stands last, so that a re-read that draws it moves no row. In Production one
-change has no such limit: while one that deletes this report, or takes a recipient
-out of it or off the Users page, is not applied, the report is not sent by hand,
-since that person would still get it and nothing can call an email back. In Testing
-every report email goes to the Testing recipient, so there that rule doesn't
-apply. The row's last send then shows the manual send, and
+change has no such limit: while one to the report or to Users that takes a
+recipient off the report, or deletes it, is not applied, the report is not sent by hand,
+since that person would still get it and nothing can call an email back. An
+email of a report that failed, or is Not sure it arrived, is not sent again by hand
+either while such a change takes its own
+recipient away ([`recipient_leaving`](../admin-portal/spec.md#resolution-questions),
+[#4137](https://github.com/epiphany40223/parishkit/issues/4137),
+[#4144](https://github.com/epiphany40223/parishkit/issues/4144)), and
+one still to be sent [waits](#resolving-recipients). In Testing
+every report email goes to the Testing recipient, so there neither rule
+applies. The row's last send then shows the manual send, and
 the status line links its saved copy once it is made.
 
 ### Skip and unskip sends

@@ -23,10 +23,10 @@ FROZEN_SQL = (
 
 class Migration(migrations.Migration):
     dependencies = [
-        # The campaigns app's previous migration, 0290's (#4074), and 0291's (#4098),
+        # The campaigns app's previous migration, 0290's (#4074), and 0293's (#4128),
         # so the app keeps one leaf and the files apply in prefix order.
         ("stewardship_campaigns", "0035_boundary_retry"),
-        ("stewardship_accounts", "0052_free_old_change"),
+        ("stewardship_reports", "0073_report_prior_answers"),
         # The newest earlier text of the view: 0211's (#2563).
         ("stewardship_jobs", "0046_resend_after_reminder"),
     ]

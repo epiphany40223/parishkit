@@ -877,8 +877,9 @@ def _count(cursor, values, kind, now):
     cursor.execute(_STOP, values)
     stop = cursor.fetchone() or (None, None, None, 0)
     retrying = 0
-    # Testing mail is never followed up.
-    if values["mode"] == "production":
+    # Testing mail is never followed up, and a stopped send can't be stopped
+    # again, so nobody needs its count (Home reads this on every load).
+    if values["mode"] == "production" and stop[0] is None:
         cursor.execute(_RETRYING, values)
         retrying = cursor.fetchone()[0]
     return SendCounts(

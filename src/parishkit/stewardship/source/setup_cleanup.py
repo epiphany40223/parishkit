@@ -20,8 +20,8 @@ from parishkit.stewardship.jobs.scheduler import SchedulerGuard
 from parishkit.stewardship.jobs.storage import TaskStatus, _status, change_run, enqueue
 from parishkit.stewardship.storage import StorageInvariantError
 
-from .leases import acquire_source, release_source
-from .setup_admission import admit_setup_task, source_available
+from .leases import acquire_source, follow_clock, release_source
+from .setup_admission import admit_setup_task, source_available, source_claimable
 from .setup_disposal import (
     TASK_TYPE,
     dispose_batch,
@@ -96,7 +96,7 @@ def admit_cleanup(action, status):
     if action == "complete":
         return not pending(attempt.pk)
     if action in {"claim", "hint", "explicit_retry", "explicit_retry_replay"}:
-        return source_available()
+        return source_claimable()
     return action in {"enqueue", "effect", "heartbeat", "progress"}
 
 
@@ -216,6 +216,7 @@ def _execute(execution):
     """Retire drained manifests and delete short batches under both renewed fences."""
     if connection.in_atomic_block or not execution.control.active:
         raise StorageInvariantError("Source disposal requires maintained execution.")
+    follow_clock(execution.claim)
     with execution.effect():
         claim = acquire_source(
             task_id=execution.claim.run_id,

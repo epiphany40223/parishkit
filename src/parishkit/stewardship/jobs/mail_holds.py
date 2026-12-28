@@ -1,11 +1,12 @@
-"""Why a Family email is looked at again instead of being sent (#3734).
+"""Why an email of the campaign is looked at again instead of being sent (#3734).
 
 Mail dispatch looks at a held email again every 30 seconds, for as long as
 the hold lasts, and records no reason. So the code that decides to hold an
 email names its ``Hold`` where it refuses (``family_mail_dispatch``,
-``receipt_dispatch``, ``family_test_dispatch`` and, for the campaign's own
-state, ``campaigns.family_schedule_planning``), and Sent mail reads the
-reason by running that same code without locks (``hold_facts.read_waits``).
+``receipt_dispatch``, ``family_test_dispatch``, ``report_dispatch`` and, for
+the campaign's own state, ``campaigns.family_schedule_planning``), and Sent
+mail reads the reason by running that same code without locks
+(``delivery_reads._reasons``).
 ``WORDS`` is what the pages then say. Nothing here decides whether or when an
 email is sent.
 """
@@ -17,7 +18,7 @@ from django.utils.translation import gettext_lazy as _
 
 
 class Hold(StrEnum):
-    """One reason an unsent Family email waits."""
+    """One reason an unsent email of the campaign waits."""
 
     PAUSED = "paused"
     # The campaign is not open for sending: go-live or other campaign work.
@@ -35,6 +36,8 @@ class Hold(StrEnum):
     UNSETTLED = "unsettled"
     RESTORE = "restore"
     NOT_DUE = "not_due"
+    # A report email, whose recipient a change not applied yet takes away (#4144).
+    LEAVING = "leaving"
     # What the mail sender last reported of itself
     # (``service_status_models.SENDER_STATES``), not a decision on one email.
     HALTED = "halted"
@@ -209,6 +212,16 @@ WORDS = {
     # Its page gives the time; the list's own words say queued or waiting to
     # retry.
     Hold.NOT_DUE: HoldWords("", ""),
+    Hold.LEAVING: HoldWords(
+        _("Waits for a change that takes this recipient off the report"),
+        _(
+            "It waits because a change to the report or to Users that takes this "
+            "recipient off the report, or deletes it, is not applied yet. Once it is "
+            "applied, this email is cancelled. If the change is not made after all, "
+            "the email is sent by itself. If it still waits after 20 minutes, ask the "
+            "server operator why."
+        ),
+    ),
     Hold.HALTED: HoldWords(
         "",
         _(

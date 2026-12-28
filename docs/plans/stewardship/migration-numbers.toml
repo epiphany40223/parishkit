@@ -478,6 +478,18 @@ branch = "pr/free-old-change"
 status = "reserved"
 
 [[reservation]]
+number = 292
+issue = 4106
+branch = "pr/clock-set-back"
+status = "reserved"
+
+[[reservation]]
+number = 293
+issue = 4128
+branch = "pr/report-loose-ends"
+status = "reserved"
+
+[[reservation]]
 number = 294
 issue = 4145
 branch = "pr/late-reminder-planning"

@@ -215,7 +215,12 @@ possible only before its start: once the start passes, the campaign is active
 and stays live. On Production activation, choose **Cancel go-live**. The
 dialog "Cancel go-live?" shows the scheduled mail runs and unsent messages it
 cancels and what stays in history, and the caution that Testing data deleted
-earlier is not restored. Enter the reason and choose **Apply**, which is the
+earlier is not restored. Unsent emails to Ministry leaders are cancelled too,
+soon afterwards, but are not in its counts. One waiting for a retry is
+cancelled only when that is due, and is sent if the site is live again by
+then. So once you have gone live, look at **Last emailed** on the Email
+leaders tab of Users first, and email again only those whose email was not
+sent. Enter the reason and choose **Apply**, which is the
 acknowledgement (no tick box). Mail that is being sent, of uncertain
 delivery or needing recovery blocks the cancellation: the dialog says so,
 with links to Pause and resume mail and Sent mail; resolve that work and try
@@ -402,8 +407,8 @@ halts sending too; its
    sending resumes by itself within about 10 minutes of the provider
    recovering.
 6. If you paused in step 4, first settle every **Not sure it arrived** message
-   (described below; confirming, recording it not sent and the held resend,
-   not of a scheduled report, all work while paused), then resume once the page's other resume conditions
+   (described below; confirming, recording it not sent and the held resend all
+   work while paused), then resume once the page's other resume conditions
    hold (see [Pausing and resuming delivery](#pausing-and-resuming-delivery)).
    On the **Sent mail** page (`/admin/mail/sent/`), choose the **Failed
    (when it was sent)** state and look at the messages last changed during the outage. Open each
@@ -999,7 +1004,7 @@ the top what happened and what to check, and asks one question
      - **Yes** → tick that the recipient could get a second copy →
        **Send it again**: a new attempt under the same occurrence. During a
        pause it waits with the paused mail, and resolving it lets the
-       resume proceed (for a scheduled report, choose **No** then).
+       resume proceed.
      - **No** → **Record as not sent**: recorded as a failed delivery, as if
        the provider had refused it, with no address suppressed. A
        paused campaign can then resume. You can still send it again later
@@ -1032,15 +1037,7 @@ the top what happened and what to check, and asks one question
      - **A report:** **It was not sent** and **No**. After a pause in an
        open campaign, the resume makes a scheduled report again, unless the
        report itself is paused. If it doesn't come, send it again from its
-       page once mail is running. At worst it arrives twice. During a
-       pause **Yes** is unavailable for a scheduled report, even when the
-       email log shows that it was not sent, because the resume makes the
-       report again
-       ([#4123](https://github.com/epiphany40223/parishkit/issues/4123)).
-       If **Yes** was answered before the pause and the email had not gone out
-       yet, the new report waits after the resume: answer **Did it reach its
-       recipient?** with **No, or I can't tell** on the page that **Sent mail**
-       links.
+       page once mail is running. At worst it arrives twice.
      - **A test** (of a report, or to a chosen Family): **It was not sent**
        and **No**, also when it holds up another test or go-live.
      - **A Ministry leader email:** **It was not sent**. Once mail is

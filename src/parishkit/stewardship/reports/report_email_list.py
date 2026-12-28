@@ -929,7 +929,7 @@ def report_rows(
         if administrator
         else []
     )
-    losing = losing_recipients() if administrator and not archived else set()
+    losing = losing_recipients() if administrator and not archived else {}
     rows = []
     for record in records:
         values = record["values"]

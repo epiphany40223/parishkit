@@ -31,6 +31,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.source.version_models import ENTITY_MODELS, SourceFamily
 
+from .clock_jumps import HOUR, set_back
 from .source_builders import running_source_task, source_corpus
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -408,6 +409,26 @@ def test_unchanged_refreshes_are_reclaimed_inside_the_recent_window(monkeypatch)
         "Synthetic changed"
     )
     assert reconstruct_snapshot()["family"]["1"]["name"] == "Synthetic same"
+
+
+def test_a_snapshot_promoted_ahead_of_the_clock_waits(monkeypatch):
+    """After the clock was set back (#4106), a redundant snapshot promoted before
+    the step would be compacted before its promotion, which SQL refuses for the
+    whole batch. It stays until the clock has reached its promotion."""
+    with transaction.atomic():
+        now = _now()
+    promote_history(
+        monkeypatch,
+        [
+            (now - timedelta(minutes=3), 0),
+            (now - timedelta(minutes=2), 1),
+            (now - timedelta(minutes=1), 0),
+        ],
+    )
+    set_back()
+    assert cleanup().snapshot_count == 0
+    set_back(-HOUR)
+    assert cleanup().snapshot_count == 1
 
 
 def test_a_null_live_reference_cannot_disable_retention(history, monkeypatch):

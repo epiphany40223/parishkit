@@ -108,6 +108,7 @@ def _live_effects(submission, *, campaign, configuration, family):
             # The Family portal reads no pledge review (#2202): the demand
             # keeps its watermark, which the scheduler advances.
             keep_review_watermark=True,
+            through_today=True,
         )
 
 

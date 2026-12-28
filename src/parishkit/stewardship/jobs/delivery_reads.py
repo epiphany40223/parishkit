@@ -15,6 +15,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django.db import DatabaseError, connection, transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.family_send_stop import (
@@ -940,6 +941,14 @@ CHANGE_WAITING_TEXT = _(
     "email marked Not sure it arrived, wait until the change is applied, then try "
     "again."
 )
+# Why a report email is not sent again by hand while a change that takes its own
+# recipient away waits to be applied, however long (#4137): its page's reason, a
+# bulk action's, and resolve_delivery's refusal. A change to Users does so by
+# removing the person or by a new role.
+RECIPIENT_LEAVING_TEXT = _(
+    "A change to the report or to Users that takes this recipient off the report, or "
+    "deletes it, is waiting to be applied, so this email is not sent again."
+)
 # The warning once such a change is overdue, where the page can't name it: a
 # report's Send now dialog (#4129).
 CHANGE_OVERDUE_TEXT = _(
@@ -951,32 +960,6 @@ CHANGE_OVERDUE_TEXT = _(
 # The actions that a waiting change refuses. Never the resend of an email that is
 # Not sure it arrived: that email may be what holds the change.
 CHANGE_WAITS_FOR = frozenset({"retry_failed", "retry_unsent"})
-# Why a scheduled report's email that may have arrived is not sent again while
-# Production mail is paused (#4123): its page's reason, and
-# resolve_delivery's refusal of a resend.
-REPORT_PAUSED_TEXT = _(
-    "Campaign email is paused, and this report is made again once mail is "
-    "resumed, so choose No."
-)
-# Whether resuming mail replaces the report email whose message id is the one
-# parameter: a scheduled Production send of a paused campaign that can still
-# resume. The resume cancels such an email and makes the report again
-# (stewardship_delivery_recover_digests_v1). A Send now is only released by
-# the resume, and a closed campaign has no resume, only Resolve held messages.
-# Only an email whose resend is otherwise admitted: a removed recipient's, say,
-# is not made again, so it keeps its own refusal. Rows the web login reads.
-_RESUME_REPLACES = (
-    "SELECT EXISTS(SELECT 1 FROM stewardship_report_email_recipient r "
-    "JOIN stewardship_report_email_snapshot s ON s.id=r.snapshot_id "
-    "JOIN stewardship_report_email_preparation p ON p.id=s.preparation_id "
-    "JOIN stewardship_schedule_occurrence o ON o.id=p.occurrence_id "
-    "JOIN stewardship_campaign c ON c.id=p.campaign_id "
-    "JOIN stewardship_campaign_configuration g ON g.id=c.active_configuration_id "
-    "WHERE r.outbox_id=%s AND p.mode='production' AND o.slot !~ '^manual:' "
-    "AND c.delivery_paused AND c.state IN ('scheduled','active') "
-    "AND g.ends_at>stewardship_campaign_now_v1() "
-    "AND stewardship_delivery_retry_admitted_v1(r.outbox_id))"
-)
 # The actions that send the email again, whose refusal the page explains by
 # the admission condition that failed (retry_refusal).
 SENDING_ACTIONS = frozenset({"resend", "retry_failed", "retry_unsent"})
@@ -1016,9 +999,6 @@ UNAVAILABLE_REASONS = {
     # A reminder email that a later reminder overtook (#4143).
     # LATER_REMINDER_TEXT is the same words.
     "later_reminder": LATER_REMINDER_TEXT,
-    # A scheduled report's email that the resume replaces (#4123).
-    # REPORT_PAUSED_TEXT is the same words.
-    "report_paused": REPORT_PAUSED_TEXT,
     "campaign_ended": _("The campaign has ended, so it is not sent again."),
     "family_responded": _("The Family has already responded, so it is not sent again."),
     "family_unreachable": _(
@@ -1031,6 +1011,7 @@ UNAVAILABLE_REASONS = {
         "to be open, campaign email not paused, up-to-date ParishSoft data, "
         "and no other email already covering this one."
     ),
+    "recipient_leaving": RECIPIENT_LEAVING_TEXT,
     "change_waiting": CHANGE_WAITING_TEXT,
 }
 
@@ -1104,6 +1085,16 @@ def overtaken_change(campaign_id, reader_id=None):
     return mail_change(Campaign.objects.get(pk=campaign_id), reader_id)
 
 
+def recipient_leaving(message_id, purpose):
+    """Whether a waiting change takes the recipient of this report email away
+    (``leaving_recipients``, #4137). Nothing is read for any other email."""
+    if purpose != "admin_report":
+        return False
+    from parishkit.stewardship.reports.report_email_cohort import leaving_recipients
+
+    return bool(leaving_recipients([message_id]))
+
+
 def retry_refusal(message):
     """Which condition refuses sending ``message`` again, for its page (#1563).
 
@@ -1155,31 +1146,15 @@ def retry_refusal(message):
     return None
 
 
-def resume_replaces_report(message_id, purpose, state):
-    """Whether resuming mail would replace a report email Not sure it arrived.
-
-    Sent mail then refuses to send it again (#4123). A resend waits with the
-    paused mail; the resume cancels it and makes the report again. But an
-    email once unknown and then cancelled holds up its successor (#1872), so
-    nobody would get the report until somebody answered a second question.
-    Recorded as not sent, it holds up nothing and the resume makes the report
-    again. A pause and a resend both take the work lock, so the answer holds
-    until a caller that holds it commits.
-    """
-    if purpose != "admin_report" or state != "delivery_unknown":
-        return False
-    with connection.cursor() as cursor:
-        cursor.execute(_RESUME_REPLACES, [message_id])
-        return cursor.fetchone()[0]
-
-
 def coverage_undecided(message):
     """Whether a report email may take a coverage decision now (#1872).
 
     It must be a report email that ended cancelled after its outcome was
-    once unknown, with no decision yet: no outcome can ever settle it, so a
-    later send of its report would wait on it for good. The decision guard
-    (frozen file 0164) checks the same when one is recorded, and also that
+    once unknown, with no decision yet, and nobody recorded since that it was
+    not sent (#4128): no outcome can ever settle it, so a later send of its
+    report would wait on it for good. That is the comparison's own rule
+    (``was_unknown`` of frozen file 0293). The decision guard (frozen file
+    0164) admits the decision for any once unknown email, and also checks that
     the email belongs to a report cohort, that the evidence note of the same
     id is this Administrator's, at the email's current version and from the
     same transaction, and that the campaign accepts Admin changes.
@@ -1188,11 +1163,18 @@ def coverage_undecided(message):
 
     from .outbox_models import OutboxEvent
 
+    # "It was not sent", then Yes or No.
+    answered = OutboxEvent.objects.filter(
+        Q(action="authorize_resend")
+        | Q(action="fail_unaccepted", reason="admin_confirmed_unsent"),
+        message_id=message["id"],
+        version__gt=OuterRef("version"),
+    )
     return (
         message["purpose"] == "admin_report"
         and message["state"] == "cancelled"
         and OutboxEvent.objects.filter(
-            message_id=message["id"], state="delivery_unknown"
+            ~Exists(answered), message_id=message["id"], state="delivery_unknown"
         ).exists()
         and not ReportEmailCoverageDecision.objects.filter(
             message_id=message["id"]
@@ -1357,28 +1339,50 @@ def _hint(read):
         return None
 
 
-def with_waits(rows):
-    """Each listed email with ``wait``: what a waiting Family email waits for.
+def _reasons(emails):
+    """``{id: (Hold, other email or None)}`` for these waiting emails of the campaign.
 
-    It is mail dispatch's own decision, read without its locks
-    (``hold_facts.read_waits``), for the page's rows together: the number of
-    queries does not grow with the rows, and a page with no waiting Family
-    email takes none. None for every other email, for one that waits only for
-    its turn, and for all of them if the reasons could not be read (``_hint``).
+    A Family email's is mail dispatch's own decision (``hold_facts.read_waits``).
+    Of a report email's only one is named: a change not applied yet takes its
+    recipient away (``leaving_recipients``, #4144). If that can't be read, the
+    Family emails keep theirs.
     """
-    from .hold_facts import FAMILY_PURPOSES, read_waits
+    from parishkit.stewardship.reports.report_email_cohort import leaving_recipients
 
+    from .hold_facts import read_waits
+    from .mail_holds import Hold
+
+    reports = [row["id"] for row in emails if row["purpose"] == "admin_report"]
+    found = read_waits([row["id"] for row in emails if row["id"] not in reports])
+    if reports:
+        leaving = _hint(lambda: leaving_recipients(reports)) or ()
+        found |= {each: (Hold.LEAVING, None) for each in leaving}
+    return found
+
+
+def with_waits(rows):
+    """Each listed email with ``wait``: what a waiting email waits for.
+
+    It is mail dispatch's own decision, read without its locks (``_reasons``),
+    for the page's rows together: the number of queries does not grow with the
+    rows, and a page with no waiting Family or report email takes none. None for
+    every other email, for one that waits only for its turn, and for all of them
+    if the reasons could not be read (``_hint``).
+    """
+    from .hold_facts import FAMILY_PURPOSES
+
+    named = FAMILY_PURPOSES | {"admin_report"}
     waiting = {
         row["id"]: row
         for row in rows
-        if row["shown_state"] in WAITING_STATES and row["purpose"] in FAMILY_PURPOSES
+        if row["shown_state"] in WAITING_STATES and row["purpose"] in named
     }
 
     def read():
         """Each waiting email's reason, in words."""
         return {
             identifier: _wait_context(waiting[identifier], *found)
-            for identifier, found in read_waits(list(waiting)).items()
+            for identifier, found in _reasons(list(waiting.values())).items()
         }
 
     waits = (_hint(read) if waiting else None) or {}
@@ -1388,19 +1392,20 @@ def with_waits(rows):
 def email_wait(message):
     """What one still-waiting email waits for, for its page, or None.
 
-    Its own reason (``with_waits``); for one that waits only for its turn,
-    why the mail sender sends nothing (``_sender_hold``). None as well if the
-    reason could not be read (``_hint``).
+    Its own reason (``with_waits``); for a Family email that waits only for its
+    turn, why the mail sender sends nothing (``_sender_hold``). None as well if
+    the reason could not be read (``_hint``).
     """
-    from .hold_facts import FAMILY_PURPOSES, read_waits
+    from .hold_facts import FAMILY_PURPOSES
 
-    if message["purpose"] not in FAMILY_PURPOSES:
+    family = message["purpose"] in FAMILY_PURPOSES
+    if not family and message["purpose"] != "admin_report":
         return None
 
     def read():
         """The email's reason, in words."""
-        reason, other = read_waits([message["id"]]).get(message["id"], (None, None))
-        if reason is None:
+        reason, other = _reasons([message]).get(message["id"], (None, None))
+        if reason is None and family:
             reason = _sender_hold(message["purpose"])
         return _wait_context(message, reason, other)
 
@@ -1429,7 +1434,8 @@ def read_detail(message_id, parameters, actor=None):
     ``OutboxMessage.DoesNotExist`` for an unknown message. The delivery's
     ``shown_state`` is the state it reads as (``STUCK`` for one that nothing
     will send without a person, #3734), and ``wait`` what a still-waiting
-    Family email waits for (``email_wait``).
+    email waits for (``email_wait``). ``cancel_reason`` is why a report email was
+    cancelled (#4144).
 
     ``actor`` is the admitted Administrator, for whom ``report_waiting``
     (the report sends waiting on this email, #1872) is read; without one it
@@ -1475,7 +1481,7 @@ def read_detail(message_id, parameters, actor=None):
     resolvable = message["purpose"] in PURPOSES and message["campaign_id"]
     notice = message["purpose"] in EVIDENCE_PURPOSES
     campaign_state, can_resolve, can_retry = "archived", False, False
-    paused = stopped = late = overtaken = replaced = False
+    paused = stopped = late = overtaken = False
     if notice:
         # No campaign: not archived, and never sent again (can_retry False).
         campaign_state, can_resolve = None, notice_admitted()
@@ -1497,13 +1503,9 @@ def read_detail(message_id, parameters, actor=None):
             can_resolve, can_retry, stopped, late = cursor.fetchone()
         # A stopped send's email is not sent again (#531), nor a reminder
         # the Family skips because its invitation came later (#2563) or that
-        # a later reminder overtook (#4143); its page says why. Nor a report
-        # email that the resume replaces (#4123).
+        # a later reminder overtook (#4143); its page says why.
         overtaken = overtaken_reminder(message_id).exists()
-        replaced = resume_replaces_report(
-            message_id, message["purpose"], message["state"]
-        )
-        can_retry = can_retry and not (stopped or late or overtaken or replaced)
+        can_retry = can_retry and not (stopped or late or overtaken)
     countable = resolvable and coverage_undecided(message)
     actions = offered_actions(
         message["state"],
@@ -1516,14 +1518,25 @@ def read_detail(message_id, parameters, actor=None):
     # Read only for an email that could be tried again otherwise, and for a report
     # that can be sent again, which the change may then cancel.
     held_back = CHANGE_WAITS_FOR.intersection(actions)
+    # Looked at first (#4137): once that change is applied, or overdue, the email is
+    # still not for this recipient. So with one that is Not sure it arrived (#4144),
+    # whose other answers still settle it: so if this can't be read, the page is
+    # shown without a way to send it.
+    leaving = bool(SENDING_ACTIONS.intersection(actions)) and (
+        _hint(lambda: recipient_leaving(message_id, message["purpose"])) is not False
+    )
     change = (
         overtaken_change(message["campaign_id"], actor)
-        if held_back or ("resend" in actions and message["purpose"] == "admin_report")
+        if not leaving
+        and (
+            held_back or ("resend" in actions and message["purpose"] == "admin_report")
+        )
         else None
     )
     change_holds = bool(held_back) and change is not None and not change.overdue
-    if change_holds:
-        actions = [action for action in actions if action not in CHANGE_WAITS_FOR]
+    if leaving or change_holds:
+        refused_now = SENDING_ACTIONS if leaving else CHANGE_WAITS_FOR
+        actions = [action for action in actions if action not in refused_now]
     notes, notes_following = window.rows(
         DeliveryResolution.objects.filter(message_id=message_id)
         .order_by("-created_at", "-id")
@@ -1552,10 +1565,11 @@ def read_detail(message_id, parameters, actor=None):
     # The cause is looked up only for a send the admission refused, and
     # only on a page that would otherwise offer it. A stopped send (#531), or
     # a reminder the Family skips (#2563) or that a later one overtook
-    # (#4143), is the cause whatever the admission said; a report email that
-    # the resume replaces (#4123) is refused although it was admitted.
+    # (#4143), is the cause whatever the admission said.
     refusal = (
-        "change_waiting"
+        "recipient_leaving"
+        if leaving
+        else "change_waiting"
         if change_holds
         else (
             "send_stopped"
@@ -1564,8 +1578,6 @@ def read_detail(message_id, parameters, actor=None):
             if late
             else "later_reminder"
             if overtaken
-            else "report_paused"
-            if replaced
             else retry_refusal(message)
         )
         if retry_unavailable and blocked is None
@@ -1586,6 +1598,7 @@ def read_detail(message_id, parameters, actor=None):
         # campaign email is paused (a still-sending email waits for
         # resume) and when the provider was last asked to send it.
         outcome=email_outcome(shown, bool(refused)),
+        cancel_reason=_cancel_reason(message),
         choices=question_choices(
             message["state"],
             task_state,
@@ -1609,6 +1622,22 @@ def read_detail(message_id, parameters, actor=None):
         .order_by("-version")
         .values_list("created_at", flat=True)
         .first(),
+    )
+
+
+def _cancel_reason(message):
+    """Why this report email was cancelled (#4144), or None for any other: mail
+    dispatch's ``recipient_revoked``, say, or the ``schedule_replaced`` or
+    ``schedule_removed`` of a change to the report itself."""
+    from .outbox_models import OutboxEvent
+
+    if message["purpose"] != "admin_report" or message["state"] != "cancelled":
+        return None
+    return (
+        OutboxEvent.objects.filter(message_id=message["id"], action="cancel_unsent")
+        .order_by("-version")
+        .values_list("reason", flat=True)
+        .first()
     )
 
 

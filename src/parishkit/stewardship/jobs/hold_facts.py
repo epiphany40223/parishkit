@@ -43,7 +43,8 @@ from .outbox_models import OutboxMessage
 from .ownership import database_now
 
 # The Family emails whose wait a page explains. A report email waits for
-# reasons of its own (report-emails spec), and notices for none.
+# reasons of its own (report-emails spec), of which the pages name one
+# (``report_email_cohort.leaving_recipients``, #4144), and notices for none.
 FAMILY_PURPOSES = frozenset({"initial", "reminder", "receipt", "family_test"})
 FAMILY_FACTS = (
     "id",

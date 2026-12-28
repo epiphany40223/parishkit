@@ -27,6 +27,8 @@
     Send again and Try again now send email that cannot be recalled.
     ``review.change`` is a change to the campaign's email that still is not
     applied, which they would go out without: a warning (#4122).
+    ``review.left_out`` counts the selected report emails that aren't sent, since a
+    waiting change takes their recipient away (#4137).
   - ``refused``: why the review or its Apply was refused, in ``text``, or by
     naming the ``change`` that they have to wait for (``continuing``: the first
     part was sent, and the notice with Continue is gone once the page is read again),
@@ -36,6 +38,7 @@
 <p id="delivery-bulk-summary">{% if review.kind == "retry_failed" %}{% translate "Each email is sent again, as answering “Send it again?” with Yes does on its own page. Codes and links that Families already received stay valid." %}{% elif review.kind == "retry_unsent" %}{% translate "The mail service never accepted these emails, so nobody gets a second copy. Each is tried again, as Try again now does on its own page. Fix what made them fail first, or they fail again." %}{% else %}{% translate "Use this only when the Google Workspace email log shows that these emails were not sent. That they are missing from the Sent folder doesn't show it." %}{% endif %}</p>
 {% if review.kind == "confirm_unsent" %}<p>{% translate "Each is recorded as failed, as answering “It was not sent” and then No does on its own page. You can send it again afterwards. An invitation or reminder can also go out again with a corrected text or Send to the rest. No address is blocked." %}</p>{% endif %}
 {% if review.change %}{% include 'stewardship/resume-change-notice.html' with wait=review.change send_now=True %}
+{% endif %}{% if review.left_out %}<p>{% blocktranslate trimmed count counter=review.left_out with number=review.left_out|number %}{{ number }} selected email is left out: a change to the report or to Users that takes its recipient off the report, or deletes it, is waiting to be applied.{% plural %}{{ number }} selected emails are left out: a change to the report or to Users that takes their recipients off the report, or deletes it, is waiting to be applied.{% endblocktranslate %}</p>
 {% endif %}{% if review.purposes %}<ul class="delivery-bulk-types">{% for purpose, count in review.purposes %}<li>{{ purpose|delivery_label }}: {{ count|number }}</li>{% endfor %}</ul>{% endif %}
 {% if review.continuing %}<p>{% translate "Continuing your last review. Evidence or reason:" %} {{ review.note }}</p>
 {% else %}<div><label for="delivery-bulk-note">{% translate "Evidence or reason, recorded on every email" %}</label>

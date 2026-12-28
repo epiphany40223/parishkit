@@ -918,7 +918,10 @@ def test_a_report_loses_a_recipient_to_a_change(monkeypatch):
     (#4129); an added recipient or another report takes nobody away."""
     from parishkit.stewardship.accounts import change_waits
     from parishkit.stewardship.reports import report_email_cohort
-    from parishkit.stewardship.reports.report_email_cohort import losing_recipients
+    from parishkit.stewardship.reports.report_email_cohort import (
+        leaving_recipients,
+        losing_recipients,
+    )
 
     def document(recipients, *users):
         """A configuration with one report, or none, and these Administrators."""
@@ -947,17 +950,20 @@ def test_a_report_loses_a_recipient_to_a_change(monkeypatch):
     group, outside = {"group": "administrators"}, {"address": "c@example.net"}
     base = document([group, outside], "a@example.org", "b@example.org")
     for changed, losing in (
-        (base, set()),
-        (document([group], "a@example.org", "b@example.org"), {"r"}),
-        (document([group, outside], "a@example.org"), {"r"}),
-        (document(None, "a@example.org", "b@example.org"), {"r"}),
+        (base, {}),
+        (document([group], "a@example.org", "b@example.org"), {"r": {"c@example.net"}}),
+        (document([group, outside], "a@example.org"), {"r": {"b@example.org"}}),
+        (
+            document(None, "a@example.org", "b@example.org"),
+            {"r": {"a@example.org", "b@example.org", "c@example.net"}},
+        ),
         (
             document(
                 [group, outside, {"address": "d@example.net"}],
                 "a@example.org",
                 "b@example.org",
             ),
-            set(),
+            {},
         ),
     ):
         documents = [base, base, changed]
@@ -968,9 +974,33 @@ def test_a_report_loses_a_recipient_to_a_change(monkeypatch):
     # In Testing nobody but the Testing recipient gets a report.
     lost = [base, document(None)]
     monkeypatch.setattr(change_waits, "queued_documents", lambda: lost)
-    assert losing_recipients() == {"r"}
+    assert set(losing_recipients()) == {"r"}
+
+    # By its own address and report, a failed email that is not tried again (#4137).
+    class Rows:
+        """Three emails: to a removed recipient, a kept one and another report's."""
+
+        @staticmethod
+        def filter(outbox_id__in):
+            """The rows of ``ReportEmailRecipient``."""
+            rows = [
+                ("removed", "b@example.org", "r"),
+                ("kept", "a@example.org", "r"),
+                ("elsewhere", "b@example.org", "s"),
+            ]
+            found = [row for row in rows if row[0] in outbox_id__in]
+            return SimpleNamespace(values_list=lambda *names: found)
+
+    monkeypatch.setattr(
+        report_email_cohort, "ReportEmailRecipient", SimpleNamespace(objects=Rows)
+    )
+    emails = ["removed", "kept", "elsewhere"]
+    removal = [base, document([group, outside], "a@example.org")]
+    monkeypatch.setattr(change_waits, "queued_documents", lambda: removal)
+    assert leaving_recipients(emails) == {"removed"}
+    assert leaving_recipients(["kept"]) == set()
     monkeypatch.setattr(report_email_cohort, "_production", lambda: False)
-    assert losing_recipients() == set()
+    assert losing_recipients() == {} and leaving_recipients(emails) == set()
     monkeypatch.setattr(report_email_cohort, "_production", lambda: True)
     monkeypatch.setattr(change_waits, "queued_documents", lambda: [])
-    assert losing_recipients() == set()
+    assert losing_recipients() == {}

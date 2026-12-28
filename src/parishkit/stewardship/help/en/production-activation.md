@@ -27,7 +27,9 @@ it tries again and repeats no work already done. Otherwise the page points to
 ## A scheduled campaign {#scheduled}
 
 A campaign confirmed before its start date follows the mail schedules from its
-start. The page says when the invitation goes out.
+start. The page says when the invitation goes out. While mail is
+[paused](page:delivery_control), it says that the invitation waits until mail is
+resumed.
 
 Until the campaign starts, **Cancel go-live** is offered while live mail
 delivery is not paused. Give a reason, then choose Apply, or choose **Keep it
@@ -36,6 +38,11 @@ scheduled**.
 Cancelling cancels the mail not yet sent and makes the campaign a Testing
 draft again, so its settings can change. Testing data deleted earlier is not
 restored, and going live again starts from Check.
+
+Emails to Ministry leaders that have not been sent are cancelled too, soon
+afterwards. The counts in the dialog leave them out. Once you have gone live,
+look at **Last emailed** on the Email leaders tab of [Users](page:users), and
+email those leaders again whose email was not sent.
 
 ## Read the counts {#counts}
 
