@@ -271,9 +271,10 @@ def test_shown_fields_are_fixed_once_the_baseline_is_issued(
             connection.cursor() as cursor,
         ):
             cursor.execute(transition.format(assignment), [form.baseline.pk])
-    with work_transaction(), connection.cursor() as cursor:
-        cursor.execute(transition.format(""), [form.baseline.pk])
-        assert cursor.rowcount == 1
+    with transaction.atomic():
+        with work_transaction(), connection.cursor() as cursor:
+            cursor.execute(transition.format(""), [form.baseline.pk])
+            assert cursor.rowcount == 1
         transaction.set_rollback(True)
 
 

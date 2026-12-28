@@ -8,7 +8,6 @@ server ended between messages, or during SMTP, is replaced, and the message
 is still recorded as sent.
 """
 
-import threading
 from uuid import uuid4
 
 import pytest
@@ -24,6 +23,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxEvent, OutboxMessage
 from parishkit.stewardship.jobs.queues import WorkQueue
 
 from . import test_family_mail_bulk_postgresql as bulk
+from .connection_cuts import backend, terminate
 from .task_logins import task_login
 from .test_family_mail_bulk_postgresql import families  # noqa: F401
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
@@ -40,13 +40,6 @@ SETTINGS = (
 )
 
 
-def backend():
-    """This thread's database session id."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_backend_pid()")
-        return cursor.fetchone()[0]
-
-
 def leftovers():
     """Session advisory locks and session-level settings this session holds."""
     with connection.cursor() as cursor:
@@ -60,28 +53,6 @@ def leftovers():
             [list(SETTINGS)],
         )
         return locks, [row[0] for row in cursor.fetchall()]
-
-
-def terminate(pid):
-    """End ``pid`` from another session, as a restart or an operator would."""
-    done = []
-
-    def run():
-        """Use this thread's own connection, then close it."""
-        try:
-            with connection.cursor() as cursor:
-                # The fixture's reconnect hook made this session the mail
-                # login; the superuser behind it ends the consumer's session.
-                cursor.execute("RESET SESSION AUTHORIZATION")
-                cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [pid])
-                done.append(cursor.fetchone()[0])
-        finally:
-            connections.close_all()
-
-    thread = threading.Thread(target=run)
-    thread.start()
-    thread.join(30)
-    assert done == [True]
 
 
 class Provider:

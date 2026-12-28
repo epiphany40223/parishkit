@@ -10,13 +10,16 @@ lets the scope and lifetime be lowered, never raised.
 import re
 
 import pytest
+from django.db import connections
 from django.test import Client
 
 from parishkit.stewardship.accounts.automation_models import AutomationSession
 from parishkit.stewardship.accounts.sessions import database_now
+from parishkit.stewardship.jobs import operational_storage
 
 from .auth_builders import signed_in, stale_sign_in
 from .automation_builders import HOST, post, start, two_admins  # noqa: F401
+from .connection_cuts import cut_at
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -50,6 +53,22 @@ def test_the_page_reviews_and_approves_a_request_in_place(auth_service, google):
     approved = approve(browser, code)
     assert approved.status_code == 200 and b"Session approved" in approved.content
     assert AutomationSession.objects.get().scope == "full"
+
+
+def test_an_approval_that_was_lost_is_not_shown_as_approved(
+    auth_service, google, monkeypatch
+):
+    """The connection ends in its last step, the alert, which may fail (#4097)."""
+    browser, _ = signed_in()
+    _, code = start(auth_service)
+    with monkeypatch.context() as patch:
+        cuts = cut_at(patch, operational_storage, "record_observation")
+        answer = approve(browser, code)
+    connections.close_all()
+    assert cuts and answer.status_code == 503, answer.content
+    assert not AutomationSession.objects.exists()
+    assert b"Session approved" in approve(browser, code).content
+    assert AutomationSession.objects.count() == 1
 
 
 def test_a_wrong_code_and_another_administrators_pairing_look_the_same(

@@ -174,7 +174,7 @@ def forget_at_go_live(actor_id):
 
     Nothing reads it any more, and it may be 28 MB in every backup. Going live never
     fails or waits because of it: a row that somebody holds is left alone, and what the
-    database refuses is logged and undone by itself.
+    database refuses is logged and undone by itself. Only a lost connection is raised.
     """
     try:
         with transaction.atomic():
@@ -194,6 +194,8 @@ def forget_at_go_live(actor_id):
                 file_fingerprint=sha256,
             )
     except DatabaseError:
+        if connection.needs_rollback:
+            raise  # The connection ended: going live is lost too (#4097).
         logger.exception("Last year's starting file is still kept after go-live.")
 
 

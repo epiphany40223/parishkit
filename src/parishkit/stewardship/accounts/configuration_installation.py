@@ -22,7 +22,10 @@ from django.db import IntegrityError, connection, transaction
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.live_end_date import EndRefusal
-from parishkit.stewardship.campaigns.work_locks import lock_current_campaign_exports
+from parishkit.stewardship.campaigns.work_locks import (
+    lock_current_campaign_exports,
+    refuse_lost_transaction,
+)
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.storage import StorageInvariantError
 
@@ -366,6 +369,8 @@ class DatabaseMaterializer:
                 )
             else:
                 refused = self._apply_or_refuse(runtime, selected)
+            # Its last step, the leader comparison, catches its own errors.
+            refuse_lost_transaction()
         return refused
 
     def _apply_or_refuse(self, runtime, selected):

@@ -15,13 +15,15 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, connection, connections, transaction
 from psycopg import sql
 
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.campaigns import leader_changes
 from parishkit.stewardship.deployment import ServiceRole
 
+from .connection_cuts import cut_at
 from .leader_builders import leader, promote_leaders
 from .response_builders import configure
 from .task_logins import task_login
@@ -200,6 +202,25 @@ def test_an_activation_records_a_leader_role_change(response_service):
     )
     assert restored.state == "applied"
     assert len(events()) == before + 1
+
+
+def test_an_activation_lost_in_the_comparison_is_not_applied(
+    response_service, monkeypatch
+):
+    """The connection ends in the activation's last step, which may fail (#4097).
+
+    Everything before it is lost too, so the installer must not go on as if
+    the settings were in force.
+    """
+    harness = response_service
+    before = started(harness)
+    active = SystemConfiguration.objects.get().active_configuration_id
+    cuts = cut_at(monkeypatch, leader_changes, "current_correlation")
+    with pytest.raises(transaction.TransactionManagementError):
+        changed(harness, {"name": "Renamed"}, ServiceRole.CONFIG_INSTALLER)
+    connections.close_all()
+    assert cuts and len(events()) == before
+    assert SystemConfiguration.objects.get().active_configuration_id == active
 
 
 def test_a_failed_comparison_never_fails_the_promotion(

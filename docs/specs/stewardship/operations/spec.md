@@ -2287,6 +2287,20 @@ since #639), so a PostgreSQL restart costs a reconnect, not a failed or
 uncertain message. TCP keepalives on the mail login's connections let the host notice
 a dead peer on an idle one.
 
+If the database drops out while an outcome is being recorded, the consumer
+still holds the mail service's answer. It tries again once a second for up to
+30 seconds, with no lock held and nothing sent again (#4097). That is longer
+than a restart of PostgreSQL normally takes, and shorter than what is left of
+the claim: about 40 seconds of a single Task's 60-second lease, and at least
+30 of a batch's 240. It also fits the 90 seconds of the liveness probe. The
+first loss leaves one WARNING in the process log (`task_failed`). An outcome
+that still can't be recorded is recovered as `delivery_unknown`, as after a
+crash. The same holds for every email the site sends, test emails included,
+and for Slack alerts. A test email's answer counts only until its own
+deadline, 30 seconds after its submission; stored later, it is
+`delivery_unknown`. The Slack test of the setup wizard and the mailbox check
+of a halted sender don't wait: whoever asked for one asks again.
+
 Operators should expect:
 
 - **Connection count.** At rest, `pg_stat_activity` shows two idle sessions
