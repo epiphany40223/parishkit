@@ -259,6 +259,44 @@ test `tests/stewardship/test_fixture_calendar.py` fails once the real date is
 within a year of the earliest shifted date; shift the timeline by another 28
 years then, as described in `tests/stewardship/fixture_calendar.py`.
 
+## Emptying the tables after a test
+
+A transactional test's rows are removed after it. Django does that with one
+`TRUNCATE` of all 260 or so tables, which gives each table and each of its
+indexes a new file, whether or not it held a row. That was three quarters of a
+test's teardown ([#4125](https://github.com/epiphany40223/parishkit/issues/4125)).
+`tests/stewardship/database/quick_flush.py` deletes the rows of only the tables
+that hold any instead. Deleted rows stay in the files, so a read without
+`ORDER BY` can return rows in another order than before: if a test fails by chance
+on their order, order the read. Otherwise the next test finds what `TRUNCATE`
+would leave:
+
+- It takes the same lock on every table, so a connection that a test leaked in
+  the middle of a write still makes the flush wait. It sets no time limit, as
+  there was none; a flush that can't end shows in the stack dump described above.
+- Triggers and foreign keys are off for its deletes, sequences keep their
+  numbers, and the sizes that `ANALYZE` recorded and this session's plans are
+  forgotten. A test that asserts a plan runs `ANALYZE` after its fill
+  (`plan_work.analyze_all`).
+- It truncates every table, as before, once their files (with the rows deleted
+  earlier) pass a limit, or a test ran `VACUUM` on one of them.
+- Autovacuum is off on the test server: the deleted rows would give it work once a
+  minute, in the middle of a test. The session sets this with `ALTER SYSTEM`, and
+  only on a loopback server that holds no database but the tests' own; otherwise
+  a `Test database:` line says that it is left as it is.
+
+A test that asks for `reset_sequences` or `available_apps` gets Django's own
+statement. Two environment variables help to check it:
+
+- `PARISHKIT_DB_QUICK_FLUSH=0` always truncates and leaves autovacuum on. Use it
+  to see whether a failure has to do with the flush.
+- `PARISHKIT_DB_FLUSH_PROOF=1` checks after each flush that every table is empty
+  and no sequence moved, and errors the teardown otherwise. Use it after a
+  change to the flush.
+
+In CI, add the variable to the `env:` of the step that runs the database
+partitions.
+
 ## Prepared database snapshots
 
 Some fixtures take 12 to 22 s per test in CI to build the same state, such as a

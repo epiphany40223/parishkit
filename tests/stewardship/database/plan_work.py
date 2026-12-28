@@ -158,7 +158,7 @@ def analyze_all():
     to analyze them. Row counts taken after this do not depend on that race.
 
     Call it after a bulk fill and before the first measured or timed query,
-    not just before a plan assertion. A transactional test's flush truncates
+    not just before a plan assertion. A transactional test's flush empties
     the tables but keeps the column statistics an earlier test's ANALYZE
     recorded, so a later test can plan against another campaign's values:
     estimating one row for its own campaign, the planner re-aggregates a

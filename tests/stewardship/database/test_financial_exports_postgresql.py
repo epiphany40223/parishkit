@@ -163,9 +163,9 @@ def test_complete_capture_is_the_whole_result_with_proven_money(
     stored = FinancialExportSnapshot.objects.get(pk=filtered.financial_snapshot_id)
     assert stored.document["summary"]["families"] == 2
     contexts = list(
-        AuditContext.objects.filter(event__event_type="export_requested").values_list(
-            "context", flat=True
-        )
+        AuditContext.objects.filter(event__event_type="export_requested")
+        .order_by("event__created_at")
+        .values_list("context", flat=True)
     )
     assert [context["count"] for context in contexts] == [3, 2]
     assert "1234" not in str(contexts) and "Zeta" not in str(contexts)
