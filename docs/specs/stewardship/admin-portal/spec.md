@@ -7546,7 +7546,8 @@ while shut:
 **The whole text.** Two quiet buttons stand after the form on Pages and emails:
 
 - **Reset to the default text** (or **Start from the default text**) fills in
-  the default, unsaved. While the form holds typing it asks first, "Replace
+  this release's default, unsaved, also where the saved text is an
+  [earlier default](../data/spec.md#content-and-email-templates). While the form holds typing it asks first, "Replace
   what you have typed?", with **Keep what I typed** taking focus.
 - **Delete this email**, or **Remove this page's text** on a page, is a form of
   its own that posts only the removal, never what was typed or the banner

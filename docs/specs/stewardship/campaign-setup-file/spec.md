@@ -167,7 +167,7 @@ the invitations and the reminders, each in the order they were written.
 | `key` | Unique: `page.SLOT`, `email.confirmation`, `email.initial.N` or `email.reminder.N`, with `N` from 1 |
 | `kind`, `slot` | As in [content records](../data/spec.md#content-and-email-templates); an own page's slot is `own_ID` |
 | `removed` | True when this campaign could show the page but its text was taken away. The entry then ends here, and the new site has no text there either: the Closing page is skipped this way |
-| `default` | True when the text is still a built-in default. The entry then ends here, and the new site uses its own release's default |
+| `default` | True when the text is still a built-in default, of this release or an [earlier one](../data/spec.md#content-and-email-templates). The entry then ends here, and the new site uses its own release's default |
 | `subject` | An email's subject; null for a page |
 | `html`, `text` | The two bodies, with their placeholders |
 

@@ -14,7 +14,10 @@ from parishkit.stewardship.accounts import campaign_setup_create as create
 from parishkit.stewardship.accounts import families_choice
 from parishkit.stewardship.accounts.campaign_setup_compare import compare
 from parishkit.stewardship.accounts.campaign_setup_reader import logo, read, refit
+from parishkit.stewardship.accounts.content_defaults import RETIRED_EMAILS
+from parishkit.stewardship.accounts.content_forms import default_values
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP
+from parishkit.stewardship.web.content import prepare_content
 from parishkit.stewardship.web.refusals import UserFacingStale
 
 from .browser.campaign_setup_upload_components import CHANGED, SAME, example, packed
@@ -295,6 +298,46 @@ def test_a_schedule_finds_its_email(no_files):
     }
     for schedule in example()["schedules"]:
         assert create.text_id(TARGET, schedule["text"]) in records
+
+
+def test_an_untouched_email_gets_this_release_s_words_and_an_edited_one_its_own(
+    no_files,
+):
+    """The file says of an untouched email only that it is one, whatever release
+    wrote it, so the new site starts with its own default; words that a person
+    wrote come along as they are (#4071)."""
+
+    def one_untouched(document):
+        """The confirmation is untouched; the invitation has last year's words."""
+        for entry in document["texts"]:
+            if entry["key"] == "email.confirmation":
+                for name in ("subject", "html", "text"):
+                    entry.pop(name, None)
+                entry["default"] = True
+            elif entry["key"] == "email.initial.1":
+                old = RETIRED_EMAILS["initial"][-1]
+                html = old.html.replace("In gratitude", "With thanks")
+                prepared = prepare_content(html)
+                entry |= {
+                    "default": False,
+                    "subject": old.subject,
+                    "html": prepared.html,
+                    "text": prepared.text,
+                }
+
+    emails = {
+        row["values"]["slot"]: row["values"]
+        for row in drafted(checked(one_untouched)).patch
+        if row["section"] == "content" and row["values"]["kind"] == "email"
+    }
+    assert emails["confirmation"] == default_values(
+        "email", "confirmation", campaign_id=TARGET
+    )
+    for part in ("html", "text"):
+        assert "To change an answer, open the link" in emails["confirmation"][part]
+        assert "If the link above doesn’t work" in emails["initial"][part]
+        assert "With thanks" in emails["initial"][part]
+        assert "forward this email" not in emails["initial"][part]
 
 
 def test_emails_keep_the_order_they_were_written_in():
