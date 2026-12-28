@@ -15801,7 +15801,10 @@ server?" (ADM-35):
   from the `stewardship_backup_run` record.
 - **Off-site copy:** when the newest off-site copy to Google Drive finished
   and whether the newest attempt failed, from the
-  `stewardship_backup_upload` record. When off-site
+  `stewardship_backup_upload` record. While the newest backup has no copy on
+  record there, because it is still to come or was stopped, the line says that it is not copied off-site yet, never that it was
+  ([#4116](https://github.com/epiphany40223/parishkit/issues/4116)); so do the
+  backup's settings page and Finish the campaign. When off-site
   copies are not set up, the setup page is linked, as the list below says.
 - **Problems:** the open `backup_rpo_breach`, `backup_offsite_failed` and
   `backup_key_changed` incidents are the tile's problems, as below.

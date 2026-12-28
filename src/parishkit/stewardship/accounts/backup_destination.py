@@ -6,7 +6,7 @@ checks that the Google Workspace credential installer completes.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.db import IntegrityError, transaction
 from django.utils.translation import gettext_lazy as _
@@ -14,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.backup_drive import PROBE_WAIT, DriveFailure
 from parishkit.stewardship.jobs.backup_models import (
     BackupDriveProbe,
+    BackupRun,
     BackupUpload,
     failed_recent_set,
 )
@@ -29,7 +30,7 @@ PROBE_SHOWN_FOR = timedelta(minutes=10)
 class OffsiteStatus:
     """The newest off-site copy outcome, in plain language."""
 
-    kind: str  # "uploaded", "failed", "disabled" or "none"
+    kind: str  # "uploaded", "waiting", "failed", "disabled" or "none"
     message: str
     at: datetime | None
     last_copy_at: datetime | None
@@ -37,6 +38,18 @@ class OffsiteStatus:
     # The folder the newest outcome is about, which the Administrator may
     # have changed since; None for "disabled" and "none".
     folder_id: str | None = None
+
+
+def _newest_run_waits():
+    """Whether the newest backup's set has no copy on record. The set's name
+    tells it, which is the run's start: the web role may not read a digest, and
+    an earlier set's copy may end after a later backup (``backup_health``)."""
+    runs = BackupRun.objects.order_by("-completed_at")
+    started = runs.values_list("started_at", flat=True).first()
+    if started is None:
+        return False
+    name = started.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return not BackupUpload.objects.filter(state="uploaded", set_name=name).exists()
 
 
 def offsite_status():
@@ -61,19 +74,30 @@ def offsite_status():
             None,
         )
     if newest.state == "uploaded" and (older := failed_recent_set()) is not None:
-        # The newest set is off-site but an older one in the copy's window
+        # A later set is off-site but an older one in the copy's window
         # is not; the page must not read as all clear.
         return OffsiteStatus(
             "failed",
-            _(
-                "The newest backup was copied, but the earlier backup "
-                "%(set)s was not. %(reason)s"
-            )
+            _("A later backup was copied, but the backup %(set)s was not. %(reason)s")
             % {
                 "set": older.set_name,
                 "reason": DriveFailure(older.failure_kind).message,
             },
             older.created_at,
+            last_copy_at,
+            set_name,
+            newest.folder_id,
+        )
+    if newest.state == "uploaded" and _newest_run_waits():
+        # The newest outcome is an earlier backup's: a copy that was stopped,
+        # or is still to come, leaves no outcome (#4116).
+        return OffsiteStatus(
+            "waiting",
+            _(
+                "The newest backup is not copied off-site yet. This usually takes a "
+                "few minutes."
+            ),
+            None,
             last_copy_at,
             set_name,
             newest.folder_id,
