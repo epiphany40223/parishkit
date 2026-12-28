@@ -7171,6 +7171,9 @@ switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
 sent: Families who already got it are not sent it again. A schedule whose
 send failed for every Family stays with the others, since nobody got it.
+The section says that the change waits while an email of one of them is still
+being sent or marked Not sure it arrived. After Apply, Change status
+[says so too](../ui-conventions/spec.md#review-apply-and-change-status).
 When the new text of an email whose send time has passed goes out to the
 Families still owed it, the review
 [says so first](#a-send-time-already-past).

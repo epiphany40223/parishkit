@@ -65,6 +65,7 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_create_views import created_campaign_refresh
+from .change_waits import mail_wait
 from .configuration_request_reads import (
     change_receipt,
     ministries_line,
@@ -501,6 +502,11 @@ def configuration_request(request, request_id):
                     "cancel_reason": cancel_reason,
                     "cancel_limit": live_end_date.REASON_LIMIT,
                     "cancel_limit_text": f"{live_end_date.REASON_LIMIT:,}",
+                    # The emails that hold the change, or the change before
+                    # it, and whether this reader may settle emails and
+                    # pause mail, as those pages ask (#4055).
+                    "mail_wait": mail_wait(receipt, principal.identity),
+                    "may_settle": allows(principal, Capability.BACKGROUND_WORK),
                     "refresh_key": created_campaign_refresh(receipt),
                     # What it did to the campaign's Ministries (#4054).
                     "ministries": ministries_line(receipt),

@@ -49,6 +49,10 @@ the text it used. Schedules that send the email switch to the new text.
 Families who already got it don't get it again, and a
 [stopped send](help:mail-queue#stop) stays stopped.
 
+The change waits while an email it affects is still being sent, or is marked
+[Not sure it arrived](help:glossary#not-sure).
+[Change status](help:change-status) says so.
+
 If the email's send time has passed, the new text goes out to every Family
 still owed it, such as one whose email failed. The review says so, and when:
 usually right after you apply it. It can't be recalled.

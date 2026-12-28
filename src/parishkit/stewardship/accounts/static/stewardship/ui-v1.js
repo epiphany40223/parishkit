@@ -7463,8 +7463,10 @@
     level: refusalLevel(response.status),
     text: refusalMarkup(text) || refusalText(response.status, text),
   });
-  // A change's status page: {state, text} from its data-live-status region
-  // (and ministries, the names an applied change removed and added, or ""),
+  // A change's status page: {state, text, ministries, wait} from its
+  // data-live-status region (``ministries``: the names an applied change
+  // removed and added; ``wait``: why it is not applied yet, change-wait.html;
+  // each or ""),
   // or null for any other page (the change needed no waiting). A region without
   // a state is no change's: a page may watch something else (Updates, #3214).
   const changeStatus = (text) => {
@@ -7476,8 +7478,11 @@
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
         .map((node) => node.textContent).join(" ")),
       ministries: squeeze(region.querySelector("[data-change-ministries]")?.textContent || ""),
+      wait: squeeze(region.querySelector("[data-change-wait]")?.textContent || ""),
     };
   };
+  // ``text`` ("saved but not applied yet") and the reason, when one is known.
+  const withWait = (text, status) => (status.wait ? `${text} ${status.wait}` : text);
   const readPage = async (url, init) => {
     const response = await fetch(url, {...init, credentials: "same-origin",
       headers: inPlaceHeaders(init?.headers)});
@@ -7633,7 +7638,8 @@
       unfollowed ? null : changeStatus(answer.text));
     if (state.left) return false;
     if (outcome === "waiting") {
-      refuseConfirm(state, CONFIRM_WAITING, {href: statusUrl, text: "See the change's status"});
+      refuseConfirm(state, {level: CONFIRM_WAITING.level, text: withWait(CONFIRM_WAITING.text, status)},
+        {href: statusUrl, text: "See the change's status"});
       return false;
     }
     if (outcome === "unread") {
@@ -8978,7 +8984,7 @@
     const settled = await settleChange(statusUrl, status);
     status = settled.status;
     if (settled.outcome === "waiting") {
-      await keep("Your change is saved but not applied yet.", statusLink, REFUSAL_WARNING);
+      await keep(withWait("Your change is saved but not applied yet.", status), statusLink, REFUSAL_WARNING);
       return;
     }
     if (settled.outcome === "unread") {
