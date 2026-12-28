@@ -51,6 +51,8 @@ If you aren't sure, send the code only to an email address or phone number under
 - **"My code doesn't work":** read it out again. It has eight letters, never I,
   L or O. If the page says that codes are paused, the code is fine:
   [what to do then](help:families-and-codes#paused).
+- **"It says my browser is too old", or asks for JavaScript:** choose **Open
+  form** and fill in the form together.
 - **"Did you get my answers?":** look at Submitted on the Timeline. If it says
   Not yet, they still have to choose Submit on the form's last page.
 - **"It signed me out":** it does after Submit, an hour without activity, or

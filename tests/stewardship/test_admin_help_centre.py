@@ -366,6 +366,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Set up Stewardship",
         "Timeline",
         "Users",
+        "When something goes wrong",
     )
     for actor in EVERYONE:
         titles = {

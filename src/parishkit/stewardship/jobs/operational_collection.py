@@ -50,6 +50,7 @@ from .update_health import (
     observe_update_checks,
     observe_update_failure,
 )
+from .update_runs import record_update_runs
 from .web_health import needs_web_observation, observe_web_health
 
 TASK_TYPE = "operational_collect"
@@ -288,6 +289,7 @@ def _execute(execution, read_disk):
             ("submit_health_check", observe_submit_health),
             ("update_health_check", observe_update_failure),
             ("update_health_check", observe_update_checks),
+            ("update_health_check", record_update_runs),
             ("disk_health_check", partial(observe_disk, *disk)),
             ("due_work_health_check", end_finished_cleanup),
             # Last: what a check above has ended is not told again.

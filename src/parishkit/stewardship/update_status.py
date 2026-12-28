@@ -1,12 +1,13 @@
-"""What the server's updater last reported (#3553): Admin Home's updates line
-and the two alerts about updates (``jobs.update_health``).
+"""What the server's updater last reported (#3553): Admin Home's updates line,
+the two alerts about updates (``jobs.update_health``) and the runs that System
+logs keeps (``runs``, ``jobs.update_runs``).
 
 The updater (``parishkit-stewardship-update``, which runs on the server as
 root) writes one small JSON file (the host-tooling spec, HT-R-031). Its
 directory, which holds nothing else, is mounted read-only into ``web`` and
 ``worker`` (``runtime_topology``); ``read`` reads the file once for each Home,
 once for each System health page and each of its polls, and once a minute for
-each of the worker's two checks.
+each of the worker's checks.
 
 The file may come from another release's updater, so ``read`` trusts nothing
 about it: not that it is there, a plain file, small, JSON, or of the fields
@@ -60,6 +61,8 @@ STOPPED = frozenset({"refused", "abandoned", "interrupted"})
 # The outcome of the mark that ``--record-running`` leaves on a release that
 # ran and that a person went back from (*Proposed, #3835*): no failure.
 WENT_BACK = "rolled back from"
+# That of a mark on a release whose update failed and was undone by the updater.
+UNDONE = "rolled back"
 # A stuck update (*Proposed, #3628*; the Administrator's answers 2 and 3 on
 # #3622): this many nights in a row put off because the site was busy (the
 # updater counts a night once its window has ended), or no answer from the
@@ -71,8 +74,20 @@ PUT_OFF_NIGHTS = 3
 NEXT_DAY = timedelta(hours=20)
 # The longest a release may still have to wait for its age (P-4).
 LONGEST_WAIT = timedelta(days=update_policy.MOST_DAYS) + AHEAD
-RELEASE = re.compile(r"stewardship-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})", re.ASCII)
+NUMBER = r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"
+RELEASE = re.compile(rf"stewardship-v({NUMBER})", re.ASCII)
 STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
+# How the updater writes a time.
+TIME = "%Y-%m-%dT%H:%M:%SZ"
+# What System logs keeps of a run (``Run``, *Proposed, #3214*), by the names its
+# audit record has them under: a pattern each, which the database holds too
+# (``stewardship_context_action_v1``); a test compares the two.
+RUN_FIELDS = {
+    "update_from": NUMBER,
+    "update_to": NUMBER,
+    "update_step": STEP.pattern,
+    "update_time": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
+}
 # Where the updater had its settings from (P-9): the portal's file; its own copy
 # of the last good one, for a file that is lost or damaged; or its default.
 SOURCES = frozenset({"file", "last good copy", "default"})
@@ -119,6 +134,42 @@ class Available(NamedTuple):
     version: str
     found: datetime
     not_before: datetime | None = None
+
+
+class Run(NamedTuple):
+    """One thing the updater reported that System logs keeps (*Proposed, #3214*):
+    its ``kind``, its time ``at``, the versions it went ``before`` and ``after``,
+    and the ``step`` it stopped at, each None when the file does not say.
+    ``worked`` is when a check last worked, for a run that only says that the
+    site is held (``jobs.update_runs``); no record has it. The kinds:
+
+    - "installed": this site's version was installed;
+    - "rolled_back": an update failed, and the updater put the version back;
+    - "unsettled": one did not finish, and a person must settle it ("held" in
+      ``Trouble``; System logs keeps that word for the campaign's hold);
+    - "failed": one did not finish, and no more is known;
+    - "stopped": a run that was to install one stopped, and the version stayed;
+    - "went_back": a person went back from a version (``RolledBack``)."""
+
+    kind: str
+    at: datetime
+    before: str | None = None
+    after: str | None = None
+    step: str | None = None
+    worked: datetime | None = None
+
+    def fields(self):
+        """What its audit record holds (``RUN_FIELDS``). ``strftime`` is not used:
+        on Linux it writes a year before 1000 without its zeros, which the record's
+        check refuses."""
+        time = self.at.replace(tzinfo=None).isoformat(timespec="seconds")
+        values = {
+            "update_from": self.before,
+            "update_to": self.after,
+            "update_step": self.step,
+            "update_time": f"{time}Z",
+        }
+        return {name: value for name, value in values.items() if value is not None}
 
 
 class InUse(NamedTuple):
@@ -175,6 +226,65 @@ def read(now, path=None):
         return Updates("missing")
     except (OSError, ValueError, RecursionError):
         return Updates("unreadable", trouble=Trouble("unreadable"))
+
+
+def runs(now, path=None):
+    """What the file tells of at ``now`` that System logs keeps, as ``Run``s,
+    oldest first; none for a file that ``read`` could not use. Never raises.
+
+    The file holds the last update, the last check and one mark, so at most
+    three. A run that had nothing to install, or was put off, is none."""
+    try:
+        fields = json.loads(_content(path or FILE))
+        found = _updates(fields, now)
+    except (OSError, ValueError, RecursionError):
+        return ()
+    if found.state != "known":
+        return ()
+    told = [_last_run(fields, found), _stopped_run(fields, found, now)]
+    if back := found.rolled_back:
+        told.append(Run("went_back", back.at, back.version, VERSION))
+    # One dated ahead is from a clock put back: told once that time has come.
+    told = [run for run in told if run and run.at - now <= AHEAD]
+    return tuple(sorted(told, key=lambda run: run.at))
+
+
+def _last_run(fields, found):
+    """The ``Run`` of the file's last update, or None: for none, or for one that
+    says it installed a version that this site does not run."""
+    if found.updated is None:
+        return None
+    update, mark = fields["last_update"], fields.get("failed") or {}
+    before, after = (_version(update.get(name)) for name in ("from", "to"))
+    if found.done:
+        done = Run("installed", found.updated, before, after)
+        return done if after == VERSION else None
+    kind = "failed"
+    if fields["held_for_person"]:
+        kind = "unsettled"
+    elif mark.get("outcome") == UNDONE and mark.get("release") == update.get("to"):
+        kind = "rolled_back"
+    return Run(kind, found.updated, before, after, _step(update.get("step")))
+
+
+def _stopped_run(fields, found, now):
+    """The ``Run`` of a last check that was to install and could not, or None.
+    One of the last update's own time is that update's run. While the site is
+    held, it may be all that tells of an update cut short by a power cut.
+
+    The release it names may be the one that runs: an update that finished, but
+    whose record could not be removed. That one was installed, so it is left out."""
+    result = fields["last_check"]["result"]
+    if result not in STOPPED | {"failed"} or found.checked == found.updated:
+        return None
+    waiting = fields.get("waiting")
+    after = _version(waiting.get("release")) if isinstance(waiting, dict) else None
+    after = None if after == VERSION else after
+    if not fields["held_for_person"]:
+        return Run("stopped", found.checked, after=after)
+    since, worked = _since(fields, found.checked, now)
+    worked = since if worked else None
+    return Run("unsettled", found.checked, after=after, worked=worked)
 
 
 def _content(path):
@@ -410,10 +520,13 @@ def _marked(mark):
         return None, None
     if mark.get("outcome") == WENT_BACK:
         return None, RolledBack(at, version)
-    step = mark.get("step")
-    word = isinstance(step, str) and STEP.fullmatch(step)
-    step = step.replace("_", " ") if word else None
-    return Trouble("failed", at, version, step), None
+    step = _step(mark.get("step"))
+    return Trouble("failed", at, version, step and step.replace("_", " ")), None
+
+
+def _step(value):
+    """A step's name if it is a plain word (``STEP``), else None."""
+    return value if isinstance(value, str) and STEP.fullmatch(value) else None
 
 
 def _typed(value, kind):
@@ -425,7 +538,7 @@ def _typed(value, kind):
 
 def _time(value):
     """A time as the updater writes it, in UTC to the second."""
-    moment = datetime.strptime(_typed(value, str), "%Y-%m-%dT%H:%M:%SZ")
+    moment = datetime.strptime(_typed(value, str), TIME)
     return moment.replace(tzinfo=UTC)
 
 

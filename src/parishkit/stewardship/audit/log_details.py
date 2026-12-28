@@ -768,6 +768,37 @@ def update_settings(context):
     return _("Changed: %(facts)s.") % {"facts": "; ".join(facts)}
 
 
+def update_run(event, context):
+    """What a run of the server's updater did (#3214), with its versions; None for
+    any other record, or for one without the versions its sentence names."""
+    if type(context) is not dict:
+        return None
+    before, after = (context.get(name) for name in ("update_from", "update_to"))
+    versions = {"before": before, "after": after}
+    if event == "server_update_stopped" and after:
+        return _("Version %(after)s was not installed.") % versions
+    if not before or not after:
+        return None
+    if event == "server_update_installed":
+        return _("Updated from version %(before)s to %(after)s.") % versions
+    if event == "server_update_went_back":
+        return _("Put back from version %(before)s to %(after)s.") % versions
+    if event == "server_update_rolled_back":
+        text = _(
+            "The update from version %(before)s to %(after)s failed, so this site "
+            "went on with %(before)s."
+        )
+    elif event in ("server_update_unsettled", "server_update_failed"):
+        text = _("The update from version %(before)s to %(after)s did not finish.")
+    else:
+        return None
+    step = context.get("update_step")
+    if step:
+        stopped = _("It stopped at the step “%(step)s”.") % {"step": _words(step)}
+        return f"{text % versions} {stopped}"
+    return text % versions
+
+
 def explain(schema, context):
     """The plain-language detail of one operational entry, or None.
 

@@ -893,6 +893,9 @@ FROZEN = {
     "0286_family_search_words.sql": (
         "770596524803d846390d3a249f330bc90b1437fb3ddbbd95b45ad9756e7284fb"
     ),
+    "0287_update_run_audit.sql": (
+        "17921d19deb51548c80d2338bbae7de8108a2e8a4abdabd27919644d8e503b97"
+    ),
 }
 
 

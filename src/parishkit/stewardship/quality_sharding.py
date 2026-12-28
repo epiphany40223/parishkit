@@ -576,6 +576,7 @@ MODULE_SECONDS = {
     "test_timeline_reviews_postgresql.py": 5,
     "test_timeout_logging_postgresql.py": 1,
     "test_unattributed_giving_postgresql.py": 1,
+    "test_update_runs_postgresql.py": 1,
     "test_update_settings_postgresql.py": 1,
     "test_wide_menu_logo_postgresql.py": 1,
     "test_withdrawal_postgresql.py": 6,

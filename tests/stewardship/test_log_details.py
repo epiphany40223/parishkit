@@ -4,7 +4,12 @@ from uuid import UUID
 
 import pytest
 
-from parishkit.stewardship.audit.log_details import duration, explain, update_settings
+from parishkit.stewardship.audit.log_details import (
+    duration,
+    explain,
+    update_run,
+    update_settings,
+)
 from parishkit.stewardship.audit.log_rows import operational_row
 from parishkit.stewardship.audit.schemas import (
     FAILURES,
@@ -458,3 +463,38 @@ def test_a_change_of_the_update_settings_says_what_was_and_is():
     assert "Start between: any time of day, America/New_York;" in said
     for other in (None, {}, {"update_settings": "off"}, {"outcome": "changed"}):
         assert update_settings(other) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "said"),
+    [
+        ("installed", "Updated from version 1.60.0 to 1.61.0."),
+        ("went_back", "Put back from version 1.60.0 to 1.61.0."),
+        (
+            "rolled_back",
+            "The update from version 1.60.0 to 1.61.0 failed, so this site went on "
+            "with 1.60.0. It stopped at the step “start background”.",
+        ),
+        (
+            "unsettled",
+            "The update from version 1.60.0 to 1.61.0 did not finish. It stopped at "
+            "the step “start background”.",
+        ),
+        (
+            "failed",
+            "The update from version 1.60.0 to 1.61.0 did not finish. It stopped at "
+            "the step “start background”.",
+        ),
+        ("stopped", "Version 1.61.0 was not installed."),
+    ],
+)
+def test_a_run_of_the_updater_says_its_versions(kind, said):
+    """In a sentence (#3214), which is left out without the versions it names."""
+    event = f"server_update_{kind}"
+    context = {"update_from": "1.60.0", "update_to": "1.61.0"}
+    if kind not in ("installed", "went_back", "stopped"):
+        context["update_step"] = "start_background"
+    assert update_run(event, context) == said
+    for other in (None, {}, {"update_from": "1.60.0"}):
+        assert update_run(event, other) is None
+    assert update_run("update_settings_changed", context) is None

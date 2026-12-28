@@ -787,8 +787,12 @@ its own source IP is limited and clears only that IP/code-pair failure counter.
 Every unsuccessful eight-letter candidate, including one containing `I`, `L`,
 or `O`, consumes both applicable failure counters. A server request with the
 wrong length or nonletter input consumes the per-IP counter but has no
-code-fingerprint counter; ordinary browser validation rejects that format
-before submission.
+code-fingerprint counter. Ordinary browser validation rejects that format
+before submission: the sign-in page's code field has a `pattern` that takes
+exactly what the server takes, eight ASCII letters in either case with ASCII
+spaces and hyphens anywhere, so it needs no script and says nothing about
+whether a code exists
+([#4048](https://github.com/epiphany40223/parishkit/issues/4048)).
 
 The larger per-IP allowance accommodates different Families sharing parish
 Wi-Fi or another network egress address. Those Families still share the IP

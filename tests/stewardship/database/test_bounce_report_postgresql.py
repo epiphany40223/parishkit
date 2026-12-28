@@ -414,6 +414,10 @@ def test_the_page_reports_in_place_with_csrf(scenario, google):
         page = browser.get(path)
         assert page.status_code == 200
         assert b'id="bounce-report"' in page.content
+        # Which bounces to report, and which not (#4050).
+        assert b"Don't report a full mailbox: it may work again." in page.content
+        assert b"Don't report blocked, spam or policy either" in page.content
+        assert b'aria-describedby="bounce-which bounce-address-tip"' in page.content
         assert f'<option value="{ADDRESS}">'.encode() in page.content
         # The Family's only address is offered, so the page warns first.
         assert b'id="bounce-last"' in page.content

@@ -197,6 +197,25 @@ def test_the_closing_notice_is_in_a_page_that_can_live_into_the_close(closes_at)
     assert html.index(slot) < html.index('id="family-title"')
 
 
+@pytest.mark.parametrize(
+    ("phone", "assisted", "shown"),
+    [("+12025550100", False, True), ("", False, False), ("+12025550100", True, False)],
+)
+def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted, shown):
+    """#4048: plain words in both notices, with a number only, and not for
+    Staff, who are the parish office. No empty paragraph is left."""
+    html = page(parish_phone=phone, assisted=assisted)
+    call = (
+        "<p>Or call the parish office at +1 (202) 555-0100, and they can fill in "
+        "the form with you.</p>"
+    )
+    script = html[html.index("<noscript>") : html.index("</noscript>")]
+    old = html[html.index('id="browser-unsupported"') : html.index("session-expired")]
+    for notice, words in ((script, "reload this page."), (old, "device or browser.")):
+        assert words + "</p>" + (call if shown else "") + "</div>" in notice
+    assert html.count("fill in the form with you") == (2 if shown else 0)
+
+
 @pytest.mark.parametrize("assisted", [False, True])
 @pytest.mark.parametrize("phone", ["+12025550100", ""])
 def test_the_ended_screens_words_when_the_campaign_has_closed(phone, assisted):

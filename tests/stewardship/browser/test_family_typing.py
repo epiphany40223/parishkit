@@ -13,7 +13,7 @@ import pytest
 from ..test_financial_answers import CHECK, OTHER
 from .test_family_financial import financial_form
 from .test_family_ministry import begin
-from .test_family_response import expect, show
+from .test_family_response import expect, prepare, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -303,3 +303,19 @@ def test_the_kept_height_ends_with_the_page_and_never_reaches_review(
     page.get_by_role("button", name="Next", exact=True).click()
     expect(page.get_by_role("button", name="Submit to Sample Parish")).to_be_visible()
     assert page.evaluate(KEPT_HEIGHT) == ""
+
+
+def test_a_phone_does_not_correct_names_and_addresses(phone, component_origin):
+    """#4048: no correction in a Member's names and email, nor capitals and
+    spelling marks in the email; ordinary words keep them."""
+    prepare(phone, component_origin)
+    expect(phone.locator(".family-nav")).to_be_visible()
+    kept = phone.locator("[id^=member-]:is(input, textarea)").evaluate_all(
+        """fields => Object.fromEntries(fields.map((field) => [
+          field.id.replace(/^member-\\d+-/, ""),
+          ["autocorrect", "autocapitalize", "spellcheck"].map(
+            (name) => field.getAttribute(name))]))"""
+    )
+    assert kept["first_name"] == kept["last_name"] == ["off", None, None]
+    assert kept["email"] == ["off", "none", "false"]
+    assert kept["birth_date"] == [None, None, None]

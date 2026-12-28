@@ -491,8 +491,9 @@ describes how Stewardship uses the relay.
 7. Select **Save**.
 8. **Keep copies in the Sent folder.** Mail sent through the relay is
    stored in the sending mailbox only when comprehensive mail storage is
-   on. Stewardship's runbooks rely on those copies, for example to settle
-   an email marked **Not sure it arrived**. Go to **Menu** → **Apps** →
+   on. Stewardship's runbooks use those copies, for example to settle
+   an email marked **Not sure it arrived**: a copy shows that it was sent,
+   but a missing one doesn't show that it wasn't. Go to **Menu** → **Apps** →
    **Google Workspace** → **Gmail** → **Compliance**, select the top-level
    organization (or the one that holds the delegated mailbox), scroll to
    **Comprehensive mail storage**, check **Ensure that a copy of all sent

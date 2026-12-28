@@ -362,6 +362,8 @@ def test_what_to_check_names_where_it_was_sent_and_when():
         text
     )
     assert re.search(r'sent around <time datetime="[^"]+" data-local-instant>', html)
+    # The mailbox may keep no copies, so a missing one proves nothing.
+    assert "No copy there doesn't show that it wasn't: only the email log" in text
     # The resend waits with the paused mail, which its answer says.
     assert "the new copy waits with the paused mail" in text
 

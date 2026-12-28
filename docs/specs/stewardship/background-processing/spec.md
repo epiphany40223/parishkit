@@ -2348,7 +2348,9 @@ tools (see the [intro spec](../../intro/spec.md)).
   "Require TLS encryption". Google says a change can take up to 24 hours
   to apply. Comprehensive mail storage must also be on, or relayed mail is
   not kept in the delegated mailbox's Sent folder, which the runbooks use
-  to settle uncertain deliveries.
+  to settle uncertain deliveries. Nothing in the product checks that
+  setting, so a copy there shows that an email was sent, but a missing copy
+  never shows that it wasn't: only the Google Workspace email log does.
 - **Limits.** The relay lets one sending user reach 10,000 recipients per
   rolling 24 hours and takes at most 100 recipients in one SMTP
   transaction. Each message is its own transaction, and a message has at
@@ -4331,6 +4333,58 @@ need wake intake:
   successful check. If the site itself was down for more than six hours,
   its worker must first have seen the old check for a day, so that coming
   back alerts nobody before the updater has had its turn.
+
+**Update runs in System logs** (*Proposed*,
+[#3214](https://github.com/epiphany40223/parishkit/issues/3214);
+`jobs/update_runs.py`). The same intake records what the file says the updater
+did, as an audit event with the system as actor
+([data](../data/spec.md#job-outbox-and-audit-records)), so that an office
+can see later what happened in a night: the versions, the step an update stopped
+at, and when. The updater cannot: it has no database login, and the site is
+down while it works.
+
+| Event | Recorded when |
+|---|---|
+| `server_update_installed` | an update went in, and this site runs its version |
+| `server_update_rolled_back` | an update failed, and the updater put the version before it back |
+| `server_update_unsettled` | one did not finish, and the site is held for a person (not "held", which on the Updates page is the campaign's hold) |
+| `server_update_failed` | one did not finish, and the file says neither |
+| `server_update_stopped` | a check was refused, abandoned, interrupted or failed, and the version stayed |
+| `server_update_went_back` | a person went back from a version (HT-R-033) |
+
+- **What stays out:** a check that found nothing to install and an update put
+  off, which would only fill the log; and the reason of a refusal, which the
+  file has only as the updater's own text. The update log on the server has both.
+- **Once.** The event's subject is made from the run's own time and version, and
+  intake holds the work order, so two processes, a restart or a retry record it
+  once. It stays the one record when the file tells the same update otherwise
+  later, as once a person has settled it. A restored database has lost the
+  record, so the run still in the file is recorded again.
+- **No flood.** The updater tries a refused update again every 15 minutes, each
+  time with a new time, so a refusal is recorded as `server_update_stopped` only
+  20 hours or more after the last such record, counted to the refusal's own
+  time: the file keeps a night's last one until the next night. The refusals of
+  a held site are not recorded while its `server_update_unsettled` is the newest
+  of these records and no check has worked since. A held site refuses before it
+  looks for a release, so a check that worked shows that the hold ended, and
+  the next one is recorded. Whatever a file or a wrong clock says, at most ten
+  are recorded in 24 hours; the tenth leaves a WARNING `update_runs_limited` in the worker's process log,
+  and a run that is still in the file after that time is recorded then. One with
+  a time more than ten minutes ahead waits until that time, and a record made
+  while the clock ran ahead counts for none of these limits.
+- **Limits, accepted.** The file holds only the latest update, check and mark,
+  so of two runs while the site is down the earlier is lost. An update whose
+  updater was killed before it wrote the file has no record of its own; if it
+  left the site held, the next refusal is recorded as `server_update_unsettled`,
+  without versions. That a person mended a failed update on the server is not
+  recorded. After ten records in 24 hours, a run that leaves the file before the
+  time is over is lost. These records do not wake intake, so on a site that has
+  no ParishSoft source yet, one still being set up, a run is recorded late, or
+  lost to the next one. `server_update_went_back` names as the version gone back
+  to the one that runs when it is recorded, which is a later one if another
+  update went in first.
+- **These records alert nobody.** The two incidents above do, by rules of
+  their own.
 
 Three answers of the file decide nothing more. With no file, automatic
 updates are not set up: neither incident opens, and an open one ends. A

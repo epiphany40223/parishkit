@@ -28,8 +28,8 @@ includes its whole day.
   same as its choice's; point at one to see its name.
 - **Activity** lists [one fixed group](help:system-logs#activity) together:
   Sign-in activity, Configuration changes, Family mail, ParishSoft refreshes
-  and updates, Reports and downloads, Security events, Family portal activity
-  or Refused input.
+  and updates, Reports and downloads, Security events, Family portal activity,
+  Refused input or Server updates.
 - **Search** finds the words in an entry's type, its explanation or a recorded
   detail value, in either case, but not in actor addresses or the sentence
   that says what went wrong. A search with fewer than three letters or digits
@@ -82,6 +82,10 @@ names one at a time.
   refused, with the page or command, the fields and why. Nothing typed is
   kept: only a value checked from a fixed set, such as a chosen time zone or
   an uploaded file's size, is shown.
+- Server updates: each update the server installed, one that failed, and one it
+  could not install, with the versions. A check that found nothing new, or an
+  update put off, isn't listed. [Updates](help:updates#past) says what to do
+  about a failed one.
 
 ## Follow an entry {#follow}
 

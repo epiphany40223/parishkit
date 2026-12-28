@@ -1,0 +1,32 @@
+"""Forward migration: an audit record may hold a run of the updater (#3214).
+
+Its SQL is the frozen file ``schema/migrations/0287_update_run_audit.sql`` (prefix
+0287 in the repository-wide file sequence), read whole and never parsed. It
+replaces ``stewardship_context_action_v1`` in place, which then admits
+``update_status.RUN_FIELDS``, each held to its pattern. It ends with a DO block that
+refuses to commit unless the function is installed as written with its owner, grants
+and settings unchanged. No model changes, so there is no state operation. Reversing
+needs its own forward migration.
+"""
+
+from pathlib import Path
+
+from django.db import migrations
+
+FROZEN_SQL = (
+    Path(__file__).resolve().parents[2]
+    / "schema"
+    / "migrations"
+    / "0287_update_run_audit.sql"
+)
+
+
+class Migration(migrations.Migration):
+    dependencies = [
+        # This app's previous migration, which installs 0284.
+        ("stewardship_audit", "0017_update_settings_audit"),
+        # 0286 (#4045), so that the files apply in prefix order.
+        ("stewardship_reports", "0072_family_search_words"),
+    ]
+
+    operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]

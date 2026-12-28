@@ -2619,8 +2619,14 @@ subject. `update_settings` holds the settings saved and
 used. Each is one line of closed words, such as `check=on install=on
 cadence=weekly day=sunday window=02:00-05:00 zone=America/New_York wait=2
 hold=off`. SQL and Python hold the same pattern (`update_policy.LINE`), and
-Python also takes only a time zone of the portal's list. The
-database mirrors each schema's keys in `stewardship_safe_context_v1`, which
+Python also takes only a time zone of the portal's list.
+The six `server_update_*` events (*Proposed*, #3214), whose actor is the system,
+say [what the server's updater did](../background-processing/spec.md#the-servers-updates).
+Their subject is the run, an identifier made from its time and version. Their
+context has `update_from` and `update_to` (version numbers), `update_step` and
+`update_time` (UTC, to the second), each left out when the updater's file has no
+usable value, and each held to one pattern in SQL and Python
+(`update_status.RUN_FIELDS`). The database mirrors each schema's keys in `stewardship_safe_context_v1`, which
 the context's check constraint calls. The schemas `action`, `failure`,
 `timeout` and `refusal` have their keys and rules in a function of their own
 (`stewardship_context_action_v1` and so on), so a change replaces only the

@@ -4506,13 +4506,17 @@ notices.
   [Stewardship's](#stewardship) the migration login); entries reach the
   portal when its worker runs, and a notice for a site left down goes
   from the host (HT-R-026). Before P-12 (no status file), Home says
-  automatic updates are not set up. *(Proposed)* The update log stays
-  root's alone, as the install log is (0600, in a directory of root's
-  alone), so the portal does not read it, and no container follows a
-  rotating root log. Instead the updater also writes, atomically, a
-  short, bounded copy of the latest run's events (its last 200, say)
-  beside the status file, readable as that is, which the portal takes
-  into its logs. Not built yet: it comes with the portal's slice.
+  automatic updates are not set up. *(Proposed, #3214)* One part of
+  that decision changes: no portal takes the update log's lines, nor a copy
+  of them. The log stays root's alone, as the install log is (0600, in a
+  directory of root's alone), and no container follows a rotating root log. A
+  copy would fill the portal's logs with checks that found nothing, one
+  every 15 minutes, and the status file already says what an office asks. So
+  a portal records, from the status file, only the runs that changed the
+  site, failed or were stopped: Stewardship's as
+  [Update runs in System logs](../stewardship/background-processing/spec.md#the-servers-updates)
+  says, and Sync's in the same way, in Sync's slice. The step-by-step
+  events stay in the update log on the server.
 - **The install log** keeps the same JSON-line form, at the path above.
 
 ## Product modules
@@ -6503,7 +6507,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-7 | Decided | Stewardship: no database restore; application rollback only if no migration started and no background service of the new release started | [Stewardship](#stewardship) |
 | P-8 | Decided | Off-site uploader required for automatic updates on Production (a new install waits for it) | [Stewardship](#stewardship) |
 | P-9 | Decided | Policy in portal settings, as a non-secret file | [Timer and policy](#timer-and-policy) |
-| P-10 | Decided | JSON-line log and status file, read by the portal | [Logging and status](#logging-and-status) |
+| P-10 | Decided (the portal not reading the log's lines: *Proposed*, #3214) | JSON-line log, and a status file that the portal reads | [Logging and status](#logging-and-status) |
 | P-11 | Decided (its progress report, HT-R-047, on 2026-12-19) | The existing bash host half is the common engine's first coarse `change` hook for Stewardship, split into fine hooks in Python later (follows from P-24) | [Stewardship](#stewardship) |
 | P-12 | Decided, changed | No mode for installs made by hand; the one existing install gets a one-off, uncommitted migration | [Re-runs](#re-runs) |
 | P-13 | Decided | Fixed paths for the tools; Stewardship's root in `state.json` | [Host state and locks](#host-state-and-locks) |

@@ -36,6 +36,7 @@ def test_an_administrator_reads_the_page_and_its_passive_status(auth_service, go
     page = read(browser, ROUTE)
     assert page.status_code == 200 and page["Cache-Control"] == "no-store"
     assert b"Automatic updates are not set up" in page.content
+    assert b'id="updates-in-logs"' in page.content
     seen = PortalSession.objects.get().last_activity_at
     status = read(browser, STATUS)
     assert status.status_code == 200 and b"<html" not in status.content

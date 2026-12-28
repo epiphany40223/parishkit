@@ -88,6 +88,29 @@ The server reads the settings every 15 minutes, so a change isn't used at once.
 - “Can’t tell whether automatic updates are on”: the updater may be an older
   one, or its report can't be read.
 
+## Past updates {#past}
+
+**See past updates in System logs** lists what the server did, usually at night:
+the version it installed, or the update that failed and the step it stopped at.
+
+- “The server installed a new version of this site”: there is nothing to do.
+- “…the server put the version before it back”: the site works as before, and
+  you need do nothing. The server doesn't install the failed version again by
+  itself; to try it again, ask your IT person.
+- “A person put this site back to an earlier version”: somebody did this on the
+  server on purpose. There is nothing to do.
+- “An update of this site did not finish”: if you can read this, the site is
+  open. Look at [Home](page:index). If it says that an update did not finish, ask
+  your IT person to look at the updater on the server. If it says nothing of it,
+  the matter is settled.
+- “The server could not install updates when it looked”: once is nothing to
+  worry about; the site keeps working. If it is there day after day, do what
+  [Home](page:index) says: set up off-site backup copies if it asks for them,
+  else ask your IT person. The update log on the server says why.
+
+A check that found nothing new isn't listed. An update shows up a minute or so
+after the site is back. The list begins with the version that brought it.
+
 ## When something is wrong {#wrong}
 
 If an update fails, is held up or needs a person, [Home](page:index) says so and

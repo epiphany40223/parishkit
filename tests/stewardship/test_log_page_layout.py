@@ -547,6 +547,7 @@ def test_the_activity_choice_offers_sign_in_activity_in_plain_words():
         "security",
         "family_portal",
         "refused_input",
+        "updates",
     ]
     assert '<option value="" selected>All activity</option>' in plain
     chosen = _render(LogQuery.parse({"activity": "sign_in"}))
@@ -638,7 +639,7 @@ def test_audit_only_activity_greys_the_levels_and_waits_for_audit():
     audit = marks["audit"]
     assert (
         'data-required-when="activity='
-        'configuration|downloads|family_portal|security|sign_in"'
+        'configuration|downloads|family_portal|security|sign_in|updates"'
     ) in audit
     assert 'data-enabled-when="activity!=refused_input"' in audit
     html = _render()
@@ -739,6 +740,24 @@ def _cancelled_entry(names):
     )
     row["detail_rows"] = log_reads._named(row, names)
     return row
+
+
+def test_the_time_of_an_update_is_drawn_for_the_readers_zone():
+    """The browser shows it in its own zone; a download keeps it (#3214)."""
+    time = "2027-01-15T07:30:00Z"
+    row = _cancelled_entry({}) | {"event": "server_update_installed"}
+    row["details"] = [("update_time", time)]
+    row["detail_rows"] = [("Time on the server", time)]
+    drawn = log_reads._named(row, {})
+    assert drawn == [
+        (
+            "Time on the server",
+            f'<time datetime="{time}" data-local-instant>{time}</time>',
+        )
+    ]
+    html = _render(rows=[row | {"detail_rows": drawn}])
+    assert f"<dd>{drawn[0][1]}</dd>" in html
+    assert row["details"] == [("update_time", time)]
 
 
 def test_a_cancelled_changes_author_reads_by_name_on_screen():

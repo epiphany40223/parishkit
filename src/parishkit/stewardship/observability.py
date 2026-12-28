@@ -284,6 +284,10 @@ class FailureKind(StrEnum):
     # automatic stop may not work (jobs/refused_row.py). WARNING, process log
     # only: once per process, and once for each refusal, with its code.
     MAIL_REFUSALS_NOT_COUNTED = "mail_refusals_not_counted"
+    # System logs has as many of the updater's runs as it takes in 24 hours
+    # (#3214, jobs/update_runs.py). WARNING, process log only, once for each
+    # record that reaches the limit.
+    UPDATE_RUNS_LIMITED = "update_runs_limited"
 
 
 # The off-site copy's Drive failure categories, mirroring

@@ -14,6 +14,11 @@ sending limit, sets no address aside: the email is
 [tried again](help:sent-mail#one). An address marked **Bounce reported** was
 reported on an email's page instead, and is set aside the same way.
 
+Report a bounce only if it says that the address doesn't exist or is closed,
+not for a full mailbox, nor if it says blocked, spam or policy:
+[Report a bounce](help:sent-mail#bounced) says why. If one was reported for such
+a reason, [clear it](help:refused-addresses#clear) and say so there.
+
 On [Sent mail](page:deliveries), **Review refused addresses** opens this list
 and counts the unresolved ones, and an email's "address refused" mark opens
 it for that Family alone.

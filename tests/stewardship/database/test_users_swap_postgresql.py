@@ -867,6 +867,7 @@ FAMILY_SEARCH = (
     "public.stewardship_family_search_v1(text)",
     "public.stewardship_search_fold_v1(text)",
 )
+# 0287 (#3214) replaces 0284's function again, so it runs again after it.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3621,6 +3622,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_reports", "0072_family_search_words")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0287 (#3214): 0284's rerun knows no update runs.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_audit", "0018_update_run_audit")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

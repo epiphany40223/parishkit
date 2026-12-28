@@ -35,6 +35,7 @@ def test_the_portal_reads_the_file_the_updater_writes():
     assert set(policy.WEEKDAYS) == update_status.WEEKDAYS
     assert update_status.EVERY_DAY == policy.EVERY_DAY
     assert update_status.WENT_BACK == engine.WENT_BACK
+    assert update_status.TIME == "%Y-%m-%dT%H:%M:%SZ"
 
 
 def test_the_mounted_directory_holds_the_status_file_alone():
@@ -128,7 +129,7 @@ def run(tmp_path, example):
         checked = json.loads(path.read_bytes())["last_check"]["time"]
         return update_status.read(datetime.fromisoformat(checked), path)
 
-    once.machine = machine
+    once.machine, once.path = machine, path
     return once
 
 
@@ -163,6 +164,43 @@ def test_the_portal_understands_a_held_site(run):
         held_trouble = ("held", None, None, None, False)
         assert (found.trouble, found.done) == (held_trouble, False)
         assert found.updated == held.checked
+
+
+def kept(run, monkeypatch, version):
+    """What System logs would keep of the file as it is now (#3214), read by a
+    site that runs ``version``: each run's kind, versions and step."""
+    monkeypatch.setattr(update_status, "VERSION", version)
+    checked = json.loads(run.path.read_bytes())["last_check"]["time"]
+    found = update_status.runs(datetime.fromisoformat(checked), run.path)
+    return [(each.kind, each.before, each.after, each.step) for each in found]
+
+
+def test_system_logs_understands_each_run(run, monkeypatch):
+    """The real updater's words for each: stopped, undone, installed, gone back."""
+    old, new = RUNNING.version, TARGET.version
+    run("backup")
+    assert kept(run, monkeypatch, old) == [("stopped", None, new, None)]
+    run("health")
+    assert kept(run, monkeypatch, old) == [("rolled_back", old, new, "health")]
+    run()
+    assert kept(run, monkeypatch, new) == [("installed", old, new, None)]
+    run(target=TARGET)
+    assert kept(run, monkeypatch, new) == [("installed", old, new, None)]
+    recorded(run, RUNNING)
+    assert kept(run, monkeypatch, old) == [("went_back", new, old, None)]
+
+
+def test_system_logs_understands_a_held_site(run, monkeypatch):
+    """The failure itself, then beside it a check that is refused; and the
+    failure alone once a person put the old release back."""
+    old, new = RUNNING.version, TARGET.version
+    held = ("unsettled", old, new, "health")
+    run("health", "rollback")
+    assert kept(run, monkeypatch, old) == [held]
+    run()
+    assert [kind for kind, *_ in kept(run, monkeypatch, old)] == ["unsettled"] * 2
+    recorded(run, RUNNING)
+    assert kept(run, monkeypatch, old) == [("failed", old, new, "health")]
 
 
 def recorded(run, release):

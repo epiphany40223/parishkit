@@ -358,7 +358,7 @@ def test_record_as_not_sent_needs_the_records_check(page, component_origin):
     visible(dialog)
     apply = dialog.get_by_role("button", name="Apply")
     dialog.get_by_label("Evidence or reason, recorded on every email").fill(
-        "Sent folder shows none went out."
+        "The email log shows none went out."
     )
     assert apply.is_disabled()
     visible(

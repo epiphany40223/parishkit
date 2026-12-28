@@ -61,11 +61,14 @@ def test_send_again_accepts_with_the_send(count, continuing, send):
     ],
 )
 def test_record_as_not_sent_sends_nothing_and_keeps_apply(count, title):
-    """Record as not sent sends no email, so it keeps the dialog's Apply."""
+    """Record as not sent sends no email, so it keeps the dialog's Apply.
+    It names the only proof: a copy missing from Sent is none."""
     text = bulk_review(kind="confirm_unsent", count=count)
     assert f'data-review-title="{title}"' in text
     assert "data-review-accept" not in text
     assert "Nothing changes until you choose Apply." in text
+    assert "only when the Google Workspace email log shows" in text
+    assert "missing from the Sent folder doesn't show it" in text
 
 
 def confirm_review(target="active", messages=590, reports=0):

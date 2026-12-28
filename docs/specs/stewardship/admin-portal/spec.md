@@ -10959,7 +10959,8 @@ rule rather than by row):
   you find?" be answered "It was not sent" and then "Send it again?" No. As
   on that page, the evidence is the Administrator's: a required checkbox
   says they checked the mail service's own records and these emails were
-  not sent. Nothing is resent and no address is blocked.
+  not sent. The review says that this means the Google Workspace email log:
+  that they are missing from the Sent folder doesn't show it. Nothing is resent and no address is blocked.
 
 The selection column and the bulk bar are drawn only while the page has an
 email with a box, or Select all N matching is offered: most views list no
@@ -11156,6 +11157,14 @@ from Sent mail's Recipient link; this page is about one email.
    ([#806](https://github.com/epiphany40223/parishkit/issues/806) slice 4).
    When a delivered email later bounces (a non-delivery report arrives in
    the sending mailbox, which the system never reads), an Administrator
+   reports it here. The form's first line says which bounces to report: only
+   one that says the address doesn't exist or is closed, not a full mailbox,
+   which may work again, nor one that says blocked, spam or policy, which is
+   about the sender or the text
+   ([#4050](https://github.com/epiphany40223/parishkit/issues/4050)); as for
+   [a refusal](../background-processing/spec.md#what-a-refusal-of-an-address-means),
+   blocked, spam or policy must set no address aside. The choice of address
+   is described by that line. The Administrator
    chooses the address, says what the bounce said (the date and its short
    reason, not the whole message) and ticks "I saw a bounce message for
    this address from this email". **Report bounce** stays unavailable until
@@ -11242,7 +11251,11 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   addresses the email was really sent to (the Testing recipient in Testing
   mode), the email's type and the time of its last attempt (browser-local):
   look in the sending mailbox's Sent folder, or the Google Workspace email
-  log search, for that email. The subject is not named: it lives only in
+  log search, for that email. It adds that a copy in the Sent folder shows
+  that the email was sent, but that only the email log shows that it wasn't:
+  the mailbox keeps copies only when
+  [comprehensive mail storage](../../../guides/stewardship-google-setup.md#turn-on-the-smtp-relay-service)
+  is on, which the product can't check. The subject is not named: it lives only in
   the email's rendering, which the web login never reads. For a Failed
   email whose delivery recorded refused addresses, the panel lists them,
   each linking its Refused address page, where it is cleared after checking
@@ -16835,6 +16848,9 @@ holds no settings. An Administrator changes the settings here too.
   `/admin/system/updates/status/` every 30 seconds
   ([UI-R-012](../../ui-conventions/spec.md)), passively. The form is no part of
   it, so nothing moves or changes while somebody fills it in (UI-R-011).
+- **See past updates in System logs**, a link below the status part, opens
+  System logs with [Server updates](#activity-groups) chosen. It is always
+  there, also where nothing was recorded yet.
 
 ## Logs
 
@@ -16949,7 +16965,10 @@ Only Admins access the combined log screen. It supports:
   [#3214](https://github.com/epiphany40223/parishkit/issues/3214)) says in a
   sentence each setting that changed, old and new ("Changed: Install updates
   automatically: on → off."), or all of them when there was nothing usable
-  before or none changed;
+  before or none changed. A run of the server's updater (`server_update_*`,
+  *Proposed*, #3214) names its versions in a sentence ("Updated from version
+  1.60.0 to 1.61.0."), and its time on the server is shown in the browser's
+  time zone;
 - cross-links from each entry, as small icon buttons in the Related column
   ([#1065](https://github.com/epiphany40223/parishkit/issues/1065);
   [row links](../ui-conventions/spec.md#row-actions-and-confirmation)), in
@@ -17150,7 +17169,7 @@ one out.
 
 ### Activity groups
 
-The Activity choice offers seven more groups after Sign-in activity, in this
+The Activity choice offers eight more groups after Sign-in activity, in this
 order ([#953](https://github.com/epiphany40223/parishkit/issues/953),
 [#1403](https://github.com/epiphany40223/parishkit/issues/1403)). Each
 group is a closed list of types kept in one place, `audit.log_rows.ACTIVITY_TYPES`. Every member is a type the system
@@ -17309,6 +17328,12 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   names the refused user, read from the entry's `PortalUser` id
   like any other actor, and the same-actor icon lists that person's
   refusals.
+- **Server updates** (`updates`, audit records only; *Proposed*,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214), the category
+  that P-10 of the [host-tooling spec](../../host-tooling/spec.md#logging-and-status)
+  decided): [what the server's updater did](../background-processing/spec.md#the-servers-updates)
+  (`server_update_*`). The [Updates](#updates) page links to it. A change of the
+  update settings is somebody's, so it stays in Configuration changes.
 
 Time limits are not in ParishSoft refreshes: `task_timed_out` and the other
 timeout types are shared by every kind of background work, so a type list

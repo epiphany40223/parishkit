@@ -58,6 +58,10 @@ def test_sign_in_page_says_sign_in_and_where_the_code_is():
     assert "<h1>Family sign-in</h1>" in page
     assert "login" not in page.replace("family-login-v1.js", "").lower()
     assert "Can't find your code? It's in your invitation email." in page
+    assert ">8 letters, no numbers, from your email</p>" in page
+    # What the browser adds to its own message, and no correction (#4048).
+    title = "8 letters, no numbers"
+    assert f'title="{title}"' in page and 'autocorrect="off"' in page
 
 
 def _availability(content="", **flags):
