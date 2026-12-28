@@ -22,7 +22,15 @@ from pathlib import Path
 import pytest
 
 from parishkit.hosttools import build
-from parishkit.stewardship.host import docker, installer, paths, tools
+from parishkit.stewardship.host import (
+    bootstrap,
+    docker,
+    installer,
+    needs,
+    paths,
+    release,
+    tools,
+)
 
 from .test_release import load
 
@@ -96,6 +104,35 @@ def test_the_installer_is_a_zipapp_of_its_own():
     )
     main = archive.read("__main__.py").decode()
     assert "'parishkit.stewardship.host.installer', '1.90.0',\n" in main
+
+
+def test_the_one_command_script_has_the_installers_own_values(tmp_path):
+    """The script (HT-R-008, #3215) accepts the systems that the installer it
+    starts does, and pins the cosign that it uses."""
+    built, out = tmp_path / "built", tmp_path / "made"
+    built.write_bytes(b"the installer")
+    argv = ["--release", "1.2.3", "--installer", str(built), "--out", str(out)]
+    assert bootstrap.main(argv) == 0
+    text = out.read_text()
+    ((machine, (_, pin)),) = release.COSIGN_PINS.items()
+    supported = [f"{r.os_id}:{r.version}:{machine}" for r in needs.NEEDS.releases]
+    for name, value in (
+        ("product", installer.INSTALL.layout.product),
+        ("tool", installer.INSTALL.tool),
+        ("supported", " ".join(supported)),
+        ("cosign_version", release.COSIGN_VERSION),
+        ("cosign_sha256", pin),
+        ("signed_by", release.SIGNED_BY.identity("1.2.3")),
+    ):
+        assert f"\n    {name}='{value}'" in text, name
+
+
+def test_a_script_for_no_release_is_not_made(tmp_path, capsys):
+    out = tmp_path / "made"
+    argv = ["--release", "1.2", "--installer", str(tmp_path / "none")]
+    with pytest.raises(SystemExit):
+        bootstrap.main([*argv, "--out", str(out)])
+    assert "none" in capsys.readouterr().err and not out.exists()
 
 
 def test_the_updater_starts_its_entry_point_with_its_release_stamped():

@@ -741,9 +741,44 @@ it needs.
     standard input; with no terminal, only `--yes` with saved or given
     answers (see [Questions and answers](#questions-and-answers)) can go
     on.
-  - It starts only `uname`, `curl`, `sha256sum`, `mktemp` and cosign,
+  - It starts only `uname`, `curl`, `sha256sum`, `mktemp`, *(Proposed,
+    #3215)* `chmod`, `rm` and cosign,
     and signals nothing: it has no kill path (the shell clauses of
     [process safety](../process-safety/spec.md#shell-scripts) apply).
+    `chmod` makes the checked cosign a program, and `rm` removes the
+    downloads.
+  - *(Proposed, #3215)* **As built.** The template is
+    `parishkit.hosttools`'s `bootstrap.sh`, for every product, and
+    `bootstrap.py` stamps it.
+    - **The last line** calls the function inside a `{ …; }` group. Without
+      the group, a download cut just before the arguments would run without
+      them, so a `--check-host` would become an install.
+    - **Under another shell** it says to use bash. It is written so that `sh`
+      can read all of it.
+    - **What stays.** A run that stops removes its directory. Before the
+      installer starts, cosign and the bundle are removed. The installer's own
+      file stays, since it starts itself again while it runs, and the script
+      says where it is and when it may be deleted. With `--check-host` alone the installer is started as
+      a child and not by `exec`, so that the file is removed too and nothing
+      is changed ([HT-R-036](#checks-and-refusals)).
+    - **sudo's terminal.** sudo runs a command in a terminal of its own, and
+      starts one with a pipe on standard input, as here, in the background of
+      it, where the installer refuses to ask. sudo brings the command forward
+      once the system has stopped it for changing the terminal. So the
+      script's last process sets that terminal to what it is already, by a few
+      lines of `/usr/bin/python3`, and then becomes the installer. It has to be
+      that process and no child of it, such as `stty`: Ubuntu 26.04's sudo-rs
+      (0.2.13) wakes only the command itself, and a stopped child would hang
+      the script. This was read in the source of both sudos; the
+      [whole install in CI](#periodic-installer-tests) runs the real ones.
+      Started with `&`, the script waits there, stopped, until `fg`.
+    - **Its programs** get an empty standard input and an environment of the
+      script's own, as does the installer, but for its terminal. Without one
+      the installer's standard input is empty, and the installer decides.
+    - **Downloads** use no proxy, as the tools' own do. Each has a limit of
+      its own, 900 s and a size.
+    - **A release with minor releases** (the RHEL family's, HT-R-001) cannot
+      be stamped yet: the script compares whole versions.
   - *Why:* with the script intact, the stamped checksums and the
     identity-pinned attestation make the installer that runs exactly
     the one the release workflow built; checking the host first means an
@@ -752,9 +787,18 @@ it needs.
     the stamps and the curl options; a container test feeds it a changed
     installer, a changed cosign, a cut-short script, an unsupported
     `/etc/os-release` and an arm64 `uname -m`, and each runs nothing.
+    *(Proposed, #3215)* That test needs no container, since it can reach
+    nothing real: every program is a stand-in, and every path of the server's
+    in the script is replaced by one of the test's
+    (`tests/stewardship/test_install_script.py`). With a real terminal, whose
+    test wakes the script as each sudo does, it runs in a container alone
+    (`test_install_script_terminal.py`). The real path is the
+    [whole install's](#periodic-installer-tests).
 - **HT-R-009 Version-pinned documentation.** Install guides give the
   newest release's pinned URL, never one that follows `main` or the
-  latest release.
+  latest release. *(Proposed, #3215)* So that no release has to change a
+  guide, each release's own notes have the finished line, its number filled in,
+  and the guide says to copy it from the newest release's.
 
 ## Questions and answers
 

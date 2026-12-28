@@ -159,6 +159,11 @@ SHARED_TABLE = {
             "zipfile.ZipInfo"
         )
     ),
+    # The one-command script's stamps (#3215): a command run in CI, as build
+    # is. It reads the template beside it and writes the script.
+    "bootstrap": set(
+        words(".write_bytes argparse.ArgumentParser import:argparse pathlib.Path")
+    ),
     "output": set(
         words(
             "datetime.UTC datetime.datetime.fromtimestamp import:datetime "
@@ -510,7 +515,7 @@ def shared(*names):
 # adds its own modules to a rule's owners (``rules``).
 RULES = (
     ("spawning, signalling, waiting or reaping", PROCESS, shared("syscalls")),
-    ("writing files", WRITES, shared("host", "build")),
+    ("writing files", WRITES, shared("host", "build", "bootstrap")),
     (
         "calling durable's filesystem primitives",
         (f".{PRIMITIVE}*",),

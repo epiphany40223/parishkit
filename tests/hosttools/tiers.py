@@ -44,6 +44,7 @@ HERE = Path(__file__).parent
 # Paths relative to this directory: the shared host modules' tests.
 LOGIC = frozenset(
     words(
+        "test_bootstrap.py "
         "test_build.py test_cosign.py test_distro.py test_download.py "
         "test_durable.py test_engine.py test_fakecosign.py test_fakefs.py "
         "test_https.py test_jsondata.py "

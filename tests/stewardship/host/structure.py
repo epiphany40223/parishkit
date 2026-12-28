@@ -33,6 +33,9 @@ TABLE = {
     # Stewardship's tools, for the shared build: a command run by
     # developers and CI, never in a zipapp, as build is.
     "tools": set(words("SystemExit")),
+    # Its one-command script's values, for the shared bootstrap (#3215): a
+    # command run in CI, as tools is.
+    "bootstrap": set(words("SystemExit")),
     # Stewardship's table of every host path its tools use.
     "paths": set(words("path:/ pathlib.PurePosixPath")),
     # Its releases: pure logic over the shared modules' values.
@@ -128,8 +131,8 @@ OWN = {**named(PACKAGE_NAME, TABLE), **named(HARNESS_NAME, HARNESS_TABLE)}
 # Which of Stewardship's modules own which kinds of name, beside the
 # shared owners (``structure.RULES``).
 OWNERS = {
-    # Stewardship's tools, the command that runs build.
-    "exiting": {f"{PACKAGE_NAME}.tools"},
+    # Stewardship's tools, the command that runs build, and its bootstrap's.
+    "exiting": {f"{PACKAGE_NAME}.tools", f"{PACKAGE_NAME}.bootstrap"},
     # Stewardship's table of every host path its tools use.
     # (And the text of Docker's key, which only looks like one.)
     "holding a host path": {f"{PACKAGE_NAME}.paths", f"{PACKAGE_NAME}.docker_key"},

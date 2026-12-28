@@ -46,9 +46,10 @@ TOP = "parishkit"
 # modules no tool carries, each by its last name in whatever package:
 # this one's build and runtime (whose source starts ``__main__.py``
 # instead), and each product's tools module, which runs build on a
-# developer's machine or in CI, never on a host.
+# developer's machine or in CI, never on a host; and the bootstrap modules,
+# which stamp the script that fetches a zipapp.
 TEST_ONLY = frozenset({"testmode", "e2e"})
-NEVER = frozenset({"build", "runtime", "tools"})
+NEVER = frozenset({"bootstrap", "build", "runtime", "tools"})
 
 # A release, X.Y.Z, each part at most nine digits, as a product's
 # recorded state holds it (Sync's state.VERSION): a longer one's
