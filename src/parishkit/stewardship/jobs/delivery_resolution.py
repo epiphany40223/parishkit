@@ -14,6 +14,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     message_invitation_after_reminder,
     message_send_stopped,
 )
+from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
 from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
@@ -27,6 +28,7 @@ from .delivery_reads import (
     CHANGE_WAITS_FOR,
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
+    LATER_REMINDER_TEXT,
     REPORT_PAUSED_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
@@ -78,6 +80,20 @@ class InvitationAfterReminder(SendStopped):
         UserFacingStale.__init__(
             self, INVITATION_AFTER_REMINDER_TEXT, reason="invitation_after_reminder"
         )
+
+
+class LaterReminder(SendStopped):
+    """A resend of a reminder once a later one reached the Family (#4143).
+
+    It would arrive out of order, as after a restore (#757), so Sent mail
+    refuses it with ``LATER_REMINDER_TEXT`` (HTTP 409, ``stale_version`` with
+    the reason ``later_reminder``). A subclass, so every place that answers a
+    stopped send's refusal answers this one too.
+    """
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(self, LATER_REMINDER_TEXT, reason="later_reminder")
 
 
 class ReportPaused(SendStopped):
@@ -426,6 +442,10 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
+        # Nor one that a later reminder overtook (#4143). An email is handed to
+        # the mail service under this lock too, so none slips in between.
+        if retry and overtaken_reminder(message.pk).exists():
+            raise LaterReminder()
         # Nor a report email that resuming the paused mail replaces (#4123).
         if retry and resume_replaces_report(message.pk, message.purpose, message.state):
             raise ReportPaused()

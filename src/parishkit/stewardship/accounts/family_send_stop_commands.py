@@ -15,7 +15,7 @@ the background-processing spec, "Stopping a Family send".
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -47,9 +47,9 @@ SALT = "stewardship-family-send-stop-v1"
 CAUTION = _(
     "Email may keep going out while you read this. Confirming stops every "
     "email of this send that has not gone out at that moment and records "
-    "the counts. The Families it skips get nothing from this send until "
-    "you choose “Send to the rest”, which the line below the panel "
-    "then offers."
+    "the counts. The Families it skips, those who join later and those "
+    "whose email failed get nothing from this send until you choose “Send "
+    "to the rest”, which the line below the panel then offers."
 )
 # Its added line for an invitation: planning holds the reminders of a
 # Family whose invitation a stop skipped (initial_unfulfilled) until Send
@@ -125,6 +125,10 @@ class StopPreview:
     handed to the mail service, ``unknown`` emails not sure they arrived,
     ``busy`` emails a worker is preparing, and ``unreached`` Families
     planning has not reached yet (None while that cannot be known).
+    ``retrying`` counts the emails still tried at an address that refused them
+    for now, which end as well (#4139). It is not part of the impact: the stop
+    settles nothing of them, and each ends at its next turn
+    (``jobs.address_retry.retry_disposition``).
     """
 
     campaign_id: UUID
@@ -137,6 +141,7 @@ class StopPreview:
     expires_at: datetime
     impact: dict
     token: str
+    retrying: int = 0
 
 
 def _impact(definition, revision, mode, cycle, unreached):
@@ -156,17 +161,18 @@ def _impact(definition, revision, mode, cycle, unreached):
 
 
 def _send(runtime, campaign, now):
-    """The send the Family send panel shows, if it can be stopped now."""
+    """The send the Family send panel shows, if it can be stopped now.
+
+    Its ``revision_id`` is the one that the stop must name.
+    """
     mode = runtime.mode
     cycle = campaign.production_cycle if mode == "production" else 0
     counts = read_send(campaign.pk, mode, cycle, now)
-    if counts is None or counts.stopped_at is not None:
-        raise StaleRecordError(NOTHING_TO_STOP)
-    if not counts.unsettled:
+    if counts is None or not counts.stoppable:
         raise StaleRecordError(NOTHING_TO_STOP)
     if stop_waits(campaign.pk, mode):
         raise StaleRecordError(STILL_PREPARING)
-    return counts
+    return replace(counts, revision_id=counts.stop_revision_id or counts.revision_id)
 
 
 def preview(caller, service):
@@ -223,6 +229,7 @@ def preview(caller, service):
             expires_at=expires,
             impact=impact,
             token=signing.dumps(binding, salt=SALT),
+            retrying=counts.retrying,
         )
 
 
@@ -326,7 +333,7 @@ def confirm(caller, service, *, token):
         counts = count_send(
             campaign.pk, definition.pk, revision, value["kind"], mode, cycle, now
         )
-        if not counts.unsettled:
+        if not counts.stoppable:
             raise StaleRecordError(SEND_CHANGED)
         impact = _impact(definition.pk, revision, mode, cycle, counts.unplanned)
         stop = FamilySendStop.objects.create(

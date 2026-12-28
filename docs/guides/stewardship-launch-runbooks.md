@@ -215,7 +215,12 @@ possible only before its start: once the start passes, the campaign is active
 and stays live. On Production activation, choose **Cancel go-live**. The
 dialog "Cancel go-live?" shows the scheduled mail runs and unsent messages it
 cancels and what stays in history, and the caution that Testing data deleted
-earlier is not restored. Enter the reason and choose **Apply**, which is the
+earlier is not restored. Unsent emails to Ministry leaders are cancelled too,
+soon afterwards, but are not in its counts. One waiting for a retry is
+cancelled only when that is due, and is sent if the site is live again by
+then. So once you have gone live, look at **Last emailed** on the Email
+leaders tab of Users first, and email again only those whose email was not
+sent. Enter the reason and choose **Apply**, which is the
 acknowledgement (no tick box). Mail that is being sent, of uncertain
 delivery or needing recovery blocks the cancellation: the dialog says so,
 with links to Pause and resume mail and Sent mail; resolve that work and try
@@ -1022,7 +1027,9 @@ the top what happened and what to check, and asks one question
      rest**: that then emails this Family too, at worst a second time. Where
      the Family has answered or can no longer be emailed, the campaign has
      ended, or the Family skips this reminder, **No** sends nothing and
-     frees the others. For any other reason, look in the email log.
+     frees the others. Where the Family has a later reminder, **No** also
+     frees the others; only a corrected text or **Send to the rest** then
+     sends it the earlier one. For any other reason, look in the email log.
 
      The same holds for an email that is not to a Family
      ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)), while

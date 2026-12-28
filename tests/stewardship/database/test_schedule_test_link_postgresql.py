@@ -9,19 +9,27 @@ information changed. Reload before trying again.", which no reload fixes.
 
 # ruff: noqa: F811 -- pytest injects imported fixture dependencies by name.
 
+import re
+from datetime import timedelta
+from functools import partial
 from uuid import uuid4
 
 import pytest
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
-from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.accounts.next_mail import planned_invitation
+from parishkit.stewardship.campaigns.models import Campaign, ScheduleRevision
+from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 
+from ..campaign_factory import schedule
 from ..content_factory import content
 from . import campaign_builders
+from .campaign_builders import campaign_clock
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import web_login
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
+from .test_family_send_stop_postgresql import stop
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -69,6 +77,7 @@ def test_live_campaign_explains_instead_of_asking_for_a_reload(scheduled):
             "url": reverse("admin:delivery_control"),
             "label": "Pause and resume mail",
         }
+        assert refusal["fix"].endswith("first, and resume it afterwards.")
         # A person sees the same explanation as a page, not "This
         # information changed".
         shown = item.browser.get(test_path, HTTP_ACCEPT="text/html")
@@ -80,7 +89,102 @@ def test_live_campaign_explains_instead_of_asking_for_a_reload(scheduled):
         entry = item.browser.get(new_page)
         assert f'data-test-url="{test_path}"'.encode() in entry.content
         assert b"data-test-note" not in entry.content
-        assert item.browser.get(test_path).status_code == 200
+        # The pause that lets the test go also holds the campaign's emails, so
+        # the page says to resume mail, and where (#4146).
+        tested = item.browser.get(test_path)
+        assert tested.status_code == 200
+        (line,) = re.findall(
+            r"<p data-resume-after-test>(.*?)</p>", tested.content.decode()
+        )
+        assert "wait until you resume mail" in line
+        assert f'href="{reverse("admin:delivery_control")}"' in line
+
+
+def test_a_pause_says_that_the_planned_mail_waits(scheduled):
+    """Home and Production activation give the planned time as waiting (#4146).
+
+    A send that fell due since the pause began is still the next one; one due
+    before it isn't held.
+    """
+    item = scheduled
+    home = reverse("admin:index")
+    waits = "Mail is paused, so it goes out only once mail is resumed."
+    with web_login():
+        assert waits not in item.browser.get(item.path).content.decode()
+        assert "once mail is resumed" not in item.browser.get(home).content.decode()
+        _, token = commands.preview_pause(*item.arguments, reason="Check sender")
+        commands.confirm(*item.arguments, token=token)
+        page = item.browser.get(item.path)
+        assert page.context["invitation_held"] == "ahead"
+        assert waits in page.content.decode()
+        label = "<dt>Next Family mailing, once mail is resumed</dt>"
+        assert label in item.browser.get(home).content.decode()
+    campaign = Campaign.objects.get()
+    hour = timedelta(hours=1)
+    due = page.context["invitation_at"]
+    planned = partial(planned_invitation, campaign.pk, due + hour)
+    assert planned() is None
+    assert planned(paused_at=due - hour) == {
+        "kind": "initial",
+        "due_at": due,
+        "held": "overdue",
+    }
+    assert planned(paused_at=due + hour / 2) is None
+
+
+def test_a_stopped_invitation_does_not_wait_for_the_resume(scheduled):
+    """Stopped while paused, it goes to nobody after the resume, so neither
+    page says that it will: Production activation has no line, and Home names
+    the reminder after it (#4146). The stop names the revision its schedule
+    selected, not the one the later configuration gave it."""
+    item = scheduled
+    store = item.arguments[1].store
+    owner = str(item.campaign.pk)
+    invitation = ScheduleDefinition.objects.get(kind="initial")
+    due = invitation.current_revision.due_at
+    template = content(owner, kind="email", slot="reminder")
+    reminder = schedule(
+        owner,
+        kind="reminder",
+        date=(due + timedelta(days=3)).date().isoformat(),
+        template_version=template["id"],
+        subject=template["values"]["subject"],
+    )
+    added = [
+        {"operation": "add", "section": "content", **template},
+        {"operation": "add", "section": "schedules", **reminder},
+    ]
+    done = campaign_builders.change(store, store.active(), uuid4(), added)
+    assert done.state == "applied"
+    applied = ScheduleRevision.objects.filter(kind="initial").latest("created_at")
+    assert applied.pk != invitation.current_revision_id
+    assert applied.due_at == due
+
+    def pages():
+        """Production activation's and Home's answers now."""
+        with web_login():
+            return tuple(
+                item.browser.get(path) for path in (item.path, reverse("admin:index"))
+            )
+
+    with web_login():
+        _, token = commands.preview_pause(*item.arguments, reason="Wrong text")
+        commands.confirm(*item.arguments, token=token)
+    # The start itself has not been worked yet, so the page is still the
+    # scheduled one.
+    with campaign_clock(due + timedelta(hours=1)):
+        page, home = pages()
+        assert page.context["invitation_held"] == "overdue"
+        assert b"The invitation to Families was planned for" in page.content
+        assert home.context["dashboard"]["next_mail"]["kind"] == "initial"
+        stop(item.campaign, definition=invitation)
+        page, home = pages()
+    assert page.status_code == home.status_code == 200
+    assert page.context["invitation_at"] is None
+    assert b"data-planned-invitation" not in page.content
+    following = home.context["dashboard"]["next_mail"]
+    assert (following["kind"], following["held"]) == ("reminder", "ahead")
+    assert following["due_at"] > due
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])

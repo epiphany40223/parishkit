@@ -139,8 +139,11 @@ campaign. **Open the getting-started guide** opens the help centre.
 
 The campaign's panel shows its dates, the next Family mailing and how many
 Families responded. Until you go live, the mailing is marked “once live”,
-since nothing goes to Families before then. In
-[Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
+since nothing goes to Families before then. While mail is
+[paused](page:delivery_control), it is marked “once mail is resumed”, and
+Overdue once its time has passed.
+
+In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
 response counts are the rehearsal's, as each count says.
 
 In the campaign's last seven days, a line says when it closes. If Families

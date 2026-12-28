@@ -9,6 +9,9 @@ reminder only, whether the Family is in the No-reminders WorkGroup. Each ends
 the follow-up unsent with its own reason, which the email's page says in
 words. The address that took the email keeps it, and a Family to which none of
 this applies still gets its second address tried.
+
+When these tries are all that a send has left, Stop this send on the Mail queue
+still ends them (#4139).
 """
 
 from dataclasses import replace
@@ -20,6 +23,7 @@ import pytest
 from django.db import connection
 
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
@@ -30,6 +34,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
 from ..content_factory import content
+from . import response_builders
 from .auth_builders import auth_service, google, signed_in  # noqa: F401
 from .campaign_builders import campaign_clock, change
 from .response_builders import response_source
@@ -60,7 +65,14 @@ from .test_family_send_rest_postgresql import (
     send_everything,
 )
 from .test_family_send_stop_carry_postgresql import apply, email_change
-from .test_family_send_stop_postgresql import assert_stopped, production, stop
+from .test_family_send_stop_postgresql import (
+    PAGE,
+    assert_stopped,
+    post,
+    production,
+    stop,
+    token_of,
+)
 from .test_open_form_postgresql import open_form, redeem
 from .test_recipient_suppressions_postgresql import refresh
 from .test_reminder_workgroup_postgresql import NAME, record, set_workgroup
@@ -154,27 +166,35 @@ def partly(value, settings, mail, **kwargs):
     )
 
 
-def two_addresses(harness):
-    """A refresh gives Family 1 both ADDRESSES."""
-    source = response_source()
+def two_addresses(harness, source=None):
+    """A refresh gives Family 1 both ADDRESSES. ``source`` is the refresh's
+    data, by default without the EXTRA Families, who then leave."""
+    source = source or response_source()
     source.members[3]["emailAddress"] = "; ".join(ADDRESSES)
     refresh(harness, source)
 
 
 @pytest.fixture
-def reminded(invited, auth_service, google, monkeypatch):  # noqa: F811
-    """A reminder one address of Family 1 took and the other refused for now."""
+def reminded(request, invited, auth_service, google, monkeypatch):  # noqa: F811
+    """A reminder one address of Family 1 took and the other refused for now.
+
+    With the parameter "one", the other Families' emails still wait."""
     harness, path, _, due = invited
     with campaign_clock(due - timedelta(hours=3)):
         set_workgroup(harness, NAME)
-        two_addresses(harness)
+        others = getattr(request, "param", None) == "one"
+        two_addresses(harness, response_builders.response_source() if others else None)
         record(NAME, set())
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", partly)
     monkeypatch.setattr(address_retry, "RECIPIENT_RETRY_SECONDS", (1, 1, 1, 1))
     with campaign_clock(due):
         plan()
         prepare_all(harness)
-        send_all(harness, path)
+        if others:
+            mine = OutboxMessage.objects.get(purpose="reminder", family__family_duid=1)
+            single(harness, path, mine.task_id)
+        else:
+            send_all(harness, path)
         browser, _ = signed_in()
         retry = AddressRetry.objects.get()
         assert retry.message.purpose == "reminder"
@@ -346,3 +366,100 @@ def test_a_stop_from_before_send_to_the_rest_does_not_count(
         assert retry.message_id != first.pk
         sent = SimpleNamespace(harness=harness, path=path, retry=retry, browser=browser)
         followed_up(sent, monkeypatch, None)
+
+
+OFFER = 'value="stop_preview"'
+TRYING = "is still being tried at an address that refused it for now."
+COUNTED = (
+    "Still being tried at an address that refused it for now: 1 email. That address "
+    "doesn't get it, unless a try is under way at this moment."
+)
+
+
+def emailed():
+    """How many reminder emails were made."""
+    return OutboxMessage.objects.filter(purpose="reminder").count()
+
+
+def mail_queue(sent, **fields):
+    """The Mail queue as the web login serves it, or its answer to a step."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        answer = post(sent.browser, **fields) if fields else sent.browser.get(PAGE)
+    return answer.status_code, " ".join(answer.content.decode().split()), answer
+
+
+@pytest.mark.parametrize("then", [nothing, text_changes])
+def test_the_last_tries_alone_can_be_stopped(reminded, monkeypatch, then):
+    """Every email went out, and only Family 1's second address is still tried.
+    Stop this send is offered, counts it and ends it, also once the text was
+    corrected, when the stop names the schedule's new version."""
+    then(reminded)
+    current = ScheduleDefinition.objects.get(pk=reminded.definition.pk)
+    status, page, _ = mail_queue(reminded)
+    assert status == 200 and OFFER in page
+    assert f"1 email {TRYING}" in page
+    assert "Reminder email, finished" in page and f"{emailed()} sent, 0 failed" in page
+    status, preview, answer = mail_queue(reminded, action="stop_preview")
+    assert status == 200
+    assert COUNTED in preview
+    assert "Cancelled now: 0 emails" in preview
+    status, done, _ = mail_queue(
+        reminded, action="stop_confirm", token=token_of(answer)
+    )
+    assert status == 200 and "data-stop-done" in done
+    assert "Addresses that refused an email for now aren't tried again." in done
+    recorded = FamilySendStop.objects.get()
+    assert recorded.revision_id == current.current_revision_id
+    assert recorded.impact["skipped"] == 0 and "retrying" not in recorded.impact
+    # The try ends at its next turn; until then nothing is left to stop.
+    status, page, _ = mail_queue(reminded)
+    assert OFFER not in page and "data-send-stopped" in page
+    assert f"{emailed()} sent, 0 failed" in page
+    assert TRYING not in page
+    assert mail_queue(reminded, action="stop_preview")[0] == 409
+    followed_up(reminded, monkeypatch, "send_stopped")
+
+
+def test_tries_that_end_by_themselves_leave_nothing_to_stop(reminded, monkeypatch):
+    """The second address takes the email while the preview is open: the stop is
+    refused, records nothing, and is offered no more."""
+    status, _, answer = mail_queue(reminded, action="stop_preview")
+    assert status == 200
+    followed_up(reminded, monkeypatch, None)
+    status, page, _ = mail_queue(
+        reminded, action="stop_confirm", token=token_of(answer)
+    )
+    assert status == 409 and "it finished" in page
+    assert OFFER not in page and TRYING not in page
+    assert not FamilySendStop.objects.exists()
+    assert mail_queue(reminded, action="stop_preview")[0] == 409
+
+
+@pytest.mark.parametrize("reminded", ["one"], indirect=True)
+def test_a_stop_counts_the_tries_beside_the_emails_left(reminded, monkeypatch):
+    """The other Families' emails still wait: the preview counts both. Sent to
+    the rest, the new send has only the old, already stopped try beside it, so
+    it can't be stopped once it is over."""
+    others = emailed() - 1
+    assert others > 1
+    status, preview, answer = mail_queue(reminded, action="stop_preview")
+    assert status == 200 and f"Cancelled now: {others} emails" in preview
+    assert COUNTED in preview
+    assert mail_queue(reminded, action="stop_confirm", token=token_of(answer))[0] == 200
+    assert FamilySendStop.objects.get().impact["skipped"] == others
+    due = reminded.definition.current_revision.due_at
+    later = due + timedelta(hours=1)
+    with campaign_clock(later):
+        assert rest_on_page(reminded.harness, reminded.browser) == others
+    made_at(reminded.definition, later)
+    with campaign_clock(later + timedelta(minutes=1)):
+        send_everything(reminded.harness, reminded.path)
+        assert (
+            OutboxMessage.objects.filter(purpose="reminder", state="delivered").count()
+            == others + 1
+        )
+        reminded.retry.refresh_from_db()
+        assert reminded.retry.state == "waiting"
+        status, page, _ = mail_queue(reminded)
+        assert status == 200 and OFFER not in page
+        followed_up(reminded, monkeypatch, "send_stopped")
