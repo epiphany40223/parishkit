@@ -99,8 +99,8 @@ HOLD_SECONDS = 0.75
 # How long one hint's consumer keeps taking further batches (the drain)
 # before it returns to its queue. Checked before each batch; the process
 # heartbeat is beaten between batches and between sends, so the container's
-# liveness probe (90 s) never sees a drain as silence. Kept short so other
-# work in the same queue is not kept waiting behind a long send.
+# liveness probe (90 s) never sees a drain as silence. Other due mail doesn't
+# wait for its end: it has a turn before each batch (jobs/waiting_mail.py).
 DRAIN_SECONDS = 30
 # How long a drain waits, polling without the lock, for new due work once it
 # finds none (the preparer is usually seconds ahead of the senders), before
@@ -120,7 +120,9 @@ SEND_LEASE_SECONDS = 240
 LEASE_MARGIN_SECONDS = 30
 # No new message is launched later than this after the batch's commit; any
 # message still unsent then is recorded as definitely unsent (retried later).
-SEND_CUTOFF_SECONDS = 150
+# Other mail, a receipt say, waits for the whole batch: at most this and one
+# helper's 30 s. _Size keeps batches small enough to end in time.
+SEND_CUTOFF_SECONDS = 60
 # A message is launched only with at least this much of its provider
 # deadline left; the helper then gets min(30, what is left), like the
 # per-task path's PROVIDER_SECONDS. With less, a slow Gmail could stop
@@ -266,6 +268,32 @@ class _Pace:
     def held(self):
         """Seconds held so far."""
         return monotonic() - self.started
+
+
+class _Size:
+    """How many emails a batch takes: at most B, fewer while Gmail is slow.
+
+    Other mail has its turn only between batches, so a batch should end
+    within SEND_CUTOFF_SECONDS. The last batch's seconds per email say how
+    many fit. Without this a slow batch would meet the cutoff each time, and
+    release and claim again the emails it did not reach.
+    """
+
+    def __init__(self, most):
+        """Nothing is known of the speed yet: start with ``most``."""
+        self.most, self.each = most, 0.0
+
+    def limit(self):
+        """The next batch's size, at least one."""
+        if self.each * self.most <= SEND_CUTOFF_SECONDS:
+            return self.most
+        return max(1, int(SEND_CUTOFF_SECONDS / self.each))
+
+    def sent(self, items, seconds):
+        """Note that a batch took ``seconds`` for its launched ``items``."""
+        launched = sum(item.held is None for item in items)
+        if launched:
+            self.each = seconds / launched
 
 
 def _run_batch(ids, item, *, limit, seconds=None, started=None):
@@ -624,7 +652,7 @@ def delivery_bulk(
     )
     from .outbox_models import OutboxMessage
 
-    batch = settings.send_batch
+    size = _Size(settings.send_batch)
 
     def begin_item(run_id, position, context, current):
         """Claim one message's task and commit its "submitting" state."""
@@ -693,6 +721,7 @@ def delivery_bulk(
         widen what a crash leaves unknown and let early messages' provider
         deadlines run out before their turn to be sent.
         """
+        batch = size.limit()
         ids = _candidates(
             TASK_TYPE, batch * 2, exclude, purposes=BULK_PURPOSES, first=first
         )
@@ -814,6 +843,7 @@ def delivery_bulk(
                 item.stats.update(submit_ms=elapsed_ms(calling), **session.take_stats())
             _observe(item.result, item.family_id)
             row.note(item.message_id, item.family_id, item.result)
+        size.sent(context["items"], monotonic() - claimed)
         held = [item for item in context["items"] if item.held]
         if held:
             DEBUG.debug(
@@ -928,8 +958,12 @@ def delivery_bulk(
             ).exists()
         )
 
-    def run(run_id, *, stop=None, owner=None, pulse=None):
-        """Drain due Family mail in batches, then return to the hint path."""
+    def run(run_id, *, stop=None, owner=None, pulse=None, waiting=None):
+        """Drain due Family mail in batches, then return to the hint path.
+
+        ``waiting`` (jobs/waiting_mail.py) sends the other due emails, such as
+        receipts, before each batch.
+        """
         if connection.in_atomic_block:
             raise RuntimeError("Bulk sending must own its transactions.")
         current = owner or handler
@@ -973,6 +1007,8 @@ def delivery_bulk(
         try:
             if not hinted_bulk(run_id):
                 return 0
+            if waiting is not None:
+                step = waiting.beside(step, BULK_PURPOSES, stop=stop, pulse=pulse)
             return _drain(step, stop, pulse)
         finally:
             release()

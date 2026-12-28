@@ -111,7 +111,7 @@ def test_only_a_refused_admission_is_lowered_to_info(monkeypatch, caplog):
     monkeypatch.setattr(
         broker,
         "emit_failure",
-        lambda error, level=logging.ERROR: reported.append((type(error), level)),
+        lambda error, *, level, task_id: reported.append((type(error), level)),
     )
     broker.report_failure(TaskNotAdmitted("synthetic"))
     broker.report_failure(TransitionNotAdmitted("synthetic"))

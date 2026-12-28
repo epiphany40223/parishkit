@@ -10,8 +10,8 @@ takes a few seconds. The wait fits what is left of every claim:
 
 - A single email's lease (60 s, renewed every 20 s by its own thread) has about
   40 s left when a renewal first fails.
-- A batch's lease (240 s) has at least 30 s left when its last helper has ended
-  (``SEND_CUTOFF_SECONDS`` plus 30 s of helper), and nearly always minutes.
+- A batch's lease (240 s) has at least 150 s left when its last helper has ended
+  (``SEND_CUTOFF_SECONDS`` plus 30 s of helper).
 - The process's liveness probe allows 90 s: a helper's 30 s, this wait and one
   last connection attempt (5 s) stay under it.
 

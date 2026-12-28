@@ -2551,7 +2551,8 @@ lease expiry.
 - **Sending.** In one transaction a mail consumer commits up to B messages
   as `submitting` (the durable record made before anything reaches the
   provider; B is `bulk_send_batch`, 1–100, default 20), fewer when the hold
-  budget ends the batch first. It then sends them one after another over its
+  budget ends the batch first or the provider is slow (**Other mail during a
+  send**, below). It then sends them one after another over its
   one SMTP connection, outside any transaction, and records every outcome and
   Task completion in budget-bounded transactions before it begins the next
   batch. Each message keeps its own Task, claim, fence and lease. Each
@@ -2593,10 +2594,34 @@ lease expiry.
   mail is sent without waiting for a scheduler loop. After the drain the
   consumer runs the hinted Task on the per-task path if no batch took it.
   Any other hint, such as a receipt, report email, Family test send or
-  alert, is handled at once on the per-task path, as non-bulk mail always
-  is; a Ministry leader email starts its own
+  alert, starts no drain: its one email is sent on the per-task path. A
+  Ministry leader email starts its own
   [leader email drain](#leader-email-batches) instead. The process
   heartbeat is beaten between batches and between sends.
+- **Other mail during a send**
+  ([#4104](https://github.com/epiphany40223/parishkit/issues/4104),
+  `jobs/waiting_mail.py`). All mail shares one queue, and during a long send
+  most hints in it expire unread, so other mail doesn't depend on them.
+  Before each batch, of Family mail or of leader emails, the consumer reads
+  without a lock which other emails are due: receipts, alerts and notices to
+  Administrators, report emails, test emails and Ministry leader emails. It
+  sends them one at a time on the per-task path, each with its own claim,
+  lease, checks and holds. No email of a batch is claimed meanwhile.
+  - The oldest email of each kind goes first, then the second of each kind.
+    Often there is time for only one, so the kind that went longest ago comes
+    first, also from one batch to the next: many emails of one kind don't
+    hold up another. One that is refused is left alone for a minute.
+  - They may take as long as the batches took, at most 30 seconds at a time;
+    the email that uses this up is finished. So the invitations keep about
+    half of each consumer's time, however many receipts are waiting, and a
+    send takes at most about twice as long.
+  - No email of a batch is launched later than 60 seconds after the batch
+    was claimed, and a batch takes only as many as fit into that time at the
+    last batch's speed. So an email that comes due waits for one batch, about
+    90 seconds at most, and then for the other mail that is ahead of it.
+  - A [follow-up to refused addresses](#addresses-refused-for-now) goes with
+    the invitations, on its own hint, and so does the setup wizard's test,
+    since no campaign is sending before the setup is done.
 - **Mailbox key changes.** While the Workspace mailbox key is being
   replaced, or the key a batch would use does not match, a send batch leaves
   every message to the per-task path.
@@ -3749,7 +3774,10 @@ same limits, under the leader email owner:
 
 - **Who drains.** Only a hint for a Ministry leader email starts a leader
   drain, with the hinted email first. It takes only due leader emails,
-  never Family mail, and a Family drain never takes a leader email. Every
+  never Family mail, and no batch of a Family drain takes a leader email. In
+  both drains
+  [other due mail](#bulk-family-send) has its turn before each batch: a
+  leader email that comes due during a Family send goes out alone then. Every
   email of a request is prepared at once, so a drain that finds nothing due
   returns to its queue at once instead of waiting for more; one whose batch
   took nothing because every email it tried was refused goes on to the
