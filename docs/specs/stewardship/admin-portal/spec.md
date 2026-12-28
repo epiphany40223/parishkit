@@ -6532,6 +6532,10 @@ passed: Reminder (First reminder).") and says when it goes out:
   Family gets only one: the Initial invitation, or else the latest reminder
   ([missed emails](../background-processing/spec.md#schedule-replacement-and-removal)).
   An email whose Production send was stopped is not counted.
+- The notice of a reminder that goes out adds "A reminder doesn't go to a Family
+  that a later reminder has reached, or may have."
+  ([An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)),
+  without counting them.
 - When the Initial invitation's send was stopped, the notice of a reminder
   adds that Families the invitation did not reach get no reminder (in
   Testing, none in Testing).
@@ -7271,8 +7275,10 @@ and the schedules the new text switches at once, in sending order and named
 as Dates and mail schedules names them (Reminder 1, Reminder 2, ...). Apply
 switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
-sent: Families who already got it are not sent it again. A schedule whose
-send failed for every Family stays with the others, since nobody got it.
+sent: Families who already got it are not sent it again. When a reminder is
+listed there, the group adds that a reminder doesn't go to a Family that a later
+reminder has reached, or may have, also when nobody is left to get it. A schedule
+whose send failed for every Family stays with the others, since nobody got it.
 The section says that the change waits while an email of one of them is still
 being sent or marked Not sure it arrived. After Apply, Change status
 [says so too](../ui-conventions/spec.md#review-apply-and-change-status).
@@ -11791,9 +11797,9 @@ that applies:
 | `task_running` | Its latest background task has not failed | This email's background task has not finished, so it can be answered once it has. |
 | `notice_held` | A notice or Ministry leader email; the deployment has no active configuration, or a restore is under review | This email can be settled once the system's setup is active and no restore is waiting for review. |
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
+| `later_reminder` | A reminder; a later reminder of the same campaign, mode and Production cycle was delivered to the Family, is being sent or has an unknown delivery | A later reminder has reached this Family, or may have, so this earlier one is not sent again. |
 | `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
-| `later_reminder` | A reminder; a later reminder of the same campaign, mode and Production cycle was delivered to the Family, is being sent or has an unknown delivery | A later reminder has reached this Family, or may have, so this earlier one is not sent again. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
@@ -11802,7 +11808,9 @@ that applies:
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-From `send_stopped` on they apply only to the send-again answers.
+From `later_reminder` on they apply only to the send-again answers.
+`later_reminder` is read before `send_stopped`, since Send to the rest, which the
+stop's words name, leaves that Family out.
 `change_waiting` never applies to an email that is Not sure it arrived: Yes to
 "Send it again?" is one way to settle the email that holds the change. The server
 looks again under the work order and refuses the retry with those words (409;

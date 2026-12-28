@@ -57,7 +57,8 @@ email again before it is applied, the second correction
 
 If the email's send time has passed, the new text goes out to every Family
 still owed it, such as one whose email failed. The review says so, and when:
-usually right after you apply it. It can't be recalled.
+usually right after you apply it. It can't be recalled. A reminder doesn't go to
+a Family that a later reminder has reached, or may have.
 
 In the campaign wizard, Save and go back saves instead. To see an email
 filled in with sample data there, use

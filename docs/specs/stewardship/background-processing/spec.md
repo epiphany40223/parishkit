@@ -3734,22 +3734,31 @@ sent to the rest.
   Family, is being sent or has an unknown delivery. If the later one failed, was
   stopped before it reached the Family, or is recorded as not sent, the earlier one
   still goes. So it does to a Family that joined later and got neither.
-- **Which one is later: by due time.** The later reminder's time is that of the
-  email it sent. The earlier one's is its own time, as for
-  [a stopped reminder](#reminders-already-sent): the due time of its latest
+- **Which one is later: by the reminders' own times**, the other one's as of the
+  version that reached the Family. A reminder's own time is, as for
+  [a stopped reminder](#reminders-already-sent), the due time of its latest
   selected revision set ahead, or, when none was, its earliest one's, and never
   later than its current one's. So a changed text, a time changed to one already
-  past and Send to the rest keep it. A reminder moved to a time that is still ahead
-  counts from there: moved past the other one, it is the later one, and goes to
-  everyone who doesn't have it yet.
+  past and Send to the rest keep it: an earlier reminder sent to the rest after the
+  later one's time overtakes nothing, and a Family it reached still gets the later
+  one. A reminder moved to a time that is still ahead counts from there: moved past
+  the other one, it is the later one, and goes to everyone who doesn't have it yet.
+- **Of several that wait, the last by own time goes**, and the others coalesce into
+  it ([missed emails](#schedule-replacement-and-removal)). So an email of the later
+  reminder that still waits, for the daily limit, say, isn't replaced by the earlier
+  one sent to the rest meanwhile. Activation catch-up goes by due time, as its
+  database proof does.
 - **Family planning** (`plan_family`) creates no occurrence for such a Family. It
   skips an existing unused one with the reason `later_reminder`, and dispatch
   cancels its unsent email, whose page says why. An email in use or not sure to
-  have arrived still holds the Family's other reminders until it is settled. As for
+  have arrived still holds the Family's other reminders until it is settled: an
+  unused occurrence of the earlier one waits too, and goes if the later one is
+  recorded as not sent. As for
   a WorkGroup, activation catch-up leaves the reminder to dispatch.
 - **The counts** (`send_progress`'s owed and `owed_afresh` reads) leave the Family
   out, so the panel's send finishes, and Send to the rest, the review of a changed
-  text, Home and the Family's next reminder don't promise it. A skipped occurrence
+  text, Home's line about a stopped send and the Family's next reminder don't
+  promise it. A skipped occurrence
   counts as Not needed.
 - **The paused-delivery resume plan** makes nothing for it, and skips an existing
   occurrence with the same reason (frozen migration 0294).

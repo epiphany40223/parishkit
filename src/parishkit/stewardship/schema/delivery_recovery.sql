@@ -91,38 +91,52 @@ WITH scope AS (
                 AND initial.current_revision_id IS NOT NULL AND h.mode='production'
                 AND h.target='family:'||f.id::text AND h.slot='once'
                 AND h.state='assumed_delivered')
+), reminder_time AS (
+    -- Each version of the campaign's reminders and the reminder's own time as of
+    -- that version (#4145): the due time of the latest version selected by then
+    -- that was set ahead (due after the moment it was made), or, when none was,
+    -- of the earliest one, and never later than this version's. So a changed
+    -- text, a time changed to one already past and Send to the rest keep it,
+    -- while a time still ahead moves it. The reminders are in the order of
+    -- their own times, however late one of them was sent to the rest.
+    SELECT v.campaign_id,v.definition_id,v.revision_id,least(coalesce((
+            SELECT ar.due_at FROM public.stewardship_schedule_selection a
+            JOIN public.stewardship_schedule_revision ar ON ar.id=a.selected_revision_id
+            WHERE a.definition_id=v.definition_id AND a.version<=v.version
+                AND ar.due_at>ar.created_at
+            ORDER BY a.version DESC LIMIT 1),(
+            SELECT min(ar.due_at) FROM public.stewardship_schedule_selection a
+            JOIN public.stewardship_schedule_revision ar ON ar.id=a.selected_revision_id
+            WHERE a.definition_id=v.definition_id AND a.version<=v.version)),
+        r.due_at) AS own_time
+    FROM (SELECT d.campaign_id,a.definition_id,a.selected_revision_id AS revision_id,
+            max(a.version) AS version
+        FROM scope s
+        JOIN public.stewardship_schedule_definition d ON d.campaign_id=s.id
+            AND d.kind='reminder'
+        JOIN public.stewardship_schedule_selection a ON a.definition_id=d.id
+            AND a.selected_revision_id IS NOT NULL
+        GROUP BY d.campaign_id,a.definition_id,a.selected_revision_id) v
+    JOIN public.stewardship_schedule_revision r ON r.id=v.revision_id
 ), overtaken AS (
     -- Each due reminder that a later one overtook for a Family (#4145): another
-    -- reminder of the campaign, even one removed since, due after the reminder's
-    -- own time, was delivered to the Family in this Production cycle, or may
-    -- have been. The own time is the due time of the reminder's latest selected
-    -- revision set ahead (due after the moment it was made), or, when none was,
-    -- of its earliest one, and never later than the current one's. So a changed
-    -- text, a time changed to one already past and Send to the rest keep it.
+    -- reminder of the campaign, even one removed since, whose own time is later,
+    -- was delivered to the Family in this Production cycle, or may have been.
     -- Planning creates nothing for such a Family and skips an existing
     -- occurrence as later_reminder. Always looked up in this list (IN, by the
     -- Family's target), never joined: the planner can't tell how long it is, and
     -- a join would go through every Family's row again for each Family.
-    SELECT e.definition_id,lo.target
-    FROM (SELECT d.id AS definition_id,s.id AS campaign_id,s.production_cycle,
-            least(coalesce((
-                SELECT ar.due_at FROM public.stewardship_schedule_selection a
-                JOIN public.stewardship_schedule_revision ar ON ar.id=a.selected_revision_id
-                WHERE a.definition_id=d.id AND ar.due_at>ar.created_at
-                ORDER BY a.version DESC LIMIT 1),(
-                SELECT min(ar.due_at) FROM public.stewardship_schedule_selection a
-                JOIN public.stewardship_schedule_revision ar ON ar.id=a.selected_revision_id
-                WHERE a.definition_id=d.id)),cr.due_at) AS own_time
-        FROM scope s
-        JOIN public.stewardship_schedule_definition d ON d.campaign_id=s.id
-            AND d.kind='reminder'
-        JOIN public.stewardship_schedule_revision cr ON cr.id=d.current_revision_id
-            AND cr.due_at<=public.stewardship_campaign_now_v1()) e
-    JOIN public.stewardship_schedule_definition ld ON ld.campaign_id=e.campaign_id
-        AND ld.kind='reminder' AND ld.id<>e.definition_id
-    JOIN public.stewardship_schedule_occurrence lo ON lo.definition_id=ld.id
-        AND lo.mode='production' AND lo.production_cycle=e.production_cycle
-        AND lo.due_at>e.own_time
+    SELECT d.id AS definition_id,lo.target
+    FROM scope s
+    JOIN public.stewardship_schedule_definition d ON d.campaign_id=s.id
+        AND d.kind='reminder'
+    JOIN public.stewardship_schedule_revision cr ON cr.id=d.current_revision_id
+        AND cr.due_at<=public.stewardship_campaign_now_v1()
+    JOIN reminder_time earlier ON earlier.revision_id=d.current_revision_id
+    JOIN reminder_time later ON later.campaign_id=s.id
+        AND later.definition_id<>d.id AND later.own_time>earlier.own_time
+    JOIN public.stewardship_schedule_occurrence lo ON lo.revision_id=later.revision_id
+        AND lo.mode='production' AND lo.production_cycle=s.production_cycle
     WHERE EXISTS(SELECT 1 FROM public.stewardship_outbox_message m WHERE m.id=lo.outbox_id
             AND m.state IN ('submitting','delivery_unknown','delivered'))
         OR EXISTS(SELECT 1 FROM public.stewardship_schedule_fulfillment c
@@ -192,6 +206,9 @@ WITH scope AS (
                         SELECT x.definition_id,x.target FROM overtaken x)
                     THEN 0 ELSE 1 END,
                 CASE kind WHEN 'initial' THEN 0 ELSE 1 END,
+                -- The reminder that comes last by its own time (#4145).
+                (SELECT t.own_time FROM reminder_time t
+                    WHERE t.revision_id=inputs.revision_id) DESC NULLS LAST,
                 due_at DESC,definition_id DESC,occurrence_id DESC
         ) AS selected_definition
     FROM inputs

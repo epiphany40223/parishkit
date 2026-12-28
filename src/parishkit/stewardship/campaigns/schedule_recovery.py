@@ -55,6 +55,9 @@ class RecoverySlot:
     state: str = "pending"
     safely_cancellable: bool = False
     held: bool = False
+    # A reminder's own time, which orders it among the Family's others (#4145).
+    # None: its due time does.
+    own_at: datetime | None = None
 
     def __post_init__(self):
         """Reject coerced identities, unbounded keys and ambiguous clock inputs."""
@@ -69,6 +72,13 @@ class RecoverySlot:
             or self.state not in STATES
             or type(self.due_at) is not datetime
             or self.due_at.utcoffset() != timedelta(0)
+            or (
+                self.own_at is not None
+                and (
+                    type(self.own_at) is not datetime
+                    or self.own_at.utcoffset() != timedelta(0)
+                )
+            )
             or type(self.safely_cancellable) is not bool
             or type(self.held) is not bool
             or any(
@@ -133,6 +143,8 @@ def plan_recovery(
 ):
     """Choose at most one due Family message or report email send.
 
+    The latest reminder by its own time is chosen (``own_at``): one sent to the
+    rest late doesn't replace a newer one that still waits (#4145).
     Stable UUID tie-breaking makes equal-due reminders deterministic. Future,
     restore-held and terminal work cannot be consumed by an overdue group.
     Uncertain provider acceptance blocks the group before any safe cancellations.
@@ -178,7 +190,12 @@ def plan_recovery(
     _validate_group(slots)
     overdue = sorted(
         (row for row in slots if row.due_at <= cutoff and not row.held),
-        key=lambda row: (row.due_at, row.definition_id.int, row.occurrence_id.int),
+        key=lambda row: (
+            row.own_at or row.due_at,
+            row.due_at,
+            row.definition_id.int,
+            row.occurrence_id.int,
+        ),
     )
     if any(
         row.state == "delivery_unknown"

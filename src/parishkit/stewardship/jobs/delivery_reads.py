@@ -22,7 +22,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     MESSAGE_LATE_SQL,
     MESSAGE_STOPPED_SQL,
 )
-from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
+from parishkit.stewardship.campaigns.restore_review import MESSAGE_OVERTAKEN_SQL
 from parishkit.stewardship.observability import emit_failure
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
 from parishkit.stewardship.web.tables import Sorting, bounded_count, read_window
@@ -1497,14 +1497,15 @@ def read_detail(message_id, parameters, actor=None):
                 "stewardship_delivery_retry_admitted_v1(%s), "
                 + MESSAGE_STOPPED_SQL.format(message="%s")
                 + ", "
-                + MESSAGE_LATE_SQL.format(message="%s"),
-                (message["campaign_id"], message_id, message_id, message_id),
+                + MESSAGE_LATE_SQL.format(message="%s")
+                + ", "
+                + MESSAGE_OVERTAKEN_SQL.format(message="%s"),
+                (message["campaign_id"], *[message_id] * 4),
             )
-            can_resolve, can_retry, stopped, late = cursor.fetchone()
+            can_resolve, can_retry, stopped, late, overtaken = cursor.fetchone()
         # A stopped send's email is not sent again (#531), nor a reminder
         # the Family skips because its invitation came later (#2563) or that
         # a later reminder overtook (#4143); its page says why.
-        overtaken = overtaken_reminder(message_id).exists()
         can_retry = can_retry and not (stopped or late or overtaken)
     countable = resolvable and coverage_undecided(message)
     actions = offered_actions(
@@ -1565,19 +1566,20 @@ def read_detail(message_id, parameters, actor=None):
     # The cause is looked up only for a send the admission refused, and
     # only on a page that would otherwise offer it. A stopped send (#531), or
     # a reminder the Family skips (#2563) or that a later one overtook
-    # (#4143), is the cause whatever the admission said.
+    # (#4143), is the cause whatever the admission said. The later reminder comes
+    # first: Send to the rest, which the stop's words name, leaves the Family out.
     refusal = (
         "recipient_leaving"
         if leaving
         else "change_waiting"
         if change_holds
         else (
-            "send_stopped"
+            "later_reminder"
+            if overtaken
+            else "send_stopped"
             if stopped
             else "invitation_after_reminder"
             if late
-            else "later_reminder"
-            if overtaken
             else retry_refusal(message)
         )
         if retry_unavailable and blocked is None

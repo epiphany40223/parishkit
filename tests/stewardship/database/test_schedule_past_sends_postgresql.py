@@ -246,9 +246,12 @@ def test_the_host_command_reads_the_same_notice(
     assert any(LINKS in notice["text"] for notice in review["notices"]), review
 
 
-def new_text(harness, browser, subject):
-    """Review a new subject of the invitation's email on Pages and emails."""
-    template = definition("initial").current_revision.values["template_version"]
+def new_text(harness, browser, subject, template=None):
+    """Review a new subject of an email on Pages and emails: that of ``template``,
+    or the invitation's."""
+    template = (
+        template or definition("initial").current_revision.values["template_version"]
+    )
     store = harness.service.store
     [saved] = [
         row["values"]

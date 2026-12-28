@@ -32,7 +32,7 @@ from .deliverability_recovery import (
 )
 from .family_send_stop import resend_cutoffs, stopped_definitions
 from .models import ActivationCatchUpDemand, CampaignWorkGate, RestoreDeliveryHold
-from .restore_review import overtaken_reminders
+from .restore_review import reminder_times
 from .schedule_evaluation import SchedulePlan
 from .schedule_models import ScheduleDefinition, ScheduleFulfillment, ScheduleOccurrence
 from .schedule_recovery import RecoverySlot, plan_recovery
@@ -303,12 +303,14 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
         # Due reminders of which a later one reached the Family, or may have
         # (#4145): nothing new is created for them, and an unused row (a send
         # tried again, say) is skipped as later_reminder in a group of its own
-        # (below). One query, and none where no reminder is left to plan.
-        # Catch-up leaves them, as it does a WorkGroup's.
-        overtaken = (
-            set()
+        # (below). The same query reads each one's own time, which orders the
+        # group: one sent to the rest late comes before a newer one that still
+        # waits. None is made where no reminder is left to plan. Catch-up
+        # leaves both, as it does a WorkGroup's: its SQL proof goes by due time.
+        times = (
+            {}
             if catchup
-            else overtaken_reminders(
+            else reminder_times(
                 [
                     row
                     for row in definitions
@@ -323,6 +325,7 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 cycle,
             )
         )
+        overtaken = {key for key, (_own, late_one) in times.items() if late_one}
         overtaken_rows = []
         for definition in definitions:
             check()
@@ -450,6 +453,7 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                         due_at=row.due_at,
                         state=row.state,
                         safely_cancellable=cancellable(row),
+                        own_at=times.get(row.definition_id, (None,))[0],
                     )
                     for row, kind in group
                 ),
@@ -497,8 +501,12 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
         if late_rows:
             groups.append(late_rows)
             plans.append(decide(late_rows, late=True))
-        # So are the reminders that a later one overtook (#4145).
-        if overtaken_rows:
+        # So are the reminders that a later one overtook (#4145), but not while
+        # an email of the Family is unsettled, as in the resume's plan: if it is
+        # the later one and is then recorded as not sent, the earlier one goes.
+        if overtaken_rows and not any(
+            plan.reason == "delivery_unresolved" for plan in plans
+        ):
             groups.append(overtaken_rows)
             plans.append(decide(overtaken_rows, excluded=workgroup, overtaken=True))
         for group, plan in zip(groups, plans, strict=True):

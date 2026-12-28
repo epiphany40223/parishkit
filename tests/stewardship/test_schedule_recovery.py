@@ -171,6 +171,19 @@ def test_missing_cancellation_proof_defaults_to_held_not_permission():
     assert plan_recovery((row,), cutoff=NOW).blocked
 
 
+def test_the_latest_reminder_by_its_own_time_goes():
+    """One sent to the rest after a newer one's time merges into the newer one
+    that still waits (#4145); an own time must be in UTC."""
+    resent = replace(slot(1), due_at=NOW, own_at=NOW - timedelta(days=9))
+    newer = replace(slot(2), due_at=NOW - timedelta(hours=1))
+    for rows in ((resent, newer), (newer, resent)):
+        plan = plan_recovery(rows, cutoff=NOW)
+        assert plan.selected == newer.occurrence_id
+        assert plan.coalesced == (resent.occurrence_id,)
+    with pytest.raises(ValueError):
+        replace(resent, own_at=NOW.replace(tzinfo=None))
+
+
 def test_report_backlog_uses_its_latest_send():
     """A report's overdue sends coalesce into the latest (#1786)."""
     rows = tuple(

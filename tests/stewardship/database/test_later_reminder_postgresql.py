@@ -11,6 +11,7 @@ change of its text or time or Send to the rest (#4145), under theirs.
 
 from contextlib import contextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -19,12 +20,14 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
+from parishkit.stewardship.accounts import admin_editing, content_views
 from parishkit.stewardship.accounts.content_forms import revision_patch
+from parishkit.stewardship.accounts.past_sends import LATER_REMINDER_SKIPS
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.restore_review import (
     later_reminder_reached,
-    overtaken_reminder,
+    message_overtaken,
     overtaken_reminders,
 )
 from parishkit.stewardship.campaigns.runtime import _now
@@ -33,6 +36,7 @@ from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleFulfillment,
     ScheduleOccurrence,
 )
+from parishkit.stewardship.campaigns.schedules import occurrence_key
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import delivery_bulk, delivery_reach, delivery_views
 from parishkit.stewardship.jobs.delivery_reads import LATER_REMINDER_TEXT
@@ -70,12 +74,14 @@ from .test_family_send_rest_postgresql import (
     made_at,
     offer_state,
     pending_change,
+    post,
     prepare_each,
     send_everything,
 )
 from .test_family_send_stop_postgresql import stop
 from .test_outbox_boundaries_postgresql import control
 from .test_reminder_again_postgresql import edit, emails, family_one
+from .test_schedule_past_sends_postgresql import new_text
 from .test_send_progress_postgresql import explain
 from .test_send_rest_after_reminder_postgresql import (
     add_second_reminder,
@@ -134,16 +140,20 @@ def two_reminders(invited, auth_service, google, monkeypatch):  # noqa: F811
     return harness, path, provider, browser, second_at, go
 
 
-def agree(overtaken):
-    """Whether Family 1's first reminder is overtaken, in Sent mail's rule and in
-    the statement that planning and the counts ask."""
-    (first, *_) = emails()
-    row = ScheduleOccurrence.objects.get(outbox_id=first.pk)
-    assert overtaken_reminder(first.pk).exists() is overtaken
-    asked = overtaken_reminders(
-        [reminder(0), reminder(1)], row.mode, row.target, row.production_cycle
+def agree(*overtaken):
+    """Family 1's overtaken reminders are these: by Sent mail's rule for each of
+    its emails, and by the statement that planning and the counts ask."""
+    late = {definition.pk for definition in overtaken}
+    for email in emails():
+        row = ScheduleOccurrence.objects.get(outbox_id=email.pk)
+        assert message_overtaken(email.pk) is (row.definition_id in late)
+    definitions = list(
+        ScheduleDefinition.objects.filter(
+            kind="reminder", current_revision__isnull=False
+        )
     )
-    assert asked == ({row.definition_id} if overtaken else set())
+    scope = row.mode, row.target, row.production_cycle
+    assert overtaken_reminders(definitions, *scope) == late
 
 
 def boxes():
@@ -185,7 +195,7 @@ def test_not_after_a_later_one_reached_the_family(two_reminders, second, state):
     ]
     with campaign_clock(second_at + HOUR):
         assert boxes() == []
-        agree(True)
+        agree(reminder(0))
         chosen = review(browser, kind="retry_failed", scope="matching")
         assert chosen.status_code == 409
         # The review from before: the email is left out, with its reason.
@@ -211,7 +221,7 @@ def test_still_after_a_later_one_failed_too(two_reminders):
     assert {first.state, later.state} == {"permanent_failure"}
     with campaign_clock(second_at + HOUR):
         assert boxes() == [first.pk, later.pk]
-        agree(False)
+        agree()
         assert OFFER in page_of(browser, first)
 
 
@@ -243,13 +253,23 @@ def test_only_a_reminder_of_the_same_send_counts(two_reminders, column):
         )
     with campaign_clock(second_at + HOUR):
         assert boxes() == [first.pk]
-        agree(False)
+        assert not message_overtaken(first.pk)
+        assert not overtaken_reminders(
+            [reminder(0), reminder(1)],
+            "production",
+            earlier.target,
+            earlier.production_cycle,
+        )
 
 
 def change_first(harness, how, at):
-    """Change the first reminder at ``at``, after its time: its text, or its date
-    to one passed too, to now as Send to the rest dates it, or to one ahead."""
-    first = reminder(0)
+    """``change_reminder`` of the first reminder."""
+    return change_reminder(harness, reminder(0), how, at)
+
+
+def change_reminder(harness, first, how, at):
+    """Change the reminder ``first`` at ``at``, after its time: its text, or its
+    date to one passed too, to now as Send to the rest dates it, or to one ahead."""
     if how == "text":
         document = harness.service.store.active().document()
         previous = next(
@@ -342,6 +362,80 @@ def later_one_hidden():
         move(later.mode, later.routing, later.production_cycle)
 
 
+def test_each_of_three_reminders_is_measured_by_its_own_time(two_reminders):
+    """The second reached Family 1, the first and the third failed: only the third
+    is still owed, also once the first is sent to the rest after the third's time."""
+    harness, path, provider, _, second_at, go = two_reminders
+    third_at = add_second_reminder(harness, "2054-10-07")
+    first, second, third = (reminder(index) for index in range(3))
+    go(Status.ACCEPTED, second_at)
+    go(Status.PERMANENT, third_at)
+    now, sent = third_at + HOUR, len(provider.calls)
+    provider.status, provider.on_call = Status.ACCEPTED, None
+    with campaign_clock(now):
+        agree(first)
+        assert boxes() == [emails()[-1].pk]
+        assert owed(harness, change_reminder(harness, first, "rest", now))[0] == 0
+    now += HOUR
+    with campaign_clock(now):
+        third = change_reminder(harness, third, "rest", now)
+        assert owed(harness, third)[0] == 1
+        send_everything(harness, path)
+        agree(first, second)
+    assert len(provider.calls) == sent + 1
+    row = ScheduleOccurrence.objects.get(outbox_id=emails()[-1].pk)
+    assert row.revision_id == third.current_revision_id
+
+
+@pytest.mark.parametrize("paused", [False, True], ids=["planning", "resume"])
+def test_an_unused_row_waits_while_the_later_one_is_unsure(two_reminders, paused):
+    """Neither the resume's plan nor planning skips it before the later one is
+    settled; recorded as not sent, the earlier one goes."""
+    harness, path, _provider, _, second_at, go = two_reminders
+    old = ScheduleOccurrence.objects.get(outbox_id=emails()[0].pk)
+    go(Status.UNKNOWN, second_at)
+    now = second_at + HOUR
+    with campaign_clock(now):
+        changed = change_first(harness, "date", now)
+        key = occurrence_key(
+            changed.current_revision_id,
+            old.mode,
+            old.target,
+            old.slot,
+            production_cycle=old.production_cycle,
+        )
+        copy_rows(
+            ScheduleOccurrence,
+            old.pk,
+            1,
+            id="gen_random_uuid()",
+            revision_id=f"'{changed.current_revision_id}'",
+            due_at=f"'{changed.current_revision.due_at.isoformat()}'",
+            occurrence_key=f"'{key}'",
+            state="'pending'",
+            reason="''",
+            version="1",
+            task_id="NULL",
+            outbox_id="NULL",
+            worker_id="NULL",
+            fence="0",
+            attempts="0",
+        )
+        if paused:
+            control(harness.campaign, "pause")
+            key = family_one().pk, changed.pk
+            assert recovery_rows()[key] == ("delivery_unresolved", "blocked", True)
+            return
+        plan()
+        row = ScheduleOccurrence.objects.get(revision_id=changed.current_revision_id)
+        assert row.state == "pending"
+        resolve(harness, administrator(), emails()[1], "confirm_unsent")
+        send_everything(harness, path)
+    assert emails()[-1].state == "delivered"
+    row.refresh_from_db()
+    assert row.state == "succeeded"
+
+
 @pytest.mark.parametrize("how", ["text", "date", "rest", "removed"])
 def test_a_change_sends_no_earlier_one_after_a_later_one(two_reminders, how):
     """Planning skips the first reminder for the Family that has the second
@@ -418,6 +512,101 @@ def test_one_moved_past_the_later_one_is_the_later_one(two_reminders):
     assert len(provider.calls) == sent + 1 and emails()[-1].state == "delivered"
 
 
+@pytest.fixture
+def late_rest(two_reminders):
+    """Family 1's second reminder failed too; then the first one was sent to the
+    rest, after the second one's time, and reached it. Yields what
+    ``two_reminders`` does, but the time two hours later instead of the second
+    reminder's, and both reminders instead of ``go``."""
+    harness, path, provider, browser, second_at, go = two_reminders
+    first, second = reminder(0), reminder(1)
+    go(Status.PERMANENT, second_at)
+    with campaign_clock(second_at + HOUR):
+        change_reminder(harness, first, "rest", second_at + HOUR)
+        provider.status, provider.on_call = Status.ACCEPTED, None
+        send_everything(harness, path)
+    assert [email.state for email in emails()] == [
+        "permanent_failure",
+        "permanent_failure",
+        "delivered",
+    ]
+    return harness, path, provider, browser, second_at + 2 * HOUR, first, second
+
+
+@pytest.mark.parametrize("how", ["rest", "text", "moved"])
+def test_the_newer_one_still_goes_after_a_late_older_one(late_rest, how):
+    """The first one keeps its own time however late it was sent, so the second is
+    still owed: Sent mail offers it, the counts and planning send it, and the first
+    never goes again. So also once the first was moved to a time ahead."""
+    harness, path, provider, browser, now, first, second = late_rest
+    moved = how == "moved"
+    with campaign_clock(now):
+        assert boxes() == [emails()[1].pk]
+        assert OFFER in page_of(browser, emails()[1])
+        agree()
+        if moved:
+            change_reminder(harness, first, "ahead", now)
+            how = "rest"
+        changed = change_reminder(harness, second, how, now)
+        assert owed(harness, changed)[0] == 1
+        assert figures(harness, changed).remaining == 1
+        sent = len(provider.calls)
+        send_everything(harness, path)
+        assert len(provider.calls) == sent + 1
+        assert not figures(harness, changed).in_progress
+        if how == "rest":
+            assert overtaken_reminders(
+                [first, second],
+                "production",
+                f"family:{family_one().pk}",
+                harness.campaign.production_cycle,
+            ) == (set() if moved else {first.pk})
+    last = emails()[-1]
+    assert last.state == "delivered"
+    row = ScheduleOccurrence.objects.get(outbox_id=last.pk)
+    assert row.revision_id == changed.current_revision_id
+
+
+def test_a_resume_sends_the_newer_one_after_a_late_older_one(late_rest):
+    """The resume's plan compares the reminders' own times too."""
+    harness, _path, _provider, _, now, _first, second = late_rest
+    control(harness.campaign, "pause")
+    with campaign_clock(now):
+        change_reminder(harness, second, "rest", now)
+        key = family_one().pk, second.pk
+        assert recovery_rows()[key] == ("", "selected", False)
+
+
+@pytest.mark.parametrize("paused", [False, True], ids=["planning", "resume"])
+def test_a_waiting_newer_one_goes_before_the_older_sent_to_the_rest(
+    two_reminders, paused
+):
+    """The second reminder's email is prepared but not sent (mail was held) when the
+    first is sent to the rest: the Family gets the second, and the first merges
+    into it, in planning and in the resume's plan."""
+    harness, path, _provider, _, second_at, _go = two_reminders
+    first, second = reminder(0), reminder(1)
+    with campaign_clock(second_at):
+        plan()
+        prepare_all(harness)
+    waiting = emails()[-1]
+    assert waiting.state == "pending"
+    if paused:
+        control(harness.campaign, "pause")
+    with campaign_clock(second_at + HOUR):
+        first = change_reminder(harness, first, "rest", second_at + HOUR)
+        if paused:
+            plans, family = recovery_rows(), family_one().pk
+            assert plans[family, second.pk][:2] == ("", "selected")
+            assert plans[family, first.pk][:2] == ("", "coalesced")
+            return
+        send_everything(harness, path)
+    waiting.refresh_from_db()
+    assert waiting.state == "delivered" and emails()[-1].pk == waiting.pk
+    row = ScheduleOccurrence.objects.get(revision_id=first.current_revision_id)
+    assert row.state == "coalesced"
+
+
 def test_send_to_the_rest_leaves_the_family_out(two_reminders):
     """Its line offers a stopped first reminder to the Family without it, until
     the second one reaches that Family."""
@@ -430,6 +619,69 @@ def test_send_to_the_rest_leaves_the_family_out(two_reminders):
     with campaign_clock(second_at + HOUR):
         assert owed(harness, reminder(0)) == (0, [])
         assert offer_state(browser.get(PAGE).content.decode()) == "nobody"
+
+
+def test_a_stopped_one_names_the_later_reminder_not_the_stop(two_reminders):
+    """Send to the rest, which the stop's words name, leaves the Family out: so the
+    failed email's page, the command and a review made before say that."""
+    harness, _path, _provider, browser, second_at, go = two_reminders
+    (first,) = emails()
+    with campaign_clock(second_at - HOUR):
+        reviewed = review(browser, first.pk, kind="retry_failed")
+        stop(harness.campaign, definition=reminder(0))
+    go(Status.ACCEPTED, second_at)
+    with campaign_clock(second_at + HOUR):
+        page = page_of(browser, first)
+        assert escape(str(LATER_REMINDER_TEXT)) in page
+        assert "This send was stopped" not in page
+        assert left_out(apply(browser, reviewed)) == {"later_reminder": 1}
+        with pytest.raises(LaterReminder):
+            resolve(harness, administrator(), first, "retry_failed")
+
+
+def test_the_preview_counts_the_others_and_says_who_is_left_out(two_reminders):
+    """Neither reminder reached Family 1; another Family lacks the first but has
+    the second. Send to the rest of the first emails Family 1 alone."""
+    harness, _path, _provider, browser, second_at, go = two_reminders
+    first = reminder(0)
+    with campaign_clock(second_at - HOUR):
+        stop(harness.campaign, definition=first)
+    go(Status.PERMANENT, second_at)
+    mine = f"family:{family_one().pk}"
+    other = ScheduleFulfillment.objects.filter(definition=first).exclude(target=mine)
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM stewardship_schedule_fulfillment WHERE id=%s",
+            [other.first().pk],
+        )
+    with campaign_clock(second_at + HOUR):
+        preview = post(browser, action="rest_preview").content.decode()
+    assert "Families who get it: 1" in preview
+    assert "So do Families that a later reminder has reached, or may have." in preview
+
+
+def test_the_review_of_a_new_text_says_whom_a_sent_reminder_skips(
+    two_reminders, monkeypatch
+):
+    """Also when every Family without it has a later one, so that no notice says
+    that it goes out; and while Family 1 is still owed it, the notice says it."""
+    harness, _path, _provider, browser, second_at, go = two_reminders
+    template = reminder(0).current_revision.values["template_version"]
+
+    def reviewed(at):
+        """The review of another subject of both reminders' email at ``at``."""
+        monkeypatch.setattr(admin_editing, "database_now", lambda: at)
+        monkeypatch.setattr(content_views, "timezone", SimpleNamespace(now=lambda: at))
+        with campaign_clock(at):
+            return new_text(harness, browser, "Another subject", template)
+
+    text = reviewed(second_at - HOUR)
+    assert "Right now that is 1 Family." in text
+    assert text.count(LATER_REMINDER_SKIPS) == 2
+    go(Status.ACCEPTED, second_at)
+    text = reviewed(second_at + HOUR)
+    assert "Right now that is" not in text
+    assert text.count(LATER_REMINDER_SKIPS) == 1
 
 
 def test_a_prepared_email_is_cancelled_and_says_why(two_reminders):

@@ -3,7 +3,8 @@
 A change may leave an invitation or reminder with a send time already past
 (#3740). Nothing refuses it: the applied change is a new revision that is due
 at once, so Family planning (``family_schedule_planning.plan_family``) owes it
-to every Family without a fulfillment of that schedule. ``past_sends`` is the
+to every Family without a fulfillment of that schedule, but a reminder not to
+one that a later reminder reached, or may have (#4145). ``past_sends`` is the
 one place that says so. ``schedule_changes.build_preview`` calls it for every
 schedule review, and Pages and emails' review (``content_views``) for a new
 text of a passed email, so the pages and ``pk-admin post``, which posts the
@@ -37,6 +38,13 @@ from . import schedule_local
 from .content_forms import EMAIL_LABELS
 
 FAMILY_MAIL = ("initial", "reminder")
+
+
+# Said of a reminder, here and by Pages and emails' review of one that already
+# sent, also when it is owed to nobody (#4145).
+LATER_REMINDER_SKIPS = gettext_noop(
+    "A reminder doesn't go to a Family that a later reminder has reached, or may have."
+)
 
 
 class When(Enum):
@@ -364,14 +372,17 @@ def _same_time(row, prior, before_zone, after_zone, now):
     )
 
 
-def notice(when, emails, *, one_each=False, uninvited=False, families=None):
+def notice(
+    when, emails, *, one_each=False, uninvited=False, families=None, reminder=False
+):
     """One notice: which emails, that their time has passed, and when they go.
 
     ``emails`` are the emails' names. ``one_each`` adds that a Family owed
     several gets one (``schedule_recovery.plan_recovery``), and ``uninvited``
     that the invitation's send was stopped, so the Families it did not reach
     are sent no reminder (its ``initial_stopped``). ``families`` is how many
-    Families are owed the one email now, when that is known. ``caution`` marks the
+    Families are owed the one email now, when that is known. ``reminder`` adds
+    which Families a reminder among them skips. ``caution`` marks the
     notice that says an email cannot be recalled, which is drawn as the
     family's irreversible caution (UI-R-024); any other is a plain notice.
     """
@@ -394,6 +405,8 @@ def notice(when, emails, *, one_each=False, uninvited=False, families=None):
             )
             % {"families": f"{families:,}"}
         )
+    if reminder:
+        text.append(_(LATER_REMINDER_SKIPS))
     if uninvited and when in IN_TESTING:
         # Before go-live's words: a Testing stop does not cover Production.
         text.append(
@@ -509,6 +522,7 @@ def past_sends(
                 one_each=len(owed) > 1,
                 uninvited=uninvited and when in reminding,
                 families=counts[when] if len(emails) == 1 else None,
+                reminder=when in reminding,
             )
             for when, emails in groups.items()
         ],

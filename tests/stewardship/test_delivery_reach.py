@@ -484,6 +484,11 @@ def test_only_an_email_that_could_not_be_sent_asks_what_comes_next(monkeypatch):
         dict(purpose="receipt"),
     ):
         assert delivery_reach.cancelled_next(message | changed, "actor") is None
+    # A later reminder reached the Family first (#4145): said in Testing too.
+    occurrence.reason = "later_reminder"
+    for mode in ("testing", "production"):
+        said = delivery_reach.cancelled_next(message | dict(mode=mode), "actor")
+        assert said == dict(reason="later_reminder")
     plain = words(outcome(page("/delivery-cancelled")))
     assert "so nothing is left to do." in plain
     assert "nothing is left to do" not in words(

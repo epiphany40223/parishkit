@@ -303,7 +303,9 @@ REFUSAL_TEXT = {
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"
     ),
-    "later_reminder": gettext_lazy("a later reminder had reached the Family"),
+    "later_reminder": gettext_lazy(
+        "a later reminder had reached the Family, or may have"
+    ),
     "publication_off": gettext_lazy("Update ParishSoft is switched off"),
     "publication_nothing_approved": gettext_lazy(
         "nothing was Ready to update in ParishSoft"

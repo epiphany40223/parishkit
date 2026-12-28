@@ -86,7 +86,12 @@ from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
 from .page_order import page_list, pages_changeable
-from .past_sends import FAMILY_MAIL, past_sends, time_passed
+from .past_sends import (
+    FAMILY_MAIL,
+    LATER_REMINDER_SKIPS,
+    past_sends,
+    time_passed,
+)
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
 from .request_patch import build_candidate
@@ -969,6 +974,9 @@ def _preview(
             "counts_now": result["counts_now"],
             "affected": result["affected"],
             "already_sent": result["already_sent"],
+            "reminder_skips": _(LATER_REMINDER_SKIPS)
+            if any(row.kind == "reminder" for row in result["already_sent"])
+            else "",
             "stays_stopped": result["stays_stopped"],
             "past": result["past"],
             "preview": result["preview"],
