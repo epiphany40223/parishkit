@@ -51,15 +51,20 @@ def test_slots_and_module_visibility():
 
 
 def test_the_thank_you_editor_says_what_the_page_already_shows():
-    """The page draws its own heading and email line (#3092), so its editor tells
-    the Administrator not to repeat them, as Closing's says how its page is shown.
-    Neither is part of the page's name, which links use (#1063)."""
+    """The page draws its own heading (#3092), so its editor tells the
+    Administrator not to repeat it, and that this text is the place to mention
+    the confirmation email (#4165), of which the page says nothing. The note is
+    not part of the page's name, which links use (#1063)."""
 
     def note(slot, kind="page"):
         """What stands above one text."""
         return ContentForm(kind=kind, slot=slot).note
 
-    assert "don't repeat them here" in note("thank_you")
+    assert str(note("thank_you")) == (
+        'The page already shows its "Thank you!" heading, so don\'t repeat it '
+        "here. If you want to mention the confirmation email, do it in this text; "
+        "some Families have no email address and get none."
+    )
     assert note("welcome") is None and note("thank_you", "email") is None
     assert str(PAGE_LABELS["thank_you"]) == "Thank You page"
     assert str(PAGE_LABELS["closing"]) == "Closing page"

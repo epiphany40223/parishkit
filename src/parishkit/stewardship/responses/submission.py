@@ -44,7 +44,7 @@ from .ministry_requests import change_ministry_requests
 from .models import Submission
 from .presentation import form_presentation
 from .proposals import derive_proposals
-from .receipts import create_submission_receipt, receipt_sender
+from .receipts import create_submission_receipt
 from .reviewed import carried_mailing, entered_members, typed_single_spaced
 from .source_inputs import load_ministry_inputs
 from .stale import as_sent, check_page, rebased, with_page_values
@@ -55,8 +55,6 @@ from .validation import validate_baseline
 class SubmissionResult:
     """Either an accepted immutable response or, refused, the current form.
 
-    ``confirmation`` is the From of the confirmation email an accepted
-    response queued (``receipt_sender``), or None when none is sent.
     ``ministry_refusal`` is the error that kept its Ministry changes out
     (``change_ministry_requests``), or None: the caller records it. ``notes``
     is what a Submit put onto a newer form could not keep
@@ -65,7 +63,6 @@ class SubmissionResult:
 
     submission: Submission | None = None
     refreshed: FormBaseline | None = None
-    confirmation: dict | None = None
     ministry_refusal: Exception | None = None
     notes: tuple[str, ...] = ()
 
@@ -408,11 +405,6 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
         revoke_family_sessions([session], now=database_now())
         return SubmissionResult(
             submission=submission,
-            confirmation=receipt_sender(
-                receipt,
-                configuration.active_configuration_id,
-                held=campaign.delivery_paused,
-            ),
             ministry_refusal=unsaved,
             notes=onto.notes if onto else (),
         )

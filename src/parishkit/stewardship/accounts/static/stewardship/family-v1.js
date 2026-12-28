@@ -3599,28 +3599,11 @@
     familyNotice("warning", "Your response was submitted, but your changes to ministries were not saved. " + next +
       "You are now signed out.", root, {class: "family-thanks"});
   }
-  function drawReceipt(confirmation) {
-    // The Thank You page's confirmation email line (#3092), under the
-    // success notice and above the parish's Thank You text: who the email
-    // comes from, only when the server queued one. Testing draws it the
-    // same way; its receipt goes to the Testing recipient, as all Testing
-    // mail does. One wording, true for every reader: the Family, a
-    // household adult whose own address may not be the one on file, Staff
-    // in an Open form session, and a tester. "held" (a paused delivery
-    // holds the receipt until resume) says it will be sent rather than that
-    // it is on its way. The page has no recap of the response: the Family
-    // saw every answer on Review just before (Administrator, #3627).
-    if (!confirmation?.address) return;
-    const from = confirmation.name ? confirmation.name + " (" + confirmation.address + ")" : confirmation.address;
-    node("p", (confirmation.held ? "A confirmation email will be sent" : "A confirmation email is on its way") +
-      " to the household's email address on file, from " + from +
-      (confirmation.held ? ". If it doesn't arrive, check the spam folder." :
-        ". If it doesn't arrive soon, check the spam folder."), root, {class: "family-receipt"});
-  }
   function drawLeftOut(notes) {
     // What a Submit put onto a newer form could not keep (#3371), a line
     // each, so none of the Family's own changes is dropped silently. Not a
-    // recap of the response (#3627).
+    // recap of the response: the Family saw every answer on Review just
+    // before (Administrator, #3627).
     // Only strings: a stray entry must never leave an empty warning box.
     if (!Array.isArray(notes)) return;
     const lines = notes.filter((text) => typeof text === "string");
@@ -3790,11 +3773,9 @@
             familyNotice("success", "Your response was submitted. You are now signed out.", root,
               {class: "family-thanks"});
           }
-          // The answers are committed by now: a fault in the email line or the
-          // lines left out must not reach the catch below, which would call
-          // the submission uncertain and skip the parish's text. The page goes
-          // without that part.
-          try { drawReceipt(result.confirmation); } catch {}
+          // The answers are committed by now: a fault in the lines left out
+          // must not reach the catch below, which would call the submission
+          // uncertain and skip the parish's text. The page goes without them.
           try { drawLeftOut(result.notes); } catch {}
           if (submittedThankYou) {
             // Drawn as on the form's own pages: a link opens a new tab, so
