@@ -998,6 +998,10 @@ class Worklist:
     address: str = ""
     # What Add's dialog says (a stream whose Add a Family sees says so).
     add_body: str = ADD_BODY
+    # Who reads a decision's note, said under it (#4060): Edit's and Add's,
+    # and the dialogs' that also undo a step. Empty: the note says nothing.
+    note_readers: str = ""
+    undo_note_readers: str = ""
     # Whether the answer to a decision is this page, drawn from directly
     # (data-confirm-answer-page): a review worklist's is. The Family hub
     # (#2064) posts a row's decision to the stream's page and then redraws
@@ -1184,7 +1188,8 @@ def build(
     no note (a Ministry roster tick, R39 finding 2): their dialogs show no
     note, and the stream's service refuses one. ``templates`` takes the
     stream's ``filters_template``, ``editor_template``, ``add_template``,
-    ``export_template`` and ``testing_template``. ``testing`` says the rows
+    ``export_template`` and ``testing_template``, and its ``note_readers`` and
+    ``undo_note_readers`` (who reads a note). ``testing`` says the rows
     are the current Testing rehearsal's answers (#3151), which the table
     says; the stream's decisions work on them as on live ones.
     """

@@ -37,6 +37,10 @@ to review. If it is greyed out, its tip says why: point at it, or hear it with a
 screen reader. For example, Staff may already have marked the change entered
 in ParishSoft.
 
+Staff, Administrators and the Ministry's leaders can read a request's notes,
+and see who wrote them. After an Edit, the new Ministry's leaders can read the
+earlier notes too.
+
 A Ministry leader can edit a request only into another Ministry they lead.
 
 ## Decide several at once {#several}
@@ -95,6 +99,9 @@ To undo the mark, choose the filled **Entered by hand** again, or a
 Confirmed request's filled **Accept**, and say why. The request goes back to
 To enter by hand with its decision, or to To review if a refresh settled it
 without one. Nothing changes in ParishSoft.
+
+The Ministry's leaders can't read the note on this undo, unless the request
+goes back to To review.
 
 A Ministry a Family keeps makes no request. If your parish renews
 memberships each year, renew those from
