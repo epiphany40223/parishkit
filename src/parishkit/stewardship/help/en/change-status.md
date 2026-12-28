@@ -37,6 +37,10 @@ change:
 3. Once the earlier change is finished, open the page again from the menu and make
    your change again. The review then no longer names an earlier change.
 
+If you are correcting an email that could go out before then, such as a reminder
+due soon, [pause mail](page:delivery_control) first. Until your change is applied,
+that email goes out as it is.
+
 If you applied it anyway, this page says **Not applied** once the earlier change is
 applied. The earlier change's settings are then in use, without yours. If you
 corrected an email twice, correct it again before you resume mail.

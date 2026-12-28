@@ -157,6 +157,7 @@ def token(**binding):
         note_digest=delivery_bulk.note_digest("Evidence"),
         items=[[str(uuid4()), 3]],
         skipped=[],
+        change=None,
         issued=int(time.time()),
     )
     return signing.dumps(values | binding, salt=delivery_bulk.SALT, compress=True)
@@ -168,8 +169,10 @@ def test_a_preview_binds_its_administrator_and_shape():
     assert loaded["kind"] == "confirm_unsent" and loaded["note"] == "Evidence"
     with pytest.raises(PermissionError):
         delivery_bulk.load_preview(token(), uuid4(), "Evidence")
+    signed = token()
+    altered = signed[:-1] + ("A" if signed[-1] != "A" else "E")
     with pytest.raises(signing.BadSignature):
-        delivery_bulk.load_preview(token()[:-3] + "abc", ACTOR, "Evidence")
+        delivery_bulk.load_preview(altered, ACTOR, "Evidence")
     for binding in (
         dict(kind="resend"),
         dict(items=[]),
@@ -266,6 +269,7 @@ def binding(count):
         note_digest=None,
         items=[[str(uuid4()), 2] for _ in range(count)],
         skipped=[],
+        change=None,
         issued=int(time.time()),
         note="Evidence",
     )

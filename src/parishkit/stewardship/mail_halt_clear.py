@@ -13,9 +13,10 @@ system_health`` runs too:
   with ``mail_halt_cleared``. The mail consumers act on it from their idle
   loop (``jobs.mail_halt``).
 
-Every check here runs again in the clear signal's SQL guard (frozen
+Every check here but one runs again in the clear signal's SQL guard (frozen
 migration 0115), in the signal's own transaction under its advisory lock;
-this module's checks only give the reader the reason in words first. No
+this module's checks only give the reader the reason in words first. The one is
+``change_waiting``, a settings change that waits to be applied (#4111). No
 recent sign-in is required (#1547): an enabled Administrator with a live
 session may clear a halt.
 """
@@ -68,6 +69,11 @@ REASONS = {
     "unsettled": (
         "Some emails may have arrived and are not settled yet; settle them on "
         "Sent mail first."
+    ),
+    "change_waiting": (
+        "A change to the campaign's emails, their dates or the sender's settings is "
+        "waiting to be applied, and email sent now would go out without it. Wait a "
+        "minute, then try again."
     ),
 }
 # What a confirmation answers when the halt shown can no longer be cleared.
@@ -231,8 +237,37 @@ def _paused(store):
     )
 
 
-def reason(halt, check, unsettled, now):
-    """Why the halt cannot be cleared now (a ``REASONS`` key), or None."""
+def _waiting_change(reader_id=None):
+    """The ``MailWait`` of a change to the campaign's email that is confirmed but
+    not applied yet, such as a corrected text, which email let go now would miss
+    (#4111), or None.
+
+    None while mail is paused: Resume then waits for the change.
+    """
+    from .accounts.change_waits import mail_change
+    from .accounts.runtime_models import SystemConfiguration
+
+    runtime = SystemConfiguration.objects.select_related("current_campaign").first()
+    campaign = runtime and runtime.current_campaign
+    if campaign is None or campaign.delivery_paused:
+        return None
+    return mail_change(campaign, reader_id)
+
+
+def _change_waits():
+    """Whether that change holds the clear: not one that nothing holds and that
+    still isn't applied after 20 minutes, which may never be. The preview warns
+    of it instead."""
+    change = _waiting_change()
+    return change is not None and not change.overdue
+
+
+def reason(halt, check, unsettled, now, change_waits=None):
+    """Why the halt cannot be cleared now (a ``REASONS`` key), or None.
+
+    ``change_waits`` (``_change_waits``) is called last, only when nothing else
+    is in the way, so an ordinary poll reads nothing more.
+    """
     if halt is None:
         return "not_halted"
     if check is not None and check.live:
@@ -247,6 +282,8 @@ def reason(halt, check, unsettled, now):
         )
     if unsettled:
         return "unsettled"
+    if change_waits is not None and change_waits():
+        return "change_waiting"
     return None
 
 
@@ -261,7 +298,8 @@ class ClearPreview:
     passes. ``waiting``
     counts the emails waiting to be sent, ``unsettled`` the ones in
     delivery_unknown (``unsettled_ids`` lists the first of them), and
-    ``paused`` says whether delivery is also paused.
+    ``paused`` says whether delivery is also paused. ``change`` is the change
+    that email let go now would miss (``_waiting_change``), or None.
     """
 
     halt: Halt
@@ -273,6 +311,7 @@ class ClearPreview:
     reason: str | None
     token: str | None
     entries: tuple = ()
+    change: object = None
 
 
 @dataclass(frozen=True)
@@ -312,7 +351,7 @@ def clear_state(now):
         halt=halt,
         check=check,
         unsettled=unsettled,
-        reason=reason(halt, check, unsettled, now),
+        reason=reason(halt, check, unsettled, now, _change_waits),
     )
 
 
@@ -467,6 +506,7 @@ def read_preview(store, actor):
         waiting = _waiting()
         paused = _paused(store)
         entries = _halt_entries(halt, now)
+        change = _waiting_change(actor.identity)
     return ClearPreview(
         halt=halt,
         check=check,
@@ -474,9 +514,10 @@ def read_preview(store, actor):
         unsettled=unsettled,
         unsettled_ids=ids,
         paused=paused,
-        reason=reason(halt, check, unsettled, now),
+        reason=reason(halt, check, unsettled, now, _change_waits),
         token=_sign(actor, uuid4(), halt.halt_id, entries),
         entries=entries,
+        change=change,
     )
 
 
@@ -573,7 +614,7 @@ def clear_halt(caller, store, *, token):
         halt = current_halt(now)
         if halt is None or halt.halt_id != halt_id:
             return HALT_CHANGED
-        why = reason(halt, _newest_check(now), _unsettled()[0], now)
+        why = reason(halt, _newest_check(now), _unsettled()[0], now, _change_waits)
         return HALT_CHANGED if why is None else REASONS[why]
 
     try:
@@ -585,7 +626,7 @@ def clear_halt(caller, store, *, token):
             halt = current_halt(now)
             if halt is None or halt.halt_id != halt_id:
                 raise StaleRecordError(HALT_CHANGED)
-            why = reason(halt, _newest_check(now), _unsettled()[0], now)
+            why = reason(halt, _newest_check(now), _unsettled()[0], now, _change_waits)
             if why is not None:
                 raise StaleRecordError(REASONS[why])
             row = MailHaltClear.objects.create(

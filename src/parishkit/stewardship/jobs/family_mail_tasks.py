@@ -199,7 +199,7 @@ def disposition(ticket, *, source_check=False):
     return None
 
 
-def retry_preparation(store, user_id, ticket_id, *, command_id):
+def retry_preparation(store, user_id, ticket_id, *, command_id, despite=None):
     """An Admin may retry corrected local preparation without replacing its ticket.
 
     The bounded automatic retry budget remains intact. Like report-job retries,
@@ -207,13 +207,17 @@ def retry_preparation(store, user_id, ticket_id, *, command_id):
     Every call reloads current authorization. An existing command returns its
     original status even after completion; only a new allocation needs current
     lifecycle scope. Neither path resurrects a superseded epoch or delivered mail.
+    A new one waits for a change to the campaign's email, but for the overdue one
+    ``despite`` that the page warned of (#4129).
     """
     from parishkit.stewardship.accounts.policy import (
         Capability,
         allows,
         current_principal,
     )
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 
+    from .delivery_resolution import refuse_overtaking
     from .storage import retry_failed
 
     with work_transaction():
@@ -232,6 +236,13 @@ def retry_preparation(store, user_id, ticket_id, *, command_id):
             return _status(previous)
         if disposition(ticket) is not None:
             raise PermissionError("Family preparation is no longer retryable.")
+        # ``disposition`` has checked that the ticket is the current campaign's.
+        refuse_overtaking(
+            SystemConfiguration.objects.values_list(
+                "current_campaign_id", flat=True
+            ).get(),
+            despite,
+        )
         latest = runs.order_by("-retry_sequence").first()
         return retry_failed(
             run_id=latest.pk,

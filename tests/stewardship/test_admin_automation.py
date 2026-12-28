@@ -738,6 +738,7 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
     from parishkit.automation import errors
     from parishkit.automation.dispatch import Response
     from parishkit.stewardship.accounts.admin_editing import error_response
+    from parishkit.stewardship.accounts.delivery_control_commands import ResumeRefused
     from parishkit.stewardship.web.error_pages import _page_response
     from parishkit.stewardship.web.refusals import (
         SiteBusy,
@@ -757,11 +758,19 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
             "post", Response(409, landed, False, answer, answer), {}
         )
 
+    from parishkit.stewardship.jobs.delivery_resolution import ChangePending
+
     adapter = admin_automation.StewardshipAdapter()
     busy = outcome(SiteBusy())
     assert (busy["result"], busy["reason"]) == ("refused", "site_busy")
     assert adapter.refusal_code(busy["reason"]) == "not_available"
     assert adapter.exit_of("not_available") == errors.REFUSED
+    waits = outcome(ResumeRefused([]))
+    assert (waits["result"], waits["reason"]) == ("refused", "resume_refused")
+    assert adapter.refusal_code(waits["reason"]) == "not_available"
+    held = outcome(ChangePending())
+    assert (held["result"], held["reason"]) == ("refused", "change_waiting")
+    assert adapter.refusal_code(held["reason"]) == "not_available"
     # A page that is out of date stays so.
     stale = outcome(UserFacingStale("Changed", reason="stale_page"))
     assert adapter.refusal_code(stale["reason"]) == "stale_version"

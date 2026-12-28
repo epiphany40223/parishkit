@@ -49,6 +49,11 @@ from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleOccurrence,
 )
+from parishkit.stewardship.jobs.delivery_reads import (
+    CHANGE_OVERDUE_TEXT,
+    CHANGE_WAITING_TEXT,
+    overtaken_change,
+)
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxEvent
 from parishkit.stewardship.jobs.stuck_mail import STUCK, shown_state, stuck
@@ -57,7 +62,8 @@ from parishkit.stewardship.web.tables import paginate
 
 from .report_blocks import REGISTRY
 from .report_blocks.registry import LIST
-from .report_email_cohort import resolve_cohort
+from .report_email_cohort import losing_recipients, resolve_cohort
+from .report_email_manual import RECIPIENT_REMOVED_TEXT
 from .report_email_models import (
     ReportEmailPreparation,
     ReportEmailRecipient,
@@ -768,7 +774,7 @@ def status(values, sends, upcoming, *, stuck=None):
     return UPCOMING if upcoming is not None else DONE
 
 
-def actions(row_status, *, archived, editable, stuck=None):
+def actions(row_status, *, archived, editable, stuck=None, waits=None):
     """Each row action's availability: ``{action: None or why not}``.
 
     The spec's action matrix. ``editable`` says whether the row offers
@@ -778,7 +784,8 @@ def actions(row_status, *, archived, editable, stuck=None):
     hold a change (``open_sends``, #3734): Edit and Delete cancel a ``RELEASABLE`` email
     for good, so they are offered; Send now is refused by its database guard
     while the email waits, and Pause would cancel the email without saying
-    so, so both ask for Try again now first.
+    so, so both ask for Try again now first. ``waits`` is why Send now waits for a
+    change that is not applied yet (``_send_waits``, #4129).
     """
     if archived:
         return {}
@@ -793,7 +800,7 @@ def actions(row_status, *, archived, editable, stuck=None):
         # as a send, so it is too (#2036).
         "preview": None,
         "test": None,
-        "send_now": blocked,
+        "send_now": blocked or waits,
         "resume" if row_status == PAUSED else "pause": blocked
         or (NOTHING_AHEAD if row_status == DONE else None),
         "delete": changed,
@@ -801,6 +808,15 @@ def actions(row_status, *, archived, editable, stuck=None):
     if editable:
         offered["edit"] = changed
     return offered
+
+
+def _send_waits(change, removes):
+    """Why a report can't be sent now for a change that is not applied yet, or None
+    (#4129), as ``request_send_now`` refuses it: ``change`` is the campaign's
+    ``MailWait``, and ``removes`` says that one takes a recipient of this report."""
+    if change is not None and not change.overdue:
+        return CHANGE_WAITING_TEXT
+    return RECIPIENT_REMOVED_TEXT if removes else None
 
 
 def _dialog_text(values, revision, recipients, resumes, past=None):
@@ -881,7 +897,9 @@ def resume_caution(mode):
     return report_notice(when, resuming=True)["text"]
 
 
-def report_rows(configuration, campaign, now, sends, opened, *, administrator):
+def report_rows(
+    configuration, campaign, now, sends, opened, *, administrator, change=None
+):
     """The page's rows for ``campaign`` in its order: next send, then name.
 
     Each row holds the report's id, name, values, schedule words, recipients
@@ -890,7 +908,8 @@ def report_rows(configuration, campaign, now, sends, opened, *, administrator):
     the page of them shown, and ``sends``, that page's rows) and its
     actions (Administrators only). Reports with no send ahead come last.
     ``sends`` are the campaign's past sends by report (``paged_sends``) and
-    ``opened`` what its open sends hold a change for (``open_sends``).
+    ``opened`` what its open sends hold a change for (``open_sends``). ``change`` is
+    the ``MailWait`` of a change to the campaign's email not applied yet (#4129).
     """
     values_of = campaign.active_configuration.values
     archived = campaign.state == "archived"
@@ -910,6 +929,7 @@ def report_rows(configuration, campaign, now, sends, opened, *, administrator):
         if administrator
         else []
     )
+    losing = losing_recipients() if administrator and not archived else set()
     rows = []
     for record in records:
         values = record["values"]
@@ -972,6 +992,7 @@ def report_rows(configuration, campaign, now, sends, opened, *, administrator):
                     archived=archived,
                     editable=True,
                     stuck=stuck,
+                    waits=_send_waits(change, record["id"] in losing),
                 )
                 if administrator
                 else {},
@@ -1012,13 +1033,31 @@ def deleted_reports(sends, kept_ids):
     return sorted(rows, key=lambda row: (row["name"].casefold(), row["id"]))
 
 
-def listing(configuration, campaign, mode, now, *, administrator, parameters=None):
+def listing(
+    configuration,
+    campaign,
+    mode,
+    now,
+    *,
+    administrator,
+    parameters=None,
+    reader_id=None,
+):
     """The page's whole view of ``campaign``: its reports and deleted ones.
 
+    ``reader_id`` is the Administrator who is told of a change to the campaign's
+    email that is not applied yet (#4129): whether they made it, and its status.
     ``parameters`` are the page's Past sends navigator choices
     (``paged_sends``); without them every report shows its first page.
     """
     sends = paged_sends(campaign.pk, mode, parameters or {})
+    archived = campaign.state == "archived"
+    change = (
+        overtaken_change(campaign.pk, reader_id)
+        if administrator and not archived
+        else None
+    )
+    overdue = change is not None and change.overdue
     rows = report_rows(
         configuration,
         campaign,
@@ -1026,9 +1065,15 @@ def listing(configuration, campaign, mode, now, *, administrator, parameters=Non
         sends,
         open_sends(mode, campaign_id=campaign.pk),
         administrator=administrator,
+        change=change,
     )
     return {
         "rows": rows,
+        # What Send now waits for, named under the list; once it is overdue, every
+        # Send now form names it, and the dialog warns (#4129).
+        "send_change": change,
+        "despite": change.request_id if overdue else None,
+        "send_warning": CHANGE_OVERDUE_TEXT if overdue else "",
         "deleted": deleted_reports(sends, {row["id"] for row in rows}),
-        "archived": campaign.state == "archived",
+        "archived": archived,
     }

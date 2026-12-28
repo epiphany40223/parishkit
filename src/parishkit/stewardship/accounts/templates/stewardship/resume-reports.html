@@ -1,0 +1,9 @@
+{% load i18n stewardship %}{% comment %}
+  What a resume says of the overdue reports that aren't ready yet (#4132): in the
+  "Overdue report emails" part and beside Preview resume, in the same words.
+  ``block`` is delivery_control_commands._resume_blocks' ``digests`` block. A report
+  that waits for an earlier email (``block.waits``, delivery_reads.waiting_emails)
+  goes on only once a person settles it. Then, and after any other failed try, its
+  task tries again within 10 minutes. One whose preparation failed for good never
+  ends by itself, so the words also say what to do then.
+{% endcomment %}{% url 'admin:delivery_control' as page_url %}{% blocktranslate trimmed count counter=block.count with number=block.count|number %}{{ number }} report is still being prepared.{% plural %}{{ number }} reports are still being prepared.{% endblocktranslate %} {% if block.waits %}{% if block.waits|length == 1 %}{% url 'admin:delivery' block.waits.0.id as email_url %}{% blocktranslate trimmed %}A report waits until an earlier email is settled. <a href="{{ email_url }}">Open that email</a> and say whether it reached its recipient.{% endblocktranslate %}{% else %}{% url 'admin:deliveries' as sent_url %}{% blocktranslate trimmed %}A report waits until earlier emails are settled. <a href="{{ sent_url }}">Sent mail</a> lists them under “A report email is waiting”: open each and say whether it reached its recipient.{% endblocktranslate %}{% endif %} {% blocktranslate trimmed %}After that it can take up to 10 minutes. Then <a href="{{ page_url }}">open this page again</a>.{% endblocktranslate %}{% else %}{% url 'admin:background' as tasks_url %}{% blocktranslate trimmed %}This can take up to 10 minutes. Then <a href="{{ page_url }}">open this page again</a>. If it still says so, look for a failed report on <a href="{{ tasks_url }}?state=failed">Background work</a> and choose Retry report work.{% endblocktranslate %}{% endif %}
