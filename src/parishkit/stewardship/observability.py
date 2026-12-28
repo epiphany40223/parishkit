@@ -292,6 +292,10 @@ class FailureKind(StrEnum):
     # don't fit this server's clock (#4066, accounts/authentication.py).
     # WARNING, process log only; ``error_class`` says which way it is off.
     SIGN_IN_CLOCK = "sign_in_refused_for_clock"
+    # Google refused a service account's token request for the times in it
+    # (#4066, google.auth.refused_request_times): this server's clock is wrong.
+    # WARNING, process log only, for each email or Drive request refused so.
+    GOOGLE_CLOCK = "google_refused_for_clock"
 
 
 # The off-site copy's Drive failure categories, mirroring

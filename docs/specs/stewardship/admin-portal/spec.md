@@ -3833,6 +3833,12 @@ behind it are applied. The page then says in red that the key change did not
 finish within an hour and is not undone yet, for Google Workspace mail and
 Slack that nothing saved with the key was applied, and to ask the server
 operator to check the part of Stewardship that installs keys. The line has no Dismiss and stays until the change is undone.
+Once a Google Workspace change is undone, the line says that Google may not
+have been reached or that the server's date and time may be wrong, and to have
+them checked before trying again: with a wrong clock, Google's answer
+[says nothing about the key](../background-processing/spec.md#sending-through-the-workspace-smtp-relay),
+so the check is repeated until the deadline
+([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
 Settings can be changed meanwhile; a line in the key field's place says that a
 new key can't be saved, and a Review from another tab is refused with that
 reason. If the new key may already be in place, the line also says what is
@@ -15411,6 +15417,9 @@ reason ends (if known), and a link to act on it:
 - **Held at Gmail's sending limit**, until the time shown.
 - **Paused after a mail outage**, until the time shown, linking the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage).
+  Its toggletip, and the `sender_outage` problem's sentence, say that if it
+  keeps happening the server operator should first check the server's date and
+  time ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
 - **The mail sender is halted** or **not running:** see the
   [mail sender panel](#mail-sender-panel).
 - **The Family links are not made yet:** the Testing draft campaign has no
@@ -16190,8 +16199,14 @@ and stores the helper's outcome, which is one of three:
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.
-- **Unavailable:** an outage, the time limit, or a failure the check could
-  not explain.
+  The page's first advice is to check the server's date and time, since a wrong clock
+  can make Google refuse a good key.
+- **Unavailable:** an outage, the time limit, a failure the check could not
+  explain, or a sign-in that Google refused only for its times, because
+  [the server's clock is wrong](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
+  The three outcomes are fixed in the database, so the page's words for this one
+  name the server's date and time among the causes, to be checked first.
 
 The check sends nothing, so it runs while the consumers are halted, and
 only then: the main process claims a request only while a mail consumer in

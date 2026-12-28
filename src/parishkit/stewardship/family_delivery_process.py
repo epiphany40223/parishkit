@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import logging
 import math
 import subprocess
 import sys
@@ -36,6 +37,8 @@ from .family_delivery_worker import (
 )
 from .mail_catcher import is_mail_catcher, redirect_field
 from .mail_layout import palette_field
+from .observability import Event as LogEvent
+from .observability import FailureKind, current_task, emit
 from .provider_checks import (
     ProviderCheckDrainFailure,
     ProviderCheckOwnershipLost,
@@ -224,10 +227,27 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             decode=decode,
         )
     if isinstance(result, FamilyDeliveryResult):
+        if (result.stats or {}).get("clock_refused"):
+            _log_clock_refusal()
         return result
     if result is DeliveryOutcome.NOT_SENT:
         return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
     return unknown
+
+
+def _log_clock_refusal():
+    """Say in the process log that this server's clock stops its email (#4066).
+
+    The stored outcome and its alert read as any mail outage, so this line is
+    what names the cause. Logging never changes an outcome.
+    """
+    with suppress(Exception):
+        emit(
+            LogEvent.MAIL_PROVIDER_FAILED,
+            level=logging.WARNING,
+            task_id=current_task(),
+            failure_kind=FailureKind.GOOGLE_CLOCK,
+        )
 
 
 def local_smtp_latency(profile, value):

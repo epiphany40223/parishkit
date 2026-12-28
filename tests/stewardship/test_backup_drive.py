@@ -990,6 +990,31 @@ def test_client_maps_refused_delegation():
     assert caught.value.kind == "authorization"
 
 
+def test_a_wrong_clock_is_not_a_refused_delegation(caplog):
+    """#4066: the reason names the date and time, the log names the clock, and
+    the copy isn't tried again within the minute."""
+    from .google_refusals import CLOCK_REFUSED, KEY_REFUSED, refusal
+
+    with pytest.raises(DriveFailure) as caught:
+        DriveClient(FakeSession(refusal(CLOCK_REFUSED))).folder(FOLDER)
+    assert caught.value.kind == "unavailable" and not caught.value.retryable
+    assert "this server's date and time" in caught.value.message
+    formatter = observability.SafeJsonFormatter()
+    lines = [json.loads(formatter.format(record)) for record in caplog.records]
+    assert [(line["message"], line["extra"]) for line in lines] == [
+        (
+            "task_failed",
+            {
+                "failure_kind": "google_refused_for_clock",
+                "drive_failure": "unavailable",
+            },
+        )
+    ]
+    with pytest.raises(DriveFailure) as caught:
+        DriveClient(FakeSession(refusal(KEY_REFUSED))).folder(FOLDER)
+    assert caught.value.kind == "authorization"
+
+
 def test_client_checks_folder_shape():
     folder = {"mimeType": backup_drive.FOLDER_MIME, "capabilities": {}}
     with pytest.raises(DriveFailure) as caught:

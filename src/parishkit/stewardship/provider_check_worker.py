@@ -19,6 +19,7 @@ from google.auth.exceptions import RefreshError
 
 from parishkit.config import ConfigError
 from parishkit.email.google_workspace import xoauth2_string
+from parishkit.google.auth import refused_request_times
 from parishkit.parishsoft import ParishSoftAPIError, ParishSoftClient, ParishSoftConfig
 from parishkit.parishsoft_pagination import IncompleteSourceCollection
 from parishkit.parishsoft_source import (
@@ -251,8 +252,10 @@ def _workspace(value, settings, session):
 
     try:
         credentials.refresh(token_request)
-    except RefreshError:
-        if rejected:
+    except RefreshError as error:
+        # Refused for the request's times: this server's clock is wrong, which
+        # says nothing about the key (#4066).
+        if rejected and not refused_request_times(error):
             return False
         raise CredentialValidationUnavailable() from None
     with open_relay(smtplib.SMTP_SSL, session.ehlo_name) as smtp:

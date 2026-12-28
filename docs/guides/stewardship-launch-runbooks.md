@@ -350,7 +350,12 @@ halts sending too; its
 
 **You do:**
 
-1. Check the provider's own status and the Workspace admin console for the
+1. First check the server's date and time: `timedatectl` on the server shows
+   them and whether they are synchronized. With a wrong clock Google refuses a
+   good key ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
+   Usually that only pauses sending, which goes on by itself once the clock is
+   right, and the `mail-dispatch` log has `google_refused_for_clock`. Then check
+   the provider's own status and the Workspace admin console for the
    delegated mailbox (suspended account, revoked delegation, quota) and
    for the SMTP relay rule Stewardship sends through: turned on at the
    top-level organization, the server's current public IP address listed,
@@ -368,7 +373,7 @@ halts sending too; its
    or a relay not set up for this server all read as invalid, and replacing
    the key fixes none of them. The check signs in only; a relay that
    refuses mail after sign-in shows only when mail is sent, so with
-   `--send-to` the one smoke message tests that too. `unavailable` means an outage or a failure the
+   `--send-to` the one smoke message tests that too. `unavailable` means an outage, a wrong server clock or a failure the
    check could not explain; treat it as the provider until shown otherwise.
 3. Only when the admin console shows the delegation, mailbox and relay are fine and
    the check still says `invalid`, replace the service-account key, as

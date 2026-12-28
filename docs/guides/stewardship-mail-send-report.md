@@ -74,6 +74,8 @@ in the counts, with `without_stats`, but not in the timings.
    - `prev_helper_end` (`cap_messages`, `cap_age`, `idle`, `key_change`,
      `exited`, `close`) and `helper_end` (`limit`, `outage`, `systemic`,
      `unknown`, `kill`) for helpers.
+   - `clock_refused` (in the stored statistics only): Google refused the token
+     request because the server's clock is wrong.
    - `helper_restart`: a helper was gone before starting a message, so a
      fresh one took it.
    - A worker that died cannot record anything; its message is recovered

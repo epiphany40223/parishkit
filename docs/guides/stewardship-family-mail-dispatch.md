@@ -192,7 +192,10 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   outage spends one probe per pause. The first pause since a healthy result
   is logged CRITICAL and later ones WARNING. An observed healthy provider
   result resets the consecutive-failure count; local unobserved outcomes do
-  not. No result can shorten an existing pause. Deterministic shared
+  not. No result can shorten an existing pause. A token request that Google
+  refuses only for its times, because the server's clock is wrong, is such an
+  outage too ([rule](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay),
+  [#4066](https://github.com/epiphany40223/parishkit/issues/4066)). Deterministic shared
   TLS/configuration/protocol faults (SYSTEMIC) stop the run immediately and
   stay stopped until the mail worker restarts or an Administrator clears the
   halt, since waiting cannot fix them.

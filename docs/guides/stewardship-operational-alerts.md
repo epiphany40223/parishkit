@@ -126,6 +126,18 @@ category on a reviewed event, and never opens an incident or sends mail:
   applied, and report it if they were; the sender checks again within five
   minutes. During a send, watch Sent mail until then, and pause the campaign's
   emails if many are refused.
+- `google_refused_for_clock` (on `mail_provider_failed` for email and
+  `task_failed` for an off-site copy,
+  [#4066](https://github.com/epiphany40223/parishkit/issues/4066)): Google
+  refused the service account's token request because the server's date and time
+  are wrong. The key is good: don't replace it. Correct the time (`timedatectl`
+  shows it); sending goes on by itself within about 10 minutes, and the next
+  backup copies again. If the clock was ahead, emails tried meanwhile, and the
+  end of the alert, wait until the corrected clock reaches the times recorded
+  then. One line for each email or request refused so. The
+  "Email sending failed" and "Off-site backup copy failed" alerts open as for
+  any outage. Google refuses the alert's own email too, so until the time is
+  right it reaches people only in Slack and on the Admin pages.
 - `sign_in_refused_for_clock` (on `unstructured_log_suppressed`,
   [#4066](https://github.com/epiphany40223/parishkit/issues/4066)): an Admin
   sign-in was refused because the server's date and time differ from Google's

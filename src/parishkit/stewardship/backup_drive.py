@@ -30,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from parishkit.config import ConfigError
+from parishkit.google.auth import refused_request_times
 
 from .backup import (
     DUMP,
@@ -139,7 +140,11 @@ class DriveFailure(Exception):
             "stored in Google Drive or on the server itself. The copy will be "
             "tried again with the next backup."
         ),
-        "unavailable": "Google Drive could not be reached. Try again later.",
+        "unavailable": (
+            "Google Drive could not be reached, or this server's date and time "
+            "are wrong. Try again later. If it keeps failing, ask the server "
+            "operator to check the server's date and time."
+        ),
         "unexpected": (
             "The copy failed for an unexpected reason. It will be tried again "
             "with the next backup; the server log names the category."
@@ -377,7 +382,17 @@ class DriveClient:
             response = self.session.request(
                 method, url, params=params, timeout=limit, **kwargs
             )
-        except RefreshError:
+        except RefreshError as error:
+            if refused_request_times(error):
+                # This server's clock is wrong, not the delegation (#4066). A
+                # retry in a minute would be refused too; the next copy tries.
+                emit(
+                    Event.TASK_FAILED,
+                    level=logging.WARNING,
+                    failure_kind=FailureKind.GOOGLE_CLOCK,
+                    drive_failure="unavailable",
+                )
+                raise DriveFailure("unavailable", retryable=False) from None
             # An unauthorized client means the delegation lacks the Drive scope.
             raise DriveFailure("authorization") from None
         except _BudgetSpent:

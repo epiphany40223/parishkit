@@ -25,6 +25,8 @@ from parishkit.stewardship.accounts.credential_errors import (
 )
 from parishkit.stewardship.deployment import DeploymentProfile
 
+from .google_refusals import CLOCK_REFUSED, KEY_REFUSED
+
 EHLO_NAME = "stewardship.example.org"
 WORKSPACE = {
     "delegated_email": "mail@example.org",
@@ -373,6 +375,24 @@ def test_workspace_token_rejection_is_not_a_temporary_outage(
     monkeypatch.setattr(worker.smtplib, "SMTP_SSL", smtp)
     assert worker.check_request(payload("google_workspace")) == expected
     smtp.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "description,expected",
+    [(CLOCK_REFUSED, "unavailable"), (KEY_REFUSED, "invalid")],
+)
+def test_a_wrong_clock_is_no_verdict_on_the_key(monkeypatch, description, expected):
+    """#4066: Google gives both the same code; only a refusal that names the
+    request's times leaves the key's validity open."""
+    answer = {"error": "invalid_grant", "error_description": description}
+    http(monkeypatch, Response(400, json.dumps(answer).encode()))
+    credentials = SimpleNamespace(
+        refresh=lambda request: google_client.jwt_grant(
+            request, worker.GOOGLE_TOKEN_URI, b"synthetic-jwt"
+        )
+    )
+    monkeypatch.setattr(worker, "workspace_candidate", lambda *a, **k: credentials)
+    assert worker.check_request(payload("google_workspace")) == expected
 
 
 @pytest.mark.parametrize(
