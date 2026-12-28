@@ -2231,7 +2231,10 @@ What to watch after deploying it:
   `WARNING` is a late source heartbeat (usually a slow promotion), an
   `ERROR` means the worker stopped the source process's container.
 - The general queue still waits behind a long general task (a large export or
-  fact rebuild); only source work moved. A promotion can also briefly wait
+  fact rebuild); only source work moved. During the preparation of
+  invitations or reminders it doesn't wait: the worker runs the other jobs
+  [between the batches](../specs/stewardship/background-processing/spec.md#bulk-family-send).
+  A promotion can also briefly wait
   for, or delay, a general task's short write transaction (#147).
 - A hint delivered twice may be claimed by nobody the second time; the
   durable row decides, so this shows only as a skipped duplicate.

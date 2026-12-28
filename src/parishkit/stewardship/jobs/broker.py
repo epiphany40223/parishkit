@@ -9,7 +9,7 @@ import functools
 import logging
 import os
 import sys
-from contextlib import suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from threading import Event, Lock
 from types import MappingProxyType
@@ -29,6 +29,7 @@ from parishkit.stewardship.provider_checks import (
     ProviderCheckOwnershipLost,
 )
 
+from . import waiting_jobs, waiting_mail
 from .dispatch import Handler, WorkQueue, execute_hint, recover_hint
 from .lifetime import RenewalDrainFailure
 from .models import TaskRun
@@ -36,7 +37,7 @@ from .queues import BROKER_PREFIX, HINT_TASK, ROLE_QUEUES, exchange
 from .scanning import ExecutionHint
 from .scheduler import HintPublicationUnavailable
 from .storage import TaskNotAdmitted
-from .waiting_mail import WaitingMail
+from .waiting_mail import Turns
 
 # Failures that leave this process unable to prove its last task's helpers or
 # lease renewal stopped (#386, M5). Each is a BaseException so that no task
@@ -277,39 +278,25 @@ def build_broker(
 
     busy = Lock()
     consumed = ROLE_QUEUES[service] if queues is None else queues
-    # Kept for the process's lifetime: what the emails beside a send may still
-    # take, and which were just refused, outlast one hint (#4104).
-    options = {}
-    if service is ServiceRole.MAIL_DISPATCH:
-        send = functools.partial(send_waiting, registry, stop)
-        options["waiting"] = WaitingMail(send, failed_beside)
+    # Kept for the process's lifetime: what the others beside a drain may still
+    # take, and which were just refused, outlast one hint (#4104, #4114).
+    turns = turns_beside(consumed, registry, stop)
 
     @app.task(
         name=HINT_TASK, ignore_result=True, typing=False, shared=False, lazy=False
     )
     def consume(*args, **kwargs):
         """Only a canonical UUID reaches dispatch; private errors stay local."""
-        from parishkit.stewardship.accounts.branding_context import (
-            active_date_format,
-            active_palette,
-        )
-        from parishkit.stewardship.web import dates, design_tokens
+        from parishkit.stewardship.web import design_tokens
 
         from . import connection_reuse
 
-        # Work that renders dates without an explicit parish style (option
-        # wording, export text) uses the active configuration's choice. The
-        # lookup is cached for this one message: a digest formats a date per
-        # row, and each uncached call would query the configuration again.
-        # The palette its emails and files are drawn in is lent alike (#3012).
         if _fatal.is_set():
             # A fatal failure stopped this consumer; a hint delivered before
             # its loop stops is dropped, never run. The task stays queued
             # in PostgreSQL and the scheduler hints it again (#386, M5).
             return None
-        with busy:
-            token = dates.use(functools.cache(active_date_format))
-            palette = design_tokens.use_palette(functools.cache(active_palette))
+        with busy, parish_style():
             # A failed hint closes every connection; a finished one may keep
             # a mail consumer's clean connection for the next message (#365).
             failed = True
@@ -327,7 +314,7 @@ def build_broker(
                     handlers=registry,
                     stop=stop,
                     queues=consumed,
-                    **options,
+                    waiting=turns,
                 )
                 if heartbeat is not None:
                     heartbeat()
@@ -346,8 +333,6 @@ def build_broker(
                 report_failure(error)
                 record_sql_timeout(error, args)
             finally:
-                design_tokens.reset_palette(palette)
-                dates.reset(token)
                 if failed:
                     from django.db import connections
 
@@ -408,21 +393,72 @@ def record_sql_timeout(error, args):
     record_timeout(Event.TASK_TIMED_OUT, what=kind, task_id=task_id)
 
 
-def send_waiting(handlers, stop, run_id):
-    """Run one email beside a send, as its own hint would; whether it ran.
+@contextmanager
+def parish_style():
+    """Lend one message or job the active configuration's dates and colours.
 
-    A failure is this email's own and never ends the drain it runs in. A fatal
-    one stops the process as ever; ``stop_consumer`` then names the hinted
-    email, so this one is named here.
+    Work that renders dates without an explicit parish style (option wording,
+    export text) uses the active configuration's choice. The lookup is cached
+    for this one piece of work: a digest formats a date per row, and each
+    uncached call would query the configuration again. The palette its emails
+    and files are drawn in is lent alike (#3012). Nothing is read here yet.
     """
+    from parishkit.stewardship.accounts.branding_context import (
+        active_date_format,
+        active_palette,
+    )
+    from parishkit.stewardship.web import dates, design_tokens
+
+    token = dates.use(functools.cache(active_date_format))
+    palette = design_tokens.use_palette(functools.cache(active_palette))
     try:
-        return execute_hint(
-            run_id,
-            queue=WorkQueue.MAIL,
-            worker_id=uuid4(),
-            handlers=handlers,
-            stop=stop,
-        )
+        yield
+    finally:
+        design_tokens.reset_palette(palette)
+        dates.reset(token)
+
+
+def turns_beside(consumed, handlers, stop):
+    """The turns this process gives the others in its queue during a drain.
+
+    Mail processes drain emails and the general worker prepares them; None for
+    a process that takes neither queue. The general worker's others are the
+    registered types of that one queue, so ParishSoft's jobs never run here.
+    """
+    if WorkQueue.MAIL in consumed:
+        queue, lookup = WorkQueue.MAIL, waiting_mail.waiting
+    elif WorkQueue.GENERAL in consumed:
+        queue = WorkQueue.GENERAL
+        kinds = [name for name, owner in handlers.items() if owner.queue is queue]
+        lookup = functools.partial(waiting_jobs.waiting, kinds)
+    else:
+        return None
+    run = functools.partial(run_waiting, queue, handlers, stop)
+    return Turns(lookup, run, failed_beside)
+
+
+def run_waiting(queue, handlers, stop, run_id):
+    """Run one Task beside a drain, as its own hint would; whether it ran.
+
+    A failure is this Task's own and never ends the drain it runs in. A fatal
+    one stops the process as ever; ``stop_consumer`` then names the hinted
+    Task, so this one is named here.
+    """
+    from . import connection_reuse
+
+    general = queue is WorkQueue.GENERAL
+    try:
+        # A mail process keeps the style it read before the drain, since
+        # nothing may be read once a send is recorded. A job gets its own, as
+        # after a hint: the drain may have begun before a settings change.
+        with parish_style() if general else nullcontext():
+            ran = execute_hint(
+                run_id, queue=queue, worker_id=uuid4(), handlers=handlers, stop=stop
+            )
+        if general:
+            # What a job set for its database session ends with it.
+            connection_reuse.release()
+        return ran
     except FATAL_FAILURES as error:
         emit_failure(error, level=logging.CRITICAL, name_class=True, task_id=run_id)
         raise
@@ -432,10 +468,10 @@ def send_waiting(handlers, stop, run_id):
 
 
 def failed_beside(error, run_id=None):
-    """Report what failed beside a send, as after a hint, and go on.
+    """Report what failed beside a drain, as after a hint, and go on.
 
     The connections are closed, as after any failed hint; the drain opens a new
-    one. ``run_id`` is None if the lookup of the waiting emails failed.
+    one. ``run_id`` is None if the lookup of the waiting Tasks failed.
     """
     from django.db import connections
 
@@ -454,7 +490,7 @@ def consume_hint(
 
     ``queues`` is this process's admitted subset; a hint for a task type bound
     to another of the role's queues is refused rather than run here. ``waiting``
-    (a mail process's WaitingMail) sends the other due emails between the
+    (this process's Turns) runs the other due Tasks of its queue between the
     batches a hint starts.
     """
     if service not in ROLE_QUEUES or not ROLE_QUEUES[service]:
@@ -500,7 +536,17 @@ def consume_hint(
         if stop is not None and stop.is_set():
             return False
     options = dict(queue=handler.queue, worker_id=uuid4(), handlers=handlers)
-    if execute_hint(run_id, **options, stop=stop):
+    run = functools.partial(execute_hint, run_id, **options, stop=stop)
+    # Beside a preparation this job counts against the others' share (#4114).
+    # One left for later stays due: a turn, or its next hint, runs it.
+    if (
+        waiting is not None
+        and handler.queue is WorkQueue.GENERAL
+        and handler.bulk is None
+        and waiting_jobs.preparing()
+    ):
+        run = functools.partial(waiting.hinted, run)
+    if run():
         return True
     if stop is not None and stop.is_set():
         return False

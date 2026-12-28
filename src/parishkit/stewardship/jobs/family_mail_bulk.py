@@ -99,8 +99,9 @@ HOLD_SECONDS = 0.75
 # How long one hint's consumer keeps taking further batches (the drain)
 # before it returns to its queue. Checked before each batch; the process
 # heartbeat is beaten between batches and between sends, so the container's
-# liveness probe (90 s) never sees a drain as silence. Other due mail doesn't
-# wait for its end: it has a turn before each batch (jobs/waiting_mail.py).
+# liveness probe (90 s) never sees a drain as silence. The others in the queue,
+# emails or jobs, don't wait for its end: they have a turn before each batch
+# (jobs/waiting_mail.py, jobs/waiting_jobs.py), whose time counts here too.
 DRAIN_SECONDS = 30
 # How long a drain waits, polling without the lock, for new due work once it
 # finds none (the preparer is usually seconds ahead of the senders), before
@@ -451,7 +452,7 @@ def preparation_bulk(handler, *, general, public, public_origin, settings):
     from .family_mail_preparation import prepare_occurrence
     from .family_mail_tasks import TASK_TYPE, disposition, owned_preparation
 
-    def run(run_id, *, stop=None, owner=None, pulse=None):
+    def run(run_id, *, stop=None, owner=None, pulse=None, waiting=None):
         """Drain due preparation in batches, then return to the hint path.
 
         Before each batch the drain builds its next few items
@@ -460,6 +461,10 @@ def preparation_bulk(handler, *, general, public, public_origin, settings):
         or dropped one under the lock as before. Builds a batch does not reach
         carry over to the next one and are rechecked there; all are dropped
         when the drain ends.
+
+        ``waiting`` (jobs/waiting_jobs.py) runs the other due jobs of the
+        queue, such as an export, before each batch: no task of a batch is
+        claimed then, and no lock or transaction is held.
         """
         if connection.in_atomic_block:
             raise RuntimeError("Bulk preparation must own its transactions.")
@@ -570,6 +575,8 @@ def preparation_bulk(handler, *, general, public, public_origin, settings):
             )
             return len(done), tried
 
+        if waiting is not None:
+            step = waiting.beside(step, (TASK_TYPE,), stop=stop, pulse=pulse)
         try:
             return _drain(step, stop, pulse)
         finally:

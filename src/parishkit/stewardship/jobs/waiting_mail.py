@@ -24,6 +24,9 @@ only one email, so the kind that went longest ago comes first, also from turn
 to turn: forty older leader emails don't hold up a receipt. One that is refused
 (its sender is paused, say) is left alone for ``REFUSED_SECONDS``, so it can't
 keep the others from their turn.
+
+``Turns`` holds these rules. The preparation of the invitations gives the other
+jobs of its queue their turns by the same rules (#4114, jobs/waiting_jobs.py).
 """
 
 from time import monotonic
@@ -37,6 +40,8 @@ TURN_SECONDS = 30
 TURN_EMAILS = 10
 # How long a refused email, or a lookup that failed, is left alone.
 REFUSED_SECONDS = 60
+# How long the batches are owed time without one coming (see Turns.hinted).
+UNPAID_SECONDS = 120
 
 # The mail queue has two more Task types. A follow-up to an address refused for
 # now (``family_address_retry``) belongs to the invitation or reminder itself
@@ -72,21 +77,26 @@ def waiting(drained, left=()):
         return cursor.fetchall()
 
 
-class WaitingMail:
-    """One mail process's turns for the other emails, kept from hint to hint.
+class Turns:
+    """One process's turns for the others in its queue, kept from hint to hint.
 
-    ``send(run_id)`` runs one Task by the ordinary path and says whether it
+    The others are emails in a mail process and jobs in the general worker.
+    ``lookup(drained, left)`` finds the due ones, as ``waiting`` does.
+    ``run(run_id)`` runs one Task by the ordinary path and says whether it
     ran; it reports its own errors. ``failed(error)`` reports a lookup that
-    failed (both from ``broker.build_broker``).
+    failed (all from ``broker.turns_beside``).
     """
 
-    def __init__(self, send, failed, *, clock=monotonic):
+    def __init__(self, lookup, run, failed, *, clock=monotonic):
         """Start with a full turn; ``clock`` is replaced only by tests."""
-        self.send, self.failed, self.clock = send, failed, clock
+        self.lookup, self.run, self.failed = lookup, run, failed
+        self.clock = clock
         self.credit = TURN_SECONDS
+        # When the last batch or job ended.
+        self.worked = clock()
         # Task id -> when it was refused, or found taken by the other process.
         self.left = {}
-        # Kind -> when one of its emails was last tried.
+        # Kind -> when one of its Tasks was last tried.
         self.tried = {}
         # No lookup before this time, after one that failed.
         self.quiet_until = 0.0
@@ -94,11 +104,11 @@ class WaitingMail:
     def beside(self, step, drained, *, stop=None, pulse=None):
         """A drain's ``step`` (one batch), with a turn for the others before it.
 
-        ``drained`` are the purposes the drain itself sends.
+        ``drained`` are the kinds the drain itself works through.
         """
 
         def both(tried):
-            """Send the others, then the batch, and count the batch's time."""
+            """Run the others, then the batch, and count the batch's time."""
             self.turn(drained, stop=stop, pulse=pulse)
             if stop is not None and stop.is_set():
                 return 0, ()
@@ -106,16 +116,37 @@ class WaitingMail:
             finished, attempted = step(tried)
             took = self.clock() - begun if finished else TURN_SECONDS
             self.credit = min(TURN_SECONDS, self.credit + took)
+            self.worked = self.clock()
             return finished, attempted
 
         return both
 
+    def hinted(self, run):
+        """``run()`` one job by its own hint, within the same share of the time.
+
+        Only for a hint taken while the drain's work is due (#4114). Returns
+        False without running it while the batches are owed time; its Task
+        stays due. If no batch comes (all of that work is held, by a pause
+        say), nothing is owed until one does.
+        """
+        begun = self.clock()
+        if self.credit <= 0:
+            if begun - self.worked < UNPAID_SECONDS:
+                return False
+            self.credit = float("inf")
+        try:
+            return run()
+        finally:
+            self.worked = self.clock()
+            self.credit -= self.worked - begun
+
     def turn(self, drained, *, stop=None, pulse=None):
-        """Send the due emails that are not ``drained``, while credit is left.
+        """Run the due Tasks that are not ``drained``, while credit is left.
 
         A lookup that fails costs only the others their turn: the batch runs.
         """
         begun = self.clock()
+        self.credit = min(TURN_SECONDS, self.credit)
         if self.credit <= 0 or begun < self.quiet_until:
             return
         self.left = {
@@ -124,19 +155,20 @@ class WaitingMail:
             if begun - since < REFUSED_SECONDS
         }
         try:
-            rows = waiting(drained, self.left)
+            rows = self.lookup(drained, self.left)
         except Exception as error:
             self.quiet_until = begun + REFUSED_SECONDS
             self.failed(error)
             return
-        # Of the kinds with an email in the same place, the one longest ago.
+        # Of the kinds with a Task in the same place, the one longest ago.
         rows.sort(key=lambda row: (row[2], self.tried.get(row[1], float("-inf"))))
         for run_id, kind, _ in rows:
             if self.credit <= 0 or (stop is not None and stop.is_set()):
                 break
             begun = self.tried[kind] = self.clock()
-            if not self.send(run_id):
+            if not self.run(run_id):
                 self.left[run_id] = begun
-            self.credit -= self.clock() - begun
+            self.worked = self.clock()
+            self.credit -= self.worked - begun
             if pulse is not None:
                 pulse()
