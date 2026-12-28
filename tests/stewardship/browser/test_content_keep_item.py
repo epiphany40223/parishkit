@@ -17,6 +17,8 @@ from urllib.parse import parse_qs
 import pytest
 from django.urls import reverse
 
+from parishkit.stewardship.runtime_ingress import MAINTENANCE_PAGE
+
 from .stepper_components import CONTENT, EDITOR_KEEP
 from .test_campaign_subpage_direct_save import placed, type_in_editor
 from .test_components import axe_violations
@@ -176,14 +178,20 @@ def test_a_refused_keep_says_why_and_stays(page, component_origin):
     assert failures == []
 
 
-def test_a_keep_with_no_answer_may_have_been_marked(page, component_origin):
+@pytest.mark.parametrize("proxy", [False, True], ids=["none", "proxy"])
+def test_a_keep_with_no_answer_may_have_been_marked(page, component_origin, proxy):
     """A lost answer leaves the mark unknown: the line says so, never that
-    nothing was marked (#3782), and Keep as is can be pressed again."""
+    nothing was marked (#3782), and Keep as is can be pressed again. The
+    proxy's maintenance page is a lost answer too (#4081)."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.route(
         lambda url: url.split("#")[0] == component_origin + CONTINUE,
-        lambda route: route.abort(),
+        lambda route: (
+            route.fulfill(status=503, content_type="text/html", body=MAINTENANCE_PAGE)
+            if proxy
+            else route.abort()
+        ),
     )
     page.goto(component_origin + EDITOR_KEEP)
     keep, _ = primary(page)

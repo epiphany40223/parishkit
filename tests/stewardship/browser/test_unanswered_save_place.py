@@ -14,7 +14,7 @@ from .live_status_components import INTEGRATION
 from .send_progress_components import STOP_PREVIEW
 from .stepper_components import LOAD, LOAD_FAILED
 from .test_family_test_in_place import answer_search, one_answer
-from .test_in_place import UNREACHABLE
+from .test_in_place import TRY_AGAIN, UNREACHABLE
 from .waits import eventually, has_text, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -55,7 +55,9 @@ def test_the_pressed_button_keeps_its_place(
 ):
     """The warning stands under the button's whole row, inside the page's
     width; the button's box is unchanged after one press and after two, which
-    leave one warning, said once."""
+    leave one warning, said once. The campaign load's form has a request key,
+    so its words are to try again, not to reload (#4081)."""
+    words = TRY_AGAIN if address in (LOAD, LOAD_FAILED) else UNREACHABLE
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + address)
     no_answer(page)
@@ -67,9 +69,9 @@ def test_the_pressed_button_keeps_its_place(
         button.click()
         note = page.locator(f"{row} + {NOTE}")
         visible(note)
-        has_text(note, UNREACHABLE)
+        has_text(note, words)
         assert page.locator(NOTE).count() == 1
-        eventually(page, SAYING + " === 1", arg=UNREACHABLE)
+        eventually(page, SAYING + " === 1", arg=words)
         assert same_place(button.bounding_box(), before)
     said = note.bounding_box()
     assert said["y"] >= before["y"] + before["height"]

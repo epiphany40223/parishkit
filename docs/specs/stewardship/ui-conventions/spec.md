@@ -1138,7 +1138,18 @@ never scrolls to show it (Administrator, pk-local review of
   sweep relies on browsers numbering timers in sequence, as current engines
   do. A saving POST that got no answer at all may have been saved, so a
   warning notice says the server could not be reached and to reload the page
-  to check. It comes after the whole row that holds the pressed button (its
+  to check. The proxy's own answer for a silent or stopped server (a 504, or
+  the maintenance page) counts as none, as in
+  [the dialogs](#review-dialog), so what was typed stays on the page
+  ([#4081](https://github.com/epiphany40223/parishkit/issues/4081)). It is
+  told from a 503 of the application's by `X-Frame-Options`, which every
+  answer of the application's has and none of the proxy's own.
+  A form that holds a `request_key` or `command_id` promises that the server
+  records the same save once, so its warning says to try again before changing
+  anything else, as campaign setup's does, and not to reload, which would lose
+  what was typed. If a later save of it is refused with another page, the form
+  stays, and the refusal after its buttons says to copy what was typed and then
+  reload. The warning comes after the whole row that holds the pressed button (its
   row of buttons, its panel's foot, or the notice whose action it is), so
   the button and what is above it stay where they are
   ([no layout shift](#no-layout-shift)); two forms in one row share one
