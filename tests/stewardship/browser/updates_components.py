@@ -12,6 +12,7 @@ from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.update_settings_change import form_context
 from parishkit.stewardship.accounts.update_settings_views import (
     page_context,
+    said_once,
     shown_settings,
 )
 
@@ -39,7 +40,7 @@ def _found(saved_at=NOW - timedelta(days=20), **changes):
     return update_policy.Found(update_policy.KNOWN, "mark", settings, saved_at)
 
 
-def _report(settings=SETTINGS, source="file", minutes=5, **values):
+def _report(settings=SETTINGS, source="file", minutes=5, barred=False, **values):
     """An updater's report whose last run used ``settings``."""
     in_use = settings and update_status.InUse(
         source,
@@ -47,6 +48,7 @@ def _report(settings=SETTINGS, source="file", minutes=5, **values):
         NOW - timedelta(minutes=minutes),
         OPENS,
         OPENS + timedelta(hours=3),
+        barred,
     )
     return update_status.Updates(
         "known",
@@ -79,6 +81,17 @@ STATES = {
     "damaged": (update_policy.Found("damaged", "mark"), _report(None)),
     "barred": (update_policy.Found("damaged", "mark"), _report(source="default")),
     "copy": (update_policy.Found("damaged", "mark"), _report(source="last good copy")),
+    "gone": (
+        update_policy.Found("missing", "missing"),
+        _report(source="default", barred=True),
+    ),
+    # What only the IT person can put right (#4058).
+    "refused": (_found(), _report(source="default", barred=True)),
+    "newer": (
+        update_policy.Found("newer", "mark"),
+        _report(source="default", barred=True),
+    ),
+    "folder": (update_policy.Found("damaged", "damaged"), _report(None)),
     "problem": (_found(), _report(trouble=update_status.Trouble("failed"))),
     "attention": (
         update_policy.Found("damaged", "damaged"),
@@ -92,8 +105,9 @@ STATES = {
 
 
 # Where the server is not ready for a save, so there is no form.
-UNREADY = {"attention": STATES["attention"]} | {
-    f"{name}-unready": STATES[name] for name in ("on", "waiting", "copy")
+UNREADY = {name: STATES[name] for name in ("attention", "folder")} | {
+    f"{name}-unready": STATES[name]
+    for name in ("on", "waiting", "copy", "damaged", "barred", "gone")
 }
 # The settings form (update_settings_change): Review posts to ``FORM``, which a
 # test answers with ``REVIEW`` (or ``REFUSED``, status 400), and its Apply is
@@ -120,7 +134,7 @@ def _drawn(admin, name, file, report, form=None):
     status = page_context(
         file, report, NOW, name not in WITHOUT_COPIES, part["form"] is not None
     )
-    values = {"admin_chrome": admin, **status, **part}
+    values = said_once({"admin_chrome": admin, **status, **part})
     if name.startswith("form") and part["form"]:
         values["page_url"] = FORM
     if form is not None:

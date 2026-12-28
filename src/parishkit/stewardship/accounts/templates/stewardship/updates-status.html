@@ -9,10 +9,10 @@
   is shown in the browser's time zone; the window's hours in the zone they were
   saved in, with the reader's own beside them where the two differ (the
   UI-R-018 exception in Stewardship's UI spec).
-{% endcomment %}<div id="updates-status" data-live-status="updates" data-live-url="{% url 'admin:updates_status' %}{% if beside_form %}?form=yes{% endif %}" data-live-interval="{{ poll_interval }}" data-live-pending data-live-announce="{{ status.title }}. {{ status.note }}" data-updates-used="{{ status.used }}">
+{% endcomment %}<div id="updates-status" data-live-status="updates" data-live-url="{% url 'admin:updates_status' %}{% if beside_form %}?form=yes{% endif %}" data-live-interval="{{ poll_interval }}" data-live-pending data-live-announce="{{ status.title }}. {{ status.note }}{% if status.do %} {{ status.do }}{% endif %}{% if status.ask_it %} {% translate "Ask IT:" %} {{ status.ask_it }}{% endif %}" data-updates-used="{{ status.used }}">
 <section class="panel" id="updates-now" aria-labelledby="updates-state"><div class="panel-header"><h2 id="updates-state">{% include "stewardship/components/level-icon.html" with level=status.level %} {{ status.title }}</h2></div>
 <div class="panel-body">
-<p class="updates-note">{{ status.note }}{% if not status.offsite %} <a href="{% url 'admin:integration_settings' 'backup' %}">{% translate "Set up off-site backups" %}</a>{% endif %}</p>
+<p class="updates-note">{{ status.note }}{% if status.do %} {{ status.do }}{% endif %}{% if status.ask_it %} <strong>{% translate "Ask IT:" %}</strong> {{ status.ask_it }}{% endif %}{% if not status.offsite %} <a href="{% url 'admin:integration_settings' 'backup' %}">{% translate "Set up off-site backups" %}</a>{% endif %}</p>
 {% with updates=status.updates %}<dl class="updates-list">
   <div><dt>{% translate "Installed version" %}</dt><dd>{{ installed }}</dd></div>
   <div class="updates-new"><dt>{% translate "New version" %}</dt><dd>{% if new_version %}{% include "stewardship/update-new-version.html" with new_version=new_version only %}{% elif updates.state == "known" %}{% translate "none to show" %}{% else %}{% translate "not known" %}{% endif %}</dd></div>

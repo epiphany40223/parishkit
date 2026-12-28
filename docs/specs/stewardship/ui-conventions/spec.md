@@ -2446,6 +2446,42 @@ running indicator with a plain final "Status unavailable" message
 (`template[data-live-refused]`, `live-status-v1.js`), and a table's Delete
 dialog says the change was saved but its status can't be checked (#952).
 
+A change that an email holds says so
+([#4055](https://github.com/epiphany40223/parishkit/issues/4055)). A change
+that replaces a mail schedule (an email's text, a send date, the campaign's
+dates, a report email's settings) waits while an email of that schedule
+[blocks it](../background-processing/spec.md#schedule-replacement-and-removal).
+Change status then says "Waiting to apply…" and, in place of how
+long a change usually takes, one of these reasons:
+
+- Emails are still being sent, which ends by itself. In a large send some email
+  is being sent at nearly every try of the installer, so while live mail is not
+  paused the page links Pause and resume mail, for the change to be applied
+  before the rest go out.
+- An email is Not sure it arrived, with a link to it (to Sent mail's list of
+  them when there are several). A reader who may not settle it is told to ask an
+  Administrator.
+- An earlier change, made from the same settings, waits for such an email. The
+  installer takes changes in order and refuses one made from settings that have
+  changed since, so this one can't be applied after it: the page says to make it
+  again then, with a link to the earlier change if the reader may see it. No
+  reason is given behind a change that nothing holds, which takes seconds.
+
+The dialog that stops following the change adds the same reason to "saved but
+not applied yet".
+
+- The reason is the installer's own rule (`admission.schedules_in_flight`) on
+  the same candidate, for the change the installer would take next. It goes with
+  the poll that finds nothing blocking. A reason that can't be read is left out
+  and logged; the page still answers.
+- During a send the reason can come and go; its words are read out only the first
+  time (`data-live-once`).
+- Its room is reserved while a change is pending, so its coming and going
+  moves nothing ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+- Rejected: applying the text anyway, which would replace the schedule under
+  an email whose result nobody knows; and guessing the reason from any
+  unsettled email on the site, which need not be what holds the change.
+
 Review and Apply happen in the shared [review dialog](#review-dialog)
 (Administrator decision, 2026-10-11), which says how every editor's Review
 opens, applies, refuses and follows its change.

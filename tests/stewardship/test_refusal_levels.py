@@ -786,7 +786,7 @@ def test_a_campaign_wizard_steps_refusal_takes_its_level():
     for name in ("saveStep", "keepItem"):
         assert script_function(name).count('sayStep("Saving…");') == 1
     save = script_function("saveStep")
-    assert 'not applied yet.", statusLink, REFUSAL_WARNING);' in save
+    assert 'not applied yet.", status), statusLink, REFUSAL_WARNING);' in save
     assert 'Nothing was changed.", statusLink, REFUSAL_ERROR);' in save
     assert "hold = (text, link = null, level = REFUSAL_ERROR)" in save
 
@@ -873,11 +873,11 @@ def test_every_dialog_refusal_comes_with_a_level():
         "CONFIRM_STATUS_LOST",
         "CONFIRM_UNREACHABLE",
         "CONFIRM_UNREAD",
-        "CONFIRM_WAITING",
         "REVIEW_UNREACHABLE",
         "answerRefusal",
         "refusal",  # openReview's, below, or followChange's answerRefusal
         "{level: CONFIRM_NOT_APPLIED",
+        "{level: CONFIRM_WAITING",
     ]
     assert len(calls) == len(re.findall(r"\brefuseConfirm\(", script))
     reviews = re.findall(

@@ -1,0 +1,6 @@
+{% load i18n stewardship %}{% comment %}
+  Update settings that the updater can't use (#4058), as Home and System health
+  say it: ``fault`` is an update_notes.Fault, whose words Updates says as well.
+  First what is so and when the updater last looked, then what an Administrator can do,
+  and last what only the IT person can.
+{% endcomment %}{{ fault.title }}. {{ fault.effect }} {% blocktranslate with when=fault.at|instant trimmed %}It last looked at <time datetime="{{ when }}" data-local-instant>{{ when }}</time>.{% endblocktranslate %}{% if fault.do %} {{ fault.do }}{% endif %} <a href="{% url 'admin:updates' %}">{% translate "See Updates" %}</a>. <strong>{% translate "Ask IT:" %}</strong> {{ fault.ask_it }}

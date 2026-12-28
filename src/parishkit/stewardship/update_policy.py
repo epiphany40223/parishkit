@@ -156,6 +156,12 @@ class Found:
     fields: dict | None = dataclasses.field(default=None, repr=False)
     content: bytes | None = dataclasses.field(default=None, repr=False)
 
+    @property
+    def untrusted(self):
+        """Whether the directory is one that the updater does not trust, or that
+        can't be opened here: ``read`` gives this mark for no other."""
+        return self.state == self.mark == DAMAGED
+
 
 def problem(fields):
     """The name of the first field that is wrong in the file's ``fields``, or

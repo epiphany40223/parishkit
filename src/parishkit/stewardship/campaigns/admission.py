@@ -61,7 +61,6 @@ def close_work_running(campaign_id):
 def validate_installation(document, *, request_id=None):
     """Reject unsupported draft operations without changing YAML or runtime state."""
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-    from parishkit.stewardship.accounts.schedule_preview import work_summary
 
     from .campaign_families import KEY as FAMILIES
     from .configuration import DIGEST_KINDS
@@ -73,7 +72,6 @@ def validate_installation(document, *, request_id=None):
         Campaign,
         CampaignConfigurationIntent,
         CampaignWorkGate,
-        ScheduleDefinition,
         ScheduleRevision,
     )
 
@@ -217,9 +215,47 @@ def validate_installation(document, *, request_id=None):
         document, runtime, target_id=target["id"] if target is not None else None
     )
     schedules = document["sections"].get("schedules", [])
+    if next(schedules_in_flight(document, runtime, existing), None) is not None:
+        raise CampaignAdmissionUnavailable(
+            "Schedule replacement must wait for in-flight work."
+        )
+    identities = {
+        row["id"]: (row["values"]["campaign_id"], row["values"]["kind"])
+        for row in schedules
+    }
+    for identifier, campaign_id, kind in (
+        ScheduleRevision.objects.filter(record_id__in=identities)
+        .values_list("record_id", "campaign_id", "kind")
+        .distinct()
+    ):
+        proposed_owner, proposed_kind = identities[str(identifier)]
+        # The report conversion (#1786) retypes a digest in place; a change
+        # cannot add a digest (configuration.validate_campaign_change).
+        retyped = proposed_kind == "report" and kind in DIGEST_KINDS
+        if proposed_owner != str(campaign_id) or (
+            proposed_kind != kind and not retyped
+        ):
+            raise ConfigError("Logical schedule identities cannot be repurposed.")
+
+
+def schedules_in_flight(document, runtime, existing, *, schedule_work=None):
+    """The ids of the schedules ``document`` replaces whose email is in flight.
+
+    An email still being sent, or Not sure it arrived, holds the change: the
+    installer refuses it at the first id yielded, and Change status says why it
+    waits (``accounts.change_waits``, #4055). ``existing`` holds the campaigns
+    by id; ``schedule_work``, the work summaries already read, by campaign id.
+    """
+    from parishkit.stewardship.accounts.schedule_preview import work_summary
+
+    from .configuration import schedule_window_changed
+    from .models import ScheduleDefinition
+
+    candidates = {row["id"]: row for row in document["sections"].get("campaigns", [])}
+    schedules = document["sections"].get("schedules", [])
     proposed_schedules = {row["id"]: row["values"] for row in schedules}
     definitions = list(ScheduleDefinition.objects.select_related("current_revision"))
-    schedule_work = {}
+    schedule_work = {} if schedule_work is None else schedule_work
     if (
         runtime is not None
         and runtime.restore_review_required
@@ -234,8 +270,6 @@ def validate_installation(document, *, request_id=None):
             definition.current_revision.values if definition.current_revision else None
         )
         owner = str(definition.campaign_id)
-        from .configuration import schedule_window_changed
-
         changed_window = (
             owner in existing
             and owner in candidates
@@ -254,26 +288,7 @@ def validate_installation(document, *, request_id=None):
         if owner not in schedule_work:
             schedule_work[owner] = work_summary(definition.campaign_id)
         if schedule_work[owner].get(str(definition.pk), {}).get("blocking", 0):
-            raise CampaignAdmissionUnavailable(
-                "Schedule replacement must wait for in-flight work."
-            )
-    identities = {
-        row["id"]: (row["values"]["campaign_id"], row["values"]["kind"])
-        for row in schedules
-    }
-    for identifier, campaign_id, kind in (
-        ScheduleRevision.objects.filter(record_id__in=identities)
-        .values_list("record_id", "campaign_id", "kind")
-        .distinct()
-    ):
-        proposed_owner, proposed_kind = identities[str(identifier)]
-        # The report conversion (#1786) retypes a digest in place; a change
-        # cannot add a digest (configuration.validate_campaign_change).
-        retyped = proposed_kind == "report" and kind in DIGEST_KINDS
-        if proposed_owner != str(campaign_id) or (
-            proposed_kind != kind and not retyped
-        ):
-            raise ConfigError("Logical schedule identities cannot be repurposed.")
+            yield definition.pk
 
 
 def _refuse_inactive_leaders(values):

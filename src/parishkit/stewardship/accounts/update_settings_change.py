@@ -88,9 +88,7 @@ def why_no_form(found, updates, ready):
         return NEWER
     if ready:
         return None
-    # ``read`` gives this mark for a directory that the updater does not trust.
-    untrusted = found.state == found.mark == update_policy.DAMAGED
-    return FOLDER if untrusted else NOT_READY
+    return FOLDER if found.untrusted else NOT_READY
 
 
 def form_context(found, updates, base, now, ready, form=None):

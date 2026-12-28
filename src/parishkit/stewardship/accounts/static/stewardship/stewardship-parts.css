@@ -1105,6 +1105,10 @@ fieldset.editor-mode-panel { margin: 0; }
    time's start panel) keeps its own sheet's look (#2776 review). */
 .page section.panel[data-live-status="configuration"] { padding: var(--s4); }
 .page section.panel[data-live-status="configuration"] > h2 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+/* How long a change usually takes, or why it waits (change-wait.html), over
+   an invisible copy of the longest reason, so neither moves what follows. */
+.change-wait { display: grid; margin-bottom: var(--s3); }
+.change-wait > p { grid-area: 1 / 1; margin: 0; }
 /* A Background task's status panel (background-task-status.html), a classic
    panel as the one above: its lines evenly spaced, the last one clear of the
    hidden follow-up link after it, the stage boxes clear of the heading, a

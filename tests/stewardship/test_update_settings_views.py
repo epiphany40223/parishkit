@@ -86,14 +86,22 @@ JUST_SAVED = found(saved_at=NOW - timedelta(minutes=2))
 OTHERS = IN_USE._replace(settings=WEEKLY)
 COPY = OTHERS._replace(source="last good copy")
 DEFAULT = OTHERS._replace(source="default")
+# Nothing there can be used, so it installs nothing (P-9).
+NOTHING = DEFAULT._replace(opens=None, closes=None, barred=True)
 LONG_AGO = NOW - timedelta(hours=5)
+EARLIER = {"read_at": NOW - timedelta(minutes=9)}
 
 STOPPED = ("Updates have stopped", "error", "until the problem is settled")
 LATE = ("not looked at its update settings", "warning", "not known")
 UNREADABLE = ("This page can’t read", "warning", "not known")
 FOLDER = ("need attention", "error", "not known")
-BARRED = ("can’t use the saved settings", "error", "put right")
-NOT_USED = ("does not use the saved", "error", "not known")
+CANNOT_USE = "can’t use the saved update settings"
+# On a page without the form, where the site can't look in the folder.
+NOT_FOUND = "update settings can’t be read or found"
+BARRED = (CANNOT_USE, "error", "put right")
+NOT_USED = (CANNOT_USE, "warning", "not known")
+# By the copy's own hours, which the updater gives.
+BY_THE_COPY = (CANNOT_USE, "warning", "")
 PROBLEM = ("Updates have a problem", "warning", "")
 CANNOT_SHOW = ("can’t be shown", "unknown", "not known")
 NOT_YET = ("has not used the saved settings yet", "info", "known once")
@@ -109,42 +117,62 @@ ON = ("Automatic updates are on", "ok", "")
         (JUST_SAVED, OTHERS, None, NOT_YET),
         (JUST_SAVED, COPY._replace(read_at=NOW - timedelta(minutes=9)), None, NOT_YET),
         (found(), COPY, None, NOT_USED),
-        (found(), DEFAULT, None, BARRED),
+        (found(), NOTHING, None, BARRED),
+        # Moved there by hand since: it keeps its older time.
+        (found(), DEFAULT, None, NOT_YET),
         (found(), None, None, CANNOT_TELL),
         (found(), None, "unreadable", CANNOT_TELL),
         (found(), IN_USE._replace(opens=None), None, (*ON[:2], "not known")),
         (MISSING, None, None, CANNOT_TELL),
         (MISSING, DEFAULT, None, ON),
-        (MISSING, COPY, None, ("updates are on", "warning", "")),
+        (MISSING, NOTHING, None, (NOT_FOUND, "error", "put right")),
+        (MISSING, COPY, None, (NOT_FOUND, "warning", "")),
+        (MISSING, IN_USE, None, UNREADABLE),
         (DAMAGED, None, None, CANNOT_TELL),
         (DAMAGED, DEFAULT, None, BARRED),
-        (DAMAGED, COPY, None, ("updates are on", "warning", "")),
+        (DAMAGED, COPY, None, BY_THE_COPY),
         (DAMAGED, IN_USE, None, UNREADABLE),
         (UNTRUSTED, IN_USE, None, UNREADABLE),
-        (UNTRUSTED, COPY, None, FOLDER),
+        (UNTRUSTED, COPY, None, BY_THE_COPY),
+        (UNTRUSTED, DEFAULT, None, BARRED),
         (UNTRUSTED, None, None, FOLDER),
-        (NEWER, COPY, None, CANNOT_SHOW),
+        (NEWER, COPY, None, BY_THE_COPY),
+        (NEWER, IN_USE, None, CANNOT_SHOW),
         (NEWER, None, None, CANNOT_SHOW),
         (NEWER, DEFAULT, None, BARRED),
         # The default is what the file says, yet it could not be taken.
-        (found(), IN_USE._replace(source="default"), None, BARRED),
+        (found(), IN_USE._replace(source="default", barred=True), None, BARRED),
+        # So with the copy, though it says the same as the file.
+        (found(), IN_USE._replace(source="last good copy"), None, NOT_USED),
+        # Saved a moment ago: never "on" before the updater took the file itself.
+        (JUST_SAVED, NOTHING, None, NOT_YET),
+        (JUST_SAVED, IN_USE._replace(source="default", **EARLIER), None, NOT_YET),
+        (
+            JUST_SAVED,
+            IN_USE._replace(source="last good copy", **EARLIER),
+            None,
+            NOT_YET,
+        ),
         # An old read says nothing of now, whatever it used.
         (found(), IN_USE._replace(read_at=LONG_AGO), None, LATE),
         (JUST_SAVED, OTHERS._replace(read_at=LONG_AGO), None, LATE),
         (MISSING, DEFAULT._replace(read_at=LONG_AGO), None, LATE),
-        # Several at once: an update held for a person, then a late run, then
-        # the settings, then any other trouble, then the rest.
+        # Several at once: an update held for a person, then the settings, then a
+        # late run, then any other trouble, then the rest.
         (found(), IN_USE._replace(read_at=LONG_AGO), "held", STOPPED),
         (found(), COPY, "held", STOPPED),
         (UNTRUSTED, COPY, "held", STOPPED),
         (MISSING, None, "held", STOPPED),
+        # Only where a save here would end it does the fault come before that.
         (UNTRUSTED, COPY._replace(read_at=LONG_AGO), "failed", LATE),
-        (UNTRUSTED, DEFAULT, "failed", FOLDER),
+        (found(), COPY._replace(read_at=LONG_AGO), None, LATE),
+        (DAMAGED, IN_USE._replace(read_at=LONG_AGO), None, LATE),
+        (UNTRUSTED, DEFAULT, "failed", BARRED),
         (DAMAGED, DEFAULT, "failed", BARRED),
         (found(), COPY, "failed", NOT_USED),
         (found(), IN_USE, "failed", PROBLEM),
         (JUST_SAVED, OTHERS, "stopped", (*PROBLEM[:2], "not known")),
-        (NEWER, COPY, "failed", PROBLEM),
+        (NEWER, IN_USE, "failed", PROBLEM),
         (MISSING, None, "failed", (*PROBLEM[:2], "not known")),
     ],
 )
@@ -157,26 +185,34 @@ def test_the_first_of_several_things_is_said(file, in_use, trouble, expected):
 
 
 @pytest.mark.parametrize(
-    ("file", "in_use", "beside_form", "words"),
+    ("file", "in_use", "repairs"),
     [
-        (DAMAGED, DEFAULT, True, "Save them below"),
-        (DAMAGED, DEFAULT, False, "Ask your IT person"),
-        (DAMAGED, None, True, "Save good ones below"),
-        (DAMAGED, None, False, "Ask your IT person"),
-        # A save here would not help, or there is no form for it.
-        (found(), DEFAULT, True, "Ask your IT person"),
-        (NEWER, DEFAULT, True, "Ask your IT person"),
-        (UNTRUSTED, DEFAULT, True, "Ask your IT person"),
+        *((DAMAGED, in_use, True) for in_use in (DEFAULT, COPY, IN_USE, None)),
+        *((MISSING, in_use, True) for in_use in (NOTHING, COPY, IN_USE)),
+        # A save here would not help.
+        *((file, NOTHING, False) for file in (found(), NEWER, UNTRUSTED)),
     ],
 )
 def test_damaged_settings_are_put_right_in_the_form_where_there_is_one(
-    file, in_use, beside_form, words
+    file, in_use, repairs
 ):
+    """#4058: only what is left after that is for the IT person."""
     updates = UPDATES._replace(in_use=in_use)
-    status = views.status(file, updates, NOW, beside_form)
-    assert words in status.note
+    status = views.status(file, updates, NOW, True)
+    assert status.do == (update_notes.SAVE_HERE if repairs else "")
+    assert status.ask_it or in_use in (IN_USE, None)
     plain = views.status(file, updates, NOW)
-    assert (status.title, status.next) == (plain.title, plain.next)
+    assert not plain.do and plain.ask_it
+    assert file is MISSING or status.title == plain.title
+    assert status.next == plain.next
+
+
+def test_a_fault_that_a_save_ends_comes_before_a_late_run():
+    """#4058: once saved, the page says that the updater has not looked."""
+    late = UPDATES._replace(in_use=NOTHING._replace(read_at=LONG_AGO))
+    assert "update settings are gone" in views.status(MISSING, late, NOW, True).title
+    assert LATE[0] in views.status(MISSING, late, NOW).title
+    assert LATE[0] in views.status(JUST_SAVED, late, NOW, True).title
 
 
 def test_a_server_without_updates_is_said_before_anything_else():
@@ -205,8 +241,6 @@ def test_a_zones_old_name_is_the_same_zone():
 
 def test_without_saved_settings_the_note_says_whose_the_server_uses():
     assert "Nobody has saved" in said(MISSING, DEFAULT).note
-    assert "last ones that worked" in said(MISSING, COPY).note
-    assert "last ones that worked" in said(DAMAGED, COPY).note
     assert "Nobody has saved" in said(MISSING, None).note
     assert "are damaged" in said(DAMAGED, None).note
 
@@ -233,7 +267,10 @@ def test_every_state_draws_the_same_facts_and_announces_only_its_state_line():
             facts = text.partition('id="updates-settings"')[0]
             assert facts.count("<dt>") == 7 and "None" not in text
             status = context["status"]
-            assert f'data-live-announce="{status.title}. {status.note}"' in text
+            words = f"{status.title}. {status.note}"
+            if status.ask_it:
+                words += f" Ask IT: {status.ask_it}"
+            assert f'data-live-announce="{words}"' in text
             assert 'data-live-interval="30000" data-live-pending' in text
 
 
@@ -246,7 +283,7 @@ def test_the_version_that_waits_is_named_as_home_names_it():
     )
     for offsite, words in ((True, "1.62.0 is ready to install"), (False, "1.62.0 (")):
         text, context = draw(found(by_hand), waits, offsite)
-        home = update_notes.home_facts(waits, found(by_hand), offsite)
+        home = update_notes.home_facts(waits, found(by_hand), offsite, True)
         assert context["new_version"] == home["new_version"]
         assert f"<dt>New version</dt><dd>{words}" in text.replace("\n", "")
     # The server installs it by itself, or there is none.
@@ -293,8 +330,30 @@ def test_a_default_that_installs_nothing_is_not_listed_as_used():
     default = UPDATES._replace(in_use=DEFAULT)
     assert "updates-settings" not in draw(DAMAGED, default)[0]
     assert "updates-settings" in draw(MISSING, default)[0]
+    gone = UPDATES._replace(in_use=NOTHING)
+    assert "updates-settings" not in draw(MISSING, gone)[0]
+
+
+def test_why_there_is_no_form_is_said_once():
+    """By the state line, unless it says nothing of it."""
+    for file, in_use, kept in (
+        (DAMAGED, NOTHING, ""),
+        (UNTRUSTED, None, ""),
+        (NEWER, None, ""),
+        (found(), IN_USE, "why"),
+        (found(), DEFAULT, "why"),
+        (MISSING, DEFAULT, "why"),
+    ):
+        context = draw(file, UPDATES._replace(in_use=in_use))[1] | {"no_form": "why"}
+        assert views.said_once(context)["no_form"] == kept
 
 
 def test_settings_never_saved_and_settings_lost_are_told_apart():
     assert "none yet" in draw(MISSING, UPDATES._replace(in_use=DEFAULT))[0]
     assert "none that can be used" in draw(DAMAGED, UPDATES)[0]
+    held = update_status.Trouble("held")
+    for in_use in (NOTHING, COPY, IN_USE):
+        for trouble in (None, held):
+            gone = UPDATES._replace(in_use=in_use, trouble=trouble)
+            text, context = draw(MISSING, gone)
+            assert "none that can be used" in text and context["no_file"]

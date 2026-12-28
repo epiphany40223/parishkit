@@ -2411,12 +2411,12 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    a newer one runs. A report that cannot be used is a warning as well.
    *Proposed (#3214):* so are update settings that the updater cannot use
    ([P-9](../../host-tooling/spec.md#timer-and-policy)): it goes by its last
-   good copy, or without one installs nothing. That comes before a failed
+   good copy, or without one installs nothing, which is an error (the danger
+   notice), since a person must act. That comes before a failed
    update, whose mark can stay for weeks, and after all else; but when nothing
    is installed, also before an update put off or without an answer, whose
-   marks then stay as well. It is not said
-   of a server whose settings nobody ever wrote, nor of good ones saved since
-   the updater last looked, and it sends no alert. It links
+   marks then stay as well. It sends no alert. Its words, and when it is said,
+   are [the same on every page](#settings-the-server-cannot-use), and it links
    [Updates](#updates). *Proposed (#4014):* where
    updates wait until off-site copies are set up, the line of a server that
    could not install updates says that it installs none until then, with the
@@ -7171,6 +7171,9 @@ switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
 sent: Families who already got it are not sent it again. A schedule whose
 send failed for every Family stays with the others, since nobody got it.
+The section says that the change waits while an email of one of them is still
+being sent or marked Not sure it arrived. After Apply, Change status
+[says so too](../ui-conventions/spec.md#review-apply-and-change-status).
 When the new text of an email whose send time has passed goes out to the
 Families still owed it, the review
 [says so first](#a-send-time-already-past).
@@ -15794,6 +15797,11 @@ This panel answers "what is running?" (ADM-40):
   ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). Then the
   version that waits, when Home names one, in a sentence. No problem of this
   tile's either;
+- *Proposed ([#4058](https://github.com/epiphany40223/parishkit/issues/4058)):*
+  a notice, warning or error, that the server can't use the saved update
+  settings, in [the words of every page](#settings-the-server-cannot-use). It is
+  there even while Home's one line about updates says something graver. The
+  tile stays Working, since Home would else count a problem beside its own line;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
 - the server's [free disk space](#free-disk-space);
@@ -16821,26 +16829,29 @@ holds no settings. An Administrator changes the settings here too.
   the settings do unless the server is known to go by them.
   1. Automatic updates are not set up.
   2. An update waits for a person, so nothing more is installed.
-  3. The server last read its settings more than an hour ago. This comes before
+  3. The server [cannot use the saved settings](#settings-the-server-cannot-use),
+     and goes by earlier ones or installs nothing; but if it last looked more
+     than an hour ago, only where a save here ends that.
+  4. The server last read its settings more than an hour ago. This comes before
      any comparison, since a run of long ago says nothing of now.
-  4. The settings file cannot be read here, though the server read it.
-  5. The settings' directory is not one that the updater trusts.
-  6. The server cannot use the settings and has no earlier ones: it installs
-     nothing until they are put right.
-  7. The server goes by earlier settings, not the saved ones.
-  8. Updates have another problem, which Home names.
-  9. The settings are of a newer version's form.
-  10. The server has not read the last save yet.
-  11. The server has not said which settings it uses.
-  12. Updates would be installed, but wait until off-site backup copies are set
+  5. The settings file cannot be read here, or is not found, though the server
+     read it when it last looked.
+  6. The settings' directory is not one that the updater trusts, and the server
+     has not said which settings it uses.
+  7. Updates have another problem, which Home names.
+  8. The settings are of a newer version's form.
+  9. The server has not read the last save yet, also when it says the same as
+     the settings the server goes by.
+  10. The server has not said which settings it uses.
+  11. Updates would be installed, but wait until off-site backup copies are set
       up ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)), with
       Home's link.
-  13. What the settings do: updates are installed, not installed by the server
-      itself, held, or not looked for; and, if so, that nobody saved them, or
-      that the saved ones are damaged or gone.
+  12. What the settings do: updates are installed, not installed by the server
+      itself, held, or not looked for; and, if so, that nobody saved them.
 
-  Where the saved settings are damaged and the form is below, 6 and 11 say to
-  save good ones there; without the form, they name the IT person.
+  Where the form is below and a save there helps, 3, 5 and 10 say to save good
+  settings; what is left for the IT person follows under Ask IT. So nothing
+  that cannot be used ever reads as "updates are on".
 - **The facts** are the installed version, the version that waits, in the words
   and by the rule of [Home's updates line](#home-page) ("none to show" where
   Home names none), the last check, the last update,
@@ -16891,6 +16902,43 @@ holds no settings. An Administrator changes the settings here too.
 - **See past updates in System logs**, a link below the status part, opens
   System logs with [Server updates](#activity-groups) chosen. It is always
   there, also where nothing was recorded yet.
+
+### Settings the server cannot use
+
+*Proposed ([#4058](https://github.com/epiphany40223/parishkit/issues/4058)).*
+[Home](#home-page), System health's Version and services and
+[Updates](#updates) say it by one function (`update_notes.settings_fault`), in
+one order: what is so, what an Administrator can do, and last, under **Ask IT**,
+what only somebody at the server can.
+
+- **What is so:** "The server can't use the saved update settings", or that they
+  are gone, or, where the site has no directory it can write in to look, that they
+  "can't be read or found"; and either "The server goes by the last ones that worked" (a
+  warning) or, with no good copy, "The server installs no updates, not even
+  security fixes" (an error). Home and System health add when it last looked,
+  which Updates has among its facts.
+- **What to do:**
+
+  | What is at the file's place | An Administrator | Ask IT |
+  |---|---|---|
+  | Nothing, though settings were saved; or a file that is damaged, empty or too large, of the wrong owner or rights, or a link | Saves good settings on Updates, which replaces it | If it comes back, the update log says why |
+  | Any of these, but the site can't write there: the directory has the wrong owner or rights or is missing, or another directory has the file's name | Nothing | The deployment guide's steps |
+  | Settings of a newer version's form | Nothing: they are never replaced here | Update the site, or write them again |
+  | Settings that this site finds good, which the updater still refuses, such as for a directory above, or a time zone that the server lacks | Nothing | The update log says why |
+
+- **When it is not said.** Not of a server without the updater, nor of one whose
+  updater has not reported settings, such as a new one; not of a server where
+  nobody ever saved settings, which the updater's `next` tells from one that
+  installs nothing
+  ([The settings in force](../../host-tooling/spec.md#logging-and-status)); and
+  not of good settings that the updater has not looked at yet, for up to 15
+  minutes, of which Updates says only that they are not used yet: ones saved since
+  it last looked, or a file put there by hand, whatever its time, where the
+  updater's default was not barred.
+- **Accepted:** with no time-zone database the updater reports no settings, so
+  Updates can't tell whether updates are on, and Home's line about missing checks
+  comes after three days
+  ([P-6](../../host-tooling/spec.md#timer-and-policy)).
 
 ## Logs
 
