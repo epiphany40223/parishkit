@@ -546,6 +546,10 @@ def run_job(root, runs):
                 )
                 attempt(run, limit)
     finally:
+        # Last in the log: beside another partition, a failure's own report can
+        # stand a thousand lines above the end, and a saved log has no summary.
+        for label, node in tests:
+            say(f"CI_BROWSER_FAILED_TEST {label}: {node}")
         if failed and (summary := os.environ.get("GITHUB_STEP_SUMMARY")):
             with open(summary, "a", encoding="utf-8") as stream:
                 stream.write(job_summary(tests, kills, others))

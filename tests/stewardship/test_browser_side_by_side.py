@@ -179,6 +179,10 @@ def test_a_failed_partition_leaves_the_other_running(
     assert re.search(rf"^CI_BROWSER_FAILED chromium 1/2: .*{reason}", out, re.M)
     assert "CI_BROWSER_COMPLETE chromium 2/2: 1 executed cases\n" in out
     assert ("- `t.py::case1` (chromium 1/2)" in summary.read_text()) is (mode == "fail")
+    # The failed test is named again after both have finished.
+    last = out.rstrip().splitlines()[-1]
+    named = last == "CI_BROWSER_FAILED_TEST chromium 1/2: t.py::case1"
+    assert named is (mode == "fail")
 
 
 def test_a_hung_partition_is_named_and_the_other_finishes(monkeypatch, capfd, tmp_path):

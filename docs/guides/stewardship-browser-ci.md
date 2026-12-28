@@ -170,7 +170,7 @@ Do not merge it, and close the issue, if any of these holds:
 
 One partition at 1.4 or more is no reason to close it: runners differ by about a quarter either way, and the two partitions of a job share one. Take a third run then, and judge the six together over all three.
 
-Two runs show only failures that happen often. If, in the first ten pull request runs after the merge, more than one test fails by chance, go back to fifths: `BROWSER_PR_JOBS` with one `chromium:N/5` per entry needs no other change to code or tests.
+Two runs show only failures that happen often. If, in the first ten pull request runs after the merge, more than one test fails by chance, go back to fifths: `BROWSER_PR_JOBS` with one `chromium:N/5` per entry needs no other change to code or tests, only to the comments that say "sixths".
 
 ## Partition budgets (#1112)
 
@@ -206,6 +206,10 @@ as it happens, so the parent can still tell what happened after a kill (#2001):
 - If a test phase had already failed, the log says `CI_BROWSER_FAILED <label>:
   killed after N s when its M s partition budget (its share of the job budget)
   ran out; K test phase(s) had already failed: ...`.
+
+Whatever happened, the log's last lines name each failed test once more, as
+`CI_BROWSER_FAILED_TEST <label>: <node id>`: beside another partition, the
+failure's own report can stand far above the end.
 
 Every kill, whether the budget ran out or a cancel or interrupt reached the
 job, also prints a `CI_BROWSER_KILL_REPORT <label>: <why>; killed pytest and
