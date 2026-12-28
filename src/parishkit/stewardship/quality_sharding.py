@@ -697,6 +697,7 @@ SNAPSHOT_AFFINITY = {
             "delivery_digest_recovery",
             "resume_paused_reports",
             "resume_sender_check",
+            "resume_waits",
             "schedule_test_link",
             "withdrawal",
             "withdrawal_work",
