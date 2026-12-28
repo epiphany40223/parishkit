@@ -486,6 +486,22 @@ def test_all_of_it_is_one_function_called_on_the_last_line(script):
     assert all(line.startswith("    ") for line in code[1:-2])
 
 
+def test_the_guide_has_the_line_copied_from_the_releases_notes(script):
+    """Never the latest's address, and no number to type (HT-R-009); that the
+    notes have the spec's line, tests/test_release_please.py holds. It is for
+    the script beside the installer that it fetches."""
+    guide = (ROOT / "docs/guides/stewardship-install.md").read_text()
+    spec = (ROOT / "docs/specs/host-tooling/spec.md").read_text()
+    (line,) = re.findall(r"^ *(curl .* \| sudo bash)$", spec, re.M)
+    address = f"{URL}/{PYZ}".replace(".pyz", ".sh").replace(RELEASE, "X.Y.Z")
+    assert line.split()[-4] == address
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    (heading,) = re.findall(r"### ([A-Z][a-z ]+)\\n", workflow)
+    assert f"**{heading}**" in guide
+    assert not re.search(r"curl .*\| sudo bash", guide)
+    assert "releases/latest" not in guide
+
+
 def test_it_is_stamped_with_what_the_release_publishes(script):
     """The values that must be the release workflow's own; that the pin of
     cosign is the updater's, tests/stewardship/host/test_tools.py holds."""

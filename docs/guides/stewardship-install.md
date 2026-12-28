@@ -81,32 +81,19 @@ Steps 1 to 4 can take some days, waiting for people and for Google. Step 8 takes
 
    Keep the two lines that it prints for step 8.
 
-7. **Fetch the installer.** On the
+7. **Copy the line that installs.** On the
    [releases page](https://github.com/epiphany40223/parishkit/releases), find the
-   newest release whose tag starts with `stewardship-v`. Its Assets must list
-   `parishkit-stewardship-install-X.Y.Z.pyz`. On the server, run the first line
-   alone, then the others:
+   newest release whose tag starts with `stewardship-v`. In its notes, under
+   **Install on a new server**, is one long line that starts with `curl` and ends
+   with `sudo bash`. Copy the whole line, and keep it: you need the same one if
+   you run it again. If the notes have no such line,
+   [fetch the installer yourself](#fetching-the-installer-yourself) instead.
 
-   ```sh
-   sudo -i
-   ```
+8. **Install.** Paste the line on the server, and press Enter.
 
-   ```sh
-   V=X.Y.Z
-   U=https://github.com/epiphany40223/parishkit/releases/download/stewardship-v$V
-   curl -fsSL --proto-redir =https --remote-name-all $U/parishkit-stewardship-install-$V.pyz $U/SHA256SUMS
-   sha256sum --check --ignore-missing SHA256SUMS
-   ```
-
-   It must print the installer's name and `OK`. If not, do not go on: check the
-   number and run these four lines again. You can also check
-   [who made the file](#checking-who-made-the-installer).
-
-8. **Install:**
-
-   ```sh
-   python3 -IS parishkit-stewardship-install-X.Y.Z.pyz
-   ```
+   It checks the server, fetches the installer, checks that the project's own
+   release process made it, and starts it. To see only whether the server can be
+   used, end the line with `sudo bash -s -- --check-host`: that changes nothing.
 
    When it asks for the two files, give the lines from step 6. In its summary,
    compare the server's address and the key's fingerprint with your own, and read
@@ -129,8 +116,10 @@ Steps 1 to 4 can take some days, waiting for people and for Google. Step 8 takes
 
 ## If it stops
 
-- Do what the last lines say, then run step 8's command again, with the same file
-  and not a newer one. If the connection broke, first log in and run `sudo -i`.
+- Do what the last lines say, then run the same line again, not a newer
+  release's. If the connection broke, first log in again.
+- If it says only `curl:` and an error, or `syntax error`, nothing was run. Copy
+  the whole line from the release's notes again.
 - Delete nothing on the server unless the installer tells you to.
 - For help, ask the person who looks after ParishKit for the parish. Send them
   privately the last lines on the screen and what this prints:
@@ -141,9 +130,59 @@ Steps 1 to 4 can take some days, waiting for people and for Google. Step 8 takes
 - **Never send anybody** a `.json` file from Google, `stewardship-backup.key`, a
   password, or a file from `/opt/parishkit`.
 
+## Installing step by step
+
+Step 8's line trusts GitHub's website for the short script that it runs. Two
+slower ways check more before anything runs as `root`. In both, `X.Y.Z` is the
+number in the release's tag, after `stewardship-v`.
+
+**Check the script first.** On a computer with a current, logged-in
+[GitHub CLI](https://cli.github.com/), download
+`parishkit-stewardship-install-X.Y.Z.sh` from the release's Assets, and run there:
+
+```sh
+gh attestation verify parishkit-stewardship-install-X.Y.Z.sh --repo epiphany40223/parishkit --signer-workflow epiphany40223/parishkit/.github/workflows/release.yml --source-ref refs/tags/stewardship-vX.Y.Z
+```
+
+It must succeed. Copy the file to the server as in step 5, and run it there in
+place of step 8's line:
+
+```sh
+sudo bash ./parishkit-stewardship-install-X.Y.Z.sh
+```
+
+### Fetching the installer yourself
+
+This is the other way, without the script. On the server, run the first line
+alone, then the others:
+
+```sh
+sudo -i
+```
+
+```sh
+V=X.Y.Z
+U=https://github.com/epiphany40223/parishkit/releases/download/stewardship-v$V
+curl -fsSL --proto-redir =https --remote-name-all $U/parishkit-stewardship-install-$V.pyz $U/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+It must print the installer's name and `OK`. If not, do not go on: check the
+number and run these four lines again. You can also check
+[who made the file](#checking-who-made-the-installer). Then, in place of step 8's
+line:
+
+```sh
+python3 -IS parishkit-stewardship-install-X.Y.Z.pyz
+```
+
+If it stops and you run it again, use the same file. If the connection broke, run
+`sudo -i` first.
+
 ## Checking who made the installer
 
-This optional check proves that the project's own release process made the file.
+Step 8's line does this by itself. For an installer that you fetched yourself,
+this check proves that the project's own release process made the file.
 Download it on a computer with a current, logged-in
 [GitHub CLI](https://cli.github.com/), and run there:
 
