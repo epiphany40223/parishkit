@@ -21,6 +21,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     MESSAGE_LATE_SQL,
     MESSAGE_STOPPED_SQL,
 )
+from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
 from parishkit.stewardship.observability import emit_failure
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
 from parishkit.stewardship.web.tables import Sorting, bounded_count, read_window
@@ -917,6 +918,12 @@ SEND_STOPPED_TEXT = _(
     "the rest”, below the Mail queue's Family send panel, emails the "
     "Families a stopped send skipped."
 )
+# Why a failed reminder is not sent again once a later one reached the Family
+# (#4143): its page's reason, and resolve_delivery's refusal of a resend.
+LATER_REMINDER_TEXT = _(
+    "A later reminder has reached this Family, or may have, so this earlier one is "
+    "not sent again."
+)
 # Why a reminder email planning cancelled for a Family whose invitation
 # reached it after a stopped reminder's time is not sent again (#2563): its
 # page's reason, and resolve_delivery's refusal of a resend.
@@ -954,8 +961,8 @@ _RESUME_REPLACES = (
 # the admission condition that failed (retry_refusal).
 SENDING_ACTIONS = frozenset({"resend", "retry_failed", "retry_unsent"})
 # Why an answer is unavailable, in the order the codes are checked (#1563;
-# admin-portal spec, Resolution questions). The last eight explain a refused
-# send only.
+# admin-portal spec, Resolution questions). From ``send_stopped`` on they
+# explain a refused send only.
 UNAVAILABLE_REASONS = {
     "archived": _("The campaign is archived, so its email can't be changed."),
     "held": _(
@@ -986,6 +993,9 @@ UNAVAILABLE_REASONS = {
     # owed, its invitation having come later (#2563): the Family skips that
     # reminder. INVITATION_AFTER_REMINDER_TEXT is the same words.
     "invitation_after_reminder": INVITATION_AFTER_REMINDER_TEXT,
+    # A reminder email that a later reminder overtook (#4143).
+    # LATER_REMINDER_TEXT is the same words.
+    "later_reminder": LATER_REMINDER_TEXT,
     # A scheduled report's email that the resume replaces (#4123).
     # REPORT_PAUSED_TEXT is the same words.
     "report_paused": REPORT_PAUSED_TEXT,
@@ -1433,7 +1443,7 @@ def read_detail(message_id, parameters, actor=None):
     resolvable = message["purpose"] in PURPOSES and message["campaign_id"]
     notice = message["purpose"] in EVIDENCE_PURPOSES
     campaign_state, can_resolve, can_retry = "archived", False, False
-    paused = stopped = late = replaced = False
+    paused = stopped = late = overtaken = replaced = False
     if notice:
         # No campaign: not archived, and never sent again (can_retry False).
         campaign_state, can_resolve = None, notice_admitted()
@@ -1454,12 +1464,14 @@ def read_detail(message_id, parameters, actor=None):
             )
             can_resolve, can_retry, stopped, late = cursor.fetchone()
         # A stopped send's email is not sent again (#531), nor a reminder
-        # the Family skips because its invitation came later (#2563); its
-        # page says why. Nor a report email that the resume replaces (#4123).
+        # the Family skips because its invitation came later (#2563) or that
+        # a later reminder overtook (#4143); its page says why. Nor a report
+        # email that the resume replaces (#4123).
+        overtaken = overtaken_reminder(message_id).exists()
         replaced = resume_replaces_report(
             message_id, message["purpose"], message["state"]
         )
-        can_retry = can_retry and not (stopped or late or replaced)
+        can_retry = can_retry and not (stopped or late or overtaken or replaced)
     countable = resolvable and coverage_undecided(message)
     actions = offered_actions(
         message["state"],
@@ -1495,16 +1507,18 @@ def read_detail(message_id, parameters, actor=None):
         else None
     )
     # The cause is looked up only for a send the admission refused, and
-    # only on a page that would otherwise offer it. A stopped send (#531),
-    # or a reminder the Family skips (#2563), is the cause whatever the
-    # admission said; a report email that the resume replaces (#4123) is
-    # refused although it was admitted.
+    # only on a page that would otherwise offer it. A stopped send (#531), or
+    # a reminder the Family skips (#2563) or that a later one overtook
+    # (#4143), is the cause whatever the admission said; a report email that
+    # the resume replaces (#4123) is refused although it was admitted.
     refusal = (
         (
             "send_stopped"
             if stopped
             else "invitation_after_reminder"
             if late
+            else "later_reminder"
+            if overtaken
             else "report_paused"
             if replaced
             else retry_refusal(message)

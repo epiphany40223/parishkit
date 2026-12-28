@@ -296,6 +296,7 @@ REFUSAL_TEXT = {
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"
     ),
+    "later_reminder": gettext_lazy("a later reminder had reached the Family"),
     "report_paused": gettext_lazy(
         "mail was paused, and the report is made again once it is resumed"
     ),

@@ -247,6 +247,8 @@ def test_a_report_email_is_not_tried_again_while_a_change_is_applied(
     )
     for check in ("message_send_stopped", "message_invitation_after_reminder"):
         monkeypatch.setattr(delivery_resolution, check, lambda pk: False)
+    overtaken = SimpleNamespace(exists=lambda: False)
+    monkeypatch.setattr(delivery_resolution, "overtaken_reminder", lambda pk: overtaken)
     monkeypatch.setattr(
         delivery_resolution, "resume_replaces_report", lambda *message: False
     )

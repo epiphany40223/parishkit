@@ -1016,7 +1016,9 @@ the top what happened and what to check, and asks one question
      rest**: that then emails this Family too, at worst a second time. Where
      the Family has answered or can no longer be emailed, the campaign has
      ended, or the Family skips this reminder, **No** sends nothing and
-     frees the others. For any other reason, look in the email log.
+     frees the others. Where the Family has a later reminder, **No** also
+     frees the others; only a corrected text or **Send to the rest** then
+     sends it the earlier one. For any other reason, look in the email log.
 
      The same holds for an email that is not to a Family
      ([#4118](https://github.com/epiphany40223/parishkit/issues/4118)), while

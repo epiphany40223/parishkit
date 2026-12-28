@@ -227,8 +227,9 @@ def candidates(kind):
     included only when its own page offers ``kind`` now: the campaign is not
     archived and its exports are admitted, the latest delivery task failed,
     and, for a retry, the message's resend admission holds and it is not a
-    Family email of a stopped send (#531) or a reminder the Family skips
-    because its invitation came later (#2563).
+    Family email of a stopped send (#531), a reminder the Family skips
+    because its invitation came later (#2563), or one that a later reminder
+    overtook (#4143).
 
     ``retry_unsent`` is stricter than the page: it leaves out a message that
     was ever ``delivery_unknown``. A person who sent such an email again
@@ -245,6 +246,7 @@ def candidates(kind):
         MESSAGE_STOPPED_SQL,
     )
     from parishkit.stewardship.campaigns.models import Campaign
+    from parishkit.stewardship.campaigns.restore_review import overtaken_reminder
 
     from .models import TaskRun
 
@@ -278,9 +280,9 @@ def candidates(kind):
     rows = rows.annotate(task_state=Subquery(latest))
     if kind in RETRIES:
         # The same per-message admission the message's page reads, which
-        # also offers no resend of a stopped send's email (#531) or of a
-        # reminder the Family skips (#2563).
-        rows = rows.annotate(
+        # also offers no resend of a stopped send's email (#531), of a
+        # reminder the Family skips (#2563) or of an overtaken one (#4143).
+        rows = rows.exclude(Exists(overtaken_reminder(OuterRef("pk")))).annotate(
             can_retry=RawSQL(
                 "stewardship_delivery_retry_admitted_v1(stewardship_outbox_message.id)"
                 " AND NOT "

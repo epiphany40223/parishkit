@@ -11130,7 +11130,8 @@ a selection box only when one of the actions covers it, by the rules its own
 page uses (`delivery_reads.offered_actions`): an email of the current
 campaign, which is not archived and whose exports are admitted, whose latest
 delivery task failed, and, for Send again and Try again now, whose resend
-admission holds. A chosen-Family test and a report email test are never sent
+admission holds and that no later reminder overtook (`later_reminder`,
+[#4143](https://github.com/epiphany40223/parishkit/issues/4143)). A chosen-Family test and a report email test are never sent
 again in bulk, and a duplicate-risk resend is never offered in bulk.
 Operational and security notices, Ministry leader emails and the emails of an
 earlier campaign have no box: bulk actions stay campaign-scoped, and a notice
@@ -11629,6 +11630,7 @@ that applies:
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
 | `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
+| `later_reminder` | A reminder; a later reminder of the same campaign, mode and Production cycle was delivered to the Family, is being sent or has an unknown delivery | A later reminder has reached this Family, or may have, so this earlier one is not sent again. |
 | `report_paused` | A scheduled report's Production email that is Not sure it arrived; campaign email is paused and the campaign has not ended | Campaign email is paused, and this report is made again once mail is resumed, so choose No. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
@@ -11636,7 +11638,7 @@ that applies:
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-The last eight apply only to the two send-again answers. `send_stopped`
+The last nine apply only to the two send-again answers. `send_stopped`
 applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
 whole send, so a resend would only be cancelled. The server refuses one
 too, with the same words (409; `stale_version` with the reason
@@ -11650,7 +11652,17 @@ The words name the control in quotation marks, since the reason is
 plain text on the page and on the command line.
 `invitation_after_reminder` is refused the same way, with its own words
 and reason ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)):
-the Family is not owed that reminder. So is `report_paused`
+the Family is not owed that reminder. So is `later_reminder`
+([#4143](https://github.com/epiphany40223/parishkit/issues/4143)): the
+earlier reminder would arrive out of order, which "Send again" on a
+[held email](#restore-release) refuses by the same rule. A later reminder whose
+arrival is not sure counts, as it does there: at worst the Family misses an
+older reminder. Once that one is recorded as not sent, or if it failed, the
+earlier one can be sent again. This covers sending again on Sent mail only: a
+corrected text or [Send to the rest](#send-to-the-rest) still sends the earlier
+one after the later. "I can't tell yet" therefore says to leave the email so
+unless mail is paused or halted or a corrected text waits, and then to answer
+No. So is `report_paused`
 ([#4123](https://github.com/epiphany40223/parishkit/issues/4123)):
 the resume cancels a scheduled report's waiting email and makes the report
 again. Once unknown and then cancelled, that email would hold up the new report

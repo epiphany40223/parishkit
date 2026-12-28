@@ -109,6 +109,9 @@ REASONS = frozenset(
         # invitation having reached it after a stopped reminder's time
         # (#2563): INFO, the Family is not owed that reminder.
         "invitation_after_reminder",
+        # Sent mail's resend of a reminder email once a later reminder reached
+        # the Family (#4143): INFO, the page already says so.
+        "later_reminder",
         # Sent mail's resend of a scheduled report's email while mail is
         # paused (#4123): INFO, the resume makes the report again.
         "report_paused",
