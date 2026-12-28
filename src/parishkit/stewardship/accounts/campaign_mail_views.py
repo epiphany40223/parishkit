@@ -23,6 +23,7 @@ from .authentication import runtime
 from .campaign_mail import SALT, prepare, recent_tests, request_sample
 from .content_forms import EMAIL_LABELS
 from .integration_views import ERRORS, _checked
+from .next_mail import held_since
 from .setup_views import _closed, error_response
 
 
@@ -214,6 +215,9 @@ def campaign_mail(request, campaign_id, revision_id):
                 # cannot be sent for now (#3227 D5).
                 "families_url": preview.families_url,
                 "families_reason": preview.families_reason,
+                # A scheduled or active campaign admits a test only while mail
+                # is paused, so the page says to resume it afterwards (#4146).
+                "resume_after": held_since(preview.row.campaign) is not None,
                 "pending": tests["pending"],
                 "unknown": tests["unknown"],
                 "items": items,

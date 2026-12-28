@@ -138,9 +138,10 @@ def read(request, service, campaign_id, *, preview=True):
     if "campaign_closed" in problems:
         # Nothing to preview: the step says to stop, then review the dates.
         return Confirm("closed", shown)
-    invitation = planned_invitation(campaign_id, built.readiness.observed_at)
+    # Mail is never paused here: go-live starts and stays unpaused (#531).
+    planned = planned_invitation(campaign_id, built.readiness.observed_at)
     state = "problems" if problems else "ready"
-    return Confirm(state, shown, built, invitation_at=invitation)
+    return Confirm(state, shown, built, invitation_at=planned and planned["due_at"])
 
 
 def _by_other(request, service, shown):

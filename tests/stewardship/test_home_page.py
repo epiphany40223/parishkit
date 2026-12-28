@@ -17,6 +17,7 @@ from django.template.loader import render_to_string
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import go_live_banner, home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
+from parishkit.stewardship.accounts.next_mail import held_since
 from parishkit.stewardship.update_notes import Choice, NewVersion
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
@@ -418,6 +419,65 @@ def test_a_drafts_next_mailing_waits_for_the_campaign(state, label):
     html = home({"campaign": campaign(state), "next_mail": {"due_at": NOW}})
     assert f"<dt>{label}</dt><dd><time " in html
     assert html.count("Next Family mailing") == 1
+
+
+@pytest.mark.parametrize(
+    ("held", "label"),
+    [
+        ("ahead", "Next Family mailing, once mail is resumed"),
+        ("overdue", "Overdue Family mailing, once mail is resumed"),
+    ],
+)
+def test_a_paused_campaigns_next_mailing_waits_for_the_resume(held, label):
+    """The planned time stands, but its label says what it waits for (#4146)."""
+    row = {"due_at": NOW, "held": held}
+    html = home({"campaign": campaign(), "next_mail": row})
+    assert f"<dt>{label}</dt><dd><time " in html
+    assert html.count("Family mailing") == 1
+
+
+@pytest.mark.parametrize(
+    ("paused", "state", "held"),
+    [
+        (True, "scheduled", True),
+        (True, "active", True),
+        # A Testing pause ends before going live; a closed campaign's held
+        # Family emails are never sent.
+        (True, "draft", False),
+        (True, "closed", False),
+        (False, "active", False),
+    ],
+)
+def test_only_a_live_campaigns_pause_holds_the_next_mailing(paused, state, held):
+    """``held_since`` is the pause's start exactly while Resume sends the mail."""
+    one = SimpleNamespace(delivery_paused=paused, state=state, paused_at=NOW)
+    assert held_since(one) == (NOW if held else None)
+
+
+@pytest.mark.parametrize(
+    ("held", "words"),
+    [
+        (None, "The invitation to Families is planned for {}."),
+        (
+            "ahead",
+            "The invitation to Families is planned for {}. Mail is paused, so it "
+            "goes out only once mail is resumed.",
+        ),
+        (
+            "overdue",
+            "The invitation to Families was planned for {}. Mail is paused, so it "
+            "goes out only once mail is resumed.",
+        ),
+    ],
+)
+def test_the_planned_invitation_says_that_a_pause_holds_it(held, words):
+    """Production activation's line, in one paragraph in every case (#4146)."""
+    html = render_to_string(
+        "stewardship/planned-invitation.html", {"at": NOW, "held": held}
+    )
+    assert html.count("<p ") == 1
+    line = re.sub(r"<[^>]+>", "", html).strip()
+    assert line == words.format(re.search(r'datetime="([^"]+)"', html)[1])
 
 
 @pytest.mark.parametrize(

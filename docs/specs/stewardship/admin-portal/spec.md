@@ -2369,7 +2369,12 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    strip: status, dates, days left (or days until it opens), the next
    planned Family mailing (in a draft labelled "Next Family mailing, once
    live", since nothing goes to Families before then,
-   [#3885](https://github.com/epiphany40223/parishkit/issues/3885)),
+   [#3885](https://github.com/epiphany40223/parishkit/issues/3885); while
+   live mail is paused "Next Family mailing, once mail is resumed", or, for
+   one that fell due since the pause began, "Overdue Family mailing, once
+   mail is resumed" with the time it was planned for, leaving out a
+   [stopped send](../background-processing/spec.md#stopping-a-family-send),
+   [#4146](https://github.com/epiphany40223/parishkit/issues/4146)),
    "ParishSoft data as of" and, when there are any,
    Ministries with no leader (below); and, for viewers who may read campaign
    reports, the **Responses** stat tiles for one population, the campaign
@@ -8499,8 +8504,12 @@ The page, **Preview and test email**, is laid out for a campaign leader
   noun: invitation, reminder, confirmation email). Then one information
   notice, "Tests come to you, never to Families", which gives the Testing
   recipient's address and, in Testing, says no Family gets anything until
-  go-live. It is an information notice, not the warning other Testing and
-  sample notices are, since nothing in it is a caution (D3; see
+  go-live. For a scheduled or active campaign, where a test needs a pause, it
+  adds that the campaign's emails wait until mail is resumed, with a link to
+  Pause and resume mail
+  ([#4146](https://github.com/epiphany40223/parishkit/issues/4146)). It is
+  an information notice, not the warning other Testing and sample notices
+  are, since nothing in it is a caution (D3; see
   [Notices](../ui-conventions/spec.md#shared-visual-style)).
 - **1. Send a sample test** (D1, D2): what it sends, a help line on what Go
   live needs, **Send sample test** with its reserved status line, which
@@ -9111,12 +9120,18 @@ outcome.
      outcomes stays in a disclosure under the boxes.
    - **Scheduled.** "Scheduled to start Sat, Nov 7, 9:00 AM. Emails follow
      the mail schedules from then.", then the invitation's planned send, as
-     on Confirm Production. Secondary: **Cancel go-live**, while the
+     on Confirm Production. While live mail is paused the same line adds "Mail
+     is paused, so it goes out only once mail is resumed.", also once the
+     planned time has passed ("was planned for",
+     [#4146](https://github.com/epiphany40223/parishkit/issues/4146)); a
+     stopped invitation has no line then, since resuming sends none of it.
+     Secondary: **Cancel go-live**, while the
      start has not passed and live delivery is not paused; otherwise a line
      says why it is not offered.
    - A campaign confirmed before its start that has since started, and a
      closed campaign, say so in one line, with no action; the started one
-     adds the invitation's planned send while it is still ahead.
+     adds the invitation's planned send while it is still ahead or a pause
+     holds it, in the same words.
    - While a direct activation's initial mail preparation is unfinished,
      the page draws the Go live step bar (Step 4 of 4: Activation, 3 of 4
      steps completed), above its self-updating part, so a page being
@@ -9138,10 +9153,15 @@ outcome.
    - **Cancel go-live dialog** (a full review), in place of the separate
      page. Its Review shows the cancellation counts (scheduled mail runs
      recorded and to cancel, unsent messages to cancel, failed runs and
-     delivered messages kept in history), the caution "Testing data deleted
-     earlier is not restored; going live again starts from Check.", then the
-     reason field (required, at most 2,000 characters; Apply is unavailable
-     until it holds more than spaces,
+     delivered messages kept in history), a sentence that unsent
+     [Ministry leader emails](../background-processing/spec.md#ministry-leader-emails)
+     are cancelled too, soon afterwards, but not counted (they belong to no
+     campaign; mail dispatch cancels each when it is next due and the mode
+     has changed,
+     [#4146](https://github.com/epiphany40223/parishkit/issues/4146)), the
+     caution "Testing data deleted earlier is not restored; going live again
+     starts from Check.", then the reason field (required, at most 2,000
+     characters; Apply is unavailable until it holds more than spaces,
      [prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
      Apply is the acknowledgement that the deleted Testing data cannot be
      restored (as Start go-live's is); there is no separate tick box. Mail
