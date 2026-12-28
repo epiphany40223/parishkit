@@ -9,8 +9,8 @@ import ast
 import importlib.util
 from pathlib import Path
 
-from parishkit.hosttools import install, install_steps, locks
-from parishkit.stewardship.host import docker, install_start
+from parishkit.hosttools import install, install_steps, locks, questions
+from parishkit.stewardship.host import docker, install_questions, install_start
 
 FILE = Path(__file__).resolve().parents[3] / "tools/ci/stewardship_install_e2e.py"
 SPEC = importlib.util.spec_from_file_location("ci_install_e2e", FILE)
@@ -35,6 +35,8 @@ def test_the_installer_says_what_the_test_waits_for():
     held = [*texts(install), *texts(locks)]
     for words in tool.HELD:
         assert any(words in text for text in held), words
+    assert any(text.startswith(tool.QUESTION) for text in texts(install_questions))
+    assert any(tool.ENDED in text for text in texts(questions))
     commands = (tool.ACCOUNTS, tool.PREPARE, tool.MIGRATION, tool.GRANTS, tool.IMPORT)
     assert tuple(f"Now {each}" for each in install_start.STEPS.values()) == commands
     said = texts(install_start)

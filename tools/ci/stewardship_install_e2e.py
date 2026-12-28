@@ -4,7 +4,12 @@
 Only .github/workflows/stewardship-install.yml runs this (#3688), as root, on
 a runner that GitHub throws away afterwards, which that workflow has prepared:
 
-    stewardship_install_e2e.py INSTALLER.pyz TAG
+    stewardship_install_e2e.py INSTALLER.pyz TAG [SCRIPT.sh]
+    stewardship_install_e2e.py --terminal
+
+SCRIPT.sh is the one-command script (#3215), piped into bash as a person does.
+``--terminal`` installs nothing: it only shows that this system's sudo lets
+that script's installer ask at the terminal (``answered``).
 
 It installs packages, changes the firewall and trusts a certificate authority
 of its own, and cleans up nothing. So ``refusal`` comes before all else, and
@@ -16,6 +21,7 @@ is public, and all that anybody has to find a fault with: every line has its
 time, no given file is printed, and a failure ends with ``diagnose``.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -34,6 +40,7 @@ SENTINEL = Path("/etc/parishkit-installer-test")
 NAME = "stewardship.example.org"
 PROJECT = "parishkit-stewardship"
 HOME = Path("/root")
+PYZ, SCRIPT = HOME / "install.pyz", HOME / "install.sh"
 ROOT = Path("/opt/parishkit")
 STATE = Path("/var/lib/parishkit-stewardship")
 LOGS = Path("/var/log/parishkit")
@@ -73,6 +80,8 @@ MIGRATION = "Now making the database's tables"
 GRANTS = "Now giving the database's accounts their rights"
 IMPORT = "Now writing the first settings into the database"
 WEB = "Now starting the site's web pages"
+# The start of its first question, and what it says when the input ends there.
+QUESTION, ENDED = "The site's public name", "The input ended before an answer"
 # The container of each command.
 ONE_OFF = "parishkit-stewardship-update"
 
@@ -91,6 +100,26 @@ subjectAltName = DNS:{NAME}
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
 """
+
+# Stand-ins for what the one-command script starts before the installer: a curl
+# that takes each file from the folder beside its own, and a cosign.
+CURL = """\
+#!/bin/bash
+while [ "$#" -gt 1 ]; do
+    [ "$1" != --output ] || to=$2
+    shift
+done
+cp "${0%/*}/../served/${1##*/}" "$to"
+"""
+COSIGN = "#!/bin/sh\nexit 0\n"
+# Says whether it is in its terminal's foreground; ASKS then reads a line, but
+# only if it is, as the installer does.
+PROBE = """\
+import os
+front = os.tcgetpgrp(2) == os.getpgrp()
+print("in front:", front, flush=True)
+"""
+ASKS = PROBE + 'if front: print("typed:", input("A word: "))\n'
 
 hidden = []  # the made-up Google secrets, which no line may show
 locks = []  # the lock that one case takes and the next lets go
@@ -160,22 +189,27 @@ def wait_for(what, found, limit):
 
 
 class Installer:
-    """One run of the installer, its lines said and kept as they come."""
+    """One run of the installer, its lines said and kept as they come; with
+    ``script``, started by the one-command script, whose process it becomes."""
 
     every = []
 
-    def __init__(self, *arguments):
+    def __init__(self, *arguments, script=False):
         self.lines = []
+        start = ["/usr/bin/python3", "-IS", str(PYZ)]
+        if script:
+            start = ["/usr/bin/bash", "-s", "--"]
         self.end_by = min(time.monotonic() + RUN, BEGAN + WHOLE)
-        self.child = subprocess.Popen(
-            ["/usr/bin/python3", "-IS", str(HOME / "install.pyz"), *arguments],
-            cwd=HOME,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-        )
+        with open(SCRIPT if script else os.devnull) as given:
+            self.child = subprocess.Popen(
+                [*start, *arguments],
+                cwd=HOME,
+                stdin=given,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+            )
         Installer.every.append(self)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
@@ -240,17 +274,123 @@ class Installer:
         raise Failed(f"the installer took too long: {why}")
 
 
-def begin(answers):
+def begin(answers, script=False):
     """Start the installer, and return it at its first change. While a killed
     run's last command, or the updater, holds the locks, start it again."""
     end = time.monotonic() + LOCKED
     while True:
-        run = Installer("--yes", "--answers", str(answers))
+        run = Installer("--yes", "--answers", str(answers), script=script)
         if run.reaches(FIRST_CHANGE):
             return run
         expect(run.said(*HELD), "the installer refused, or ended before any change")
         expect(time.monotonic() < end, f"the locks were not free within {LOCKED} s")
         say("Something still holds the locks. Trying again.")
+
+
+class Terminal:
+    """A person's terminal: a shell with job control that runs one line.
+    ``shown`` is all that the terminal has shown."""
+
+    def __init__(self, line):
+        say(f"$ {line}")
+        self.shown, self.end_by = "", time.monotonic() + 300
+        self.ours, theirs = os.openpty()
+        shell = ("/usr/bin/bash", "-c", f"set -m; {line}")
+        self.child = subprocess.Popen(
+            ["/usr/bin/setsid", "--ctty", "--wait", *shell],
+            cwd=HOME,
+            stdin=theirs,
+            stdout=theirs,
+            stderr=theirs,
+        )
+        os.close(theirs)
+
+    def until(self, words=None):
+        """Wait until it shows ``words``, or without any until all is ended."""
+        while words is None or words not in self.shown:
+            left = self.end_by - time.monotonic()
+            ready, _, _ = select.select([self.ours], [], [], max(0, left))
+            try:
+                read = os.read(self.ours, 4096) if ready else b""
+            except OSError:  # nobody has the terminal any more
+                read = b""
+            if read:
+                self.shown += read.decode(errors="replace")
+            elif ready and words is None:
+                return
+            else:
+                self.fail(f'it did not show "{words or "its end"}"')
+
+    def fail(self, why):
+        """Hang up, which ends whatever still runs there, and fail."""
+        os.close(self.ours)
+        try:
+            self.child.wait(30)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+        raise Failed(f"at a terminal: {why}. It showed:\n{self.shown}")
+
+    def end(self, expected=0):
+        """Wait for its end, with the status ``expected``; what it showed."""
+        self.until()
+        os.close(self.ours)
+        status = self.child.wait(60)
+        say(self.shown)
+        expect(status == expected, f"it ended with {status}, not {expected}")
+        return self.shown
+
+
+def rehearsed(installer):
+    """This checkout's one-command script, stamped for a file of this server's
+    as the installer. The script is the real one but for three values, each
+    replaced where it stands: it finds the stand-ins first, accepts that
+    cosign, and supports this system."""
+    folder = HOME / "rehearsal"
+    shutil.rmtree(folder, ignore_errors=True)
+    programs, served, made = folder / "bin", folder / "served", folder / "script.sh"
+    for each in (programs, served):
+        each.mkdir(parents=True)
+    out(
+        *("/usr/bin/env", "PYTHONPATH=src", "/usr/bin/python3", "-B"),
+        *("-m", "parishkit.stewardship.host.bootstrap", "--release", "0.0.1"),
+        *("--installer", installer, "--out", made),
+    )
+    name = "parishkit-stewardship-install-0.0.1.pyz"
+    shutil.copyfile(installer, served / name)
+    (served / f"{name}.sigstore.json").write_text("not read")
+    (served / "cosign-linux-amd64").write_text(COSIGN)
+    (programs / "curl").write_text(CURL)
+    (programs / "curl").chmod(0o755)
+    system = out("/bin/sh", "-c", '. /etc/os-release; echo "$ID:$VERSION_ID"').strip()
+    cosign = hashlib.sha256(COSIGN.encode()).hexdigest()
+    text = made.read_text()
+    for pattern, new in (
+        (r"^    PATH=", f"    PATH={programs}:"),
+        (r"^    cosign_sha256='[^']*'", f"    cosign_sha256='{cosign}'"),
+        (r"^    supported='[^']*'", f"    supported='{system}:x86_64'"),
+    ):
+        text, times = re.subn(pattern, new, text, flags=re.M)
+        expect(times == 1, f"the script has {pattern} {times} times")
+    made.write_text(text)
+    return made
+
+
+def answered(installer, question, typed, said, status):
+    """``curl ... | sudo bash`` at a terminal, once with each sudo that is
+    here: ``installer`` shows its ``question``, takes what is ``typed``, and
+    ends with ``status``, having ``said`` that."""
+    script, probe = rehearsed(installer), HOME / "probe.py"
+    probe.write_text(PROBE)
+    found = [shutil.which(name) for name in ("sudo", "sudo-rs", "sudo.ws")]
+    for sudo in {os.path.realpath(each): each for each in found if each}.values():
+        say(f"{sudo} is {out(sudo, '--version').splitlines()[0]}.")
+        # Else what follows would prove nothing.
+        piped = Terminal(f"true | {sudo} /usr/bin/python3 {probe}").end()
+        expect("in front: False" in piped, f"{sudo} starts a piped command in front")
+        run = Terminal(f"curl -fsSL file://{script} | {sudo} bash")
+        run.until(question)
+        os.write(run.ours, typed)
+        expect(said in run.end(status), f'it did not say "{said}"')
 
 
 def container(service):
@@ -367,23 +507,42 @@ def status_of(path):
 
 def case_1(tag):
     """--check-host passes, and changes nothing"""
-    run = Installer("--check-host")
-    run.end()
+    Installer("--check-host").end()
+    if SCRIPT.exists():
+        say("Now with the one-command script.")
+        Installer("--check-host", script=True).end()
+        left = [str(path) for path in HOME.glob("parishkit-stewardship-install*")]
+        expect(not left, f"the script left {', '.join(left)}")
     made = (ROOT, STATE, LOGS, Path("/etc/parishkit"), Path("/usr/bin/docker"))
     there = [str(path) for path in made if path.exists()]
     expect(not there, f"after --check-host there is {', '.join(there)}")
 
 
-def reach(words):
+def at_a_terminal(tag):
+    """the one command, with the real sudo, up to the first question"""
+    answered(PYZ, QUESTION, b"\x04", ENDED, 1)  # Ctrl-D: no answer
+
+
+def reach(words, script=False):
     """Begin the first install, or go on with it, up to the line ``words``."""
-    run = begin(HOME / "first.json")
+    run = begin(HOME / "first.json", script)
     run.until(words)
     return run
 
 
+def starts_this():
+    """Whether there is a one-command script, and it starts this very
+    installer: a branch's starts the newest release's instead."""
+    if not SCRIPT.exists():
+        return False
+    return hashlib.sha256(PYZ.read_bytes()).hexdigest() in SCRIPT.read_text()
+
+
 def case_2(tag):
     """the first run, stopped as it begins to make the site's keys"""
-    reach(PREPARE).stop()
+    script = starts_this()
+    say(f"The one-command script starts it: {'yes' if script else 'no'}.")
+    reach(PREPARE, script).stop()
     certificate()
 
 
@@ -511,7 +670,8 @@ def backups(began):
     expect(not wrong, "\n".join([f"{CRON_LOG} is not empty:", *wrong[:20]]))
 
 
-CASES = (case_1, case_2, case_3, case_4, case_5, case_6, case_7, case_8)
+CASES = (case_1, at_a_terminal, case_2, case_3, case_4, case_5, case_6, case_7)
+CASES += (case_8,)
 
 
 def diagnose():
@@ -544,8 +704,15 @@ def main(arguments):
     if why := refusal(sys.platform, os.geteuid(), os.environ, sentinel):
         print(f"This installs a server, and refuses: {why}.", file=sys.stderr)
         return 2
-    installer, tag = arguments
-    shutil.copyfile(installer, HOME / "install.pyz")
+    if arguments == ["--terminal"]:
+        asks = HOME / "asks.py"
+        asks.write_text(ASKS)
+        answered(asks, "A word: ", b"hello\n", "typed: hello", 0)
+        return 0
+    installer, tag, *script = arguments
+    shutil.copyfile(installer, PYZ)
+    for each in script:
+        shutil.copyfile(each, SCRIPT)
     shutil.copyfile(KEY, HOME / "backup.pub")
     answers_file(
         "first",

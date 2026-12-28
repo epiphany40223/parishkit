@@ -1357,19 +1357,23 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
 
 # Stand in for gh and curl after a release (#3689): record each call, answer
 # with ASSETS (none: as for a release that is not there), and "download" the
-# installer, changed if CHANGED is set, with the checksums of a whole release.
+# installer, changed if CHANGED is set, with the checksums of a whole release,
+# or the one-command script (#3215), which here has the same content.
 FAKE_FETCH = """
 gh() {
     echo "gh $*" >>"$CALLS"
     case "$1" in
         release) [ -n "$ASSETS" ] && echo "$ASSETS" ;;
-        attestation) [ -z "${FORGED-}" ] ;;
+        attestation) [ "${FORGED-}" != "$3" ] ;;
     esac
 }
 curl() {
     echo "curl $*" >>"$CALLS"
+    case "$*" in
+        *.sh) printf 'the installer%s' "${CHANGED_SCRIPT-}" >"$SCRIPT"; return ;;
+    esac
     printf 'the installer%s' "${CHANGED-}" >"$INSTALLER"
-    printf '%s  %s\\n' "$SHA256" "$INSTALLER" "$SHA256" release.json >SHA256SUMS
+    printf '%s  %s\\n' "$SHA256" "$INSTALLER" "$SHA256" "$SCRIPT" >SHA256SUMS
 }
 """
 
@@ -1399,8 +1403,9 @@ def fetch_published(tmp_path, tag=TAG, **env):
         GITHUB_OUTPUT=str(output),
         CALLS=str(calls),
         INSTALLER=INSTALLER,
+        SCRIPT=SCRIPT,
         SHA256=hashlib.sha256(b"the installer").hexdigest(),
-        **{"ASSETS": f"release.json\n{INSTALLER}", **env},
+        **{"ASSETS": f"release.json\n{INSTALLER}\n{SCRIPT}", **env},
     )
     return result, calls.read_text().splitlines(), output.read_text()
 
@@ -1417,7 +1422,12 @@ def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_pa
         ["gh", "release"],
         ["curl", "-fsSL"],
         ["gh", "attestation"],
+        # Then the one-command script (#3215).
+        ["curl", "-fsSL"],
+        ["gh", "attestation"],
     ]
+    assert f"{SCRIPT}: OK" in result.stdout
+    assert (tmp_path / "install.sh").read_text() == "the installer"
     guide = (ROOT / "docs/guides/stewardship-install.md").read_text()
     version = TAG.removeprefix("stewardship-v")
     typed = [line.strip().replace("X.Y.Z", version) for line in guide.splitlines()]
@@ -1425,10 +1435,12 @@ def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_pa
     assert f"U={url.replace(version, '$V')}" in typed
     assert calls[1].replace(url, "$U").replace(version, "$V") in typed
     assert calls[2] in typed
+    assert calls[4] in typed
     step = steps_of(install_workflow()[1])[
         "Fetch the installer that the release published"
     ]
-    (check,) = [line for line in step["run"].splitlines() if "sha256sum" in line]
+    lines = step["run"].splitlines()
+    (check,) = {line.strip() for line in lines if "sha256sum" in line}
     assert check in typed
 
 
@@ -1444,7 +1456,7 @@ def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_pa
         ({"ASSETS": "withheld"}, 1, "is a prerelease"),
         ({"ASSETS": "release.json\nSHA256SUMS"}, 1, "before releases published one"),
         ({"CHANGED": "!"}, 2, f"{INSTALLER}: FAILED"),
-        ({"FORGED": "1"}, 3, f"{INSTALLER}: OK"),
+        ({"FORGED": INSTALLER}, 3, f"{INSTALLER}: OK"),
     ],
 )
 def test_no_other_installer_is_tested(tmp_path, env, calls_made, said):
@@ -1455,6 +1467,60 @@ def test_no_other_installer_is_tested(tmp_path, env, calls_made, said):
     assert said in result.stdout and "::notice::" not in result.stdout
     assert len(calls) == calls_made
     assert not (tmp_path / "install.pyz").exists()
+
+
+def test_a_release_without_a_script_is_tested_without_one(tmp_path):
+    """One from before #3215: its installer alone, and the log says so."""
+    result, calls, output = fetch_published(tmp_path, ASSETS=f"x\n{INSTALLER}")
+    assert result.returncode == 0 and output == f"tag={TAG}\n"
+    assert len(calls) == 3 and "::notice::" in result.stdout
+    assert not (tmp_path / "install.sh").exists()
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made"), [({"CHANGED_SCRIPT": "!"}, 4), ({"FORGED": SCRIPT}, 5)]
+)
+def test_a_changed_script_is_not_tested(tmp_path, env, calls_made):
+    """Its checksum, then who made it; the step fails, so no other one runs."""
+    result, calls, _ = fetch_published(tmp_path, **env)
+    assert result.returncode != 0 and len(calls) == calls_made
+    assert not (tmp_path / "install.sh").exists()
+
+
+# Stand in for gh with the newest release's files, and for its python3.
+FAKE_NEWEST = """
+gh() {
+    case "$2" in
+        view) echo "$ASSETS" ;;
+        download) mkdir -p "$7" && printf 'the installer' >"$7/$5" ;;
+    esac
+}
+"""
+
+
+def test_a_branchs_script_is_stamped_for_the_newest_release(tmp_path):
+    """And for the installer that release published, which is signed (#3215);
+    for a release without one, none is made."""
+    step = steps_of(install_workflow()[1])[
+        "Stamp the one-command script for the newest release"
+    ]
+    assert step["if"] == "${{ steps.published.outcome == 'skipped' }}"
+    run = step["run"].replace("/usr/bin/python3", shlex.quote(sys.executable))
+    for assets, made in (("release.json", False), (f"x\n{INSTALLER}", True)):
+        result = run_step(
+            tmp_path,
+            {"run": FAKE_NEWEST + run},
+            cwd=ROOT,
+            PYTHONPATH="src",
+            TAG=TAG,
+            ASSETS=assets,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (tmp_path / "install.sh").exists() == made
+        assert ("::notice::" in result.stdout) != made
+    text = (tmp_path / "install.sh").read_text()
+    built = hashlib.sha256(b"the installer").hexdigest()
+    assert f"installer_sha256='{built}'" in text and f"/{TAG}/" in text
 
 
 def test_the_end_of_a_release_starts_the_whole_install_test():

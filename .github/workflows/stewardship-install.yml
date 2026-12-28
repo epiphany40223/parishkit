@@ -11,7 +11,13 @@ name: Stewardship install
 # until it is released, which is one reason why this is no required check. It
 # is separate from ci.yml so that no other job, and no release, waits for it.
 #
-# After each release it is the very file that the release published (#3689).
+# The one-command script (#3215) is run too. A pull request's is the branch's,
+# stamped for the newest release and the installer that release published, so
+# it downloads and checks real files. The `terminal` job, and a case of the
+# whole install, show that the real sudo lets the installer ask, with the
+# branch's script alone and no published one.
+#
+# After each release both are the very files that the release published (#3689).
 # release.yml publishes with GitHub's own token, for which GitHub starts no
 # `release` workflow; the end of its run does start this one, from main's copy
 # of this file. Nobody is told of a red run: whoever watches the release looks.
@@ -29,6 +35,10 @@ on:
     paths:
       - ".github/workflows/stewardship-install.yml"
       - "tools/ci/stewardship_install_e2e.py"
+      # The one-command script.
+      - "src/parishkit/hosttools/bootstrap.*"
+      - "src/parishkit/stewardship/host/bootstrap.py"
+      - "src/parishkit/stewardship/host/release.py" # its cosign
       # The installer's own modules. Those it shares with the updater change
       # more often, and run by hand if they may matter here.
       - "src/parishkit/hosttools/distro.py"
@@ -57,6 +67,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # `curl ... | sudo bash` at a terminal, with the sudo of each release and a
+  # stand-in for the installer: Ubuntu 24.04's sudo and 26.04's sudo-rs wake a
+  # command in the background differently. It installs nothing.
+  terminal:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ask at the terminal
+        run: |
+          echo "${GITHUB_RUN_ID}" | sudo tee /etc/parishkit-installer-test
+          sudo --preserve-env=GITHUB_RUN_ID,RUNNER_ENVIRONMENT \
+            /usr/bin/python3 -B tools/ci/stewardship_install_e2e.py --terminal
+
   install:
     # A Release run that succeeded has published its release. One that a push
     # did not start is none: a fork's pull request can name its workflow so.
@@ -108,6 +143,15 @@ jobs:
           gh attestation verify "parishkit-stewardship-install-$V.pyz" --repo epiphany40223/parishkit --signer-workflow epiphany40223/parishkit/.github/workflows/release.yml --source-ref "refs/tags/stewardship-v$V"
           mv "parishkit-stewardship-install-$V.pyz" install.pyz
           echo "tag=${RELEASE}" >> "${GITHUB_OUTPUT}"
+          # The one-command script, checked as the guide's cautious way does.
+          if ! grep -qxF "parishkit-stewardship-install-$V.sh" <<<"${assets}"; then
+            echo "::notice::${RELEASE} has no one-command script: it is from before releases published one."
+            exit 0
+          fi
+          curl -fsSL --proto-redir =https --remote-name-all "$U/parishkit-stewardship-install-$V.sh"
+          sha256sum --check --ignore-missing SHA256SUMS
+          gh attestation verify "parishkit-stewardship-install-$V.sh" --repo epiphany40223/parishkit --signer-workflow epiphany40223/parishkit/.github/workflows/release.yml --source-ref "refs/tags/stewardship-v$V"
+          mv "parishkit-stewardship-install-$V.sh" install.sh
 
       # A release's own cases, since they wait for lines that its installer
       # says; else the branch's.
@@ -135,6 +179,28 @@ jobs:
             parishkit-stewardship-install --release "${tag#stewardship-v}" \
             --out "${RUNNER_TEMP}/install.pyz"
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+      # For the installer that the newest release published, not the one just
+      # built, since the script checks the signature of what it downloads.
+      - name: Stamp the one-command script for the newest release
+        if: ${{ steps.published.outcome == 'skipped' }}
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: src
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          installer="parishkit-stewardship-install-${TAG#stewardship-v}.pyz"
+          assets="$(gh release view "${TAG}" --json assets --jq '.assets[].name')"
+          if ! grep -qxF "${installer}" <<<"${assets}"; then
+            echo "::notice::${TAG} published no installer, so the one-command script is not run."
+            exit 0
+          fi
+          gh release download "${TAG}" --pattern "${installer}" --dir "${RUNNER_TEMP}/published"
+          /usr/bin/python3 -B -m parishkit.stewardship.host.bootstrap \
+            --release "${TAG#stewardship-v}" \
+            --installer "${RUNNER_TEMP}/published/${installer}" \
+            --out "${RUNNER_TEMP}/install.sh"
 
       # What GitHub's runner has and a new server has not. Its Compose and
       # Buildx are loose files, in no package. jq goes too, since the
@@ -177,6 +243,11 @@ jobs:
           TAG: ${{ steps.published.outputs.tag || steps.build.outputs.tag }}
         run: |
           echo "${GITHUB_RUN_ID}" | sudo tee /etc/parishkit-installer-test
+          # Only if there is a script; an older release's cases take none.
+          script=()
+          if test -f "${RUNNER_TEMP}/install.sh"; then
+            script=("${RUNNER_TEMP}/install.sh")
+          fi
           sudo --preserve-env=GITHUB_RUN_ID,RUNNER_ENVIRONMENT \
             /usr/bin/python3 -B tools/ci/stewardship_install_e2e.py \
-            "${RUNNER_TEMP}/install.pyz" "${TAG}"
+            "${RUNNER_TEMP}/install.pyz" "${TAG}" "${script[@]}"

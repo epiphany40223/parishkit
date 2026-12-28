@@ -540,10 +540,21 @@ for every change.
     release, and has no option for a test. A change that needs both the
     installer and the image is red until its release, so the job is no
     required check.
+  - **The one-command script** *(Proposed, #3215)* on a pull request is the
+    branch's, stamped for the newest published release and that release's own
+    installer, so that it downloads and checks real, signed files. If that
+    release has no installer, it is left out.
+  - **At a terminal** *(Proposed, #3215)*: `curl … | sudo bash` with the real
+    sudo and the branch's own script, up to the installer's first question. The
+    installer is the branch's too, so no release is needed. The script's
+    downloads come from the runner itself, and its cosign is a stand-in. A job
+    of its own does the same on Ubuntu 24.04 and 26.04 with a stand-in for the
+    installer, which does not support 26.04 yet, and installs nothing.
   - **After each release** *(Proposed,
     [#3689](https://github.com/epiphany40223/parishkit/issues/3689))* it is the
     file that the release published, fetched and checked with the
-    [guide's commands](../../guides/stewardship-install.md), and the cases are
+    [guide's commands](../../guides/stewardship-install.md), as is its
+    one-command script *(Proposed, #3215)*, and the cases are
     the release's own. The end of a successful release run starts it, so it can
     neither delay nor fail a release. A red run alerts nobody: whoever
     [makes the release](../../guides/stewardship-operator-scripts.md#making-a-release)
@@ -554,17 +565,19 @@ for every change.
     server trusts. The test puts it where Caddy keeps its own while an install
     is stopped, so the Caddyfile stays Production's and nobody is asked for
     one.
-  - **The cases**, on one server in this order: `--check-host`; runs
-    of which each stops after one more of the first start's commands, and one
+  - **The cases**, on one server in this order: `--check-host`, by the
+    installer and by the one-command script piped into bash, which must leave
+    nothing; runs, the first of them started by the script if it is the
+    release's own, of which each stops after one more of the first start's commands, and one
     is killed while its command goes on; a run stopped between the import's
     commit and its record of it, where a lock in the database holds it; a run
     to the end, which must run the import alone again, with the site's inner
     page, the updater, its timer and the firewall looked at; and a repair with
     another Google client, after which only `web` is new and the backups' cron
     lines run and stay quiet.
-  - **Not proved there:** a public certificate, the ports as the Internet sees
-    them, a Google sign-in, a restart of the server, somebody's SSH session,
-    Docker's default image store (the runner uses the older one, for a mirror
+  - **Not proved there:** the questions answered at the terminal by a person; a
+    public certificate, the ports as the Internet sees them, a Google sign-in,
+    a restart of the server, somebody's SSH session, Docker's default image store (the runner uses the older one, for a mirror
     of Docker Hub), and the times on a small server. A person's install on a
     real server proves those.
 - **One whole update in CI**
