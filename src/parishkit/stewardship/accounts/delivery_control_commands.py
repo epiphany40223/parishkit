@@ -711,6 +711,24 @@ def _binding(token):
     return value
 
 
+def previewed(request, service, token):
+    """The preview ``token``'s action and the form it was made from.
+
+    ``(action, {"reason", "decision", "types"})``, so the form can be drawn
+    with them again; ``(None, {})`` for another Administrator's preview, whose
+    confirmation would be refused.
+    """
+    binding = _binding(token)
+    if binding["actor"] != str(principal(request, service, passive=True).identity):
+        return None, {}
+    selection = binding["selection"]
+    return binding["action"], {
+        "reason": binding["reason"],
+        "decision": selection.get("decision"),
+        "types": selection.get("types"),
+    }
+
+
 def confirm(request, service, campaign_id, *, token):
     """Commit control and holds together; current authority still gates exact replay.
 

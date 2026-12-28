@@ -28,6 +28,7 @@ from parishkit.stewardship.storage import StaleRecordError
 
 from ..content_factory import content
 from ..error_page_ways import ways
+from .activation_builders import activation_window, assert_site_busy
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change
 from .leader_builders import grant_role
@@ -107,6 +108,28 @@ def test_web_preview_is_passive_current_and_never_starts_deletion(campaign_test)
             assert browser.get(families_path + f"?sort={token}").status_code == 400
         assert browser.get(path + "?actor=other").status_code == 400
         assert browser.post(path, {}).status_code == 403  # missing CSRF
+
+
+def test_start_go_live_beside_a_settings_change_says_so(campaign_test):
+    """Check's posts while the settings file is ahead of the database (#4099)
+    start nothing and say why. None of them takes the installer's lock."""
+    service, browser, _, _ = campaign_test
+    path = reverse("admin:go_live")
+    token = signing.dumps({"key": str(uuid4())}, salt=go_live_commands.SALT)
+    with web_login():
+        assert browser.get(path).status_code == 200
+        with activation_window(service.store):
+            for values in (
+                {"action": "verify"},
+                {"action": "review"},
+                {"action": "confirm", "preview_token": token},
+                {"action": "retry_stop", "control": "any"},
+            ):
+                assert_site_busy(post(browser, path, values))
+            # A page load asked for nothing, so it says only that it can't be
+            # drawn now.
+            assert browser.get(path).status_code == 503
+    assert not ProductionTransitionRequest.objects.exists()
 
 
 @pytest.mark.parametrize("role", ["staff", "ministry_leader"])

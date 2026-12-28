@@ -12,6 +12,7 @@ from django.db import DatabaseError, connection
 from django.db.models import F
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import confirmation_progress
 from parishkit.stewardship.accounts import confirmation_views as views
 from parishkit.stewardship.accounts import withdrawal_commands as commands
 from parishkit.stewardship.accounts.confirmation_commands import confirm
@@ -35,6 +36,7 @@ from parishkit.stewardship.jobs.family_mail_epochs import ensure_preparation_epo
 from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.storage import StaleRecordError
 
+from .activation_builders import activation_window, assert_site_busy, installer_busy
 from .campaign_builders import campaign_clock
 from .confirmation_builders import confirmed_campaign, fresh
 from .preview_builders import previews_aged
@@ -287,6 +289,27 @@ def test_cancel_go_live_dialog_refuses_what_changed(scheduled, monkeypatch):
         assert other_tab.status_code == 303, other_tab.content
         assert other_tab["Location"] == reverse("admin:go_live")
     assert ProductionWithdrawal.objects.count() == 1
+
+
+def test_cancel_go_live_beside_another_change_says_so(scheduled):
+    """The installer's lock is taken, or the settings file is ahead of the
+    database (#4099): nothing is cancelled, and the same Apply then works."""
+    item = scheduled
+    control = signing.Signer(salt=confirmation_progress.PAGE_SALT).sign_object({})
+    with web_login():
+        assert item.browser.get(item.path).status_code == 200
+        binding = _cancel_review(item).context["review"]
+        values = {"action": "cancel", "review": binding, "reason": "Fix dates"}
+        with installer_busy():
+            assert_site_busy(post(item.browser, item.path, values))
+        with activation_window(item.arguments[1].store):
+            assert_site_busy(_cancel_review(item))
+            assert_site_busy(post(item.browser, item.path, values))
+            retry = {"action": "retry", "control": control}
+            assert_site_busy(post(item.browser, item.path, retry))
+        assert not ProductionWithdrawal.objects.exists()
+        assert post(item.browser, item.path, values).status_code == 303
+    assert ProductionWithdrawal.objects.get().reason == "Fix dates"
 
 
 def test_withdrawal_expiry_start_and_private_effect_rollback(scheduled):

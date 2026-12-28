@@ -9172,7 +9172,12 @@ digest the page or dialog was built from. The final confirmation token,
 which the SQL confirmation guard requires to be at most 5 minutes old, is
 minted at the Confirm Production dialog's Apply from that re-checked
 preview, so the guard's limit never reaches the Administrator however long
-the dialog stays open. A real change is refused with a message that names
+the dialog stays open. An action on any of these steps that meets another
+change being applied at that very moment does nothing and
+[says so](../ui-conventions/spec.md#accessibility-and-client-behavior); a
+dialog's Apply can then be chosen again with what was typed
+([#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
+A real change is refused with a message that names
 it and shows the updated step, never "Check this value.":
 
 - "People or settings changed since this preview, so nothing was confirmed."
@@ -9596,7 +9601,15 @@ unavailable with that reason, as the
 [prerequisite gates](../ui-conventions/spec.md#prerequisite-gates) convention
 requires. A preview or confirmation the server refuses because the check is
 missing or has run out draws the page again with that reason, never the
-generic "This information changed" page. Resume is refused
+generic "This information changed" page. So does a preview or confirmation
+of a pause, a resume or a held-message resolution that meets another change
+being applied at that very moment: nothing was done, the page
+[says so](../ui-conventions/spec.md#accessibility-and-client-behavior), and
+the form keeps its reason and choices to be previewed again
+([#4099](https://github.com/epiphany40223/parishkit/issues/4099)).
+No page can be drawn between the installer's switch of the settings file and
+its activation, so the drawing is tried again for at most 3 seconds; after that
+the error page says the same. Resume is refused
 while any message is still being handed to the mail service or not sure it
 arrived (resolve those first, as above), while a Family group is blocked or a
 report is still being prepared, and, after a direct activation, until the

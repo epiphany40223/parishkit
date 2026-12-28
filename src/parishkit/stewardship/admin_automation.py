@@ -944,11 +944,12 @@ class StewardshipAdapter(SessionAdapter):
 
         A page that draws the refusal in place gives its own reason,
         ``stale_page``; any other's error page gives only its 409, which
-        ``STATUS_REASONS`` already reads so.
+        ``STATUS_REASONS`` already reads so. An action that met another change
+        being applied (``site_busy``, #4099) is ``not_available``: reading the
+        page again would not help, only a few seconds do.
         """
-        return (
-            "stale_version" if reason == "stale_page" else super().refusal_code(reason)
-        )
+        codes = {"stale_page": "stale_version", "site_busy": "not_available"}
+        return codes.get(reason) or super().refusal_code(reason)
 
     def read_refusal(self, response):
         """A page that is unavailable, not out of date, is ``not_available``.

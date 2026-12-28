@@ -12,6 +12,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from parishkit.stewardship.activation_hold import refuse_while_changing
 from parishkit.stewardship.campaigns.go_live_sequencing import begin_attempt
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.observability import current_correlation
@@ -83,16 +84,19 @@ def prepare(request, campaign_id):
             raise unexpected_fields()
         _closed(request, {"action", *_FIELDS[action]})
         if action == "review_stop":
-            return _stop_answer(request, service, campaign_id)
+            with refuse_while_changing():
+                return _stop_answer(request, service, campaign_id)
         # A post without its control is a forged one: _closed rejects extra
         # fields, not missing ones, so the empty token is refused as a bad
         # signature (a 400), as go_live_views does, never a KeyError (500).
         token = request.POST.get("control", "")
-        target = _act(request, service, campaign_id, action, token)
+        with refuse_while_changing():
+            target = _act(request, service, campaign_id, action, token)
         if target is None:
             # Stop go-live found the step moved under the work lock: said
             # inside its dialog, never a silent landing on the step.
-            return _stop_answer(request, service, campaign_id, changed=True)
+            with refuse_while_changing():
+                return _stop_answer(request, service, campaign_id, changed=True)
         return _checked(request, service, HttpResponseRedirect(target, status=303))
     except ObjectDoesNotExist:
         return error_response(LookupError("Go-live preparation is unavailable."))

@@ -50,6 +50,7 @@ from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
 
+from .activation_builders import activation_window, assert_site_busy
 from .auth_builders import signed_in
 from .cleanup_builders import run, settle_test_receipts
 from .credential_builders import without_draft_links
@@ -356,6 +357,23 @@ def test_stop_by_another_administrator_moves_prepare_to_check(prepare_page, goog
     with web_login():
         mine_check = other.get(CHECK)
     assert b"Another Administrator stopped go-live." not in mine_check.content
+
+
+def test_prepare_beside_a_settings_change_says_so(prepare_page):
+    """Its posts while the settings file is ahead of the database (#4099) do
+    nothing and say why; Stop go-live's same control then works."""
+    harness, browser, admin, request = prepare_page
+    start(request, admin)
+    control = shown(browser)[1].controls["stop"]
+    with web_login(), activation_window(harness.service.store):
+        assert_site_busy(post(browser, PREPARE, {"action": "review_stop"}))
+        for action in ("retry", "again", "stop"):
+            values = {"action": action, "control": control}
+            assert_site_busy(post(browser, PREPARE, values))
+    assert shown(browser)[1].started
+    with web_login():
+        stopped = post(browser, PREPARE, {"action": "stop", "control": control})
+    assert stopped.status_code == 303 and stopped["Location"] == CHECK
 
 
 def test_retired_go_live_pages_answer_as_unknown_addresses(prepare_page):

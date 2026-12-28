@@ -23,14 +23,16 @@ durable entry per poll would flood the timeout log during a long activation.
 
 import logging
 import time
+from contextlib import contextmanager
 
 from django.db import DatabaseError, connection
 
 from parishkit.config import ConfigError
 
 from .accounts.authority import AuthorityChanging
-from .accounts.installation_lock import INSTALLER_LOCK
+from .accounts.installation_lock import INSTALLER_LOCK, ConfigurationBusy
 from .observability import Event, emit
+from .web.refusals import SiteBusy
 
 # How long background work waits for one activation before handing it back.
 # An activation commits in about a second; this allows for a slow database.
@@ -66,6 +68,29 @@ def activating(error):
         return installation_running()
     except DatabaseError:
         return False
+
+
+@contextmanager
+def refuse_while_changing():
+    """Say that the site is busy when an action meets a change (#4099).
+
+    The action inside either finds the installer's lock taken (a settings
+    change, or another Administrator's action that takes it too) or reads the
+    settings while the file is ahead of the database. Both become the one
+    reviewed refusal, ``SiteBusy``, which says that nothing was done: so only
+    the action belongs inside, never the drawing of the answer after it, which
+    can meet a change once the action has committed. A file left ahead with no
+    installer running keeps the ordinary error, since waiting a few seconds
+    may not end that. Nothing here waits or tries again.
+    """
+    try:
+        yield
+    except ConfigurationBusy as error:
+        raise SiteBusy from error
+    except AuthorityChanging as error:
+        if not activating(error):
+            raise
+        raise SiteBusy from error
 
 
 def _gave_up(task_id, limit, elapsed, durable):

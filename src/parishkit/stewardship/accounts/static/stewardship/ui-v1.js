@@ -7485,6 +7485,13 @@
     } catch { /* not JSON: the plain message below */ }
     return CONFIRM_REFUSED[status] || CONFIRM_UNAVAILABLE;
   };
+  // Whether a refused answer says that the same request may succeed in a
+  // moment (web/refusals.py, Refusal.again).
+  const mayRepeat = (text) => {
+    try {
+      return JSON.parse(text)?.refusal?.again === true;
+    } catch { return false; }
+  };
   // A refusal the server draws as markup, marked data-review-refusal: the
   // nodes to show, or null for any other answer. System health's actions
   // (#1356) answer so, for a refusal a sentence cannot carry.
@@ -7637,6 +7644,7 @@
   const followChange = async (state, url, body, onRecorded) => {
     const {dialog} = state;
     state.busy = true;
+    state.again = false;
     const accept = dialog.querySelector("[data-confirm-accept]");
     accept.setAttribute("aria-disabled", "true");
     // In flight, not unavailable: the busy pointer without the spinner on a
@@ -7655,6 +7663,15 @@
       const refusal = answerRefusal(answer);
       if (Array.isArray(refusal.text) || !refuseAtFields(state, answer.text, refusal.text)) {
         refuseConfirm(state, refusal);
+        // Refused only because another change is being applied (#4099): the same
+        // Apply works in a moment, so it stays, with what was typed, and has
+        // focus: Enter on Cancel would throw that away.
+        if (mayRepeat(answer.text)) {
+          state.again = true;
+          accept.disabled = false;
+          gateReview(dialog);
+          if (!accept.disabled) accept.focus();
+        }
       }
       return false;
     }
@@ -8200,7 +8217,8 @@
   // as the server does (#1585). While it holds, the reserved status line
   // under the buttons says what is missing (the field's data-missing-hint)
   // and describes Apply, so nothing moves when it clears. Not while Apply
-  // runs or after a refusal, which keeps Apply unavailable itself.
+  // runs or after a refusal, which keeps Apply unavailable itself, unless the
+  // same Apply may be sent again (state.again, #4099).
   const gateReview = (dialog) => {
     const fields = [...dialog.querySelectorAll("[data-review-body] [data-review-require]")];
     const accept = dialog.querySelector("[data-confirm-accept]");
@@ -8214,7 +8232,7 @@
       return;
     }
     if (confirming?.dialog !== dialog || confirming.busy
-      || !dialog.querySelector("[data-confirm-error]").hidden) return;
+      || !(confirming.again || dialog.querySelector("[data-confirm-error]").hidden)) return;
     const missing = fields.find((field) => !field.checkValidity());
     accept.disabled = Boolean(missing);
     status.textContent = missing ? missing.dataset.missingHint || "" : "";

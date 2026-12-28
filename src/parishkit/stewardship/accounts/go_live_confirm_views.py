@@ -28,6 +28,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from parishkit.stewardship.activation_hold import refuse_while_changing
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
@@ -37,7 +38,6 @@ from . import confirmation_commands, go_live_check, go_live_confirm
 from .admin_editing import editable_configuration, principal
 from .authentication import runtime
 from .go_live_views import _problems
-from .installation_lock import ConfigurationBusy
 from .integration_views import ERRORS, _checked
 from .setup_views import _closed, error_response
 
@@ -108,14 +108,9 @@ def confirmation(request, campaign_id):
             raise unexpected_fields()
         _closed(request, {"action", *_FIELDS[action]})
         if action == "review":
-            return _review(request, service, campaign_id)
+            with refuse_while_changing():
+                return _review(request, service, campaign_id)
         return _apply(request, service, campaign_id)
-    except ConfigurationBusy:
-        return error_response(
-            StaleRecordError(
-                "Another configuration operation is finishing; retry confirmation."
-            )
-        )
     except ObjectDoesNotExist:
         return error_response(LookupError("Production confirmation is unavailable."))
     except ERRORS as error:
@@ -219,13 +214,14 @@ def _binding(token):
 def _apply(request, service, campaign_id):
     """The dialog's Apply, through ``apply_review``: open Production
     activation, or draw the refusal inside the dialog."""
-    refusal = apply_review(
-        request,
-        service,
-        campaign_id,
-        review=request.POST.get("review", ""),
-        typed=request.POST.get("typed", ""),
-    )
+    with refuse_while_changing():
+        refusal = apply_review(
+            request,
+            service,
+            campaign_id,
+            review=request.POST.get("review", ""),
+            typed=request.POST.get("typed", ""),
+        )
     if refusal is None:
         return _activation(request, service)
     refused, shown = refusal

@@ -6,12 +6,22 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
-from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.web.refusals import unexpected_fields, with_status_code
+from parishkit.stewardship.activation_hold import (
+    WEB_HOLD_SECONDS,
+    refuse_while_changing,
+    wait_out_activation,
+)
+from parishkit.stewardship.web.refusals import (
+    SiteBusy,
+    annotate,
+    unexpected_fields,
+    with_codes,
+    with_status_code,
+)
 
 from . import delivery_control_commands as commands
 from .authentication import runtime
-from .installation_lock import ConfigurationBusy
+from .authority import AuthorityChanging
 from .integration_views import ERRORS, _checked
 from .setup_views import _closed, error_response
 
@@ -32,41 +42,20 @@ def control(request, campaign_id):
             fields,
         )
         if action == "confirm":
-            commands.confirm(
-                request, service, campaign_id, token=request.POST.get("preview", "")
-            )
+            with refuse_while_changing():
+                commands.confirm(
+                    request, service, campaign_id, token=request.POST.get("preview", "")
+                )
             return _checked(
                 request,
                 service,
                 HttpResponseRedirect(reverse("admin:delivery_control")),
             )
-        context = commands.page(request, service, campaign_id)
-        if action in {"preview_pause", "preview_resume"}:
-            preview = (
-                commands.preview_pause
-                if action == "preview_pause"
-                else commands.preview_resume
-            )
-            context["preview"], context["control_token"] = preview(
-                request, service, campaign_id, reason=request.POST.get("reason", "")
-            )
-        elif action == "preview_resolve":
-            types = sorted(
-                kind for kind in commands.RESOLVABLE_TYPES if kind in request.POST
-            )
-            if any(request.POST[kind] != "yes" for kind in types):
-                raise ValueError("Invalid held-message selection.")
-            context["preview"], context["control_token"] = commands.preview_resolution(
-                request,
-                service,
-                campaign_id,
-                reason=request.POST.get("reason", ""),
-                decision=request.POST.get("decision", ""),
-                types=types,
-            )
-        elif request.method == "POST":
-            # No sources: an unknown action value, not an unexpected field.
-            raise unexpected_fields()
+        if request.method == "POST":
+            with refuse_while_changing():
+                context = _previewed(request, service, campaign_id, action)
+        else:
+            context = commands.page(request, service, campaign_id)
         if "preview" in context:
             context["preview"] = commands.shown_preview(campaign_id, context["preview"])
         return _checked(
@@ -76,14 +65,86 @@ def control(request, campaign_id):
         )
     except commands.SenderCheckRequired:
         return _sender_check_required(request, service, campaign_id)
-    except ConfigurationBusy:
-        return error_response(
-            StaleRecordError("Another operation is finishing; retry delivery control.")
-        )
+    except SiteBusy as error:
+        return _site_busy(request, service, campaign_id, error)
     except ObjectDoesNotExist:
         return error_response(LookupError("Delivery controls are unavailable."))
     except ERRORS as error:
         return error_response(error)
+
+
+def _previewed(request, service, campaign_id, action):
+    """The page's context with the preview a post asked for; it changes nothing."""
+    context = commands.page(request, service, campaign_id)
+    typed = _typed(request)
+    if action in {"preview_pause", "preview_resume"}:
+        preview = (
+            commands.preview_pause
+            if action == "preview_pause"
+            else commands.preview_resume
+        )
+        context["preview"], context["control_token"] = preview(
+            request, service, campaign_id, reason=typed["reason"]
+        )
+    elif action == "preview_resolve":
+        if any(request.POST[kind] != "yes" for kind in typed["types"]):
+            raise ValueError("Invalid held-message selection.")
+        context["preview"], context["control_token"] = commands.preview_resolution(
+            request, service, campaign_id, **typed
+        )
+    else:
+        # No sources: an unknown action value, not an unexpected field.
+        raise unexpected_fields()
+    return context
+
+
+def _typed(request):
+    """What a preview's form posted: its reason, decision and ticked types."""
+    return {
+        "reason": request.POST.get("reason", ""),
+        "decision": request.POST.get("decision", ""),
+        "types": sorted(
+            kind for kind in commands.RESOLVABLE_TYPES if kind in request.POST
+        ),
+    }
+
+
+def _site_busy(request, service, campaign_id, error):
+    """Draw the page again when a post met another change being applied (#4099).
+
+    Nothing was done. The page says so (``SiteBusy``) and its form keeps what
+    was typed, but not the preview: the change being applied may be one that a
+    preview does not outlive. No page can be drawn while the settings file is
+    ahead of the database, so the drawing (never the action) is tried again
+    for at most ``WEB_HOLD_SECONDS``; then the plain error page says the same.
+    """
+
+    def drawn():
+        """The page for an Administrator still signed in, read afresh."""
+        context = commands.page(request, service, campaign_id)
+        action, typed = request.POST.get("action", ""), _typed(request)
+        if action == "confirm":
+            action, typed = commands.previewed(
+                request, service, request.POST.get("preview", "")
+            )
+        # By its action: another Administrator may have paused mail just now,
+        # and a reason for pausing is none for resuming.
+        context["typed"] = {str(action).removeprefix("preview_"): typed}
+        context["site_busy"] = error.refusal
+        response = render(
+            request, "stewardship/delivery-control.html", context, status=409
+        )
+        return _checked(request, service, response)
+
+    try:
+        response = wait_out_activation(drawn, limit=WEB_HOLD_SECONDS, durable=False)
+    except AuthorityChanging:
+        return error_response(error)
+    except ObjectDoesNotExist:
+        return error_response(LookupError("Delivery controls are unavailable."))
+    except ERRORS as refused:
+        return error_response(refused)
+    return annotate(with_codes(response, "not_available"), error)
 
 
 def _sender_check_required(request, service, campaign_id):
