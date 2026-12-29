@@ -1345,6 +1345,13 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      you look, read why first, with
      `docker compose -f COMPOSE_FILE -p PROJECT logs --since 1h SERVICE`.
      Starting it again does not help.
+   - If the site was away for only seconds, the server may have run out of memory:
+     the proxy, `caddy`, is then ended and starts again by itself, and nothing
+     stored is lost. `docker inspect --format '{{.RestartCount}} {{.State.StartedAt}}' CONTAINER`,
+     with its name from `ps`, shows how often it started again by itself and when
+     it last started (in UTC). `journalctl -k --grep 'killed process'` names what
+     the kernel ended since the server started. If `caddy` is there more than
+     once, find what fills the memory, or give the server more.
    - `df -h` shows whether a disk is full. If so,
      [free some space](#when-the-servers-disk-is-full) before you restart
      anything.
@@ -1370,6 +1377,94 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
    remove the release you may have to go back to.
 2. `df -h` must show free space again. Only then start what stopped, as step 4
    above says, or go on with the update that failed.
+
+## One visitor overloads the site
+
+**What you see.** Pages are slow or don't open, but `docker compose ... ps`
+shows every container up and healthy, the disk has space and no update runs.
+Rule those out first with step 4 of the [outside monitor](#outside-monitor). A
+site that is slow while emails go out is usual: many Families come at once,
+each from an address of its own. The site's logs hold no visitor's address, on
+purpose, so look at the open connections.
+
+**What you do.** Work in a root shell on the server
+([the words in capitals](stewardship-deployment-runbook.md#commands-and-generated-paths)).
+
+1. Count the open connections of each address. The first command prints a
+   number (another one after Caddy restarts); put it in the second as `NUMBER`:
+
+   ```sh
+   docker inspect --format '{{.State.Pid}}' $(docker compose -f COMPOSE_FILE -p PROJECT ps --quiet caddy)
+   nsenter --target NUMBER --net ss -Htn state established '( sport = :8080 or sport = :8443 )' \
+     | awk '{print $NF}' | sed 's/.*ffff://; s/]*:[0-9]*$//' | sort | uniq -c | sort -rn | head
+   ```
+
+   Each line is a count and an address, the most first. Run the second command
+   again after a minute. Go on only if the same address stays far above all
+   others. If none does, this list can't tell you whom to block: call the hosting
+   provider.
+2. Find out whose address it is, for example at
+   [ARIN](https://search.arin.net/). Never block:
+
+   - **A service in front of the site**, such as Cloudflare. If nearly all
+     connections come from one address, it may stand for everybody.
+   - **A service that the site uses:** Google, ParishSoft or the mail service.
+   - **`127.0.0.1` or a private address** (`10.`, `172.16.` to `172.31.`,
+     `192.168.`). In the parish's building it is a computer or the router there:
+     find that. At a hosting company it is most likely Docker's own, for all who
+     come over IPv6. If `nslookup -type=AAAA` with the site's name shows an IPv6
+     address, have that DNS record removed. If it shows none, no Family needs
+     IPv6: take **All IPv6** out of the provider's firewall rules for ports 80
+     and 443, and count again after some minutes.
+
+   A school, an office, a mobile network or a mail provider's link scanner can
+   also stand behind one address, and a block shuts out everybody there. Then
+   block it only while the site is unusable, and tell the office.
+3. Write down the address, the time and where you block it, and set a reminder for
+   tomorrow. Block it first in the hosting provider's firewall, if one with Deny
+   rules already protects this server; otherwise go to step 4. Don't set up a new
+   one now: it refuses all that it doesn't allow, ssh too. At DigitalOcean, open
+   **Networking**, **Firewalls**, the firewall's name, **Add inbound rule**, and
+   choose Type **Custom**, Protocol **TCP**, Port `443`, Action **Deny**.
+
+   **Under Sources, first remove All IPv4 and All IPv6 with "clear all": with
+   Deny they shut out everybody.** Then enter the address. Look at the whole rule
+   once more, one address and Port `443`, before you save it. Open the site from
+   another network at once: if it doesn't open and did before, delete the rule.
+   Then add the same rule for port `80`. Connections already open stay open: if
+   the site isn't better within a few minutes, do step 4 too.
+4. Block it on the server, for all of Docker's containers (a `ufw` rule doesn't
+   hold for them). If the first command prints nothing, stop and call the hosting
+   provider: the rule would do nothing. If it prints `-A FORWARD -j DOCKER-USER`,
+   add the rule with the second:
+
+   ```sh
+   iptables -w 5 -S FORWARD | grep DOCKER-USER
+   iptables -w 5 -I DOCKER-USER -s ADDRESS -j DROP
+   ```
+
+   It works at once, normally also on open connections, and doesn't touch ssh. It
+   outlasts a restart of Docker but not of the server: add it again after one.
+
+**How you know it works.** The site opens from a phone that isn't on the blocked
+network, and the address leaves the list of step 1 within some minutes.
+
+**Take it back** the next day, or at once if a Family is shut out. At the
+provider, choose **Delete rule** in the **…** menu of both Deny rules; it doesn't
+ask again. On the server, use the same words with `-D`, then look that the rule
+is gone. Count again after some minutes, and block it again if it is back.
+
+```sh
+iptables -w 5 -D DOCKER-USER -s ADDRESS -j DROP
+iptables -w 5 -S DOCKER-USER
+```
+
+**When to stop and call the hosting provider.** Many addresses stand out, a new
+one takes over after each block, the site stays slow with the address gone from
+the list, or the server doesn't answer over ssh.
+
+**What not to do.** Don't empty `DOCKER-USER` or restart the server to get rid of
+a visitor. Don't put an address in a GitHub issue: it can point to a person.
 
 ## Certificate expiry
 
@@ -1537,6 +1632,7 @@ are still skipped when sent.
 | Measure the launch send | [Above](#measuring-the-launch-send), with the [mail send report](stewardship-mail-send-report.md) |
 | Production activation, Stop go-live and Cancel go-live | [Above](#production-activation); page design in the [Go live page](../specs/stewardship/admin-portal/spec.md#go-live-page) specification; server history in the [go-live readiness](stewardship-go-live-readiness.md), [link preparation](stewardship-production-activation.md), [Production confirmation](stewardship-production-confirmation.md) and [withdrawal](stewardship-production-withdrawal.md) guides |
 | Be told from outside that the site or its services stopped | [Above](#outside-monitor) |
+| The site is slow or doesn't open because of one visitor | [Above](#one-visitor-overloads-the-site) |
 | HTTPS certificate expiry monitoring and renewal failures | [Above](#certificate-expiry) |
 | Withdraw published campaign artwork | [Above](#withdrawing-published-campaign-artwork) |
 | Keep a Family from getting Reminders | [Above](#keeping-a-family-from-getting-reminders) |
