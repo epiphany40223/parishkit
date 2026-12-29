@@ -481,6 +481,11 @@
   // Without it no page with a phone field draws, however often the form's
   // data loads: stop, so family-support-v1.js offers to load the page (#4199).
   if (!Phone) throw new Error("phone-v1.js did not load");
+  // Without the session's script nothing keeps the Family signed in or warns
+  // them, and an hour's answers are lost: stop too, before any (#4217). An old
+  // cached one without its mark, beside this script, lasts one load only: the
+  // server has browsers check both files again each time.
+  if (!window.StewardshipFamilySession) throw new Error("family-session-v1.js did not load or finish");
   function canonical(value, name) {
     if (value === undefined) return "missing";
     if (value === null || typeof value === "boolean" || typeof value === "number") return JSON.stringify(value);
@@ -575,20 +580,21 @@
     document.dispatchEvent(new CustomEvent("stewardship:family-refused", {detail: reply}));
     expired();
   }
-  function timeLimit(what, ms, more = 0) {
+  function timeLimit(what, ms, more = 0, late = () => {}) {
     // A request's limit: its ``signal`` abandons the request after ``ms``,
     // which the console tells with ``what`` it was, or at ``abort()``, and an
     // answer that comes later reaches no one. ``end()`` stops the clock. A
     // timer that fires seconds late was held up by a phone that slept; the
-    // answer may be waiting to be read, so ``more`` ms are added, once. A
-    // window timer, not AbortSignal.timeout, so a test's fake clock can run
-    // it out.
+    // answer may be waiting to be read, so ``more`` ms are added, once, and
+    // ``late`` is called. A window timer, not AbortSignal.timeout, so a test's
+    // fake clock can run it out.
     const stop = new AbortController(), sent = Date.now();
     const over = () => {
       const elapsed = Date.now() - sent;
       if (more && elapsed > ms + 5000) {
         timer = setTimeout(over, more);
         more = 0;
+        late();
         return;
       }
       console.warn(`Stewardship: ended ${what}: no whole answer, limit ${ms} ms, elapsed ${elapsed} ms.`);
@@ -3872,9 +3878,12 @@
       sectionEdits.forEach((button) => { button.disabled = true; });
       submissionAttempted = true;
       const done = submitBusy(submit);
-      // After ANSWER_MS the Submit is abandoned: the catch below says that it
-      // is uncertain.
-      const limit = timeLimit("a Submit", ANSWER_MS);
+      // After ANSWER_MS, and ten seconds more for a phone that slept (#4217),
+      // the Submit is abandoned: the catch below says that it is uncertain.
+      // After a sleep it is in doubt at once: a refusal such as a 403 may only
+      // mean that the server accepted it, which ends the session.
+      const inDoubt = uncertainSubmission;
+      const limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
@@ -3882,6 +3891,9 @@
           card_answers: cardAnswers(payload)}, limit.signal);
         if (closedForMaintenance) showMessage();
         if (!result) return;
+        // The server gives these only while it holds the session, so this
+        // Submit saved nothing. One before it stays in doubt as it was.
+        if (["validation", "review_required", "reload_required"].includes(result.error)) uncertainSubmission = inDoubt;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
         if (result.accepted) {
           accepted = true;

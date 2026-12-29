@@ -88,10 +88,12 @@ def open_page(
     width=390,
     scheme="light",
     presence=None,
+    paused=False,
 ):
     """Open ``form`` on page ``key``, its cards unanswered.
 
-    Returns what is submitted and the script errors, both live.
+    Returns what is submitted and the script errors, both live. With
+    ``paused`` the page's clock stands still (``prepare``).
     """
     sent, errors = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -102,7 +104,14 @@ def open_page(
 
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 844 if width < 1000 else 900})
-    prepare(page, origin, form=form, submit=submit or accept, presence=presence)
+    prepare(
+        page,
+        origin,
+        form=form,
+        submit=submit or accept,
+        presence=presence,
+        paused=paused,
+    )
     expect(page.locator("[data-step-link]").first).to_be_attached()
     while current_page(page) != key:
         advance(page)

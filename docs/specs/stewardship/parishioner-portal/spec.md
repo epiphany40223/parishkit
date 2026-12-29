@@ -250,9 +250,10 @@ has the heading of the
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.
 
-The same screen shows when the form's own script, or the phone number script it
-needs, never arrived, or stopped before it could load the form
-([#4199](https://github.com/epiphany40223/parishkit/issues/4199)):
+The same screen shows when the form's own script, or the phone number or session
+script it needs, never arrived, or stopped before it could load the form
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199),
+[#4217](https://github.com/epiphany40223/parishkit/issues/4217)):
 "Check your internet connection, then try again.", with the
 [parish's phone number](../ui-conventions/spec.md#accessibility-and-client-behavior)
 where the other notices have it. Its **Try again** loads the whole page again. It
@@ -260,7 +261,8 @@ comes only once the browser has given the script up, so a slow connection never
 flashes it, and never beside the notice that the browser is too old. It doesn't
 say that nothing was lost: a phone may have reloaded the page by itself, and
 answers not yet submitted are then gone. If the session ends while it shows, the
-session-ended screen takes its place.
+session-ended screen takes its place, unless the session script is the lost one:
+**Try again** then leads to sign-in.
 
 While the form loads the page says so
 ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
@@ -269,7 +271,8 @@ spinner and "Opening your form…", in a polite status whose room is kept, so
 nothing moves. They come after half a second, so a quick load flashes nothing.
 A load without a whole answer after 60 seconds, the limit of a
 [Submit](#review-and-submission), has failed as above, and an answer that comes
-later changes nothing. A phone that slept past the limit gives the load ten
+later changes nothing. A phone that slept past the limit gives the load, or a
+Submit ([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), ten
 seconds more, once, since its answer may be waiting. While **Try again** loads, the screen stays as it is, with
 the words under the button, which is `aria-busy` and keeps the focus; the new
 load has the same limit. **Cancel and sign out** works throughout: it ends the
@@ -508,8 +511,9 @@ Submit is unavailable in the same way from a sign-out's confirmation on
 ("Signing out…"), since leaving would drop the request and its answer.
 Leaving the page while a Submit is on its way or in doubt always brings the
 browser's own warning. Nothing moves (UI-R-011). A Submit without a whole
-answer after 60 seconds is abandoned and is uncertain, as one whose answer was lost: the message below
-says so, the controls work again, and an answer that comes later changes
+answer after 60 seconds (ten more, once, for a phone that slept,
+[above](#form-state-and-navigation)) is abandoned and is uncertain, as one whose
+answer was lost: the message below says so, the controls work again, and an answer that comes later changes
 nothing on the page. The page never tries again by itself, so that the Family
 sees that the first try is in doubt; trying again cannot save twice.
 
@@ -1910,6 +1914,11 @@ not submitted and remain in the tab; only a lost reply, or none in
 a later try is refused. Only a refusal that brings the current form settles it:
 the server then still holds the session, which an accepted Submit would have
 ended.
+A Submit that got the [ten seconds after a sleep](#form-state-and-navigation) is
+uncertain too when it is then refused
+([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), since the
+session may have ended because it was accepted. Only field errors, or a form out
+of date, show that it was not saved.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears: the ended screen
 ([above](#form-state-and-navigation)), at the page's next request (a Submit, or

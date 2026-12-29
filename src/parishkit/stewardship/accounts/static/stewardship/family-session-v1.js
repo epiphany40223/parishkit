@@ -3,8 +3,9 @@
  * the session-ending warning in the bar along the screen's bottom and the
  * ended screen's reason, in family.html (Admin uses session-v1.js).
  *
- * Loaded with defer before family-v1.js, it talks to that script only by
- * document events: "stewardship:family-finished" (from it: submitted),
+ * Loaded with defer before family-v1.js, it talks to that script only by the
+ * mark at this file's end and by document events:
+ * "stewardship:family-finished" (from it: submitted),
  * "stewardship:family-refused" (from it: a form load or Submit got a 403;
  * its detail is the server's answer, or null)
  * and "stewardship:family-expired" (to it: the session ended; it empties
@@ -451,3 +452,7 @@
   tick();
   window.setInterval(tick, 15000);
 })();
+// The mark that this script ran without a fault (#4217), without which
+// family-v1.js doesn't start. Out here, it also stands for a page whose
+// deadlines can't be read, where the script stops early on purpose.
+window.StewardshipFamilySession = true;
