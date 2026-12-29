@@ -29,6 +29,7 @@ from parishkit.stewardship.web.review_worklist import (
     StaleDecision,
     WorklistDecision,
 )
+from parishkit.stewardship.workflows import followup
 from parishkit.stewardship.workflows.models import (
     MinistryRequest,
     MinistryRosterEntry,
@@ -197,6 +198,35 @@ def test_bulk_decisions_are_all_or_none(response_service):
     join.version, leave.version = 1, 1
     decide(harness, staff, "accept", join, leave, key=key)
     assert MinistryWorkflowRevision.objects.count() == 2
+
+
+def test_a_bulk_decision_loads_its_reader_once_and_refuses_any_out_of_scope(
+    response_service, monkeypatch
+):
+    """The same loads for two Ministries as for one (#4236); a leader of one of
+    them is refused both, whichever it is, and nothing is recorded."""
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ())
+    leaders = [actor(harness, {"ministry_leader"}, (duid,)) for duid in (9, 4)]
+    join, leave = requests()
+    for principal in leaders:
+        with pytest.raises(PermissionError):
+            decide(harness, principal, "accept", join, leave)
+    assert MinistryWorkflowRevision.objects.count() == 0
+    loads, real = [], followup.current_principal
+
+    def counted(store, actor_id):
+        """Note each reload of the reader for the Ministries' check."""
+        loads.append(actor_id)
+        return real(store, actor_id)
+
+    monkeypatch.setattr(followup, "current_principal", counted)
+    decide(harness, staff, "accept", join, leave)
+    assert loads == [staff.identity]
+    # One at a time, its undo too.
+    decide(harness, staff, "back_to_review", join)
+    assert loads == [staff.identity] * 2
+    assert (join.state, leave.outcome) == ("in_progress", "leave_confirmed")
 
 
 def test_edit_moves_the_request_into_another_leaders_scope(response_service):
