@@ -256,6 +256,59 @@ def test_stay_signed_in_sends_nothing_beside_a_sign_out(page, component_origin):
     signed_out(page)
 
 
+@pytest.mark.parametrize(
+    ("status", "answer"),
+    [(200, "Signed out"), (200, None), (403, None)],
+    ids=["signed out", "sign-out fails", "refused"],
+)
+def test_a_sign_out_pressed_just_before_the_end_ends_the_session(
+    page, component_origin, status, answer
+):
+    """#4234: the page's timer ends it while the sign-out's check, which may
+    have renewed the session, is out. One sign-out still goes, unless the check
+    is refused (#3207), and the ended screen stays, also when it fails."""
+    checks, sign_outs, errors = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    prepare(page, component_origin, paused=True)
+    expect(page.locator("[data-page-next]")).to_be_visible()
+
+    def end(route):
+        """Record the sign-out; answer it, or lose it."""
+        sign_outs.append(route.request)
+        route.fulfill(body=answer) if answer else route.abort()
+
+    page.route("**/family/keepalive", lambda route: checks.append(route))
+    page.route("**/family/logout", end)
+    # The page looks at the time every 15 seconds, so after this jump to 13
+    # seconds before the end, next at 2 seconds past it.
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    pass_time(page, 7_000)
+    page.get_by_role("button", name="Cancel and sign out").click()
+    recorded(page, checks, 1)
+    # Less than the ten seconds after which the check is abandoned.
+    pass_time(page, 9_000)
+    title = page.get_by_role("heading", level=1)
+    expect(title).to_have_text("Your session has ended")
+    assert sign_outs == []
+    if status == 200:
+        checks[0].fulfill(json=LATER)
+        recorded(page, sign_outs, 1)
+        assert sign_outs[0].method == "POST"
+        assert sign_outs[0].headers["x-csrftoken"] == "a" * 64
+    else:
+        checks[0].fulfill(status=status, body="No")
+    pass_time(page, 20_000)
+    page.wait_for_timeout(200)
+    assert len(sign_outs) == (1 if status == 200 else 0)
+    assert len(checks) == 1
+    expect(title).to_have_text("Your session has ended")
+    expect(title).to_be_focused()
+    expect(page.locator("#session-expired").get_by_role("alert")).to_contain_text(
+        REASONS["idle"]
+    )
+    assert errors == []
+
+
 def test_the_warning_shows_on_a_page_without_the_new_words(page, component_origin):
     """A page served just before an upgrade may load the script after it."""
     prepare(page, component_origin)

@@ -4234,8 +4234,18 @@
     }
     signOutBusy(event.submitter);
     const refusal = await sessionRefusal();
-    // The session may have ended (its timer) while the check was out.
-    if (finished) return;
+    if (finished) {
+      // The page's timer ended it while the check was out. Unless refused,
+      // the check may have renewed the session, so it still has to end
+      // (#4234): in the background, so the ended screen stays whatever comes
+      // of it. Once sent, it outlives the page; a page left before the check
+      // is answered sends none.
+      if (!refusal) fetch(cancel.action, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"X-CSRFToken": csrf}, redirect: "manual", keepalive: true
+      }).catch(() => {});
+      return;
+    }
     if (refusal) {
       working.textContent = "";
       refusedByServer(refusal.reply);

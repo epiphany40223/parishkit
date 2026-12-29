@@ -182,7 +182,11 @@ current session must not end it. So that the stale tab does not stop on the
 below with the same token. If the server refuses it, the tab shows the
 session-ended screen below with the reason for a session the server ended
 first, and sends no sign-out. Any other answer, or none within ten seconds,
-lets the sign-out go on, and the server's own check decides. The form
+lets the sign-out go on, and the server's own check decides. That holds also
+when the tab's own timer ends the page before the answer comes, since the
+keepalive may have renewed the session: the sign-out then follows the check in
+the background, and the session-ended screen stays, even if it fails
+([#4234](https://github.com/epiphany40223/parishkit/issues/4234)). The form
 carries no other session identifier: the token check runs before the
 sign-out does, so a second one could never decide anything.
 
