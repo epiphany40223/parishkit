@@ -18124,7 +18124,9 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   sessions (`automation_session_approved`, `automation_session_refused`,
   `automation_session_ended`, `automation_fresh_gate`), what the command
   line posted to a page (`admin_cmd_post`), restored access
-  (`operator_admin_recovered`, `limiter_recovered`) and the installation's
+  (`operator_admin_recovered`, `limiter_recovered`), sign-in limits that failed
+  or started again (`limiter_unavailable`, `limiter_state_lost`), unusually many
+  failed sign-ins (`admin_abuse`, `family_abuse`) and the installation's
   own encryption keys (`credential_key_activated`, `credential_keys_retired`,
   `credential_cipher_batch_migrated`). Sign-in refusals stay in Sign-in
   activity, and acknowledging critical or automation notices stays in no
@@ -18132,7 +18134,8 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
 - **Family portal activity** (`family_portal`, audit records only): Families
   signing in and out and their sessions ending (`family_login`,
   `family_logout`, `family_session_ended`), responses (`family_submission`,
-  `campaign_first_submission`), invalid links (`family_link_invalid`), Family
+  `campaign_first_submission`, and `family_test_submission` in Testing), invalid
+  links and codes (`family_link_invalid`, `family_login_failed`), Family
   links prepared or added (`family_tokens_*`,
   `family_link_population_extended`) and the portal closed for maintenance
   (`family_maintenance_started`, `family_maintenance_ended`, and the command

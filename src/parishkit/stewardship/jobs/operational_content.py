@@ -113,9 +113,9 @@ def gettext_noop(message):
 TITLES = MappingProxyType(
     {
         IncidentKind.DATABASE_UNAVAILABLE: gettext_noop("Database unavailable"),
-        IncidentKind.STORAGE_INTEGRITY: gettext_noop(
-            "Storage integrity requires attention"
-        ),
+        # The critical-problems banner's words, for its only cause: report
+        # figures (#4257).
+        IncidentKind.STORAGE_INTEGRITY: gettext_noop("Report figures did not verify"),
         IncidentKind.TASK_FAILED: gettext_noop("Background task failed"),
         IncidentKind.SYSTEM_FAILURE: gettext_noop(
             "System operation requires attention"
@@ -221,6 +221,20 @@ _UPDATE_RESOLVED = gettext_noop(
     "The server no longer reports this problem. The last line of Home shows "
     "the installed version and what is known about updates."
 )
+_ABUSE_RESOLVED = gettext_noop(
+    "There are no longer unusually many failed sign-ins. Nothing needs to be done."
+)
+# A healthy check ends these, so System logs says "Recovered" of them, although their
+# RESOLVED message has words of its own.
+RECOVERED_KINDS = frozenset(
+    {
+        IncidentKind.SCHEDULER_LAG,
+        IncidentKind.LIMITER_UNAVAILABLE,
+        IncidentKind.LIMITER_STATE_LOST,
+        IncidentKind.ADMIN_ABUSE,
+        IncidentKind.FAMILY_ABUSE,
+    }
+)
 # These end by six quiet hours (operational_policy.QUIET_KINDS), and send no
 # message then (#3766): only System logs shows this.
 _QUIET_RESOLVED = gettext_noop(
@@ -309,14 +323,68 @@ INSTRUCTIONS = MappingProxyType(
             "work. Ask the server operator to check the System log and the "
             "worker log for the cause."
         ),
+        # The next six since #4257. This one comes for any late work, not only
+        # for email. Remaining also counts the emails not prepared yet, which the
+        # page's other numbers leave out. A pause (also one after a mail outage) and
+        # a sending limit hold email up without a fault, and Mail queue names them.
+        IncidentKind.SCHEDULER_LAG: (
+            "Some work of the site is late. If an invitation or a reminder is going "
+            "out, some Families may not have it yet. Open Mail queue: Remaining says "
+            "how many of its emails are still to be sent. If that does not go down "
+            "within ten minutes, and the page names no pause and no sending limit, "
+            "call your IT person. If the page says that no send is in progress, "
+            "something else is late, such as a report: System logs says what."
+        ),
+        # Valkey counts the tries, and hands out the task that sends this alert
+        # too: if it stopped, the alert comes only once it is back.
+        IncidentKind.LIMITER_UNAVAILABLE: (
+            "Families who type their code cannot sign in, and nobody can sign in to "
+            "the Admin portal. The links in the emails still work, and whoever is "
+            "already signed in can go on. Emails may wait, and then go out by "
+            "themselves. This is often over when this message "
+            "arrives: a second message then says that it has ended. If that does "
+            "not come within ten minutes, call your IT person, who should check "
+            "that Valkey is running."
+        ),
+        IncidentKind.LIMITER_STATE_LOST: (
+            "This is usual after an update or a restart of the server. The site lost "
+            "its count of failed sign-ins and has started a new one. Everybody can "
+            "sign in as before. Nothing needs to be done. If it comes without an "
+            "update or a restart, tell your IT person."
+        ),
+        IncidentKind.ADMIN_ABUSE: (
+            "Many tries to sign in to the Admin portal have failed for more than ten "
+            "minutes. The site slows down such tries by itself, and only people "
+            "listed on Users get in. Nothing needs to be done, unless somebody on "
+            "that list is still refused after fifteen minutes: then call your IT "
+            "person."
+        ),
+        # Links that are refused count too, so it can be the parish's own Families.
+        IncidentKind.FAMILY_ABUSE: (
+            "Many tries to sign in as a Family have failed for more than ten minutes. "
+            "The site slows down such tries by itself, and shows no answers without a "
+            "right code or link. Nothing needs to be done, unless Families say that "
+            "their code or link is refused: then call your IT person. A Family that "
+            "is told to wait ten minutes can use the link in its email meanwhile."
+        ),
+        # A check that differs calculates nothing: the figures are made anew
+        # when an answer, a refresh or a new day changes what they rest on.
+        IncidentKind.STORAGE_INTEGRITY: (
+            "The site counted the figures of the response reports again, and some "
+            "did not agree. No answers are lost. The figures are made anew with the "
+            "next answer or ParishSoft refresh. Nothing needs to be done, unless "
+            "this alert comes again: then tell your IT person."
+        ),
         # No apostrophe or other HTML-special character: the SQL twin
-        # (stewardship_ops_content_v2) inserts instructions unescaped.
+        # (stewardship_ops_content_v2) inserts instructions unescaped. The guide
+        # has the commands, which need the names of this site.
         IncidentKind.WEB_UNHEALTHY: (
-            "The web server has not answered three health checks in a row, a "
-            "minute apart, so the Admin and Family portals may not be "
-            "loading. Docker restarts web only if it stops running. Ask the "
-            "server operator to restart web from the Compose directory of the "
-            "deployment (docker compose ... restart web) and to check its log."
+            "The web server has not answered three health checks in a row, a minute "
+            "apart, so the Admin portal and the Family form may not open. Try both. "
+            "If one does not open, call your IT person at once: the guide "
+            "Stewardship launch runbooks, section Outside monitor, step 4, says how "
+            "to read the log of the web server and restart it. If both open, nothing "
+            "needs to be done: a second message says when this has ended."
         ),
         # No apostrophe here either. It names no Family: alerts carry no
         # personal data, and System health names the Family.
@@ -439,6 +507,22 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "since, or an Administrator acknowledged the problem, or a day "
             "has passed. If a Family still has not submitted, contact them."
         ),
+        # Never "recovered": emails may still be waiting their turn.
+        IncidentKind.SCHEDULER_LAG: gettext_noop(
+            "Nothing is late any more. If an invitation or a reminder is going out, "
+            "Remaining on Mail queue says how many of its emails are still to be sent."
+        ),
+        IncidentKind.LIMITER_UNAVAILABLE: gettext_noop(
+            "Families can sign in with their code again, and you can sign in to the "
+            "Admin portal. Nothing more needs to be done. If this comes often, tell "
+            "your IT person."
+        ),
+        IncidentKind.LIMITER_STATE_LOST: gettext_noop(
+            "The site counts failed sign-ins as before. Nothing needs to be done."
+        ),
+        **dict.fromkeys(
+            (IncidentKind.ADMIN_ABUSE, IncidentKind.FAMILY_ABUSE), _ABUSE_RESOLVED
+        ),
         IncidentKind.UPDATE_FAILED: _UPDATE_RESOLVED,
         IncidentKind.UPDATE_CHECKS_STOPPED: _UPDATE_RESOLVED,
         IncidentKind.DISK_LOW: gettext_noop(
@@ -523,8 +607,9 @@ PAGES = MappingProxyType(
         IncidentKind.SOURCE_RETENTION_FAILING: _SOURCE_TILE,
         IncidentKind.FAMILIES_LOST: _SOURCE_TILE,
         IncidentKind.MAIL_PROVIDER_UNAVAILABLE: _MAIL_TILE,
-        # System health lists no late work; the entry says what is late.
-        IncidentKind.SCHEDULER_LAG: _LOGS,
+        # The late work that matters most is a send, which this page follows.
+        # System health lists no late work; System logs says what is late (#4257).
+        IncidentKind.SCHEDULER_LAG: ("Mail queue", "/admin/mail/queue/"),
         IncidentKind.WORKER_UNAVAILABLE: _HEALTH,
         IncidentKind.ADMIN_ABUSE: _LOGS,
         IncidentKind.FAMILY_ABUSE: _LOGS,

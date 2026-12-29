@@ -78,34 +78,48 @@ END $$;
 CREATE FUNCTION public.stewardship_ops_render_matches_v1(proposed jsonb, notice uuid,
     configuration uuid, address text, deployment_mode text)
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
-DECLARE email jsonb; content jsonb; said text; earlier text;
+DECLARE email jsonb; content jsonb; candidate jsonb; about text; ended boolean;
+    said text; before text; older text; earlier text;
 BEGIN
     SELECT settings INTO email FROM stewardship_applied_integration
       WHERE configuration_id=configuration AND kind='email';
     IF email IS NULL OR address IS NULL THEN RETURN false; END IF;
     content:=stewardship_ops_content_v2(notice,deployment_mode,configuration);
-    -- The release before 0297 says what to do in other words. Its start check
+    -- A release before 0299, or before 0297, says it in other words. Its start check
     -- refuses this schema; should it ever run here, take its sentence for
     -- this very notice, and nothing else, in place of the one said now.
     IF proposed->>'text' IS DISTINCT FROM content->>'text' THEN
+      SELECT incident.kind,n.phase='resolved' INTO STRICT about,ended
+        FROM stewardship_ops_notice n
+        JOIN stewardship_ops_incident incident ON incident.id=n.incident_id WHERE n.id=$2;
       said:=split_part(content->>'text',E'\n\n',2);
-      earlier:=CASE WHEN said LIKE 'This condition has recovered. Open %'
-          OR said LIKE 'A copy was made, the newest backup still waits%'
+      -- What 0299 replaced.
+      before:=CASE WHEN ended AND about IN ('scheduler_lag','limiter_unavailable',
+          'limiter_state_lost','admin_abuse','family_abuse')
+        THEN 'This condition has recovered. Open System logs if follow-up is needed.'
+        WHEN NOT ended AND about IN ('scheduler_lag','limiter_unavailable',
+          'limiter_state_lost','admin_abuse','family_abuse','storage_integrity')
+        THEN 'Administrator attention is required. Open System logs for details.'
+        WHEN NOT ended AND about='web_unhealthy' THEN 'The web server has not answered three health checks in a row, a minute apart, so the Admin and Family portals may not be loading. Docker restarts web only if it stops running. Ask the server operator to restart web from the Compose directory of the deployment (docker compose ... restart web) and to check its log.'
+        ELSE said END;
+      -- What 0297 replaced.
+      older:=CASE WHEN before LIKE 'This condition has recovered. Open %'
+          OR ended AND about='backup_offsite_failed'
         THEN 'This condition has recovered. Review the operational log if follow-up is needed.'
-        WHEN said LIKE '%the automation notices on Automation access%'
-        THEN replace(said,'on Automation access','on the Admin dashboard')
-        WHEN said LIKE 'Administrator attention is required. Open %'
-          OR EXISTS(SELECT 1 FROM stewardship_ops_notice n
-            JOIN stewardship_ops_incident incident ON incident.id=n.incident_id
-            WHERE n.id=$2 AND n.phase<>'resolved' AND incident.kind IN ('task_failed',
-              'source_refresh_failed','source_stale',
-              'source_destructive_change','source_tenant_mismatch',
-              'backup_rpo_breach','backup_offsite_failed'))
-        THEN 'Administrator attention is required. Review the operational log for details.' END;
-      IF earlier IS NOT NULL THEN
-        content:=content||jsonb_build_object('html',replace(content->>'html',said,earlier),
-          'text',replace(content->>'text',said,earlier));
-      END IF;
+        WHEN about LIKE 'automation_%'
+        THEN replace(before,'on Automation access','on the Admin dashboard')
+        WHEN before LIKE 'Administrator attention is required. Open %'
+          OR NOT ended AND about IN ('task_failed','source_refresh_failed','source_stale',
+            'source_destructive_change','source_tenant_mismatch',
+            'backup_rpo_breach','backup_offsite_failed')
+        THEN 'Administrator attention is required. Review the operational log for details.'
+        ELSE before END;
+      FOREACH earlier IN ARRAY ARRAY[before,older] LOOP
+        -- The words are plain text, the same in the subject, the HTML and the text.
+        candidate:=replace(replace(content::text,said,earlier),'Report figures did not verify',
+          'Storage integrity requires attention')::jsonb;
+        IF proposed->>'text'=candidate->>'text' THEN content:=candidate; EXIT; END IF;
+      END LOOP;
     END IF;
     RETURN (proposed->>'configuration_id')::uuid=configuration
       AND proposed->>'template_id' IS NULL

@@ -1,5 +1,6 @@
 """Every System logs entry type has a plain-language explanation."""
 
+import ast
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +35,83 @@ def test_every_defined_type_has_a_sentence():
     assert not missing, f"Add a DESCRIPTIONS sentence for: {missing}"
 
 
+# Python owners that pass a variable as the type but list no names themselves: here
+# _direct_types_in_source reads the reasons of an ended session, and every Action has
+# a sentence by the test above.
+READ_ELSEWHERE = {
+    ("accounts/sessions.py", "_revoke"),
+    ("audit/services.py", "record_action"),
+}
+# record_incident takes this one, which ends an episode, and writes limiter_recovered.
+NOT_WRITTEN = {"limiter_available"}
+MAKES = {"AuditEvent", "AuditEvent.objects.create", "AuditEvent.objects.get_or_create"}
+
+
+def _types_from_variables():
+    """Audit types that are no plain literal (#4257), by file and function.
+
+    ``event_type="a" if ... else "b"`` has its names in it. A function that passes a
+    variable must list the names it can have, in a set, tuple or list of nothing but
+    text: six types went without a sentence because nothing read them there. An empty
+    set is a function without such a list.
+    """
+    found = {}
+    for path in PACKAGE.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "AuditEvent" not in text:
+            continue
+        for function in ast.walk(ast.parse(text)):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for value in _passed_types(function):
+                names = found.setdefault(
+                    (path.relative_to(PACKAGE).as_posix(), function.name), set()
+                )
+                if isinstance(value, ast.IfExp):
+                    names |= _texts([value.body, value.orelse])
+                else:
+                    for node in ast.walk(function):
+                        if isinstance(node, (ast.Set, ast.Tuple, ast.List)):
+                            names |= _texts(node.elts)
+    return found
+
+
+def _passed_types(function):
+    """What it passes as the type of an AuditEvent, but for plain literals."""
+    return [
+        keyword.value
+        for call in ast.walk(function)
+        if isinstance(call, ast.Call) and ast.unparse(call.func) in MAKES
+        for keyword in call.keywords
+        if keyword.arg == "event_type" and not isinstance(keyword.value, ast.Constant)
+    ]
+
+
+def _texts(nodes):
+    """The words of these nodes, if every one is a piece of text."""
+    if all(isinstance(n, ast.Constant) and isinstance(n.value, str) for n in nodes):
+        return {node.value for node in nodes}
+    return set()
+
+
+def test_a_type_that_comes_from_a_variable_is_found():
+    """A new owner must list its names, or be named above with who explains them."""
+    found = _types_from_variables()
+    silent = {where for where, names in found.items() if not names}
+    assert silent == READ_ELSEWHERE, "list the names in the function itself"
+    assert found[("responses/submission.py", "submit_family")] == {
+        "family_submission",
+        "family_test_submission",
+    }
+    incidents = found[("accounts/auth_incidents.py", "record_incident")]
+    assert incidents - NOT_WRITTEN == {
+        "limiter_unavailable",
+        "limiter_state_lost",
+        "admin_abuse",
+        "family_abuse",
+    }
+
+
 def _direct_types_in_source():
     """Audit types written as literals by Python owners and SQL triggers.
 
@@ -47,7 +125,7 @@ def _direct_types_in_source():
     which skips column values such as 'parish'. Prefix-built types (a literal
     ending in "_") are covered by ``PREFIXES``.
     """
-    found = set()
+    found = set().union(*_types_from_variables().values()) - NOT_WRITTEN
     for path in PACKAGE.rglob("*.py"):
         found |= set(re.findall(r'event_type="([a-z][a-z0-9_]*)"', path.read_text()))
     sessions = (PACKAGE / "accounts" / "sessions.py").read_text()
@@ -78,8 +156,8 @@ def test_directly_written_audit_types_are_registered():
         "admin_privileges_changed",
         "operator_admin_recovered",
     } <= found
-    assert not found - DIRECT_AUDIT_TYPES - set(DESCRIPTIONS)
-    assert not found - DIRECT_AUDIT_TYPES - {item.value for item in Action}
+    assert sorted(found - DIRECT_AUDIT_TYPES - set(DESCRIPTIONS)) == []
+    assert sorted(found - DIRECT_AUDIT_TYPES - {item.value for item in Action}) == []
 
 
 def test_prefix_built_types_are_explained_with_their_state():

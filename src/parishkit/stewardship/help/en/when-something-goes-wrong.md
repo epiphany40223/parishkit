@@ -33,8 +33,12 @@ ask it to leave the page open and choose Submit again later.
 - **It doesn't open on the phone either:** call your IT person at once. If the
   site runs on a computer in your building, first see whether power and internet
   work there.
-- **"Sign-in temporarily unavailable":** try again after five minutes, then call
-  your IT person.
+- **"Sign-in temporarily unavailable":** try again after ten minutes, then call
+  your IT person. The alert "Sign-in rate limiter unavailable" means the same.
+  Families can't use their code meanwhile, and emails may wait, but the links in
+  the emails still work.
+- **An alert says that the site is not responding:** try this portal and the Family
+  form. If one doesn't open, call your IT person at once. If both open, do nothing.
 
 ## No emails go out {#stopped}
 
@@ -49,6 +53,10 @@ emails go only to the Testing recipient.
   17 hours they show as Failed.
 - **Emails show Failed:** nothing sends them by itself. Once the cause is fixed,
   [send them again](help:sent-mail#bulk).
+- **An alert says "Scheduled work is overdue":** if a send is in progress, call
+  your IT person when **Remaining** doesn't go down within ten minutes and the page
+  names no pause and no sending limit. If no send is in progress,
+  [System logs](page:logs) says what is late.
 - **An alert says that the clock was set back:** call your IT person at once. If
   the time is wrong now, nobody can sign in here, and emails can be refused, until
   it is corrected. If it is right, waiting emails go out by themselves later:
@@ -134,6 +142,21 @@ choose **Send again**, or those Families get no invitation and no reminder.
   give it its code by phone.
 - **"Blocked", "spam" or "policy":** the address is fine, so don't report it. If
   several say so, [pause mail](page:delivery_control) and call your IT person.
+
+## Alerts that usually need nothing {#quiet-alerts}
+
+Call your IT person if one keeps coming, or where it says so here.
+
+- **"Sign-in rate limiter state was lost":** usual after an update or a restart. If
+  there was neither, tell your IT person.
+- **"Sustained Admin sign-in abuse":** many sign-ins failed, and the site slows them
+  down. If somebody listed on [Users](page:users) is still refused after fifteen
+  minutes, call your IT person.
+- **"Sustained Family sign-in abuse":** the same for Families. If they say that
+  their code or link is refused, call your IT person. A Family that is told to wait
+  ten minutes can use the link in its email meanwhile.
+- **"Report figures did not verify":** no answers are lost. The figures are made
+  anew with the next answer or ParishSoft refresh.
 
 ## The form and ParishSoft {#form}
 

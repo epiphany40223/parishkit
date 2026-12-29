@@ -11,8 +11,8 @@ before its schema or grants change. It delivers the v1 portion of
 under the [operations specification](../specs/stewardship/operations/spec.md#backup),
 whose consistent manifests, isolated backup-worker routing, purge-triggered
 backup, revalidation, escrow workflow and retention beyond the host stay
-deferred, and follows the
-[pre-production development policy](../specs/stewardship/operations/spec.md#pre-production-development-policy).
+deferred. Its schema changes follow the
+[post-launch schema policy](../specs/stewardship/operations/spec.md#post-launch-schema-policy).
 The [backup runbook](stewardship-backup-runbook.md) is the operator's
 procedure; this guide is the design.
 
@@ -69,7 +69,9 @@ files or the optional
 that the separate `backup-uploader` profile makes after a successful backup,
 as the Google Workspace delegated user. That copy uploads only the sealed
 files and the manifest, records each outcome in `stewardship_backup_upload`,
-and raises `backup_offsite_failed` while the newest attempt has failed. Only
+and raises `backup_offsite_failed` while the newest attempt has failed, while a
+recent older set still has no copy, or when the newest backup has had no
+outcome for six hours. Only
 the uploader reaches Google; the `backup-worker` profile, which reads every
 database row and the whole credentials tree, has
 [no route out](stewardship-backup-runbook.md#no-route-out-for-the-backup-profile).
@@ -163,17 +165,16 @@ applied the same way as one that changes only the image; passwords and the
 broker ACL are generated once and kept, and only the deployment inputs may
 not differ, compared after the recorded document is re-read in memory by the
 running loader so that a newly defaulted field is not an operator change.
-Retargeting does not create what a release newly needs: this release adds a
-SQL login and its password, the backups directory and a baseline table, so a
-deployment provisioned before it is reinstalled under the pre-production
-policy, as the deployment runbook says.
+Retargeting does not create what a release newly needs, such as a SQL login
+with its password or a directory. A site that runs is never reinstalled for
+that: its database changes by forward migrations, under the
+[post-launch schema policy](../specs/stewardship/operations/spec.md#post-launch-schema-policy).
 
 ## Schema
 
 One added table, `stewardship_backup_run`, with its append-only guard and its
 primary key as the only index (the table holds one row per night and both
-readers take the newest); the fresh-install baseline and fingerprint are
-updated under the pre-production policy. No other object changes.
+readers take the newest). The fresh-install baseline and fingerprint include it.
 
 ## Focused validation
 
@@ -185,7 +186,8 @@ updated under the pre-production policy. No other object changes.
   output inside a tree is refused; a set is written sealed, both outputs open
   with the private key, the archive holds the configuration and credentials
   files and no backups, the manifest names sizes and digests and the record
-  matches; retention keeps the newest thirty dated sets and leaves other
+  matches; retention keeps the sets that the
+  [backup runbook](stewardship-backup-runbook.md#retention) names and leaves other
   directories alone; a symlink in a tree, a missing key and a failed dump
   record nothing; the dump step needs `pg_dump`, passes the password only
   through the environment and runs as the backup identity; the console makes

@@ -700,9 +700,11 @@ DESCRIPTIONS = {
     "task_started": _("A background task started running."),
     "task_completed": _("A background task finished running."),
     "fact_drift": _(
-        "Recalculated report totals differed from the stored ones on the "
-        "number of days the detail gives; the stored totals will be rebuilt. "
-        "Nothing needs to be done unless it keeps happening."
+        "The site counted the figures of the response reports again, and they "
+        "differed from the stored ones on the number of days the detail gives. "
+        "No answers are lost, and the figures are made anew with the next "
+        "answer or ParishSoft refresh. Nothing needs to be done unless it "
+        "keeps happening."
     ),
     "delivery_unknown": _(
         "The mail provider did not confirm whether an email was accepted; "
@@ -721,11 +723,11 @@ DESCRIPTIONS = {
     ),
     "web_unhealthy": _(
         "The web server has not answered three health checks in a row, a "
-        "minute apart, so the Admin and Family portals may not be loading. "
-        "Ask the server operator to restart web from the deployment's "
-        "Compose directory (docker compose ... restart web) and to check its "
-        "log. A Recovered entry follows once it has answered for five "
-        "minutes."
+        "minute apart, so the Admin portal and the Family form may not open. "
+        "If one doesn't open, call your IT person: the guide “Stewardship "
+        "launch runbooks”, section “Outside monitor”, step 4, says how to "
+        "read the log of the web server and restart it. A Recovered entry follows once "
+        "it has answered for five minutes."
     ),
     "admin_command_failed": _(
         "An Admin command-line command (pk-admin) failed unexpectedly. The "
@@ -922,6 +924,32 @@ DESCRIPTIONS = {
     "credential_cipher_batch_migrated": _(
         "Stored keys were re-encrypted with the current encryption key."
     ),
+    # The kinds of accounts.auth_incidents.record_incident (#4257).
+    "limiter_unavailable": _(
+        "The site could not count sign-in attempts, so Families could not sign "
+        "in with their code, and nobody could sign in to the Admin portal. The "
+        "links in the emails kept working. Emails may have waited, and go out "
+        "by themselves. An entry follows when it works again. If none does, "
+        "ask your IT person to check that Valkey is running."
+    ),
+    "limiter_state_lost": _(
+        "The site lost its count of failed sign-ins and started a new one, as "
+        "it does after an update or a restart of the server. Everybody can "
+        "sign in as before. Nothing needs to be done, unless there was no "
+        "update or restart: then tell your IT person."
+    ),
+    "admin_abuse": _(
+        "Many tries to sign in to the Admin portal failed within a few "
+        "minutes. The site slows down such tries by itself. Nothing needs to "
+        "be done, unless somebody listed on Users is still refused after "
+        "fifteen minutes."
+    ),
+    "family_abuse": _(
+        "Many tries to sign in as a Family failed within a few minutes. The "
+        "site slows down such tries by itself. Nothing needs to be done, "
+        "unless Families say that their code or the link in their email is "
+        "refused."
+    ),
     "limiter_recovered": _("Sign-in attempt limiting is working again."),
     "admin_timeout": _(
         "A portal user's session (Administrator, Staff or Ministry leader) ended "
@@ -933,11 +961,17 @@ DESCRIPTIONS = {
         "Someone opened a Family link that is not valid (mistyped, expired or "
         "replaced)."
     ),
+    # A sample, five minutes at most, as admin_login_denied is.
+    "family_login_failed": _(
+        "Someone typed a Family code that is not valid. At most one such entry "
+        "is made every five minutes, and it never holds the code."
+    ),
     "family_mac_backfilled": _("Family link checks were prepared for Families."),
     "family_mac_migration_verified": _("Family link checks were verified."),
     "family_logout": _("A Family signed out of the Family form."),
     "family_session_ended": _("A Family's form session ended."),
     "family_submission": _("A Family submitted their response."),
+    "family_test_submission": _("Someone submitted a Family form in Testing mode."),
     "submission_receipt_skipped": _(
         "No receipt email was sent for a submission (for example, the Family "
         "has no email address)."
@@ -1255,6 +1289,7 @@ DESCRIPTIONS = {
 # with the source so a new direct type cannot appear without a sentence.
 DIRECT_AUDIT_TYPES = frozenset(
     {
+        "admin_abuse",
         "admin_login",
         "admin_login_denied",
         "admin_login_refused",
@@ -1274,19 +1309,24 @@ DIRECT_AUDIT_TYPES = frozenset(
         "credential_consumer_acknowledged",
         "credential_key_activated",
         "credential_keys_retired",
+        "family_abuse",
         "family_link_population_extended",
         "family_assisted_login",
         # No longer written (#3710); kept so any stored record stays explained.
         "family_link_rotated",
         "family_login",
+        "family_login_failed",
         "family_logout",
         "family_mac_migration_verified",
         "family_session_ended",
         "family_submission",
+        "family_test_submission",
         "family_tokens_cancelled",
         "family_tokens_preparing",
         "family_tokens_ready",
         "limiter_recovered",
+        "limiter_state_lost",
+        "limiter_unavailable",
         "operator_admin_recovered",
         "operator_reports_converted",
         "operator_users_upgraded",

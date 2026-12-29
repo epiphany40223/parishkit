@@ -16,6 +16,7 @@ from django.utils.translation import gettext_lazy, ngettext
 
 from parishkit.stewardship.jobs.operational_content import (
     AUTOMATION_KINDS,
+    RECOVERED_KINDS,
     RESOLVED_INSTRUCTIONS,
     TITLES,
     IncidentKind,
@@ -97,9 +98,8 @@ FAILURE_TEXT = {
         "The check of the server's disk space could not run."
     ),
     "web_unresponsive": gettext_lazy(
-        "The web server did not answer its health check; ask the server "
-        "operator to restart web from the deployment's Compose directory "
-        "and to check its log."
+        "The web server did not answer its health check. If the site doesn't "
+        "open, call your IT person, who can restart web and read its log."
     ),
     "export_cleanup": gettext_lazy(
         "Removing an expired report download kept failing; use "
@@ -550,8 +550,9 @@ def _recovered(context):
     A kind whose end needs follow-up (``RESOLVED_INSTRUCTIONS``, such as a
     backup key change, which ends when the change is no longer recent, not
     when anyone checked the key) says "ended" with that instruction, never
-    "recovered". Automation notices get no recovery entry (the trigger
-    leaves them out); an old one gets no sentence either.
+    "recovered", unless a check proved its end (``RECOVERED_KINDS``).
+    Automation notices get no recovery entry (the trigger leaves them out);
+    an old one gets no sentence either.
     """
     kind = context.get("incident_kind")
     try:
@@ -562,7 +563,7 @@ def _recovered(context):
         return None
     title = _(TITLES[kind])
     instruction = RESOLVED_INSTRUCTIONS.get(kind)
-    if instruction is None:
+    if instruction is None or kind in RECOVERED_KINDS:
         text = _("Recovered: “%(title)s” has ended") % {"title": title}
     else:
         text = _("Ended: “%(title)s”") % {"title": title}

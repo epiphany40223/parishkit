@@ -222,8 +222,12 @@ service or authorize ingress. A web server that misses three health checks in
 a row, a minute apart, raises the CRITICAL "Web server is not responding"
 alert instead
 ([unresponsive web server](../specs/stewardship/background-processing/spec.md#unresponsive-web-server));
-from the deployment's Compose directory, restart it with `docker compose ...
-restart web` and check its log. A hung probe in the scheduler is cleared by
+restart it, in a root shell, with
+`docker compose -f COMPOSE_FILE -p PROJECT restart web`
+([the two names](stewardship-deployment-runbook.md#commands-and-generated-paths))
+and read its log, as
+[Outside monitor](stewardship-launch-runbooks.md#outside-monitor) describes from
+step 4. A hung probe in the scheduler is cleared by
 restarting the scheduler. See the [Compose service reference](https://docs.docker.com/reference/compose-file/services/).
 
 ## Health, credentials and incidents

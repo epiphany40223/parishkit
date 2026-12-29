@@ -62,7 +62,7 @@ Administrator's current address or operator recovery, the time in the
 parish time zone with the zone named
 ([#967](https://github.com/epiphany40223/parishkit/issues/967)), the
 deployment mode and the event reference, with a fixed instruction to
-acknowledge it on the Admin dashboard. The Python compiler and
+acknowledge it on Home in the Admin portal. The Python compiler and
 `stewardship_security_content_v2` produce the same subject, HTML and text
 byte for byte, and the SQL render matcher admits an outbox render only when
 it equals that recompilation for the message's recipient, sender and

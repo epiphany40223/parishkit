@@ -200,10 +200,12 @@ backup compatibility workflow; successful file replacement does not retire keys.
 Phase 1C now supplies the target-specific process loop and metrics validation,
 plus an operator-only whole-web acknowledgement command. For the supported
 single-container web topology, stop/remove and recreate the complete service
-using `docker compose up --detach --force-recreate web`, then execute
+using `docker compose ... up --detach --force-recreate web`, then execute
 `pk-stewardship acknowledge-credential --config <web-config> --request-id <UUID>`
-inside that service with `docker compose exec -T web`. Preserve the deployment's
-explicit Compose file/project arguments. Do not use `compose run` for this
+inside that service with `docker compose ... exec -T web`. Both run in a root
+shell, and `...` is the deployment's Compose file and project
+([Commands and generated paths](stewardship-deployment-runbook.md#commands-and-generated-paths)).
+Do not use `compose run` for this
 confirmation: its new process namespace has no live service cohort. All workers
 must have completed admission with the replacement loaded. The command refuses
 multi-container replica configurations; no partial service acknowledgement is
@@ -212,7 +214,7 @@ inferred. Provider consumers use the same whole-service proof described below.
 Phase 2 extends the same command to the single-process `worker`, `scheduler`
 and `mail-dispatch` services. Recreate the complete affected service, then run
 `pk-stewardship acknowledge-credential --config <service-config> --request-id <UUID>`
-with `docker compose exec -T <service>`. The command repeats runtime admission
+with `docker compose ... exec -T <service>`. The command repeats runtime admission
 and verifies that the original live process published matching loaded receipts;
 it cannot publish readiness for itself or substitute a newly opened file for
 that proof. The consumer SQL role can acknowledge its required targets but cannot

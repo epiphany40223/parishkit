@@ -39,7 +39,11 @@ from parishkit.stewardship.jobs.operational_storage import (
     record_recovery,
 )
 
-from .earlier_guards import definition_before, words_before_0297
+from .earlier_guards import (
+    definition_before,
+    words_before_0297,
+    words_before_0299,
+)
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES
 from .test_operational_dispatch_postgresql import begin, claim, finish_submission
@@ -56,9 +60,10 @@ CHECK = FROZEN[FROZEN.index("DO $check$") :]
 START = FROZEN.index("SELECT set_config('stewardship.migration_0297_acl'")
 ACL = FROZEN[START : FROZEN.index(";\n\n", START) + 1]
 OLDER_WORDS = words_before_0297()
+WORDS = ("TITLES", "INSTRUCTIONS", "RESOLVED_INSTRUCTIONS")
 # One with a text of its own as it opens and as it ends, one that names System health,
-# one that names System logs, and one of the automation kinds. All four send a message
-# when they end.
+# one that 0299 (#4257) gave a text of its own since, and one of the automation kinds.
+# All four send a message when they end.
 KINDS = (
     IncidentKind.BACKUP_OFFSITE_FAILED,
     IncidentKind.PURGE_INCONSISTENCY,
@@ -77,12 +82,14 @@ def execute(*statements):
 
 @pytest.fixture
 def before_upgrade():
-    """Both functions as the release before has them; the step upgrades."""
+    """Both functions as the release before has them; the step upgrades, and goes on
+    to today's words, which Python has."""
+    newest = [definition_before("9999", name) for name in (CONTENT, MATCHES)]
     execute(*(definition_before("0297", name) for name in (CONTENT, MATCHES)))
     try:
-        yield lambda: execute(FROZEN)
+        yield lambda: execute(FROZEN, *newest)
     finally:
-        execute(*(definition_before("9999", name) for name in (CONTENT, MATCHES)))
+        execute(*newest)
 
 
 @pytest.fixture
@@ -92,10 +99,9 @@ def older_code(monkeypatch):
     @contextmanager
     def older():
         with monkeypatch.context() as patch:
-            for name, words in zip(
-                ("INSTRUCTIONS", "RESOLVED_INSTRUCTIONS"), OLDER_WORDS, strict=True
-            ):
-                patch.setattr(operational_content, name, words)
+            words = (words_before_0299()[0], *OLDER_WORDS)
+            for name, older in zip(WORDS, words, strict=True):
+                patch.setattr(operational_content, name, older)
             yield
 
     return older
@@ -147,7 +153,8 @@ def expected(phase, kinds, words=None):
     """What an alert of each kind says, now or in the ``words`` given."""
     if words is not None:
         return {(kind.value, phase): words[kind] for kind in kinds}
-    page = {kind: operational_content.PAGES[kind][0] for kind in kinds}
+    logs = ("System logs", "")  # The kind without a link.
+    page = {kind: operational_content.PAGES.get(kind, logs)[0] for kind in kinds}
     own, general = (
         (
             operational_content.RESOLVED_INSTRUCTIONS,
@@ -224,6 +231,25 @@ def test_the_release_before_could_send_every_alert_on_this_schema(
         assert send(store) == expected("resolved", KINDS, OLDER_WORDS[1])
 
 
+def takes(notice, content, configuration, *, matches=MATCHES):
+    """The outbox's own answer for one content of this notice."""
+    recipient = "admin@example.org"
+    proposed = content | {
+        "configuration_id": str(configuration),
+        "template_id": None,
+        "sender": "sender@example.org",
+        "reply_to": "reply@example.org",
+        "intended_recipients": [recipient],
+        "routed_recipients": [recipient],
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT {matches}(%s::jsonb,%s,%s,%s,'testing')",
+            [json.dumps(proposed), notice.pk, configuration, recipient],
+        )
+        return cursor.fetchone()[0]
+
+
 def test_the_outbox_takes_both_releases_words_and_no_others(
     routing,  # noqa: F811
     older_code,
@@ -231,25 +257,6 @@ def test_the_outbox_takes_both_releases_words_and_no_others(
     """For every kind, as it opens, comes again and ends."""
     store = routing[0]
     configuration = store.active().version_id
-    recipient = "admin@example.org"
-
-    def takes(notice, content):
-        """The outbox's own answer for one content of this notice."""
-        proposed = content | {
-            "configuration_id": str(configuration),
-            "template_id": None,
-            "sender": "sender@example.org",
-            "reply_to": "reply@example.org",
-            "intended_recipients": [recipient],
-            "routed_recipients": [recipient],
-        }
-        with connection.cursor() as cursor:
-            cursor.execute(
-                f"SELECT {MATCHES}(%s::jsonb,%s,%s,%s,'testing')",
-                [json.dumps(proposed), notice.pk, configuration, recipient],
-            )
-            return cursor.fetchone()[0]
-
     changed = set()
     for kind in IncidentKind:
         fail(kind)
@@ -262,20 +269,24 @@ def test_the_outbox_takes_both_releases_words_and_no_others(
             new = asdict(render_alert(alert))
             with older_code():
                 old = asdict(render_alert(alert))
-            assert takes(notice, new) and takes(notice, old), (kind, notice.phase)
+            for words in (new, old):
+                assert takes(notice, words, configuration), (kind, notice.phase)
             if new == old:
                 # Unchanged words: not the general sentence of the release before.
                 said = new["text"].split("\n\n")[1]
                 general = OLDER_WORDS[0][IncidentKind.SCHEDULER_LAG]
                 wrong = {key: text.replace(said, general) for key, text in new.items()}
-                assert not takes(notice, wrong), (kind, notice.phase)
+                assert not takes(notice, wrong, configuration), kind
                 continue
             changed.add((kind, notice.phase))
-            assert not takes(notice, new | {"html": old["html"]})
-            assert not takes(notice, old | {"html": new["html"]})
-            assert not takes(notice, old | {"text": old["text"] + " private"})
-            for words in (new, old):
-                assert not takes(notice, words | {"subject": "private"})
+            for mixed in (
+                new | {"html": old["html"]},
+                old | {"html": new["html"]},
+                old | {"text": old["text"] + " private"},
+                new | {"subject": "private"},
+                old | {"subject": "private"},
+            ):
+                assert not takes(notice, mixed, configuration)
     assert {(kind, "opened") for kind in KINDS} <= changed
     assert {(kind, "repeated") for kind in KINDS} <= changed
     assert {(kind, "resolved") for kind in KINDS} <= changed

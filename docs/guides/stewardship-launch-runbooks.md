@@ -533,8 +533,9 @@ selects **I opened the newest backup with the kept private key** on the
 stops advancing, and its connection line may read "failing since".
 
 **The system does:** it keeps serving the last successful snapshot, so the
-Family form, reports and staff pages keep working on that data; it retries on
-its scheduled full and fifteen-minute cadence and resolves the incident by itself
+Family form, reports and staff pages keep working on that data; it tries again
+at the next scheduled refresh (**Refresh now** on **Refresh from ParishSoft** tries
+at once) and resolves the incident by itself
 after a successful refresh of the current scope, as the
 [source health guide](stewardship-source-health.md) explains. While a refresh
 failure keeps notifying, overdue-data (`source_stale`) reminders pause, so one

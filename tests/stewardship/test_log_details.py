@@ -228,7 +228,8 @@ def test_a_recovery_names_the_problem_and_how_long_it_lasted():
     }
     text = explain("recovery", context)
     assert text.startswith("Recovered: “Scheduled work is overdue” has ended after")
-    assert "30 min (seen 3 times)." in text
+    # The words of its RESOLVED message follow (#4257).
+    assert "30 min (seen 3 times). Nothing is late any more." in text
     assert "lists the entry that opened it" in text
 
 

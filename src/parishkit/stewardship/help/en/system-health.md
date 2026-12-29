@@ -514,7 +514,7 @@ last message says RESOLVED when it is.
 A few alerts end without a message, after six hours without a new failure:
 
 - “Background task failed”
-- “Storage integrity requires attention”
+- “Report figures did not verify”
 - “System operation requires attention”
 - “A refused email address could not be set aside”
 

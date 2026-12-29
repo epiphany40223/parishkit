@@ -1,44 +1,55 @@
 # Stewardship operational alerts
 
-This increment owns the operational-notification portion of
-[BG-10](../tasks/stewardship/background-processing.md#bg-10-critical-notification-and-service-shutdown),
-following the [Phase 4 order](../plans/stewardship/overall.md#phase-4-production-scheduling-delivery-and-notifications).
-Its source contracts are [critical errors](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)
-and [operational routing](../specs/stewardship/background-processing/spec.md#mode-routing).
-The branch starts at verified PR #49 merge `70797cb2`.
+## Every alert at a glance
 
-## Scope and boundaries
+For the person who is called. An alert's own words say most of this. The title is
+the subject of the email, after the mode and the level. Where the last column says
+nothing else, a last message says RESOLVED; a security notice has none. The commands
+that show and restart a service are in
+[Outside monitor](stewardship-launch-runbooks.md#outside-monitor), step 4.
 
-Deliver a coherent path from bounded incident observations through durable
-deduplication, escalation/recovery and per-Admin email notification. Reuse the
-existing auth incident producer, task/outbox journals,
-exact-role service boundaries and isolated provider transports. Do not create
-a parallel authentication detector or a caller-controlled operational exemption.
+| Alert | What it means | What to do | How it ends |
+| --- | --- | --- | --- |
+| Scheduled work is overdue | Something started late: the emails of a send, or other work such as a report | Open Mail queue. If it says that the mail sender is halted, restart nothing: [mail-provider outage](stewardship-launch-runbooks.md#mail-provider-outage). If Remaining doesn't go down within ten minutes and the page names no pause and no sending limit, see that `worker`, `mail-dispatch` and `scheduler` run. System logs says what was late | After five minutes with nothing late |
+| Sign-in rate limiter unavailable | Valkey doesn't answer. Family codes and new Admin sign-ins are refused; links in emails and people already signed in go on. Emails may wait, and then go out by themselves | See that `valkey` runs, and read its log. The alert itself goes through Valkey, so it often comes when this is over | At the first check that Valkey answers |
+| Sign-in rate limiter state was lost | Valkey was restarted or emptied, usual after an update. Everybody can sign in | Nothing, unless there was no update or restart | After five healthy minutes |
+| Sustained Admin sign-in abuse | Many Admin sign-ins failed for three periods of five minutes. The site slows them down | Nothing, unless somebody listed on Users is still refused after fifteen minutes | After five quiet minutes |
+| Sustained Family sign-in abuse | The same for Family codes and links | Nothing, unless Families say that their code or link is refused: a refused link counts too | After five quiet minutes |
+| Stewardship is not working after an update | An update failed and left the site down. The server sends this, not the site | [On a server with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater), at once. Start nothing by hand before that | When the site runs again. No message says so |
+| Web server is not responding | Three health checks in a row failed. The site may not open | [Outside monitor](stewardship-launch-runbooks.md#outside-monitor), from step 4 | After five good minutes |
+| Email sending failed | The mail service refused, or didn't answer | System health, Mail tile; [mail provider failures](stewardship-launch-runbooks.md#mail-provider-outage) | When the mail service accepts email again |
+| Preparing mail after going live failed | Nothing goes out until it is done | Production activation: Retry | When the mail is prepared |
+| Email of a send failed before it was sent | At least one email needs a person | Sent mail: Try again now | When none waits for a person |
+| A refused email address could not be set aside | Later emails still go to that address | System health, Mail tile | After six quiet hours, without a message |
+| Parish data refresh failed | The site goes on with the data it has | [ParishSoft outage](stewardship-launch-runbooks.md#parishsoft-outage), once the emails to Families are sent | With the next good refresh |
+| Parish data refresh is overdue | The same: the data gets older | The same | With the next good refresh |
+| Unexpected parish data loss | A refresh would have removed too much, and was refused | System health, ParishSoft refresh tile | With the next good refresh |
+| Parish data organization mismatch | The key or the settings name another organization | Check with the parish first. System health, ParishSoft refresh tile | With the next good refresh |
+| A ParishSoft refresh left fewer Families in the campaign | The Families that are gone get no email and can't sign in | Look in ParishSoft. If it is a mistake, put them back, then Refresh now | When most are back, or after a week, without a message |
+| Parish data cleanup keeps failing | Old copies stay, and the database grows | Read the log of `worker` | When the cleanup works |
+| A response from a Family was not saved in full | A Family pressed Submit, and the system failed | System health, Version and services tile, at once | When each has submitted, or somebody acknowledged it, or after a day |
+| Required backup is overdue | The newest changes are in no backup | Check the backup schedule: [backup runbook](stewardship-backup-runbook.md) | With the next backup |
+| Off-site backup copy failed | A recent backup has no copy off the server | Off-site backups (Google Drive): Test access; then the log of the backup run | When the copy is there, a newer backup waits for its copy, or copies are turned off |
+| Backup encryption key changed | The last backup was sealed with another key | If nobody planned that, open the newest backup with each kept private key | When somebody confirms it on Backup encryption key, or after two days, without a message |
+| Backup refused: no usable backup encryption key | No backup is made | Install the parish's public key again | With the next finished backup |
+| The server disk is filling up | A full disk stops the site | Free some space, or enlarge the disk | When there is room again |
+| The server clock was set back | It went back by more than five minutes | [The steps below](#the-server-clock-was-set-back) | When the clock has caught up |
+| The server could not update Stewardship | An update failed, or can't be installed | Home, last line | When the server no longer reports it |
+| The server may have stopped looking for updates | It has not reported for too long | Home, last line | When the server reports again |
+| Background task failed | Work behind the scenes; the Family form goes on | Background work, the failed tasks: Retry, or the cause on the task's page | After six quiet hours, without a message |
+| Report figures did not verify | Report figures differed when they were counted again. No answers are lost, and the figures are made anew with the next answer or refresh | Nothing, unless it comes again: [fact verification](stewardship-fact-verification.md) | After six quiet hours, without a message |
+| System operation requires attention | A critical entry that has no alert of its own | System logs | After six quiet hours, without a message |
+| Campaign preparation cleanup failed | Going live stopped before it was confirmed | Go live: Retry or Stop | When the cleanup is done, or going live was stopped |
+| An automation session was approved | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |
+| An automation session took an irreversible action | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |
+| An automation session changed user access, integration keys or notification settings | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |
+| An automation session was refused | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |
+| Administrator added to an exact address | [Security notice](stewardship-security-event-mail.md): somebody changed this in the Admin portal | If nobody planned it, undo it. Acknowledge it on Home | It stays on Home until it is acknowledged |
+| Hosted-domain rule created | [Security notice](stewardship-security-event-mail.md): somebody changed this in the Admin portal | If nobody planned it, undo it. Acknowledge it on Home | It stays on Home until it is acknowledged |
+| Staff added to a hosted-domain rule | [Security notice](stewardship-security-event-mail.md): somebody changed this in the Admin portal | If nobody planned it, undo it. Acknowledge it on Home | It stays on Home until it is acknowledged |
+| Backup encryption key replaced | [Security notice](stewardship-security-event-mail.md): somebody changed this in the Admin portal | If nobody planned it, undo it. Acknowledge it on Home | It stays on Home until it is acknowledged |
 
-Operational notifications bypass campaign Testing rerouting, not authorization
-or durable delivery evidence. Current exact Admin recipients must be rechecked;
-Staff and Ministry leaders do not become operational recipients by implication.
-Fixed content identifies deployment mode and excludes Family/Member information,
-credentials, free-text submissions and access links. Email delivery failure must
-not recursively allocate email-failure notifications. Unknown external outcomes
-must not become automatic resends.
-
-Audit existing stop-event, bounded-drain, lease and recovery behavior before
-adding shutdown mechanisms or marking BG-10.04/.05 complete. Later publication,
-backup, restore and purge producers remain with their owning phases; defining
-a closed incident kind does not enable those workflows. No historical upgrade
-compatibility or retained-development-database changes belong here.
-
-At the email-dispatch checkpoint, the increment is split at its independently
-testable incident-to-email boundary to keep review cost bounded. Optional Slack
-has a closed transport and current-channel reader here, but no runtime submission
-owner. The next increment must complete Slack outcome ownership, remaining
-current-phase health producers and notification/shutdown acceptance before
-advancing to ADM-05 or Gate 3. This is a delivery boundary, not removal of any
-BG-10 acceptance criterion; all BG-10 task checkboxes remain open.
-
-Gate 3 has not passed. Use fake/disposable transports only; no real provider
-delivery, deployment or release is authorized by this increment.
+Nothing raises these yet: “Database unavailable”; “Background worker unavailable”; “Parish data publication is uncertain”; “Campaign purge is inconsistent”; “Campaign purge cleanup failed”.
 
 ## Automation incident kinds
 
@@ -201,6 +212,50 @@ category on a reviewed event, and never opens an incident or sends mail:
   worker found the server's clock more than five minutes behind the last task
   that ended. `elapsed_seconds` is by how much. One line for each
   [alert](#the-server-clock-was-set-back).
+
+## How this was built
+
+From here on, this guide is the record of the work.
+
+This increment owns the operational-notification portion of
+[BG-10](../tasks/stewardship/background-processing.md#bg-10-critical-notification-and-service-shutdown),
+following the [Phase 4 order](../plans/stewardship/overall.md#phase-4-production-scheduling-delivery-and-notifications).
+Its source contracts are [critical errors](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)
+and [operational routing](../specs/stewardship/background-processing/spec.md#mode-routing).
+The branch starts at verified PR #49 merge `70797cb2`.
+
+## Scope and boundaries
+
+Deliver a coherent path from bounded incident observations through durable
+deduplication, escalation/recovery and per-Admin email notification. Reuse the
+existing auth incident producer, task/outbox journals,
+exact-role service boundaries and isolated provider transports. Do not create
+a parallel authentication detector or a caller-controlled operational exemption.
+
+Operational notifications bypass campaign Testing rerouting, not authorization
+or durable delivery evidence. Current exact Admin recipients must be rechecked;
+Staff and Ministry leaders do not become operational recipients by implication.
+Fixed content identifies deployment mode and excludes Family/Member information,
+credentials, free-text submissions and access links. Email delivery failure must
+not recursively allocate email-failure notifications. Unknown external outcomes
+must not become automatic resends.
+
+Audit existing stop-event, bounded-drain, lease and recovery behavior before
+adding shutdown mechanisms or marking BG-10.04/.05 complete. Later publication,
+backup, restore and purge producers remain with their owning phases; defining
+a closed incident kind does not enable those workflows. No historical upgrade
+compatibility or retained-development-database changes belong here.
+
+At the email-dispatch checkpoint, the increment is split at its independently
+testable incident-to-email boundary to keep review cost bounded. Optional Slack
+has a closed transport and current-channel reader here, but no runtime submission
+owner. The next increment must complete Slack outcome ownership, remaining
+current-phase health producers and notification/shutdown acceptance before
+advancing to ADM-05 or Gate 3. This is a delivery boundary, not removal of any
+BG-10 acceptance criterion; all BG-10 task checkboxes remain open.
+
+Gate 3 has not passed. Use fake/disposable transports only; no real provider
+delivery, deployment or release is authorized by this increment.
 
 ## Checkpoints
 

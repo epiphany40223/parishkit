@@ -80,6 +80,10 @@ BEGIN
       WHERE configuration_id=configuration AND kind='email';
     IF email IS NULL OR address IS NULL THEN RETURN false; END IF;
     content:=stewardship_security_content_v2(event,deployment_mode,configuration);
+    -- As for an operational alert: the words of a release before 0299.
+    IF proposed->>'text' IS DISTINCT FROM content->>'text' THEN
+      content:=replace(content::text,'on Home in the Admin portal','on the Admin dashboard')::jsonb;
+    END IF;
     RETURN (proposed->>'configuration_id')::uuid=configuration
       AND proposed->>'template_id' IS NULL
       AND proposed->>'sender'=email->>'sender'
