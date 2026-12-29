@@ -16792,7 +16792,7 @@ outcome, and the kind is read from that outcome, never guessed:
   was definitely not sent and is a failed delivery. The usual cause is a credential, delegation or
   configuration fault.
 - **Fault once `DATA` was sent** (for example an unexpected reply to
-  `DATA`, or a protocol or TLS failure while waiting for one): Gmail may
+  `DATA`, or a protocol failure while waiting for one): Gmail may
   have accepted the message, so it is `delivery_unknown` and is never
   retried automatically.
 

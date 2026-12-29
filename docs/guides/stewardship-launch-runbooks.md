@@ -337,7 +337,13 @@ invitations, reminders, receipts and reports stay queued (`pending` or
 then one message is sent as a probe; a healthy result resumes sending and
 resolves the incident, and another failure pauses again at once. Unavailable
 results do not use up a message's five provider attempts, so a long outage
-fails no message (unless it lasts 7 days). A systemic failure (a
+fails no message (unless it lasts 7 days). A message whose sending process had
+to be stopped before `DATA`, for example because the server could not look up
+Google's address, counts as such a result too
+([#4267](https://github.com/epiphany40223/parishkit/issues/4267)). So does a
+secure connection that fails, for example because a router answers in Google's
+place with its own certificate, or the server's clock is far off.
+A systemic failure (a
 configuration or credential fault that waiting cannot fix) instead stops
 campaign sending until `mail-dispatch` restarts or the halt is cleared. A
 message that met a
@@ -360,7 +366,25 @@ halts sending too; its
    them and whether they are synchronized. With a wrong clock Google refuses a
    good key ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
    Usually that only pauses sending, which goes on by itself once the clock is
-   right, and the `mail-dispatch` log has `google_refused_for_clock`. Then check
+   right, and the `mail-dispatch` log has `google_refused_for_clock`. If that log
+   has `google_tls_failed` instead, the secure connection to Google failed. With
+   the clock right, see on the server which certificate is presented:
+
+   ```sh
+   openssl s_client -connect smtp-relay.gmail.com:465 -servername smtp-relay.gmail.com </dev/null | openssl x509 -noout -issuer -dates
+   openssl s_client -connect oauth2.googleapis.com:443 -servername oauth2.googleapis.com </dev/null | openssl x509 -noout -issuer -dates
+   ```
+
+   Google's own names Google Trust Services as the issuer.
+   - Another issuer: a firewall or router answers in Google's place. Exempt both
+     addresses from its inspection of secure traffic, or sign in to the
+     network's own page if it shows one.
+   - No certificate: something blocks the connection or answers without a secure
+     one. Look at the firewall and the internet connection.
+   - Google's, and its dates are right: the site's own list of authorities may be
+     out of date. Update the site.
+
+   Sending then goes on by itself; replace no key. Otherwise check
    the provider's own status and the Workspace admin console for the
    delegated mailbox (suspended account, revoked delegation, quota) and
    for the SMTP relay rule Stewardship sends through: turned on at the
@@ -1228,7 +1252,8 @@ five minutes, in up to about 13. The answer never says which part it is,
 because anyone can read it.
 
 It says nothing of mail that Google limits, a refused email that halts nothing,
-mail that waits after an outage, mail that a person paused, a halt in Testing,
+mail that waits after an outage (also one that lasts, such as a firewall that
+answers with its own certificate), mail that a person paused, a halt in Testing,
 a single task that hangs or a failed ParishSoft refresh. Those are on System
 health or in the alerts.
 
@@ -1247,8 +1272,8 @@ put the database on another path, this address judges no disk at all. A small
 disk that holds only the reports or the uploaded files is judged like any
 other, so keep more than 4 GB free on it.
 
-On the day of a send, also watch the campaign's send progress: `ok` means that
-the services run, not that emails arrive.
+On the day of a send, also watch the campaign's send progress and **Mail** on
+System health: `ok` means that the services run, not that emails arrive.
 
 **During an update.** The site stops its background work, and then its pages,
 while it updates. An ordinary update is usually over before the monitor has

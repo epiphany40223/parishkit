@@ -123,7 +123,8 @@ def test_malformed_reply_is_unknown_not_retryable(monkeypatch, output):
     ],
 )
 def test_missing_helper_and_lost_acknowledgement_differ(monkeypatch, transport, status):
-    """Only a proven helper-launch failure can become a safe ordinary retry."""
+    """Only proof that nothing was sent (the helper never started, or ended
+    before DATA) can become a safe ordinary retry."""
     monkeypatch.setattr(
         "parishkit.stewardship.family_delivery_process._submit_private",
         lambda *args, **kwargs: transport,

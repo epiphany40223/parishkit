@@ -4,6 +4,7 @@ import json
 import logging
 import sys
 
+from .data_report import report_data
 from .digest_delivery import DigestDeliveryMail, deliver_digest
 from .family_delivery_process import MAX_DIGEST_INPUT
 from .family_delivery_worker import decode_envelope
@@ -28,6 +29,7 @@ def main():
             profile=profile,
             redirect=redirect,
             ehlo_name=ehlo_name,
+            before_data=report_data,
         )
         sys.stdout.write(
             json.dumps(result.wire_payload(), separators=(",", ":")) + "\n"

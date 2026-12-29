@@ -161,6 +161,7 @@ def deliver_digest(
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
+    before_data=None,
 ):
     """Use identical DATA certainty semantics without weakening Family mail input."""
     settings = delivery_settings(settings)
@@ -177,4 +178,5 @@ def deliver_digest(
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
+        before_data=before_data,
     )

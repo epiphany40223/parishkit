@@ -13,9 +13,11 @@ import os
 import select
 import sys
 import time
+from functools import partial
 
 from .accounts.integration_candidates import _object
 from .accounts.key_files import MAX_FILE_BYTES
+from .data_report import report_data
 from .family_delivery import (
     FamilyDeliveryMail,
     SmtpSession,
@@ -183,9 +185,11 @@ def serve(
     For each request the helper first writes ``started <seq>`` and flushes it,
     and only then submits the message. The parent therefore knows that a
     helper which ended before that line never began the submission (the
-    message is definitely unsent and safe to hand to a fresh helper), while
-    one that ended after it may have (delivery unknown). The result line
-    carries the same sequence number, so it can never be taken for another
+    message is definitely unsent and safe to hand to a fresh helper). Just
+    before the message can leave it writes ``data <seq>`` (``data_report``,
+    #4267): one that ended without that line left it definitely unsent too,
+    while one that ended after it may have sent it (delivery unknown). Each
+    line carries the sequence number, so it can never be taken for another
     message's. Only one request is ever in flight: the parent writes the next
     only after reading this one's result, so a parent that dies leaves at
     most the current message running, and the helper then reads EOF and
@@ -210,7 +214,10 @@ def serve(
             seq, mail = decode_session_request(line, settings, mail_class)
             output.write(b"started %d\n" % seq)
             output.flush()
-            result = session.deliver(mail)
+            result = session.deliver(
+                mail,
+                before_data=partial(report_data, output, b"data %d\n" % seq),
+            )
             output.write(
                 json.dumps(
                     {"seq": seq, "result": result.wire_payload()},
@@ -243,6 +250,7 @@ def main():
             profile=profile,
             redirect=redirect,
             ehlo_name=ehlo_name,
+            before_data=report_data,
         )
         sys.stdout.write(
             json.dumps(result.wire_payload(), separators=(",", ":")) + "\n"

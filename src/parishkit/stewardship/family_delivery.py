@@ -28,6 +28,7 @@ from parishkit.google.auth import refused_credential, refused_request_times
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.policy_schema import normalized_email
 from .automatic_mail import ask_for_no_automatic_reply
+from .data_report import DataReportFailed
 from .jobs.outbox_validation import mailbox, recipients
 from .mail_catcher import (
     MailTransport,
@@ -473,7 +474,16 @@ def _reply(value):
     return value[0]
 
 
-def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
+def _submit(
+    smtp,
+    mail,
+    sender_name="",
+    marks=None,
+    *,
+    to=None,
+    redirect=None,
+    before_data=None,
+):
     """Preserve per-address refusals across DATA failure without resending a Family.
 
     Explicit MAIL/RCPT staging distinguishes pre-DATA connection loss (definitely
@@ -499,6 +509,10 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
     When no address took the email, a refusal that speaks of the email or its
     sender, here or at DATA, is also named by its code (``refused``, #3744):
     the caller halts a send that gets it for one Family after another.
+
+    ``before_data`` tells the helper's parent that the email may leave now
+    (``data_report``, #4267). It runs right before ``DATA``; when it fails,
+    ``DataReportFailed`` passes through and nothing is sent.
     """
     count = len(mail.recipients)
     to = mail.recipients if to is None else tuple(to)
@@ -589,6 +603,8 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
                 else FamilyDeliveryStatus.PERMANENT,
                 refused=refusals[0] if refusals else None,
             )
+        if before_data is not None:
+            before_data()
         uncertain = True
         if marks is not None:
             marks["data"] = time.monotonic()
@@ -626,6 +642,8 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
                     refused=message_refusal(reply, stage="data"),
                 )
         return result(FamilyDeliveryStatus.UNKNOWN, ProviderHealth.SYSTEMIC)
+    except DataReportFailed:
+        raise
     except Exception as error:
         if uncertain:
             fault = _connection_failure(error)
@@ -645,6 +663,7 @@ def deliver_family(
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
+    before_data=None,
 ):
     """Perform exactly one fixed-endpoint submission; never log private errors.
 
@@ -652,7 +671,8 @@ def deliver_family(
     Authentication/configuration failures are systemic, not address refusals.
     ``profile`` is the deployment profile the request named; it selects the
     transport together with the installed document (see ``SmtpSession``).
-    ``ehlo_name`` is the name the request gave for the SMTP relay's EHLO.
+    ``ehlo_name`` is the name the request gave for the SMTP relay's EHLO;
+    ``before_data`` is the helper's report to its parent (``_submit``).
     """
     settings = delivery_settings(settings)
     if not isinstance(mail, FamilyDeliveryMail) or any(
@@ -668,6 +688,7 @@ def deliver_family(
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
+        before_data=before_data,
     )
 
 
@@ -681,6 +702,7 @@ def _deliver_validated(
     session_factory,
     redirect=None,
     ehlo_name=None,
+    before_data=None,
 ):
     """Share SMTP effects only after a compiled mail adapter validates its contract.
 
@@ -698,7 +720,7 @@ def _deliver_validated(
         redirect=redirect,
     )
     try:
-        return session.deliver(mail)
+        return session.deliver(mail, before_data=before_data)
     finally:
         session.close()
 
@@ -773,7 +795,7 @@ class SmtpSession:
         self.opened_at = 0.0
         self.stats = {}
 
-    def deliver(self, mail):
+    def deliver(self, mail, *, before_data=None):
         """Submit one validated mail, reusing the open connection when it is fresh.
 
         The result carries statistics. Phase times, in milliseconds, appear
@@ -788,6 +810,10 @@ class SmtpSession:
         cap_age, stale) and ``conn_end`` why it ended after it
         (non_accepted, connect_failed, token_failed). The caps in effect
         are recorded too.
+
+        ``before_data`` is called before each ``DATA`` (``_submit``). A
+        message has at most one: a fresh connection is only tried for one
+        that never got that far.
         """
         started = self.began = time.monotonic()
         stats = self.stats = {
@@ -806,7 +832,7 @@ class SmtpSession:
         reused = self.smtp is not None
         if reused:
             stats["conn_age_ms"] = elapsed_ms(self.opened_at, started)
-        result = self._attempt(mail)
+        result = self._attempt(mail, before_data)
         if reused and result.status is FamilyDeliveryStatus.UNAVAILABLE:
             # Nothing was sent on the stale connection; try a fresh one once.
             # The retry's connection is new: forget the old one's age, number
@@ -816,7 +842,7 @@ class SmtpSession:
             for key in ("conn_age_ms", "conn_seq", "conn_index"):
                 stats.pop(key, None)
             self.drop()
-            result = self._attempt(mail)
+            result = self._attempt(mail, before_data)
         stats["conn_reused"] = reused
         if result.status is FamilyDeliveryStatus.ACCEPTED:
             self.sent += 1
@@ -843,7 +869,7 @@ class SmtpSession:
         """Add ``milliseconds`` to this message's ``key`` phase time."""
         self.stats[key] = self.stats.get(key, 0) + milliseconds
 
-    def _attempt(self, mail):
+    def _attempt(self, mail, before_data):
         """Route the envelope, open a connection when none is kept, then send.
 
         The transport and the envelope are settled before anything is
@@ -882,6 +908,7 @@ class SmtpSession:
                 marks,
                 to=to,
                 redirect=self.redirect,
+                before_data=before_data,
             )
         finally:
             # MAIL/RCPT run until DATA starts (or the transaction ends).
@@ -898,13 +925,15 @@ class SmtpSession:
 
         Only an answer that names a fault of the key or its permissions
         (``refused_credential``) or a malformed key file is SYSTEMIC. Any other
-        odd answer is Google being away for a moment, so UNAVAILABLE (#4105);
+        odd answer is Google being away for a moment, so UNAVAILABLE (#4105),
+        and so is a TLS fault, even an unverifiable certificate (#4267);
         three in a row raise the outage's alert. No SMTP command has been sent
         yet, so the email is certainly unsent.
         A request refused for its times is UNAVAILABLE too (#4066): this
         server's clock is wrong, not the key, and sending goes on by itself
         once it is right. The statistic ``clock_refused`` says so to the
-        parent, which logs it; the outage's own alert tells the Administrators.
+        parent, which logs it, as ``tls_failed`` says a TLS fault; the outage's
+        own alert tells the Administrators.
         """
         if self.credentials is not None and not _expiring(self.credentials):
             return None
@@ -922,15 +951,14 @@ class SmtpSession:
             with self.session_factory() as session:
                 self.credentials = _credentials(self.value, self.settings, session)
             return None
-        except (ssl.SSLError, requests.exceptions.SSLError) as error:
-            return FamilyDeliveryResult(_tls_failure(error), count)
         except (
-            OSError,
+            OSError,  # Any TLS fault too: see ``_connection_failure``.
             requests.RequestException,
             TransportError,
             CredentialValidationUnavailable,
             OddProviderAnswer,
-        ):
+        ) as error:
+            self._note_tls(error)
             return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
         except RefreshError as error:
             if refused_request_times(error):
@@ -945,6 +973,11 @@ class SmtpSession:
             # A key file that can't be read or a defect here, never an answer:
             # ``require_token_answer`` and ``CheckSession`` name those.
             return FamilyDeliveryResult(FamilyDeliveryStatus.SYSTEMIC, count)
+
+    def _note_tls(self, error):
+        """Say in the statistics that a TLS fault is why there is no connection."""
+        if _tls_fault(error):
+            self.stats["tls_failed"] = True
 
     def _connect(self, count, transport):
         """Open and authenticate one connection, or return why it failed.
@@ -1003,6 +1036,7 @@ class SmtpSession:
         except Exception as error:
             if phase is not None:
                 self._add(phase, elapsed_ms(started))
+            self._note_tls(error)
             kind = _limit_error(error)
             failure = (
                 _limited_result(kind, count)
@@ -1071,10 +1105,31 @@ def _handshake_failure(code):
     )
 
 
+def _tls_fault(error):
+    """Whether ``error`` is a TLS fault or was raised because of one.
+
+    requests, google-auth and smtplib each raise an error of their own for it.
+    """
+    for _ in range(16):
+        if error is None:
+            break
+        if isinstance(error, (ssl.SSLError, requests.exceptions.SSLError)):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
 def _connection_failure(error):
-    """Separate temporary shared outages from deterministic TLS/protocol faults."""
-    if isinstance(error, ssl.SSLError):
-        return _tls_failure(error)
+    """Separate shared outages from faults that waiting cannot fix.
+
+    Every TLS fault is an outage (#4267), an unverifiable certificate too.
+    Something else answers in Google's place, such as a router, the server's
+    clock is far off, or the list of authorities is out of date. A person may
+    have to correct that, and the alert at the third in a row calls one. But
+    clearing a halt would cure none of it, and sending can go on by itself once
+    the cause is gone. Whether the email may have left is not decided here.
+    ``ssl.SSLError`` is an ``OSError``.
+    """
     if isinstance(error, smtplib.SMTPResponseException):
         return (
             _handshake_failure(error.smtp_code)
@@ -1084,33 +1139,3 @@ def _connection_failure(error):
     if isinstance(error, (smtplib.SMTPServerDisconnected, OSError)):
         return FamilyDeliveryStatus.UNAVAILABLE
     return FamilyDeliveryStatus.SYSTEMIC
-
-
-def _tls_failure(error):
-    """Inspect bounded typed exception causes, never provider response text.
-
-    Requests wraps urllib3 errors, whose reason/args retain the original SSL
-    exception. An EOF/closed/syscall interruption is temporary; certificate or
-    unclassified TLS protocol faults remain systemic. Cycles are harmless.
-    """
-    pending, seen, temporary = [error], set(), False
-    for _ in range(32):
-        if not pending:
-            break
-        current = pending.pop()
-        if not isinstance(current, BaseException) or id(current) in seen:
-            continue
-        seen.add(id(current))
-        if isinstance(current, ssl.SSLCertVerificationError):
-            return FamilyDeliveryStatus.SYSTEMIC
-        if isinstance(
-            current, (ssl.SSLEOFError, ssl.SSLZeroReturnError, ssl.SSLSyscallError)
-        ):
-            temporary = True
-        pending.extend(current.args[:8])
-        pending.extend(
-            (current.__cause__, current.__context__, getattr(current, "reason", None))
-        )
-    return (
-        FamilyDeliveryStatus.UNAVAILABLE if temporary else FamilyDeliveryStatus.SYSTEMIC
-    )

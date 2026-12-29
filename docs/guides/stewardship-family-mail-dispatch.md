@@ -32,8 +32,15 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   only; this provider has no assumed idempotent-send or status-query contract.
 - A finite private helper receives credentials and resolved content through
   anonymous pipes. It emits only a closed result and recipient positions,
-  never addresses, provider prose, tokens or keys. Missing/malformed/late
-  acknowledgements remain uncertain. A result the helper has finished is
+  never addresses, provider prose, tokens or keys. Before that it writes
+  one `data` line, flushed right before `DATA`
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267),
+  `data_report`). A helper that is gone, with its pipe read to the end and no
+  `data` line in it, sent nothing: an outage, retried as any other. So an
+  email whose helper always ends before that line is tried for up to seven
+  days, and the log's `helper_timed_out` entries show a hang. After
+  that line, or with a malformed one, a missing or late result remains
+  uncertain. A result the helper has finished is
   kept, even when the worker's lease check waited past the deadline or
   failed afterwards; settling it still rechecks ownership. The lease check
   never blocks for long: the worker's own lock and each of its few database
@@ -46,19 +53,22 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   consecutive messages, while each message keeps its own Task, committed
   submitting state, deadline and settled outcome. The helper writes a
   `started` line before each submission. A helper that ends before that line
-  never began the message, which is then handed once to a fresh helper. After
-  that line, a lost helper or a mismatched result is delivery unknown and is
-  never resent. A connection Gmail closed while idle is replaced before DATA,
-  and the message is sent once. Any fault retires the connection, and a
+  never began the message, which is then handed once to a fresh helper. One
+  that ends after it but before the `data` line leaves the message definitely
+  unsent (UNAVAILABLE). After the `data` line, a lost helper is delivery
+  unknown and is never resent, and so is a mismatched line at any time. A
+  connection Gmail closed while idle is replaced before DATA, and the message
+  is sent once. Any fault retires the connection, and a
   provider fault retires the helper. Helpers are rotated after 100 messages,
   10 minutes or 60 seconds idle. The
   [design comment](https://github.com/epiphany40223/parishkit/issues/284#issuecomment-5896798635)
   has the full reasoning. Digests keep one-message helpers. Replacing a
   helper never waits: it gets EOF and is reaped later, and one that has not
   exited two seconds later is killed and logged as `helper_timed_out`. A
-  deadline kill before the `started` line leaves the message definitely
+  deadline kill before the `data` line leaves the message definitely
   unsent (an ordinary retry); a result that fully arrived before the kill
-  is kept.
+  is kept. Only a kill that was reaped counts, and only after the pipe is read
+  to its end: the line may still have been in it at the deadline.
 - The transport has an operator fallback to one helper per message; see
   [Falling back to one helper per message](#falling-back-to-one-helper-per-message).
 - Gmail's own sending limits are recognized by the enhanced status code that
@@ -192,7 +202,8 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
 - Observed outcomes settle independently of subsequent lifecycle/configuration
   changes. Terminal outbox transitions scrub message substitutions; uncertainty
   retains them and blocks automatic resend. Task abandonment plus elapsed
-  provider deadline is uncertainty, not proof of non-acceptance.
+  provider deadline is uncertainty, not proof of non-acceptance: nobody is left
+  who could read the helper's `data` line.
 - Shared temporary token/connection/handshake failures retain a definite-unsent
   retry outcome and impose a 60-second process-wide new-send cooldown. Such
   an outage result is not the message's fault, so it is left out of the
@@ -211,9 +222,11 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   [#4066](https://github.com/epiphany40223/parishkit/issues/4066)), and so is any
   other answer of Google's token address that doesn't name a fault of the key or
   its permissions, such as a web page or a 403 for the rate
-  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). Deterministic shared
-  TLS/configuration/protocol faults (SYSTEMIC) stop the run immediately and
-  stay stopped until the mail worker restarts or an Administrator clears the
+  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). So is every
+  TLS fault, an unverifiable certificate too, of the token address or the relay
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+  Deterministic shared configuration/protocol faults (SYSTEMIC) stop the run
+  immediately and stay stopped until the mail worker restarts or an Administrator clears the
   halt, since waiting cannot fix them.
   The pause is process-local; the stop is container-wide, shared through a
   marker file (see [two mail consumers](#two-mail-consumers)). The durable
@@ -234,9 +247,9 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
 - Delivery certainty and provider health are separate closed values in the
   private IPC and SQL evidence. A DATA connection fault can be both uncertain
   delivery and an unhealthy provider; it never becomes a safe resend. Earlier
-  exact RCPT refusals survive a subsequent shared fault. Temporary TLS EOF,
-  closed-connection and syscall failures use cooldown; certificate/protocol
-  faults stop the run. Local helper-launch failures also use shared cooldown.
+  exact RCPT refusals survive a subsequent shared fault. TLS faults of every
+  kind and closed connections use cooldown; SMTP protocol faults stop the
+  run. Local helper-launch failures also use shared cooldown.
 - Without SMTPUTF8, an unsupported Family address fails only that Family's
   message, with no fabricated RCPT refusal. The adapter does not silently remove
   a configured recipient to deliver an ASCII subset. The next Admin resolution
@@ -383,7 +396,7 @@ The processes share what must be shared and keep the rest per process:
   connecting, signing in, or naming the sender and recipients) means the
   message was definitely not sent: it becomes a failed delivery, and an
   Admin retry after the fault is fixed is safe. Once `DATA` has been sent,
-  a fault (for example an unexpected reply to `DATA`, or a protocol or TLS
+  a fault (for example an unexpected reply to `DATA`, or a protocol
   failure while waiting for one) means Gmail may have accepted the message:
   it becomes `delivery_unknown`, is never retried automatically, and is
   settled with evidence as the launch runbooks'

@@ -19,6 +19,7 @@ from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.readiness_delivery_process import submit_sample
 from parishkit.stewardship.storage import StorageInvariantError
 
+from .delivery_results import helper_seconds
 from .sessions import database_now
 from .setup_delivery_models import SetupMailDelivery
 from .setup_mail import TASK_TYPE, begin_submission, finish_submission, live
@@ -187,15 +188,15 @@ def _execute(execution):
         mail, deadline = begin_submission(row.pk, execution.claim)
         submitted = True
         with work_transaction():
-            remaining = (deadline - database_now()).total_seconds()
+            seconds = helper_seconds((deadline - database_now()).total_seconds())
         connections.close_all()
         outcome = DeliveryOutcome.UNKNOWN
-        if remaining > 0:
+        if seconds > 0:
             outcome = submit_sample(
                 candidate.value,
                 settings,
                 mail,
-                seconds=min(30, remaining),
+                seconds=seconds,
                 check=lambda: _check(execution),
             )
     except Exception:

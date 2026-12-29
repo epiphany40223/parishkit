@@ -61,7 +61,8 @@ MAX_DIGEST_INPUT = MAX_WEEKLY_INPUT + 5 * 2 * MAX_CHART_BYTES
 
 
 def submit_family(value, settings, mail, *, seconds, check, session=None):
-    """Missing or malformed acknowledgement is never proof of non-acceptance.
+    """A malformed acknowledgement is never proof of non-acceptance; neither is
+    a missing one, unless the helper ended before ``DATA`` (``data_report``).
 
     With ``session`` (a FamilyMailSession) the message goes to that batch's
     long-lived helper (#284); without it, to a one-message helper.
@@ -227,16 +228,25 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             decode=decode,
         )
     if isinstance(result, FamilyDeliveryResult):
-        if (result.stats or {}).get("clock_refused"):
-            _log_clock_refusal()
+        for statistic, cause in LOGGED_CAUSES.items():
+            if (result.stats or {}).get(statistic):
+                _log_cause(cause)
         return result
     if result is DeliveryOutcome.NOT_SENT:
         return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
     return unknown
 
 
-def _log_clock_refusal():
-    """Say in the process log that this server's clock stops its email (#4066).
+# The causes of an outage that the helper's statistics name: this server's clock
+# (#4066) and a TLS fault, such as a router's certificate (#4267).
+LOGGED_CAUSES = {
+    "clock_refused": FailureKind.GOOGLE_CLOCK,
+    "tls_failed": FailureKind.GOOGLE_TLS,
+}
+
+
+def _log_cause(cause):
+    """Say in the process log, once for each email, why this outage stops it.
 
     The stored outcome and its alert read as any mail outage, so this line is
     what names the cause. Logging never changes an outcome.
@@ -246,7 +256,7 @@ def _log_clock_refusal():
             LogEvent.MAIL_PROVIDER_FAILED,
             level=logging.WARNING,
             task_id=current_task(),
-            failure_kind=FailureKind.GOOGLE_CLOCK,
+            failure_kind=cause,
         )
 
 
@@ -324,7 +334,7 @@ class FamilyMailSession:
     for the Task to settle. The per-message deadline is enforced here: when
     it passes the helper is killed and reaped and the kill is logged through
     ``helper_timeout_recorder`` (#293/#314). The message is then definitely
-    unsent if the helper never wrote its "started" line (read to EOF after
+    unsent if the helper never wrote its "data" line (read to EOF after
     the kill), delivery unknown if it did, and settled normally if its whole
     result arrived before the kill. Lost ownership kills the helper too. A
     finished result is kept even if a lease check failed after it finished
@@ -334,8 +344,12 @@ class FamilyMailSession:
     "started" line never began the message, so the message is retried once
     on a fresh helper, still under the same deadline (never twice: a helper
     that cannot even start leaves the message definitely unsent). After
-    "started", a missing, malformed or mismatched result is delivery unknown
-    and the helper is killed; nothing is ever resent automatically.
+    "started", a helper writes "data" just before the message can leave
+    (``data_report``, #4267). One that ended, and whose output was read to
+    the end without that line, left the message definitely unsent, as in any
+    outage. After "data" a missing result, and at any time a broken,
+    malformed or mismatched line, is delivery unknown; the helper is killed
+    and nothing is ever resent automatically.
 
     A helper is replaced after SESSION_MESSAGES messages, SESSION_SECONDS,
     PARENT_IDLE_SECONDS idle, a different key or settings, or any result that
@@ -643,12 +657,15 @@ class FamilyMailSession:
         process = self.process
         # "written" is False before any request byte, None while writing and
         # True once the whole request (with its final newline) is written.
-        state = {"written": False, "started": False, "line": None}
+        # "line" is the last line read: empty at the end of the helper's
+        # output, None when nothing could be read.
+        state = {"written": False, "started": False, "data": False, "line": None}
         done = Event()
         expected = b"started %d\n" % self.seq
+        leaving = b"data %d\n" % self.seq
 
         def pump():
-            """Write the request, then read its started and result lines."""
+            """Write the request; read its started, data and result lines."""
             try:
                 if header is not None:
                     process.stdin.write(header)
@@ -659,7 +676,11 @@ class FamilyMailSession:
                 line = process.stdout.readline(len(expected))
                 if line == expected:
                     state["started"] = True
-                    state["line"] = process.stdout.readline(MAX_RESULT)
+                    line = process.stdout.readline(MAX_RESULT)
+                    if line == leaving:
+                        state["data"] = True
+                        line = process.stdout.readline(MAX_RESULT)
+                    state["line"] = line
                 else:
                     state["line"] = line
             except Exception:
@@ -704,7 +725,7 @@ class FamilyMailSession:
                 # fault, so possibly sent.
                 return (
                     DeliveryOutcome.NOT_SENT
-                    if state["line"] in (None, b"")
+                    if state["line"] == b"" or state["written"] is not True
                     else DeliveryOutcome.UNKNOWN
                 )
             if state["written"] is not True or state["line"] == b"":
@@ -716,9 +737,15 @@ class FamilyMailSession:
             return DeliveryOutcome.UNKNOWN
         line = state["line"]
         if not line or not line.endswith(b"\n"):
-            # Started but no complete result: the helper may have sent it.
+            # No complete result. Only once the helper is reaped and its
+            # output read to the end is the missing "data" line proof that
+            # DATA was never sent (data_report); else it may have sent it.
             self._kill(thread)
-            return DeliveryOutcome.UNKNOWN
+            return (
+                DeliveryOutcome.NOT_SENT
+                if line == b"" and not state["data"]
+                else DeliveryOutcome.UNKNOWN
+            )
         # A complete result is real even if the deadline killed the helper a
         # moment after it was written; it is never discarded.
         try:

@@ -16,6 +16,7 @@ from parishkit.google.auth import require_token_answer
 
 from .accounts.integration_candidates import GOOGLE_TOKEN_URI, workspace_candidate
 from .accounts.provider_context import validated_context
+from .data_report import DataReportFailed
 from .mail_catcher import (
     MailTransport,
     envelope,
@@ -66,6 +67,7 @@ def deliver_sample(
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
+    before_data=None,
 ):
     """Never retry, leak provider exceptions or mistake a failed QUIT for non-delivery.
 
@@ -84,6 +86,9 @@ def deliver_sample(
     The envelope is routed by ``mail_catcher.envelope`` (#1399) before
     anything is contacted: with a LOCAL ``redirect`` the sample goes to that
     address instead, and a refused route is definitively not sent.
+
+    ``before_data`` tells the helper's parent that the sample may leave now
+    (``data_report``, #4267); if that fails, it is not sent.
     """
     began = time.monotonic()
     settings = validated_context("google_workspace", settings)
@@ -108,7 +113,7 @@ def deliver_sample(
                 if code != 250:
                     return DeliveryOutcome.NOT_SENT
                 outcome = DeliveryOutcome.UNKNOWN
-                outcome = _submit(smtp, message, mail.sender, recipient)
+                outcome = _submit(smtp, message, mail.sender, recipient, before_data)
             return outcome
         # A missing or malformed greeting is refused before any token
         # exchange: definitively not sent.
@@ -127,7 +132,7 @@ def deliver_sample(
             if code != 235:
                 return DeliveryOutcome.NOT_SENT
             outcome = DeliveryOutcome.UNKNOWN
-            outcome = _submit(smtp, message, mail.sender, recipient)
+            outcome = _submit(smtp, message, mail.sender, recipient, before_data)
             leaving(smtp)
             # Once send_message supplied its complete response, QUIT cannot
             # change that decision, including an explicit single-address refusal.
@@ -138,11 +143,21 @@ def deliver_sample(
     return outcome
 
 
-def _submit(smtp, message, sender, recipient):
+def _submit(smtp, message, sender, recipient, before_data=None):
     """Classify DATA before context-manager cleanup can obscure its real outcome.
 
     ``recipient`` is the one envelope address ``deliver_sample`` routed.
     """
+    if before_data is not None:
+        send = smtp.data
+
+        def data(content):
+            """Report, and only then send DATA."""
+            before_data()
+            return send(content)
+
+        # On the instance: smtplib's own send_message() calls it.
+        smtp.data = data
     try:
         refused = smtp.send_message(message, from_addr=sender, to_addrs=[recipient])
         if refused == {}:
@@ -153,6 +168,7 @@ def _submit(smtp, message, sender, recipient):
         smtplib.SMTPRecipientsRefused,
         smtplib.SMTPSenderRefused,
         smtplib.SMTPNotSupportedError,
+        DataReportFailed,
     ):
         return DeliveryOutcome.NOT_SENT
     except smtplib.SMTPDataError as error:

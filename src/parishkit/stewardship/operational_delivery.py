@@ -205,6 +205,7 @@ def deliver_operational_mail(
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
+    before_data=None,
 ):
     """Reuse proven SMTP outcome handling without widening ordinary-mail types."""
     settings = delivery_settings(settings)
@@ -221,6 +222,7 @@ def deliver_operational_mail(
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
+        before_data=before_data,
     )
 
 

@@ -127,12 +127,19 @@ def test_a_wrong_clock_pauses_sending_and_a_refused_key_stops_it(monkeypatch):
     assert circuit.sender_state()[0] == "halted" and circuit.blocks_new_send()
 
 
-@pytest.mark.parametrize("clock", [True, False])
-def test_the_production_log_names_the_clock(monkeypatch, caplog, clock):
+@pytest.mark.parametrize(
+    "stats,cause",
+    [
+        ({"clock_refused": True}, "google_refused_for_clock"),
+        ({"tls_failed": True}, "google_tls_failed"),
+        ({"clock_refused": False}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_the_production_log_names_the_cause(monkeypatch, caplog, stats, cause):
     """The parent logs a closed category and nothing of Google's words."""
-    result = FamilyDeliveryResult(
-        Status.UNAVAILABLE, 2, stats={"clock_refused": True} if clock else {}
-    )
+    result = FamilyDeliveryResult(Status.UNAVAILABLE, 2, stats=stats)
     monkeypatch.setattr(
         family_delivery_process, "_submit_private", lambda *args, **kwargs: result
     )
@@ -152,10 +159,10 @@ def test_the_production_log_names_the_clock(monkeypatch, caplog, clock):
             (
                 "WARNING",
                 "mail_provider_failed",
-                {"failure_kind": "google_refused_for_clock"},
+                {"failure_kind": cause},
             )
         ]
-        if clock
+        if cause
         else []
     )
 

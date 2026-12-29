@@ -2423,9 +2423,26 @@ tools (see the [intro spec](../../intro/spec.md)).
   normally end by itself first and report which addresses were refused.
   `QUIT` decides nothing, and a helper for one message reports only after it,
   so a silent one must not hold back a known "accepted". A
-  relay that sends its answer in drips can outlast these limits; the helper's
-  own limit then ends it, and the email is uncertain. The `smoke` command has
-  no helper, so its operator ends it.
+  relay that sends its answer in drips can outlast these limits, and looking
+  up a name has no limit of its own; the helper's own limit then ends it, and
+  the next rule says what becomes of the email. The `smoke` command has no
+  helper, so its operator ends it.
+- **A helper that ends without a result**
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+  This holds for every kind of email. Right before `DATA`, for each email and on
+  a kept connection too, the helper reports that it is about to send it. If the
+  report can't be written, it doesn't send the email. When the helper is ended at
+  its limit, or ends by itself, its caller first makes sure that it is gone, then
+  reads all that it wrote:
+  - Without a report the email was certainly not sent, for example when looking
+    up Google's address hung. That is a shared outage: the email stays due, as
+    after any other. A test email made at once, by the setup or a campaign's
+    pages, is not sent again; it says that it was not sent. Its helper is ended
+    three seconds before the email's deadline of 30 seconds, since nothing
+    but "unknown" can be recorded after it.
+  - With a report, or with anything that is not exactly what a helper writes, the
+    email may have been sent. It is "Not sure it arrived" and is never sent again
+    by itself. So is the email of a helper that couldn't be ended.
 - **Greeting.** `EHLO` carries the deployment's public host name, the
   host of `public_origin` lowercased and without a trailing dot, as Google
   recommends, never `localhost`. An origin whose host is not a DNS name of
@@ -2448,12 +2465,10 @@ tools (see the [intro spec](../../intro/spec.md)).
     `admin_policy_enforced` or `org_internal`, which are all the codes
     [Google documents](https://developers.google.com/identity/protocols/oauth2/service-account)
     for service accounts (`google.auth.refused_credential`). A key file that
-    can't be read halts too, and so does a certificate of Google's address that
-    can't be verified, as any TLS fault; the mailbox check calls that one
-    Unavailable.
-  - Anything else is a shared outage: no answer, a 429 or 5xx whatever it
-    says, another or no code, a 403 or 404 without one of those codes, a
-    redirect, a web page or an empty body, a 200 without a usable token. The
+    can't be read halts too.
+  - Anything else is a shared outage: no answer, a secure connection that
+    fails (next rule), a 429 or 5xx whatever it says, another or no code, a
+    403 or 404 without one of those codes, a redirect, a web page or an empty body, a 200 without a usable token. The
     email stays due and is tried again after the pauses of
     [any outage](../../../guides/stewardship-family-mail-dispatch.md). The third
     in a row, usually within a few minutes while email is due, raises the alert
@@ -2463,6 +2478,22 @@ tools (see the [intro spec](../../intro/spec.md)).
 
   The mailbox check, the check of a new key and the `smoke` command use the same
   rule: Refused for the first kind, Unavailable for the second.
+- **A secure connection that fails**
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+  Any TLS fault, of the token address or the relay, is a shared outage, a
+  certificate that can't be verified too. It never halts sending. The cause is a
+  router, a firewall that inspects traffic or a sign-in page of the network that
+  answers in Google's place, a server clock that is far off, or an outdated list
+  of certificate authorities. A person may have to correct it, and the alert at
+  the third outage in a row calls one. But clearing a halt cures none of them,
+  and sending can go on by itself once the cause is gone. Before `DATA` nothing
+  was sent, so the email stays due; a connection that breaks during `DATA` leaves
+  it "Not sure it arrived". Each email that could not be handed over so logs one
+  WARNING, `google_tls_failed`; a test email of the setup or a campaign's pages
+  only reports its outcome. The
+  [outside monitor](../operations/spec.md#status-for-an-outside-monitor) stays
+  `ok`, as in any outage, even if the fault lasts: the alert and Mail on System
+  health tell of it.
 - **A wrong server clock** ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
   Each token request is signed with the server's own time, and Google refuses
   one whose times are too far off with `invalid_grant`, the code it also gives
@@ -2475,7 +2506,7 @@ tools (see the [intro spec](../../intro/spec.md)).
   emails tried meanwhile and the end of the alert wait until the corrected clock
   reaches the times recorded then. Any other `invalid_grant` halts sending. A
   clock so far off that Google's certificate isn't valid yet, or no longer is,
-  fails the TLS check first and halts sending too. The mailbox check, the check
+  fails the TLS check first, which is an outage too. The mailbox check, the check
   of a new key and the off-site copy to Google Drive use the same rule and
   answer Unavailable, not Refused. Each refused email or Drive request logs one
   WARNING, `google_refused_for_clock`; the two checks and a test email of the
@@ -2921,7 +2952,9 @@ SMTP offers none: the key appears only in the `Message-ID` header, for
 correlation. Provider acceptance marks success. A failure known to have occurred before acceptance is
 transient and retries with shared backoff.
 
-A timeout, connection loss, or malformed response after submission begins is
+A timeout, connection loss, or malformed response after submission begins (for
+an email, after
+[the helper's report before `DATA`](#sending-through-the-workspace-smtp-relay)) is
 ambiguous because the provider may already have accepted the message. The
 worker first queries provider status by the stable key or returned message ID
 when that capability exists. Confirmed acceptance succeeds; confirmed
@@ -4003,10 +4036,11 @@ same limits, under the leader email owner:
 - **Sending.** The consumer then sends the batch one email after another,
   outside any transaction, over one private helper with one sign-in token
   and one SMTP connection: the weekly report helper in the batched helper's
-  session mode, with the same certainty rules (a helper that ends before it
-  starts an email leaves it definitely unsent, and one that ends after
-  leaves it uncertain). Provider deadlines, the launch cutoff and the
-  lease margin are the bulk Family send's, and the cutoff, a deadline
+  session mode, with
+  [the same certainty rules](#sending-through-the-workspace-smtp-relay) (a
+  helper that ends before it reports `DATA` leaves the email definitely
+  unsent, and one that ends after leaves it uncertain). Provider
+  deadlines, the launch cutoff and the lease margin are the bulk Family send's, and the cutoff, a deadline
   shortfall and a helper stopped at the lease margin are logged as
   timeouts.
 - **Checks before each send.** Just before each email the consumer checks

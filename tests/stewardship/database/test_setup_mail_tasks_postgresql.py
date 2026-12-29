@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
+from datetime import timedelta
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -80,6 +81,33 @@ def test_dispatcher_commits_before_one_fake_submission_and_records_outcome(
         "succeeded" if outcome is DeliveryOutcome.ACCEPTED else "failed"
     )
     assert calls == [delivery.identifier] and receiver.call_count == 1
+
+
+def test_a_helper_ended_at_its_limit_before_data_is_recorded_as_not_sent(
+    setup_service, monkeypatch, tmp_path
+):
+    """The limit leaves time to record it before the deadline (#4267)."""
+    _, _, _, _, delivery = prepared(setup_service, monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        tasks, "_receive", Mock(return_value=WorkspaceCandidate(b"fixture"))
+    )
+
+    def hanging(candidate, settings, mail, *, seconds, check):
+        """Let the helper's whole limit pass at once, by the stored deadline."""
+        with connection.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+        try:
+            age_delivery(delivery.identifier, by=timedelta(seconds=seconds))
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("SET SESSION AUTHORIZATION pk_stewardship_mail_dispatch")
+        return DeliveryOutcome.NOT_SENT
+
+    monkeypatch.setattr(tasks, "submit_sample", hanging)
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
+        assert execute(delivery)
+    assert SetupMailDelivery.objects.get().state == "not_sent"
+    assert TaskRun.objects.get(pk=delivery.task_id).state == "failed"
 
 
 def test_failed_private_relay_is_terminal_unsent_and_does_not_block_new_test(

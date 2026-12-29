@@ -8,6 +8,7 @@ several synthetic Families, with a fake provider standing in for Gmail.
 import json
 from datetime import timedelta
 from functools import partial
+from itertools import count
 from threading import Barrier, Thread
 from time import sleep
 from uuid import uuid4
@@ -44,6 +45,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.scheduler import scheduler_session
 
+from ..family_mail_session_fakes import FakeGmailHelpers
 from . import response_builders
 from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, complete_empty_catchup
@@ -53,6 +55,7 @@ from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import (  # noqa: F401
     KEY,
     dispatch_worker,
+    wait_until_due,
 )
 from .test_outbox_boundaries_postgresql import control
 
@@ -756,6 +759,50 @@ def test_a_refusal_mid_batch_costs_no_address(
     if not stops:
         wait = refused.not_before - refused.updated_at
         assert timedelta(minutes=14) < wait < timedelta(minutes=16)
+
+
+def test_a_helper_killed_before_data_is_unsent_and_the_send_goes_on(
+    families, monkeypatch, tmp_path
+):
+    """An internet outage in the middle of a send (#4267). The limit ends the
+    helper before DATA: that Family's email waits, the others go out, and in
+    the next pass it goes out too. Each Family's email is made once."""
+    harness, path = families
+    _one_batch(monkeypatch)
+    monkeypatch.setattr(family_mail_dispatch, "RETRY_BASE_SECONDS", 1)
+    # Every look at the circuit's clock is past the minute's pause.
+    clock = count(1000, 100)
+    monkeypatch.setattr(family_mail_delivery_tasks, "monotonic", lambda: next(clock))
+    gmail = FakeGmailHelpers(tmp_path / "gmail")
+    gmail.script(("rcpt", ["hang"]))
+    real, results = family_mail_delivery_tasks.submit_family, []
+
+    def submit(value, settings, mail, *, seconds, **options):
+        """The real transport, with a limit this test can wait for."""
+        results.append(real(value, settings, mail, seconds=8, **options))
+        return results[-1]
+
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", submit)
+    owner = mail_owner(harness, path)
+    session = owner.execute.keywords["session"]
+    session.spawn = gmail.spawn
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path, owner)
+        killed = OutboxMessage.objects.exclude(state="delivered").get()
+        assert killed.state == "retry_wait" and _reconciling(killed)
+        assert gmail.count("hang") == 1 and gmail.data(killed) == 0
+        wait_until_due(killed)
+        send_all(harness, path, owner)
+        send_all(harness, path, owner)
+    session.close()
+    assert [result.status for result in results] == [Status.UNAVAILABLE] + [
+        Status.ACCEPTED
+    ] * (EXTRA + 1)
+    messages = OutboxMessage.objects.all()
+    assert {message.state for message in messages} == {"delivered"}
+    assert [gmail.data(message) for message in messages] == [1] * (EXTRA + 1)
 
 
 def test_a_refusal_after_the_go_live_gate_closed_is_never_unsure(families, monkeypatch):

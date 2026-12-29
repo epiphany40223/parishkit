@@ -13,6 +13,7 @@ from parishkit.config import ConfigError
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.key_files import MAX_FILE_BYTES
 from .accounts.provider_context import validated_context
+from .data_report import DATA_LINE, HELPERS
 from .deployment import recorded_ehlo_name, recorded_mail_redirect, recorded_profile
 from .mail_catcher import redirect_field
 from .mail_layout import palette_field
@@ -31,8 +32,9 @@ from .readiness_mail import ReadinessMail
 def submit_sample(value, settings, mail, *, seconds, check):
     """The owning Task must persist submitting state before entering this boundary.
 
-    There is no retry or provider-status lookup in this transport. Any missing,
-    malformed or late result after helper launch is conservatively unknown.
+    There is no retry or provider-status lookup in this transport. A missing,
+    malformed or late result after helper launch is conservatively unknown,
+    unless the helper ended before ``DATA`` (``_submit_private``).
     Ownership loss and failure to drain remain fatal to the current Task worker;
     they cannot be converted into a successful or safely cancelled receipt.
     A process with no recorded deployment profile launches nothing: the
@@ -86,7 +88,14 @@ def submit_sample(value, settings, mail, *, seconds, check):
 
 
 def _submit_private(payload, *, helper, seconds, check, decode=None):
-    """Share finite transport, but admit only compiled delivery-helper entry points."""
+    """Share finite transport, but admit only compiled delivery-helper entry points.
+
+    A mail helper reports just before ``DATA`` (``data_report``, #4267). One that
+    ended, by itself or killed at the deadline, and wrote nothing at all sent
+    nothing: NOT_SENT. If it wrote anything but one whole result, or was killed
+    after it wrote something, the email is UNKNOWN. The Slack helpers don't
+    report, so their silence stays UNKNOWN.
+    """
     # Each compiled report adapter has its own bounded input budget. Existing
     # readiness and Family helpers keep their original limits and payload types.
     limit = MAX_INPUT
@@ -131,6 +140,9 @@ def _submit_private(payload, *, helper, seconds, check, decode=None):
     ):
         raise ValueError("Invalid private delivery invocation.")
     process = None
+    # What the helper wrote, once it is gone and its pipe was read to the end.
+    written = []
+    reports = helper in HELPERS
     _check_owner(check)
     deadline = time.monotonic() + seconds
     on_timeout = helper_timeout_recorder(helper, what="mail_helper", seconds=seconds)
@@ -159,11 +171,16 @@ def _submit_private(payload, *, helper, seconds, check, decode=None):
                 check=check,
                 on_timeout=on_timeout,
                 keep_finished=True,
+                written=written,
             )
         except (OSError, CredentialValidationUnavailable):
+            output = None
+        if reports and written == [b""]:
+            return DeliveryOutcome.NOT_SENT
+        if output is None or process.returncode != 0:
             return DeliveryOutcome.UNKNOWN
-        if process.returncode != 0:
-            return DeliveryOutcome.UNKNOWN
+        if reports:
+            output = output.removeprefix(DATA_LINE)
         if decode is not None:
             return decode(output)
         return {

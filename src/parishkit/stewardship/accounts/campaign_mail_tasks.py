@@ -25,6 +25,7 @@ from .campaign_mail import TASK_TYPE, live
 from .campaign_mail_delivery import begin_submission, finish_submission
 from .campaign_mail_models import CampaignMailTest
 from .configuration_models import AppliedIntegration
+from .delivery_results import helper_seconds
 from .key_files import file_fingerprint, read_private
 from .sessions import database_now
 
@@ -166,15 +167,15 @@ def _execute(execution, *, credential_path, public_origin=""):
             key: getattr(mail, key) for key in ("sender", "reply_to", "recipient")
         }
         with work_transaction():
-            remaining = (deadline - database_now()).total_seconds()
+            seconds = helper_seconds((deadline - database_now()).total_seconds())
         connections.close_all()
         outcome = DeliveryOutcome.UNKNOWN
-        if remaining > 0:
+        if seconds > 0:
             outcome = submit_sample(
                 candidate,
                 settings,
                 mail,
-                seconds=min(30, remaining),
+                seconds=seconds,
                 check=lambda: _check(execution, credential_path, row.fingerprint),
             )
     except ProviderCheckDrainFailure:

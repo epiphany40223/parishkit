@@ -7,6 +7,17 @@ from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
 from .sessions import database_now
 
+# A test email's helper is ended this long before the email's deadline (#4267).
+# From the deadline on the database takes only "unknown", and the task must
+# first end the helper, read what it wrote and get its locks.
+SETTLE_SECONDS = 3
+
+
+def helper_seconds(remaining):
+    """How long a test email's helper may run, ``remaining`` seconds before the
+    deadline. At 0 or less it is too late to start one."""
+    return min(30, remaining) - SETTLE_SECONDS
+
 
 def settle_result(outcome, *, deadline, write):
     """Retry a deadline-raced result as unknown, under the caller's existing locks.

@@ -223,6 +223,48 @@ def test_cancellation_winning_submission_recheck_settles_immediately(
     assert task.lease_expires_at is None
 
 
+def age_submission(row, by):
+    """Move only this disposable row's submission and deadline into the past."""
+    with connection.cursor() as cursor:
+        cursor.execute("RESET SESSION AUTHORIZATION")
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "ALTER TABLE stewardship_campaign_mail_test DISABLE TRIGGER USER"
+            )
+            cursor.execute(
+                "UPDATE stewardship_campaign_mail_test SET "
+                "submitted_at=submitted_at-%s,deadline_at=deadline_at-%s "
+                "WHERE id=%s",
+                [by, by, row.pk],
+            )
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+            cursor.execute(
+                "ALTER TABLE stewardship_campaign_mail_test ENABLE TRIGGER USER"
+            )
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute('SET SESSION AUTHORIZATION "pk_stewardship_mail_dispatch"')
+
+
+def test_a_helper_ended_at_its_limit_before_data_is_recorded_as_not_sent(
+    campaign_test, monkeypatch
+):
+    """The limit leaves time to record it before the deadline (#4267)."""
+    from parishkit.stewardship.accounts import campaign_mail_tasks as tasks
+
+    row, _ = queue(campaign_test)
+
+    def hanging(value, settings, mail, *, seconds, check):
+        """Let the helper's whole limit pass at once, by the stored deadline."""
+        age_submission(row, timedelta(seconds=seconds))
+        return DeliveryOutcome.NOT_SENT
+
+    monkeypatch.setattr(tasks, "submit_sample", hanging)
+    assert deliver(campaign_test).state == "not_sent"
+    assert TaskRun.objects.get(pk=row.task_id).state == "failed"
+
+
 def test_campaign_deadline_crossing_settles_unknown_without_lease_expiry(
     campaign_test, monkeypatch
 ):
@@ -235,31 +277,10 @@ def test_campaign_deadline_crossing_settles_unknown_without_lease_expiry(
 
     def accepted(*args, **kwargs):
         """Only this disposable owner ages a no-network journal fixture."""
-        with connection.cursor() as cursor:
-            cursor.execute("RESET SESSION AUTHORIZATION")
-        try:
-            with transaction.atomic(), connection.cursor() as cursor:
-                cursor.execute(
-                    "ALTER TABLE stewardship_campaign_mail_test DISABLE TRIGGER USER"
-                )
-                cursor.execute(
-                    "UPDATE stewardship_campaign_mail_test SET "
-                    "submitted_at=submitted_at-%s,deadline_at=deadline_at-%s "
-                    "WHERE id=%s",
-                    [timedelta(minutes=3), timedelta(minutes=3), row.pk],
-                )
-                cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
-                cursor.execute(
-                    "ALTER TABLE stewardship_campaign_mail_test ENABLE TRIGGER USER"
-                )
-            deadline = CampaignMailTest.objects.get(pk=row.pk).deadline_at
-            ticks = iter([deadline - timedelta(seconds=1), database_now()])
-            monkeypatch.setattr(delivery_results, "database_now", lambda: next(ticks))
-        finally:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    'SET SESSION AUTHORIZATION "pk_stewardship_mail_dispatch"'
-                )
+        age_submission(row, timedelta(minutes=3))
+        deadline = CampaignMailTest.objects.get(pk=row.pk).deadline_at
+        ticks = iter([deadline - timedelta(seconds=1), database_now()])
+        monkeypatch.setattr(delivery_results, "database_now", lambda: next(ticks))
         return DeliveryOutcome.ACCEPTED
 
     monkeypatch.setattr(tasks, "submit_sample", accepted)
