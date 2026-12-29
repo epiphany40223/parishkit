@@ -3229,11 +3229,14 @@ they can tell which Ministries' requests nobody but Staff will work. A
 Ministry leader never sees it, on the page or from the command line. Each
 cell is one short status, shown as a
 [status indicator](../ui-conventions/spec.md#status-indicators) (a word, an
-icon and a colour):
+icon and a colour). No leader is a fact that a parish may plan, as Home's count
+of those Ministries is, so it has the neutral badge's colours and a minus sign;
+the Warning is for the two states where somebody can act
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)):
 
 | Leaders cell | Meaning | State |
 | --- | --- | --- |
-| No leader | ParishSoft lists nobody who leads this Ministry with a valid email address, under the [leaders definition](../data/spec.md#ministry-leaders): no active Member holds one of the campaign's Ministry leader roles on its roster, or none of them has a valid email address. | Warning |
+| No leader | ParishSoft lists nobody who leads this Ministry with a valid email address, under the [leaders definition](../data/spec.md#ministry-leaders): no active Member holds one of the campaign's Ministry leader roles on its roster, or none of them has a valid email address. | Neutral |
 | No user yet | It has leaders, but none of their addresses is an Admin portal user yet, so none of them can sign in. An Administrator can import them on Users ([ParishSoft Ministry leaders without a user](../admin-portal/spec.md#parishsoft-ministry-leaders-without-a-user)). | Warning |
 | Not signed in yet | At least one leader's address is a user, but none of those users has signed in successfully, or none can now (a disabled Google identity counts as a user but not as signed in). | Warning |
 | 1 signed in, 2 signed in, … | How many of its leaders' users have signed in successfully at least once. | Working |

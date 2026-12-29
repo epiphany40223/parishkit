@@ -269,7 +269,7 @@ def test_leaders_column_shows_each_ministrys_status_to_staff_only(
     page, component_origin
 ):
     """Staff's By Ministry ends with Leaders: a status indicator per Ministry
-    (word and icon, Working or Warning), one line high, never a link; the
+    (word and icon: Working, neutral or Warning), one line high, never a link; the
     help topic explains it. A Ministry leader gets neither (#1594)."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + REQUESTS)
@@ -286,11 +286,15 @@ def test_leaders_column_shows_each_ministrys_status_to_staff_only(
         "Not signed in yet",
     ]
     assert "status-working" in cells.first.get_attribute("class")
-    assert "status-warning" in cells.nth(1).get_attribute("class")
+    # No leader is a plain fact; what somebody can act on warns (#4239).
+    assert "status-neutral" in cells.nth(1).get_attribute("class")
+    for index in (2, 3):
+        assert "status-warning" in cells.nth(index).get_attribute("class")
     # The icon differs in shape per state and is hidden from assistive
     # technology: the word carries the state.
     assert cells.first.locator("svg.level-icon-ok[aria-hidden=true]").count() == 1
-    assert cells.nth(1).locator("svg.level-icon-warning[aria-hidden=true]").count() == 1
+    assert cells.nth(1).locator("svg.icon[aria-hidden=true]").count() == 1
+    assert cells.nth(2).locator("svg.level-icon-warning[aria-hidden=true]").count() == 1
     assert section.locator("tbody .leader-status a").count() == 0
     # One line, so the row keeps the height of its counts.
     # The longest words (No user yet, Not signed in yet) stay one line and

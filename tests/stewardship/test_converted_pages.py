@@ -302,6 +302,9 @@ CONVERTED_PARTS_GROUPS = {
     "worklists": {
         "components/testing-answers.html",
         "components/review-worklist.html",
+        # Ministry requests' Leaders cell, whose No leader has the family's
+        # minus (#4239).
+        "leader-status.html",
     },
     # A4.
     "home": set(),

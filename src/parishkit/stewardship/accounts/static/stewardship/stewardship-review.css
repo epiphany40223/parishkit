@@ -290,6 +290,9 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .leader-status { display: inline-flex; align-items: center; gap: .3rem; padding: 0 .4rem; border-radius: var(--radius-sm); white-space: nowrap; }
 .leader-status.status-working { background: var(--accent-soft); color: var(--accent-text); }
 .leader-status.status-warning { background: var(--warning-soft); color: var(--warning); }
+/* No leader: the family's neutral badge colours, since a parish may plan it
+   (#4239). */
+.leader-status.status-neutral { background: var(--surface-sunken); color: var(--text-muted); }
 .leader-status .level-icon { color: currentColor; }
 
 /* The filters: one compact row that wraps only when the window is too
