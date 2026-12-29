@@ -531,6 +531,26 @@ def held_on(membership, day):
     )
 
 
+def reported_members(reports):
+    """The Members each Family reported gone, by Family DUID (``read_reports``)."""
+    found = {}
+    for family, member in reports:
+        found.setdefault(family, set()).add(member)
+    return found
+
+
+def by_member(shown):
+    """The memberships one form showed (``held``), by Member.
+
+    Each is ``(position, (Member, Ministry))``, its position on the form, so
+    that some Members' memberships can be put back in the form's own order.
+    """
+    found = {}
+    for position, key in enumerate(shown):
+        found.setdefault(key[0], []).append((position, key))
+    return found
+
+
 def kept_rows(
     families,
     answered,
@@ -558,8 +578,16 @@ def kept_rows(
     reported gone who stays after all is judged by the last answer that had them.
     ``refreshed`` is the current snapshot's refresh date, None if not recorded.
     Names are added later.
+
+    ``answered`` holds the memberships of every Family that answered on a form.
+    So each form is grouped by Member once, and a Family looks only at the
+    Members its latest answer has or that it reported gone: any other has no
+    row (``staying`` without a report). Going through the whole form for each
+    Family would grow with the square of the answers (#4236).
     """
     rows = []
+    reported = reported_members(reports)
+    forms = {}
     # The day refresh checks read today's roster on (``roster_date``). Without a
     # commitment period they go by the refresh date: a membership that ends that
     # day is still sent, but its leave can be Confirmed by then.
@@ -567,7 +595,12 @@ def kept_rows(
     for responses in families:
         latest = responses[-1]
         earlier = left_before(responses, answered, leaves)
-        for member, ministry in (*answered.get(latest.form, {}), *earlier):
+        if latest.form not in forms:
+            forms[latest.form] = by_member(answered.get(latest.form, {}))
+        on_form = forms[latest.form]
+        own = latest.members.keys() | reported.get(latest.family_duid, set())
+        listed = sorted(each for member in own for each in on_form.get(member, ()))
+        for member, ministry in (*(key for _position, key in listed), *earlier):
             person = (latest.family_duid, member)
             gone = member_gone(members_now.get(member), latest.family_duid)
             stays = type(latest.members.get(member)) is dict or staying(
@@ -887,9 +920,7 @@ def read_rows(campaign_id, scope):
         campaign_id, {response.configuration_id for response in responses}
     )
     reports = read_reports(campaign_id, scope)
-    reported = {}
-    for family, member in reports:
-        reported.setdefault(family, set()).add(member)
+    reported = reported_members(reports)
     # The Members each snapshot is read for, the current one with everyone.
     wanted = {}
     for response in responses:

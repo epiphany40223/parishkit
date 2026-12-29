@@ -4,6 +4,7 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ import pytest
 from django.http import QueryDict
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.reports.ministries import STATE_LABELS
 from parishkit.stewardship.reports.ministries import STATES as REPORT_STATES
 from parishkit.stewardship.reports.ministry_followup import (
@@ -32,6 +34,7 @@ from parishkit.stewardship.reports.ministry_followup_views import (
     change_values,
     refusal_fields,
 )
+from parishkit.stewardship.workflows import followup
 from parishkit.stewardship.workflows.followup import (
     MAX_CONTACT_NOTES,
     MAX_NOTES,
@@ -512,6 +515,91 @@ def test_each_request_in_a_bulk_action_has_its_own_replay_key():
     key, first, second = uuid4(), uuid4(), uuid4()
     assert bulk_key_for(key, first) == bulk_key_for(key, first)
     assert len({bulk_key_for(key, first), bulk_key_for(key, second), key}) == 3
+
+
+STAFF = Principal(WHO, frozenset({"staff"}))
+LEADER = Principal(WHO, frozenset({"ministry_leader"}), frozenset({4, 5, 9}))
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    """What ``_targets`` does in its order, on requests about ``ministries``.
+
+    ``steps.principal`` is who the policy says the actor is now.
+    """
+    done = SimpleNamespace(log=[], principal=STAFF, ministries=[])
+
+    class Requests:
+        """The locked rows, noting when they are read, and so locked."""
+
+        def __getattr__(self, _name):
+            """Every step of the query is the query."""
+            return lambda *args, **kwargs: self
+
+        def __iter__(self):
+            """One request for each Ministry; reading them locks them."""
+            done.log.append("lock")
+            for duid in done.ministries:
+                yield SimpleNamespace(
+                    pk=duid,
+                    current_ministry_duid=duid,
+                    entity_kind="member",
+                    submission=SimpleNamespace(campaign_id="campaign"),
+                )
+
+    def load(store, actor_id):
+        """The policy, reloaded for the actor."""
+        assert (store, actor_id) == ("store", WHO)
+        done.log.append("load")
+        return done.principal
+
+    monkeypatch.setattr(
+        followup, "MinistryRequest", SimpleNamespace(objects=Requests())
+    )
+    monkeypatch.setattr(followup, "answers_open", lambda prefix: prefix)
+    monkeypatch.setattr(followup, "current_principal", load)
+    monkeypatch.setattr(
+        followup, "admit_campaign", lambda *a, **k: done.log.append("admit")
+    )
+    monkeypatch.setattr(followup, "_not_in_source", lambda ids: [])
+    return done
+
+
+@pytest.mark.parametrize("ministries", [[4], [4, 5, 9], [4, 4, 5, 5]])
+@pytest.mark.parametrize("principal", [STAFF, LEADER])
+def test_an_edit_loads_its_actor_once_after_the_locks(steps, principal, ministries):
+    """However many Ministries it is about (#4236), and never before the
+    requests are locked, or a right that ended meanwhile would still count."""
+    steps.principal, steps.ministries = principal, ministries
+    rows = followup._targets("store", WHO, dict(enumerate(ministries)))
+    assert [row.pk for row in rows] == ministries
+    assert steps.log == ["lock", "load", "admit"]
+
+
+@pytest.mark.parametrize("ministries", [[77], [77, 4, 5], [4, 77, 5], [4, 5, 77]])
+def test_one_ministry_out_of_scope_refuses_the_whole_edit(steps, ministries):
+    """Wherever it stands among those the leader may edit."""
+    steps.principal, steps.ministries = LEADER, ministries
+    with pytest.raises(PermissionError, match="follow-up access is unavailable"):
+        followup._targets("store", WHO, dict(enumerate(ministries)))
+    assert steps.log == ["lock", "load"]
+
+
+@pytest.mark.parametrize("ministries", [[], [4], [4, 5, 77]])
+def test_authorizing_several_ministries_is_authorizing_each(steps, ministries):
+    """The two functions never disagree."""
+
+    def refused(check, given):
+        """Whether ``check`` refuses the leader ``given``."""
+        try:
+            assert check("store", WHO, given) == LEADER
+        except PermissionError:
+            return True
+        return False
+
+    steps.principal = LEADER
+    each = [refused(followup.authorize_ministry, duid) for duid in ministries]
+    assert refused(followup.authorize_ministries, ministries) is any(each)
 
 
 def test_members_no_longer_in_parishsoft_are_one_status_choice():
