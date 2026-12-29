@@ -1,7 +1,7 @@
 """Bounded, scoped Ministry follow-up queue, detail and history reads."""
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -271,75 +271,43 @@ def in_scope(principal, authorized, ministries):
 
 
 def my_ministries(campaign_id, principal, scope=None):
-    """A Ministry leader's Home panel: join and leave requests To review per Ministry.
+    """A Ministry leader's Ministries here, and their requests To review.
 
     Reads the same selection as the follow-up queue, with its default
-    filters (requests To review, current requests), so a
-    leader is never shown a count the queue would not list for them. Each
-    count is the selection's exact ``total`` for one Ministry and action,
-    read with no rows (``page_limit`` 0), so no request details are read
-    and no count is capped. Returns None when follow-up is off, unavailable
-    or outside this person's scope; otherwise, by name, each Ministry of the
-    campaign in scope, plus any Ministry since removed from the campaign
-    that still has open requests (marked, as the queue marks it). A leader
-    whose Ministries are all outside the campaign leads none of them here
-    (#922): the selection reads, but authorizes and names no Ministry, so
-    the list is empty and My review work says plainly that nothing is
-    waiting (#2405). ``scope`` is the answers counted (live ones when None):
-    in Testing mode the current rehearsal's, as the queue lists them (#3151).
+    filters (requests To review, current requests), so a leader is never
+    shown a count the queue would not list for them. ``total`` is the
+    selection's exact count over all their Ministries, read once with no
+    rows (``page_limit`` 0), so no request details are read and the count is
+    not capped. My review work shows only that number (#2405), so nothing is
+    counted per Ministry (#4220). Returns None when follow-up is off,
+    unavailable or outside this person's scope. A leader whose Ministries
+    are all outside the campaign leads none of them here (#922): the
+    selection reads, but authorizes and names no Ministry, so ``ministries``
+    is empty and My review work says plainly that nothing is waiting
+    (#2405). ``scope`` is the answers counted (live ones when None): in
+    Testing mode the current rehearsal's, as the queue lists them (#3151).
     """
     if not can_follow_up(principal):
         return None
-
-    def total(**filters):
-        """The open requests matching ``filters``, or None if unreadable."""
-        result = _select(
-            campaign_id,
-            replace(FollowupQuery(), **filters),
-            principal,
-            limit=0,
-            scope=scope,
-        )
-        if result is None or result.get("disabled") or result.get("unavailable"):
-            return None, None
-        return result, result["total"]
-
-    overall, count = total()
+    found = _select(campaign_id, FollowupQuery(), principal, limit=0, scope=scope)
+    if found is None or found.get("disabled") or found.get("unavailable"):
+        return None
     if (
-        overall is not None
-        and not overall["authorized"]
-        and not overall["ministries"]
+        not found["authorized"]
+        and not found["ministries"]
         and not allows(principal, Capability.MINISTRY_FOLLOWUP)
     ):
         # SQL derives this leader's scope and finds no Ministry of the
         # campaign in it: nothing of theirs to count, and nothing shown.
         # Campaign-wide readers (Staff, Administrators) keep None.
-        return {"ministries": []}
-    if overall is None or not in_scope(
+        return {"total": 0, "ministries": []}
+    if not in_scope(
         principal,
-        overall["authorized"],
-        [item["duid"] for item in overall["ministries"]],
+        found["authorized"],
+        [item["duid"] for item in found["ministries"]],
     ):
         return None
-    ministries = []
-    for item in overall["ministries"]:
-        entry = {
-            "duid": item["duid"],
-            "name": item["name"],
-            "in_campaign": item["in_campaign"],
-            "join": 0,
-            "leave": 0,
-        }
-        if count:
-            # All reads share one snapshot, so a per-Ministry read can come
-            # back unavailable or disabled only in a very narrow race; it
-            # then shows no request to review rather than failing Home.
-            for action in ("join", "leave"):
-                entry[action] = total(ministry=str(item["duid"]), action=action)[1] or 0
-        # A removed Ministry stays only while it still has open requests.
-        if item["in_campaign"] or entry["join"] or entry["leave"]:
-            ministries.append(entry)
-    return {"ministries": ministries}
+    return {"total": found["total"], "ministries": found["ministries"]}
 
 
 def member_duids(rows):

@@ -123,7 +123,7 @@ def test_the_choices_are_named_linked_and_counted_as_the_menu_has_them():
     assert found.bulk.label == navigation.page_label("ministry_report", LEADER_ACTOR)
     assert found.one.url == reverse("admin:review_wizard")
     assert found.bulk.url == reverse("admin:ministry_report")
-    # 2 joins and 1 leave in one Ministry, none in the other.
+    # The leader's total over both Ministries.
     assert (found.count, found.one.count, found.bulk.count) == (3, 3, 3)
     assert str(found.one.note) == str(found.bulk.note) == "to review"
 
@@ -159,7 +159,7 @@ def test_a_leader_whose_ministries_are_all_outside_the_campaign_is_told_too():
     reads no Ministries, so the page draws no steps, only the plain
     sentence, as for a leader of no Ministry at all."""
     outside = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({99}))
-    none_here = {"leader": {"ministries": []}}
+    none_here = {"leader": {"total": 0, "ministries": []}}
     found = steps(outside, counts=none_here)
     assert (found.offered, found.count) == (False, 0)
     assert found.one.url and found.bulk.url

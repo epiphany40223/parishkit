@@ -982,7 +982,8 @@ def _review_counts(request, caller, principal, store, live):
     counts are read as My review work reads them (``review_work.observe``),
     in one snapshot, and the panels built from the viewer's menu, as both
     My review work and Admin Home draw them; a Ministry leader's page draws
-    its Step 2 choices instead, as one item (#2405). With no card changed
+    its Step 2 choices instead, as one item (#2405), or nothing once the
+    leader leads no Ministry here. With no card changed
     the answer is empty and nothing is recorded; otherwise it is the panels
     (or the choices), and the dashboard view is recorded once, marked
     automatic (#1620).
@@ -1002,11 +1003,12 @@ def _review_counts(request, caller, principal, store, live):
     request._stewardship_display_configuration = config
     chrome = portal_chrome(request).get("admin_chrome") or {}
     steps = review_work.leader_steps(chrome, review, principal)
-    if steps is not None and steps.offered:
+    if steps is not None:
         # A Ministry leader's page draws its Step 2 choices as one item
         # (#2405), keyed and tokened as review-leader-choices.html does.
         token = item_token(steps)
-        changed = live.get(item_key("choices", "leader"), token) != token
+        drawn = live.get(item_key("choices", "leader"), token)
+        changed = steps.offered and drawn != token
         template, context = "stewardship/review-leader-choices.html", {"steps": steps}
     else:
         panels = review_work.panels(chrome, review) if review["campaign"] else []
