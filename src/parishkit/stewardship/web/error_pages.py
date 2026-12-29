@@ -293,9 +293,11 @@ _NO_CARD = frozenset(
 )
 
 # Portal addresses whose untyped 404s become the styled page: the Admin
-# portal, and the Family portal in its own layout. Everything else (static
-# assets, branding images, hosted files, probes, stray addresses) keeps the
-# plain normalized 404 from the security middleware.
+# portal, and the Family portal in its own layout. A person's page load of any
+# other address, such as "/family" without its slash or a link cut short, gets
+# the Family card too, drawn without a read (#4293). Everything else (static
+# assets, branding images, hosted files, probes, scripts) keeps the plain
+# normalized 404 from the security middleware.
 _STYLED_PREFIXES = (ADMIN_PREFIX, FAMILY_PREFIX)
 
 
@@ -309,16 +311,17 @@ def not_found_response():
 
 
 def _untyped_not_found(request, response):
-    """Whether Django, not a view's typed error, produced this portal 404.
+    """Whether Django, not a view's typed error, produced this 404 for a page.
 
     That is a URL no pattern matches, or a view that raised ``Http404``
-    (including Django's DEBUG 404 page). Any response a view already marked
+    (including Django's DEBUG 404 page), under either portal or opened by a
+    person elsewhere (``_family_visit``). Any response a view already marked
     safe keeps its own content.
     """
     return (
         response.status_code == 404
         and not getattr(response, "stewardship_safe_error", False)
-        and request.path_info.startswith(_STYLED_PREFIXES)
+        and (request.path_info.startswith(_STYLED_PREFIXES) or _family_visit(request))
     )
 
 
@@ -1092,7 +1095,10 @@ class BrowserErrorMiddleware:
         Those are the typed ones (``stewardship_errors``), a form its CSRF
         check refused (``REFUSED_FORM``) and a signed-in reader's generic
         denial. An untyped portal 404 first becomes the typed not-found
-        response, so it is negotiated like every other refusal.
+        response, so it is negotiated like every other refusal. A person's
+        404 at any other address is drawn at once, without a read: scanners
+        ask for many such addresses. If it can't be drawn, the untyped 404
+        goes on, and the security middleware makes it plain.
         """
         response = self.get_response(request)
         if hasattr(response, REFUSED_FORM):
@@ -1108,6 +1114,14 @@ class BrowserErrorMiddleware:
         if redrawn is not None:
             return redrawn
         if _untyped_not_found(request, response):
+            if not request.path_info.startswith(_STYLED_PREFIXES):
+                page = _unread_family_page(
+                    response, _FAMILY_NO_PAGE, step="not_found_page"
+                )
+                if page is None:
+                    return response
+                response.close()
+                return page
             response.close()
             response = not_found_response()
         if not getattr(response, "stewardship_errors", None):

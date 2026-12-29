@@ -540,8 +540,16 @@ during a restore review, when every real Admin page is closed. A Family address
 gets the [Family error page](../ui/spec.md#family-error-pages). A script gets
 the closed JSON error.
 A not-found error a view reports itself keeps its own, more specific title and
-message. Every other unknown address, including static assets, images, hosted
-files and health probes, keeps the plain not-found response.
+message.
+
+A person's page load of an unknown address outside both portals, such as
+`/family` without its last slash or an emailed link cut short, gets the Family
+card with the same words, status 404 and no redirect
+([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). Scanners ask
+for many such addresses, so the page reads no database, parish setting or
+session, and its header is neutral. Static assets, images, hosted files, health
+probes, `/admin` without its slash and every script's request keep the plain
+not-found response.
 
 Dragging is only a pointer convenience. Every drag has a single-pointer,
 keyboard-operable equivalent that does the same thing, such as a **Move…**

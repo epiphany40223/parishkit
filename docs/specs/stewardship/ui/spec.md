@@ -697,8 +697,19 @@ general rule, the not-found case and what scripts get are in the
 [UX conventions](../ui-conventions/spec.md#accessibility-and-client-behavior);
 this is the Family page's own shape.
 
-- **The card.** The parish's logo and name at its top, as on sign-in, so
-  the header says "Parish campaign" only when no parish is known; a heading
+- **Outside `/family/`** the same card answers a person's page load in three
+  cases, each described below: a form that its CSRF check refused, an internal
+  error, and an unknown address
+  ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). Which
+  addresses keep a plain not-found answer is in the
+  [UX conventions](../ui-conventions/spec.md#accessibility-and-client-behavior).
+- **Two cards read nothing:** an internal error's, and the one for an unknown
+  address outside `/family/`. No database, parish setting or session is read for
+  them, so their header says "Parish campaign" and their palette is teal. LOCAL's
+  banner still shows: it comes from the process's own settings. If such a card
+  can't be drawn, the plain answer with the same status remains.
+- **The card.** The parish's logo and name at its top, as on sign-in, or
+  "Parish campaign" when no parish is known or read; a heading
   that names what happened; one notice saying it; a sentence saying what
   to do next; on a denial (`denied`) only, "If it keeps happening, call the
   parish office at +1 (202) 555-0100.", with the parish's own number, or
@@ -740,10 +751,8 @@ this is the Family page's own shape.
   - Its heading is "Something went wrong", its notice, an error, "This page
     couldn't be shown just now.", and its next step "Wait a few minutes, then
     try again. If it keeps happening, call the parish office."
-  - It reads no database, no parish setting and no session, since any of them
-    may be what failed: so the header says "Parish campaign", the palette is
-    teal and the line has no phone number. LOCAL's banner still shows: it
-    comes from the process's own settings.
+  - It reads nothing, since the database, the settings or the session may be
+    what failed. So the line has no phone number.
   - When it was the sign-out that failed, the session may still be alive. The
     button then leads to the sign-in page that says "Signing out didn't
     finish, so you may still be signed in." and has a **Sign out** button.

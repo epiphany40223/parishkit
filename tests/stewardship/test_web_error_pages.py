@@ -838,15 +838,113 @@ def test_typed_not_found_keeps_its_own_title():
     [
         "/static/stewardship/missing-v1.css",
         "/branding/missing.png",
-        "/missing-private",
+        "/files/",
         "/health/missing",
+        "/metrics",
+        "/status/",
+        "/admin",
     ],
 )
 def test_non_portal_not_found_stays_plain(client, path):
-    """Assets, probes and stray addresses keep the plain normalized 404."""
+    """Assets, files, probes and "/admin" keep the plain normalized 404."""
     response = client.get(path, **PAGE)
     assert response.status_code == 404
     assert response.content == b"Not Found\n"
+
+
+# What a person meets by hand or by a broken link, and what scanners ask for.
+STRAY = ["/family", "/access", "/access/", "/index.html", "/ABCDEFGH", "/private.php"]
+
+
+@pytest.fixture
+def no_reads(monkeypatch):
+    """Fail whatever would read the parish, the limits or a session; the test
+    settings refuse the database itself."""
+    from django.contrib.sessions.backends.db import SessionStore
+
+    from parishkit.stewardship.accounts import authentication, branding_context
+
+    def fail(*args, **kwargs):
+        """Nothing may be read for a stray address."""
+        raise AssertionError("a stray address was looked into")
+
+    for name in ("display_parish", "parish_branding", "request_palette"):
+        monkeypatch.setattr(branding_context, name, fail)
+    monkeypatch.setattr(SessionStore, "load", fail)
+    # Every address under /access/ passes the links' own limit first.
+    limiter = SimpleNamespace(bucket=lambda kind, source: 0)
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize("path", STRAY)
+def test_a_persons_stray_address_is_the_family_card_and_reads_nothing(client, path):
+    """#4293: "/family" without its slash, and a link cut short. The same
+    page for every address, no redirect, and no look at a session cookie."""
+    client.cookies["pk_family"] = "x" * 32
+    response = client.get(path + "?code=private", **PAGE)
+    body = _assert_no_page(response, admin=False)
+    assert FAMILY_CARD in body and SIGN_IN_BUTTON in body
+    assert "Parish campaign" in body and "/admin/" not in body
+    assert not response.cookies and response["X-Frame-Options"] == "DENY"
+    assert response.content == client.get("/another", **PAGE).content
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize("path", STRAY)
+@pytest.mark.parametrize("headers", [JSON, SCRIPT, {}, {"HTTP_ACCEPT": "*/*"}])
+def test_a_scripts_stray_address_keeps_the_plain_answer(client, path, headers):
+    """No JSON either: only the portals' own addresses have that."""
+    response = client.get(path, **headers)
+    assert response.status_code == 404 and response.content == b"Not Found\n"
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize(
+    "path", ["/robots.txt", "/favicon.ico", "/.well-known/security.txt"]
+)
+def test_a_tools_well_known_address_keeps_the_plain_answer(client, path):
+    """As a crawler or a browser's icon request asks for it."""
+    for headers in ({"HTTP_ACCEPT": "*/*"}, {"HTTP_ACCEPT": "image/png,image/*"}):
+        response = client.get(path, **headers)
+        assert response.status_code == 404 and response.content == b"Not Found\n"
+
+
+@pytest.mark.usefixtures("no_reads")
+def test_a_stray_address_whose_card_fails_stays_a_plain_404(
+    client, monkeypatch, caplog
+):
+    """A fault in the card must not turn every scanner's request into a server
+    error (#4293). One WARNING names the failure's type alone."""
+    from parishkit.logging import STRUCTURED_EXTRA_FIELD
+    from parishkit.stewardship.observability import Event
+
+    def fail(*args, **kwargs):
+        """Fail to draw."""
+        raise RuntimeError("private detail")
+
+    monkeypatch.setattr(error_pages, "render_to_string", fail)
+    with caplog.at_level("WARNING"):
+        response = client.get("/nothing-here", **PAGE)
+    assert response.status_code == 404 and response.content == b"Not Found\n"
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+    (line,) = [
+        getattr(r, STRUCTURED_EXTRA_FIELD)
+        for r in caplog.records
+        if r.msg is Event.REPORT_SHAPING_FAILED
+    ]
+    assert line["shaping"] == "not_found_page"
+    assert "private detail" not in str(line)
+
+
+@pytest.mark.usefixtures("no_reads")
+def test_a_local_stray_address_carries_the_local_banner(client):
+    """Read from the process's own settings alone."""
+    with override_settings(STEWARDSHIP_DEPLOYMENT_PROFILE=DeploymentProfile.LOCAL):
+        body = client.get("/nothing-here", **PAGE).content.decode()
+    assert "This is the local laptop environment" in body
 
 
 def test_chrome_check_is_read_only_and_needs_a_session(monkeypatch):

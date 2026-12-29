@@ -360,6 +360,9 @@ SHAPING_STEPS = frozenset(
         # An internal error's page that could not be drawn, answered with the
         # plain error instead (#4293, web.error_pages.internal_error_page).
         "internal_error_page",
+        # The same for an unknown address outside both portals, which stays the
+        # plain 404 (#4293, web.error_pages.BrowserErrorMiddleware).
+        "not_found_page",
         # Why a change is not applied yet, on Change status (#4055,
         # accounts.change_waits.mail_wait), left out as unread.
         "change_wait",
