@@ -968,7 +968,10 @@ DESCRIPTIONS = {
     ),
     "family_mac_backfilled": _("Family link checks were prepared for Families."),
     "family_mac_migration_verified": _("Family link checks were verified."),
-    "family_logout": _("A Family signed out of the Family form."),
+    "family_logout": _(
+        "A Family signed out of the Family form, or the form signed out by "
+        "itself after its connection failed at the idle limit."
+    ),
     "family_session_ended": _("A Family's form session ended."),
     "family_submission": _("A Family submitted their response."),
     "family_test_submission": _("Someone submitted a Family form in Testing mode."),

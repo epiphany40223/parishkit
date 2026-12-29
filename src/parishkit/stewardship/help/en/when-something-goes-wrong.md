@@ -37,6 +37,10 @@ ask it to leave the page open and choose Submit again later.
   your IT person. The alert "Sign-in rate limiter unavailable" means the same.
   Families can't use their code meanwhile, and emails may wait, but the links in
   the emails still work.
+
+  If you got this page by choosing "Open form", it can also mean that too
+  many wrong codes came from your own network: Families on other networks can
+  still sign in. See [When Family codes are paused](help:families-and-codes#paused).
 - **An alert says that the site is not responding:** try this portal and the Family
   form. If one doesn't open, call your IT person at once. If both open, do nothing.
 

@@ -91,7 +91,8 @@ Otherwise, once there is a campaign, send a test with the change:
    mail](page:delivery_control). A test can't be sent while live email is
    going out.
 2. Apply the change, then [send yourself a
-   test](help:pages-and-emails#test).
+   test](help:pages-and-emails#test). If the campaign is live, see [Send a test
+   once the campaign is live](help:pages-and-emails#sample) instead.
 3. When it arrives, check that it comes from the right From address. Reply to
    it, and check that your reply reaches the Reply-to address.
 4. If you paused live email, [resume it](help:pause-and-resume-mail#resume)
