@@ -6,7 +6,8 @@ error. The branded pages read the fixture parish's name and phone number in
 place of the two configuration lookups ``error_pages._family_extras`` makes,
 which these settings cannot make; ``_family_extras`` itself still decides
 that only the denial shows the number. The neutral page makes the
-real lookups and so shows the header's neutral text. The fixture server
+real lookups and so shows the header's neutral text; an internal error's page
+(#4293) makes none, and is neutral too. The fixture server
 answers these paths
 with 200; the status is checked server-side in
 ``tests/stewardship/test_web_error_pages.py``.
@@ -26,7 +27,12 @@ from parishkit.stewardship.web.contracts import (
     FieldError,
     validation_response,
 )
-from parishkit.stewardship.web.security import FORM_CAUSE, RefusedForm, csrf_failure
+from parishkit.stewardship.web.security import (
+    FORM_CAUSE,
+    RefusedForm,
+    csrf_failure,
+    error_response,
+)
 
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 BRANDING = {"parish_branding": {"name": "Sample Parish"}}
@@ -44,6 +50,7 @@ PAGES = {
     ),
 }
 NEUTRAL = "/family-error-neutral"
+INTERNAL = "/family-error-internal"
 # A form its CSRF check refused (#3456), by fixture path -> (cause, heading).
 FORMS = {
     "/family-error-form-old": (RefusedForm.OUT_OF_DATE, "This page is out of date"),
@@ -91,6 +98,14 @@ def refused_form(cause):
     return page.content.decode()
 
 
+def internal_error():
+    """The card for an internal error on the sign-in page (#4293)."""
+    request = RequestFactory().get("/", **PAGE)
+    plain = error_response(request, status=500)
+    with parish():
+        return error_pages.internal_error_page(request, plain).content.decode()
+
+
 def components(context, admin):
     """Render each Family error page through the real middleware."""
     pages = {
@@ -98,6 +113,7 @@ def components(context, admin):
         for path, (code, status, _title) in PAGES.items()
     }
     pages[NEUTRAL] = ("text/html", render(None, 404, branded=False))
+    pages[INTERNAL] = ("text/html", internal_error())
     for path, (cause, _title) in FORMS.items():
         pages[path] = ("text/html", refused_form(cause))
     return pages

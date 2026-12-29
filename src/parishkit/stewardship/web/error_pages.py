@@ -23,6 +23,7 @@ from django.utils.translation import gettext_lazy as _
 
 from ..deployment import DeploymentProfile
 from .contracts import MESSAGES, ErrorCode, FieldError, validation_response
+from .design_tokens import TEAL, using_palette
 from .namespaces import (
     ADMIN_COOKIES,
     ADMIN_HOME,
@@ -33,6 +34,7 @@ from .namespaces import (
 from .refusal_levels import refusal_level
 from .refusals import Refusal, SiteBusy
 from .security import REFUSED_FORM, RefusedForm
+from .sign_out import unfinished_address
 
 # The sign-in page's fixed flag (``?ended=1``) for a page load whose Admin
 # session had ended (#2058): it shows a short notice saying so. Never free
@@ -170,6 +172,15 @@ _FAMILY_NO_PAGE = (
         "to the sign-in page to continue."
     ),
 )
+# An internal error, on any page outside the Admin portal (#4293).
+_INTERNAL_ERROR = (
+    _("Something went wrong"),
+    _("This page couldn't be shown just now."),
+    _(
+        "Wait a few minutes, then try again. If it keeps happening, call the "
+        "parish office."
+    ),
+)
 _FAMILY_NOT_FOUND = (
     _("Page unavailable"),
     _("This item may have been removed, or the link may be incomplete."),
@@ -273,6 +284,13 @@ _REFUSED_FORMS = {
         _("Go to the sign-in page to continue."),
     ),
 }
+
+# The first parts of the addresses that never get a person's card of their own
+# (``_family_visit``, #4293): the Admin portal's, and those that serve static
+# files, images, parish files and monitors.
+_NO_CARD = frozenset(
+    {"admin", "static", "branding", "files", "health", "metrics", "status"}
+)
 
 # Portal addresses whose untyped 404s become the styled page: the Admin
 # portal, and the Family portal in its own layout. Everything else (static
@@ -392,6 +410,15 @@ def page_request(request):
     return any(
         media.main_type == "text" and media.sub_type == "html" for media in accepted
     )
+
+
+def _family_visit(request):
+    """Whether a person opened a page outside the Admin portal (``_NO_CARD``).
+
+    It reads only the address and the headers.
+    """
+    first = request.path_info.lstrip("/").partition("/")[0]
+    return first not in _NO_CARD and page_request(request)
 
 
 def _referer_path(request):
@@ -683,17 +710,84 @@ def refused_form_page(request, response):
             request, response, title=title, message=message, guidance=guidance
         )
     except Exception as error:
-        from parishkit.stewardship.observability import Event, emit_failure
-
-        with contextlib.suppress(Exception):
-            emit_failure(
-                error,
-                event=Event.REPORT_SHAPING_FAILED,
-                level=logging.WARNING,
-                shaping="refused_form_page",
-                name_class=True,
-            )
+        _record_undrawn(error, "refused_form_page")
         return None
+
+
+def _record_undrawn(error, page):
+    """Log, never raising, that ``page`` gave way to the plain answer."""
+    from parishkit.stewardship.observability import Event, emit_failure
+
+    with contextlib.suppress(Exception):
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            shaping=page,
+            name_class=True,
+        )
+
+
+def internal_error_page(request, response):
+    """The Family card for an internal error (500), or None (#4293).
+
+    ``response`` is ``web.security``'s plain answer, whose status it keeps. None
+    keeps that answer: for the Admin portal, scripts, files and probes
+    (``_family_visit``), and when the page can't be drawn, which one WARNING
+    line then says. The security middleware calls it, outside every layer that
+    can fail, after Django has logged the error.
+
+    A sign-out that failed left the session alive, so its button leads to the
+    sign-in page that says so and has the Sign out button (``web.sign_out``).
+    """
+    if not _family_visit(request):
+        return None
+    unfinished = request.method == "POST" and request.path_info == "/family/logout"
+    return _unread_family_page(
+        response,
+        _INTERNAL_ERROR,
+        step="internal_error_page",
+        sign_in=unfinished_address() if unfinished else "/",
+    )
+
+
+def _unread_family_page(response, words, *, step, sign_in="/"):
+    """The Family card with these closed words, drawn from nothing else, or None.
+
+    It reads no database, parish setting or session, so it needs nothing that
+    may have failed and costs little when a scanner asks for it (#4293). The
+    header is therefore neutral and the palette teal, as on an outage's page
+    (``web.security.login_denial``). The LOCAL banner comes from the process's
+    own settings. ``sign_in`` is the button's fixed address.
+
+    None is a card that could not be drawn, for whatever reason: one WARNING
+    line names ``step``, and the caller keeps its plain answer.
+    """
+    title, message, guidance = words
+    context = {
+        "title": title,
+        "message": message,
+        "guidance": guidance,
+        "warning": refusal_level(response.status_code).temporary,
+        "sign_in": sign_in,
+    }
+    try:
+        context |= _local_flags()
+        with using_palette(TEAL.code):
+            content = render_to_string("stewardship/family-error.html", context)
+        return _page_response(response, content)
+    except Exception as error:
+        _record_undrawn(error, step)
+        return None
+
+
+def _local_flags():
+    """What the LOCAL banner needs on a page drawn without the request."""
+    from ..accounts.branding_context import local_banner
+
+    if not _is_local():
+        return {"local_environment": False}
+    return {"local_environment": True} | local_banner()
 
 
 def _admin_refused_form(request, response, cause):
@@ -925,12 +1019,9 @@ def _family_page(request, response, *, title, message, guidance, contact=False):
         "message": message,
         "guidance": guidance,
         "warning": refusal_level(response.status_code).temporary,
-        "local_environment": _is_local(),
-    } | _family_extras(request, contact=contact)
-    if context["local_environment"]:
-        from ..accounts.branding_context import local_banner
-
-        context.update(local_banner())
+        "sign_in": "/",
+    }
+    context |= _local_flags() | _family_extras(request, contact=contact)
     content = render_to_string("stewardship/family-error.html", context)
     return _page_response(response, content)
 

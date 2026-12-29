@@ -391,6 +391,12 @@ class SecurityBoundaryMiddleware:
             status = response.status_code
             response.close()
             response = error_response(request, status=status)
+            if status == 500:
+                # Django has already logged the error and sent its signal. A
+                # person outside the Admin portal gets a page for it (#4293).
+                from .error_pages import internal_error_page
+
+                response = internal_error_page(request, response) or response
         # A refused form's page (#3456) changes no cookie, like the plain answer
         # above, which drops any the inner middleware set. Even the same CSRF
         # secret sent again, or an ended session's cookie deleted, could reach

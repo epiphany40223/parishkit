@@ -176,6 +176,9 @@ Call your IT person if one keeps coming, or where it says so here.
   [Family portal availability](page:family_portal) says who closed it. Ask them,
   then choose **Reopen the Family portal** there. If there is no red line, call
   your IT person at once.
+- **Families see "Something went wrong":** the page also says "This page couldn't be
+  shown just now." Ask them to try again in a few minutes. If it goes on, or
+  several Families call, call your IT person at once.
 - **A ParishSoft refresh fails or is late:** the campaign goes on with the data from
   before. Look into it once the emails are sent.
 - **An alert says that the campaign has fewer Families:** look in ParishSoft. If

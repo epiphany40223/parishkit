@@ -400,7 +400,8 @@ layout with the same status code. That page shows the message, the next step
 (correct and resubmit, reload, sign in again, or try later) and its
 [ways on](#error-page-ways-on). On a Family address (`/family/…`) it is the
 Family card instead, in Family words with the sign-in page as its one way on
-([Family error pages](../ui/spec.md#family-error-pages)). Forms that
+([Family error pages](../ui/spec.md#family-error-pages)), and so is an internal
+error's page on any address outside the Admin portal. Forms that
 can re-render with inline field errors still do so. A form refused by its
 CSRF check has [its own page](#forms-refused-before-any-view).
 

@@ -2,11 +2,13 @@
 
 import json
 import re
+from html import unescape
+from types import SimpleNamespace
 
 import pytest
 from django.db import DatabaseError
 from django.template.loader import render_to_string
-from django.test import RequestFactory, override_settings
+from django.test import Client, RequestFactory, override_settings
 
 from parishkit.stewardship.accounts.admin_editing import error_response
 from parishkit.stewardship.deployment import DeploymentProfile
@@ -19,6 +21,7 @@ from parishkit.stewardship.web.contracts import (
 )
 from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware, page_request
 from parishkit.stewardship.web.refusals import UserFacingMissing
+from parishkit.stewardship.web.security import SecurityBoundaryMiddleware
 
 from .error_page_ways import ways
 from .test_admin_page_help import chrome
@@ -1699,6 +1702,15 @@ def test_without_a_parish_the_family_page_stays_neutral():
     assert "Parish campaign" in body and OFFICE not in body
 
 
+def test_a_local_internal_error_carries_the_local_banner(broken):
+    """So does the card that reads nothing (#4293): only the process's own
+    settings say LOCAL."""
+    with override_settings(STEWARDSHIP_DEPLOYMENT_PROFILE=DeploymentProfile.LOCAL):
+        response = broken("/", **PAGE)
+    assert response.status_code == 500
+    assert "This is the local laptop environment" in response.content.decode()
+
+
 def test_a_local_family_page_carries_the_local_banner():
     """LOCAL's banner shows on the Family card too (#476), though it
     renders without the context processors."""
@@ -1735,3 +1747,170 @@ def test_only_family_addresses_get_the_family_card():
             path == "/familyx"
         )
         assert "Family portal home" not in body
+
+
+# An internal error on a page a person opened outside the Admin portal (#4293).
+PLAIN_ERROR = b"The request could not be completed.\n"
+
+
+@pytest.fixture
+def broken(monkeypatch):
+    """Every Family and Admin view fails as with the database away, and so does
+    whatever would read the parish or a session. Returns a sending function."""
+    from django.contrib.sessions.backends.db import SessionStore
+
+    from parishkit.stewardship.accounts import (
+        access_gate,
+        authentication,
+        branding_context,
+    )
+
+    def fail(*args, **kwargs):
+        """The database is away."""
+        raise DatabaseError("private detail")
+
+    # The limit on emailed links comes first, and has no wait.
+    limiter = SimpleNamespace(bucket=lambda kind, source: 0)
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+    monkeypatch.setattr(access_gate, "runtime", fail)
+    for name in ("display_parish", "parish_branding", "request_palette"):
+        monkeypatch.setattr(branding_context, name, fail)
+    monkeypatch.setattr(SessionStore, "load", fail)
+
+    def send(path, *, method="get", **headers):
+        """Send with a session cookie, and return the answer."""
+        client = Client(raise_request_exception=False)
+        client.cookies["pk_family"] = "x" * 32
+        return getattr(client, method)(path, **headers)
+
+    return send
+
+
+@pytest.mark.parametrize(
+    "path,method",
+    [
+        ("/", "get"),
+        ("/", "post"),
+        ("/access/private-token", "get"),
+        ("/family/", "get"),
+        ("/family/logout", "post"),
+    ],
+)
+def test_an_internal_error_is_a_family_card_that_reads_nothing(
+    broken, caplog, path, method
+):
+    """The page needs neither the database, the parish's settings nor the
+    session, any of which may be what failed. It keeps the status and the
+    security headers, and Django has logged the error and told its receivers."""
+    from django.core.signals import got_request_exception
+
+    told = []
+
+    def receiver(**kwargs):
+        """Count the error as an alert's receiver would."""
+        told.append(kwargs["request"].path)
+
+    got_request_exception.connect(receiver)
+    try:
+        with caplog.at_level("ERROR", logger="django.request"):
+            response = broken(path, method=method, **PAGE)
+    finally:
+        got_request_exception.disconnect(receiver)
+    body = response.content.decode()
+    main = unescape(_main(body))
+    assert response.status_code == 500
+    assert FAMILY_CARD in body and "Parish campaign" in body
+    assert "stewardship-accent.css" in body
+    assert "<h1>Something went wrong</h1>" in main and DANGER in main
+    assert "<p>This page couldn't be shown just now.</p>" in main
+    assert (
+        "<p>Wait a few minutes, then try again. If it keeps happening, call the "
+        "parish office.</p>"
+    ) in main
+    # A sign-out that failed left the session alive: the button leads to the
+    # sign-in page that says so and offers Sign out (web/sign_out.py).
+    way = '<a href="/?signout=unfinished"' if "logout" in path else '<a href="/"'
+    assert SIGN_IN_BUTTON.replace('<a href="/"', way) in main
+    assert main.count("<a ") == 1
+    assert "private" not in body and not response.cookies
+    assert response["Cache-Control"] == "no-store"
+    assert response["X-Frame-Options"] == "DENY"
+    assert response["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'none'" in response["Content-Security-Policy"]
+    assert response["Referrer-Policy"] == (
+        "no-referrer" if path.startswith("/access/") else "same-origin"
+    )
+    assert told == [path]
+    errors = [r for r in caplog.records if r.name == "django.request"]
+    assert {(r.levelname, r.status_code) for r in errors} == {("ERROR", 500)}
+    # The first line, which has the exception itself, is there as before.
+    assert errors[0].exc_info[0] is DatabaseError
+
+
+@pytest.mark.parametrize(
+    "path,headers",
+    [
+        ("/", {}),
+        ("/", JSON),
+        ("/family/form", SCRIPT),
+        ("/admin/", PAGE),
+        ("/admin/", JSON),
+    ],
+)
+def test_scripts_and_the_admin_portal_keep_the_plain_error(broken, path, headers):
+    """The form's own requests read the status, and #4293 is about Families."""
+    response = broken(path, **headers)
+    assert response.status_code == 500 and response.content == PLAIN_ERROR
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/x.css",
+        "/branding/x.png",
+        "/files/token",
+        "/health/live",
+        "/metrics",
+        "/status",
+    ],
+)
+def test_files_and_probes_keep_the_plain_error(path):
+    """Even when a person's browser asked for one."""
+    from django.http import HttpResponseServerError
+
+    request = RequestFactory().get(path, REMOTE_ADDR="127.0.0.1", **PAGE)
+    with override_settings(STEWARDSHIP_INTERNAL_NETWORKS=("127.0.0.0/8",)):
+        response = SecurityBoundaryMiddleware(lambda _: HttpResponseServerError())(
+            request
+        )
+    assert response.status_code == 500 and response.content == PLAIN_ERROR
+
+
+@pytest.mark.parametrize("error", [RuntimeError, DatabaseError, KeyError])
+def test_an_internal_errors_page_that_fails_leaves_the_plain_answer(
+    broken, monkeypatch, caplog, error
+):
+    """Whatever stops the drawing, today's answer remains, and one WARNING
+    names the failure's type alone."""
+
+    def fail(*args, **kwargs):
+        """Fail to draw."""
+        raise error("private detail")
+
+    from parishkit.logging import STRUCTURED_EXTRA_FIELD
+    from parishkit.stewardship.observability import Event
+
+    monkeypatch.setattr(error_pages, "render_to_string", fail)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        response = broken("/", **PAGE)
+    assert response.status_code == 500 and response.content == PLAIN_ERROR
+    assert response["X-Frame-Options"] == "DENY"
+    (line,) = [
+        getattr(r, STRUCTURED_EXTRA_FIELD)
+        for r in caplog.records
+        if r.msg is Event.REPORT_SHAPING_FAILED
+    ]
+    assert line["shaping"] == "internal_error_page"
+    assert "private detail" not in str(line)

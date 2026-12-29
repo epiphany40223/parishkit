@@ -3,7 +3,8 @@
   A failed page load on a Family address (#3083; the Stewardship UI spec's
   "Family error pages"): web/error_pages.py renders it for every typed
   error and every not-found page under /family/, and for a form its CSRF
-  check refused at any address outside /admin/ (#3456). error.html stays
+  check refused at any address outside /admin/ (#3456), and
+  internal_error_page for an internal error there (#4293). error.html stays
   the Admin portal's. It is the family card, as the refused-code page
   (family-denied.html): the parish's logo and name, one notice, the next
   step, on a denial the line to call the parish office, and one
@@ -12,7 +13,9 @@
   Every sentence is a closed, server-owned string chosen by the error's
   case alone; nothing submitted, raised or taken from the address is shown.
   The parish's own access-denied text never shows here: it asks to check the
-  code, and no code or link was looked up (#4293).
+  code, and no code or link was looked up (#4293). The button's address,
+  sign_in, is server-owned too: "/", or after a sign-out that failed the
+  same page saying that it didn't finish (web/sign_out.py).
 
   The notice's level follows #3100 (UI-R-025, UI-R-022;
   web/refusal_levels.py): a
@@ -27,5 +30,5 @@
   {% else %}<div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{{ message }}</p></div></div>{% endif %}
   <p>{{ guidance }}</p>
   {% include 'stewardship/components/call-office.html' %}
-  <p>{% button href="/" class="fam-block" %}{% translate "Go to the sign-in page" %}{% endbutton %}</p>
+  <p>{% button href=sign_in class="fam-block" %}{% translate "Go to the sign-in page" %}{% endbutton %}</p>
 {% endblock %}

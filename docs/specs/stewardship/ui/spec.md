@@ -734,8 +734,25 @@ this is the Family page's own shape.
   outside the Admin portal, the sign-in page at `/` included. Its words are
   in the UX conventions'
   [forms refused before any view](../ui-conventions/spec.md#forms-refused-before-any-view).
-- **What it reads.** Nothing about the Family, the session or the address:
-  only the parish's branding and phone number, rendered without
+- **An internal error** (500) is the same card, for a person's page load on
+  any address outside the Admin portal, the sign-in page at `/` and an emailed
+  link included ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)).
+  - Its heading is "Something went wrong", its notice, an error, "This page
+    couldn't be shown just now.", and its next step "Wait a few minutes, then
+    try again. If it keeps happening, call the parish office."
+  - It reads no database, no parish setting and no session, since any of them
+    may be what failed: so the header says "Parish campaign", the palette is
+    teal and the line has no phone number. LOCAL's banner still shows: it
+    comes from the process's own settings.
+  - When it was the sign-out that failed, the session may still be alive. The
+    button then leads to the sign-in page that says "Signing out didn't
+    finish, so you may still be signed in." and has a **Sign out** button.
+  - The error is logged and counted as before, and the status and the security
+    headers stay. If the page itself can't be drawn, the plain sentence "The
+    request could not be completed." remains. Scripts, the Admin portal, static
+    files, images, parish files and health checks always get that sentence.
+- **What the other cards read.** Nothing about the Family, the session or the
+  address: only the parish's branding and phone number, rendered without
   the request. With no campaign yet, during a restore review or after a
   failed read there is neither, so a restore under review shows Families
   nothing of the restored campaign, and
