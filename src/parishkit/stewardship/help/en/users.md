@@ -64,6 +64,11 @@ Adding a user sends them no email. Tell them yourself:
 - that the address needs a Google Account, in the words under
   [Import Ministry leaders](help:users#import).
 
+Before you tell many people, let one person whose address isn't the parish's
+own try to sign in. If Google says that only people in your organization have
+access, everybody with a private address is stopped there. Ask whoever set up
+Google sign-in to make its user type External.
+
 ## Delete a user {#delete}
 
 A user's Delete icon asks first. The person can no longer sign in, and their
@@ -133,6 +138,9 @@ be on their own Member record in ParishSoft. A Ministry leader user whose
 address isn't there can sign in but finds nothing to review.
 [Ministries](page:ministries) shows them as “None in ParishSoft”.
 
+The dots count too, also in a Gmail address, though Google ignores them there.
+Use the address exactly as the page that refused the leader shows it.
+
 If a leader signs in to Google with another address, add it to their Member
 record after the first one, with a semicolon between them, not a comma. Then
 refresh. If the new address isn't a user yet, import it.
@@ -152,6 +160,9 @@ they can sign in, with which address, and how many requests are open in each
 Ministry they lead. It names no parishioner. Tick leaders, choose **Email
 selected** and apply the review. Nothing is ever sent automatically, on
 import or on a schedule.
+
+**Select all** ticks only the rows shown. With more than 50 leaders, set
+**Rows per page** to 100 first. One review emails up to 100 leaders.
 
 Before the campaign opens, a leader with nothing to review gets the opening
 date instead of counts.
