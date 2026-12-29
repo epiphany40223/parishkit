@@ -400,6 +400,33 @@ def test_a_deadline_kill_mid_batch_is_logged_and_unknown(batch, monkeypatch):
     assert entry.context["task_id"] == str(message.task_id)
 
 
+@pytest.mark.parametrize("how", ["hang", "exit"])
+def test_a_helper_that_ends_before_data_leaves_the_email_due(batch, monkeypatch, how):
+    """Killed at the limit, or gone by itself, before DATA (#4267): the email
+    is unsent as in any outage. It waits, spends no try and goes out once."""
+    monkeypatch.setattr(family_mail_dispatch, "RETRY_BASE_SECONDS", 1)
+    gmail = batch.gmail
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        other(batch)
+        gmail.script(("mail", [how]))
+        monkeypatch.setattr(family_mail_dispatch, "PROVIDER_SECONDS", 3)
+        message = send(batch, prepare(batch.harness))
+        monkeypatch.setattr(family_mail_dispatch, "PROVIDER_SECONDS", 30)
+        assert gmail.count(how) == 1 and gmail.data(message) == 0
+        assert message.state == "retry_wait"
+        latest = OutboxEvent.objects.filter(message=message).latest("version")
+        assert latest.reason == "smtp_unavailable"
+        assert TaskPhase(last_retry(message.task_id).phase) is TaskPhase.RECONCILING
+        circuit = batch.owner.admit.keywords["circuit"]
+        assert circuit.failures == 1 and batch.session.process is None
+        # The minute's pause after an outage is over.
+        circuit.probe_after = 0.0
+        wait_past(task(message).not_before)
+        message = send(batch, message)
+    assert message.state == "delivered" and message.attempt == 2
+    assert gmail.data(message) == 1 and gmail.count("spawn") == 2
+
+
 @pytest.mark.parametrize("transport", ["batched", "per_message"])
 def test_both_transports_deliver_through_the_real_handler(
     dispatch_worker,  # noqa: F811

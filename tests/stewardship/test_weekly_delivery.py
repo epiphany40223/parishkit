@@ -391,7 +391,7 @@ def serve_lines(lines, *, mail_class):
         def __init__(self, value, settings, **options):
             assert value == b"synthetic" and settings == SETTINGS
 
-        def deliver(self, mail):
+        def deliver(self, mail, *, before_data):
             sent.append(mail)
             return FamilyDeliveryResult(Status.ACCEPTED, len(mail.recipients))
 

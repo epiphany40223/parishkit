@@ -3967,9 +3967,11 @@ theirs), with three recorded exceptions
   within five seconds through its still-unreaped `Popen` handle, and writes
   the `helper_timed_out` entry above. A helper that cannot be reaped then
   is a drain failure, and is not signalled again. The caller has already settled
-  the exchange as timed out at the deadline, and the helper has nothing to
-  clean up, so a grace would only hold the caller longer. Most helpers run
-  in their caller's process group (PS-R-004); since each starts no
+  the exchange as timed out at the deadline (a mail helper's caller only then
+  reads whether
+  [the email may have been sent](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)),
+  and the helper has nothing to clean up, so a grace would only hold the
+  caller longer. Most helpers run in their caller's process group (PS-R-004); since each starts no
   children, the kill still stops all of it. The ParishSoft transport's
   helper leads a group of its own, so a terminal's Ctrl-C or hangup
   reaches only its caller: the human-run contact smoke check holds HUP,

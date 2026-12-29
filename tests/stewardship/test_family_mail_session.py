@@ -289,7 +289,8 @@ def test_a_request_must_match_the_session_identity():
 
 
 def test_serve_writes_started_before_each_submission(monkeypatch):
-    """ "started" precedes every submission; results carry their sequence."""
+    """ "started" precedes every submission, and "data" is flushed when the
+    session says that DATA comes next (#4267); all carry the sequence."""
     seen = []
 
     class Recorder:
@@ -298,22 +299,25 @@ def test_serve_writes_started_before_each_submission(monkeypatch):
             assert profile is DeploymentProfile.PRODUCTION and redirect is None
             assert ehlo_name == "stewardship.example.org"
 
-        def deliver(self, value):
+        def deliver(self, value, *, before_data):
             # The parent can already read this message's started line.
             seen.append(bytes(output))
+            before_data()
+            assert output.endswith(b"data %d\n" % len(seen))
+            assert flushed[-1] == len(output)
             return FamilyDeliveryResult(Status.ACCEPTED, len(value.recipients))
 
         def close(self):
             seen.append("closed")
 
-    output = bytearray()
+    output, flushed = bytearray(), []
 
     class Output:
         def write(self, value):
             output.extend(value)
 
         def flush(self):
-            pass
+            flushed.append(len(output))
 
     read, write = os.pipe()
     header = {
@@ -329,7 +333,7 @@ def test_serve_writes_started_before_each_submission(monkeypatch):
     os.close(read)
     assert seen[0].endswith(b"started 1\n") and seen[1].endswith(b"started 2\n")
     assert seen[-1] == "closed"
-    results = [json.loads(line) for line in output.splitlines()[1::2]]
+    results = [json.loads(line) for line in output.splitlines()[2::3]]
     assert [result["seq"] for result in results] == [1, 2]
 
 
@@ -398,7 +402,7 @@ def test_a_helper_that_cannot_start_twice_leaves_the_message_unsent(gmail):
 
 
 def test_a_helper_that_dies_mid_message_leaves_it_unknown(gmail):
-    """After "started" a lost helper may have sent: unknown, never resent."""
+    """Once DATA began, a lost helper may have sent: unknown, never resent."""
     session = gmail.session()
     first, second, third = mail(), mail(), mail()
     assert send(session, first).status is Status.ACCEPTED

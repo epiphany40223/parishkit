@@ -28,6 +28,7 @@ from parishkit.google.auth import refused_credential, refused_request_times
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.policy_schema import normalized_email
 from .automatic_mail import ask_for_no_automatic_reply
+from .data_report import DataReportFailed
 from .jobs.outbox_validation import mailbox, recipients
 from .mail_catcher import (
     MailTransport,
@@ -473,7 +474,16 @@ def _reply(value):
     return value[0]
 
 
-def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
+def _submit(
+    smtp,
+    mail,
+    sender_name="",
+    marks=None,
+    *,
+    to=None,
+    redirect=None,
+    before_data=None,
+):
     """Preserve per-address refusals across DATA failure without resending a Family.
 
     Explicit MAIL/RCPT staging distinguishes pre-DATA connection loss (definitely
@@ -499,6 +509,10 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
     When no address took the email, a refusal that speaks of the email or its
     sender, here or at DATA, is also named by its code (``refused``, #3744):
     the caller halts a send that gets it for one Family after another.
+
+    ``before_data`` tells the helper's parent that the email may leave now
+    (``data_report``, #4267). It runs right before ``DATA``; when it fails,
+    ``DataReportFailed`` passes through and nothing is sent.
     """
     count = len(mail.recipients)
     to = mail.recipients if to is None else tuple(to)
@@ -589,6 +603,8 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
                 else FamilyDeliveryStatus.PERMANENT,
                 refused=refusals[0] if refusals else None,
             )
+        if before_data is not None:
+            before_data()
         uncertain = True
         if marks is not None:
             marks["data"] = time.monotonic()
@@ -626,6 +642,8 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
                     refused=message_refusal(reply, stage="data"),
                 )
         return result(FamilyDeliveryStatus.UNKNOWN, ProviderHealth.SYSTEMIC)
+    except DataReportFailed:
+        raise
     except Exception as error:
         if uncertain:
             fault = _connection_failure(error)
@@ -645,6 +663,7 @@ def deliver_family(
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
+    before_data=None,
 ):
     """Perform exactly one fixed-endpoint submission; never log private errors.
 
@@ -652,7 +671,8 @@ def deliver_family(
     Authentication/configuration failures are systemic, not address refusals.
     ``profile`` is the deployment profile the request named; it selects the
     transport together with the installed document (see ``SmtpSession``).
-    ``ehlo_name`` is the name the request gave for the SMTP relay's EHLO.
+    ``ehlo_name`` is the name the request gave for the SMTP relay's EHLO;
+    ``before_data`` is the helper's report to its parent (``_submit``).
     """
     settings = delivery_settings(settings)
     if not isinstance(mail, FamilyDeliveryMail) or any(
@@ -668,6 +688,7 @@ def deliver_family(
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
+        before_data=before_data,
     )
 
 
@@ -681,6 +702,7 @@ def _deliver_validated(
     session_factory,
     redirect=None,
     ehlo_name=None,
+    before_data=None,
 ):
     """Share SMTP effects only after a compiled mail adapter validates its contract.
 
@@ -698,7 +720,7 @@ def _deliver_validated(
         redirect=redirect,
     )
     try:
-        return session.deliver(mail)
+        return session.deliver(mail, before_data=before_data)
     finally:
         session.close()
 
@@ -773,7 +795,7 @@ class SmtpSession:
         self.opened_at = 0.0
         self.stats = {}
 
-    def deliver(self, mail):
+    def deliver(self, mail, *, before_data=None):
         """Submit one validated mail, reusing the open connection when it is fresh.
 
         The result carries statistics. Phase times, in milliseconds, appear
@@ -788,6 +810,10 @@ class SmtpSession:
         cap_age, stale) and ``conn_end`` why it ended after it
         (non_accepted, connect_failed, token_failed). The caps in effect
         are recorded too.
+
+        ``before_data`` is called before each ``DATA`` (``_submit``). A
+        message has at most one: a fresh connection is only tried for one
+        that never got that far.
         """
         started = self.began = time.monotonic()
         stats = self.stats = {
@@ -806,7 +832,7 @@ class SmtpSession:
         reused = self.smtp is not None
         if reused:
             stats["conn_age_ms"] = elapsed_ms(self.opened_at, started)
-        result = self._attempt(mail)
+        result = self._attempt(mail, before_data)
         if reused and result.status is FamilyDeliveryStatus.UNAVAILABLE:
             # Nothing was sent on the stale connection; try a fresh one once.
             # The retry's connection is new: forget the old one's age, number
@@ -816,7 +842,7 @@ class SmtpSession:
             for key in ("conn_age_ms", "conn_seq", "conn_index"):
                 stats.pop(key, None)
             self.drop()
-            result = self._attempt(mail)
+            result = self._attempt(mail, before_data)
         stats["conn_reused"] = reused
         if result.status is FamilyDeliveryStatus.ACCEPTED:
             self.sent += 1
@@ -843,7 +869,7 @@ class SmtpSession:
         """Add ``milliseconds`` to this message's ``key`` phase time."""
         self.stats[key] = self.stats.get(key, 0) + milliseconds
 
-    def _attempt(self, mail):
+    def _attempt(self, mail, before_data):
         """Route the envelope, open a connection when none is kept, then send.
 
         The transport and the envelope are settled before anything is
@@ -882,6 +908,7 @@ class SmtpSession:
                 marks,
                 to=to,
                 redirect=self.redirect,
+                before_data=before_data,
             )
         finally:
             # MAIL/RCPT run until DATA starts (or the transaction ends).

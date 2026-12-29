@@ -15,6 +15,7 @@ from parishkit.config import ConfigError
 from .accounts.integration_candidates import _object
 from .accounts.key_files import MAX_FILE_BYTES
 from .accounts.provider_context import validated_context
+from .data_report import report_data
 from .deployment import DeploymentProfile
 from .mail_catcher import request_redirect
 from .mail_layout import take_palette
@@ -98,6 +99,7 @@ def submit_request(raw):
             profile=profile,
             redirect=redirect,
             ehlo_name=ehlo_name,
+            before_data=report_data,
         )
         return (
             result if isinstance(result, DeliveryOutcome) else DeliveryOutcome.UNKNOWN

@@ -2423,9 +2423,26 @@ tools (see the [intro spec](../../intro/spec.md)).
   normally end by itself first and report which addresses were refused.
   `QUIT` decides nothing, and a helper for one message reports only after it,
   so a silent one must not hold back a known "accepted". A
-  relay that sends its answer in drips can outlast these limits; the helper's
-  own limit then ends it, and the email is uncertain. The `smoke` command has
-  no helper, so its operator ends it.
+  relay that sends its answer in drips can outlast these limits, and looking
+  up a name has no limit of its own; the helper's own limit then ends it, and
+  the next rule says what becomes of the email. The `smoke` command has no
+  helper, so its operator ends it.
+- **A helper that ends without a result**
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+  This holds for every kind of email. Right before `DATA`, for each email and on
+  a kept connection too, the helper reports that it is about to send it. If the
+  report can't be written, it doesn't send the email. When the helper is ended at
+  its limit, or ends by itself, its caller first makes sure that it is gone, then
+  reads all that it wrote:
+  - Without a report the email was certainly not sent, for example when looking
+    up Google's address hung. That is a shared outage: the email stays due, as
+    after any other. A test email made at once, by the setup or a campaign's
+    pages, is not sent again; it says that it was not sent. Its helper is ended
+    three seconds before the email's deadline of 30 seconds, since nothing
+    but "unknown" can be recorded after it.
+  - With a report, or with anything that is not exactly what a helper writes, the
+    email may have been sent. It is "Not sure it arrived" and is never sent again
+    by itself. So is the email of a helper that couldn't be ended.
 - **Greeting.** `EHLO` carries the deployment's public host name, the
   host of `public_origin` lowercased and without a trailing dot, as Google
   recommends, never `localhost`. An origin whose host is not a DNS name of
@@ -2921,7 +2938,9 @@ SMTP offers none: the key appears only in the `Message-ID` header, for
 correlation. Provider acceptance marks success. A failure known to have occurred before acceptance is
 transient and retries with shared backoff.
 
-A timeout, connection loss, or malformed response after submission begins is
+A timeout, connection loss, or malformed response after submission begins (for
+an email, after
+[the helper's report before `DATA`](#sending-through-the-workspace-smtp-relay)) is
 ambiguous because the provider may already have accepted the message. The
 worker first queries provider status by the stable key or returned message ID
 when that capability exists. Confirmed acceptance succeeds; confirmed
@@ -4003,10 +4022,11 @@ same limits, under the leader email owner:
 - **Sending.** The consumer then sends the batch one email after another,
   outside any transaction, over one private helper with one sign-in token
   and one SMTP connection: the weekly report helper in the batched helper's
-  session mode, with the same certainty rules (a helper that ends before it
-  starts an email leaves it definitely unsent, and one that ends after
-  leaves it uncertain). Provider deadlines, the launch cutoff and the
-  lease margin are the bulk Family send's, and the cutoff, a deadline
+  session mode, with
+  [the same certainty rules](#sending-through-the-workspace-smtp-relay) (a
+  helper that ends before it reports `DATA` leaves the email definitely
+  unsent, and one that ends after leaves it uncertain). Provider
+  deadlines, the launch cutoff and the lease margin are the bulk Family send's, and the cutoff, a deadline
   shortfall and a helper stopped at the lease margin are logged as
   timeouts.
 - **Checks before each send.** Just before each email the consumer checks

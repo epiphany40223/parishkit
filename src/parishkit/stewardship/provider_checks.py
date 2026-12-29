@@ -86,7 +86,14 @@ def helper_timeout_recorder(helper, *, what, seconds):
 
 
 def _exchange(
-    process, payload, *, deadline, check, on_timeout=None, keep_finished=False
+    process,
+    payload,
+    *,
+    deadline,
+    check,
+    on_timeout=None,
+    keep_finished=False,
+    written=None,
 ):
     """One pipe owner completes partial writes while the caller checks its lease.
 
@@ -102,6 +109,11 @@ def _exchange(
     result is returned even when a lease check fails after the helper
     finished: discarding it would turn a known outcome into an uncertain one.
     The caller's settlement rechecks ownership before recording anything.
+
+    ``written``, a list, receives all the helper ever wrote, even when this
+    raises because the deadline stopped it: read to the end of the pipe after
+    the helper was killed and reaped, so nothing can be missing (#4267). It
+    stays empty when that could not be done.
     """
     stopped = []
 
@@ -167,6 +179,13 @@ def _exchange(
                 raise ProviderCheckDrainFailure(
                     "Provider pipe exchange could not drain."
                 )
+            if written is not None:
+                with suppress(Exception):
+                    # A communicate() that gave up keeps what it read, and
+                    # the next one returns that and the rest.
+                    written.append(
+                        result[0] if result else process.communicate(timeout=5)[0]
+                    )
 
 
 def check_candidate(

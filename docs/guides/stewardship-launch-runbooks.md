@@ -337,7 +337,11 @@ invitations, reminders, receipts and reports stay queued (`pending` or
 then one message is sent as a probe; a healthy result resumes sending and
 resolves the incident, and another failure pauses again at once. Unavailable
 results do not use up a message's five provider attempts, so a long outage
-fails no message (unless it lasts 7 days). A systemic failure (a
+fails no message (unless it lasts 7 days). A message whose sending process had
+to be stopped before `DATA`, for example because the server could not look up
+Google's address, counts as such a result too
+([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+A systemic failure (a
 configuration or credential fault that waiting cannot fix) instead stops
 campaign sending until `mail-dispatch` restarts or the halt is cleared. A
 message that met a

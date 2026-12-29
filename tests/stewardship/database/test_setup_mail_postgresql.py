@@ -243,7 +243,7 @@ def test_raw_web_sql_cannot_forge_delivery_success(
                 SetupMailDelivery.objects.update(**mutation, version=F("version") + 1)
 
 
-def age_delivery(identifier, *, task=False):
+def age_delivery(identifier, *, task=False, by=timedelta(minutes=3)):
     """Install historical timestamps only in the disposable schema-owner fixture.
 
     All runtime checks execute with triggers restored and the real wall clock.
@@ -262,7 +262,7 @@ def age_delivery(identifier, *, task=False):
                         name, sql.Identifier(field), sql.Identifier(field)
                     ),
                     [
-                        timedelta(minutes=3),
+                        by,
                         (row.run_id or row.task_id) if task else row.pk,
                     ],
                 )

@@ -134,7 +134,8 @@ def test_parent_has_closed_process_arguments_and_outcomes(
 
 
 def test_timeout_kills_and_reaps_without_retry(monkeypatch):
-    """The missing final response must remain unknown, even after confirmed drainage."""
+    """A missing final response remains unknown when what the helper wrote can't
+    be read after the kill (test_unsent_in_outage.py has the other cases)."""
     process = Process(returncode=None)
 
     def communicate(*, input, timeout):
@@ -278,7 +279,8 @@ def test_helper_refuses_a_banner_without_the_matching_origin(origin):
 
 
 def test_deadline_stop_is_recorded_with_its_limit(monkeypatch):
-    """A helper stopped at its deadline is logged (#293); its outcome stays unknown."""
+    """A helper stopped at its deadline is logged (#293). What it wrote can't be
+    read here, so its outcome stays unknown."""
     from parishkit.stewardship.audit import timeouts
 
     process = Process(returncode=None)
