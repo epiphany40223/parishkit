@@ -125,10 +125,14 @@ def test_a_browser_that_cannot_run_the_form_still_has_one_heading(
     page.route("**/family-v1*.js", lambda route: route.abort())
     page.add_init_script("delete window.structuredClone;")
     prepare(page, component_origin)
-    expect(page.locator("#browser-unsupported")).to_be_visible()
+    notice = page.locator("#browser-unsupported")
+    expect(notice).to_be_visible()
     expect(page.locator("h1:visible")).to_have_count(1)
     # Plain HTML: whom to call needs no script of the form's (#4048).
-    expect(page.get_by_text(CALL, exact=True)).to_be_visible()
+    expect(notice.get_by_text(CALL, exact=True)).to_be_visible()
+    # Trying again would not help here, so the lost script's notice stays away.
+    page.wait_for_load_state("load")
+    expect(page.locator("#family-not-loaded")).to_be_hidden()
 
 
 def test_without_javascript_the_page_says_whom_to_call(
@@ -147,5 +151,6 @@ def test_without_javascript_the_page_says_whom_to_call(
         for line, text in enumerate(("enable JavaScript", CALL)):
             expect(words.nth(line)).to_be_visible()
             assert text in words.nth(line).inner_text()
+        expect(page.locator("#family-not-loaded")).to_be_hidden()
     finally:
         context.close()

@@ -145,7 +145,9 @@ has [unsubmitted answers](#form-state-and-navigation) it first asks the
 Family, in a dialog, to confirm discarding them: "Discard your unsubmitted
 answers and sign out?", "Nothing is saved until you submit. If you leave now,
 the parish receives none of these answers." ("Keep working" is the safe
-answer). After a Submit whose answer was lost, the parish may have them, so the
+answer, and takes focus; where large text or page zoom makes the dialog taller
+than the window, the question takes it instead, so the dialog opens at its top
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199))). After a Submit whose answer was lost, the parish may have them, so the
 question is "Sign out before your response is confirmed?", "We could not confirm
 that your response was submitted. If you leave now, the parish may not have your
 answers.", also when the Family changed nothing. While a Submit is
@@ -248,6 +250,18 @@ has the heading of the
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.
 
+The same screen shows when the form's own script, or the phone number script it
+needs, never arrived, or stopped before it could load the form
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199)):
+"Check your internet connection, then try again.", with the
+[parish's phone number](../ui-conventions/spec.md#accessibility-and-client-behavior)
+where the other notices have it. Its **Try again** loads the whole page again. It
+comes only once the browser has given the script up, so a slow connection never
+flashes it, and never beside the notice that the browser is too old. It doesn't
+say that nothing was lost: a phone may have reloaded the page by itself, and
+answers not yet submitted are then gone. If the session ends while it shows, the
+session-ended screen takes its place.
+
 While the form loads the page says so
 ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
 [#4005](https://github.com/epiphany40223/parishkit/issues/4005)): the working
@@ -311,8 +325,14 @@ scrolled; it takes no focus. A polite status says its words whole when it
 appears or changes kind, then only the minutes left ("4 minutes left.") as
 each minute passes. It grows the bar upwards over the page: the page, the
 scroll position and the bar's buttons do not move, and the page's scroll
-padding grows with it, so a focused field is never hidden under it
-([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). The band
+padding grows with it, so a field that takes the focus or is typed in is
+never hidden under it
+([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). With large
+text, page zoom or a low window (a phone on its side with its keyboard open)
+the bar always leaves room for a field: the warning's words scroll, by keyboard
+too, **Stay signed in** stays in view, and the field being filled in is brought
+above the bar as the warning appears
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199)). The band
 itself does appear and close over what lies under it, which
 [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) does not allow;
 Stewardship's UI conventions record it, with the reasons, as a
@@ -538,7 +558,7 @@ Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
 but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
-with its message above the sticky navigation. Each problem is reported once: a
+with its label and its message above the sticky navigation. Each problem is reported once: a
 question with its own visible error line (the red outline and message under it)
 gets no second notice. Only a problem with no
 error line of its own, such as a page not yet gone through, gets a note
