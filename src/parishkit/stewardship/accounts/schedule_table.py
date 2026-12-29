@@ -56,7 +56,7 @@ STATUS_LABELS = {
     # Past sends result words (``report_email_list.RESULT_LABELS``); "sent"
     # and "sending" are the shared words above.
     "report_failed": _("Failed"),
-    "uncertain": _("Uncertain: check Sent mail"),
+    "uncertain": _("Not sure it arrived"),
     "nothing": _("Not sent: nothing to report"),
     "nobody": _("Not sent: no current recipients"),
     "cancelled": _("Not sent: cancelled"),

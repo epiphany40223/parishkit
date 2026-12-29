@@ -5,14 +5,17 @@
   result (report_email_list's STATUS_LABELS and RESULT_LABELS) or an
   integration's state (integration_views.STATE_LABELS): one vocabulary, so
   Needs attention looks the same on Report emails and on Integrations.
-  States that can stand side by side have icons of their own; Uncertain,
-  which is why a report needs attention, shares that icon, and Configured
+  States that can stand side by side have icons of their own; Configured
   and Installed on the server share Sent's success icon. Paused keeps the
   warning icon (UX conventions, "Held on purpose"), so Needs attention has
-  another. Done is neutral, not a success: no send is ahead, which says
+  another. A send that is Not sure it arrived (``uncertain``) has the
+  warning icon those words have everywhere (mail-test-badge.html, #4195):
+  it is a result, never in Paused's column, and a report whose last send is
+  one needs attention instead of being Paused.
+  Done is neutral, not a success: no send is ahead, which says
   nothing of how the last one went. Sending shows the one spinner
   (UI-R-023), as large as the icons, so a badge that changes in place keeps
   its height (UI-R-011). Finish the campaign's rows
   (finish_campaign.STATES, #527) add To do and Look. An unknown state has no
   icon: a new one needs its own here (test_state_badge.py).
-{% endcomment %}<span class="badge badge-{% if state == 'sent' or state == 'configured' or state == 'installed' %}success{% elif state == 'paused' or state == 'attention' or state == 'uncertain' or state == 'todo' %}warning{% elif state == 'failed' %}danger{% elif state == 'upcoming' or state == 'sending' or state == 'unused' or state == 'look' %}info{% else %}neutral{% endif %}" data-state-badge="{{ state }}">{% if state == 'sending' %}{% include "stewardship/components/spinner.html" %}{% else %}{% if state == 'sent' or state == 'configured' or state == 'installed' %}{% firstof 'ok' as icon %}{% elif state == 'paused' or state == 'todo' %}{% firstof 'warning' as icon %}{% elif state == 'look' %}{% firstof 'eye' as icon %}{% elif state == 'attention' or state == 'uncertain' %}{% firstof 'interrupted' as icon %}{% elif state == 'failed' %}{% firstof 'error' as icon %}{% elif state == 'upcoming' or state == 'unused' %}{% firstof 'clock' as icon %}{% elif state == 'done' %}{% firstof 'check' as icon %}{% elif state == 'nothing' %}{% firstof 'skip' as icon %}{% elif state == 'nobody' %}{% firstof 'stop' as icon %}{% elif state == 'cancelled' %}{% firstof 'minus' as icon %}{% elif state == 'unknown' %}{% firstof 'help' as icon %}{% elif state == 'unset' %}{% firstof 'unset' as icon %}{% endif %}{% if icon %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ icon }}"/></svg>{% endif %}{% endif %}{{ label }}</span>
+{% endcomment %}<span class="badge badge-{% if state == 'sent' or state == 'configured' or state == 'installed' %}success{% elif state == 'paused' or state == 'attention' or state == 'uncertain' or state == 'todo' %}warning{% elif state == 'failed' %}danger{% elif state == 'upcoming' or state == 'sending' or state == 'unused' or state == 'look' %}info{% else %}neutral{% endif %}" data-state-badge="{{ state }}">{% if state == 'sending' %}{% include "stewardship/components/spinner.html" %}{% else %}{% if state == 'sent' or state == 'configured' or state == 'installed' %}{% firstof 'ok' as icon %}{% elif state == 'paused' or state == 'uncertain' or state == 'todo' %}{% firstof 'warning' as icon %}{% elif state == 'look' %}{% firstof 'eye' as icon %}{% elif state == 'attention' %}{% firstof 'interrupted' as icon %}{% elif state == 'failed' %}{% firstof 'error' as icon %}{% elif state == 'upcoming' or state == 'unused' %}{% firstof 'clock' as icon %}{% elif state == 'done' %}{% firstof 'check' as icon %}{% elif state == 'nothing' %}{% firstof 'skip' as icon %}{% elif state == 'nobody' %}{% firstof 'stop' as icon %}{% elif state == 'cancelled' %}{% firstof 'minus' as icon %}{% elif state == 'unknown' %}{% firstof 'help' as icon %}{% elif state == 'unset' %}{% firstof 'unset' as icon %}{% endif %}{% if icon %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ icon }}"/></svg>{% endif %}{% endif %}{{ label }}</span>

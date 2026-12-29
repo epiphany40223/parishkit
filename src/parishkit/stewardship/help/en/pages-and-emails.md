@@ -103,7 +103,7 @@ form, or a choice in Campaign settings asks for it; choose the "i" beside the wo
 to see which. Those choices lock when the campaign is scheduled or goes live.
 
 A page whose choice is off stands under the list, as **Switched off in Campaign
-settings**, and keeps its place. Until those choices lock, its line has a link to
+settings**, and keeps its place and its text. Until those choices lock, its line has a link to
 Campaign settings, where you can switch it on.
 
 To take the Closing page out, choose the trash can in its row. The page and its text

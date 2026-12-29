@@ -10,6 +10,9 @@ from .stepper_components import (
     AWAITED_STATUS,
     CONTENT,
     EDITOR,
+    LATER_DONE,
+    LATER_FAILED,
+    LATER_RUNNING,
     LOAD,
     LOAD_AWAITED,
     LOAD_AWAITED_STATUS,
@@ -27,8 +30,14 @@ from .stepper_components import (
     LOAD_STATUS_RUNNING,
     LOAD_STATUS_STARTED,
     LOADED,
+    LOADED_LOSS,
     LOADING,
     PATH,
+    REFRESH_FAILED,
+    REFRESH_FAILED_CHANGED,
+    REFRESHED,
+    REFRESHING,
+    REREAD,
     RETRY_AT,
     REVIEW,
 )
@@ -242,7 +251,8 @@ def test_load_step_loads_then_continues_in_place(
     Loading (its in-place answer): the boxes follow the run's polled status,
     with no button and no Continue. When the run ends, the page is re-read
     in place: every box done, the Family count, and Continue, with no
-    reload, no Refresh now, and the summary line and boxes in the same place.
+    reload, Refresh now as the one button (#4192), and the summary line and
+    boxes in the same place.
     """
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
@@ -328,8 +338,8 @@ def test_load_step_loads_then_continues_in_place(
     contains(count, "1,234 Families, as of")
     assert "UTC" not in count.inner_text()
     assert [state for _key, state in stage_states(page)] == ["done"] * 5
-    assert region.get_by_role("button").count() == 0
-    assert_no_refresh_wording(page)
+    assert region.get_by_role("button").all_inner_texts() == ["Refresh now"]
+    assert page.get_by_text(QUEUE, exact=False).count() == 0
     assert "Step 2 of 8: Load ParishSoft data" in stepper.inner_text()
     assert_same_box(above, summary.bounding_box())
     assert_same_box(first_box, region.locator("[data-load-stage]").first.bounding_box())
@@ -449,11 +459,11 @@ def assert_same_box(before, after):
         assert abs(before[key] - after[key]) <= 1, (key, before, after)
 
 
-def answer_load(page, origin, first, reread=None):
+def answer_load(page, origin, first, reread=None, *, posted=LOADING):
     """Serve the step at the real refresh address; return that address.
 
     The page's load answers ``first``; the form's in-place POST answers
-    ``LOADING``, as the server would after recording the load (redirecting
+    ``posted``, as the server would after recording the load (redirecting
     back to this same address), and a later in-place re-read (once the run
     ends) answers ``reread``. The page and its answers must share an address
     for them to be swapped in place.
@@ -461,9 +471,9 @@ def answer_load(page, origin, first, reread=None):
     address = origin + reverse("admin:source_refresh")
 
     def answer(route):
-        """Serve ``first`` for a load, ``LOADING`` for the POST, else ``reread``."""
+        """Serve ``first`` for a load, ``posted`` for the POST, else ``reread``."""
         if route.request.method == "POST":
-            shown = LOADING
+            shown = posted
         elif route.request.resource_type == "document" or reread is None:
             shown = first
         else:
@@ -528,8 +538,8 @@ def test_failed_load_says_so_and_try_again_loads_again(page, component_origin, w
 def test_load_with_no_families_has_its_own_state(page, component_origin, width):
     """A full load that matched no Families says so, in place (#1587).
 
-    Its wording, links to the run and Refresh from ParishSoft, every box done, no
-    button of any kind (not the plain Load again, not Continue); the summary
+    Its wording, a link to the run, every box done, and Try again (#4192)
+    but no Continue; the summary
     line, boxes and the action row below keep their places from loading to
     this state, in the poll's answer and after the page's in-place re-read,
     at phone, narrow desktop (just above the 40rem breakpoint) and wide widths.
@@ -556,11 +566,9 @@ def test_load_with_no_families_has_its_own_state(page, component_origin, width):
     assert summary.get_by_role("link", name="See the load").get_attribute(
         "href"
     ) == reverse("admin:background_task_page", args=[LOAD_RUN])
-    assert summary.get_by_role("link", name="Refresh from ParishSoft").get_attribute(
-        "href"
-    ) == reverse("admin:source_refresh")
     assert [state for _key, state in stage_states(page)] == ["done"] * 5
-    assert region.get_by_role("button").count() == 0
+    again = region.get_by_role("button", name="Try again")
+    visible(again)
     assert row.get_by_role("link", name="Continue to Share options").count() == 0
     assert_no_refresh_wording(page)
     assert_same_box(above, summary.bounding_box())
@@ -764,6 +772,159 @@ def test_no_system_load_in_time_brings_the_load_button_in_place(
         assert_same_box(before, now)
     assert page.evaluate(MARKED) == "kept"
     assert failures == []
+
+
+@pytest.mark.parametrize("width", [320, 390, 660, 1280])
+@pytest.mark.parametrize("ends_well", [True, False])
+def test_refresh_now_on_the_loaded_step_acts_in_place_and_moves_nothing(
+    page, component_origin, axe_source, width, ends_well
+):
+    """Refresh now on the loaded step, by keyboard, in place (#4192).
+
+    The step stays done with Continue in its place; the boxes follow the
+    run, announced once; the button keeps the focus through the answer, the
+    polls and the re-read, so a second press works. The end brings the newer
+    data's age and Family count, or that it did not finish, with the way to
+    the run and the data still in use. Nothing moves in any of it.
+    """
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install()
+    after = REFRESHED if ends_well else REFRESH_FAILED
+    page.goto(answer_load(page, component_origin, LOADED, after, posted=REFRESHING))
+    page.evaluate(MARK)
+    region = page.locator("#refresh-run")
+    summary = region.locator("[data-campaign-load-summary]")
+    count = region.locator("[data-campaign-load-count]")
+    button = region.get_by_role("button", name="Refresh now")
+    row = page.locator("[data-campaign-step-actions]")
+    proceed = row.get_by_role("link", name="Continue to Share options")
+    stepper = page.locator("#campaign-stepper")
+    polls = answer_polls(
+        page,
+        component_origin,
+        LATER_DONE if ends_well else LATER_FAILED,
+        running=LATER_RUNNING,
+    )
+
+    def places():
+        """Every part the reader sees, where it is now."""
+        boxes = region.locator("[data-load-stage]")
+        parts = [summary, count, button, proceed, row]
+        parts += [boxes.nth(i) for i in range(5)]
+        return [part.bounding_box() for part in parts]
+
+    def nothing_moved():
+        """The parts kept their places, and the step its state."""
+        for was, now in zip(before, places(), strict=True):
+            assert_same_box(was, now)
+        assert "2 of 8 steps completed" in stepper.inner_text()
+        assert page.evaluate("document.activeElement.textContent.trim()") == (
+            "Refresh now"
+        )
+
+    contains(count, "1,234 Families, as of")
+    first_age = count.locator("time").get_attribute("datetime")
+    assert not button.evaluate("node => node.classList.contains('btn-primary')")
+    visible(region.get_by_text("Re-reads everything from ParishSoft").first)
+    button.scroll_into_view_if_needed()
+    button.focus()
+    before = places()
+    page.evaluate(SNAPSHOT_SPOKEN)
+    page.keyboard.press("Enter")
+    contains(summary, "Refreshing from ParishSoft…")
+    contains(summary, "The data loaded before stays in use.")
+    assert_spoken_once(page, "Refreshing from ParishSoft. Start the load: In progress.")
+    nothing_moved()
+    assert axe_violations(page, axe_source) == []
+    jump_until(page, polls, 1, step=STEP)
+    has_text(count, "1,000 of 4,000 records checked")
+    nothing_moved()
+    # A second press while the run is under way asks for one more after it;
+    # the page then follows that one, from the start again.
+    page.keyboard.press("Enter")
+    has_attribute(
+        region.locator('[data-load-stage="start"]'), "data-stage-state", "active"
+    )
+    nothing_moved()
+    polls.finish()
+    jump_until(page, polls, len(polls) + 1, step=STEP)
+    if ends_well:
+        contains(count, "1,240 Families, as of")
+        assert count.locator("time").get_attribute("datetime") != first_age
+        has_text(summary, "The campaign's ParishSoft data is loaded.")
+    else:
+        contains(count, "1,234 Families, as of")
+        contains(summary, "The last refresh from ParishSoft did not finish.")
+        assert summary.get_by_role("link", name="See what went wrong").get_attribute(
+            "href"
+        ) == reverse("admin:background_task_page", args=[LOAD_RUN])
+        assert ("staging", "failed") in stage_states(page)
+    nothing_moved()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
+    assert page.evaluate(MARKED) == "kept"
+    assert failures == []
+
+
+@pytest.mark.parametrize("width, height", [(390, 900), (1280, 900), (1280, 1500)])
+@pytest.mark.parametrize("first", [LOADED, LOADED_LOSS])
+def test_the_fewer_families_warning_never_moves_the_step(
+    page, component_origin, axe_source, width, height, first
+):
+    """A re-read takes the warning away in place, or leaves a new one for the
+    next page load (#4192): either way the step below keeps its place.
+
+    The tall window holds the whole page, so no scrolling can hide a jump.
+    """
+    page.set_viewport_size({"width": width, "height": height})
+    page.clock.install()
+    after = REREAD if first == LOADED_LOSS else LOADED_LOSS
+    page.goto(answer_load(page, component_origin, first, after, posted=REFRESHING))
+    polls = answer_polls(page, component_origin, LATER_DONE, running=LATER_RUNNING)
+    warning = page.get_by_text("fewer Families")
+    assert warning.count() == (first == LOADED_LOSS)
+    assert axe_violations(page, axe_source) == []
+    button = page.get_by_role("button", name="Refresh now")
+    button.click()
+    contains(page.locator("[data-campaign-load-summary]"), "Refreshing")
+    before = button.bounding_box()
+    polls.finish()
+    jump_until(page, polls, 1, step=STEP)
+    has_text(
+        page.locator("[data-campaign-load-summary]"),
+        "The campaign's ParishSoft data is loaded.",
+    )
+    contains(page.locator("[data-campaign-load-count]"), "1,240 Families")
+    assert warning.count() == 0
+    assert_same_box(before, button.bounding_box())
+    if height == 1500:
+        assert page.evaluate(
+            "scrollY === 0 && document.documentElement.scrollHeight <= innerHeight"
+        )
+
+
+@pytest.mark.parametrize("width", [320, 390, 660, 1280])
+def test_every_later_refresh_state_keeps_the_loaded_steps_room(
+    page, component_origin, width
+):
+    """The longest failure words fit the room that the loaded step keeps."""
+    page.set_viewport_size({"width": width, "height": 900})
+    found = []
+    for path in (
+        LOAD,
+        LOAD_FAILED_CHANGED,
+        LOAD_EMPTY,
+        LOADED,
+        REFRESHING,
+        REFRESH_FAILED,
+        REFRESH_FAILED_CHANGED,
+    ):
+        page.goto(component_origin + path)
+        found.append(page.locator("[data-campaign-step-actions]").bounding_box())
+    for other in found[1:]:
+        assert_same_box(found[0], other)
 
 
 CHANGED = (

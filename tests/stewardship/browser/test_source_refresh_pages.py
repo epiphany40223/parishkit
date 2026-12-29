@@ -31,13 +31,18 @@ pytestmark = pytest.mark.parametrize(
 )
 
 # The Load step in each state the wizard draws: not loaded, loading (with
-# and without its run yet), loaded, loaded with no Families, failed, and
+# and without its run yet), loaded, refreshing after that and with that
+# refresh failed (#4192), loaded with no Families, failed, and
 # failed because ParishSoft's data changed while it was read.
 INSIDE = (
     stepper.LOAD,
     stepper.LOADING,
     stepper.LOAD_AWAITED,
     stepper.LOADED,
+    stepper.LOADED_LOSS,
+    stepper.REFRESHING,
+    stepper.REFRESH_FAILED,
+    stepper.REFRESH_FAILED_CHANGED,
     stepper.LOAD_EMPTY,
     stepper.LOAD_FAILED,
     stepper.LOAD_FAILED_CHANGED,

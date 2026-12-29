@@ -446,7 +446,10 @@ def test_testing_note_is_a_report_detail_never_a_csv_row():
     )
     testing = directory_document(payload, parameters, testing=True, **common)
     live = directory_document(payload, parameters, **common)
-    assert "keep working after go-live" in dict(testing.metadata)["Testing mode"]
+    note = dict(testing.metadata)["Testing mode"]
+    assert "keep working after go-live" in note
+    # Staff download this file too, and can't send a test (#4195).
+    assert "an Administrator can send a test invitation" in note
     assert "Testing mode" not in dict(live.metadata)
     assert csv_rows(testing) == csv_rows(live)
     output = io.BytesIO()

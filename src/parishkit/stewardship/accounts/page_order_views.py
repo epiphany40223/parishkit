@@ -265,9 +265,9 @@ def _parts_left(document, campaign, records, after):
     """The patch that takes each form part that leaves its page out of that page's text,
     with the names of the parts it takes out. ``after`` are the campaign's new values.
 
-    A page whose module or setting was switched off since keeps its text, but the
-    campaign no longer refers to it (``CampaignForm.values``) and may not, so then the
-    text changes alone."""
+    A page whose module or setting is off keeps its text, but the campaign may not refer
+    to it meanwhile (``CampaignForm.values``), so then the text changes alone. Campaign
+    settings refers to it again when the page comes back (``left_out_texts``)."""
     before = campaign.active_configuration.values
     stay, versions = parts(after), dict(before["content_versions"])
     patch, left = [], set()

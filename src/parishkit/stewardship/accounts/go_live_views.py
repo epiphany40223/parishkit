@@ -63,6 +63,7 @@ from .go_live_commands import (
 )
 from .go_live_inputs import collect_inputs
 from .integration_views import ERRORS, _checked
+from .left_out_texts import left_out_words
 from .runtime_models import SystemConfiguration
 from .schedule_forms import email_names
 from .setup_views import _closed, error_response
@@ -70,6 +71,8 @@ from .setup_views import _closed, error_response
 PROBLEMS = {
     "initial_schedule_required": _("Save exactly one initial invitation schedule."),
     "page_reference_unavailable": _("Resolve the selected campaign page revisions."),
+    # The pages are named beside it (``left_out_words``, #4191).
+    "page_text_left_out": _("The Family form shows a page without its saved text."),
     "mail_template_unavailable": _(
         "Select an available template for every mail schedule."
     ),
@@ -92,7 +95,8 @@ PROBLEMS = {
     "tenant_unavailable": _("Check the configured ParishSoft organization."),
     "full_refresh_required": _("Complete a full ParishSoft refresh for this campaign."),
     "source_scope_changed": _(
-        "Refresh the source for this campaign's commitment and comparison periods."
+        "The campaign's settings changed since the ParishSoft data was read. Wait "
+        "for the refresh, or choose Refresh now."
     ),
     "full_refresh_stale": _(
         "The last full refresh is too old. Run another full refresh."
@@ -171,6 +175,7 @@ PROBLEMS = {
 FIXES = {
     "initial_schedule_required": "schedule_settings",
     "page_reference_unavailable": "content_catalog",
+    "page_text_left_out": "campaign_settings",
     "mail_template_unavailable": "schedule_settings",
     "ministry_selection_required": "campaign_settings",
     "ministry_mapping_unavailable": "campaign_settings",
@@ -460,6 +465,17 @@ def _problems(preview, *, going_live=False):
             ]
         else:
             name = FIXES.get(code)
+            if code == "page_text_left_out":
+                text = left_out_words(preview.configuration.left_out_pages)
+                # That save ends the test email that counts (#4198). Without one,
+                # or with nothing scheduled to test, there is none to renew; while
+                # going live, stopping comes first.
+                if (
+                    preview.configuration.family_templates
+                    and "family_test_mail_required" not in preview.problems
+                    and not going_live
+                ):
+                    text = f"{text} {_('Then send a new test email.')}"
             if code == "ministry_mapping_unavailable":
                 if _NO_SOURCE.isdisjoint(preview.problems):
                     text = _missing_ministries() or text

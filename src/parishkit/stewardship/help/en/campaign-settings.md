@@ -85,6 +85,15 @@ If a message says that the page changed in another tab or session, somebody
 changed a setting after you opened it. Copy what you want to keep before you
 reload the page. A user added or changed meanwhile doesn't matter.
 
+If you switch off Census, Ministry or Financial stewardship or **Collect additional
+information**, the text of its page is kept. Families see it again when you switch
+the choice on. Your own [share options](help:share-options) are not kept.
+
+If a message says that the Family form shows a page without its saved text, choose
+**Save**. You don't have to change anything else. Like any saved change, this
+ends an earlier [test email](help:pages-and-emails#test): if you had sent one,
+send a new one.
+
 On a draft that has mail schedules, change the dates and time zone on their
 own: Save then reviews them with the schedules. Days are in the campaign's time
 zone, send times in your computer's.

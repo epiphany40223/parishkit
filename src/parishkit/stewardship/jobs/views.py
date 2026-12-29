@@ -438,23 +438,28 @@ def task_status(request, task_id):
     result, context = _task_read(request, task_id)
     if context is None:
         return result
-    if view == "load" and context["is_refresh"]:
+    if view in {"load", "later"} and context["is_refresh"]:
         # Load ParishSoft data, the Campaign setup step (#1404 PR 5), polls
         # with ?view=load for its own live region: the refresh's stage boxes
-        # instead of the task's status panel. Only a succeeded run asks
-        # whether the campaign has its Families (one query, once).
+        # instead of the task's status panel. Only a run that succeeded or was
+        # cancelled asks whether the campaign has its Families (one query, once).
+        # ?view=later is a refresh after that load (#4192), which the
+        # region words as such.
         from parishkit.stewardship.accounts import campaign_wizard
 
         task = context["task"]
         families = (
-            task["state"] == "succeeded"
+            task["state"] in {"succeeded", "cancelled"}
             and campaign_wizard.current_campaign_has_families()
         )
         response = render(
             request,
             "stewardship/campaign-load-status.html",
             campaign_wizard.load_status(
-                task, families=families, notice=context["notice"]
+                task,
+                families=families,
+                notice=context["notice"],
+                later=view == "later",
             ),
         )
         return _finish_html(request, result, response, task_id, audit=False)
