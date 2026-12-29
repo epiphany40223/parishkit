@@ -37,7 +37,8 @@ scheduled**.
 
 Cancelling cancels the mail not yet sent and makes the campaign a Testing
 draft again, so its settings can change. Testing data deleted earlier is not
-restored, and going live again starts from Check.
+restored, and going live again starts from Check, with a new
+[test email](help:pages-and-emails#test).
 
 Emails to Ministry leaders that have not been sent are cancelled too, soon
 afterwards. The counts in the dialog leave them out. Once you have gone live,

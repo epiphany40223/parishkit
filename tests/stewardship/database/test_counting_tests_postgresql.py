@@ -134,6 +134,17 @@ CASES = {
     ),
 }
 
+# Why an accepted test does not count, as its line on the page says (#4186): a
+# change, a Cancel go-live with nothing changed, or an email no schedule sends.
+WHY = {
+    "sample before a change": {"changed"},
+    "Family before a change": {"changed"},
+    "sample before a cancel": {"cancelled"},
+    "Family before a cancel": {"cancelled"},
+    "sample of an unscheduled email": {"other"},
+    "Family, an unscheduled email": {"other"},
+}
+
 
 def bare(cursor, *tables):
     """Drop every check and reference of ``tables``, and let their columns be empty.
@@ -292,7 +303,7 @@ def unsent_email(rows):
 
 
 def answers(rows):
-    """The standing, and the tests each list marks, as the pages read them."""
+    """The standing and why each listed test does not count, as the pages read them."""
     version = AppliedConfigurationVersion.objects.get(pk=rows["configuration"])
     campaign = rows["campaign"]
     templates = campaign_mail.family_templates(version.canonical_document, campaign)
@@ -311,7 +322,7 @@ def answers(rows):
     assert (None if tested is None else str(tested)) == (
         "invitation" if marked else None
     )
-    return standing
+    return standing, {item["why"] for item in listed if item["why"]}
 
 
 def test_the_pages_and_the_guard_judge_every_state_alike(both_tests):
@@ -329,11 +340,13 @@ def test_the_pages_and_the_guard_judge_every_state_alike(both_tests):
                 rows = both_tests | {"unsent": unsent_email(both_tests)}
                 arrange(cursor, rows, case)
                 cursor.execute("SET LOCAL session_replication_role = origin")
-                found = answers(rows)
+                found, why = answers(rows)
                 admits = guard_admits(cursor, rows)
                 transaction.set_rollback(True)
             if (found, admits) != (expected, expected == "counts"):
                 wrong[name] = (found, admits)
+            if why != WHY.get(name, why):
+                wrong[f"{name}, why"] = why
     assert not wrong
     assert OutboxMessage.objects.get(pk=both_tests["message"]).state == "delivered"
 

@@ -165,7 +165,7 @@ def test_check_and_its_summary_agree_on_the_sample_test(page, component_origin):
     page.goto(component_origin + "/go-live-back-untested")
     summary = page.get_by_role("list", name="Campaign setup")
     assert summary.locator("li").last.inner_text() == (
-        "Preview and test email: no test email since your last change"
+        "Preview and test email: no test email that counts"
     )
     problem = page.locator(".go-live-problems li").filter(has_text="test email")
     assert problem.inner_text().endswith("Test “Hello”, Test “Bye”")

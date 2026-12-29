@@ -760,7 +760,10 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
 
     from uuid import UUID
 
-    from parishkit.stewardship.accounts.campaign_mail import sample_refusal
+    from parishkit.stewardship.accounts.campaign_mail import (
+        go_live_refusal,
+        sample_refusal,
+    )
     from parishkit.stewardship.jobs.delivery_resolution import (
         ChangePending,
         RecipientLeaving,
@@ -777,6 +780,9 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
     sample = outcome(sample_refusal(UUID(int=1)))
     assert (sample["result"], sample["reason"]) == ("refused", "sample_in_testing")
     assert adapter.refusal_code(sample["reason"]) == "not_available"
+    going = outcome(go_live_refusal())
+    assert (going["result"], going["reason"]) == ("refused", "go_live_running")
+    assert adapter.refusal_code(going["reason"]) == "not_available"
     held = outcome(ChangePending())
     assert (held["result"], held["reason"]) == ("refused", "change_waiting")
     assert adapter.refusal_code(held["reason"]) == "not_available"

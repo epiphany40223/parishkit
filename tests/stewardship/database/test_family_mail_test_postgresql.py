@@ -79,6 +79,11 @@ from .test_setup_views_postgresql import post
 pytestmark = pytest.mark.django_db(transaction=True)
 KEY = b"synthetic-installed-workspace-credential"
 ORIGIN = "https://parish.example.org"
+# What a cancelled test says on both test pages, whatever cancelled it (#4186).
+CANCELLED = (
+    "It wasn't sent: something changed first, such as settings, a user or the "
+    "Family, or its email couldn't be prepared. Send a new test."
+)
 
 
 @pytest.fixture
@@ -703,6 +708,11 @@ def test_scheduler_settles_stale_tickets_and_worker_cancels_their_tasks(family_t
     page = review(browser, path, [])
     assert {item["state"] for item in page.context["items"]} == {"cancelled", "failed"}
     assert all(item["duid"] is None for item in page.context["items"])
+    # Neither says that its Family left ParishSoft; the cancelled one says why
+    # and what to do (#4186).
+    words = page.content.decode().replace("&#x27;", "'")
+    assert words.count("A Family's test") == 2
+    assert "Not in ParishSoft" not in words and words.count(CANCELLED) == 1
 
 
 def test_restricted_roles_cannot_write_outside_their_paths(family_test):
@@ -980,6 +990,11 @@ def test_exhausted_dispatch_preparation_cancels_the_unsent_test(
 
     with work_transaction():
         assert not cleanup_preview(harness.campaign.pk).unresolved
+    # Nothing changed here, which the page's reason allows for (#4186).
+    page = review(browser, path, [])
+    (item,) = page.context["items"]
+    assert item["badge"] == "cancelled" and item["duid"] == 1
+    assert CANCELLED in page.content.decode().replace("&#x27;", "'")
 
 
 def test_lost_template_and_lasting_ineligibility_cancel_the_test(family_test):
@@ -998,6 +1013,8 @@ def test_lost_template_and_lasting_ineligibility_cancel_the_test(family_test):
     refresh(harness, data)
     assert deliver(harness, first) is None
     assert first.state == "cancelled" and first.reason == "family_ineligible"
+    page = review(browser, path, [])
+    assert CANCELLED in page.content.decode().replace("&#x27;", "'")
     refresh(harness, response_source())
     # Replace the schedule's template and remove the original record: the
     # remaining message's ticket names a template the configuration lost.

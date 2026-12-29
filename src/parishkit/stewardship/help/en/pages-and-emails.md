@@ -438,8 +438,8 @@ marked Not sure it arrived counts once you record on
 [Sent mail](page:deliveries) that it was sent. A test of unsaved text, sent from
 a scheduled email's page, counts too.
 
-A new Google Workspace key, a Stop go-live or a Cancel go-live after the test
-means a new test too.
+A new Google Workspace key or a Cancel go-live after the test means a new test
+too. After Stop go-live, [Check](help:go-live#check) says whether you need one.
 
 ### See the confirmation email {#confirmation}
 
@@ -471,8 +471,8 @@ test email page, opens **Try this email as real Families**.
 2. Open and try. The page lists each test email with its progress, then says
    what to do: open the Testing recipient's inbox, find the email whose
    subject starts with [TEST], and select its link to fill in the form as
-   that Family. **Try more Families** starts again. A test that says Failed
-   isn't tried again; send a new one.
+   that Family. **Try more Families** starts again. A test marked Failed or
+   Not sent (cancelled) isn't tried again; send another.
 
 When a search lists only one Family, the list closes once that Family is
 added, ready for your next search.

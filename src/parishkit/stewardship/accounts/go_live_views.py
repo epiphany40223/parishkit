@@ -153,12 +153,14 @@ PROBLEMS = {
     # email as real Families get it, sent to the Testing recipient (#4168). A
     # test of unsaved text from a scheduled email's page (#446) counts as a
     # test of the email it started from; any later save changes the
-    # configuration, so a new test is needed then.
+    # configuration, so a new test is needed then. This shows only while no test
+    # counts, so one from before a stop is indeed of no use then (#4186).
     "family_test_mail_required": _(
-        "Send yourself a test email of an invitation or reminder, after your "
-        "last change or since you stopped go-live: choose a real Family, and its "
-        "email comes to the Testing recipient, never to the Family. A test sent "
-        "from a scheduled email's page counts too."
+        "Send yourself a test email of an invitation or reminder, after your last "
+        "change: choose a real Family, and its email comes to the Testing "
+        "recipient, never to the Family. One sent before Stop go-live or Cancel "
+        "go-live no longer counts. A test sent from a scheduled email's page counts "
+        "too."
     ),
     "family_test_mail_pending": _("Wait for the pending Family email test to finish."),
     "campaign_closed": _("The campaign closing instant has passed. Review its dates."),

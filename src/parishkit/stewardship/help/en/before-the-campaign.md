@@ -148,5 +148,6 @@ change. A change that says Not applied changed nothing:
 
 Its first step lists each thing to fix, most with a link to the page that
 fixes it. It needs a test email of an invitation or reminder, sent after
-the last change to people or settings. See
+the last change to people or settings, and after any Cancel go-live. After
+Stop go-live, Check says whether you need a new one. See
 [Check](help:go-live#check).

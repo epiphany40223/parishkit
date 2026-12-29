@@ -161,7 +161,10 @@ def _status(item):
         # No email was made, so Sent mail has nothing to show.
         return "not_sent", OUTCOMES["permanent_failure"], "unmade"
     if state == "cancelled" or (state is None and item["state"] == "cancelled"):
-        return "cancelled", OUTCOMES["cancelled"], None
+        # Something it needs was gone for good before it was sent (a setting, its
+        # requester's role, the Family's address: ``family_test_disposition``),
+        # or its email could never be made (``cancel_abandoned_family_test``).
+        return "cancelled", OUTCOMES["cancelled"], "cancelled"
     if state is None and item["state"] == "prepared":
         # Testing cleanup deleted the message; the ticket alone is retained.
         return "cleaned", _("Removed by Testing cleanup"), None

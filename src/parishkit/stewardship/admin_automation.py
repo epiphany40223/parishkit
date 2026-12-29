@@ -953,7 +953,7 @@ class StewardshipAdapter(SessionAdapter):
         that waits for a change (``change_waiting``, #4122), and a report email
         sent again whose recipient one takes away (``recipient_leaving``, #4137),
         and a sample test in Testing, which has another test (``sample_in_testing``,
-        #4168).
+        #4168), or any test email while go-live runs (``go_live_running``, #4186).
         """
         codes = {
             "stale_page": "stale_version",
@@ -962,6 +962,7 @@ class StewardshipAdapter(SessionAdapter):
             "change_waiting": "not_available",
             "recipient_leaving": "not_available",
             "sample_in_testing": "not_available",
+            "go_live_running": "not_available",
         }
         return codes.get(reason) or super().refusal_code(reason)
 

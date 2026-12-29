@@ -7887,8 +7887,11 @@ test email counts for go-live, by the one rule Go live's Check step uses
 [#4020](https://github.com/epiphany40223/parishkit/issues/4020)). It is the
 one step that a later change undoes: any applied change to people or
 settings after the test, such as adding a user, needs a new one. The step
-then says "People or settings changed since the test email: send one again,
-last of all.", and so do Check's problem line and Home's Next steps. A Cancel
+then says "People or settings changed, or go-live was stopped, since the test
+email: send one again, last of all.", and so do Check's problem line and Home's
+Next steps. Both causes are named because a Stop go-live can leave an older test
+as the newest one kept, though nothing changed
+([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). A Cancel
 go-live asks for a new test too, but changes neither, so the ordinary words
 stand then. Load ParishSoft
 data counts once the campaign has its Families (a Family campaign record exists,
@@ -8114,7 +8117,7 @@ live.
     invitation, 3 reminders", or "no Family mail scheduled yet".
   - Preview and test email: "test email sent" once a test counts for
     go-live by the Check step's own rule (the one its "Send yourself a test
-    email" line applies), otherwise "no test email since your last change"
+    email" line applies), otherwise "no test email that counts"
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
     so the line never contradicts the problems beside it, nor the step's
     own mark, which follows the same rule (#4020).
@@ -8574,8 +8577,9 @@ A sample test that already counted goes on counting. The rule is in one place,
 test pages ask; Start go-live's SQL guard (`stewardship_go_live_admin_v1`,
 migration 0296) asks the same once more, and one table of cases
 (`test_counting_tests_postgresql.py`) holds the two together. Going live's
-cleanup deletes the emails made for real Families, so once it has run, a Stop
-go-live needs a new test; the kept request reads Removed by Testing cleanup. A test for a real
+cleanup deletes the emails made for real Families, and no sample. So after a Stop
+go-live a new test is needed only when that deletion took the one that counted, and
+Check says which it is; the kept request reads Removed by Testing cleanup. A test for a real
 Family that is still to be made is an unfinished Testing delivery, which Start
 waits for. A test of
 unsaved text sent from New or Edit scheduled email
@@ -8583,17 +8587,19 @@ unsaved text sent from New or Edit scheduled email
 test of the email it started from; saving any change afterwards changes the
 configuration, so the check then needs a new test. The Go live page's
 Check step says so beside the check: "Send yourself a test email of an
-invitation or reminder, after your last change or since you stopped go-live:
-choose a real Family, and its email comes to the Testing recipient, never to the
-Family. A test sent from a scheduled email's page counts too." When a test counted until something
-changed, the line says "People or settings changed since the test email: send
-one again, last of all." instead (#4020). Its links to each invitation's and
+invitation or reminder, after your last change: choose a real Family, and its
+email comes to the Testing recipient, never to the Family. One sent before Stop
+go-live or Cancel go-live no longer counts. A test sent from a scheduled email's
+page counts too." It shows only while no test counts. When a test counted until something
+changed, the line says "People or settings changed, or go-live was stopped, since
+the test email: send one again, last of all." instead (#4020, #4186). Its links to each invitation's and
 reminder's test page read **Test “_subject_”**, separated by commas
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14,
 which also settles the Go live wording of
 [#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A new
 Google Workspace key or a Cancel go-live after a test also means a new
-test: the page lists such a test as "sent before your last change".
+test: the page lists such a test as "sent before your last change" or "sent before
+go-live was cancelled".
 
 The page, **Preview and test email**, is laid out for a campaign leader
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)):
@@ -8628,8 +8634,13 @@ The page, **Preview and test email**, is laid out for a campaign leader
   badge, which email it tried (its type, with its schedules' dates when several of the
   type are sent), when it was requested and, once accepted, "Counts for go-live."
   or "Doesn't count: sent before your last change." (or "… no invitation or reminder
-  sends its email."); sample tests are among them, as "Sample test with a made-up
-  Family". One that is Not sure it arrived says to look in the inbox and record on
+  sends its email.", or "… sent before go-live was cancelled."); sample tests are
+  among them, as "Sample test with a made-up Family". A test that no longer keeps its
+  Family, such as one whose email Testing cleanup deleted, reads "A Family's test":
+  "Not in ParishSoft" is only for a Family that the current data lacks. A Cancelled one
+  says "It wasn't sent: something changed first, such as settings, a user or the
+  Family, or its email couldn't be prepared. Send a new test."
+  ([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). One that is Not sure it arrived says to look in the inbox and record on
   Sent mail whether it arrived, with the link; a sample, which Sent mail does not list,
   says to send a new test. A help line says that Delivered means the mail service took the email. The list
   follows its tests by itself. Once they settle, the badge, the button and, in
@@ -8775,9 +8786,12 @@ the rehearsal it says that the site is still getting the campaign ready for
 tests, by itself, and what it waits for; the Campaign Family directory and
 [Open form](../reports/spec.md#open-form) say that the rehearsal has not started. While
 go-live runs the scheduler makes no rehearsal, so the page says "Go-live is
-in progress, so no Family test can be sent. To send one, choose Stop go-live on
-the Go live page first." instead, and the directory and
-Open form give go-live's own words (#3170). Without the links it says "This campaign's
+in progress, so no Family test can be sent. To send one, stop go-live on
+the Go live page first, and wait until it has stopped." instead, and the directory and
+Open form give go-live's own words (#3170). Preview and test email itself can't be
+opened then: it is refused (409) with "Go-live is in progress, so no test email can be
+sent. To send one, stop go-live on the Go live page first, and wait until it has
+stopped." and a link to Go live ([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason

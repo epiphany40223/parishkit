@@ -357,6 +357,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Before the campaign",
         "Campaign Family directory",
         "Dates and mail schedules",
+        "Go live",
         "How Stewardship works",
         "How campaign mail works",
         "Pages and emails",

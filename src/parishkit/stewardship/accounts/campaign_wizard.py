@@ -446,22 +446,24 @@ def _step_summary(key, progress, content, schedules):
 # Why a test email that counted counts no more (#4020), wherever it is said:
 # Home's Next steps, the setup step and Go live's Check. The Users page is
 # part of the settings version, so adding a leader is such a change; hence
-# "last of all".
+# "last of all". Going live deletes the test email, so after a Stop go-live an
+# older one can stand here though nothing changed (#4186): the words name both.
 TEST_CHANGED = _(
-    "People or settings changed since the test email: send one again, last of all."
+    "People or settings changed, or go-live was stopped, since the test email: send "
+    "one again, last of all."
 )
 
 
 def mail_test_words(done):
     """Preview and test email's summary words, named for the test Go live needs.
 
-    "test email sent" or "no test email since your last change" (#3227 D14,
-    #4168). The stepper's "done" and Go live's Check follow one rule (a test
-    that counts, ``campaign_mail``); Check still draws them
-    from its own read, so the summary never contradicts the problem list
-    beside it (go_live_views._check_context).
+    "test email sent" or "no test email that counts" (#3227 D14, #4168): a Stop or
+    Cancel go-live can be why, not only a change (#4186). The stepper's "done" and
+    Go live's Check follow one rule (a test that counts, ``campaign_mail``); Check
+    still draws them from its own read, so the summary never contradicts the
+    problem list beside it (go_live_views._check_context).
     """
-    return _("test email sent") if done else _("no test email since your last change")
+    return _("test email sent") if done else _("no test email that counts")
 
 
 def summary_lines(steps, progress, *, content, schedules):

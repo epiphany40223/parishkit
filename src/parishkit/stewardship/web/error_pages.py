@@ -828,9 +828,9 @@ def _page_response(response, content):
     is never cached, stays marked as a safe error, and varies on the
     headers that chose the page over the JSON. It keeps the typed errors,
     whose code pk-admin reads (#3762), and the reason of a busy site, a refused
-    resume or a retry that waits for a change, whose 409 alone pk-admin would take
-    for an out-of-date page (#4099, #4111, #4122, #4137, #4168); browsers see no
-    difference.
+    resume, a retry that waits for a change or a test email refused in Testing or
+    while going live, whose 409 alone pk-admin would take for an out-of-date page
+    (#4099, #4111, #4122, #4137, #4168, #4186); browsers see no difference.
     """
     page = HttpResponse(content, status=response.status_code)
     page.cookies = response.cookies
@@ -843,6 +843,7 @@ def _page_response(response, content):
         "change_waiting",
         "recipient_leaving",
         "sample_in_testing",
+        "go_live_running",
     }:
         page.stewardship_reason = reason
     page["Cache-Control"] = "no-store"
