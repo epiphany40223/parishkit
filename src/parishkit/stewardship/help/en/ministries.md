@@ -86,6 +86,13 @@ the form:
    [Refresh from ParishSoft](page:source_refresh), or wait for the next refresh.
    Don't refresh first: from that date on, a refresh takes them off the form.
 
+If memberships end each year in your parish, do this before the campaign opens.
+
+Once a Family has answered, any later end date makes that membership's row
+[Renewed](help:memberships-to-renew#status), even a date that is only meant to
+last through the campaign. For such a Family, set the final date at once, or
+keep your own note to renew the membership later: the list won't remind you.
+
 Home counts Members of the campaign's Families, in its Ministries, with a
 [role that counts as active](help:campaign-settings#active-roles). It doesn't
 count memberships that have already ended: ParishSoft no longer sends those. Nor

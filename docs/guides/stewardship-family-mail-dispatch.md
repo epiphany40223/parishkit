@@ -467,13 +467,12 @@ Its one setting is B (`bulk_send_batch`, 1–100, default 20): the most
 messages one send batch marks `submitting` before sending. A smaller B means
 fewer `delivery_unknown` messages to settle if a mail consumer dies
 mid-batch. B is rendered into the deployment's generated documents (only
-when it is not 20), so it is changed by re-rendering them. With the online
-services stopped, run the runbook's `retarget-image` step in the release
-image, with the same digest the deployment already runs (or the new one,
-when upgrading), and add `-e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=10` to
-that `docker run`. Then start the services as usual. Setting the variable
-on a `docker compose ... up` does nothing: the Compose file does not pass it
-to any service. The [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)
+when it is not 20), so it is changed by re-rendering them:
+[Changing a setting without an update](stewardship-deployment-runbook.md#changing-a-setting-without-an-update)
+has the steps. In an upgrade by hand, add
+`-e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=10` to the `docker run` of its
+`retarget-image` step. Setting the variable on a `docker compose ... up` does
+nothing: the Compose file does not pass it to any service. The [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)
 keeps the deployment's B.
 
 While Gmail is slow a batch takes fewer than B emails, so that it ends within

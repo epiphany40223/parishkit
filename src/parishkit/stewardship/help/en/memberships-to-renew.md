@@ -85,9 +85,10 @@ the Family first answered.
   or the Family is no longer in ParishSoft. Nothing to renew, unless they
   [moved to another Family](help:memberships-to-renew#moved).
 
-Any later date counts as renewed. A date set before the Family first
-answered does not: it was already there when they answered. Each **Status**
-choice shows how many rows it has.
+Any later date counts as renewed, even one before the end of the commitment
+period. So set the final date, not one you will have to change again. A date set
+before the Family first answered does not count: it was already there when they
+answered. Each **Status** choice shows how many rows it has.
 
 ## Decide a leave {#leave}
 

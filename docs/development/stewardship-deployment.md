@@ -121,7 +121,9 @@ access its secrets. Actual mount/queue/admission checks remain separate tasks.
 
 An installed site can change only these fields: `admin_starts` under
 `authentication_limits`, `bulk_send_batch` and
-`export_download_window_minutes`. Don't change any other. It would have no
+`export_download_window_minutes`. An update alone doesn't always apply them: see
+[Changing a setting without an update](../guides/stewardship-deployment-runbook.md#changing-a-setting-without-an-update).
+Don't change any other. It would have no
 effect, since the services read what the installation wrote, and the next
 update would be refused.
 
@@ -132,7 +134,7 @@ fields, and nothing is installed. To go on:
 
 1. See what the record holds:
    `sudo jq .deployment.deployment RUNTIME_ROOT/.stewardship-provisioned.json`.
-   Never edit that file.
+   It also shows defaults that your YAML leaves out. Never edit that file.
 2. Give each named field that value in the YAML. If the record has no value for
    it, take the field out of the YAML.
 3. Run the same command again. If a failed update holds the site for a person,
@@ -141,7 +143,7 @@ fields, and nothing is installed. To go on:
 After an update that failed once it had begun to change the database,
 `--record-running` refuses such a YAML too, until the values are back.
 
-If it says `upgrade check unavailable` instead, the YAML may have a mistake in
+If an update says `upgrade check unavailable` instead, the YAML may have a mistake in
 it, or the server's commands can't read it: compare it with your copy, and see
 that its mode is `0644`. If it says that the YAML could not be compared, and
 you changed `paths.root`, put that back first, whatever else it says.
@@ -170,6 +172,12 @@ which [an installed site can't change](#changing-the-yaml-of-an-installed-site).
 A release before this one still
 compares `admin_starts` too: before a rollback, take the line out; before a
 restore to such a release, put back the number that the set's record holds.
+
+An update to the release that already runs does nothing, so an edited setting
+waits for the next release. An update also carries over a send batch or an
+export window that is not the default, and then ignores the YAML's. To change
+one of these three at once, see
+[Changing a setting without an update](../guides/stewardship-deployment-runbook.md#changing-a-setting-without-an-update).
 
 ### Paths
 
