@@ -1106,6 +1106,11 @@ def test_hosted_file_upload_is_in_place():
     assert text.index(region) < form.start()
     assert text[form.start() :].split("</form>", 1)[1].startswith("</div>")
     assert 'id="hosted-file-uploaded" data-table-sync' in text
+    # The notice comes after the panel, so it never moves it (#4215).
+    notice = text.index('<div id="hosted-file-uploaded"')
+    assert notice > form.start()
+    # The page's live region says its words, so it has no role (#3360).
+    assert "role=" not in text[notice:].split("</div>", 1)[0]
     # The emptied form holds Upload, so the file field takes focus instead.
     from parishkit.stewardship.accounts.hosted_file_views import UploadForm
 

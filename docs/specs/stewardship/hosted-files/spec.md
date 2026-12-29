@@ -513,6 +513,15 @@ the Admin [page help](../ui-conventions/spec.md#page-help) rules. Then:
   acts in place
   ([in-place controls](../ui-conventions/spec.md#in-place-controls)).
 - **Usage line**: "12 of 100 files, 35.2 MB of 200 MB used."
+- **Upload notice**: after the panel, beside the usage line in a wide window
+  and under it otherwise. Its room (one line, two on a phone) is kept while
+  it is blank, so neither the panel nor the table moves when it comes, is
+  replaced by the next upload's or goes
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+  [#4215](https://github.com/epiphany40223/parishkit/issues/4215)). A name
+  too long for that room moves only what follows. The page's live region
+  says its words, so the notice is no live region itself
+  ([in-place controls](../ui-conventions/spec.md#in-place-controls)).
 - **File table**, built on the shared Admin table component with its
   selection column and **Delete selected** bulk action, as an action table
   ([row actions and confirmation](../admin-portal/spec.md#row-actions-and-confirmation)).
