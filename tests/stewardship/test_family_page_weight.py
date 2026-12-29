@@ -71,12 +71,14 @@ FORM = {
 # family-v1.js 34,978, 136,693 raw), to about 2 percent over that. Raised to
 # 64,000 again on 2026-12-25 (#1063), when the form shipped 57,992: two changes
 # that each fit could fail together, and the page designer adds to the form.
+# Raised to 66,000 on 2026-12-29 (#4229), about 2.4 percent over the 64,440 then
+# shipped: main shipped 63,648, and what a screen reader hears added 792.
 FORM_BUDGET = 240_000
 PAGE_BUDGET = 29_000
 # Shipped bytes as sent gzip-compressed (#3095), measured with the above:
 # the form 54,411 (about 56,085 with #3102 and #3108), of which
 # family-v1.js is 35,658; a page without the form at most 8,765 (sign-in).
-FORM_GZIP_BUDGET = 64_000
+FORM_GZIP_BUDGET = 66_000
 PAGE_GZIP_BUDGET = 9_700
 # A stylesheet link or a script element, and the static path it names.
 ASSET = re.compile(
