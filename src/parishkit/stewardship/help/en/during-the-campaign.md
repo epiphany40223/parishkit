@@ -27,7 +27,7 @@ The day before:
   mail afterwards.
 - Check the times of the invitation and the reminders on
   [Campaign calendar](page:schedule_calendar).
-- Check that Staff and Ministry leaders are on [Users](page:users).
+- Check that Staff are on [Users](page:users), and any Ministry leaders too.
 - Check that [System health](page:system_health) shows no Warning or Error, and
   that mail isn't [paused](page:delivery_control): a pause holds the invitation
   too.
