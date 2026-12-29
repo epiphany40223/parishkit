@@ -24,6 +24,7 @@ from parishkit.stewardship.jobs.operational_content import (
     NO_PAGE,
     PAGES,
     TITLES,
+    UPDATE_DOWN_TITLE,
     AlertPhase,
     IncidentKind,
     page_link,
@@ -31,6 +32,7 @@ from parishkit.stewardship.jobs.operational_content import (
     usable_origin,
 )
 from parishkit.stewardship.jobs.operational_routing import mail_render, site_origin
+from parishkit.stewardship.jobs.security_content import KINDS as SECURITY_TITLES
 from parishkit.stewardship.jobs.task_reads import parse_window
 from parishkit.stewardship.observability import Event
 from parishkit.stewardship.operational_delivery import OperationalMail, OperationalSlack
@@ -354,6 +356,18 @@ def test_the_web_servers_alert_names_a_step_that_restarts_it():
     section = text.split("\n## Outside monitor\n")[1].split("\n## ")[0]
     step = section.split("\n4. ")[1].split("\n5. ")[0]
     assert "logs" in step and "restart" in step and "-f COMPOSE_FILE -p PROJECT" in step
+
+
+def test_the_guide_lists_every_alert_by_its_title():
+    """The table at its start, for the person who is called (#4257)."""
+    guide = Path(__file__).parents[2] / "docs/guides/stewardship-operational-alerts.md"
+    section = guide.read_text(encoding="utf-8").split("\n## ")[1]
+    rows = [line for line in section.splitlines() if line.startswith("| ")][2:]
+    assert all(line.count("|") == 5 for line in rows)
+    listed = [line.split(" | ")[0].removeprefix("| ") for line in rows]
+    listed += re.findall("“(.+?)”", section.split("Nothing raises these yet:")[1])
+    titles = (*TITLES.values(), *SECURITY_TITLES.values(), UPDATE_DOWN_TITLE)
+    assert sorted(listed) == sorted(titles)
 
 
 def test_the_topic_for_a_bad_day_names_these_alerts():
