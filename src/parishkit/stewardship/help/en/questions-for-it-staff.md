@@ -42,13 +42,18 @@ doesn't open, call the server operator. Otherwise:
   once.
 - If Mail says Halted, don't restart anything: fix the cause, then [clear the
   halt](help:system-health#mail).
+- If nothing else is wrong and Mail says that sending is paused after an outage,
+  that is the cause. Look for what keeps the server from reaching Google. Sending
+  goes on by itself after that.
 
 A failure during an update of the server ends by itself within minutes.
 
-A halted mail sender counts only in Production, while a campaign is scheduled
-or open. The address says nothing of a paused campaign, mail that Google
-limits, a refused email that halts nothing, a task that hangs or a disk that is
-filling up but not yet nearly full.
+A halted mail sender, or a mail outage that has lasted an hour, counts only in
+Production, while a campaign is scheduled or open.
+
+The address says nothing of a shorter outage, a paused campaign, mail that
+Google limits, a refused email that halts nothing, a task that hangs or a disk
+that is filling up but not yet nearly full.
 
 On the day of a send, also watch the send's progress: “ok” means that the
 services run, not that emails arrive.

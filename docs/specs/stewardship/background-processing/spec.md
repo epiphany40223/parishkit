@@ -2492,8 +2492,9 @@ tools (see the [intro spec](../../intro/spec.md)).
   WARNING, `google_tls_failed`; a test email of the setup or a campaign's pages
   only reports its outcome. The
   [outside monitor](../operations/spec.md#status-for-an-outside-monitor) stays
-  `ok`, as in any outage, even if the fault lasts: the alert and Mail on System
-  health tell of it.
+  `ok` for the first hour, as in any outage, and then says "not ok" while
+  Families' emails are due. The alert and Mail on System health tell of the fault
+  before that.
 - **A wrong server clock** ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
   Each token request is signed with the server's own time, and Google refuses
   one whose times are too far off with `invalid_grant`, the code it also gives

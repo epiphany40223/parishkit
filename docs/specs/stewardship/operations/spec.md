@@ -3947,8 +3947,8 @@ exceptions to the durable entry, which go to the process log only:
   [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed));
 - the limits of [`/status`](#status-for-an-outside-monitor)'s own read,
   because the database is what does not answer. The line that names the
-  database gives the limit and the elapsed seconds, once until the database
-  answers again;
+  database, or the mail outage that could not be read, gives the limit and the
+  elapsed seconds, once until the read works again;
 - the limit of the one-off that tells of a failed update (`update_notice`),
   because the site is down and the updater keeps that command's own log (see
   [`notify`](../../host-tooling/spec.md#stewardship)).
@@ -4285,8 +4285,9 @@ Valkey answers, that the worker, the scheduler and mail dispatch, each
 with every process it runs, are not "not running" or "not reported" by
 System health's own rules and limit
 ([service status records](../admin-portal/spec.md#service-status-records)),
-that no running mail sender is halted while Families' emails are due, and that
-the disk is not nearly full.
+that no running mail sender is halted while Families' emails are due, that no
+mail outage has kept those emails from going out for an hour, and that the disk
+is not nearly full.
 System health and this answer share one function for the services
 (`system_health._processes`), and one reading of the disk. It uses the web
 login's existing rights and needs no session. It only reads, but for one
@@ -4298,6 +4299,7 @@ Valkey key for a nearly full disk (below).
 | One of them keeps restarting | not ok, until its last start is three minutes old | after its fourth start in ten minutes |
 | The scheduler runs, but its every pass fails: a step raises, or Valkey takes none of the hints that are due | not ok | about 6 to 7 minutes after it began |
 | A mail sender is halted in Production, with a campaign that is scheduled or open | not ok | within about 1½ minutes; ok again within a minute of **Clear the halt** |
+| A mail outage has lasted an hour in Production, with a campaign that is scheduled or open | not ok | within about 20 seconds; ok again as soon after an email has gone out |
 | The database refuses, or is gone | not ok | within about 20 seconds |
 | The database is too slow: the read passes its limit of 2 seconds, or 1 for a lock | not ok | within about 20 seconds |
 | The check takes more than 3 seconds, or hangs | not ok | once the last answer is a minute old; so at once for a monitor that asks once a minute or less often |
@@ -4308,11 +4310,11 @@ Valkey key for a nearly full disk (below).
 | The whole server starts | not ok until each service has reported, usually seconds after web answers | |
 | An update, or maintenance by the operator | see below | |
 | PostgreSQL, Valkey or web restarts | not ok, or no answer, if it is asked meanwhile | until it answers again |
-| A person paused the mail, or a mail sender is held at a limit or waiting out an outage | ok | |
-| A mail sender is halted in Testing, or with no campaign scheduled or open | ok | |
+| A person paused the mail, or a mail sender is held at a limit or waiting out an outage of less than an hour | ok | |
+| A mail sender is halted or waits out an outage of any length in Testing, or with no campaign scheduled or open | ok | |
 | Mail dispatch is set to one sender | ok, but for a minute or two at the change | |
 | Before setup, or an integration is not set up | ok: the services run and report all the same | |
-| Testing mode | as in Production, but for a halt | |
+| Testing mode | as in Production, but for a halt and a mail outage | |
 | Restore review | ok once the background services are started; the answer says nothing of the review | |
 | The Family portal is closed for maintenance | ok: an Administrator chose it | |
 | The disk is nearly full: less than 5% free, but at least 2 GB and at most 5 GB | not ok, until it has 2 GB more than the limit, or for ten minutes after it was last below it | within about 30 seconds |
@@ -4328,6 +4330,38 @@ Valkey key for a nearly full disk (below).
   and its monitor be ignored. A site without its mail key has no halt. The
   record holds only the Family sender's state, so a fault met only by alerts,
   security notices and leaders' mail is not seen here.
+- **A mail outage that lasts**
+  ([#4280](https://github.com/epiphany40223/parishkit/issues/4280)) ends by
+  itself once its cause is gone, but a person may have to correct that, and the
+  alert's own email takes the way that fails. After an hour it counts, under
+  the same condition as a halt. A shorter one stays `ok`, since a monitor that
+  alarms often is ignored.
+  - **Its start** is the first of the stored tries that could not reach the
+    mail service (`smtp_unavailable`), of the current campaign's Production
+    emails that are still unsent, with no email of any kind accepted since. So
+    a restart of the mail sender or the server doesn't begin the hour anew, one
+    working sender of the two is enough for `ok`, and a refused key or a site
+    without its mail key is no outage. Neither is a sending limit: while a mail
+    sender is held at Gmail's, Google has answered since.
+  - **The tries are of at least two emails.** A single waiting email never
+    counts, however long it fails: with nothing else due it may be the email
+    itself. In a send, each try takes another email, the one that has waited
+    longest, and two senders never try the same one at once.
+  - **Its tries** are at most half an hour apart; a paused sender makes one
+    about every ten minutes. After a longer silence, as when the server was off
+    or nothing was due, the next failed try begins a new outage. So an old
+    outage never counts, and one during which a person pauses the mail ends
+    here within half an hour.
+  - **Once every email of it was sent or cancelled**, it is over at once.
+  - **Two other stored facts are not used.** The mail sender's own state begins
+    anew at each try and restart, and stays "paused" with nothing due. The
+    incident "Email sending failed" may be open for another cause.
+  - **Not seen here:** an outage met only by alerts, security notices and
+    leaders' mail, one with a single email due, and a connection that always breaks after the email's text
+    was sent, whose emails become "Not sure it arrived" and wait for a person.
+  - **If this read fails** or passes its limit, it counts as no outage, and
+    the other parts still answer. Web's process log has one WARNING,
+    `outside_status_mail_outage_unread`, until the read works again.
 - **A service that keeps restarting** writes a current record at each start,
   before it does any work, so the starts are counted. An update starts each
   service once, an abandoned one twice. One that runs for more than three

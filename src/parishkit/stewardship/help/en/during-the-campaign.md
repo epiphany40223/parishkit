@@ -50,7 +50,8 @@ If something looks wrong, read
 before. In short:
 
 - No emails go out: [Mail queue](page:mail_queue) says what holds them. A
-  sending limit ends by itself; a halted mail sender needs a person.
+  sending limit or a mail outage ends by itself, but somebody should look into
+  an outage that lasts an hour. A halted mail sender needs a person.
 - The form is slow to open: it is usually quicker once the emails are sent.
   Version and services on [System health](page:system_health) shows how long it
   takes, and warns when many Families wait.

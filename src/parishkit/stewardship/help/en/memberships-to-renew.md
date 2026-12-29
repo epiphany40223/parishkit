@@ -147,14 +147,14 @@ Before the end date:
 ## A Member moved to another Family {#moved}
 
 A Member moves when you merge two Family records, or when they get a record of
-their own. If the Family they are in now submits after the next refresh, work
-from its rows. One you had already renewed may still say **To renew** there:
-leave it.
+their own. If the Family they are in now submits after the next refresh and
+before the end date, work from its rows. One you had already renewed may still
+say **To renew** there: leave it.
 
-If that Family doesn't submit, renew before the end date. If the Family reported
-the move and you accepted that, the list has no rows for the Member: look their
-Ministries up in ParishSoft. Otherwise their old rows are at **Member gone**, and
-stay there even once renewed. Finish the campaign doesn't count them.
+If that Family doesn't submit by then, renew before the end date. If the Family
+reported the move and you accepted that, the list has no rows for the Member:
+look their Ministries up in ParishSoft. Otherwise their old rows are at **Member
+gone**, and stay there even once renewed. Finish the campaign doesn't count them.
 
 1. Set **Status** to **Member gone**, and choose **Apply filters**. Choose the
    heading **Member** to find a person, or **Family DUID** to find the old
