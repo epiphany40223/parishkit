@@ -685,7 +685,7 @@ def test_cannot_participate_unchecked_after_a_ministry_is_removed(response_servi
     assert row.answers["service"]["members"][MEMBER]["cannot_serve"] is False
     assert lines(device) == [
         "Choir is no longer on this form, so taking back your request about it isn't "
-        "in your response. Please call the parish office."
+        "in your response."
     ]
     assert home.states(MEMBER) == [(CHOIR, "new"), (PANTRY, "cancelled")]
 
@@ -1000,7 +1000,7 @@ def two_members():
 
 REMOVED = (
     "The parish has already added Added Example to its records, so taking this "
-    "person off isn't in your response. Please call the parish office."
+    "person off isn't in your response."
 )
 
 

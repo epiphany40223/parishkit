@@ -29,10 +29,11 @@
   // page empty, without Try again (#466).
   const parishPhone = (root.dataset.parishPhone || "").replace(/ /g, "\u00a0");
   const callOffice = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
+  const tellWhom = assisted ? "tell an Administrator" : callOffice;
   function sayFailed(text) {
     // The form did not load, or a Submit did not go through: what happened,
     // then whom to tell when trying again does not help (UI-R-025: a warning).
-    say(text + " If it keeps happening, " + (assisted ? "tell an Administrator" : callOffice) + ".", "warning");
+    say(`${text} If it keeps happening, ${tellWhom}.`, "warning");
   }
   function submitFailed(text) {
     sayFailed(text);
@@ -3817,7 +3818,10 @@
     if (!lines.length) return;
     const body = familyNotice("warning", lines[0], root, {class: "family-thanks"})
       .querySelector(".notice-body");
-    lines.slice(1).forEach((text) => node("p", text, body));
+    // What to do about it, once for all of them (#4292). One line may say that
+    // somebody has died, so it never asks whether this matters.
+    lines.slice(1).concat(`If ${assisted ? "the Family wants to change" : "you want to change or ask about"} any of this, ${tellWhom}.`)
+      .forEach((text) => node("p", text, body));
   }
   function questionWords({kind, choices}, value) {
     // An answer to a question of the parish's own, in words. An unticked box can't

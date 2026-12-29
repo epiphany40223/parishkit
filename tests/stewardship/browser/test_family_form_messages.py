@@ -6,7 +6,7 @@ parish office's number, or, in a session Open form started, an Administrator.
 
 import pytest
 
-from .test_family_response import expect, prepare
+from .test_family_response import expect, prepare, review
 from .test_family_status_screens import failing
 
 pytestmark = pytest.mark.parametrize(
@@ -66,3 +66,30 @@ def test_a_form_that_does_not_open_says_whom_to_call(
     expect(title).to_have_text("The form didn't load")
     expect(title).to_be_focused()
     expect(page.get_by_role("button", name="Try again")).to_be_visible()
+
+
+@READERS
+def test_what_was_left_out_ends_with_whom_to_call(
+    page, component_origin, assisted, phone, whom
+):
+    """However many lines there are, the page says so once, last."""
+    notes = [
+        "Food pantry is no longer offered, so it isn't in your response.",
+        "“Online” is no longer offered, so it isn't in your response.",
+    ]
+    if not phone:
+        page.route("**/family", without_phone)
+    prepare(
+        page,
+        component_origin,
+        assisted=assisted,
+        submit=lambda route: route.fulfill(json={"accepted": True, "notes": notes}),
+    )
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    wish = (
+        "the Family wants to change" if assisted else "you want to change or ask about"
+    )
+    expect(page.locator(".family-thanks.notice-warning p")).to_have_text(
+        [*notes, f"If {wish} any of this, {whom}"]
+    )

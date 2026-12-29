@@ -520,11 +520,11 @@ def test_a_ministry_no_longer_offered():
 
 STOP = (
     "Choir is no longer on this form, so your request to stop it isn't in your "
-    "response. Please call the parish office."
+    "response."
 )
 GONE_BACK = (
     "Choir is no longer on this form, so taking back your request about it isn't in "
-    "your response. Please call the parish office."
+    "your response."
 )
 
 
@@ -571,11 +571,10 @@ def test_a_choice_the_parish_has_already_made():
         assert result.notes == ()
 
 
-CALL = " Please call the parish office."
 OUT = "Choir is no longer one of Alex Sample's ministries on this form, so "
 IN = "The parish already lists Alex Sample in Food pantry, so "
-BACK = "taking back your request about it isn't in your response." + CALL
-SET_STOP = OUT + "your request to stop it isn't in your response." + CALL
+BACK = "taking back your request about it isn't in your response."
+SET_STOP = OUT + "your request to stop it isn't in your response."
 
 
 def uncheck(answers):
@@ -606,7 +605,7 @@ SET_CASES = {
     "a join": (
         {},
         ticks(PANTRY),
-        (IN + "your request to join it isn't in your response." + CALL,),
+        (IN + "your request to join it isn't in your response.",),
     ),
     "a join asked before": ({"join": (PANTRY,)}, None, ()),
     "a join hidden by cannot participate": (
@@ -1203,7 +1202,7 @@ def test_a_new_member_removed_here():
     assert result.answers["proposed_members"] == {}
     assert result.notes == (
         "The parish has already added Ann Sample to its records, so taking this "
-        "person off isn't in your response. Please call the parish office.",
+        "person off isn't in your response.",
     )
 
 

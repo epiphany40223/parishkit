@@ -2041,8 +2041,13 @@ current form ([last Submit wins](../data/spec.md#last-submit-wins)), a
 warning notice follows the success notice, with a line for each answer that
 could not be kept, such as "Food pantry is no longer offered, so it isn't in
 your response." or "*Name* is no longer listed in this household, so your
-changes for this person aren't in your response." The Submit reply carries
-those lines (`notes`) only when there is at least one; otherwise the notice is
+changes for this person aren't in your response." One last line for them all says what
+to do: "If you want to change or ask about any of this, call the parish office at
+*number*." ("contact the parish office." without one), or, in a session Open form
+started, "If the Family wants to change any of this, tell an Administrator." A line may
+say that somebody has died, so it never asks whether this matters
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). The Submit reply carries
+the lines (`notes`) only when there is at least one; otherwise the notice is
 not drawn ([conditional fields](../ui-conventions/spec.md#conditional-fields)).
 
 The parish's Thank You text is drawn as its texts on the form's pages are: a

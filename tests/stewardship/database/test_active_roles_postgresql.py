@@ -511,8 +511,7 @@ def test_a_stop_the_setting_leaves_no_place_for_is_named(
         refresh(harness, choir=[])
     line = (
         f"Choir is no longer one of {member_name(form)}'s ministries on this form, "
-        "so your request to stop it isn't in your response. Please call the parish "
-        "office."
+        "so your request to stop it isn't in your response."
     )
     notes = submit_choices(harness, form, leave=[4])
     assert notes == ([] if parish_did_it else [line])
@@ -527,7 +526,7 @@ def test_a_join_the_setting_leaves_no_place_for_is_named(response_service):
     leave_out(harness)
     assert submit_choices(harness, form, join=[9]) == [
         f"The parish already lists {member_name(form)} in Food pantry, so your "
-        "request to join it isn't in your response. Please call the parish office."
+        "request to join it isn't in your response."
     ]
     assert not MinistryRequest.objects.exists()
 
@@ -541,7 +540,7 @@ def test_a_ministry_removed_as_the_roles_change_is_named_once(response_service):
     save(harness, {"ministry_duids": [9], "ministry_inactive_roles": ["Interested"]})
     assert submit_choices(harness, form, leave=[4]) == [
         "Choir is no longer on this form, so your request to stop it isn't in your "
-        "response. Please call the parish office."
+        "response."
     ]
     assert not MinistryRequest.objects.exists()
 
@@ -560,8 +559,7 @@ def test_a_stop_taken_back_after_the_setting_changed_is_named(response_service):
         assert notes == (
             [
                 f"Choir is no longer one of {member_name(form)}'s ministries on this "
-                "form, so taking back your request about it isn't in your response. "
-                "Please call the parish office."
+                "form, so taking back your request about it isn't in your response."
             ]
             if told_back
             else []
