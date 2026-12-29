@@ -367,9 +367,11 @@ fieldset.choice-question { margin: 0; }
    ui-v1.js copies only the answer's children into the dialog's body, so
    the answer's root (data-report-preview) is never there: these rules key
    on the email inside it. Its width outweighs every review dialog's
-   44rem (stewardship-parts.css). */
+   44rem (stewardship-parts.css). The last rule names each part of the
+   template, since a :has() rule that ends in any element slows every page
+   that loads this sheet (#4264). */
 .page dialog.confirm-dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
-[data-review-body]:has(> [data-preview-email]) > * + * { margin-top: var(--s3); }
+[data-review-body]:has(> [data-preview-email]) > * + :where(.notice, .report-preview-recipients, .segmented-choice, [data-preview-email], [data-preview-text]) { margin-top: var(--s3); }
 .report-preview-recipients { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; }
 .report-preview-recipients dt { color: var(--text-muted); font-weight: 600; }
 .report-preview-recipients dd { margin: 0; overflow-wrap: anywhere; }

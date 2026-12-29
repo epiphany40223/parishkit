@@ -317,7 +317,7 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .page .worklist-filters label { margin: 0 0 var(--s1); font-size: var(--text-sm); }
 .worklist-filters > div:not(.filter-actions) { flex: 1 1 8rem; min-width: 0; max-width: 12rem; margin: 0; }
 .worklist-filters > div:has(> input[name=search]) { flex: 0 0 10.5rem; max-width: none; }
-.worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 24rem; }
+.worklist-filters:not(:has(> div:nth-of-type(4))) > div.worklist-search { flex-basis: 24rem; }
 .worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
 .worklist-filters > div:not(.filter-actions, .wide):has(> select) { flex: 0 1 auto; min-width: 8rem; max-width: 16rem; }
 .worklist-filters > div:has(> .menu-sizer) { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
@@ -327,7 +327,7 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .page .worklist-filters > div > :is(input, select) { width: 100%; max-width: none; min-height: var(--control-h-sm); padding-block: 0; font-size: var(--text-md); }
 .page .worklist-filters > div > select { padding-inline: var(--s2) var(--s6); background-position: calc(100% - .85rem) 55%, calc(100% - .55rem) 55%; }
 .worklist-filters .filter-actions .btn { min-height: var(--control-h-sm); font-size: var(--text-sm); }
-@media (max-width: 40rem) { .worklist-filters > div:not(.filter-actions), .worklist-filters > div:not(.filter-actions, .wide):has(> select), .worklist-filters > div:has(> input[name=search]), .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 100%; max-width: none; } }
+@media (max-width: 40rem) { .worklist-filters > div:not(.filter-actions), .worklist-filters > div:not(.filter-actions, .wide):has(> select), .worklist-filters > div:has(> input[name=search]), .worklist-filters:not(:has(> div:nth-of-type(4))) > div.worklist-search { flex-basis: 100%; max-width: none; } }
 /* The filters' reserved hint is drawn on the notice line just below, not a
    line of its own; a decision's notice wins the line. Both stay reserved,
    so neither appearing moves the table (#1950). */

@@ -30,9 +30,11 @@
 }
 
 /* The cell and its heading, at the box's end. Sticky only, so no row or
-   column changes size (UI-R-011). */
+   column changes size (UI-R-011). The heading is named by its tag: a :has()
+   rule that ends in any element at all makes a browser style the whole page
+   again at every small change (#4264). :where() keeps the rule's weight. */
 .table-actions,
-table:has(> tbody > tr > .table-actions) > thead > tr > :last-child {
+table:has(> tbody > tr > .table-actions) > thead > :where(tr) > th:last-child {
   position: var(--actions-position, static);
   inset-inline-end: 0;
   z-index: 1;
@@ -44,7 +46,7 @@ table:has(> tbody > tr > .table-actions) > thead > tr > :last-child {
 :where(table:has(> tbody > tr > .table-actions)),
 :where(table:has(> tbody > tr > .table-actions) > :is(thead, tbody)),
 :where(table:has(> tbody > tr > .table-actions) > :is(thead, tbody) > tr),
-:where(table:has(> tbody > tr > .table-actions) > thead > tr > :last-child),
+:where(table:has(> tbody > tr > .table-actions) > thead > tr > th:last-child),
 :where(.table-actions) { background-color: inherit; }
 
 /* A row that takes focus itself is drawn over the pinned cells of the rows

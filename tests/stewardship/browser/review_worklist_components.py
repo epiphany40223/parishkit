@@ -77,7 +77,7 @@ HOST = engines["django"].from_string(
 # A stream's own filter after Stage, and its Add editor, as each stream
 # will give them.
 FILTERS = engines["django"].from_string(
-    '<div><label for="worklist-search">Search name</label>'
+    '<div class="worklist-search"><label for="worklist-search">Search name</label>'
     '<input id="worklist-search" name="search" maxlength="200" value=""></div>'
 )
 ADD = engines["django"].from_string(

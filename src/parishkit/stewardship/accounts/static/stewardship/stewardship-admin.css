@@ -114,7 +114,7 @@
 .page-status a:hover { color: var(--text); }
 .page-status a > * { grid-area: 1 / 1; }
 [data-count-size] { visibility: hidden; }
-.page-status a:has(> :is([data-background-unavailable], [data-presence-unavailable]):not([hidden])) > :first-child { visibility: hidden; }
+.page-status a:has(> :is([data-background-unavailable], [data-presence-unavailable]):not([hidden])) > [data-count-shown] { visibility: hidden; }
 /* The delivery warning's two links (the other mode's, then this mode's,
    #1576) sit side by side; the gap is the second's own margin, so the first
    never moves when the second goes. */

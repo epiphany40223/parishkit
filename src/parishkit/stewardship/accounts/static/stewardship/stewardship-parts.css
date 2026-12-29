@@ -173,9 +173,11 @@ body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-col
 .label-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 /* A reserved answer or refusal line sized by an invisible copy of its
    longest message (.field-error-size, filter_line, #1332), so the message
-   never moves what follows (UI-R-011). */
+   never moves what follows (UI-R-011). The parts' rule needs no :has(): in a
+   line without a copy, which is no grid, it does nothing. The class stands
+   twice for the weight. */
 .field-error-line:has(> .field-error-size) { display: grid; }
-.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; min-width: 0; }
+.field-error-line.field-error-line > * { grid-area: 1 / 1; min-width: 0; }
 .field-error-size { visibility: hidden; font-weight: 600; }
 /* The reserved status line a review dialog's Apply ends on
    (review-outcome.html): one line, cut short, so it never moves a control
@@ -238,7 +240,7 @@ fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
 .choice-pair-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .choice-pair-options > label:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .choice-pair-options > label:has(> input:disabled) { color: var(--text-subtle); cursor: not-allowed; }
-.choice-pair-options > label:has(> input:disabled) > input { cursor: not-allowed; }
+.choice-pair-options > label > input:disabled { cursor: not-allowed; }
 /* A refused pair's options are marked as a refused field is (UI-A-006,
    #2944): the error edge doubled by an inset shadow, which sits in the
    options' 2 px padding, so nothing moves (UI-R-011); in forced colours an
@@ -306,10 +308,12 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 /* A form whose request is out: ui-v1.js marks every button in it
    aria-disabled (one request at a time) and the one pressed is-busy. They
    keep their look, not the unavailable one (UI-R-023), and the pressed one
-   shows the family spinner after its words. */
-.btn.btn:is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: var(--surface); border-color: var(--border-control); color: var(--text); cursor: progress; }
-.btn.btn-primary:is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
-.btn.btn:is(.btn-quiet, .btn-icon):is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: transparent; border-color: transparent; }
+   shows the family spinner after its words. The lists name the button again
+   as :where([aria-disabled]), not as any element: with * there, one busy
+   button or region has every element on the page styled again (#4264). */
+.btn.btn:is(.is-busy, [aria-busy="true"] :where([aria-disabled]), form:has(.is-busy) :where([aria-disabled]))[aria-disabled="true"] { background: var(--surface); border-color: var(--border-control); color: var(--text); cursor: progress; }
+.btn.btn-primary:is(.is-busy, [aria-busy="true"] :where([aria-disabled]), form:has(.is-busy) :where([aria-disabled]))[aria-disabled="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
+.btn.btn:is(.btn-quiet, .btn-icon):is(.is-busy, [aria-busy="true"] :where([aria-disabled]), form:has(.is-busy) :where([aria-disabled]))[aria-disabled="true"] { background: transparent; border-color: transparent; }
 .btn.is-busy::after { content: ""; flex: none; width: .85em; height: .85em; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .btn.is-busy::after { animation: none; } }
 .btn-icon .action-icon { width: 1.1rem; height: 1.1rem; }
@@ -350,9 +354,9 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
    buttons in their usual look; a row's decisions are never in that form,
    so one drawn unavailable keeps its greyed look and one drawn pressed its
    fill: nothing changes colour on a refresh. */
-.btn.btn.decision-button:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
-.btn.btn.decision-button.is-selected:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); cursor: default; }
-.btn.btn.decision-button.is-selected.status-unknown:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--text-muted); background: var(--text-muted); color: var(--surface); }
+.btn.btn.decision-button:is([aria-busy="true"] :where([aria-disabled])):not(.is-busy)[aria-disabled="true"] { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+.btn.btn.decision-button.is-selected:is([aria-busy="true"] :where([aria-disabled])):not(.is-busy)[aria-disabled="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); cursor: default; }
+.btn.btn.decision-button.is-selected.status-unknown:is([aria-busy="true"] :where([aria-disabled])):not(.is-busy)[aria-disabled="true"] { border-color: var(--text-muted); background: var(--text-muted); color: var(--surface); }
 .table-actions { white-space: nowrap; }
 .table-actions .btn-icon + .btn-icon { margin-inline-start: var(--s1); }
 /* A New Member's "Adding this Member:" line (review-census-section.html),
@@ -422,7 +426,7 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
   .data-table :is(th, td) { padding-inline: var(--s3); }
   /* Two row actions stay near a third of a 320 px screen's table, so the
      column can be pinned (UI-R-033, pinned-actions.css). */
-  .data-table .table-actions, .data-table:has(> tbody > tr > .table-actions) > thead > tr > :last-child { padding-inline: var(--s2); }
+  .data-table .table-actions, .data-table:has(> tbody > tr > .table-actions) > thead > :where(tr) > th:last-child { padding-inline: var(--s2); }
 }
 
 /* ---- The table navigator and sort headings (table-navigator.html) ------- */
@@ -689,7 +693,9 @@ td > .live-changed:not([hidden]) + br { display: none; }
   .decision-notice:not(:empty) ~ :is(.review-contact, .census-addition, .table-scroll, .disclosure) :is(a, summary, [data-row-action]) { scroll-margin-top: 5.75rem; }
 }
 @media (max-width: 59.99rem) { .decision-notice:not(:empty) { top: var(--topbar-h); } }
-.data-table tr:has(> .hub-stage) > :is(th, td) { vertical-align: top; }
+/* .hub-row is on each row with a .hub-stage cell of its own: a change's
+   further lines (hub-changed-table.html) share the first's and have none. */
+.data-table tr.hub-row > :is(th, td) { vertical-align: top; }
 
 /* ---- Notices, panels and live lines a partial or ui-v1.js draws ---------- */
 
@@ -718,9 +724,11 @@ td > .live-changed:not([hidden]) + br { display: none; }
    never a row of flex items, in the family notice's plain background, or
    its danger look as .notice-error (the Mail pages draw theirs in the
    information look, stewardship-mail.css). A family notice with its tone
-   (.notice-info and the rest) keeps the family's look, body or not. */
+   (.notice-info and the rest) keeps the family's look, body or not. The last
+   part's rule finds the body among the parts before it, not with :has()
+   (#4264). */
 .page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) { display: block; }
-.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) > :last-child { margin-bottom: 0; }
+.page .notice:not(.notice-info, .notice-success, .notice-warning, .notice-danger) > :last-child:where(:not(.notice-body, .notice-body ~ *)) { margin-bottom: 0; }
 /* A refusal ui-v1.js draws in place after a control (showRefusal, #3186):
    the family notice at its level, with the room after it the paragraph it
    replaced had, so what follows it sits where it did; and the warning a
@@ -1065,10 +1073,13 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
    an open one's plain label, so freeing it moves nothing (#1630): the
    label wraps, never the "i". A div with any other box is a field of its
    own, not a checkbox row (the editor's Plain-text fold lays out its own
-   checkbox beside its textarea). */
+   checkbox beside its textarea, at the same place and offset, so the box's
+   rule needs no :has()). The first rule after the grid's names each part a
+   row has: a :has() rule that ends in any element slows every page
+   (#4264). */
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
-.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :not(input) { grid-column: 2; }
-.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .2rem; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :where(label, .label-row, .help, .helptext, .errorlist, .field-error-line):not(input) { grid-column: 2; }
+.form-fields div > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .2rem; }
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :is(label, .label-row) { grid-row: 1; margin: 0; font-weight: 600; }
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row { flex-wrap: nowrap; }
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .helptext { grid-row: 2; margin: var(--s1) 0 0; }
@@ -1197,8 +1208,11 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
 /* ---- More shared partials, first drawn by the Sent mail pages (#2770) --- */
 
 /* A classic panel without the family's header and body (above): its parts
-   spaced as the family body's are. */
-.page :where(.panel:not(:has(> :is(.panel-header, .panel-body)))) > :where(* + *) { margin-top: var(--s3); }
+   spaced as the family body's are. A header or body is looked for among the
+   parts before each one, not with :has() (#4264), so of a panel's parts
+   before its header only the first keeps its place: more than one there must
+   be hidden inputs, as in a form. */
+.page :where(.panel > * + :not(.panel-header, .panel-body, .panel-header ~ *, .panel-body ~ *)) { margin-top: var(--s3); }
 /* A reserved line (a held-email row's reason) keeps its line while empty. */
 .reserve-line { min-height: 1lh; }
 .data-table [data-restore-group] td > form + form { margin-top: var(--s2); }
@@ -1242,8 +1256,9 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
    review). */
 /* A ticked row of the scheduled emails table is tinted, so a selection
    reads at a glance. Only that table: the review worklist's and Mail's
-   ticked rows keep their own look. */
-.data-table.schedule-table tbody tr:has(input[data-select-row]:checked) > * { background: var(--accent-soft); }
+   ticked rows keep their own look. The row wears the tint, not its cells,
+   which have no colour of their own (#4264). */
+.data-table.schedule-table tbody tr:has(input[data-select-row]:checked) { background: var(--accent-soft); }
 /* A row's Delete (table-actions.html) in the danger colour, so it stands
    apart from Edit by more than its icon. */
 .btn-icon.icon-button-danger { color: var(--danger); }
