@@ -13,7 +13,14 @@ import nh3
 from django.utils.translation import gettext_lazy as _
 from PIL import Image, ImageOps
 
+from parishkit.stewardship.graphemes import shortened
+
 MAX_TEXT_BYTES = 128 * 1024
+# An email subject's most characters, as the outbox and its tables have it.
+MAX_SUBJECT = 254
+# What may never reach an email header: every control character and every kind
+# of line break (Unicode's line and paragraph separators are no controls).
+_NOT_IN_HEADER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 16_000_000
 # What Pillow raises for bytes that are no picture. Beside its own errors, broken
@@ -723,7 +730,7 @@ def validate_template(value, *, subject=False):
     subject cannot carry one.
     """
     bounded_text(value)
-    if subject and (len(value) > 254 or any(char in value for char in "\r\n")):
+    if subject and (len(value) > MAX_SUBJECT or any(char in value for char in "\r\n")):
         raise ValueError("Invalid email subject.")
     names = set(PLACEHOLDER.findall(value))
     remainder = PLACEHOLDER.sub("", value)
@@ -828,11 +835,25 @@ class HostedLinks:
         return self.urls.get(slug) or self.origin + UNAVAILABLE_FILE_PATH
 
 
+def subject_line(value, limit=MAX_SUBJECT):
+    """A finished subject as one line of at most ``limit`` characters (#4180).
+
+    A name from ParishSoft may hold a line break, and a large household's names
+    may be long; neither may cost the Family its email. Each run of control
+    characters and line breaks becomes one space (never nothing, which could
+    join two harmless halves into a reserved marker), and a long subject ends
+    in "…". The same text always gives the same subject, as a retry needs, and
+    one that was right already stays as it is.
+    """
+    return shortened(_NOT_IN_HEADER.sub(" ", value), limit)
+
+
 def render_template(value, substitutions, *, html=False, subject=False, files=None):
     """Escape every substitution, then sanitize again at the output boundary.
 
     ``files`` (``HostedLinks``) expands hosted-file placeholders; content that
-    names a file cannot render without it.
+    names a file cannot render without it. A subject comes out as one line
+    within its limit (``subject_line``).
     """
     names = validate_template(value, subject=subject)
     if not names <= substitutions.keys():
@@ -859,9 +880,9 @@ def render_template(value, substitutions, *, html=False, subject=False, files=No
     if total > MAX_TEXT_BYTES:
         raise ValueError("Template output exceeds the content limit.")
     rendered = PLACEHOLDER.sub(lambda match: replacements[match[1]], value)
-    if subject and (len(rendered) > 254 or any(char in rendered for char in "\r\n")):
-        raise ValueError("Invalid email subject substitution.")
     bounded_text(rendered)
+    if subject:
+        rendered = subject_line(rendered)
     if not html:
         return rendered
     return sanitize_html(rendered, origin=files.origin if files else None)

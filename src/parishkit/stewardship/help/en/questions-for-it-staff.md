@@ -88,9 +88,9 @@ recovers it by itself. See [Background work](help:background-work).
 
 ## Why can't a Family open its form? {#form}
 
-A Member's ParishSoft data has a value the form can't accept, such as a birth
-date that isn't a real date. Correct the field named in ParishSoft; the Family
-can open the form after the next refresh. See
+A Member's ParishSoft data has a value the form can't accept, such as a name
+that is too long. Correct the field named in ParishSoft; the Family can open
+the form after the next refresh. See
 [Families the form cannot open](help:families-the-form-cannot-open).
 
 ## Why don't System logs show Families' names or amounts? {#no-names}

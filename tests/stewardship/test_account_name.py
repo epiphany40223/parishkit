@@ -94,6 +94,8 @@ def test_non_ascii_names(name, shown):
             "\N{WOMAN}\N{ZERO WIDTH JOINER}\N{PERSONAL COMPUTER}",
         ),
         ("\U0001f1fa\U0001f1f8x", "\U0001f1fa\U0001f1f8"),
+        # A flag written with tag characters (Scotland's).
+        ("\U0001f3f4\U000e0067\U000e007fx", "\U0001f3f4\U000e0067\U000e007f"),
         (
             "\N{BLACK HEART SUIT}\N{VARIATION SELECTOR-16}x",
             "\N{BLACK HEART SUIT}\N{VARIATION SELECTOR-16}",

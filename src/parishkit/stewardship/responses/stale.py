@@ -345,14 +345,15 @@ def _census(result, payload, shown, current, edited, entered):
 
 
 def _name(person):
-    """A drawn person's name, or an empty text."""
+    """A drawn person's name, or an empty text. A Member's is the one the page
+    had, which tells namesakes apart (#4180); a New Member has only fields."""
     drawn = {field["name"]: field["value"] for field in person["fields"]}
     name = " ".join(
         str(drawn[part]).strip()
         for part in ("first_name", "last_name")
         if drawn.get(part)
     )
-    return name or person.get("display_name") or ""
+    return person.get("display_name") or name
 
 
 def _lost(result, payload, shown, current, edited, entered):

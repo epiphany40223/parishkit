@@ -2613,6 +2613,16 @@ secure link as `label: URL`, and an author can still edit it. Testing subject
 presentation reserves its mandatory mode prefix and shortens only
 non-credential content.
 
+The length of a filled-in subject, or a line break in it, never keeps an email
+from being prepared ([#4180](https://github.com/epiphany40223/parishkit/issues/4180)). In an
+invitation, a reminder, the confirmation and a report email, every run of
+control characters and line breaks (a name in ParishSoft may hold one) becomes
+one space, and a finished subject over 254 characters is shortened with "…",
+between two characters as a reader sees them (`web/content.py`,
+`subject_line`). The outbox and the delivery still refuse any subject with a
+line break or over the limit. An authored subject over 254 characters is
+refused as before.
+
 ### Job, outbox, and audit records
 
 `TaskRun` stores task type, optional execution idempotency key, logical-operation

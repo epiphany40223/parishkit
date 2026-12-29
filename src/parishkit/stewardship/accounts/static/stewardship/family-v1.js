@@ -1057,9 +1057,19 @@
     return index < 0 ? "Household member" : memberName(members[index], index);
   }
   function memberName(member, index) {
+    // Two Members with one name are told apart by the fields the server names
+    // (#4180), as shown_name does in member_names.py.
     const values = memberValues(member);
-    return [values.first_name, values.last_name].filter(Boolean).join(" ") || member.display_name ||
-      "Household member " + (index + 1).toLocaleString("en-US");
+    const name = [values.first_name, values.last_name].filter(Boolean).join(" ");
+    return name ? name + nameAddition(member) :
+      member.display_name || "Household member " + (index + 1).toLocaleString("en-US");
+  }
+  function nameAddition(member) {
+    // " Jr. (born 1980)", or "" for a Member who shares no name.
+    const values = memberValues(member), apart = member.told_apart || [];
+    const suffix = apart.includes("suffix") ? String(values.suffix || "").trim() : "";
+    const year = apart.includes("birth_date") && /^([1-9][0-9]{3})-/.exec(values.birth_date || "");
+    return (suffix && " " + suffix) + (year ? " (born " + year[1] + ")" : "");
   }
   function memberValues(member) {
     return (member.proposed ? answers.proposed_members : answers.members)[member.id];
@@ -1884,8 +1894,8 @@
       memberValues(member)[definition.name] = value;
       if (language?.value === "other" && !value.trim()) languageTyping.add(path);
       else if (language) languageTyping.delete(path);
-      if (["first_name", "last_name"].includes(definition.name)) {
-        retitle("member-" + member.id, memberName(member, index));
+      if (["first_name", "last_name", ...(member.told_apart || [])].includes(definition.name)) {
+        retitle("member-" + member.id, memberName(member, index), nameAddition(member));
         renames.get(member.id)?.();
       }
       const about = document.getElementById("member-" + member.id + "-about-heading");
@@ -2951,14 +2961,25 @@
     cancelButton.hidden = true;
     return button;
   }
-  function retitle(key, title) {
+  function drawTitle(heading, title, addition) {
+    // A Member's name as the page's heading. What tells two Members with one
+    // name apart is a part of its own, so that on a phone the name gets the
+    // ellipsis and the addition stays in sight (#4180).
+    const apart = Boolean(addition) && title.endsWith(addition);
+    heading.classList.toggle("name-apart", apart);
+    heading.textContent = apart ? "" : title;
+    if (!apart) return;
+    node("span", title.slice(0, -addition.length), heading);
+    node("span", addition, heading);
+  }
+  function retitle(key, title, addition) {
     // Keep a Member page's heading, step link and counter in step with the
     // name being typed, so a new person's page stops saying "Household member".
     const page = pages.find((entry) => entry.key === key);
     if (!page || page.title === title) return;
     const previous = page.title;
     page.title = title;
-    page.element.querySelector("h1").textContent = title;
+    drawTitle(page.element.querySelector("h1"), title, addition);
     const link = root.querySelector('[data-step-link="' + key + '"]');
     if (link) {
       // The segment's name and tooltip keep their place and status. A
@@ -3164,6 +3185,9 @@
       members.forEach((member, index) => {
         const page = addPage(editor, "member-" + member.id, memberName(member, index),
           form.household ? "census" : "ministry", "member");
+        // Nothing types over a name without the census, so a long one may wrap.
+        if (form.household) drawTitle(page.element.querySelector("h1"), page.title, nameAddition(member));
+        else page.element.classList.add("name-wraps");
         // The parish's Ministry text is drawn by ministryEditor, just above
         // the first Ministry card or panel (#292; ministryIntro, #3051).
         if (index === 0 && form.household) block("member_census", page.element);
