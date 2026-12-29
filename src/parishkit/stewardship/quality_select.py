@@ -434,6 +434,7 @@ DOCUMENT_READERS = frozenset(
         "admin_generic_mail",
         "admin_help",
         "admin_reachability",
+        "answers_after_backup",
         "family_mail_test",
         "generic_command_page",
         "mail_halt_clear_page",

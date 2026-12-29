@@ -139,9 +139,10 @@ classifier cannot read the Compose file, the workflow or a host-side test,
 compose-core runs. A path a test assembles any other way (a variable piece,
 an f-string) is not seen; a full run before each release covers that gap.
 Files a database test reads from the checkout (the `DATABASE_INPUTS`
-patterns: everything under `tools/stewardship-ops/` and the
-[mail send report](stewardship-mail-send-report.md) guide) also run
-`postgresql`.
+patterns: everything under `tools/stewardship-ops/` and the guides
+[mail send report](stewardship-mail-send-report.md) and
+[list the answers a restore loses](stewardship-answers-after-backup.md)) also
+run `postgresql`.
 
 "Reach" is the static import closure of the browser tests, the conftests
 pytest loads for them, and Django's implicit entry points: settings, template

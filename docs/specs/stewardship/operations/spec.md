@@ -3383,7 +3383,11 @@ with the script's comment, which `database-grants --after-restore` asks for.
 (A set whose image has no `restore-begin` gets `by-hand` in place of
 `pk-restore` there, since no review will follow.) A test holds both to the
 same set of application and Docker commands, not to their order
-([#3800](https://github.com/epiphany40223/parishkit/issues/3800)). So the
+([#3800](https://github.com/epiphany40223/parishkit/issues/3800)). What was
+recorded after the backup began is lost, so before the load the operator
+[lists the Families that submitted since](../../../guides/stewardship-answers-after-backup.md)
+with a read-only query, and the office asks them to submit again after the
+release ([#4222](https://github.com/epiphany40223/parishkit/issues/4222)). So the
 two restore modes and their automated precondition checks
 below are not application commands, and the
 restricted maintenance queues are named and consumed (`jobs/queues.py`), but

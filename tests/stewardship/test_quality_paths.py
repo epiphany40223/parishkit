@@ -1929,6 +1929,9 @@ def test_path_groups_are_pinned_for_every_top_level_entry():
 # either reads a file there (which must then run its group) or only mentions
 # the path in page text (None).
 CHECKOUT_READERS = {
+    "tests/stewardship/database/test_answers_after_backup_postgresql.py": (
+        "docs/guides/stewardship-answers-after-backup.md"
+    ),
     "tests/stewardship/database/test_ops_sql_postgresql.py": (
         "tools/stewardship-ops/predeploy.sql"
     ),
