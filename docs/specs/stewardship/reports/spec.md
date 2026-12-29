@@ -5251,10 +5251,12 @@ Stage filter too. Each table lists its rows in the
 table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
-and Stage for Members, and Family, ParishSoft status, Family DUID,
-Limitation, Submitted and Stage for Families, whose rows include the
+Stage and Note for Members, and Family, ParishSoft status, Family DUID,
+Limitation, Submitted, Stage and Note for Families, whose rows include the
 Cannot contribute financially answers the table lists, each with its
-Pledges stage. Limitation names the Family's limitation in the page's
+Pledges stage. Note is the note under the row's decision on the page, blank
+where the page shows none, as when the answer changed since
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244)). Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in

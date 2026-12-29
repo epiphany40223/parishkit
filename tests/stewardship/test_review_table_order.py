@@ -256,6 +256,7 @@ def test_limitations_files_two_tables_follow_the_one_on_the_page(sort):
             "family_name": name,
             "submitted_at": SAME_TIME + timedelta(minutes=number * 7 % 16),
             "placement": SimpleNamespace(stage=Stage.TO_REVIEW),
+            "in_force": False,
         }
         if kind == "cannot_give":
             row["pledge_item"] = f"p{duid}"

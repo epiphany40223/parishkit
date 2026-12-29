@@ -258,6 +258,30 @@ def test_each_count_is_its_linked_pages(closed):
     )
 
 
+def test_the_lists_for_later_open_whole(closed):
+    """Each link opens its list with everything chosen, and a campaign without
+    pledges or questions of its own links neither (#4244)."""
+    _, browser = closed
+    text = view(browser).decode().split('data-finish-row="lists">')[1]
+    links = re.findall(
+        r'<a href="/admin/reports/([^"]+)">', text.split("data-finish-row")[0]
+    )
+    chosen = {
+        "census/?stage=all": '<option value="all" selected>Every stage',
+        "ministries/?stage=all": '<option value="all" selected>Every stage',
+        "information/?stage=history": '<option value="history" selected>History',
+        "limitations/?stage=all": '<option value="all" selected>Every stage',
+        "memberships-to-renew/?status=all": '<option value="all" selected>Every',
+        "families/?responses=yes": 'name="responses" value="yes" checked',
+    }
+    assert links == list(chosen)
+    for url, control in chosen.items():
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, body = read(browser, f"/admin/reports/{url}")
+        assert response.status_code == 200, url
+        assert control in body.decode(), url
+
+
 def test_a_cannot_contribute_answer_is_on_both_its_pages(response_service, google):
     """It waits on Pledges and on Limitations, and each count is its page's."""
     harness = response_service
@@ -309,7 +333,8 @@ def test_the_page_names_no_family_and_records_nothing(closed):
     main = text[text.index('id="finish-checklist"') :]
     assert "Requested" not in main and "9 Census Way" not in main
     assert "Please call" not in main and harness.code not in main
-    assert "/admin/reports/families/" not in main
+    # The whole directory is linked, never one Family's page.
+    assert not re.search(r"/admin/reports/families/[^?\"]", main)
     # Its one form downloads next year's starting file.
     assert main[: main.index("</main>")].count("<form") == 1
     assert AuditEvent.objects.count() == before

@@ -16,7 +16,9 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts.policy import Principal
@@ -29,7 +31,10 @@ from parishkit.stewardship.reports.ministry_contacts import (
     packet_contacts,
     request_contacts,
 )
-from parishkit.stewardship.reports.ministry_followup import FollowupQuery
+from parishkit.stewardship.reports.ministry_followup import (
+    FollowupQuery,
+    request_notes,
+)
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
@@ -42,11 +47,12 @@ from .test_information_followup_postgresql import search
 from .test_live_ministries_postgresql import installed
 from .test_ministry_count_links_postgresql import signed_in_as
 from .test_ministry_exports_postgresql import create, leader
-from .test_ministry_followup_postgresql import requests
+from .test_ministry_followup_postgresql import edit, requests
 from .test_ministry_reports_postgresql import actor, drop_leader, page, prepare, setup
 from .test_ministry_responses_postgresql import revisit
 from .test_ministry_review_postgresql import decide, view, withdraw_leave
 from .test_report_workspace_postgresql import read
+from .test_roster_entries_postgresql import tick
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -323,6 +329,62 @@ def test_a_leaders_every_stage_download_is_lean_and_in_scope(
         [9],
         [4, 9],
     ]
+
+
+def test_the_file_has_the_notes_that_each_readers_page_shows(response_service, google):
+    """Notes holds every note of the request's own page, once each and newest
+    first, and one that Staff wrote on undoing an entry only for Staff
+    (#4244). One statement reads them, however many requests there are."""
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ())
+    join, leave = requests()
+    standing = "=Wants to start after Easter"
+    edit(harness, staff.identity, join, notes=standing)
+    join.refresh_from_db()
+    # A second save repeats the Notes and adds a contact attempt.
+    edit(
+        harness,
+        staff.identity,
+        join,
+        notes=standing,
+        contact_channel="phone",
+        contact_at=timezone.now(),
+        contact_notes="Left a message",
+    )
+    join.refresh_from_db()
+    decide(harness, staff, "accept", join, note="Welcome")
+    tick(harness, staff.identity, join, True)
+    tick(harness, staff.identity, join, False, note="Wrong person")
+    theirs = ["Welcome", "Left a message", standing]
+    lead, *_ = leader(harness, google)
+    google[0]["sub"] = "synthetic-staff"
+    office, _ = signed_in_as(harness, google, "staff@example.org", ["staff"])
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for browser, notes in ((lead, theirs), (office, ["Wrong person", *theirs])):
+            page_text = item(browser, join)
+            rows = {row["Ministry"]: row for row in table(every_csv(browser))}
+            lines = rows["Food pantry"]["Notes"].split("\n")
+            assert [line.split(": ", 1)[1] for line in lines] == notes
+            assert all(note in page_text for note in notes)
+            assert ("Wrong person" in page_text) == ("Wrong person" in notes)
+            (cell,) = [
+                row["Notes"]
+                for row in workbook(every_stage(browser, format="xlsx")[1])[0]
+                if row["Ministry"] == "Food pantry"
+            ]
+            assert cell == rows["Food pantry"]["Notes"]
+        # Nobody wrote a note on the other request.
+        assert rows["Choir"]["Notes"] == ""
+        with CaptureQueriesContext(connection) as queries:
+            found = request_notes([str(join.pk), str(leave.pk)])
+        assert len(queries) == 1 and set(found) == {str(join.pk)}
+
+
+def every_csv(browser):
+    """The reader's CSV of every request, once it was given."""
+    response, body = every_stage(browser, format="csv")
+    assert response.status_code == 200
+    return body
 
 
 def test_an_added_members_entered_phone_reads_as_a_number(response_service, google):

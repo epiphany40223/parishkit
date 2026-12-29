@@ -12280,6 +12280,7 @@ their counts:
 | Finish the mail | Email that failed or may not have arrived | Sent mail's Needs attention in the site's mode; links Sent mail so filtered | Look |
 | Finish the mail | Report emails still scheduled | The reports on Report emails with a next send; a paused one has none | Look |
 | Keep a copy | Final archive file | No count: To do until a final file is downloaded, and again when an answer or a pledge decision came after it; otherwise Look, with when and by whom. Done when no Family answered | |
+| Keep a copy | Lists for questions later | No count, and always Look, because no download is looked up: links to the five review lists at every stage (Additional information at History, whose file holds every request), Answers to your questions, Memberships to renew at every status, and Campaign Family directory with its response columns. Each link names its list and what it opens ("Census changes: Every stage"), so none reads like another row's. A list whose module, question or box the campaign leaves out has no link | |
 | Keep a copy | Off-site backup | No count: Look when System health's Backups tile has no problem and the newest copy succeeded, otherwise To do with that tile's or the copy's own words; with when the last copy was made | |
 | Keep a copy | Next year's starting file | No count: To do until the [campaign setup file](../campaign-setup-file/spec.md) is downloaded, again when the setup has changed since, and while a picture or document is missing from it; otherwise Look, with when and by whom. Its button downloads the file, and the row says [what is not in it and which texts to check](../campaign-setup-file/spec.md#what-the-row-says) | |
 
@@ -13905,7 +13906,7 @@ request nobody has decided yet, the Stage's own words, in every format and
 for every role:
 [#2412](https://github.com/epiphany40223/parishkit/issues/2412), the
 Administrator, 2026-11-09), Reviewer's value,
-Replaced by a later response, Entered by, Entered at and Last contact
+Replaced by a later response, Entered by, Entered at, Last contact and Notes
 (the roster-entry columns are blank in a Ministry leader's file;
 [roster entry](#roster-entry-on-ministry-requests)), in the
 [pipeline's words](../review-pipeline/spec.md#pipeline-vocabulary) (#1684;
@@ -13914,8 +13915,16 @@ page's contact details (Email, Phones, Known primary Family address, Gender,
 Age, Current Ministry role; blank where a detail does not apply to the
 request's kind). A Ministry leader's file says Accepted (or Accepted
 (edited), or Added by the parish) where Staff's says To enter by hand or
-Entered by hand, as on the page. It has no Submitted
-column (Administrator decision, 2026-10-13, on
+Entered by hand, as on the page. Notes
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244)) holds every
+note that the request's own page shows this reader, a contact attempt's
+included, the last recorded first, as on the page (a contact attempt has its own
+date, which may be earlier): each on a line of its own after its date, and one
+that later changes carried forward only once. So a leader's file has no note that
+Staff wrote on undoing an entry, as their page has none. One query reads the
+notes of the whole file. Past 27,000 characters, since a spreadsheet cell holds
+32,767, the cell ends with "Earlier notes are only on the request's page." It
+has no Submitted column (Administrator decision, 2026-10-13, on
 [#1157](https://github.com/epiphany40223/parishkit/issues/1157)); the request
 page still shows when a request was submitted. Its Report information sheet
 and PDF card

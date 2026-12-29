@@ -22,6 +22,10 @@ from parishkit.stewardship.reports import (
     limitations,
     pdf_design,
 )
+from parishkit.stewardship.reports.limitation_worklist import (
+    answer_rows,
+    worklist_rows,
+)
 from parishkit.stewardship.reports.limitations import (
     FAMILY_CAPTION,
     FAMILY_GIVE_CAPTION,
@@ -48,6 +52,7 @@ MEMBER_HEADINGS = [
     "Cannot participate in Ministries",
     "Submitted",
     "Stage",
+    "Note",
 ]
 FAMILY_HEADINGS = [
     "Family",
@@ -56,6 +61,7 @@ FAMILY_HEADINGS = [
     "Limitation",
     "Submitted",
     "Stage",
+    "Note",
 ]
 # The writers read ``zone.key``, so tests pass a ZoneInfo, as the view does.
 UTC_ZONE = ZoneInfo("UTC")
@@ -158,7 +164,7 @@ def test_downloads_match_the_page_columns():
         csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
     )
     assert rows[0] == MEMBER_HEADINGS
-    member = ["Alex Example", "3", "Example", "", "10", "Yes", WHEN, "To review"]
+    member = ["Alex Example", "3", "Example", "", "10", "Yes", WHEN, "To review", ""]
     assert rows[1] == member
     assert rows[2] == ["New Example (proposed)", "", *member[2:]]
     rows.pop(2)
@@ -171,10 +177,36 @@ def test_downloads_match_the_page_columns():
         "Cannot attend Mass or prayer services",
         WHEN,
         "To handle",
+        "",
     ]
     book = workbook(shaped)
     assert [cell.value for cell in book["Members"][1]] == MEMBER_HEADINGS
     assert [cell.value for cell in book["Families"][1]] == FAMILY_HEADINGS
+
+
+def test_every_file_has_the_notes_that_the_page_shows(monkeypatch):
+    """The note of a decision that is in force, and no other (#4244): a note on
+    an answer that the Family changed since is on neither. A formula stays
+    text, and a PDF row with the longest note there can be is drawn whole."""
+    raw = result()
+    raw["members"][0] |= {"note": "Of an earlier answer", "decision": "ignored"}
+    raw["families"][0]["note"] = "=1+1 " + "Called twice. " * 142
+    shaped = shape_result(raw)
+    shown = {row["kind"]: row["note"] for row in worklist_rows(answer_rows(shaped))}
+    assert shown == {"member": "", "family": raw["families"][0]["note"]}
+    text = limitations_csv(shaped, UTC).decode("utf-8-sig")
+    rows = list(csv.reader(io.StringIO(text)))
+    assert (rows[1][-1], rows[4][-1]) == ("", "'" + shown["family"])
+    book = workbook(shaped)
+    assert book["Members"]["I2"].value in (None, "")
+    note = book["Families"]["G2"]
+    assert note.data_type == "s" and note.value == shown["family"]
+    assert note.alignment.wrap_text
+    _, drawn, _ = captured_pdf(monkeypatch, shaped)
+    table, families, frame = drawn[1]
+    pages = pdf_design.table_pages(table, families, frame)
+    lines = [line for page in pages for _, cells in page for line in cells[-1]]
+    assert " ".join(lines).split() == shown["family"].split()
 
 
 def test_pdf_prints_both_tables_with_the_csv_columns_and_rows(monkeypatch):
@@ -536,7 +568,7 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
         "Cannot attend Mass or prayer services",
         "Cannot contribute financially",
     ]
-    assert rows[5][-1] == "To enter by hand"
+    assert rows[5][-2:] == ["To enter by hand", ""]
     book = workbook(shaped)
     assert [cell.value for cell in book["Families"]["D"]][1:] == [
         "Cannot attend Mass or prayer services",
