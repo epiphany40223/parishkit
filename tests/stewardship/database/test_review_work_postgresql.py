@@ -181,9 +181,7 @@ def matches(harness, principal):
             counts = read_counts(principal, harness.campaign.pk)
         with CaptureQueriesContext(connection) as home_reads:
             admin_context._open_counts(home_request, principal, items, harness.campaign)
-            home = review_work.with_counts(
-                home_request, {"flags": flags, "leader": counts["leader"]}
-            )
+            home = review_work.with_counts(home_request, {"flags": flags})
     assert reads(landing) <= QUERY_CAP and reads(home_reads) <= QUERY_CAP
     sections = [{"items": [{"name": item.name, "url": item.url} for item in items]}]
     admin_context.attach_counts(sections, menu, request._stewardship_open_stages)
@@ -334,15 +332,45 @@ def test_staff_cards_match_the_menu_and_each_worklist(response_service):
 def test_a_leader_counts_only_the_ministries_they_lead(response_service):
     """A leader reads no Staff stream, and only their own Ministry's requests."""
     harness = setup(response_service)  # A join for Ministry 9, a leave for 4.
-    found, _ = counts(harness, actor(harness, ("ministry_leader",), (9,)))
-    assert set(found) == {"leader"}
-    assert [
-        (m["duid"], m["join"], m["leave"]) for m in found["leader"]["ministries"]
-    ] == [(9, 1, 0)]
-    other, _ = counts(harness, actor(harness, ("ministry_leader",), (4,)))
-    assert [
-        (m["duid"], m["join"], m["leave"]) for m in other["leader"]["ministries"]
-    ] == [(4, 0, 1)]
+    for duid in (9, 4):
+        found, _ = counts(harness, actor(harness, ("ministry_leader",), (duid,)))
+        assert set(found) == {"leader"}
+        assert found["leader"]["total"] == 1
+        assert [m["duid"] for m in found["leader"]["ministries"]] == [duid]
+
+
+def test_a_leader_of_several_ministries_is_counted_in_one_read(response_service):
+    """A leader's count is one selection, however many Ministries they lead
+    (#4220), and is the number of requests their queue lists To review,
+    before and after one is decided."""
+    from parishkit.stewardship.reports.ministry_followup import (
+        FollowupQuery,
+        followup_page,
+    )
+
+    harness = setup(response_service)  # A join for Ministry 9, a leave for 4.
+    both = actor(harness, ("ministry_leader",), (4, 9))
+
+    def total():
+        """The page's count, checked against the queue's own rows."""
+        found, reads = counts(harness, both)
+        assert reads == 1
+        assert {m["duid"] for m in found["leader"]["ministries"]} == {4, 9}
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            queue = followup_page(harness.campaign.pk, FollowupQuery(), both)
+        assert found["leader"]["total"] == len(queue["rows"])
+        return found["leader"]["total"]
+
+    assert total() == 2
+    leave = MinistryRequest.objects.exclude(state__in=["superseded", "cancelled"]).get(
+        ministry_duid=4
+    )
+    admin = user("admin@example.org").pk
+    edit(harness, admin, leave, state="resolved", outcome="leave_confirmed")
+    assert total() == 1
 
 
 def cards(panel):
