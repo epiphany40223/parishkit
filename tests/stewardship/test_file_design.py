@@ -19,8 +19,10 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.test import RequestFactory
 from openpyxl import Workbook, load_workbook
 
+from parishkit.stewardship.accounts import branding_context
 from parishkit.stewardship.reports import charts, pdf_design, xlsx_design
 from parishkit.stewardship.reports.census_changes import HEADINGS, census_xlsx
 from parishkit.stewardship.reports.directory_documents import TESTING_NOTE
@@ -38,6 +40,7 @@ from parishkit.stewardship.reports.information_rendering import (
 )
 from parishkit.stewardship.reports.limitations import limitations_xlsx, shape_result
 from parishkit.stewardship.reports.spreadsheets import participation_xlsx
+from parishkit.stewardship.web import dates
 
 from .participation_samples import document as participation
 from .test_directory_rendering import document as directory
@@ -251,6 +254,48 @@ def test_every_workbook_names_its_report_in_its_properties():
     assert book.properties.title == "Census changes"
     assert book.properties.creator == xlsx_design.CREATOR
     assert book.properties.created == datetime(2026, 10, 5, 14)
+
+
+def test_every_printed_sheet_says_when_the_file_was_made():
+    """The footer of each sheet has the time beside the page number (#4239), in
+    the parish's zone and date format, and in UTC when no parish is known."""
+    with dates.using_zone("America/New_York"), dates.using("eu_long"):
+        book = load_workbook(io.BytesIO(census({"rows": []})))
+    assert len(book.worksheets) == 2
+    for sheet in book.worksheets:
+        assert sheet.oddFooter.left.text == "Downloaded 5 October 2026, 10:00 EDT"
+        assert sheet.oddFooter.center.text == "Page &P of &N"
+    book = load_workbook(io.BytesIO(census({"rows": []})))
+    footer = book.active.oddFooter.left.text
+    assert footer == "Downloaded October 5, 2026 at 2:00 PM UTC"
+    # A report whose details give its request time says that word.
+    document = information(count=1)
+    stamp = dates.format_instant(document.requested_at, "UTC")
+    for made in (
+        saved(information_xlsx, document),
+        saved(participation_xlsx, participation()),
+    ):
+        assert all(sheet.oddFooter.left.text.startswith("Requested ") for sheet in made)
+    book = saved(information_xlsx, document)
+    assert book.active.oddFooter.left.text == f"Requested {stamp}"
+
+
+def test_a_request_lends_its_parishs_zone_only_when_asked(monkeypatch):
+    """The middleware lends the zone lazily, and takes it back afterwards."""
+    asked, seen = [], []
+    parish = SimpleNamespace(timezone="America/Denver", date_format="iso")
+    monkeypatch.setattr(
+        branding_context, "display_parish", lambda request: asked.append(1) or parish
+    )
+
+    def request(view):
+        """Answer one request with ``view``."""
+        branding_context.DateFormatMiddleware(view)(RequestFactory().get("/"))
+
+    request(lambda _: None)
+    assert asked == []
+    request(lambda _: seen.append(dates.lent_zone()))
+    assert seen == ["America/Denver"] and dates.lent_zone() == "UTC"
 
 
 def test_describe_escapes_what_xml_cannot_store():

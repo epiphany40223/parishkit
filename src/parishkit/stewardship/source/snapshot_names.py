@@ -35,6 +35,16 @@ def current_snapshot():
     return SourceCurrent.objects.values_list("snapshot_id", flat=True).first()
 
 
+def current_data_time():
+    """When the refresh behind the current ParishSoft data started, or None.
+
+    The start, as Home's "ParishSoft data as of" is (``source.data_age``): what
+    is typed while a refresh runs may be missing. A file reads it before its
+    rows, so it never claims newer data than they hold (#4239).
+    """
+    return SourceCurrent.objects.values_list("snapshot__started_at", flat=True).first()
+
+
 @dataclass(frozen=True)
 class FamilyFacts:
     """What the Admin lists show of one snapshot Family besides its DUID.

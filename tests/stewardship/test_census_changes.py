@@ -3,7 +3,7 @@
 import csv
 import io
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -897,6 +897,31 @@ def test_xlsx_report_information_states_what_the_pdf_frame_states():
     assert book.properties.title == "Census changes"
     assert book.properties.created == datetime(2054, 10, 5, 14, 30)
     assert b"Report information" not in census_csv(result, zone)
+
+
+def test_files_say_how_old_their_parishsoft_data_is(monkeypatch):
+    """ParishSoft now is as old as the data it comes from (#4239): the XLSX's
+    information sheet and the PDF's header give that time in the file's zone."""
+    zone, frames = ZoneInfo("America/Chicago"), []
+    place = dict(parish="P", campaign="C", as_of=SUBMITTED)
+    read = SUBMITTED - timedelta(hours=6)
+    body = census_xlsx({"rows": []}, zone, **place, data_as_of=read)
+    sheet = load_workbook(io.BytesIO(body))["Report information"]
+    values = dict(sheet.iter_rows(values_only=True))
+    assert values["ParishSoft data as of"] == datetime(2054, 10, 5, 3, 30)
+    original = pdf_design.write_records
+
+    def capture(output, frame, records, **options):
+        """Keep the page frame, then draw as usual."""
+        frames.append(frame)
+        return original(output, frame, records, **options)
+
+    monkeypatch.setattr(pdf_design, "write_records", capture)
+    census_pdf({"rows": []}, zone, **place, data_as_of=read)
+    assert frames[0].details == (
+        "0 changes in this file.",
+        "ParishSoft data as of October 5, 2054 at 3:30 AM CDT.",
+    )
 
 
 def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():

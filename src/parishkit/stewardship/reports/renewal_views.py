@@ -310,12 +310,23 @@ def report(request, campaign_id):
     return _respond(request, campaign_id, export=False, render=render)
 
 
-def export_body(campaign_id, rows, query, ministries, fmt, zone, *, testing=False):
+def export_body(
+    campaign_id,
+    rows,
+    query,
+    ministries,
+    fmt,
+    zone,
+    *,
+    data_as_of=None,
+    testing=False,
+):
     """The filtered rows as the chosen file's bytes, times in ``zone``.
 
     The CSV is the table alone; the XLSX's "Report information" sheet and
     the PDF's page frame also name the parish, the campaign, the download
-    time and the filters. The PDF dates itself in the parish's date format.
+    time, the ParishSoft data's (``data_as_of``) and the filters. The PDF
+    dates itself in the parish's date format.
     """
     if fmt == "csv":
         return renewals_csv(rows, zone, testing=testing)
@@ -332,6 +343,7 @@ def export_body(campaign_id, rows, query, ministries, fmt, zone, *, testing=Fals
         campaign=campaign.active_configuration.name,
         # Truncated so Downloaded at keeps Created's second (#2453).
         as_of=dates.download_instant(database_now()),
+        data_as_of=data_as_of,
         filters=filter_words(query, dict(ministries).get(int(query.ministry or 0))),
         testing=testing,
     )
@@ -356,6 +368,7 @@ def export(request, campaign_id):
             ministries,
             extra["format"],
             extra["zone"],
+            data_as_of=extra["as_of"],
             testing=testing_files.is_testing(extra["scope"]),
         )
 

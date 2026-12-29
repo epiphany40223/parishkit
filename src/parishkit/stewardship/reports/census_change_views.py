@@ -46,6 +46,7 @@ from parishkit.stewardship.responses.census_review import (
     campaign_today,
 )
 from parishkit.stewardship.schema_primitives import timezone_names
+from parishkit.stewardship.source.snapshot_names import current_data_time
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import dates, drawn_answers, pdf_deadline, review_live
 from parishkit.stewardship.web.contracts import (
@@ -456,6 +457,8 @@ def _respond(request, campaign_id, *, export, render):
             scope = counted_now(campaign_id)
             drawn_answers.check(request, scope)
             extra["scope"] = scope
+            if export:
+                extra["data_as_of"] = current_data_time()
             result = census_changes(campaign_id, query, principal, scope=scope)
             count = len(result["rows"])
             page = render(result, query, extra)
@@ -596,13 +599,14 @@ def export_file_name(fmt, now, *, testing=False):
     )
 
 
-def export_body(campaign_id, result, fmt, zone, *, testing=False):
+def export_body(campaign_id, result, fmt, zone, *, data_as_of=None, testing=False):
     """The filtered list as the chosen file's bytes, times in ``zone``.
 
     The page's download renders its CSV, XLSX and PDF here alone, so the
     three cannot drift. The PDF's page
     frame and the XLSX's "Report information" sheet (#926) also name the
-    parish, campaign and download time; the PDF dates itself in the
+    parish, campaign, download time and the time of the ParishSoft data,
+    ``data_as_of``; the PDF dates itself in the
     parish's date format, lent explicitly so the file never depends on the
     request's date middleware (as the response lists' downloads do). The
     CSV is only the table, so it reads none of them. Every format marks
@@ -626,6 +630,7 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
         "campaign": campaign.active_configuration.name,
         # Truncated so Downloaded at keeps Created's second (#2453).
         "as_of": dates.download_instant(database_now()),
+        "data_as_of": data_as_of,
         "testing": testing,
     }
     if fmt == "xlsx":
@@ -647,6 +652,7 @@ def export(request, campaign_id):
             result | {"rows": rows},
             extra["format"],
             extra["zone"],
+            data_as_of=extra["data_as_of"],
             testing=testing_files.is_testing(extra["scope"]),
         )
 

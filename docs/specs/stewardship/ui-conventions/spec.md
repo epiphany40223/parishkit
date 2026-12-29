@@ -7767,7 +7767,11 @@ lets the reader view its times in UTC keeps a time zone choice beside its
 buttons, preselected to the zone the page is showing (the browser's), with
 UTC the other choice. The only such page is System logs, whose export offers
 "Times in" UTC or this browser's zone
-([Admin portal](../admin-portal/spec.md#logs)). The servers keep accepting an
+([Admin portal](../admin-portal/spec.md#logs)). **Exception:** the time in a
+spreadsheet's printed footer is in the parish's zone, with its abbreviation,
+because a printed page is passed on to people who never saw the download
+([file design](../reports/spec.md#file-design),
+[#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The servers keep accepting an
 explicit `timezone` field, which wins over the browser's zone where a download
 took one before #1679. **Why.** The
 reader reads the page in their own zone, so a file in the same zone needs no

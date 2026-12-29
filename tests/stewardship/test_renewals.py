@@ -753,6 +753,40 @@ def test_xlsx_names_the_filters():
     assert values["Memberships in this file"] == "1"
 
 
+def test_files_say_how_old_their_parishsoft_data_is(monkeypatch):
+    """The XLSX's information sheet and the PDF's header give the data's time
+    (#4239), apart from the download's; before a first load neither does."""
+    from parishkit.stewardship.reports import pdf_design
+
+    frames = []
+    make = pdf_design.PdfFrame
+
+    def keep(**values):
+        """Keep each frame's lines under the title."""
+        frames.append(values["details"])
+        return make(**values)
+
+    monkeypatch.setattr(pdf_design, "PdfFrame", keep)
+    place = dict(parish="P", campaign="C", as_of=ANSWERED, filters="F")
+
+    def files(**data):
+        """The information sheet's values and the PDF's header lines."""
+        book = load_workbook(
+            io.BytesIO(renewals.renewals_xlsx([], ZONE, **place, **data))
+        )
+        renewals.renewals_pdf([], ZONE, **place, **data)
+        sheet = book["Report information"]
+        return dict(sheet.iter_rows(values_only=True)), frames.pop()
+
+    read = ANSWERED - timedelta(hours=8)
+    values, lines = files(data_as_of=read)
+    assert values["ParishSoft data as of"] == datetime(2026, 11, 2, 1, 30)
+    assert values["Downloaded at"] == datetime(2026, 11, 2, 9, 30)
+    assert lines[1] == "ParishSoft data as of November 2, 2026 at 1:30 AM CST."
+    values, lines = files()
+    assert "ParishSoft data as of" not in values and len(lines) == 1
+
+
 def test_pdf_renders():
     """The PDF is drawn, in the parish's compact formats."""
     body = renewals.renewals_pdf(

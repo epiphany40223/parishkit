@@ -253,7 +253,12 @@ merge starts with the DUID and freezes only its
 heading row), filters, light zebra banding as a
 display rule, widths fitted to the content within limits with long text
 wrapped, and a landscape print setup that fits one page wide, repeats the
-heading row and numbers the pages. Label/value blocks ("Report information"
+heading row and numbers the pages. The printed footer of every sheet also says
+when the file was made, in the parish's date format and
+[time zone](../ui-conventions/spec.md#downloaded-files): "Downloaded February
+10, 2027 at 3:04 PM EST", or "Requested …" for a report whose details give its
+request time, so a printed table says how old it is without its "Report
+information" sheet ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Label/value blocks ("Report information"
 sheets and a sheet's title rows) use one tinted label style; title-row values
 span the width of the table below them. A sheet about one subject (the
 [Timeline export](#timeline-export)'s Family) opens with title rows: the
@@ -3802,8 +3807,10 @@ order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
 Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
 decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
-the PDF's page frame states: parish, campaign, download time and zone, the
-number of changes and the privacy line
+the PDF's page frame states: parish, campaign, "ParishSoft data as of" with
+the time of the data that ParishSoft now comes from
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)), download time
+and zone, the number of changes and the privacy line
 ([#926](https://github.com/epiphany40223/parishkit/issues/926)); like the
 PDF, it does not list the filters.
 The files' columns are: Family, ParishSoft status (the page's
@@ -5525,7 +5532,12 @@ mode the page reads the current rehearsal's answers under the shared notice.
 sort, as CSV, XLSX (with a Report information sheet naming the parish,
 campaign, download time and zone, the filters and the count) or PDF (the
 shared page frame), with the table's columns
-([downloaded files](../ui-conventions/spec.md#downloaded-files)). The
+([downloaded files](../ui-conventions/spec.md#downloaded-files)). The sheet and
+the PDF's header also say "ParishSoft data as of", the page's own time, which
+is the [start of that refresh](../operations/spec.md#parishsoft-data-age-and-connection)
+as on Home: a row
+typed into ParishSoft since then is still To renew in the file
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The
 Family cell of a Family the data no longer has says "Not in ParishSoft". A
 download is rendered in memory on the web connection under the interactive
 read guard, as [Limitations](#limitations)' is.

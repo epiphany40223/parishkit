@@ -334,9 +334,11 @@ def _execute(execution, *, store, root, general=None):
 
     # PDF dates use the parish format of the configuration this export was
     # requested under; CSV (ISO) and XLSX (native cells) do not depend on it.
+    # A workbook's printed footer is in that parish's zone too (#4239).
     # PDFs and workbooks are drawn in that configuration's palette (#3012).
     with (
         dates.using(request.configuration.parish.date_format),
+        dates.using_zone(request.configuration.parish.timezone),
         using_palette(request.configuration.palette),
         # Rendering stays inside the guard: its campaign barrier must outlast
         # every file write, so the deadline still hard-stops the renderer.

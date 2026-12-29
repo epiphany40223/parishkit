@@ -156,6 +156,7 @@ def participation_xlsx(document, output):
         book,
         f"Family participation — {document.scope_label}",
         created=document.requested_at,
+        made="Requested",
     )
     book.save(output)
     book.close()

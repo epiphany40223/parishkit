@@ -258,10 +258,11 @@ def active_palette():
 
 class DateFormatMiddleware:
     """Lend the request's parish date format to every server-side formatter,
-    its palette to every page's sheets and everything drawn on the server
-    (#3012), and its branding to a page drawn without the request
-    (``request_branding``). A page the browser opens gets readable first
-    texts for its times (``web.first_times``, #3840).
+    its time zone to a printed spreadsheet's footer (#4239), its palette to
+    every page's sheets and everything drawn on the server (#3012), and its
+    branding to a page drawn without the request (``request_branding``). A
+    page the browser opens gets readable first texts for its times
+    (``web.first_times``, #3840).
 
     All are lazy, so requests that never format a date or draw such a page
     (JSON, static redirects) never read the configuration for them.
@@ -286,7 +287,11 @@ class DateFormatMiddleware:
         def branding():
             return parish_branding(request).get("parish_branding") or {}
 
+        def zone():
+            return getattr(display_parish(request), "timezone", None)
+
         token = dates.use(resolve)
+        zoned = dates.use_zone(zone)
         # Asked once, so one page never mixes two palettes.
         palette = design_tokens.use_palette(
             functools.cache(lambda: request_palette(request))
@@ -301,4 +306,5 @@ class DateFormatMiddleware:
         finally:
             _request_branding.reset(lent)
             design_tokens.reset_palette(palette)
+            dates.reset_zone(zoned)
             dates.reset(token)
