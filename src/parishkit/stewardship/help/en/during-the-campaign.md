@@ -255,9 +255,9 @@ Administrator can [stop its reminders](help:no-reminders-workgroup).
 ### A Family can't open the form {#cant-open}
 
 A Member's ParishSoft data may hold a value the form can't accept, such as a
-birth date that isn't a real date. Correct it in ParishSoft; the Family can
-open the form after the next refresh. If you are Staff, ask an Administrator
-which Member and field to correct.
+name that is too long. Correct it in ParishSoft; the Family can open the form
+after the next refresh. If you are Staff, ask an Administrator which Member and
+field to correct.
 
 > **Ask IT:** [Families the form cannot open](help:families-the-form-cannot-open)
 > names each Family and the field to correct.

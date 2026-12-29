@@ -178,6 +178,47 @@ def test_a_site_without_off_site_copies_is_refused_with_nothing_stopped(host, sa
     assert "compose stop" not in host.docker.done
 
 
+# What the image's check says of a changed deployment YAML (#4181), of about the
+# length it has: ``upgrade_check.YAML_CHANGED``, which this suite can't import.
+CHANGED = (
+    "ERROR: deployment YAML changed: mail_consumers, "
+    "operational_alerts.suppression_seconds. An update cannot apply such a change. "
+    + "Put the values back that the record holds. " * 5
+    + "Then run the same command again."
+)
+
+
+def test_a_changed_deployment_yaml_is_refused_with_the_site_up_and_told_once(host):
+    host.docker.ends["render"] = Outcome(2, f"{CHANGED}\n".encode())
+    told = []
+    for _ in range(2):  # as the timer meets it again and again
+        end = updated(host, told=told)
+        assert (end["outcome"], end["step"]) == ("refused", "preflight")
+        # The reason is cut, but not before it names the fields.
+        assert "mail_consumers, operational_alerts.suppression" in end["message"]
+        assert "Then run the same command" not in end["message"]
+    assert len(told) == 1
+    assert "compose stop" not in host.docker.done and "pull" not in host.docker.done
+    log = [json.loads(line) for line in host.read(paths.UPDATE_LOG).splitlines()]
+    notes = [event["message"] for event in log if event["event"] == "note"]
+    assert f"Rendering the running release's check said: {CHANGED}" in notes
+
+
+def test_what_a_check_that_goes_on_says_is_noted_too(host):
+    render, noted = host.docker.render, []
+
+    def noting(*given):
+        """It renders, with a line on its standard error."""
+        render(*given)
+        return "NOTE: it was not compared\n"
+
+    host.docker.render = noting
+    found = dataclasses.replace(context(host), note=noted.append)
+    assert before.Before().upgrade_check(found, RUNNING, "the running release") == []
+    said = "Rendering the running release's check said: NOTE: it was not compared"
+    assert noted == [said]
+
+
 def test_a_cron_with_no_uploader_where_an_update_reads_is_refused_up_front(host):
     # HT-R-047, #3574: the host half would refuse it too, but only once the
     # scheduler was stopped, and the timer would stop it again each firing.

@@ -189,7 +189,7 @@ def summary(actor, configuration, now):
             # Home's Next steps offer Preview and test email for the
             # initial invitation's current revision while a Testing draft
             # admits test mail (NAV-18); the same row Pause and resume mail
-            # links. One small indexed query, for Administrators only.
+            # links. From the applied document, so no query.
             result["test_email"] = invitation_revision(configuration, campaign.pk)
             # Home's Continue campaign setup (#1404): the first step of the
             # Campaign setup stepper not done yet, while the stepper applies.

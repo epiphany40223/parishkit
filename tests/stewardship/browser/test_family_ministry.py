@@ -4,6 +4,9 @@ from copy import deepcopy
 
 import pytest
 
+from parishkit.stewardship.responses.member_names import told_apart
+
+from ..test_member_names import CASES
 from .test_family_response import (
     CHANGED,
     expect,
@@ -366,3 +369,95 @@ def test_repaired_ministry_names_fit_a_phone_screen(page, component_origin):
     ).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not errors
+
+
+def in_sight(heading):
+    """Whether what a heading ends with is inside it, not taken by its ellipsis."""
+    return heading.evaluate(
+        """e => { const last = e.lastElementChild || e;
+          const right = (node) => node.getBoundingClientRect().right;
+          return last.scrollWidth <= last.clientWidth &&
+            right(last) <= right(e) + 0.5; }"""
+    )
+
+
+def namesakes(form, last="Sample"):
+    """Make ``form``'s Member a father and son with one name; what it calls them."""
+    [father] = form["members"]
+    son = deepcopy(father) | {"id": "5"}
+    names = [f"Alex {last} (born 1960)", f"Alex {last} Jr. (born 1990)"]
+    form["members"] = [father, son]
+    form["ministries"]["members"]["5"] = {"current": [], "join": [], "leave": []}
+    for person, name in zip(form["members"], names, strict=True):
+        person["display_name"] = name
+        if person["fields"]:
+            person["told_apart"] = ["suffix", "birth_date"]
+        for field in person["fields"]:
+            known = {"last_name": last}
+            if person is son:
+                known |= {"suffix": "Jr.", "birth_date": "1990-03-04"}
+            field["value"] = known.get(field["name"], field["value"])
+    return names
+
+
+@pytest.mark.parametrize("width", [320, 390])
+@pytest.mark.parametrize("census", [True, False])
+def test_namesakes_have_different_titles(page, component_origin, census, width):
+    """A father and son with one long name are told apart in the page titles and
+    on Review (#4180), also by eye on a phone. The census form follows what is
+    typed over, on the one line that keeps the fields where they are (#2679)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    form = ministry_form(census=census)
+    names = namesakes(form, "Montgomery-Fitzgerald")
+    begin(page, component_origin, form, None)
+    headings = [page.locator(f'[data-page="member-{key}"] h1') for key in (3, 5)]
+    for heading, name in zip(headings, names, strict=True):
+        expect(heading).to_have_text(name)
+        show(page, heading)
+        assert in_sight(heading)
+        if not census:
+            assert heading.evaluate("e => e.scrollWidth <= e.clientWidth")
+        expect(page.get_by_role("heading", level=1, name=name)).to_have_count(1)
+    if census:
+        height = headings[1].bounding_box()["height"]
+        suffix = show(page, page.locator("#member-5-suffix"))
+        for typed in ("", "III"):
+            suffix.fill(typed)
+            names[1] = " ".join(
+                filter(None, ["Alex Montgomery-Fitzgerald", typed, "(born 1990)"])
+            )
+            expect(headings[1]).to_have_text(names[1])
+            assert in_sight(headings[1])
+            assert headings[1].bounding_box()["height"] == pytest.approx(
+                height, abs=0.5
+            )
+    review(page)
+    for name in names:
+        expect(page.get_by_role("heading", name=name, exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_page_writes_each_name_as_the_server_does(page, component_origin):
+    """``memberName`` and ``shown_name`` are twins (#4180): one list for both."""
+    form = ministry_form()
+    [first] = form["members"]
+    form["members"], expected = [], {}
+    for people, names in CASES:
+        apart = told_apart(dict(enumerate(people)))
+        for number, (given, last, suffix, year) in enumerate(people):
+            if not names[number]:
+                continue  # without any name the page says "Household member 1"
+            person = deepcopy(first) | {"id": str(100 + len(expected))}
+            person["told_apart"] = list(apart.get(number, ()))
+            known = {"first_name": given, "last_name": last, "suffix": suffix}
+            known["birth_date"] = f"{year}-02-03" if year else ""
+            for field in person["fields"]:
+                field["value"] = known.get(field["name"], field["value"])
+            form["members"].append(person)
+            expected[person["id"]] = names[number]
+    form["ministries"]["members"] = {
+        key: {"current": [], "join": [], "leave": []} for key in expected
+    }
+    begin(page, component_origin, form, None)
+    for key, name in expected.items():
+        expect(page.locator(f'[data-page="member-{key}"] h1')).to_have_text(name)

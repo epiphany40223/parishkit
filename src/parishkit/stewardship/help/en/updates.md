@@ -35,7 +35,8 @@ off-site backups** there. No update is installed before that.
   nothing is installed and nobody is told about security fixes.
 - **Install updates automatically:** when off, the server looks once a day and
   installs nothing by itself. [Home](page:index) names a new version once it is
-  old enough to install. A person installs it on the server.
+  old enough to install. A person installs it on the server, with
+  `sudo parishkit-stewardship-update --now`.
 - **How often:** every hour between **From** and **To**, once a day, or once a
   week on the day you choose.
 - **From and To:** when an update may start, at least an hour apart. One

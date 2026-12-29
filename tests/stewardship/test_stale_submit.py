@@ -20,6 +20,7 @@ from parishkit.stewardship.responses.financial import (
 from parishkit.stewardship.responses.questions import validate_question_answers
 from parishkit.stewardship.responses.reviewed import SubmittedPage, page_entry
 from parishkit.stewardship.responses.stale import (
+    _name,
     as_sent,
     check_page,
     rebased,
@@ -1519,3 +1520,13 @@ def test_a_page_cannot_have_sent_other_answers_to_its_questions(answers):
     assert caught.value.fields.keys() == {"form"}
     with pytest.raises(InvalidAnswers):
         check_page(sent(form()) | {"questions": {}}, form())
+
+
+def test_a_note_names_the_member_as_the_page_did():
+    """Of two Members with one name, the Family is told which one (#4180). A New
+    Member has no such name and is called by the fields."""
+    drawn = fields(first_name="Alex", last_name="Sample")
+    person = {"id": "5", "fields": drawn, "display_name": "Alex Sample Jr."}
+    assert _name(person) == "Alex Sample Jr."
+    assert _name({"id": "new", "fields": drawn}) == "Alex Sample"
+    assert _name({"id": "5", "fields": [], "display_name": ""}) == ""

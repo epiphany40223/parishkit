@@ -117,6 +117,42 @@ Service identities are `web`, `worker`, `scheduler`, `config-installer`,
 `bootstrap`, and `migration`. Parsing a role is not permission to invoke it or
 access its secrets. Actual mount/queue/admission checks remain separate tasks.
 
+### Changing the YAML of an installed site
+
+An installed site can change only these fields: `admin_starts` under
+`authentication_limits`, `bulk_send_batch` and
+`export_download_window_minutes`. An update alone doesn't always apply them: see
+[Changing a setting without an update](../guides/stewardship-deployment-runbook.md#changing-a-setting-without-an-update).
+Don't change any other. It would have no
+effect, since the services read what the installation wrote, and the next
+update would be refused.
+
+An update compares the YAML with the installation's record,
+`.stewardship-provisioned.json` in the runtime root, while the site is still
+up. If another field differs, it says `deployment YAML changed` and names the
+fields, and nothing is installed. To go on:
+
+1. See what the record holds:
+   `sudo jq .deployment.deployment RUNTIME_ROOT/.stewardship-provisioned.json`.
+   It also shows defaults that your YAML leaves out. Never edit that file.
+2. Give each named field that value in the YAML. If the record has no value for
+   it, take the field out of the YAML.
+3. Run the same command again. If a failed update holds the site for a person,
+   that is `sudo parishkit-stewardship-update --resume`.
+
+After an update that failed once it had begun to change the database,
+`--record-running` refuses such a YAML too, until the values are back.
+
+If an update says `upgrade check unavailable` instead, the YAML may have a mistake in
+it, or the server's commands can't read it: compare it with your copy, and see
+that its mode is `0644`. If it says that the YAML could not be compared, and
+you changed `paths.root`, put that back first, whatever else it says.
+
+A server without the updater finds the same with the scripted upgrade or
+rollback, in their step 1. But a release from before this check (1.59.0 or
+older) compares only once the site is down: before a rollback to one, compare
+the YAML yourself, with step 1 here.
+
 ### Authentication thresholds
 
 `deployment.authentication_limits` accepts the closed count fields in
@@ -132,9 +168,16 @@ the shared limiter; syntactic parsing alone does not enable authentication.
 
 An installed site may change `admin_starts` in its YAML, or take it out to get the
 default; its next update applies it. Any other threshold is a provisioning input,
-and `retarget-image` refuses a change of it. A release before this one still
+which [an installed site can't change](#changing-the-yaml-of-an-installed-site).
+A release before this one still
 compares `admin_starts` too: before a rollback, take the line out; before a
 restore to such a release, put back the number that the set's record holds.
+
+An update to the release that already runs does nothing, so an edited setting
+waits for the next release. An update also carries over a send batch or an
+export window that is not the default, and then ignores the YAML's. To change
+one of these three at once, see
+[Changing a setting without an update](../guides/stewardship-deployment-runbook.md#changing-a-setting-without-an-update).
 
 ### Paths
 

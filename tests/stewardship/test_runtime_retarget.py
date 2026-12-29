@@ -286,6 +286,169 @@ def test_another_limit_is_still_a_changed_input(deployment):
         )
 
 
+def limited(configuration, **counts):
+    """``configuration`` with these authentication limits."""
+    limits = replace(configuration.authentication_limits, **counts)
+    return replace(configuration, authentication_limits=limits)
+
+
+def rerecorded(configuration, change):
+    """Rewrite the record after ``change`` was made to its deployment."""
+    kept = record(configuration)
+    change(kept["deployment"]["deployment"])
+    marker = configuration.paths.root / ".stewardship-provisioned.json"
+    write_private(marker, json.dumps(kept).encode())
+
+
+def alerts(configuration):
+    """``configuration`` with another alert policy."""
+    from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
+
+    policy = IncidentPolicy(suppression_seconds=120, escalation_seconds=120)
+    return replace(configuration, operational_alerts=policy)
+
+
+def budget(configuration):
+    """``configuration`` with another download capacity."""
+    capacity = configuration.runtime_budget.download_capacity
+    changed = replace(configuration.runtime_budget, download_capacity=capacity + 1)
+    return replace(configuration, runtime_budget=changed)
+
+
+# What the operator may have done to the YAML since provisioning, and which
+# fields that changes; none where an update takes it.
+YAML_CASES = {
+    "unchanged": (lambda c: c, ()),
+    "admin_starts": (lambda c: limited(c, admin_starts=30), ()),
+    "bulk_send_batch": (lambda c: replace(c, bulk_send_batch=50), ()),
+    "download window": (lambda c: replace(c, export_download_window_minutes=30), ()),
+    "all three": (
+        lambda c: replace(
+            limited(c, admin_starts=30),
+            bulk_send_batch=50,
+            export_download_window_minutes=30,
+        ),
+        (),
+    ),
+    "another limit": (
+        lambda c: limited(c, admin_callbacks=9, admin_starts=30),
+        ("authentication_limits.admin_callbacks",),
+    ),
+    "public_origin": (
+        lambda c: replace(c, public_origin="http://localhost:9999"),
+        ("public_origin",),
+    ),
+    "alerts": (
+        alerts,
+        (
+            "operational_alerts.escalation_seconds",
+            "operational_alerts.suppression_seconds",
+        ),
+    ),
+    "mail": (
+        lambda c: replace(c, mail_consumers=1, family_mail_transport="per_message"),
+        ("family_mail_transport", "mail_consumers"),
+    ),
+    "budget": (budget, ("runtime_budget.download_capacity",)),
+}
+# What an older release's record lacks, or has at that release's default.
+OLDER_RECORDS = {
+    "this release's": lambda recorded: None,
+    "no backups path": lambda recorded: recorded["paths"].pop("backups"),
+    "no mail settings": lambda recorded: [
+        recorded.pop(name) for name in ("family_mail_transport", "mail_consumers")
+    ],
+    "no alerts": lambda recorded: recorded.pop("operational_alerts"),
+    "the old sign-in limit": lambda recorded: recorded["authentication_limits"].update(
+        admin_starts=20
+    ),
+}
+
+
+def files_below(root):
+    """Every file under ``root``, with its bytes."""
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize(
+    ("case", "older", "image"),
+    [
+        *((case, "this release's", NEW) for case in YAML_CASES),
+        # A repeat of an update whose retarget was done.
+        *((case, "this release's", OLD) for case in ("unchanged", "alerts")),
+        *(
+            (case, older, NEW)
+            for case in ("all three", "budget")
+            for older in OLDER_RECORDS
+            if older != "this release's"
+        ),
+    ],
+)
+def test_the_upgrade_check_refuses_exactly_the_yaml_the_retarget_refuses(
+    deployment, case, older, image
+):
+    """#4181: one rule, asked first with the site up and then with it down. So a
+    site that updates is never refused earlier, and a YAML that would leave it down
+    is. The check writes nothing, and names the fields, never a value."""
+    from parishkit.stewardship import upgrade_check
+
+    change, fields = YAML_CASES[case]
+    rerecorded(deployment, OLDER_RECORDS[older])
+    edited = change(deployment)
+    before = files_below(deployment.paths.root)
+    if fields:
+        with pytest.raises(upgrade_check.YamlChanged) as refused:
+            upgrade_check.require_recorded_yaml(edited)
+        said = upgrade_check.YAML_CHANGED.format(fields=", ".join(fields))
+        assert str(refused.value) == said
+        with pytest.raises(retarget.InputsChanged, match="only the image may change"):
+            retarget.retarget_image(edited, image=image)
+        assert files_below(deployment.paths.root) == before
+    else:
+        assert upgrade_check.require_recorded_yaml(edited) is None
+        assert files_below(deployment.paths.root) == before
+        retarget.retarget_image(edited, image=image)
+        assert images(deployment) == {image}
+
+
+def test_changed_inputs_are_told_before_anything_is_rendered(deployment, monkeypatch):
+    """So what the release cannot render is told as the change it is."""
+
+    def cannot(*_, **__):
+        """A renderer that refuses the inputs."""
+        raise ConfigError("cannot be rendered")
+
+    monkeypatch.setattr(provisioning, "render_runtime", cannot)
+    with pytest.raises(retarget.InputsChanged) as refused:
+        retarget.recorded_plan(alerts(deployment), image=NEW)
+    assert refused.value.fields == YAML_CASES["alerts"][1]
+    assert retarget.recorded_inputs(deployment) == record(deployment)
+    with pytest.raises(ConfigError, match="cannot be rendered"):
+        retarget.recorded_plan(deployment, image=NEW)
+
+
+@pytest.mark.parametrize("trouble", ["missing", "unreadable", "newer", "damaged"])
+def test_a_record_that_cannot_be_compared_is_left_to_the_retarget(deployment, trouble):
+    """#4181: the upgrade check says so and goes on, whatever the YAML says; only
+    ``retarget-image`` refuses, as it did before."""
+    from parishkit.stewardship import upgrade_check
+
+    marker = deployment.paths.root / ".stewardship-provisioned.json"
+    if trouble == "missing":
+        marker.unlink()
+    elif trouble == "unreadable":
+        marker.chmod(0o644)
+    elif trouble == "damaged":
+        write_private(marker, b"{")
+    else:
+        rerecorded(deployment, lambda recorded: recorded.update(from_a_newer=1))
+    for edited in (deployment, alerts(deployment)):
+        said = upgrade_check.require_recorded_yaml(edited)
+        assert said == upgrade_check.NOT_COMPARED
+        with pytest.raises((ConfigError, ValueError)):
+            retarget.retarget_image(edited, image=NEW)
+
+
 def test_any_other_change_is_refused_and_nothing_is_written(deployment):
     """Changed inputs, missing passwords, bad images and online services refuse."""
     layout = RuntimeLayout(deployment)

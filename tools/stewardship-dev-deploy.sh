@@ -386,6 +386,11 @@ check_ok=1
     >"$check_sql" 2>"$check_err" || check_ok=0
 cat "$check_err" >&2
 if [ "$check_ok" = 0 ]; then
+    # retarget-image would refuse the same YAML with the site down (#4181).
+    if grep -q '^ERROR: deployment YAML changed:' "$check_err"; then
+        echo "Nothing has stopped." >&2
+        exit 1
+    fi
     # No proof means migration and grants simply run, as they always did.
     : >"$check_sql"
     echo "    upgrade check could not be rendered; migration and grants will run"

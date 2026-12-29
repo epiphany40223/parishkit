@@ -13,6 +13,18 @@ from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import SafeContent
 
 
+def render_values():
+    """The public facts of one receipt."""
+    return {
+        "parish_name": "Example Parish",
+        "parish_phone": "+12025550100",
+        "parish_website": "https://example.org/",
+        "parish_email": "office@example.org",
+        "campaign_name": "Annual census",
+        "family_name": "A & <B>",
+    }
+
+
 def render(*, testing=False, **changes):
     """Use public facts only; no answer payload or credential is supplied."""
     campaign = uuid4()
@@ -31,14 +43,7 @@ def render(*, testing=False, **changes):
         template_id=None,
         template=ReceiptTemplate(),
         block=SafeContent("", ""),
-        values={
-            "parish_name": "Example Parish",
-            "parish_phone": "+12025550100",
-            "parish_website": "https://example.org/",
-            "parish_email": "office@example.org",
-            "campaign_name": "Annual census",
-            "family_name": "A & <B>",
-        },
+        values=render_values(),
         submitted_at=datetime(2026, 11, 1, 5, 30, tzinfo=UTC),
         campaign_timezone="America/New_York",
         sender="parish@example.org",
@@ -75,6 +80,20 @@ def test_required_facts_and_optional_separate_block(testing):
     if testing:
         assert "instead of A & <B> (a@example.org, b@example.org)" in result.text
         assert "<h2>TEST</h2>" in result.html
+
+
+@pytest.mark.parametrize("testing", [False, True])
+def test_a_long_name_with_a_line_break_still_gets_its_confirmation(testing):
+    """The finished subject is mended, not refused (#4180)."""
+    values = dict(render_values(), head_salutation="Ann\nLee " + "y" * 300)
+    result = render(
+        testing=testing,
+        template=ReceiptTemplate("Thank you, {{ head_salutation }}", "", ""),
+        values=values,
+    )
+    start = ("[TEST] " if testing else "") + "Thank you, Ann Lee y"
+    assert result.subject.startswith(start) and len(result.subject) == 254
+    assert result.subject.endswith("…")
 
 
 def test_repeated_dst_hour_has_explicit_distinct_abbreviation():

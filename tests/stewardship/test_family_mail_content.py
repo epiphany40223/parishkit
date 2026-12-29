@@ -11,6 +11,7 @@ from parishkit.stewardship.accounts.cryptography import (
     Key,
     TokenPrivateKeyring,
 )
+from parishkit.stewardship.family_delivery import FamilyDeliveryMail
 from parishkit.stewardship.jobs.family_mail_content import (
     CODE_PLACEHOLDER,
     LINK_PLACEHOLDER,
@@ -318,6 +319,35 @@ def test_testing_subject_reserves_mandatory_banner_after_expansion(length):
     assert production.subject == values["parish_name"]
     assert testing.subject.startswith("[TEST] ") and len(testing.subject) == 254
     assert testing.subject.endswith("…") is (length > 247)
+
+
+@pytest.mark.parametrize("testing", [False, True])
+def test_a_large_household_gets_its_email(testing):
+    """A subject over the limit, or with a line break, is mended (#4180)."""
+    template = FamilyMailTemplate(
+        "Your renewal, {{ all_family_member_names }}",
+        "<p>{{ family_code }} {{ family_url }}</p>",
+        "{{ family_code }} {{ family_url }}",
+    )
+    names = "Ann\r\nBcc: x@example.org, " + "Christopher, " * 40
+    scope = identity(testing=testing)
+    first, again = (
+        render(scope, template=template, values={"all_family_member_names": names})
+        for _ in range(2)
+    )
+    start = ("[TEST] " if testing else "") + "Your renewal, Ann Bcc: x@"
+    assert first.subject.startswith(start) and first.subject == again.subject
+    assert 240 < len(first.subject) <= 254 and first.subject.endswith("…")
+    mail = FamilyDeliveryMail(
+        uuid4(),
+        first.sender,
+        first.reply_to,
+        first.routed_recipients,
+        first.subject,
+        first.html,
+        first.text,
+    ).message()
+    assert mail["Subject"] == first.subject and mail["Bcc"] is None
 
 
 @pytest.mark.parametrize("private", ["family_code", "family_url"])

@@ -1,9 +1,16 @@
 """Shared deterministic Family envelopes; rendering never authorizes delivery."""
 
 from parishkit.stewardship.accounts.policy_schema import normalized_email
-from parishkit.stewardship.web.content import bounded_text, text_html
+from parishkit.stewardship.web.content import (
+    MAX_SUBJECT,
+    bounded_text,
+    subject_line,
+    text_html,
+)
 
 from .outbox_validation import DeliveryIdentity, RenderInput
+
+TEST_PREFIX = "[TEST] "
 
 
 def route_family_mail(
@@ -40,12 +47,9 @@ def route_family_mail(
         or any(normalized_email(address) != address for address in intended)
     ):
         raise ValueError("Family recipients must be canonical and distinct.")
-    if (
-        type(subject) is not str
-        or len(subject) > 254
-        or any(char in subject for char in "\r\n\x00")
-    ):
-        raise ValueError("Invalid email subject substitution.")
+    # The names filled in may be long or hold a line break (#4180). RenderInput
+    # still refuses a subject that is no single, bounded line.
+    subject = subject_line(bounded_text(subject))
     routed = intended
     if identity.mode == "testing":
         if normalized_email(testing_recipient) != testing_recipient:
@@ -61,7 +65,7 @@ def route_family_mail(
             + ")."
         )
         # The mode prefix is mandatory even for a maximum-length subject.
-        subject = "[TEST] " + (subject if len(subject) <= 247 else subject[:246] + "…")
+        subject = TEST_PREFIX + subject_line(subject, MAX_SUBJECT - len(TEST_PREFIX))
         # text_html matches sanitizer output, so names with quotes or a
         # non-breaking space pass the delivery check (e.g. "O'Brien").
         html = "<h2>TEST</h2><p>" + text_html(description) + "</p>" + html

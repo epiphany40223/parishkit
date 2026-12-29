@@ -53,7 +53,7 @@ Go live's Check step lists one summary line per earlier step
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.urls import reverse
 from django.utils import timezone
@@ -615,21 +615,29 @@ def invitation_revision(configuration, campaign_id):
     """The initial invitation's current revision (its record id), or None.
 
     Preview and test email for this revision is the stepper's test step, as
-    it is Home's next step (``admin_dashboard``). One small indexed query.
+    it is Home's next step (``admin_dashboard``) and Pause and resume mail's
+    link. It is the email that the invitation's schedule sends (#4185): a
+    correction made on that schedule saves a new email and keeps the old one,
+    which nothing sends any more. While no schedule names a saved invitation,
+    it is the one with the lowest id (``campaign_family_test`` then has none,
+    since only a scheduled email can go to real Families). Read from the
+    applied document in hand, so without a query.
     """
-    from .content_models import ContentVersion
-
-    return (
-        ContentVersion.objects.filter(
-            configuration_id=configuration.active_configuration_id,
-            campaign_id=campaign_id,
-            kind="email",
-            slot="initial",
-        )
-        .order_by("record_id")
-        .values_list("record_id", flat=True)
-        .first()
+    sections = configuration.active_configuration.canonical_document["sections"]
+    owner = str(campaign_id)
+    emails = sorted(
+        row["id"]
+        for row in sections.get("content", [])
+        if (values := row["values"])["campaign_id"] == owner
+        and (values["kind"], values["slot"]) == ("email", "initial")
     )
+    scheduled = [
+        row["values"]["template_version"]
+        for row in sections.get("schedules", [])
+        if row["values"]["campaign_id"] == owner and row["values"]["kind"] == "initial"
+    ]
+    found = next((each for each in (*scheduled, *emails) if each in emails), None)
+    return UUID(found) if found else None
 
 
 def _creation_sequence(campaign_id):

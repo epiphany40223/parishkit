@@ -186,7 +186,8 @@ def test_reference_family_population_does_not_expand_interactive_queries(
         # Continue campaign setup reads whether a sample email still counts
         # (#4020), one small statement. It was skipped for a campaign without
         # an invitation, such as this one; a real draft always read it: 59.
-        "admin_shell": _measure(admin_page, query_limit=59),
+        # The invitation's email comes from the applied document (#4185): 58.
+        "admin_shell": _measure(admin_page, query_limit=58),
     }
     print("Identity baseline: " + json.dumps(result, sort_keys=True))
     # A Family page reads its own session and Family, never the population.

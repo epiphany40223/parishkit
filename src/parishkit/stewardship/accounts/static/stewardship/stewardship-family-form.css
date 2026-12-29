@@ -172,8 +172,15 @@
 /* A Member page's h1, the Member's name, follows the first and last name as
    they are typed (retitle()), so it gets the same one line and ellipsis: a
    long name never wraps and moves the field being typed in (UI-R-011,
-   #2679). Its text stays the whole name for screen readers. */
-.fam-form .family-page[data-page^="member-"] > h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+   #2679). Its text stays the whole name for screen readers. What tells two
+   Members with one name apart comes last and is never what the ellipsis
+   takes, unless it is very long itself (#4180). Without the census nothing
+   is typed over, so there the name wraps and is seen whole. */
+.fam-form .family-page[data-page^="member-"]:not(.name-wraps) > h1,
+.fam-form .name-apart > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fam-form .name-wraps > h1 { overflow-wrap: anywhere; }
+.fam-form .name-apart { display: flex; }
+.fam-form .name-apart > span:last-child { flex: none; max-width: 85%; white-space: pre; }
 .fam-form fieldset.household-choice { margin: var(--s2) 0 0; }
 /* The household answer's in-place confirmation (#3051): its line (and
    button) share one grid cell with invisible copies of every wording the

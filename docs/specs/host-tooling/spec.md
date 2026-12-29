@@ -5544,7 +5544,14 @@ from the timer or by hand with `update --now`
   *Proposed
   (#3549):* also the running release's own upgrade check, which must find
   the database as that release expects. The target's image is not on the
-  host yet, so the target's check stays in its host half. Two things it
+  host yet, so the target's check stays in its host half. *Proposed
+  (#4181):* rendering that check also refuses a deployment YAML that was
+  changed ([Production upgrades](../stewardship/operations/spec.md#production-upgrades)),
+  so the run ends refused with nothing stopped, and is notified once while
+  it repeats. The log has all that the image said, since a reason is cut.
+  Where the running release is from before this check, the
+  target's host half refuses in its step 1, and the run ends abandoned: only
+  the scheduler was stopped, and it runs again. Two things it
   refuses first, since the run would otherwise stop the scheduler before
   it met them: a Compose file that cannot be used, and a runtime fallback
   (per-message mail transport, one mail consumer) on a container of

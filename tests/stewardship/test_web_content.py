@@ -10,12 +10,14 @@ from parishkit.stewardship.web.content import (
     FAMILY_NAME_PLACEHOLDERS,
     LOGO_SIZES,
     MAX_IMAGE_BYTES,
+    MAX_SUBJECT,
     MAX_TEXT_BYTES,
     PLACEHOLDERS,
     prepare_content,
     prepare_graphics,
     render_template,
     sanitize_html,
+    subject_line,
     validate_template,
 )
 from parishkit.stewardship.web.exports import csv_cell, download_headers
@@ -248,10 +250,49 @@ def test_substitution_is_inert_and_output_is_sanitized_again():
     assert "<img" not in result and "href" not in result
     with pytest.raises(ValueError):
         render_template("{{family_name}}", {})
-    with pytest.raises(ValueError):
-        render_template(
-            "{{family_name}}", {"family_name": "a\r\nBcc:bad"}, subject=True
-        )
+
+
+CONTROLS = [chr(code) for code in (*range(1, 32), *range(127, 160))]
+
+
+@pytest.mark.parametrize("char", [*CONTROLS, "\u2028", "\u2029", "\r\n"])
+def test_no_control_or_line_break_of_a_name_reaches_a_subject(char):
+    """A name can't inject a header, nor keep its Family from its email (#4180)."""
+    rendered = render_template(
+        "For {{family_name}}", {"family_name": f"a{char}Bcc:bad"}, subject=True
+    )
+    assert rendered == "For a Bcc:bad"
+    assert len(rendered.splitlines()) == 1
+
+
+def test_an_ordinary_subject_stays_as_it_is():
+    """Nothing in use changes, down to its spaces, at the limit too."""
+    for text in ("Our  parish\u00a0— {{x ", "a" * MAX_SUBJECT):
+        assert subject_line(text) == text
+
+
+@pytest.mark.parametrize(
+    "whole",
+    [
+        "\U0001f600",
+        "e\u0323\u0301",
+        "\U0001f44d\U0001f3fd",
+        "\U0001f468\u200d\U0001f469\u200d\U0001f467",
+        "\u2665\ufe0f",
+        "\U0001f1fa\U0001f1f8",
+        # Scotland's flag, written with tag characters.
+        "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f",
+    ],
+)
+def test_a_long_subject_is_cut_between_characters(whole):
+    """Wherever the limit falls, a character is there whole or not at all."""
+    for before in range(8):
+        name = "a" * (MAX_SUBJECT - before) + whole * 2 + "b" * 20
+        cut = render_template("{{family_name}}", {"family_name": name}, subject=True)
+        assert len(cut) <= MAX_SUBJECT and cut.endswith("…")
+        kept = cut[:-1].lstrip("a")
+        assert kept.replace(whole, "").strip("b") == ""
+        assert name.startswith(cut[:-1])
 
 
 def png(size=(300, 200)):
