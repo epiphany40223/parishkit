@@ -489,7 +489,8 @@ def test_a_record_logged_inside_atomic_is_written_after_it(database_file, monkey
         AuditRecord.objects.using("logfile").create(action="settings.set")
         started = time.monotonic()
         LOGGER.info("inside the transaction")
-        assert time.monotonic() - started < 0.1
+        # Waiting for the lock would take the connection's 20 seconds.
+        assert time.monotonic() - started < 5
         time.sleep(0.3)  # the writer is waiting for the lock meanwhile
         assert messages_in(database_file) == []
     started = time.monotonic()

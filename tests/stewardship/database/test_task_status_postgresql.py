@@ -251,15 +251,24 @@ def test_unavailable_status_has_static_retry_error(auth_service, google, monkeyp
 def test_poll_in_activation_window_waits_and_answers(
     auth_service, google, caplog, monkeypatch, status
 ):
-    """A poll landing in an applied change's activation still answers (#429)."""
-    waits = []
+    """A poll landing in an applied change's activation still answers (#429).
+
+    The change is applied during the poll's own second wait, so the poll meets
+    it however late the machine sends it, and one that tries again only once
+    fails."""
+    store, waits = auth_service.store, []
+    base = store.active()
+
+    def wait(seconds):
+        """Note the wait, and end the activation during the second."""
+        waits.append(seconds)
+        if len(waits) == 2:
+            store.select(base)
+
     monkeypatch.setattr(
         activation_hold,
         "time",
-        SimpleNamespace(
-            monotonic=time.monotonic,
-            sleep=lambda seconds: waits.append(seconds) or time.sleep(seconds),
-        ),
+        SimpleNamespace(monotonic=time.monotonic, sleep=wait),
     )
     task = new()
     browser, _ = signed_in()
@@ -268,10 +277,7 @@ def test_poll_in_activation_window_waits_and_answers(
         if status
         else "/admin/background/counts"
     )
-    with (
-        activation_window(auth_service.store, closes_after=0.5),
-        caplog.at_level(logging.INFO),
-    ):
+    with activation_window(store), caplog.at_level(logging.INFO):
         response = browser.get(path)
     assert response.status_code == 200
     assert waits and not errors(caplog)
