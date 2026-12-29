@@ -35,11 +35,12 @@
 #                              /etc/parishkit/stewardship-deployment.yaml)
 #   --runtime-root DIR         the runtime root (default $PARISHKIT_ROOT,
 #                              else /opt/parishkit)
-#   --project NAME             the Compose project (default stewardship,
-#                              the name the deploy tool and pk-admin use;
-#                              the renderer's own `name:` is
-#                              parishkit-stewardship, which -p overrides;
-#                              on the local environment, parishkit-local)
+#   --project NAME             the Compose project: parishkit-stewardship if
+#                              the installer made the site, usually
+#                              stewardship if it was set up by hand. Required
+#                              with --replacement and --drill; otherwise the
+#                              default is stewardship (on the local
+#                              environment, parishkit-local)
 #   --compose FILE             the rendered Compose file (default: the one
 #                              the project runs under; with --replacement,
 #                              ROOT/config/services/compose.json); it must
@@ -345,6 +346,10 @@ while [ "$#" -gt 0 ]; do
     esac
     shift 2
 done
+# A new host has nothing to check the name against, so a wrong one would go
+# unnoticed until the scripts and the cron lines miss the site (#4254).
+[ "$replace" -eq 0 ] || [ "$project_given" -eq 1 ] ||
+    bad "--replacement and --drill need --project, the site's Compose project name: usually parishkit-stewardship if the installer made the site, stewardship if it was set up by hand; the operators' notes have it, and so has -p in the backup lines under /etc/cron.d of the old server or its backup of /etc"
 if [ "$replace" -eq 1 ]; then
     [[ $recorded_digest =~ ^([0-9a-f]{64}|unrecorded)$ ]] ||
         bad "--replacement needs --manifest-digest: the manifest SHA-256 the backup printed (64 lowercase hex), or unrecorded"

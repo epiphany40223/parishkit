@@ -2668,6 +2668,8 @@ sudo tools/stewardship-ops/pk-restore plan --replacement \
 
 `PROJECT` is the lost server's Compose project
 ([how to find it](stewardship-deployment-runbook.md#commands-and-generated-paths)).
+With `--replacement` or `--drill`, `pk-restore` refuses without `--project`: a
+new host has nothing to check the name against.
 `--set` names a directory called after the set that holds its
 `manifest.json`. Before `run`, make the same two checks as for the
 [same-host restore](#scripted-same-host-restore): the host's clock, and the
