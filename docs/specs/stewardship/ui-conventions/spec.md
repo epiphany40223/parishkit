@@ -4936,7 +4936,11 @@ The portals and the emails share one visual style
   the first; one that darkens both draws the banner as before. Outlook for
   Windows draws no gradient, so nothing changes there. With pictures blocked,
   a program that lightens text may show the banner's alt text white on white.
-  The layout adds the ground, never the stored email. Content, links and codes never
+  The layout adds the ground, never the stored email. A word wider than the
+  screen, such as the sign-in address in a mail program that enlarges its
+  text, breaks rather than widening the email
+  ([#4199](https://github.com/epiphany40223/parishkit/issues/4199)):
+  in paragraphs and lists only, so no report's table breaks a word. Content, links and codes never
   change for styling, and the plain-text alternative is unaffected. Every
   sender says whether it sends Family mail; there is no default. A change
   to Family mail's look ships after a Testing send to real mail programs,

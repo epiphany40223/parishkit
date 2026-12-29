@@ -1,4 +1,4 @@
-"""The Family pages with large text, page zoom or a low window.
+"""The Family pages and the invitation with large text, page zoom or a low window.
 
 An iPhone at 200% page zoom is a window half as wide and high; a phone whose
 text is twice the size has a root of 200%; a laptop at 400% shows 320x180; a
@@ -334,3 +334,30 @@ def test_a_slow_script_shows_no_failure(page, component_origin):
         page.wait_for_timeout(1000)
         expect(page.locator("#family-not-loaded")).to_be_hidden()
         expect(page.locator("#family-title")).to_be_hidden()
+
+
+@pytest.mark.parametrize("times", [1, 2])
+def test_the_invitation_never_grows_wider_than_the_phone(page, browser_engine, times):
+    """A mail program that enlarges its text breaks the sign-in address."""
+    from parishkit.stewardship.accounts.content_defaults import EMAILS
+    from parishkit.stewardship.mail_layout import email_document
+    from parishkit.stewardship.web.content import sanitize_html
+
+    site = "https://stewardship.parish.example/"
+    known = {"generic_family_url": site, "family_code": "ABCDEFGH"}
+    body = re.sub(
+        r"\{\{ (\w+) \}\}",
+        lambda match: known.get(
+            match[1], site + "f/" + "a" * 43 if "url" in match[1] else "Sample"
+        ),
+        EMAILS["initial"].html,
+    )
+    html = re.sub(
+        r"font-size:(\d+)px",
+        lambda match: f"font-size:{int(match[1]) * times}px",
+        email_document(sanitize_html(body), family=True),
+    )
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.set_content(html)
+    assert site in page.locator("body").inner_text()
+    assert fits(page)

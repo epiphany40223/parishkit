@@ -40,6 +40,17 @@ def test_document_is_a_complete_centered_readable_page():
     assert "<style>" in page and ".pk-body p{margin:0 0 16px;}" in page
 
 
+@pytest.mark.parametrize("family", [False, True])
+def test_a_long_address_breaks_in_words_but_never_in_a_report_table(family):
+    """Paragraphs and list items break a word wider than the phone (#4199); the
+    body and a table's cells don't, so a report's columns keep their width."""
+    table = "<table><tr><td>Extraordinary Ministers</td></tr></table>"
+    page = email_document(BODY.html + table, family=family)
+    wraps = re.findall(r'<(\w+)[^>]*style="[^"]*overflow-wrap:anywhere', page)
+    assert set(wraps) == {"p", "li"}
+    assert table in page
+
+
 def test_report_mail_uses_the_wider_desktop_column():
     """Admin report emails are desktop-first (#720); Outlook gets the same width."""
     page = email_document(BODY.html, family=False, width=REPORT_WIDTH)
