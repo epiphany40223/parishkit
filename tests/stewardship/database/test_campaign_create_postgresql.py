@@ -74,8 +74,8 @@ def test_first_campaign_is_created_with_default_content(auth_service, google):
     assert f'href="{CREATE}"'.encode() in home
     response = browser.get(CREATE)
     assert response.status_code == 200 and b"Create the campaign" in response.content
-    # The next calendar year is suggested, beside this one, and neither is
-    # filled in (#3256).
+    # A calendar year is suggested, beside the one before it, and neither is
+    # filled in (#3256, #4171).
     suggested = [
         int(year)
         for year in re.findall(rb'data-suggested="(\d{4})-01-01"', response.content)

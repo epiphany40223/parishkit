@@ -7750,10 +7750,15 @@ form: name, modules, start and end dates, Ministries (from the loaded catalog,
 all selected when Ministry stewardship is first ticked) and, for Financial
 stewardship, the commitment and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below).
 Ticking Financial stewardship the first time fills the two empty period
-starts with suggestions, the next calendar year's January 1 and, for the
-comparison period, this year's (in the Parish zone), and each end follows
-its start; any of them can be changed
-([#3256](https://github.com/epiphany40223/parishkit/issues/3256)). As step 1 it
+starts with suggestions, and each end follows its start; any of them can be
+changed ([#3256](https://github.com/epiphany40223/parishkit/issues/3256)).
+The campaign's start date decides them
+([#4171](https://github.com/epiphany40223/parishkit/issues/4171)): a start in
+January to March suggests January 1 of that calendar year, any other start
+that of the next one, and the comparison period starts a year earlier. While
+there is no start date, today (in the Parish zone) stands in for it. A
+suggestion follows a start date entered or changed later, until the person
+changes or clears it. As step 1 it
 is the Campaign settings form itself, so it also asks the
 [Ministry leader roles](#ministry-leader-roles), starting on the configured
 list, and every Campaign settings question is asked here once; leaving the

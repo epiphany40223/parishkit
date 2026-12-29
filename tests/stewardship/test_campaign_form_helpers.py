@@ -111,15 +111,29 @@ def test_the_commitment_start_has_no_bound_in_the_browser():
     assert 'data-not-before="id_start_date"' in str(form["end_date"])
 
 
-def test_a_new_campaign_is_offered_the_next_calendar_year():
-    """The suggestion (#3256) is an attribute, never a value: a campaign
-    without Financial stewardship posts no period."""
-    form = suggest_periods(CampaignForm(), date(2026, 12, 15))
+@pytest.mark.parametrize(
+    ("today", "year"),
+    [
+        (date(2026, 12, 28), 2027),
+        (date(2027, 1, 2), 2027),
+        (date(2027, 3, 31), 2027),
+        (date(2027, 4, 1), 2028),
+        (date(2027, 9, 15), 2028),
+    ],
+)
+def test_a_new_campaign_is_offered_a_calendar_year(today, year):
+    """Until there is a start date, today decides: January to March offer
+    their own year (#4171). The suggestion (#3256) is an attribute, never a
+    value: a campaign without Financial stewardship posts no period."""
+    form = suggest_periods(CampaignForm(), today)
     start, comparison = (
         str(form[name]) for name in ("financial_start", "comparison_start")
     )
-    assert 'data-suggested="2027-01-01"' in start
-    assert 'data-suggested="2026-01-01"' in comparison
+    assert f'data-suggested="{year}-01-01"' in start
+    assert f'data-suggested="{year - 1}-01-01"' in comparison
+    # The page script takes the start date's year instead once it has one.
+    for html in (start, comparison):
+        assert f'data-suggested-by="{form["start_date"].id_for_label}"' in html
     assert " value=" not in start + comparison
     # Campaign settings' saved campaign is offered nothing.
     assert "data-suggested" not in str(CampaignForm()["financial_start"])
