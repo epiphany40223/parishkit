@@ -223,6 +223,13 @@ ORDINARY_BODY_LIMIT = "6MB"
 # only their first part this way; their views check the token in the header, and the
 # role, before they read the body.
 REQUEST_BUFFER = "7MB"
+# How long one piece of an answer (32 KiB of what web sends, 64 KiB of a static file)
+# may wait for its reader. The time starts again with every piece, so a slow reader
+# still gets everything within the server's ``write`` limit for the whole answer; it
+# doesn't run while web is still preparing one. This is Caddy 2.11.9's own default,
+# written down so that another Caddy keeps it. The container test shows it with
+# shorter times.
+STALLED_READER_SECONDS = 60
 
 
 def render_caddy(configuration):
@@ -367,6 +374,7 @@ def _caddyfile(configuration, *, site, global_options, tls):
             read_header 10s
             read_body {LONGEST_READ_SECONDS}s
             write {budget.proxy_timeout_seconds}s
+            write_idle {STALLED_READER_SECONDS}s
             idle 60s
         }}
     }}

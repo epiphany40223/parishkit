@@ -20,6 +20,7 @@
             read_header 10s
             read_body 185s
             write 380s
+            write_idle 60s
             idle 60s
         }
     }

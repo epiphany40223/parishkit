@@ -953,6 +953,8 @@ def test_ingress_admits_large_bodies_only_for_the_three_upload_routes(tmp_path):
     assert output.count(slow) == 1 and output.count("timeouts @") == 2
     assert output.count(f"read_body {LONGEST_READ_SECONDS}s") == 1
     assert output.count("read_body") == 1
+    # A piece of an answer waits a minute for its reader, the whole answer longer.
+    assert output.count("            write 380s\n            write_idle 60s\n") == 1
     longest = 30 + caddy_bytes(SETUP_FILE_UPLOAD_LIMIT) / SETUP_FILE_READ_RATE
     assert longest < LONGEST_READ_SECONDS < longest + 5
     assert (

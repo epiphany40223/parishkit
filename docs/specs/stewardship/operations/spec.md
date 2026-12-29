@@ -371,6 +371,12 @@ response buffer as [hosted files](../hosted-files/spec.md#public-serving). The
 which has [more time](../campaign-setup-file/spec.md#a-new-sites-upload) as long
 as the file keeps arriving.
 
+`write_idle` gives each piece of an answer 60 seconds to be taken. The time starts
+again with every piece, so a reader on a slow line still gets everything within the
+overall limit for an answer (`write`), and it doesn't run while web is still
+preparing the answer. A runtime test shows it with the rendered Caddyfile and
+shorter times, over HTTP/1.1 and HTTP/2.
+
 Since Caddy 2.11.8, `request_body` refuses a request whose `Content-Length`
 is over its limit at once, with HTTP 413, before anything reads the body.
 Caddy answers that 413 with its own short, self-contained page ("That is too
