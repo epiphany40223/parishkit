@@ -123,7 +123,7 @@ Steps 1 to 4 can take some days, waiting for people and for Google. Step 8 takes
 - Delete nothing on the server unless the installer tells you to.
 - For help, ask the person who looks after ParishKit for the parish. Send them
   privately the last lines on the screen and what this prints:
-  `tail -n 50 /var/log/parishkit/stewardship-install.log`.
+  `sudo tail -n 50 /var/log/parishkit/stewardship-install.log`.
 - If there is no such person, open an
   [issue](https://github.com/epiphany40223/parishkit/issues). Issues are public:
   leave out the site's name, people's names, logs and files.

@@ -269,7 +269,9 @@ the scheduler and the mail worker together.
 To switch the running deployment, recreate the scheduler and the mail
 worker with the variable set for that one command. The rendered Compose
 file passes it to `scheduler` and `mail-dispatch` only, and leaves it empty
-otherwise:
+otherwise. Do it in a root shell, since `sudo` before `docker` drops the
+variable
+([what `...` is, and why](stewardship-deployment-runbook.md#commands-and-generated-paths)):
 
 ```text
 PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message docker compose ... up --detach --force-recreate scheduler mail-dispatch
@@ -446,7 +448,8 @@ PARISHKIT_STEWARDSHIP_MAIL_CONSUMERS=1 docker compose ... up --detach --force-re
 ```
 
 To return to two, recreate it again without the variable. The same rules
-apply as for the transport switch: use the prefix form, never `export`; any
+apply as for the transport switch: use the prefix form in a root shell, never
+`export`, and no `sudo` before `docker`; any
 later recreation without the prefix returns to the deployment setting; and
 both prefixes can be used together. One process needs no change to the SQL
 connection limit. For a minute or two after the change, System health and the

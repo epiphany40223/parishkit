@@ -2,8 +2,9 @@
 # The host half of tools/stewardship-upgrade.sh: the deployment runbook's
 # Upgrade steps 1-6 (docs/guides/stewardship-deployment-runbook.md#upgrade)
 # and its Rollback, run on the host that runs the deployment. Nothing in it
-# is meant to be run by hand, but as the runbook's "A site that is down while
-# the internet is bad" says. tools/stewardship-upgrade.sh uploads it over
+# is meant to be run by hand, but as the runbook's "Without a checkout" and "A
+# site that is down while the internet is bad" say, so a change of the
+# arguments changes both. tools/stewardship-upgrade.sh uploads it over
 # ssh and runs it in `production` mode on a deployment in Testing or in
 # Production; tools/stewardship-local.sh (through its VM half) runs it in
 # `local` mode on the local laptop environment's deployment (#476), so a

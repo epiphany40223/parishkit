@@ -607,15 +607,16 @@ The session file lives on the host, never in a container:
 - **Location.** `<root>/run/admin-automation/<name>.session`, where `<root>`
   is `PARISHKIT_ROOT` or `/opt/parishkit`, as for every other default path
   ([runtime storage](../operations/spec.md#runtime-storage)); `--session-dir`
-  in the wrapper overrides the directory. The wrapper runs as the host
-  operator account that runs Docker Compose (a member of the Docker group),
-  not as the application user (10001). Provisioning leaves `<root>/run` owned
-  by the application user with mode 0700, adds a search-only (`x`) ACL entry
-  on it for each operator account, and creates
-  `<root>/run/admin-automation` (or one directory per operator account) owned
-  by that account with mode 0700; each session file is mode 0600 and owned by
-  the same account. Deploys, image retargets and container restarts do not
-  touch the directory, so sessions survive them.
+  in the wrapper overrides the directory. The wrapper runs as root, not as the
+  application user (10001). Provisioning makes `<root>` the application user's
+  with mode 0700, so no other login reaches the directory, or the Compose file
+  that the wrapper names. That mode stays: `retarget-image` refuses any other
+  on `<root>`, an access list's included, which it asks only once an update has
+  stopped the site. The operator creates
+  `<root>/run/admin-automation` once, owned by root with mode 0700; each
+  session file is mode 0600 and owned by the login that runs the wrapper,
+  which refuses any other owner. Deploys, image retargets and container
+  restarts do not touch the directory, so sessions survive them.
 - **Why not `credentials/`.** The backup mounts the whole `credentials` tree
   read-only into the backup container and archives it (`ARCHIVED_TREES` in
   `backup.py`), and the restore runbook changes that tree's owner to the

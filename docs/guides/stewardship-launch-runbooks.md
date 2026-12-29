@@ -819,7 +819,9 @@ the portal, or for a refusal the portal's acceptance does not cover (the
 Member contact list below), the server operator can accept a change for one
 refresh by recreating the worker with a higher loss limit, in percent
 (`100` accepts any drop; a load with no Families or Members is still
-refused), then using **Refresh now**:
+refused), then using **Refresh now**. Do it in a root shell, since `sudo`
+before `docker` drops the limit
+([what `...` is, and why](stewardship-deployment-runbook.md#commands-and-generated-paths)):
 
 ```text
 PARISHKIT_SOURCE_MAX_DROP_PERCENT=100 docker compose ... up --detach --force-recreate worker
@@ -1297,7 +1299,9 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
    unseen and tries an email again. If the site does not open, or nothing
    opens, go on.
 4. If an update may be running or did not finish, do step 2 first. Then see on
-   the server what runs and why something does not:
+   the server what runs and why something does not. Work in a root shell
+   (`sudo -i`): `docker compose ls --all` shows `PROJECT` and `COMPOSE_FILE`
+   ([if it shows nothing](stewardship-deployment-runbook.md#commands-and-generated-paths)).
 
    - `docker compose -f COMPOSE_FILE -p PROJECT ps` lists the containers.
    - `docker compose -f COMPOSE_FILE -p PROJECT logs --since 48h web | grep outside_status_`
@@ -1366,7 +1370,8 @@ host:
 
 **When the alert fires.**
 
-1. Read the proxy's log:
+1. Read the proxy's log on the server, in a root shell
+   ([the words in capitals](stewardship-deployment-runbook.md#commands-and-generated-paths)):
    `docker compose -f COMPOSE_FILE -p PROJECT logs --since 48h caddy`. Caddy
    logs each failed renewal with the reason.
 2. Check the usual causes: the DNS `A` record still names this host (and no
@@ -1402,7 +1407,9 @@ server, so earlier emails still show it. There is no withdraw button.
 1. In the Admin portal, replace or remove the image in the campaign's artwork
    and apply the change, so new pages and emails stop naming it.
 2. Find the image's storage folder. Its address ends in the asset ID; look up
-   its bundle as the database superuser, in a read-only session:
+   its bundle as the database superuser, in a read-only session, from a root
+   shell on the server
+   ([the words in capitals](stewardship-deployment-runbook.md#commands-and-generated-paths)):
    `docker compose -f COMPOSE_FILE -p PROJECT exec -T -e PGOPTIONS='-c default_transaction_read_only=on' postgres psql -U pk_stewardship_operator -d DATABASE -At -c "SELECT bundle_id, label FROM stewardship_branding_asset WHERE id = 'ASSET'"`.
 3. On the host, move the file out of the served tree into a private folder
    outside the runtime root (do not only rename it inside the folder):

@@ -12,7 +12,8 @@
 #       HOST bash -s -- --dry-run < tools/stewardship-prune-images.sh
 #
 # (Those options require a post-quantum key exchange, as the tools' own ssh
-# calls do: #2594.)
+# calls do: #2594. A login that may use Docker only through sudo writes
+# `HOST sudo -n bash -s -- --dry-run`.)
 #
 # Usage: stewardship-prune-images.sh [--repo REPO] [--keep N]
 #            [--protect IMAGE]... [--dry-run] [--keep-build-cache]
