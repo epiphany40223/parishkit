@@ -71,6 +71,8 @@ campaign**, under **Campaign setup**, lists what is left, with links:
   do**, and somebody must look at each row that says **Look**.
 - Under **Keep a copy**, **Final archive file** says **To do** until you
   download the file in part 2.
+- **Lists for questions later** always says **Look**. It links the lists to
+  download in part 2.
 - **Off-site backup** always says **To do** on a site without copies to Google
   Drive. That is all right: part 3 has you copy the last backup by hand. With
   those copies turned on, **To do** means that something is wrong with them.
@@ -132,9 +134,9 @@ Those exist only on this site and in its backups, so the lists below matter too.
 ### The lists for later questions
 
 In May a Family may ask what it answered. With the site gone, only the lists that
-were downloaded can tell. An Administrator downloads them as XLSX; the help topic
-**After the campaign**, under **Files for questions later**, names each one, its
-filters and what it holds:
+were downloaded can tell. An Administrator downloads them as XLSX. On **Finish the
+campaign**, the row **Lists for questions later** links each one; the help topic
+**After the campaign**, under **Files for questions later**, says what each holds:
 
 - **Census changes** and **Ministry requests**, each at Stage **Every stage** and
   once more at **History**;

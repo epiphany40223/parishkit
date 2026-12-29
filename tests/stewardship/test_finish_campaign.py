@@ -9,6 +9,7 @@ database/test_finish_campaign_postgresql.py.
 import contextlib
 import logging
 import re
+from collections import Counter
 from datetime import UTC, date, datetime
 from html import unescape
 from types import SimpleNamespace
@@ -41,6 +42,7 @@ FACTS = {
     "uncertain": {"count": 0, "mode": "production"},
     "reports": 0,
     "archive": ARCHIVE,
+    "lists": frozenset(),
     "backup": {
         "problem": None,
         "kind": "uploaded",
@@ -65,11 +67,11 @@ HELD = FACTS["held"] | {"held": 4}
 NONE_TO_RENEW = {"count": 0, "ended": 0, "ends": None, "undecided": 0}
 RENEW = NONE_TO_RENEW | {"count": 45, "ends": date(2055, 1, 31)}
 # The rows that say Look with nothing counted: the page can't be sure.
-NEVER_SURE = {"mismatched", "archive", "backup", "setup_file"}
+NEVER_SURE = {"mismatched", "archive", "lists", "backup", "setup_file"}
 KEYS = [
     ["renewals", "review", "accepted", "mismatched"],
     ["held", "uncertain", "reports"],
-    ["archive", "backup", "setup_file"],
+    ["archive", "lists", "backup", "setup_file"],
 ]
 
 
@@ -353,7 +355,76 @@ def test_the_archive_says_whether_a_new_file_is_needed(archive, state, words):
     """To do until a file that is up to date was downloaded; then Look."""
     assert rows(archive=archive)["archive"].state == state
     row = drawn(archive=archive).split('data-finish-row="archive"')[1]
-    assert words in row.split('data-finish-row="backup"')[0]
+    assert words in row.split('data-finish-row="lists"')[0]
+
+
+def test_the_lists_open_whole_and_are_never_to_do():
+    """Each at every stage, uncounted, whatever else is left (#4244): nobody can
+    tick the row, so it never adds to what is left."""
+    every = rows(archive=MISSING, held=HELD)
+    row = every["lists"]
+    assert (row.state, row.unread) == ("look", False)
+    assert [(part.label, part.url) for part in row.parts] == [
+        ("Census changes: Every stage", "/census_changes/?stage=all"),
+        ("Ministry requests: Every stage", "/ministry_report/?stage=all"),
+        ("Pledges: Every stage", "/pledges_to_enter/?stage=all"),
+        ("Additional information: History", "/information_queue/?stage=history"),
+        ("Limitations: Every stage", "/limitations_report/?stage=all"),
+        ("Answers to your questions", "/question_answers/"),
+        ("Memberships to renew: Every status", "/memberships_to_renew/?status=all"),
+        ("Campaign Family directory", "/family_directory/?responses=yes"),
+    ]
+    # No other link of the page has one of these names.
+    names = Counter(part.label for each in every.values() for part in each.parts)
+    assert [part.label for part in row.parts if names[part.label] > 1] == []
+    assert not any(part.counted for part in row.parts)
+    # Every review list there is, so a new one can't be forgotten.
+    assert set(navigation.REVIEW_STREAMS) < {name for name, *_ in finish.LISTS}
+
+
+def test_only_the_lists_that_the_campaign_uses_are_linked():
+    """A module that is off, no question of its own, nothing asked in a box."""
+    menu = chrome(
+        {
+            "pledges_to_enter": navigation.FINANCIAL_MISSING,
+            "ministry_report": navigation.MINISTRY_MISSING,
+            "memberships_to_renew": navigation.MINISTRY_MISSING,
+        }
+    )
+    del menu["entries"]["question_answers"]
+    found = rows(menu, lists=frozenset({"limitations_report"}))["lists"]
+    assert [part.url.split("/")[1] for part in found.parts] == [
+        "census_changes",
+        "information_queue",
+        "family_directory",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("modules", "off", "information", "unasked"),
+    [
+        (["census", "financial", "ministry"], (), True, set()),
+        (["census"], (), False, {"information_queue"}),
+        # A box whose module is off isn't on the form, switched off or not.
+        (["census"], ("cannot_attend",), True, {"limitations_report"}),
+        (["census", "ministry"], ("cannot_attend",), True, set()),
+        (
+            ["financial", "ministry"],
+            ("cannot_attend", "cannot_give", "cannot_serve"),
+            False,
+            {"information_queue", "limitations_report"},
+        ),
+    ],
+)
+def test_a_list_nobody_was_asked_for_is_known(modules, off, information, unasked):
+    """From the campaign's own settings, which are locked once it is live."""
+    values = {
+        "modules": modules,
+        "additional_information": information,
+        "family_boxes": {"off": list(off), "attend_page": "welcome"} if off else None,
+    }
+    campaign = SimpleNamespace(active_configuration=SimpleNamespace(values=values))
+    assert finish.READS["lists"](None, campaign, WHEN) == unasked
 
 
 @pytest.mark.parametrize(

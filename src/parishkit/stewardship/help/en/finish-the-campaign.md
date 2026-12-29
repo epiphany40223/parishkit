@@ -62,8 +62,13 @@ can't be sure: they stay at **Look** and say what to check.
   it in the parish's restricted archive folder. The row goes back to **To do**
   when an answer or a pledge decision comes in after the last download. Some
   decisions change nothing in it, so it may ask once too often. It
-  can't tell whether you kept it. See also
-  [Files for questions later](help:after-the-campaign#later).
+  can't tell whether you kept it.
+- **Lists for questions later**: once the site is gone, only these can answer a
+  Family that asks what it told you. Download each one. Census changes, Ministry
+  requests and the directory need a second one with other filters: see
+  [Files for questions later](help:after-the-campaign#later), also for what each
+  leaves out.
+  The row stays at **Look**, whatever you downloaded.
 - **Off-site backup**: the row shows when the last copy was made. What
   changed after that isn't in it. Just after a backup the row says **To do**
   until the copy is made, usually within minutes. On a site without copies to Google Drive it

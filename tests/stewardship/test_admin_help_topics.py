@@ -1795,13 +1795,9 @@ def test_help_says_which_files_answer_a_later_question(every):
         for _line, address in topics.links(token)
         if address.startswith("page:")
     }
-    # Every review list, and the lists of answers that nobody reviews.
-    assert linked == {
-        *navigation.REVIEW_STREAMS,
-        "question_answers",
-        "memberships_to_renew",
-        "family_directory",
-    }
+    # The same lists as the row of Finish the campaign that links them.
+    lists = {name for name, *_ in finish_campaign.LISTS}
+    assert linked == {"finish_campaign", *lists}
     # Staff clean up too; only an Administrator takes the lists.
     assert section.roles == {"administrator"}
     delete = next(s for s in topic.sections if s.anchor == "delete")

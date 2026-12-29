@@ -125,6 +125,9 @@ Family's name, and none of the census answers, comments, limitations or decision
 
 So before the site is taken down, open each list below that your campaign uses.
 Set its filters as it says here, choose **Apply filters**, and download it as XLSX.
+On [Finish the campaign](page:finish_campaign), **Lists for questions later** links
+them all.
+
 A review list opens at To review, which is empty once the work is done. Every
 stage leaves out what a later answer replaced: that is at History. Pledges and
 Limitations have no History, so they show only the latest answer.
