@@ -161,7 +161,8 @@ ParishSoft data is loaded.
 
 **Ministries with no leader** shows when ParishSoft lists no leader for some of
 the campaign's Ministries. Choose it to find them in Leaders by Ministry. Staff
-or an Administrator decides their requests. If your parish planned it, there is
+or an Administrator decides their requests. Before you go live there is still time
+to give them a leader in ParishSoft. If your parish planned it, there is
 [nothing to do](help:ministries#none).
 
 ## Open your review work {#review roles=administrator,staff}

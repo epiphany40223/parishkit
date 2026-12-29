@@ -154,8 +154,8 @@ def draft_homes(context, admin, dashboard):
     """A busy Testing draft's Home (#4170), 20 days before its start or two.
 
     As the index view draws it: the Testing banner, the draft's own menu, Continue
-    campaign setup first in Next steps, and Testing's words under the response
-    tiles."""
+    campaign setup first in Next steps, Testing's words under the response
+    tiles, and Ministries that have no leader yet."""
     now = context["server_now"]
     actor = Principal(UUID(int=1), frozenset({"administrator"}))
     configuration = SimpleNamespace(mode="testing")
@@ -217,6 +217,8 @@ def draft_homes(context, admin, dashboard):
                             url="/admin/campaign/content/1/test/",
                         ),
                         "test_email": UUID(int=9),
+                        # No Ministry has its leader yet (#4227).
+                        "leaderless": 71,
                     }
                     | changes,
                 },

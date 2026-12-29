@@ -2695,11 +2695,14 @@ ParishSoft, which the
 [Ministry catalog changes](#parishsoft-ministry-catalog-changes) notice
 names. At zero the fact is left out.
 
-It shows only while the campaign is scheduled, open or closed and asks about
-Ministries, once ParishSoft data is loaded, to those who may open that tab. A
-closed campaign is included because its requests are still being decided, and
-leader roles often end with the year, after the close; a draft is not, as its
-Ministries and leader roles are still being chosen.
+It shows while the current campaign asks about Ministries and isn't archived,
+once ParishSoft data is loaded, to those who may open that tab. A draft is
+included ([#4227](https://github.com/epiphany40223/parishkit/issues/4227))
+because that is when the parish can still give its leaders their role in
+ParishSoft before it goes live, which people have to do and which takes days;
+going live never waits for it. A closed campaign is included because its
+requests are still being decided, and leader roles often end with the year,
+after the close.
 
 A parish may leave a Ministry without a leader on purpose, and the data
 cannot tell that from a leader lost. So it is a fact of the campaign, not a

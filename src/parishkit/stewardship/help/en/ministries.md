@@ -57,10 +57,12 @@ Leaders to add also leaves out leaders who are users already, and those with
 
 ## Ministries with no leader {#none}
 
-Once the campaign is scheduled, its panel on Home counts the Ministries marked
-“No leader in ParishSoft” in Leaders by Ministry. It still does after the
-campaign closes, because requests may still wait. Staff or an Administrator
-decides them.
+The campaign's panel on Home counts the Ministries marked “No leader in
+ParishSoft” in Leaders by Ministry. Look at it before you go live: giving
+leaders their role in ParishSoft can take days. You can go live without them.
+
+The count stays after the campaign closes, because requests may still wait.
+Staff or an Administrator decides them.
 
 A leader is lost when their role in ParishSoft ends or is removed, for example
 at the end of a year. If that was a mistake, correct the role in ParishSoft.
