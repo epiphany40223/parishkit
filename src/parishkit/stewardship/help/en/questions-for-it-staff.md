@@ -53,6 +53,14 @@ filling up but not yet nearly full.
 On the day of a send, also watch the send's progress: “ok” means that the
 services run, not that emails arrive.
 
+## What if no Administrator can sign in? {#locked-out}
+
+If another Administrator still can, they correct the user on
+[Users](page:users). Otherwise the server operator can put it right on the
+server. The index of the launch runbooks, among ParishKit's guides, leads to the
+steps: “An Administrator can't sign in to the Admin portal”, or “Replace the
+Google sign-in client” if Google itself shows an error.
+
 ## Why is Family email waiting when nothing is wrong? {#mail-waiting}
 
 Some waits are deliberate: a pause, the daily limit, Gmail's limit, a

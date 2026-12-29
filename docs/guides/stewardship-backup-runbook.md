@@ -2240,7 +2240,12 @@ for where its commands differ.
    installed key file's) again, not to that later key. Before step 9,
    check the **Integrations** page, and make again any later change that
    must stay.
-   **On a new server, choose again when it updates itself.** The
+   **On a new server, install new releases with the
+   [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade).**
+   A backup set holds neither the updater nor its state, and without that
+   state the updater refuses to run. *(Later release: one whose
+   `--record-running` takes `--root` can record a restored site.)*
+   **Where the updater works, choose again when it updates.** The
    [update policy](stewardship-deployment-runbook.md#the-update-policy) is not
    in a backup set. Without its file, an updater whose timer is on installs
    new releases by the default, every night, even if updates were turned off
@@ -2321,6 +2326,50 @@ If the clock was wrong when `restore-begin` ran:
 - **It was behind.** `restore-begin` refuses a set dated later than the clock.
   Correct the clock and run it again (with `pk-restore`, `--from 7`).
 
+### Getting `pk-restore`
+
+`pk-restore` is not part of the site: a server has it only in a checkout of
+the ParishKit repository. It is one file that needs no other, so you can fetch
+it alone, without `git`. Take the **newest** release's, whatever release the
+site ran or the set is from: it restores with the set's own release, and an
+older copy lacks later corrections.
+
+1. Find the newest release whose name starts with `stewardship-v` among
+   [the releases](https://github.com/epiphany40223/parishkit/releases). Below,
+   put its number in place of `X.Y.Z`.
+2. The file is not among the release's signed files, but one that is tells
+   which commit the release was built from. On your own computer, with the
+   [GitHub CLI](https://cli.github.com/) signed in, in an empty folder:
+
+   ```sh
+   gh release download stewardship-vX.Y.Z --repo epiphany40223/parishkit --pattern release.json
+   gh attestation verify release.json --repo epiphany40223/parishkit --signer-workflow epiphany40223/parishkit/.github/workflows/release.yml --source-ref refs/tags/stewardship-vX.Y.Z --format json --jq '.[0].verificationResult.signature.certificate.sourceRepositoryDigest'
+   ```
+
+   The second must print one line of 40 letters and digits: that is `COMMIT`.
+   If it prints an error, stop and ask for help. (Without the GitHub CLI you
+   can use `stewardship-vX.Y.Z` as `COMMIT`, but then nothing has checked
+   that the tag is the release's.)
+3. On the server, in your own home folder (on the RHEL family, `dnf` in place
+   of `apt-get`):
+
+   ```sh
+   sudo apt-get install jq curl
+   curl -fsSL --proto-redir =https --create-dirs -o parishkit/tools/stewardship-ops/pk-restore https://raw.githubusercontent.com/epiphany40223/parishkit/COMMIT/tools/stewardship-ops/pk-restore
+   chmod 700 parishkit/tools/stewardship-ops/pk-restore
+   cd parishkit
+   sudo tools/stewardship-ops/pk-restore --help
+   ```
+
+   The last command must print how to use it, and changes nothing. Run every
+   `tools/stewardship-ops/pk-restore` command of this runbook from this
+   `parishkit` folder.
+
+A new server also needs [Docker](https://docs.docker.com/engine/install/)
+first: Engine 26.0.0 or later (or 25.0.5 or a later 25), and Compose 2.24.0 or
+later. *Not tried by hand on a server; step 2 was tried with
+stewardship-v1.59.0.*
+
 ### Scripted same-host restore
 
 On the deployment's own host (a rollback to a set, or the same-host drill
@@ -2333,6 +2382,7 @@ repeats them. If they fail it says so and goes on: the site clears both
 itself later.
 Step 2's opening of the set (on the machine with the key), 9 and 10 stay manual. For a replacement or disposable drill host, see
 [Scripted replacement and drill restore](#scripted-replacement-and-drill-restore).
+If the server has no ParishKit checkout, first [get the script](#getting-pk-restore).
 Run it as root, after copying the decrypted files to the host:
 
 ```text
@@ -2564,6 +2614,8 @@ unencrypted copy behind, and never end one that is past that question.
 
 ### Scripted replacement and drill restore
 
+A new server doesn't have the script: first [get it](#getting-pk-restore).
+
 On a new host, `pk-restore --replacement` also runs steps 3 and 5. With
 `--drill`, it runs them on a disposable drill host, stopping after web's
 health check. It takes the same options as the
@@ -2750,10 +2802,10 @@ server before step 2 is done, since that starts PostgreSQL. What was recorded
 after the backup set was made is lost.
 
 **Before you start,** open one root shell inside `tmux` (`sudo -i`, `tmux`,
-then `bash`) and go to the folder that holds `tools/stewardship-ops`. Put your
-own values in this block (`DATE` is today's; `UUID`, `SET` and `DIGEST` come in
-step 3) and keep a copy. Paste all of it in every new shell and after every
-change:
+then `bash`) and go to the folder that holds `tools/stewardship-ops` (if there
+is none, [get the script](#getting-pk-restore) first). Put your own values in
+this block (`DATE` is today's; `UUID`, `SET` and `DIGEST` come in step 3) and
+keep a copy. Paste all of it in every new shell and after every change:
 
 ```sh
 ROOT=/opt/parishkit
