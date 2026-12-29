@@ -18,6 +18,10 @@ date, the leaders' own first: don't wait for the reviews, or even the close.
 If your parish names no Ministry leaders in ParishSoft, skip what this page says
 about them. Staff or an Administrator decides every request.
 
+Being finished is no reason to take the site down. The recommendation is to keep
+it until setup for next year's campaign begins: Families ask questions for
+months, and only the site can show a Family's whole answer.
+
 ## Renew the Ministry leaders' memberships {#leaders}
 
 Once a membership's end date passes, ParishSoft stops sending it, and a leader
@@ -111,6 +115,59 @@ On [Finish the campaign](page:finish_campaign), choose
 [the wording, pictures and settings](help:finish-the-campaign#starting-file)
 for next year's site. The names and roles on [Users](page:users), and who gets each of
 the [Report emails](page:report_emails), don't come along, so write them down too.
+
+## Files for questions later {#later roles=administrator}
+
+In May a Family may ask what it answered. While the site is up, type its surname
+in Find a Family, at the top of the menu: its [Timeline](help:timeline) shows it.
+Once the site is gone, only files can tell. The campaign archive can't: it has no
+Family's name, and none of the census answers, comments, limitations or decisions.
+
+So before the site is taken down, open each list below that your campaign uses.
+Set its filters as it says here, choose **Apply filters**, and download it as XLSX.
+A review list opens at To review, which is empty once the work is done. Every
+stage leaves out what a later answer replaced: that is at History. Pledges and
+Limitations have no History, so they show only the latest answer.
+
+- [Census changes](page:census_changes): set **Stage** to **Every stage**, then
+  once more to **History**. What Families changed, a reviewer's value, the
+  decision and its last note.
+- [Ministry requests](page:ministry_report): the same two. Who asked to join or
+  leave which Ministry, and what was decided. If **Members** has any at No longer
+  in ParishSoft, they can't be downloaded: write those down.
+- [Pledges](page:pledges_to_enter): **Every stage**. Each pledge and how the
+  Family gives it, a reviewer's value, the decision and its last note.
+- [Additional information](page:information_queue): **History**, with **Include
+  complete Staff workflow history** ticked. This one file holds every request, and
+  the notes.
+- [Limitations](page:limitations_report): **Every stage**, with **Show** at
+  **Everything**. Who can't take part in Ministries, come to Mass or contribute.
+- [Answers to your questions](page:question_answers): **Every question**. It is in
+  the menu only if you asked any.
+- [Memberships to renew](page:memberships_to_renew): set **Status** to **Every
+  status**. The memberships that Families kept.
+- [Campaign Family directory](page:family_directory): tick **Include response
+  columns**, then once more with **Response** at Submitted, which adds the Families
+  that left. Each Family's name beside its DUID, which is all the archive has, and
+  when it was invited and answered.
+
+Keep one set, in the restricted folder with the archive, and open each file once
+from there.
+
+One Family's emails are only in the file that its [Timeline](help:timeline#export)
+gives. Download it for a Family that you expect questions from. A census answer
+that a Family left as it was is in no file.
+
+## Correct the refused addresses {#refused roles=administrator}
+
+[Refused addresses](page:delivery_refusals) lists the addresses that refuse email.
+It can't be downloaded, so correct them in ParishSoft while you can still see it.
+
+## Delete what you downloaded {#delete}
+
+Once the work is done, delete every list that you downloaded, also from your
+Downloads folder and your email, and shred what you printed. They hold names,
+addresses and pledges. An Administrator keeps the one set that the parish needs.
 
 ## Common problems {#problems}
 

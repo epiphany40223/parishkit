@@ -17,6 +17,11 @@ Until the site is stopped you need only parts 1 to 4. The rest is for later.
 If a step does not go as this page says, stop there and ask for help. A site
 that runs a week longer does no harm.
 
+**That the work is finished is no reason to take the site down.** Families ask what
+they answered for months, and only the running site can show a Family's whole
+answer. The recommendation is to leave it up, with its backups, updates and
+monitoring, until setup for next year's campaign begins.
+
 ## What is not decided yet
 
 The parish's Administrator (the person in charge of the site, not a server
@@ -28,7 +33,6 @@ follows the recommendation. Ask before you rely on one.
 | --- | --- |
 | How long does the old site stay up? | Until setup for next year's campaign begins, and at least until everything is in ParishSoft and the archive file is saved |
 | How long are the old site's data and last backup kept? | Until next year's campaign has finished. Then a person deletes them; the archive file stays |
-| Does next year's site start with this year's wording? | Yes, from the [starting file](#next-years-wording) |
 
 ## Words and values you need
 
@@ -123,8 +127,30 @@ After a late answer, the button works again the next day.
 Apart from the answers to the parish's own questions, which may hold anything a
 Family wrote, the archive holds no names, addresses, comments, census changes or
 emails.
-Those exist only on this site and in its backups. If the parish wants another
-report, download it now from the report's own page.
+Those exist only on this site and in its backups, so the lists below matter too.
+
+### The lists for later questions
+
+In May a Family may ask what it answered. With the site gone, only the lists that
+were downloaded can tell. An Administrator downloads them as XLSX; the help topic
+**After the campaign**, under **Files for questions later**, names each one, its
+filters and what it holds:
+
+- **Census changes** and **Ministry requests**, each at Stage **Every stage** and
+  once more at **History**;
+- **Pledges** and **Limitations** at **Every stage**;
+- **Additional information** at **History**, with **Include complete Staff workflow
+  history** ticked;
+- **Answers to your questions**, **Memberships to renew** at **Every status**, and
+  **Campaign Family directory** with **Include response columns** ticked, then once
+  more with **Response** at **Submitted**, which adds the Families that left.
+
+A review list opens at **To review**, which is empty once the work is done. Its file
+would then hold nothing. A list that the campaign doesn't use is greyed out or not
+in the menu.
+
+Put the files beside the archive, in the same restricted folder, and open each once
+from there. They hold names, addresses, telephone numbers and pledges.
 
 ### Next year's wording
 
@@ -268,6 +294,17 @@ and check that one.
    the way of another site on this server. Remove each one that it lists, by its
    name: `sudo docker network rm NAME`.
 
+5. **Tell the parish office what Families now see.** Whoever chooses a link in an
+   old email, or types the site's address, gets the browser's own message that the
+   site can't be reached. Pictures in those emails are gone too. Until now they were
+   told that the campaign is over. Put a line on the parish's own website, such as
+   whom to call with a question about their answers.
+
+**Don't point the old address at another page,** such as the parish's website. The
+links in the emails hold each Family's personal key, and the browser would send it
+to that page's server. Once next year's site has the address, it refuses an old
+link as one that it doesn't know.
+
 While the site is stopped, nobody may run its updater or installer on this
 server. The installer can turn automatic updates on again.
 
@@ -293,8 +330,10 @@ Leave the data where it is. The old site works only in its original folder.
 
 ## 5. Close the outside access
 
-Do this once you are sure that the site won't be started again. **Afterwards a
-started site can't let anybody sign in or send email** until it gets new keys.
+Do this once you are sure that the site won't be started again. If it was stopped
+early, that is **not before summer**, unless a key was exposed: until then a
+stopped site can still be started for a Family's question. **Afterwards a started site can't let anybody sign in or
+send email** until it gets new keys.
 The last backup can still be opened: that needs only the private backup key and
 the release's image.
 
@@ -347,6 +386,7 @@ Google's own pages, read on December 24, 2026:
 | The deployment YAML, the deployment ID, and the other notes | As long as the backup: a restore needs them |
 | The old data on the server | Until next year's campaign has finished (**not decided**) |
 | The starting file and the saved wording, with the names from **Users** | Until next year's site has it |
+| The [lists for later questions](#the-lists-for-later-questions) | Ask the Administrator |
 | Personal data elsewhere: reports that people downloaded or got by email, the sending mailbox's **Sent** mail, and the mailbox that got the Testing emails | Ask the Administrator |
 
 Nothing deletes these by itself. Once the site is stopped, the copies in
