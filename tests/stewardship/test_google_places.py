@@ -7,7 +7,7 @@ What the session and the limits are left with is in
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from time import monotonic, sleep
+from time import sleep
 from types import SimpleNamespace
 
 import pytest
@@ -226,7 +226,7 @@ def test_a_wait_that_is_broken_off_loses_no_place(monkeypatch, handed_over):
 
 
 def test_the_line_comes_back_after_a_minute(monkeypatch):
-    now = monotonic()
+    now = 1000  # whole: with decimals, 60 more can come out as less
     monkeypatch.setattr(google_places, "monotonic", lambda: now)
     assert [google_places.busy_line_due() for _ in range(3)] == [True, False, False]
     now += google_places.LOG_SECONDS
