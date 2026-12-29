@@ -2764,16 +2764,17 @@ entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card
 shows no number. These steps send no email. Preview and test email, here, as
 the setup's step and from Pause and resume mail, opens the email that the
-initial invitation's schedule sends, or a saved invitation while no schedule
-sends one ([#4185](https://github.com/epiphany40223/parishkit/issues/4185)).
+initial invitation's schedule sends, or the saved invitation that was written
+last while no schedule sends one
+([#4185](https://github.com/epiphany40223/parishkit/issues/4185)).
 It follows Pages and emails' availability. When people or settings changed
-since a test email that had
-counted, the card that leads to sending it again says so under its name:
+since a test email that had counted, the card that leads to sending it again
+says so under its name:
 Continue campaign setup when that is the step it opens, otherwise Preview
 and test email (#4020). With no current campaign there is no Next steps panel: the
 campaign panel offers Create the campaign or says why there is none.
 
-Home adds no query for its overview: every Next steps count is the menu's;
+Home adds no query for its overview, except as said below: every Next steps count is the menu's;
 the 24-hour count and the campaign Families with a response ride on the
 Responses statement; the days left are computed from the campaign's dates
 and the snapshot's clock; the failed-task line is one count where the list
@@ -2788,7 +2789,9 @@ the rest of Home's snapshot, as the
 that end too early (#4152) are one more, while the campaign is scheduled or
 active, or a draft near its start (#4170). Home no longer
 reads the unreachable-Family count or the off-site copy outcome. The
-invitation's email is read only for an Administrator in a Testing draft.
+invitation's email is found only for an Administrator in a Testing draft, from
+the applied settings; two more queries read their history when several
+invitations are saved and no schedule names one (#4189).
 
 Problems that need action (failed background tasks and the
 [System health](#system-health) problems, such as an overdue backup, a halted
@@ -8062,7 +8065,14 @@ live.
   [suggested report emails](../report-emails/spec.md#suggested-report-emails)
   that the same save adds when ticked (#2038). Like every schedule, they are shown in the browser's time
   ([dates and times](../ui-conventions/spec.md#dates-and-times)). Each sends
-  the first saved email of its mail type. A mail type with no saved email is
+  the saved email of its mail type that was written last, so a correction made
+  on a schedule since deleted, not the text it corrects
+  ([#4189](https://github.com/epiphany40223/parishkit/issues/4189)). An email
+  edited in place counts from its first text. Of the emails that one change
+  wrote, as a starting file's, the last invitation is taken, since a file holds a
+  corrected one after the text it corrects, and the first reminder. A reminder
+  added later as a last call is suggested too: nothing tells it from a
+  correction, and the page names the email before it is saved. A mail type with no saved email is
   left out, and so is the reminder when its day would not fall after the
   start date (a campaign of eight days or fewer); without an initial
   invitation email, or once the initial invitation's send time has passed,
