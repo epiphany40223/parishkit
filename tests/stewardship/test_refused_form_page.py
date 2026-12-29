@@ -181,8 +181,10 @@ FIXES = {
     ("admin", OTHER): "Use the button below to continue.",
     ("family", OLD): "If your form is open in another tab or window, continue "
     "there. If not, go to the sign-in page to start again.",
-    ("family", COOKIE): "Make sure your browser settings allow cookies for this "
-    "website, then go to the sign-in page to start again.",
+    ("family", COOKIE): "If you opened this page from an email app, open it in "
+    "your phone's own browser and enter your Family code there. Otherwise, "
+    "allow cookies for this website, then go to the sign-in page to start "
+    "again.",
     ("family", OTHER): "Go to the sign-in page to continue.",
 }
 # Words about the check itself, which no one is shown; only a missing cookie's

@@ -257,9 +257,13 @@ _REFUSED_FORMS = {
             "Make sure your browser settings allow cookies for this website, "
             "then open the page again."
         ),
+        # A mail app's own browser often has no cookie setting, so the Family
+        # is first sent to the phone's browser (#4286).
         _(
-            "Make sure your browser settings allow cookies for this website, "
-            "then go to the sign-in page to start again."
+            "If you opened this page from an email app, open it in your "
+            "phone's own browser and enter your Family code there. "
+            "Otherwise, allow cookies for this website, then go to the "
+            "sign-in page to start again."
         ),
     ),
     RefusedForm.OTHER: (
