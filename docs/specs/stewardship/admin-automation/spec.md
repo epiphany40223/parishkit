@@ -987,8 +987,9 @@ with its Acknowledge and Acknowledge all controls, is on the Automation
 access page, where the sessions it names can be revoked; Home, the Admin
 dashboard, shows each Administrator only the count, "N automation notices to
 acknowledge", linking that list
-([Home page](../admin-portal/spec.md#home-page)). "The dashboard" in the
-fixed alert texts below means that line and the list it opens.
+([Home page](../admin-portal/spec.md#home-page)). The alert texts below name
+Automation access, which the alert's link opens
+([#4195](https://github.com/epiphany40223/parishkit/issues/4195)).
 
 **Email and Slack** use the existing operational alert path rather than a new
 mail purpose. That path is bound in SQL to operational incidents: the outbox
@@ -998,7 +999,7 @@ from a closed list of incident kinds and has no place for a label. It sends
 to the Administrators of the active configuration and, when configured, to
 Slack. So four new incident kinds are added, each with fixed text naming no
 session, label or Family, which tells Administrators to review the
-automation notices on the dashboard:
+automation notices on Automation access:
 
 - `automation_approved`: "An automation session was approved";
 - `automation_irreversible`: "An automation session took an irreversible
@@ -1013,10 +1014,10 @@ later events in it count as occurrences with the routes' usual repeat notices,
 and the [maintenance task](#maintenance-task) resolves an episode after an hour
 without events, so the next event sends a new message. Resolving sends the
 routes' `resolved` notice, as for every incident that was sent; it is kept,
-because it tells Administrators the burst is over and that the dashboard holds
-the detail. `stewardship_ops_content_v1` therefore gets resolved-phase text
+because it tells Administrators the burst is over and where the detail is.
+`stewardship_ops_content_v2` therefore has resolved-phase text
 for the four kinds: "No further automation events of this kind in the last
-hour. Review the automation notices on the Admin dashboard if you have not
+hour. Review the automation notices on Automation access if you have not
 already." The command line
 observes these incidents as the web login, so the incident guard admits the
 web for these kinds. Delivery happens after commit and never blocks or undoes

@@ -155,7 +155,8 @@ DESCRIPTIONS = {
         "person submitting it does; the page's own entries say what changed."
     ),
     "automation_notices_acknowledged": _(
-        "An Administrator acknowledged automation notices on their own dashboard."
+        "An Administrator acknowledged automation notices on Automation access. "
+        "The other Administrators still see them."
     ),
     "admin_cmd_schedule_confirm": _(
         "An automation session confirmed a reviewed change to mail schedules "

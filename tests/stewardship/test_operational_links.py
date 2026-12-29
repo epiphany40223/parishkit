@@ -20,6 +20,7 @@ from parishkit.stewardship.jobs.delivery_metadata import (
 )
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TASK_STATES
 from parishkit.stewardship.jobs.operational_content import (
+    AUTOMATION_KINDS,
     NO_PAGE,
     PAGES,
     AlertPhase,
@@ -154,6 +155,102 @@ def test_only_the_failed_send_alert_names_trying_many_again_at_once():
             posted = of_kind(slack(), kind, phase=phase).message()["text"]
             assert (advice in render_alert(sent.alert).text) is told, kind
             assert (advice in posted) is told, kind
+
+
+def said(message, kind, phase):
+    """What an alert of ``kind`` says between its title and its facts, the same by
+    email and in Slack."""
+    alert = of_kind(message, kind, phase=phase).alert
+    text = render_alert(alert).text
+    assert text in replace(slack(), alert=alert).message()["text"]
+    return text.split("\n\n")[1]
+
+
+# The kinds with a text of their own since #4195, with the tile it names.
+LIKELY = {
+    IncidentKind.TASK_FAILED: None,
+    IncidentKind.SOURCE_REFRESH_FAILED: "source",
+    IncidentKind.SOURCE_STALE: "source",
+    IncidentKind.SOURCE_DESTRUCTIVE_CHANGE: "source",
+    IncidentKind.SOURCE_TENANT_MISMATCH: "source",
+    IncidentKind.BACKUP_RPO_BREACH: "backups",
+    IncidentKind.BACKUP_OFFSITE_FAILED: "backups",
+}
+
+
+@pytest.mark.parametrize("kind", list(IncidentKind))
+def test_an_alert_names_no_page_that_does_not_exist(kind):
+    """No page is called the operational log, and the automation notices are not on
+    Home (#4195)."""
+    for phase in AlertPhase:
+        if phase is not AlertPhase.ESCALATED:
+            words = said(mail(), kind, phase)
+            assert "operational log" not in words and "dashboard" not in words
+
+
+@pytest.mark.parametrize("kind", list(IncidentKind))
+def test_the_general_sentence_names_the_page_the_alert_links(kind):
+    """System logs only when that is the page, or when there is no link."""
+    page = PAGES.get(kind, ("System logs", ""))[0]
+    for phase, general in (
+        (AlertPhase.OPENED, f"Administrator attention is required. Open {page} for"),
+        (AlertPhase.RESOLVED, f"This condition has recovered. Open {page} if"),
+    ):
+        words = said(mail(), kind, phase)
+        if "Administrator attention" in words or "has recovered" in words:
+            assert words.startswith(general)
+
+
+@pytest.mark.parametrize("kind", list(LIKELY))
+def test_a_likely_alert_says_what_works_and_what_its_page_always_has(kind):
+    """The page it links, by name, and nothing that the page offers only at times."""
+    words = said(mail(), kind, AlertPhase.OPENED)
+    assert "This does not stop " in words or "The site keeps using the " in words
+    assert f"Open {PAGES[kind][0]}" in words and len(words) < 300
+    tile = LIKELY[kind]
+    if tile:
+        assert f"its {tile_name(tile)} tile says" in words
+    for button in ("Take a backup now", "Refresh now", "Accept this change once"):
+        assert button not in words
+    for link, panel in (
+        ("Refresh from ParishSoft", "source"),
+        ("Off-site backups (Google Drive)", "backups"),
+    ):
+        if link in words:
+            assert tile == panel
+            page = f"system-health-panel-{panel}.html"
+            assert link in (TEMPLATES / page).read_text(encoding="utf-8")
+
+
+def test_a_refresh_waits_until_the_families_emails_are_sent():
+    """As Help says of a failed or late refresh; the site may recover by itself."""
+    for kind in (IncidentKind.SOURCE_REFRESH_FAILED, IncidentKind.SOURCE_STALE):
+        words = said(mail(), kind, AlertPhase.OPENED)
+        assert "going out, look into it once they are sent" in words
+    topic = (
+        Path(navigation.__file__).parents[1] / "help/en/when-something-goes-wrong.md"
+    )
+    assert "Look into it once the emails are sent." in topic.read_text(encoding="utf-8")
+
+
+def test_the_off_site_alert_names_the_settings_own_button_and_never_a_recovery():
+    """Test access is on the page it names. The alert also ends without a copy."""
+    kind = IncidentKind.BACKUP_OFFSITE_FAILED
+    source = (TEMPLATES / "integration-settings.html").read_text(encoding="utf-8")
+    assert "Choose Test access there." in said(mail(), kind, AlertPhase.OPENED)
+    assert '{% translate "Test access" %}' in source
+    ended = said(mail(), kind, AlertPhase.RESOLVED)
+    assert "recovered" not in ended and "still waits for its copy" in ended
+
+
+def test_the_automation_alerts_name_the_page_that_lists_the_notices():
+    """Home only counts them (#1673)."""
+    for kind in AUTOMATION_KINDS:
+        name = PAGES[kind][0]
+        assert name == "Automation access"
+        for phase in (AlertPhase.OPENED, AlertPhase.RESOLVED):
+            words = said(mail(), kind, phase)
+            assert f"Review the automation notices on {name}" in words
 
 
 def test_a_failed_cleanup_links_the_step_that_can_retry_it():

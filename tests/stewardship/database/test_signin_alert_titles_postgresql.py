@@ -32,7 +32,7 @@ from parishkit.stewardship.jobs.outbox_dispatch import delivery_handler
 from parishkit.stewardship.jobs.outbox_models import OutboxRender
 from parishkit.stewardship.jobs.queues import WorkQueue
 
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, words_before_0297
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
 from .test_operational_fanout_postgresql import consume, schedule
@@ -164,6 +164,8 @@ def upgrade(monkeypatch):
     current = operational_content.TITLES
     with connection.cursor() as cursor:
         cursor.execute(EARLIER)
+    # Neither body has 0297's words, so Python has the older ones throughout.
+    monkeypatch.setattr(operational_content, "INSTRUCTIONS", words_before_0297()[0])
     monkeypatch.setattr(
         operational_content,
         "TITLES",

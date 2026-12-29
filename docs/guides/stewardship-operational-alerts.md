@@ -45,7 +45,7 @@ delivery, deployment or release is authorized by this increment.
 The Admin automation interface (ADM-11) adds four closed kinds, each opened
 at CRITICAL so the routes send it at once, with fixed text naming no
 session, label or Family that points Administrators to the automation
-notices on the Admin dashboard:
+notices on Automation access:
 
 - `automation_approved`: an automation session was approved;
 - `automation_irreversible`: a session took an irreversible action
@@ -73,6 +73,9 @@ has the rules. For operators:
 - `PAGES` in `jobs/operational_content.py` holds each kind's page, which must
   show the problem in the state the site is in when the alert goes out. A new
   kind must be added there, or to `NO_PAGE`; a test fails otherwise.
+- The words of an alert must fit that page, and a change of them needs a
+  migration that changes the database's copy of them too
+  ([rules](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)).
 - The site's address is the deployment's `public_origin`, which every role
   records as `STEWARDSHIP_PUBLIC_ORIGIN`. If it is missing or unusable, the
   alert goes out without the line.

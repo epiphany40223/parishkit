@@ -4313,6 +4313,29 @@ refuses or repeats an alert. The link is added when the message is built for
 sending, so the copy kept in the database, which SQL compares byte for byte,
 has none.
 
+**An alert's words fit the page it links**
+([#4195](https://github.com/epiphany40223/parishkit/issues/4195)). The kinds a
+parish is likely to get have a text of their own (`INSTRUCTIONS`): what still
+works, and what to do on that page. It must be true in every state of the page,
+so it names a control only if the page always offers it. The one exception is a
+[restore review](../../../guides/stewardship-operational-alerts.md#the-link-in-each-alert):
+alerts go out, but some of their pages don't open until it is released. A
+ParishSoft refresh that failed or is late waits until the emails to Families are
+sent, so its alert says so. Any other kind says
+"Administrator attention is required. Open … for details.", and at its end "This
+condition has recovered. Open … if follow-up is needed.", with the page's name.
+`web_unhealthy`, which has no link, names System logs at its end.
+
+**A change of words never holds up an alert.** The outbox takes an alert only
+with the text that SQL makes of it. An alert recorded or queued before an upgrade
+is rendered again when it is sent, so it goes out with the new words. A release
+never runs on another release's schema: every service checks that when it starts,
+and after a migration the way back is a
+[database restore](../../../guides/stewardship-deployment-runbook.md#rollback).
+As a second safeguard, `stewardship_ops_render_matches_v1` also takes the texts
+that frozen migration `0297_alert_words.sql` replaced, for the same notice and facts.
+Slack messages are not compared.
+
 **The mail alert** (`mail_provider_unavailable`) has one text for every cause
 ([#3791](https://github.com/epiphany40223/parishkit/issues/3791)): "Email
 sending failed", then "Email to Families may have stopped. Open System health:

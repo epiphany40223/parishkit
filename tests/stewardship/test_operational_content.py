@@ -174,7 +174,7 @@ def test_kinds_the_log_cannot_explain_carry_their_own_instruction(alert, kind):
     """The backup key and retention alerts say what to do in the message itself."""
     body = render_alert(replace(alert, kind=kind))
     assert INSTRUCTIONS[kind] in body.text
-    assert "Review the operational log for details" not in body.text
+    assert "Administrator attention is required" not in body.text
     resolved = render_alert(replace(alert, kind=kind, phase=AlertPhase.RESOLVED))
     if kind in RESOLVED_INSTRUCTIONS:
         # Two quiet days are not a recovery: nobody has confirmed the key.

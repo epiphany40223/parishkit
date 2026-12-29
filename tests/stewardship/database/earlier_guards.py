@@ -79,6 +79,59 @@ def definition_before(number, name):
     raise AssertionError(f"{name} is defined nowhere before {number}")
 
 
+def words_before_0297():
+    """The alerts' INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before 0297
+    (#4195) has them, for a test in which that release's code makes the alerts, or
+    SQL has its words. Its general sentences stand under each kind that used them."""
+    from parishkit.stewardship.jobs.operational_content import (
+        AUTOMATION_KINDS,
+        INSTRUCTIONS,
+        RESOLVED_INSTRUCTIONS,
+        IncidentKind,
+    )
+
+    # A later migration that changes an alert's words must put the older ones
+    # here too: what is not named below is taken from today's words.
+    given = (  # The kinds that 0297 gave a text of their own as they open.
+        IncidentKind.TASK_FAILED,
+        IncidentKind.SOURCE_REFRESH_FAILED,
+        IncidentKind.SOURCE_STALE,
+        IncidentKind.SOURCE_DESTRUCTIVE_CHANGE,
+        IncidentKind.SOURCE_TENANT_MISMATCH,
+        IncidentKind.BACKUP_RPO_BREACH,
+        IncidentKind.BACKUP_OFFSITE_FAILED,
+    )
+
+    def older(words, general, automation):
+        """One phase's words by kind."""
+        return (
+            dict.fromkeys(IncidentKind, general)
+            | words
+            | dict.fromkeys(AUTOMATION_KINDS, automation)
+        )
+
+    opened = "Administrator attention is required. "
+    opened += "Review the operational log for details."
+    resolved = "This condition has recovered. "
+    resolved += "Review the operational log if follow-up is needed."
+    return (
+        older(
+            INSTRUCTIONS,
+            opened,
+            "Review the automation notices on the Admin dashboard. They name the "
+            "automation session and what it did.",
+        )
+        | dict.fromkeys(given, opened),
+        older(
+            RESOLVED_INSTRUCTIONS,
+            resolved,
+            "No further automation events of this kind in the last hour. Review the "
+            "automation notices on the Admin dashboard if you have not already.",
+        )
+        | {IncidentKind.BACKUP_OFFSITE_FAILED: resolved},
+    )
+
+
 def newest_kinds():
     """The statements that install the newest frozen file's list of incident
     kinds, for a test that put an older list back without rolling back."""

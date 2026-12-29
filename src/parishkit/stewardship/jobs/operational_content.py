@@ -48,7 +48,7 @@ class IncidentKind(StrEnum):
     PURGE_INCONSISTENCY = "purge_inconsistency"
     PURGE_CLEANUP_FAILED = "purge_cleanup_failed"
     # Admin automation sessions (ADM-11): fixed text naming no session, label
-    # or Family; the detail is in the automation notices on the dashboard.
+    # or Family; the detail is in the notices on Automation access.
     AUTOMATION_APPROVED = "automation_approved"
     AUTOMATION_IRREVERSIBLE = "automation_irreversible"
     AUTOMATION_POLICY_CHANGE = "automation_policy_change"
@@ -210,12 +210,12 @@ AUTOMATION_KINDS = (
     IncidentKind.AUTOMATION_REFUSED,
 )
 _AUTOMATION_INSTRUCTION = (
-    "Review the automation notices on the Admin dashboard. They name the "
+    "Review the automation notices on Automation access. They name the "
     "automation session and what it did."
 )
 _AUTOMATION_RESOLVED = gettext_noop(
     "No further automation events of this kind in the last hour. Review the "
-    "automation notices on the Admin dashboard if you have not already."
+    "automation notices on Automation access if you have not already."
 )
 _UPDATE_RESOLVED = gettext_noop(
     "The server no longer reports this problem. The last line of Home shows "
@@ -229,9 +229,12 @@ _QUIET_RESOLVED = gettext_noop(
 )
 
 
-# What to do, for kinds where the operational log alone cannot say it (the
-# evidence is outside the log, or the fix is the operator's). Mirrored word for
-# word in stewardship_ops_content_v2; other kinds use the generic sentence.
+# What still works and what to do on the page the alert links (``PAGES``), for
+# the kinds a parish is likely to get and those whose page alone cannot say it.
+# Each is true in every state the page can be in when it is read, so it names
+# only what is always there. Mirrored word for word in
+# stewardship_ops_content_v2; other kinds use the general sentence, which names
+# the page (``render_alert``).
 INSTRUCTIONS = MappingProxyType(
     {
         IncidentKind.BACKUP_KEY_CHANGED: (
@@ -241,6 +244,57 @@ INSTRUCTIONS = MappingProxyType(
             "with the kept private key. Ask the operator to open the "
             "newest backup with each kept copy of the private key, as the "
             "backup runbook describes."
+        ),
+        # Its page says that the cause is in System logs, and has Retry only for
+        # some tasks (#4195).
+        IncidentKind.TASK_FAILED: (
+            "This does not stop the Family form: the work is done behind the scenes, "
+            "such as updating the report figures. Open Background work, which lists "
+            "the failed tasks, newest first. The page of the task says where to find "
+            "the cause. If it has no Retry button, ask your server operator."
+        ),
+        # "May": a refused key fails again, and unusable settings plan no refresh.
+        # Families' emails come first, as Help says.
+        IncidentKind.SOURCE_REFRESH_FAILED: (
+            "The site keeps using the ParishSoft data it already has, and the next "
+            "scheduled refresh may put this right. If emails to Families are going "
+            "out, look into it once they are sent. Open System health: its "
+            "ParishSoft refresh tile says what is known, and links what to do next."
+        ),
+        IncidentKind.SOURCE_STALE: (
+            "The site keeps using the ParishSoft data it already has, without the "
+            "changes made there since. If emails to Families are going out, look "
+            "into it once they are sent. Open System health: its ParishSoft refresh "
+            "tile says how old the data is, and links Refresh from ParishSoft."
+        ),
+        IncidentKind.SOURCE_DESTRUCTIVE_CHANGE: (
+            "Nothing was removed: a ParishSoft refresh would have removed too much, "
+            "so it was refused. Later ones are refused too until this is settled. "
+            "The site keeps using the data it already has. Open System health: its "
+            "ParishSoft refresh tile says what to do."
+        ),
+        # "Or settings": it also opens when the settings name an organization other
+        # than the loaded data's, and then no refresh runs at all.
+        IncidentKind.SOURCE_TENANT_MISMATCH: (
+            "The ParishSoft key or settings no longer match the organization of this "
+            "site, so no new data is loaded. The site keeps using the data it already "
+            "has. Check with the parish before you change anything. Open System "
+            "health: its ParishSoft refresh tile says more."
+        ),
+        # It does not name Take a backup now, which is greyed while a request
+        # waits and cannot help when the server does not look for requests.
+        IncidentKind.BACKUP_RPO_BREACH: (
+            "This does not stop the site, but its newest changes are in no backup. "
+            "Ask your server operator to check the backup schedule. Open System "
+            "health: its Backups tile says when the last backup finished, if any "
+            "has."
+        ),
+        IncidentKind.BACKUP_OFFSITE_FAILED: (
+            "This does not stop the backups on the server, but at least one recent "
+            "backup has no off-site copy. Open System health: its Backups tile says "
+            "what is known, and links the settings, Off-site backups (Google "
+            "Drive). Choose Test access there. If it passes, ask your server "
+            "operator."
         ),
         # True of every cause (#3791): "may", since the fault of a leader email
         # or a security notice stops no email to Families.
@@ -371,6 +425,12 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "The mail service answers, but email to Families may still be "
             "stopped. Open System health: its Mail tile says whether it is, "
             "and what to do."
+        ),
+        # Never "recovered": it also ends when a newer backup waits for its copy, or
+        # copies are turned off (backup_health.offsite_failing).
+        IncidentKind.BACKUP_OFFSITE_FAILED: gettext_noop(
+            "A copy was made, the newest backup still waits for its copy, or off-site "
+            "copies were turned off. Open System health: its Backups tile says which."
         ),
         # It can also end by an acknowledgement or a day's quiet, so it never
         # says the Family got through.
@@ -628,17 +688,18 @@ def render_alert(alert):
     title = UPDATE_DOWN_TITLE if down else TITLES[alert.kind]
     status = "RESOLVED" if alert.phase is AlertPhase.RESOLVED else alert.level.value
     subject = f"[{alert.mode.value.upper()}] {status}: {title}"
+    # The page the alert's link opens. One without a link, once the site answers
+    # again, has its entry in System logs.
+    page, _ = PAGES.get(alert.kind, _LOGS)
     instruction = (
         RESOLVED_INSTRUCTIONS.get(
             alert.kind,
-            "This condition has recovered. "
-            "Review the operational log if follow-up is needed.",
+            f"This condition has recovered. Open {page} if follow-up is needed.",
         )
         if alert.phase is AlertPhase.RESOLVED
         else INSTRUCTIONS.get(
             alert.kind,
-            "Administrator attention is required. "
-            "Review the operational log for details.",
+            f"Administrator attention is required. Open {page} for details.",
         )
     )
     if down:
