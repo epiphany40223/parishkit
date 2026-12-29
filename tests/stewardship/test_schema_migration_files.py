@@ -920,6 +920,9 @@ FROZEN = {
     "0295_clock_alert.sql": (
         "40025a90b9d16bb8fc9f3b8ab8ed8c018e3acbfe29b7a71576f5efb88e84996d"
     ),
+    "0296_family_test_counts.sql": (
+        "fe5b1031f1786b0d55af76ffdfeb8d0740cb9041f6d3445e3a636a70836d3a45"
+    ),
 }
 
 

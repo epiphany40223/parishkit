@@ -332,7 +332,7 @@ def test_an_upgraded_site_opens_the_form_after_one_scheduler_pass(
     assert b"The Testing campaign is being prepared" in page.content
     page = review(browser, path, [1])
     assert not page.context["epoch_ready"] and page.context["confirm"] is None
-    assert b"The scheduler makes it within a few minutes" in page.content
+    assert b"The site is still getting this campaign ready for tests" in page.content
     scheduler_passes(harness, monkeypatch, passes=1)
     with web_login():
         page = browser.get(path)

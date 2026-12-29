@@ -264,6 +264,11 @@ def test_pause_is_atomic_exact_and_keeps_delivery_payload(
         with web_login():
             page = item.browser.get(test_path)
             assert page.status_code == 200, page.content
+            # A paused live campaign's one test is the made-up Family's (#4168).
+            assert page.context["go_live"] is None
+            assert b">Send a sample test</h2>" in page.content
+            assert b"tests never use a real Family." in page.content
+            assert b"Choose Families to try" not in page.content
             token = page.context["form"]["preview_token"].value()
             assert (
                 post(

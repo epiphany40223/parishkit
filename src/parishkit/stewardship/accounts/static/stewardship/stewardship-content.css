@@ -34,6 +34,8 @@
 /* A form drawn as a panel (the page and email editor's) starts at its
    panel's room: its hidden fields take none. */
 .content-page form.panel > input[type=hidden] + :not(input[type=hidden]) { margin-top: 0; }
+/* The test's button and the list of tests stand apart from what is above them. */
+.content-page :is(#campaign-test-send, #campaign-tests) { margin-top: var(--s4); }
 /* Send sample test's status line (#3227): its sentence wraps onto a second
    line on a phone, so it reserves two there, and filling it or changing it
    from pending to settled moves nothing below it (UI-R-011). */

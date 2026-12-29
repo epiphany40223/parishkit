@@ -49,7 +49,7 @@ from .admin_caller import AdminCaller
 from .admin_editing import editable_configuration, principal
 from .authentication import runtime
 from .campaign_forms import MINISTRIES_MISSING
-from .campaign_wizard import SAMPLE_CHANGED, mail_test_words
+from .campaign_wizard import TEST_CHANGED, mail_test_words
 from .content_forms import EMAIL_LABELS, sample_render
 from .content_tabs import catalog_url
 from .email_order import creation_order
@@ -133,11 +133,11 @@ PROBLEMS = {
         "Testing records were made after the Testing data was deleted. Stop "
         "go-live, then start it again, so they are deleted too."
     ),
-    # Confirm Production (#4026): no sample can be sent while going live.
+    # Confirm Production (#4026): no test can be sent while going live.
     "go_live_settings_changed": _(
         "The campaign, its emails or the email account changed after go-live "
-        "started, so the sample test no longer shows what goes out. Stop "
-        "go-live, send a new sample test, then start go-live again. If only the "
+        "started, so the test email no longer shows what goes out. Stop "
+        "go-live, send a new test email, then start go-live again. If only the "
         "email account or its addresses changed, you can put them back instead."
     ),
     "configuration_pending": _("Wait for the pending configuration change to finish."),
@@ -153,17 +153,16 @@ PROBLEMS = {
         "sent”: its Family code or link is only inside markup that sending "
         "removes."
     ),
-    # The test Go live needs is Preview and test email's sample test, never
-    # a chosen-Family test of real Families (#3227 D14, which worded it so
-    # a campaign leader picks the right one). A test of unsaved text from a
-    # scheduled email's page (#446) counts as a test of the email it started
-    # from; any later save changes the configuration, so a new test is
-    # needed then.
+    # The test Go live needs is the one Preview and test email offers: the
+    # email as real Families get it, sent to the Testing recipient (#4168). A
+    # test of unsaved text from a scheduled email's page (#446) counts as a
+    # test of the email it started from; any later save changes the
+    # configuration, so a new test is needed then.
     "family_test_mail_required": _(
-        "Send a sample test of an invitation or reminder, after your last "
-        "change. Only the sample test counts; emails sent to real Families "
-        "while testing don't. A sample test sent from a scheduled email's "
-        "page counts too."
+        "Send yourself a test email of an invitation or reminder, after your "
+        "last change or since you stopped go-live: choose a real Family, and its "
+        "email comes to the Testing recipient, never to the Family. A test sent "
+        "from a scheduled email's page counts too."
     ),
     "family_test_mail_pending": _("Wait for the pending Family email test to finish."),
     "campaign_closed": _("The campaign closing instant has passed. Review its dates."),
@@ -454,7 +453,7 @@ def _problems(preview, *, going_live=False):
         text = PROBLEMS[code]
         if code == "family_test_mail_required":
             if preview.mail_test_changed:
-                text = SAMPLE_CHANGED
+                text = TEST_CHANGED
             links = [
                 (
                     reverse("admin:campaign_mail", args=[template]),

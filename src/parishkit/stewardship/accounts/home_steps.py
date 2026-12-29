@@ -29,7 +29,7 @@ from parishkit.stewardship.pipeline import Stage
 
 from .admin_context import count_words
 from .admin_navigation import CLOSED_STATES, PAGES
-from .campaign_wizard import SAMPLE_CHANGED
+from .campaign_wizard import TEST_CHANGED
 
 # The spec's table, by state: menu entry names in order. Some names
 # are not plain menu entries: ``campaign_mail`` is Preview and test email
@@ -186,7 +186,7 @@ def next_steps(
     chrome's count of emails that may not have arrived, and ``setup_next``
     the Campaign setup stepper's first step not done yet (or None), which
     leads the Testing list as Continue campaign setup. ``resend`` says that
-    something changed since the sample test (#4020): the card that leads to
+    something changed since the test email (#4020): the card that leads to
     sending it again says so, once.
     """
     if state == "testing_paused":
@@ -199,7 +199,7 @@ def next_steps(
             resend=resend,
         )
     steps = []
-    why = str(SAMPLE_CHANGED) if resend else None
+    why = str(TEST_CHANGED) if resend else None
     if setup_next is not None and state == "testing":
         # The Campaign setup stepper's way back in (#1404): Leave campaign
         # setup opens Home, which offers the first step not done yet.
@@ -397,7 +397,7 @@ def home(context):
         test_email=dashboard.get("test_email"),
         mail_unknown=chrome.get("delivery_unknown"),
         setup_next=setup_next,
-        resend=dashboard.get("sample_resend", False),
+        resend=dashboard.get("test_resend", False),
     )
 
 

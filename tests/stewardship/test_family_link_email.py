@@ -94,6 +94,8 @@ def test_the_review_names_the_family_and_the_address_it_goes_to():
     ) in text
     assert "The Family code in it is real and keeps working after go-live" in text
     assert "sign-in code" not in text
+    # It is the test that going live needs, like any other (#4168).
+    assert "Once delivered, it counts as the test that going live needs" in text
     assert 'data-review-accept="Send 1 test email"' in text
     assert 'data-review-done="Test email requested at {time}. Look in the ' in text
     assert 'data-pk-confirm="privileged"' in text

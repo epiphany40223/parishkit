@@ -206,34 +206,81 @@ def test_a_pending_campaign_test_names_its_reason_on_send():
 FAMILIES = "/admin/campaign/content/test/1/families/"
 
 
-def test_try_as_real_families_is_hidden_unavailable_or_offered():
-    """Try it as real Families (#3227 D5): hidden when the email can never
-    be tried that way (UI-R-014), and then the sample test's panel has no
-    number; shown with Choose Families to try unavailable, its reason as
-    its description, while that is blocked for now (UI-R-013); otherwise
-    Choose Families to try links the chosen-Families page."""
-    hidden = mail_page(False)
-    assert "Try it as real Families" not in hidden
-    assert "Choose Families to try" not in hidden
-    assert ">Send a sample test</h2>" in hidden
+def testing_page(**context):
+    """The page in a Testing draft, for an invitation that a schedule sends."""
+    return mail_page(
+        context.pop("pending", False),
+        **{"go_live": "needed", "noun": "invitation", "families_url": FAMILIES}
+        | {"test_variant": "primary"}
+        | context,
+    )
+
+
+def test_testing_offers_one_test_with_real_families():
+    """Send yourself a test (#4168) says where the emails go and links the page that
+    sends them; there is no sample test beside it and no form to post."""
+    html = testing_page()
+    assert ">Send yourself a test</h2>" in html
+    assert re.search(rf'<a [^>]*href="{FAMILIES}"[^>]*>Choose Families to try', html)
+    assert "testing@example.org</strong>, never to the Family." in html
+    assert "campaign-test-unavailable" not in html
+    assert "sample test" not in html.lower() and "<form" not in html
+    # A live campaign (paused) has the sample test alone.
+    live = mail_page(False)
+    assert ">Send a sample test</h2>" in live and "Choose Families" not in live
+    assert "A live campaign&#x27;s tests never use a real Family." in live or (
+        "A live campaign's tests never use a real Family." in live
+    )
+
+
+def test_a_test_that_cannot_be_sent_yet_says_why():
+    """Choose Families to try stays in its place, unavailable but focusable, with its
+    reason as its description (UI-R-013), also when the reason is not known."""
     reason = "This campaign's Family links are not made yet."
-    waiting = mail_page(False, families_url=FAMILIES, families_reason=reason)
-    assert ">1. Send a sample test</h2>" in waiting
-    assert "2. Try it as real Families" in waiting
-    (button,) = re.findall(r"<button[^>]*>(?=Choose Families to try)", waiting)
-    # Unavailable but focusable, so its reason is reached (UI-R-013).
-    assert 'aria-disabled="true"' in button and " disabled" not in button
-    assert 'aria-describedby="campaign-families-unavailable"' in button
-    assert f'id="campaign-families-unavailable">{reason}</p>' in waiting.replace(
+    for values, words in (
+        ({"families_reason": reason}, reason),
+        ({"families_url": None}, "couldn't be read"),
+    ):
+        html = testing_page(**values).replace("&#x27;", "'")
+        (button,) = re.findall(r"<button[^>]*>(?=Choose Families to try)", html)
+        assert 'aria-disabled="true"' in button and " disabled" not in button
+        assert 'aria-describedby="campaign-test-unavailable"' in button
+        assert (
+            words in html.split('id="campaign-test-unavailable">')[1].split("</p>")[0]
+        )
+        assert f'href="{FAMILIES}"' not in html
+
+
+def test_the_test_is_the_primary_action_until_one_counts():
+    """Then Campaign setup's Continue is (UI-R-020)."""
+
+    def classes(html):
+        """The classes of Choose Families to try."""
+        return re.search(r'<a [^>]*class="([^"]*)"[^>]*>Choose Families to try', html)[
+            1
+        ].split()
+
+    assert "button-secondary" not in classes(testing_page())
+    assert "button-secondary" in classes(
+        testing_page(go_live="done", test_variant="secondary")
+    )
+
+
+def test_an_email_with_no_test_of_its_own_says_how_to_see_it():
+    """The confirmation email arrives after a Family's form is filled in; another
+    email that no schedule sends leads to the schedules. Neither has a badge."""
+    html = testing_page(go_live="other", confirmation=True, noun="confirmation email")
+    assert ">See it arrive</h2>" in html
+    assert "Fill in a Family's form while the campaign is in Testing" in html.replace(
         "&#x27;", "'"
     )
-    assert f'href="{FAMILIES}"' not in waiting
-    # The plural is a whole word from the view, never noun + "s".
-    plural = mail_page(False, families_url=FAMILIES, nouns="reminders")
-    assert "real Families' own reminders, with" in plural
-    offered = mail_page(False, families_url=FAMILIES)
-    assert re.search(rf'<a [^>]*href="{FAMILIES}"[^>]*>Choose Families to try', offered)
-    assert "campaign-families-unavailable" not in offered
+    assert "testing@example.org</strong>, never to the Family." in html
+    other = testing_page(go_live="other", noun="reminder")
+    assert ">No test yet</h2>" in other and "Dates and mail schedules" in other
+    for page_html in (html, other):
+        assert "Choose Families to try" not in page_html
+        assert "Needed to go live" not in page_html
+        assert "sample test" not in page_html.lower() and "<form" not in page_html
 
 
 @pytest.mark.parametrize(
@@ -241,52 +288,102 @@ def test_try_as_real_families_is_hidden_unavailable_or_offered():
     [
         ("needed", ("badge-warning", "Needed to go live")),
         ("done", ("badge-success", "Done for go-live")),
-        ("other", ("badge-neutral", "Doesn't count for go-live")),
         (None, None),
     ],
 )
-def test_the_sample_test_panel_says_what_go_live_needs(go_live, badge):
-    """The sample test's header badge (#3227 D4, UI-R-022): a word, an icon
-    and a colour, in a Testing draft only (go_live None is any other)."""
-    html = mail_page(False, go_live=go_live)
-    region = html[html.index('id="campaign-test-go-live"') :]
-    region = region[: region.index("</div>")]
+def test_the_test_panel_says_what_go_live_needs(go_live, badge):
+    """The test's header badge (#3227 D4, UI-R-022): a word, an icon and a colour,
+    in a Testing draft only (go_live None is any other); and the Families page has
+    the same badge and the same words about what counts (#4168)."""
+    rule = "Go live needs one of these tests, sent last of all"
+    html = testing_page(go_live=go_live)
     if badge is None:
-        assert "badge" not in region
+        assert "campaign-test-go-live" not in html and rule not in html
         assert "until you go live" not in html
         return
     kind, words = badge
-    assert f'class="badge {kind}"><svg class="icon"' in region and words in region
+    region = html[html.index('id="campaign-test-go-live"') :]
+    region = region[: region.index("</div>")]
+    families = family_page(go_live=go_live)
+    heading = families[families.index('id="family-tests-heading"') :]
+    for shown in (region, heading[: heading.index("</div>")]):
+        assert f'class="badge {kind}"><svg class="icon"' in shown and words in shown
+    assert rule in html and rule in families
     assert "until you go live" in html
 
 
-def test_each_sample_test_says_whether_it_counts():
-    """Each sample test reads its time, its state badge and, in a Testing
-    draft, whether it counts for go-live (#3227 D4)."""
+def test_each_test_says_whether_it_counts():
+    """Each test reads its Family, its state badge, its time and, once accepted,
+    whether it counts for go-live; an earlier sample is a made-up Family's."""
     from datetime import UTC, datetime
 
     at = datetime(2054, 10, 1, 14, 42, tzinfo=UTC)
+    sent = {"badge": "accepted", "label": "Delivered", "created_at": at}
+    real = sent | {"family": True, "name": "Example, Anna", "duid": 7}
     items = [
-        {"state": "accepted", "label": "Delivered", "created_at": at, "counts": True},
-        {"state": "accepted", "label": "Delivered", "created_at": at, "why": "changed"},
-        {"state": "accepted", "label": "Delivered", "created_at": at, "why": "other"},
-        {"state": "queued", "label": "Still sending", "created_at": at},
+        real | {"counts": True, "email": "reminder of November 3, 2026"},
+        real | {"why": "changed"},
+        sent | {"why": "other"},
+        real | {"badge": "queued", "label": "Still sending"},
+        real | {"badge": "delivery_unknown", "label": "Not sure", "help": "unknown"},
+        sent
+        | {"badge": "delivery_unknown", "label": "Not sure", "help": "sample_unknown"},
     ]
-    html = mail_page(False, go_live="done", items=items, latest=items[0])
+    html = testing_page(
+        go_live="done", tested="reminder of November 3, 2026", items=items
+    ).replace("&#x27;", "'")
     lines = re.findall(r"<li>(.*?)</li>", html, re.S)
-    assert "Counts for go-live." in lines[0] and "badge-success" in lines[0]
+    assert "Example, Anna" in lines[0] and "badge-success" in lines[0]
+    assert "Counts for go-live." in lines[0]
     assert "Doesn't count: sent before your last change." in lines[1]
+    assert "Sample test with a made-up Family" in lines[2]
     assert "Doesn't count: no invitation or reminder sends its email." in lines[2]
     assert 'class="spinner"' in lines[3] and "count" not in lines[3]
-    status = status_line(html)
-    assert status.startswith("<span>Requested&nbsp;<time")
-    assert status.endswith("</time>: delivered to the mail service.</span>")
+    assert "so it doesn't count yet" in lines[4]
+    assert "record on Sent mail whether it arrived</a>" in lines[4]
+    # A sample isn't on Sent mail, so its line doesn't lead there.
+    assert "send a new test" in lines[5] and "Sent mail" not in lines[5]
+    # Each names the email it tried, since one test is enough for all of them.
+    assert "Reminder of November 3, 2026, requested <time" in lines[0]
+    assert "tested with the reminder of November 3, 2026" in html
+
+
+def test_a_sample_that_did_not_end_well_says_what_to_do(monkeypatch):
+    """Sent mail lists no sample, so its own line says to send a new test (#4168)."""
+    from parishkit.stewardship.accounts import campaign_mail_views as views
+
+    items = [
+        {"state": state, "created_at": number}
+        for number, state in enumerate(("accepted", "delivery_unknown", "not_sent"))
+    ]
+    monkeypatch.setattr(
+        views,
+        "recent_tests",
+        lambda *given: {"items": items, "pending": False, "unknown": True},
+    )
+    monkeypatch.setattr(views, "recent_tickets", lambda *given: [])
+    preview = Value(go_live_templates=frozenset(), row=Value(configuration=None))
+    listed = views._tests(preview, UUID(int=1))["items"]
+    assert [item["help"] for item in listed] == [
+        "sample_failed",
+        "sample_unknown",
+        None,
+    ]
+
+
+def test_a_live_campaigns_sample_says_how_it_stands():
+    """Send sample test's status line, in every state the newest can have."""
+    from datetime import UTC, datetime
+
+    at = datetime(2054, 10, 1, 14, 42, tzinfo=UTC)
     for state, words in (
+        ("accepted", "delivered to the mail service."),
         ("delivery_unknown", "not sure it arrived."),
         ("not_sent", "failed, not sent."),
         ("cancelled", "cancelled, not sent."),
     ):
-        settled = mail_page(False, latest=items[0] | {"state": state})
+        settled = mail_page(False, latest={"state": state, "created_at": at})
+        assert status_line(settled).startswith("<span>Requested&nbsp;<time")
         assert status_line(settled).endswith(f"</time>: {words}</span>")
 
 
@@ -306,7 +403,7 @@ def preview(*, epoch=True, links=True, held=False, eligible=(True,), available=1
     [
         (
             preview(epoch=False, links=False, held=True, eligible=(False,)),
-            "This campaign's Testing rehearsal has not started yet",
+            "The site is still getting this campaign ready for tests",
         ),
         (
             preview(links=False, held=True, eligible=(False,)),
@@ -316,7 +413,7 @@ def preview(*, epoch=True, links=True, held=False, eligible=(True,), available=1
         # Nothing chosen yet (#3227 D7): choose first, unless no test could
         # be sent anyway (the reasons above come first).
         (preview(eligible=()), "Choose at least one Family first."),
-        (preview(epoch=False, eligible=()), "This campaign's Testing rehearsal"),
+        (preview(epoch=False, eligible=()), "The site is still getting"),
         # A Family that can't be tried holds the whole send (D16).
         (
             preview(eligible=(True, False), available=1),
@@ -408,19 +505,13 @@ def test_family_tests_help_lines_are_whole_sentences():
         for badge in ("unknown", "waiting", "failed", "stuck", "unmade")
     ]
     html = family_page(
-        sample_url="/sample",
         sent={"count": 3, "key": "k", "revision": "r"},
         items=items,
     )
     unsure = f"{deliveries}?state=delivery_unknown&amp;mode=testing"
-    lead = (
-        "This does not count for go-live: that needs the "
-        '<a href="/sample">sample test</a>.'
-    )
-    assert lead in family_page(sample_url="/sample")
     for sentence in (
-        "The mail service didn't confirm it. Look in the inbox first; if it "
-        f'isn\'t there, <a href="{unsure}">settle it on Sent mail</a>.',
+        "The mail service didn't confirm it, so it doesn't count yet. Look in the "
+        f'inbox, then <a href="{unsure}">record on Sent mail whether it arrived</a>.',
         "An earlier email to this Family is marked “Not sure it arrived”. "
         f'<a href="{unsure}">Settle it on Sent mail</a>; this test is sent then.',
         f'It wasn\'t sent. See why on <a href="{deliveries}?mode=testing">'
@@ -448,11 +539,12 @@ def test_family_tests_without_links_say_to_refresh_and_link_it():
     assert "Refresh from ParishSoft" in notice
     # Without the rehearsal only its own notice shows.
     html = family_page(epoch_ready=False, links_ready=False)
-    assert "rehearsal has not started yet" in html and words not in html
+    assert "getting this campaign ready for tests" in html and words not in html
     # While go-live runs, no rehearsal is promised (#3170).
     html = family_page(epoch_ready=False, go_live_running=True)
     assert "Go-live is in progress, so no Family test can be sent." in html
-    assert "within a few minutes" not in html
+    assert "choose Stop go-live on the Go live page first" in html
+    assert "ready for tests" not in html
 
 
 class Records(list):

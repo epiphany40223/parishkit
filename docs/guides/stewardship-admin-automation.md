@@ -593,11 +593,14 @@ reports.
 
 ## Sample test emails
 
-**Preview and test email** and its **Send sample test**
-(`campaign_mail`, for one email revision) send one fictional message, only
-to the Testing recipient, never to a Family. The page signs its preview
-into the send form's hidden `preview_token`, so posting that form sends
-what the page showed. Read and post it with `--out` from a full-scope
+**Preview and test email** (`campaign_mail`, for one email revision) shows the
+email. While a live campaign's mail is paused, its **Send sample test** sends
+one fictional message, only to the Testing recipient, never to a Family. In
+Testing the page has no such form, and posting to it is refused
+(`not_available`): send a [chosen-Family test](#chosen-family-tests) instead
+([#4168](https://github.com/epiphany40223/parishkit/issues/4168)).
+The page signs its preview into the send form's hidden `preview_token`, so
+posting that form sends what the page showed. Read and post it with `--out` from a full-scope
 session; `test sample-preview` and `test sample` are retired
 ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
@@ -619,10 +622,10 @@ chosen Families before
 [#3227](https://github.com/epiphany40223/parishkit/issues/3227)) renders the current
 Testing draft's invitation or reminder for up to ten real Families, with
 their real codes and links, and sends it only to the Testing recipient,
-never to the Families. Its check form (`preview`) takes the DUIDs, one
-field of up to ten separated by spaces (on the page it is the hidden list
-Add a Family and Remove keep), and draws each Family's status; the send
-form (`confirm`) takes only the signed review the check drew (there is no
+never to the Families. It is the test that going live needs. Its check form
+(`preview`) takes the DUIDs, one field of up to ten separated by spaces (on
+the page it is the hidden list Add a Family and Remove keep), and draws each
+Family's status; the send form (`confirm`) takes only the signed review the check drew (there is no
 acknowledgement since #3227) and, a privileged action, needs `--yes`. Read
 and post them
 with `--out` from a full-scope session; `test families-preview`, `test

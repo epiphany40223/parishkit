@@ -415,8 +415,12 @@ def report_sends(*, production_cycle):
     )
 
 
-def cleaned_again(item, tmp_path):
-    """Send a new Family test and run a second go-live's Testing cleanup."""
+def cleaned_again(item, tmp_path, *, real_family=False):
+    """Send a new test and run a second go-live's Testing cleanup.
+
+    The test is a sample's, or with ``real_family`` a real Family's alone (#4168),
+    whose email that cleanup deletes.
+    """
     from parishkit.stewardship.accounts import campaign_mail, go_live_commands
     from parishkit.stewardship.accounts.content_models import ContentVersion
     from parishkit.stewardship.deployment import ServiceRole
@@ -426,24 +430,35 @@ def cleaned_again(item, tmp_path):
     from .test_campaign_mail_postgresql import deliver
 
     login, service, campaign_id = item.arguments
-    with web_login():
-        template = ContentVersion.objects.get(
-            slot="initial", configuration_id=service.store.active().version_id
+    if real_family:
+        from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+
+        from .test_family_mail_test_postgresql import send_family_test
+
+        tried = send_family_test(login, service, campaign_id, item.ring)
+        version = SystemConfiguration.objects.get().active_configuration
+        assert not campaign_mail.counting_samples(version, campaign_id).exists()
+    else:
+        with web_login():
+            template = ContentVersion.objects.get(
+                slot="initial", configuration_id=service.store.active().version_id
+            )
+            preview = campaign_mail.prepare(
+                login, service, campaign_id, template.record_id
+            )
+            campaign_mail.request_sample(
+                login,
+                service,
+                campaign_id,
+                template.record_id,
+                preview_token=signing.dumps(preview.binding(), salt=campaign_mail.SALT),
+            )
+        assert (
+            deliver(
+                (service, None, None, tmp_path / "google_workspace" / "credential")
+            ).state
+            == "accepted"
         )
-        preview = campaign_mail.prepare(login, service, campaign_id, template.record_id)
-        campaign_mail.request_sample(
-            login,
-            service,
-            campaign_id,
-            template.record_id,
-            preview_token=signing.dumps(preview.binding(), salt=campaign_mail.SALT),
-        )
-    assert (
-        deliver(
-            (service, None, None, tmp_path / "google_workspace" / "credential")
-        ).state
-        == "accepted"
-    )
     with web_login():
         inputs, _, token = go_live_commands.verify_preview(*item.arguments)
         assert not inputs.problems, inputs.problems
@@ -453,18 +468,23 @@ def cleaned_again(item, tmp_path):
         assert status.request_id != item.confirmation.request_id
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert run(status)
+    if real_family:
+        assert not OutboxMessage.objects.filter(pk=tried.pk).exists()
     return status
 
 
+@pytest.mark.parametrize("real_family", [False, True])
 def test_a_canceled_go_live_goes_live_active_after_a_later_refresh(
-    scheduled, monkeypatch, tmp_path
+    scheduled, monkeypatch, tmp_path, real_family
 ):
     """Cancel go-live, a later refresh, the start passes: the same links go live.
 
     The generation still names the snapshot its links were first made on;
     catch-up is bound to the population's current one (#205). The scheduler
     makes the returned draft a fresh rehearsal before the start (#3143),
-    which the next go-live's cleanup ends like any other.
+    which the next go-live's cleanup ends like any other. With ``real_family`` the
+    one test that go-live starts on is a real Family's (#4168): cleanup deletes its
+    email, and Confirm, which binds what Start checked, still takes it.
     """
     item = scheduled
     login, service, campaign_id = item.arguments
@@ -483,7 +503,7 @@ def test_a_canceled_go_live_goes_live_active_after_a_later_refresh(
         pk=item.confirmation.generation_id
     )
     assert snapshot.pk != generation.source_snapshot_id
-    status = cleaned_again(item, tmp_path)
+    status = cleaned_again(item, tmp_path, real_family=real_family)
     epoch.refresh_from_db()
     assert epoch.state != "active"
     # The clock jumps to the start, days ahead: the refresh still counts as
@@ -514,7 +534,7 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
     links of the first go-live (#205), so every emailed link still works.
     """
     from parishkit.stewardship.accounts import go_live_commands
-    from parishkit.stewardship.accounts.campaign_mail import sample_standing
+    from parishkit.stewardship.accounts.campaign_mail import mail_test_standing
     from parishkit.stewardship.accounts.go_live_inputs import collect_inputs
     from parishkit.stewardship.campaigns.confirmation_models import (
         ProductionConfirmation,
@@ -553,14 +573,14 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
     assert first_sends
     version = SystemConfiguration.objects.get().active_configuration
     # The digests added above changed the settings after the sample (#4020).
-    assert sample_standing(version, campaign_id) == "changed"
+    assert mail_test_standing(version, campaign_id) == "changed"
     with web_login():
         _, token = commands.preview(
             *item.arguments, reason="Revise before opening", acknowledged=True
         )
         commands.withdraw(*item.arguments, token=token)
         # Now the cancellation is why it counts no more, not a change.
-        assert sample_standing(version, campaign_id) == "never"
+        assert mail_test_standing(version, campaign_id) == "never"
         state = collect_inputs(*item.arguments)
         assert "family_test_mail_required" in state.problems
         _, _, old_evidence = go_live_commands.verify_preview(*item.arguments)

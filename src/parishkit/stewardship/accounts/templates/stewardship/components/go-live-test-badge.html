@@ -1,0 +1,6 @@
+{% load i18n static %}{% comment %}
+  Whether a test email that Go live needs has been sent (UI-R-022), on Preview and
+  test email and on Try this email as real Families (#3227 D4, #4168): ``go_live`` is
+  "done" or "needed", by Check's own rule. One test is enough for the campaign, so
+  a done one names the email that was tested (``tested``, campaign_mail.counting_email).
+{% endcomment %}{% if go_live == "done" %}<span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg>{% if tested %}{% blocktranslate trimmed %}Done for go-live: tested with the {{ tested }}{% endblocktranslate %}{% else %}{% translate "Done for go-live" %}{% endif %}</span>{% elif go_live == "needed" %}<span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% translate "Needed to go live" %}</span>{% endif %}

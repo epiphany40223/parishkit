@@ -36,7 +36,7 @@ saved with a key wait for that check too, even if you paste the current key
 again. If the check fails, the current key and settings stay in use.
 
 The check doesn't prove that email or Slack alerts arrive. To check email,
-send a sample test from Preview and test email ([Pages and
+send a test from Preview and test email ([Pages and
 emails](help:pages-and-emails#test) says how). Slack has no test here: the
 next alert shows whether alerts arrive, and [System
 health](help:system-health#slack-alert) says so if it fails.
@@ -85,12 +85,12 @@ If the old mailbox has stopped working, apply the change at once. If sending
 has halted, then choose **Clear the halt** on [System
 health](page:system_health): it signs in to the new mailbox first.
 
-Otherwise, once there is a campaign, send a sample test with the change:
+Otherwise, once there is a campaign, send a test with the change:
 
 1. If the campaign is live, first pause its email on [Pause and resume
-   mail](page:delivery_control). A sample test can't be sent while live email
-   is going out.
-2. Apply the change, then [send a sample
+   mail](page:delivery_control). A test can't be sent while live email is
+   going out.
+2. Apply the change, then [send yourself a
    test](help:pages-and-emails#test).
 3. When it arrives, check that it comes from the right From address. Reply to
    it, and check that your reply reaches the Reply-to address.

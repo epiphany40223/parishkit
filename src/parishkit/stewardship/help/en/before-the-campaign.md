@@ -147,6 +147,6 @@ change. A change that says Not applied changed nothing:
 ### Go live won't start {#go-live-check}
 
 Its first step lists each thing to fix, most with a link to the page that
-fixes it. It needs a sample test of an invitation or reminder, sent after
+fixes it. It needs a test email of an invitation or reminder, sent after
 the last change to people or settings. See
 [Check](help:go-live#check).

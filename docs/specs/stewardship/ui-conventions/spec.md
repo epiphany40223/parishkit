@@ -1074,17 +1074,18 @@ never scrolls to show it (Administrator, pk-local review of
   whose heading takes focus, and lists the state and recipient lines,
   history, forms and bounce panel to replace too. An export's Retry and
   Cancel swap its status panel and hand focus to the panel's heading.
-  Preview and test email's Send sample test posts in place too: its
-  notices, form and status line are one region and Sample tests sent
-  another, whose heading takes focus. The list updates by itself while a
-  test is on its way, and once the test settles a quiet follow-up re-reads
-  only the form's region and the go-live badge's
-  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)), so
-  Send, the acknowledgement, a fresh preview and Done for go-live come
-  back without moving focus; the page has no manual refresh link. In
-  Campaign setup the follow-up also re-reads the stepper and its action
-  row, so the first accepted test marks the step completed and shows
-  Continue in place.
+  Preview and test email's list of tests updates by itself while one is on its
+  way, and once it settles a quiet follow-up re-reads only the test's button and
+  the go-live badge
+  ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)), so Done for
+  go-live comes in without moving focus; the page has no manual refresh link. In
+  Campaign setup the follow-up also re-reads the stepper and its action row, so
+  the first accepted test marks the step completed and shows Continue in place,
+  also for a test sent from Try this email as real Families
+  ([#4168](https://github.com/epiphany40223/parishkit/issues/4168)). There
+  the settled list's follow-up re-reads the stepper alone. A paused live
+  campaign's Send sample test posts in place too: its notices, form and status
+  line are one region and Sample tests sent another, whose heading takes focus.
   Off-site backups' Test access posts in place as well: its status line,
   under the form
   ([the integration pages](../ui/spec.md#which-pages-this-governs)),
@@ -4299,8 +4300,9 @@ Status: how the wizards meet these rules (#1404).
   primary control while its load runs, and rule 10 but for one part (below).
   Create the campaign is its step 1 before the campaign exists, and loading
   the campaign's ParishSoft data is its step 2, completed only while the
-  campaign has its Families. Preview and test email counts only for a test
-  of the invitation's current revision. On Campaign images, a chosen image
+  campaign has its Families. Preview and test email counts while a
+  [test email counts for go-live](../admin-portal/spec.md#production-transition).
+  On Campaign images, a chosen image
   is the change (rule 3). Dates and mail schedules meets rule 9's empty
   step with its suggested schedules: Add these schedules and continue saves
   them directly, and Continue without schedules for now keeps the step as

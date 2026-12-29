@@ -53,7 +53,7 @@ def prepare(request, campaign_id):
     opens Confirm Production, since the step has completed (wizard rule 8);
     the page's own in-place reads (``Sec-Fetch-Mode`` other than
     "navigate") are drawn, so a page watching the step shows Ready to
-    confirm and its Continue. While a new sample test is needed (#4039)
+    confirm and its Continue. While a new test email is needed (#4039)
     there is nothing to confirm: the step is drawn, saying so. Each POST:
 
     - ``retry`` retries failed Testing cleanup and changes no data;

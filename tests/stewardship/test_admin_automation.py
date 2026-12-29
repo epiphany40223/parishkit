@@ -758,6 +758,9 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
             "post", Response(409, landed, False, answer, answer), {}
         )
 
+    from uuid import UUID
+
+    from parishkit.stewardship.accounts.campaign_mail import sample_refusal
     from parishkit.stewardship.jobs.delivery_resolution import (
         ChangePending,
         RecipientLeaving,
@@ -771,6 +774,9 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
     waits = outcome(ResumeRefused([]))
     assert (waits["result"], waits["reason"]) == ("refused", "resume_refused")
     assert adapter.refusal_code(waits["reason"]) == "not_available"
+    sample = outcome(sample_refusal(UUID(int=1)))
+    assert (sample["result"], sample["reason"]) == ("refused", "sample_in_testing")
+    assert adapter.refusal_code(sample["reason"]) == "not_available"
     held = outcome(ChangePending())
     assert (held["result"], held["reason"]) == ("refused", "change_waiting")
     assert adapter.refusal_code(held["reason"]) == "not_available"
@@ -1396,7 +1402,7 @@ def test_every_form_with_an_acknowledgement_box_needs_yes():
             (marked if found else unmarked).add(path.name)
     assert not unmarked
     assert marked == {
-        "campaign-mail.html",
+        "campaign-mail-sample.html",
         "delivery-answer.html",
         "delivery-bulk-review.html",
         "delivery-refusal.html",

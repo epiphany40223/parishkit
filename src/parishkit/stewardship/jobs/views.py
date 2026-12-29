@@ -270,7 +270,7 @@ TASK_NAMES = {
     "automation_maintenance": _("Cleaning up ended Admin sign-ins"),
     "branding_cleanup": _("Removing old logo files"),
     "campaign_boundary": _("Campaign start or end"),
-    "campaign_mail_test": _("Campaign test email"),
+    "campaign_mail_test": _("Sample test"),
     "census_publication_preflight": _("Checking census changes against ParishSoft"),
     "census_publication": _("Updating ParishSoft with census changes"),
     "daily_digest_prepare": _("Preparing the daily Admin report"),

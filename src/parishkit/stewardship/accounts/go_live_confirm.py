@@ -119,7 +119,7 @@ def read(request, service, campaign_id, *, preview=True):
         return Confirm(shown.state, shown)
     if shown.state == "closed":
         return Confirm("closed", shown)
-    # A refresh leads nowhere while a new sample test is needed: Prepare says so.
+    # A refresh leads nowhere while a new test email is needed: Prepare says so.
     if shown.reason == "hold_ended" and not shown.outdated:
         return Confirm("hold_ended", shown)
     if shown.state != "ready":

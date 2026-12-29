@@ -21,9 +21,9 @@ The day before:
 
 - Read the invitation once more on [Pages and emails](page:content_catalog), under
   **Emails**.
-  Send its [sample test](help:pages-and-emails#test) before you go live: after
-  that, a test can be sent only while mail is paused, and you must resume mail
-  afterwards.
+  [Send yourself a test](help:pages-and-emails#test) of it before you go live:
+  after that, a test can be sent only while mail is paused, and you must resume
+  mail afterwards.
 - Check the times of the invitation and the reminders on
   [Campaign calendar](page:schedule_calendar).
 - Check that Staff and Ministry leaders are on [Users](page:users).

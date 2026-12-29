@@ -1,16 +1,18 @@
 """Chosen-Family Testing sends: real Admin intake, worker preparation and MAIL."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from html import unescape
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from django.core import signing
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F
 from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import campaign_family_test as intake
+from parishkit.stewardship.accounts.content_models import ContentVersion
 from parishkit.stewardship.accounts.go_live_views import code_emails_sent
 from parishkit.stewardship.accounts.key_files import file_fingerprint
 from parishkit.stewardship.accounts.models import PortalUser
@@ -225,6 +227,37 @@ def deliver(harness, message, status=Status.ACCEPTED, *, origin=ORIGIN, **refuse
         )
     message.refresh_from_db()
     return mail
+
+
+def send_family_test(login, service, campaign_id, rings):
+    """Request, prepare and deliver the invitation of one Family that can be tried,
+    for a login that has no page open. Returns the delivered message."""
+    template = ContentVersion.objects.get(
+        slot="initial", configuration_id=service.store.active().version_id
+    )
+    family = (
+        FamilyCampaign.objects.filter(
+            campaign_id=campaign_id, portal_eligible=True, email_deliverable=True
+        )
+        .order_by("family_duid")
+        .first()
+    )
+    with web_login():
+        preview = intake.prepare(
+            login, service, campaign_id, template.record_id, (family.family_duid,)
+        )
+        intake.request_tests(
+            login,
+            service,
+            campaign_id,
+            template.record_id,
+            preview_token=signing.dumps(preview.binding(), salt=intake.SALT),
+        )
+    harness = SimpleNamespace(rings=rings)
+    message = prepare_tests(harness)[-1]
+    deliver(harness, message)
+    assert message.state == "delivered"
+    return message
 
 
 def age_session(delta):
@@ -1301,9 +1334,9 @@ def test_queued_ticket_for_a_lastingly_ineligible_family_is_cancelled(family_tes
     assert ticket.state == "cancelled" and ticket.family_id is None
 
 
-def test_sample_page_survives_a_failing_family_link_query(family_test, monkeypatch):
-    """The link runs in its own savepoint; the fictional sample still sends."""
-    from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
+def test_the_test_page_survives_a_failing_family_link_query(family_test, monkeypatch):
+    """The link runs in its own savepoint: the page still draws, its button
+    unavailable, and says that it couldn't tell."""
 
     def broken(*args, **kwargs):
         with connection.cursor() as cursor:
@@ -1315,10 +1348,163 @@ def test_sample_page_survives_a_failing_family_link_query(family_test, monkeypat
     _, browser, _, sample = family_test
     with web_login():
         page = browser.get(sample)
-        assert page.status_code == 200 and page.context["families_url"] is None
-        token = page.context["form"]["preview_token"].value()
-        assert post(browser, sample, {"preview_token": token}).status_code == 302
-    assert CampaignMailTest.objects.count() == 1
+    assert page.status_code == 200 and page.context["families_url"] is None
+    html = page.content.decode().replace("&#x27;", "'")
+    assert "Whether a test can be sent couldn't be read." in html
+    assert 'aria-describedby="campaign-test-unavailable"' in html
+
+
+def test_a_delivered_test_counts_for_go_live_and_both_pages_say_so(family_test):
+    """Needed to go live until one is delivered; then both pages say Done for
+    go-live, the first lists the test by its Family, and Check no longer asks for
+    one (#4168). While it is on its way it counts nowhere, and Check waits for it."""
+    harness, browser, path, sample = family_test
+
+    def told():
+        """Each page's badge, and Check's problems."""
+        with web_login():
+            pages = [browser.get(sample), browser.get(path)]
+            check = browser.get(reverse("admin:go_live"))
+        assert [page.status_code for page in [*pages, check]] == [200] * 3
+        return (
+            [page.context["go_live"] for page in pages],
+            check.context["preview"].problems,
+        )
+
+    badges, problems = told()
+    assert badges == ["needed"] * 2 and "family_test_mail_required" in problems
+    assert "testing_delivery_unresolved" not in problems
+    request_tickets(browser, path, [1])
+    # Asked for, and not made yet: Start would have to wait for it.
+    badges, problems = told()
+    assert badges == ["needed"] * 2 and "testing_delivery_unresolved" in problems
+    assert "family_test_mail_required" in problems
+    with web_login():
+        page = browser.get(sample)
+    assert page.context["pending"] and "data-live-pending" in page.content.decode()
+    (message,) = prepare_tests(harness)
+    badges, problems = told()
+    assert badges == ["needed"] * 2 and "testing_delivery_unresolved" in problems
+    deliver(harness, message)
+    badges, problems = told()
+    assert badges == ["done"] * 2
+    assert not {"family_test_mail_required", "testing_delivery_unresolved"} & set(
+        problems
+    )
+    with web_login():
+        pages = [browser.get(sample), browser.get(path)]
+    for page in pages:
+        (item,) = page.context["items"]
+        html = page.content.decode()
+        assert item["counts"] and "Counts for go-live." in html
+        assert item["name"] in html
+        assert "Done for go-live: tested with the invitation" in html
+        assert "Invitation, requested" in html
+    assert not pages[0].context["pending"]
+    # Any later change asks for a new one, and both lists say why.
+    add_an_email(harness)
+    badges, problems = told()
+    assert badges == ["needed"] * 2 and "family_test_mail_required" in problems
+    with web_login():
+        pages = [browser.get(sample), browser.get(path)]
+    for page in pages:
+        assert "sent before your last change." in page.content.decode()
+
+
+def test_choose_families_opens_a_new_choice_once_the_last_send_is_over(family_test):
+    """The page keeps a send's step while it is on its way, and while it reads itself;
+    opened again after that, or after a change, it offers a new choice, with the
+    tests among Earlier test emails (#4168)."""
+    harness, browser, path, _ = family_test
+    passive = {"HTTP_X_PARISHKIT_READ": "passive"}
+
+    def opened(**headers):
+        """Whether the page shows the send's step, and how many tests it lists."""
+        with web_login():
+            page = browser.get(path, **headers)
+        return page.context["sent"] is not None, len(page.context["items"])
+
+    request_tickets(browser, path, [1])
+    assert opened() == (True, 1)
+    (message,) = prepare_tests(harness)
+    assert opened() == (True, 1)
+    deliver(harness, message)
+    # Somebody who watched it settle keeps what to do next.
+    assert opened(**passive) == (True, 1)
+    assert opened() == (False, 1)
+    assert opened(**passive) == (False, 1)
+    # A test still on its way that a change has made useless holds nothing either.
+    request_tickets(browser, path, [1])
+    assert opened() == (True, 1)
+    add_an_email(harness)
+    assert opened() == (False, 2)
+
+
+def test_each_email_page_names_the_email_that_was_tested(family_test):
+    """One test is enough for the campaign, so the reminder's page says that the
+    invitation was tested; two reminders are told apart by their dates (#4168)."""
+    from parishkit.stewardship.accounts.campaign_mail import email_labels
+
+    harness, browser, path, _ = family_test
+    store, campaign = harness.service.store, str(harness.campaign.pk)
+    (first,) = store.active().document()["sections"]["schedules"]
+    day = date.fromisoformat(first["values"]["date"])
+    reminders = [
+        content(campaign, kind="email", slot="reminder", subject=f"Reminder {number}")
+        for number in (1, 2)
+    ]
+    patch = [{"operation": "add", "section": "content", **row} for row in reminders]
+    patch += [
+        {
+            "operation": "add",
+            "section": "schedules",
+            "id": str(uuid4()),
+            "values": first["values"]
+            | {
+                "kind": "reminder",
+                "date": (day + timedelta(days=after)).isoformat(),
+                "template_version": row["id"],
+                "subject": row["values"]["subject"],
+            },
+        }
+        for after, row in enumerate(reminders, 1)
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    request_tickets(browser, path, [1])
+    (message,) = prepare_tests(harness)
+    deliver(harness, message)
+    with web_login():
+        page = browser.get(reverse("admin:campaign_mail", args=[reminders[0]["id"]]))
+    assert page.context["go_live"] == "done"
+    assert str(page.context["tested"]) == "invitation"
+    assert [str(item["email"]) for item in page.context["items"]] == ["invitation"]
+    labels = email_labels(store.active().document(), campaign)
+    assert set(labels) == {row["id"] for row in reminders}
+    assert all(label.startswith("reminder of ") for label in labels.values())
+    assert len(set(labels.values())) == 2
+
+
+def add_an_email(harness):
+    """Apply a change that has nothing to do with the invitation."""
+    store = harness.service.store
+    template = content(str(harness.campaign.pk), kind="email", slot="confirmation")
+    row = {"operation": "add", "section": "content", **template}
+    assert change(store, store.active(), uuid4(), [row]).state == "applied"
+
+
+def test_in_campaign_setup_the_families_page_leads_back_to_the_step(family_test):
+    """It draws the stepper with Preview and test email current, and Return to it
+    (#4168), as the other sub-pages of a step do."""
+    _, browser, path, sample = family_test
+    with web_login():
+        page = browser.get(path)
+    wizard = page.context["admin_chrome"]["campaign_wizard"]
+    assert wizard is not None and wizard.sub
+    (step,) = [step for step in wizard.steps if step.key == "mail_test"]
+    assert step.url == sample
+    html = page.content.decode()
+    assert "Return to Preview and test email" in html
+    assert 'id="campaign-stepper"' in html
 
 
 def test_scheduler_hints_a_queued_family_test_under_its_own_grants(family_test):
@@ -1671,7 +1857,8 @@ def go_live_count(browser):
 
 def test_go_live_counts_the_delivered_emails_with_real_codes(family_test):
     """Check counts each delivered email of this campaign, the same Family's
-    again too, and going live has no more to fix for it (#3234)."""
+    again too (#3234). Such an email is the test going live needs (#4168), so it
+    has that much less to fix."""
     harness, browser, path, _ = family_test
     none, before = go_live_count(browser)
     assert none == 0
@@ -1681,10 +1868,12 @@ def test_go_live_counts_the_delivered_emails_with_real_codes(family_test):
     assert go_live_count(browser)[0] == 0
     deliver(harness, first)
     assert first.state == "delivered"
-    assert go_live_count(browser) == (1, before)
+    assert "family_test_mail_required" in before
+    after = tuple(code for code in before if code != "family_test_mail_required")
+    assert go_live_count(browser) == (1, after)
     request_tickets(browser, path, [1])
     deliver(harness, prepare_tests(harness)[-1])
-    assert go_live_count(browser) == (2, before)
+    assert go_live_count(browser) == (2, after)
     # Another campaign's Check doesn't count them.
     assert code_emails_sent(harness.campaign.pk) == 2
     assert code_emails_sent(uuid4()) == 0

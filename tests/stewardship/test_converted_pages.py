@@ -426,8 +426,13 @@ CONVERTED_PARTS_GROUPS = {
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",
-        # Preview and test email's test states as badges (#3227).
+        # Preview and test email's test states as badges (#3227), its tests and
+        # go-live badge, which Try this email as real Families shares, and a
+        # paused live campaign's sample test (#4168).
         "components/mail-test-badge.html",
+        "components/mail-test-item.html",
+        "components/go-live-test-badge.html",
+        "campaign-mail-sample.html",
         # Pages and emails' three tabs, one text's line and one state (#1063).
         "page-order-list.html",
         "page-order-boxes.html",

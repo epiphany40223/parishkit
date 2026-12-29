@@ -19,7 +19,7 @@ LABELS = STATE_LABELS | {
     "admin_report": _("Report email"),
     "admin_report_test": _("Report email test"),
     "receipt": _("Submission receipt"),
-    "family_test": _("Selected-Family test"),
+    "family_test": _("Test email with real Families"),
     "operational": _("Operational notice"),
     "security_event": _("Security notice"),
     "leader_email": _("Ministry leader email"),

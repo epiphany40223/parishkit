@@ -40,8 +40,8 @@ alternative (Continue without schedules for now) centered on every step.
   would hide. The row's data-next-url is set on Dates and mail schedules
   whenever there is a next step, since the page read again once the
   schedules are applied no longer proposes any.
-- Preview and test email: Continue to <next step> once a test of the
-  invitation's current revision is accepted, a plain link; before that the
+- Preview and test email: Continue to <next step> once a test counts for
+  Go live (campaign_mail.mail_test_standing), a plain link; before that the
   test is the step's purpose, so there is no Continue.
 - Load ParishSoft data (#1404 PR 5): Continue to <next step>, a plain link,
   once the campaign has its Families (the data is loaded); before that the
@@ -57,7 +57,8 @@ alternative (Continue without schedules for now) centered on every step.
 - Go live, the last step: nothing here. Its Check step draws its own
   action row and only the Go live step bar (go-live-check.html, #1585); its
   Back opens this stepper's ``previous`` step.
-- A sub-page of a step (``wizard.sub``): Return to <step>, and on a
+- A sub-page of a step (``wizard.sub``; Try this email as real Families is
+  Preview and test email's, #4168): Return to <step>, and on a
   sub-page that saves (``wizard.direct``: Pages and emails' editor, New and
   Edit scheduled email, #1404 PR 4b) Save and go back, a submit button of
   the page's own form (``wizard.direct_form``, marked data-direct-save),

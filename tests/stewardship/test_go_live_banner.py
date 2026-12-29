@@ -56,13 +56,13 @@ def test_staff_and_leaders_read_what_it_means_for_them(state):
     assert ("an Administrator" in step.title) is step.waits
 
 
-def test_a_sample_that_no_longer_counts_is_said_in_confirms_own_words():
+def test_a_test_that_no_longer_counts_is_said_in_confirms_own_words():
     """The notice's title and line are parts of Confirm Production's problem, so
     there is no second wording (#4039); every state has a case above."""
     assert set(LINKS) == set(go_live_banner.WORDS)
     problem = str(PROBLEMS["go_live_settings_changed"])
     title, line, _ = go_live_banner.WORDS["sample"]
-    assert str(title).replace("The sample", "the sample") in problem
+    assert str(title).replace("The test", "the test") in problem
     assert str(line) in problem
 
 

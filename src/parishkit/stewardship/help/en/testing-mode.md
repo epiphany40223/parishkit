@@ -29,7 +29,6 @@ it in [Parish settings](page:parish_settings).
 
 Scheduled invitations and reminders still wait for their dates. A test an
 Administrator sends goes at once:
-[a test to themselves](help:pages-and-emails#test),
 [an email tried as real Families](help:pages-and-emails#chosen), or
 [one Family's invitation](help:family-directory#link-email).
 
@@ -61,8 +60,8 @@ Testing email then opens that Family's real form: delete those emails.
 
 From the campaign's start, Families can open the form, and the invitation and
 reminders go to them. Report emails and Ministry leader emails go to their
-own recipients. A sample test still goes to the Testing recipient, with a
-sample code that opens nothing.
+own recipients. [A test sent while mail is paused](help:pages-and-emails#sample)
+still goes to the Testing recipient, with a sample code that opens nothing.
 
 Once the campaign starts, Testing can't come back. While it waits for its
 start, [Cancel go-live](help:production-activation) brings Testing back.

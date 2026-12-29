@@ -391,12 +391,12 @@ Families by email without mailing the whole parish:
    dates, so no scheduled invitation is due yet. Those reports, like every
    scheduled email, wait for the start.
 2. On the campaign's content page, open the Family email's test page and
-   choose **Choose Families to try**, in its **Try it as real Families**
+   choose **Choose Families to try**, in its **Send yourself a test**
    panel. Add up to ten Families with **Add a Family** (by name, envelope
    number, street or Family DUID); each shows Ready once checked. Then
    choose **Send 3 test emails** (the button counts the
-   Families). If the page says the rehearsal has not started yet, wait for
-   the scheduler's next pass; if it says the Family links are not made yet,
+   Families). If the page says the site is still getting the campaign
+   ready, wait a few minutes; if it says the Family links are not made yet,
    run a full ParishSoft refresh.
    At most ten such tests are in progress per campaign.
 3. Each chosen Family's real message arrives at the Testing recipient's inbox (subject
@@ -412,8 +412,8 @@ Families by email without mailing the whole parish:
    answers), the reports and exports pages (which exclude Testing answers by
    design), and the Go live page's Testing responses list.
 5. Before going live, move the start date back to its real date if you
-   changed it, send the fictional sample test again (any configuration change
-   voids the earlier one as readiness evidence), and wait until every Testing
+   changed it, send one chosen-Family test again (any configuration change
+   voids the earlier ones as readiness evidence), and wait until every Testing
    message has finished (delivered, failed or cancelled): readiness requires it, and
    cleanup at activation deletes all Testing data. A Testing message whose
    outcome is unknown does not finish by waiting; an Administrator resolves

@@ -604,10 +604,10 @@ def test_apply_is_refused_when_the_web_address_or_readiness_fails_after_review(
     assert not CampaignCredentialState.objects.get(campaign=campaign).go_live_gate
 
 
-def test_adding_a_user_asks_for_the_sample_again_everywhere(
+def test_adding_a_user_asks_for_a_test_again_everywhere(
     ready_cleanup, settings, real_limiter, tmp_path
 ):
-    """Home, the setup step and Check judge the sample by one rule (#4020).
+    """Home, the setup step and Check judge a test by one rule (#4020).
 
     An accepted sample completes the step and nothing asks for it. A user
     added afterwards makes all three say that something changed since, with
@@ -616,7 +616,7 @@ def test_adding_a_user_asks_for_the_sample_again_everywhere(
     from django.test import Client
 
     from parishkit.stewardship.accounts.authentication import AuthRuntime
-    from parishkit.stewardship.accounts.campaign_mail import sample_standing
+    from parishkit.stewardship.accounts.campaign_mail import mail_test_standing
 
     from .test_leader_emails_postgresql import add_users
 
@@ -626,7 +626,9 @@ def test_adding_a_user_asks_for_the_sample_again_everywhere(
     )
     browser = Client(enforce_csrf_checks=True)
     browser.cookies["pk_admin"] = request.session.session_key
-    words = "People or settings changed since the sample: send it again, last of all."
+    words = (
+        "People or settings changed since the test email: send one again, last of all."
+    )
     template = ContentVersion.objects.get(slot="initial")
     sample = reverse("admin:campaign_mail", args=[template.record_id])
 
@@ -656,8 +658,8 @@ def test_adding_a_user_asks_for_the_sample_again_everywhere(
     document = copy.deepcopy(version.canonical_document)
     document["sections"]["schedules"] = []
     unscheduled = SimpleNamespace(pk=version.pk, canonical_document=document)
-    assert sample_standing(version, campaign.pk) == "counts"
-    assert sample_standing(unscheduled, campaign.pk) == "never"
+    assert mail_test_standing(version, campaign.pk) == "counts"
+    assert mail_test_standing(unscheduled, campaign.pk) == "never"
     add_users(service.store, ("office@example.org", "Office", "staff"))
     assert told() == ([True] * 3, "todo")
     assert send_sample(request, service, campaign, tmp_path)().state == "accepted"

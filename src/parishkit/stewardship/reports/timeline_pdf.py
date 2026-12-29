@@ -94,7 +94,7 @@ VISITS = frozenset(
 PROGRESS = frozenset({"Got past the first step", "Reached the furthest step so far"})
 SUBMITTED = frozenset({"Submitted a response"})
 EMAILS = frozenset(
-    {"Invitation", "Reminder", "Submission receipt", "Chosen-Family test email"}
+    {"Invitation", "Reminder", "Submission receipt", "Test email with real Families"}
 )
 NUMBERED_REMINDER = re.compile(r"Reminder \d+")
 # The review lines' words (``timeline_reviews.WORDS``; a test keeps the two

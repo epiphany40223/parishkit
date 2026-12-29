@@ -57,7 +57,7 @@ class ConfirmationReadiness:
     settings: str
 
 
-# What Start's sample test showed, and which account sent it (#4026). The SQL
+# What Start's test email showed, and which account sent it (#4026). The SQL
 # confirmation guard compares the same parts; test_sample_settings.py makes every
 # new section, campaign key and integration be decided for both.
 SAMPLE_SECTIONS = ("schedules", "content")
@@ -84,7 +84,7 @@ def sample_settings(document):
 
 @lru_cache(maxsize=64)
 def sample_outdated(started_id, applied_id):
-    """Whether Start's sample test no longer shows what goes out (#4026, #4039).
+    """Whether Start's test email no longer shows what goes out (#4026, #4039).
 
     ``started_id`` is the configuration version that Start recorded and
     ``applied_id`` the one in use. The one answer for Confirm Production, the
@@ -166,8 +166,8 @@ def collect_readiness(request, service, campaign_id, transition_id, generation_i
         document, campaign_id, ministries=ministries, funds=funds
     )
     problems = list(configuration.problems)
-    # Start proved its sample test on the version it recorded. A user or a
-    # leader added since changes nothing the sample showed (#4026).
+    # Start proved its test email on the version it recorded. A user or a
+    # leader added since changes nothing that test showed (#4026).
     if sample_outdated(transition.configuration_id, applied.active_configuration_id):
         problems.append("go_live_settings_changed")
     if not source.ready:

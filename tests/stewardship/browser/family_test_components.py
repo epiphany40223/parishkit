@@ -19,6 +19,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import campaign_wizard
 from parishkit.stewardship.accounts.campaign_family_test_views import (
     FamilyTestConfirmForm,
     FamilyTestForm,
@@ -42,6 +43,11 @@ DENIED = reverse("admin:campaign_mail_families", args=[UUID(int=706)])
 # themselves (#1586); a route answers its reads with PENDING_SETTLED.
 PENDING = reverse("admin:campaign_mail_families", args=[UUID(int=707)])
 PENDING_SETTLED = "/family-test-settled"
+# The same in Campaign setup (#4168), whose step the settled list's quiet
+# follow-up marks done: its polls see SETUP_SETTLED, the follow-up SETUP_DONE.
+SETUP = reverse("admin:campaign_mail_families", args=[UUID(int=710)])
+SETUP_SETTLED = f"{SETUP}?settled=1"
+SETUP_DONE = f"{SETUP}?done=1"
 # Choose and send with nothing chosen and few earlier tests, for the Add a
 # Family box's own tests.
 PICK = reverse("admin:campaign_mail_families", args=[UUID(int=708)])
@@ -111,7 +117,7 @@ def family_tests_page(context, admin, **values):
         "families": [FIRST],
         "confirm": True,
         "sendable": True,
-        "sample_url": "/family-test-sample",
+        "go_live": "needed",
     }
     return render_to_string(
         "stewardship/campaign-mail-families.html", context | sample | values
@@ -143,6 +149,7 @@ def _items(now, count):
             "badge": "accepted",
             "label": "Delivered",
             "help": "delivered",
+            "email": "invitation",
             "created_at": now - timedelta(hours=index),
         }
         for index in range(1, count + 1)
@@ -200,6 +207,7 @@ def _sent(context, admin, address):
             "badge": badge,
             "label": label,
             "help": help_key,
+            "email": "invitation",
             "created_at": now - timedelta(minutes=2),
         }
         for index, (name, badge, label, help_key) in enumerate(states)
@@ -315,6 +323,31 @@ def header_answer():
     )
 
 
+def _setup(context, admin, address, *, done):
+    """``SETUP`` after a send in Campaign setup, its one test on its way or
+    (``done``) delivered, which completes Preview and test email."""
+    keys = [step.key for step in campaign_wizard.PAGES]
+    completed = set(keys[: keys.index("mail_test")]) | (
+        {"mail_test"} if done else set()
+    )
+    wizard = campaign_wizard.build(
+        True, "mail_test", done=completed, mail_test_url="/setup-mail-test", sub=True
+    )
+    (item,) = _items(context["server_now"], 1)
+    if not done:
+        item |= {"badge": "queued", "label": "Still sending", "help": "sending"}
+    return _page(
+        context,
+        admin | {"campaign_wizard": wizard},
+        address,
+        sent={"count": 1, "key": "sent", "revision": "sent"},
+        items=[item | {"counts": done}],
+        refresh=not done,
+        go_live="done" if done else "needed",
+        tested="invitation" if done else None,
+    )
+
+
 def components(context, admin):
     """Each page as first shown, and the answers the tests route to it."""
     # The header offers Find a Family, so every page has its Add a Family box.
@@ -359,6 +392,9 @@ def components(context, admin):
         DENIED: _page(context, picker, DENIED, families=[FIRST]),
         PENDING: _page(context, picker, PENDING, refresh=True),
         PENDING_SETTLED: _page(context, picker, PENDING),
+        SETUP: _setup(context, picker, SETUP, done=False),
+        SETUP_SETTLED: _setup(context, picker, SETUP_DONE, done=True),
+        SETUP_DONE: _setup(context, picker, SETUP_DONE, done=True),
         PICK: _page(context, picker, PICK, earlier=2),
         # #3196: the page drawn with its Help control, which opens the
         # pages-and-emails topic at Try this email as real Families.

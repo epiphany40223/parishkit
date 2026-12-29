@@ -1,4 +1,12 @@
-"""Explicit sample preview/send and passive, non-retrying campaign test status."""
+"""Preview and test email: the email as Families get it, and a test of it.
+
+While the campaign is a Testing draft the page offers one kind of test (#4168):
+Choose Families opens Try this email as real Families, and the page lists
+those tests, with the made-up samples sent earlier. An email no invitation or
+reminder schedule sends has no test there; the page says how to see it arrive. A
+live campaign whose mail is paused has the sample test instead, filled in for a
+made-up Family, since no real Family's email is ever tried then.
+"""
 
 from urllib.parse import urlsplit
 
@@ -19,8 +27,19 @@ from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.namespaces import admin_return_path
 
 from . import admin_navigation
+from .admin_editing import editable_configuration
 from .authentication import runtime
-from .campaign_mail import SALT, prepare, recent_tests, request_sample
+from .campaign_family_test import NO_LINKS, NO_REHEARSAL, recent_tickets
+from .campaign_family_test_views import listed, under_way
+from .campaign_mail import (
+    NOUNS,
+    SALT,
+    counting_email,
+    prepare,
+    recent_tests,
+    request_sample,
+    sample_refusal,
+)
 from .content_forms import EMAIL_LABELS
 from .integration_views import ERRORS, _checked
 from .next_mail import held_since
@@ -48,27 +67,13 @@ OUTCOME_LABELS = {
     "delivery_unknown": OUTCOMES["delivery_unknown"],
     "cancelled": OUTCOMES["cancelled"],
 }
-# What the page calls the email in its sentences ("Sends this invitation
-# to …", #3227), by its slot; None is any other email.
-NOUNS = {
-    "initial": _("invitation"),
-    "reminder": _("reminder"),
-    "confirmation": _("confirmation email"),
-    None: _("email"),
-}
-# The same, in the plural, for "Sends up to ten real Families' own
-# invitations": only an invitation or reminder can be tried as real
-# Families, and a translation needs the whole word, never noun + "s".
-NOUNS_PLURAL = {
-    "initial": _("invitations"),
-    "reminder": _("reminders"),
-    "confirmation": _("confirmation emails"),
-    None: _("emails"),
-}
+
+# What a sample test that did not end well needs, by its state (mail-test-item.html).
+SAMPLE_HELP = {"delivery_unknown": "sample_unknown", "not_sent": "sample_failed"}
 
 
 # This page's own flow: its Send reloads it and its "Try this email as real
-# Families" child links back to it, so arriving from either never replaces
+# Families" child leads back to it, so arriving from either never replaces
 # the page the test was opened from.
 OWN_FLOW = frozenset({"campaign_mail", "campaign_mail_families"})
 
@@ -136,11 +141,12 @@ def _return_link(request, revision_id):
 
 
 def _go_live_badge(templates, revision_id, done):
-    """Which go-live badge the sample test's panel shows (#3227 D4).
+    """What this email's test is to Go live (#3227 D4).
 
     None outside a Testing draft (``templates`` is None); "other" when no
-    invitation or reminder schedule sends this email; "done" once a sample
-    test counts for Go live; otherwise "needed".
+    invitation or reminder schedule sends this email, which then has no test
+    (#4168); "done" once a test counts for Go live; otherwise "needed". The
+    last two are the badge of Send yourself a test.
     """
     if templates is None:
         return None
@@ -149,14 +155,54 @@ def _go_live_badge(templates, revision_id, done):
     return "done" if done else "needed"
 
 
+def _in_testing(service):
+    """Whether the site is in Testing, where the page offers no sample test."""
+    return editable_configuration(service).mode == "testing"
+
+
+def _tests(preview, campaign_id):
+    """``recent_tests`` of the page, its items worded; in a Testing draft with the
+    tests made for real Families among them (#4168), newest first."""
+    templates = preview.go_live_templates
+    tests = recent_tests(campaign_id, preview.row, templates)
+    items = [
+        {
+            **item,
+            "badge": item["state"],
+            "label": OUTCOME_LABELS[item["state"]],
+            # A sample is not on Sent mail, so its next step is its own.
+            "help": SAMPLE_HELP.get(item["state"]),
+        }
+        for item in tests["items"]
+    ]
+    if templates is None:
+        return tests | {"items": items}
+    families = [
+        {**listed(item), "family": True}
+        for item in recent_tickets(campaign_id, preview.row.configuration)
+    ]
+    newest = sorted(items + families, key=lambda item: item["created_at"], reverse=True)
+    return {
+        "pending": tests["pending"] or any(under_way(item) for item in families),
+        "unknown": tests["unknown"],
+        "items": newest[:25],
+    }
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def campaign_mail(request, campaign_id, revision_id):
-    """GET never sends; POST names one exact reviewed revision and command key."""
+    """GET never sends; POST names one exact reviewed revision and command key.
+
+    A POST sends the sample test, which a Testing draft no longer has (#4168):
+    there it is refused, naming the test the page offers.
+    """
     try:
         _closed(request, set(CampaignMailForm.base_fields))
         service = runtime()
         form = CampaignMailForm(request.POST if request.method == "POST" else None)
         if request.method == "POST" and form.is_valid():
+            if _in_testing(service):
+                raise sample_refusal(revision_id)
             request_sample(
                 request, service, campaign_id, revision_id, **form.cleaned_data
             )
@@ -182,10 +228,17 @@ def campaign_mail(request, campaign_id, revision_id):
             labels={"content_revision": EMAIL_LABELS.get(slot, slot)},
         )
         templates = preview.go_live_templates
-        tests = recent_tests(campaign_id, preview.row, templates)
-        items = [
-            {**item, "label": OUTCOME_LABELS[item["state"]]} for item in tests["items"]
-        ]
+        tests = _tests(preview, campaign_id)
+        # Which email's test is the one Go live needs; None until one counts.
+        tested = (
+            counting_email(preview.row.configuration, campaign_id)
+            if templates is not None
+            else None
+        )
+        done = tested is not None
+        reason = preview.families_reason
+        # Nobody has to act on this one, so the list's own watch waits for it.
+        starting = reason is not None and reason == NO_REHEARSAL
         shown = preview.shown
         marked_subject = shown.get("marked_subject")
         response = render(
@@ -208,21 +261,29 @@ def campaign_mail(request, campaign_id, revision_id):
                 "counts_now": preview.counts_now,
                 "testing_recipient": preview.sample.recipient,
                 "noun": NOUNS.get(slot, NOUNS[None]),
-                "nouns": NOUNS_PLURAL.get(slot, NOUNS_PLURAL[None]),
-                "go_live": _go_live_badge(templates, revision_id, tests["done"]),
+                "confirmation": slot == "confirmation",
+                "go_live": _go_live_badge(templates, revision_id, done),
+                "tested": tested,
                 # Real chosen-Family sends exist only for a Testing draft whose
                 # schedules use this template; the reason says why they
                 # cannot be sent for now (#3227 D5).
                 "families_url": preview.families_url,
-                "families_reason": preview.families_reason,
+                "families_reason": reason,
+                "links_missing": reason is not None and reason == NO_LINKS,
+                # Choose Families is the page's one primary control until a
+                # test counts; then Campaign setup's Continue is (#4168).
+                "test_variant": "secondary" if done else "primary",
                 # A scheduled or active campaign admits a test only while mail
                 # is paused, so the page says to resume it afterwards (#4146).
                 "resume_after": held_since(preview.row.campaign) is not None,
                 "pending": tests["pending"],
+                "watched": tests["pending"] or starting,
                 "unknown": tests["unknown"],
-                "items": items,
-                # The newest test of this email, for Send's status line.
-                "latest": next((item for item in items if item["current"]), None),
+                "items": tests["items"],
+                # The newest sample of this email, for Send's status line.
+                "latest": next(
+                    (item for item in tests["items"] if item.get("current")), None
+                ),
                 "return_link": _return_link(request, revision_id),
                 # Where the settled test's quiet follow-up re-reads the form
                 # region in place (campaign-mail.html).

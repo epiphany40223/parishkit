@@ -289,7 +289,7 @@ def test_each_test_has_a_badge_word_and_help(item, badge, label, help_key):
     page draws; a test waiting behind an uncertain email says Waiting."""
     from parishkit.stewardship.accounts import campaign_family_test_views as views
 
-    shown = views._item(item)
+    shown = views.listed(item)
     assert (shown["badge"], str(shown["label"]), shown["help"]) == (
         badge,
         label,

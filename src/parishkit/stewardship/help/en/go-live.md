@@ -18,10 +18,10 @@ Check lists anything to fix, most with a link to the page that fixes it.
 Checking changes nothing. If the campaign's dates have passed,
 choose **Review campaign dates**.
 
-Going live needs a [sample test](help:pages-and-emails#test) of an invitation
+Going live needs a [test email](help:pages-and-emails#test) of an invitation
 or reminder, sent after your last change. Adding or changing a user is a
-change too, so send the sample last of all, once the Ministry leaders are
-added. Emails sent to real Families while testing don't count.
+change too, so send the test last of all, once the Ministry leaders are
+added.
 
 Check also lists saved pages and emails to open, check and save again. Of
 these, only scheduled emails that can't be sent stop you from going live; put
@@ -82,7 +82,7 @@ Scheduled ParishSoft refreshes are held while you go live, until an hour after
 the refresh and deletion finish, and for three hours at most. If the hold
 ends before you confirm, choose Refresh and check again.
 
-If this step says that the sample test no longer shows what goes out, a
+If this step says that the test email no longer shows what goes out, a
 campaign image, the email account, or the From or Reply-to address changed
 after you started. Don't wait for the step to finish: [Confirm
 Production](help:go-live#confirm) would refuse. Stop go-live, or put the email
@@ -105,8 +105,8 @@ made after the deletion: stop go-live and start it again, which deletes that
 too.
 
 If a campaign image, the email account, or the From or Reply-to address changed
-after you started, the sample test no longer shows what goes out. No sample can
-be sent while going live, so stop go-live, send a new sample test and start
+after you started, the test email no longer shows what goes out. No test can
+be sent while going live, so stop go-live, send a new test email and start
 again. Prepare and the notice on every page say so at once.
 
 An email account or address can also be put back as it was; an image can't.

@@ -9,6 +9,7 @@ from django.db.models import F
 from django.test import Client
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import campaign_mail_views
 from parishkit.stewardship.accounts.campaign_mail_delivery import recover_pending
 from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.campaign_mail_tasks import campaign_mail_handler
@@ -35,6 +36,8 @@ from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
 KEY = b"synthetic-installed-workspace-credential"
+# The page's own answer to a sample test's post, which ``campaign_test`` lifts.
+IN_TESTING = campaign_mail_views._in_testing
 
 
 @pytest.fixture
@@ -99,6 +102,10 @@ def campaign_test(request, monkeypatch, tmp_path, google):
     browser, response = signed_in()
     assert response.status_code == 302
     path = reverse("admin:campaign_mail", args=[template["id"]])
+    # These tests are about the sample's send, which its page offers only to a
+    # paused live campaign (#4168): test_delivery_control_postgresql sends one
+    # there, and the refusal in Testing has its own test below.
+    monkeypatch.setattr(campaign_mail_views, "_in_testing", lambda service: False)
     credential = tmp_path / "installed-workspace"
     write_private(credential, KEY)
     return service, browser, path, credential
@@ -579,39 +586,33 @@ def test_unknown_outcome_needs_explicit_new_send_acknowledgement(
     assert CampaignMailTest.objects.count() == 2
 
 
-def test_test_list_updates_in_place_from_passive_reads(campaign_test, monkeypatch):
-    """Send this test email acts in place (#519): its form lands on Recent
-    test results, which the page re-reads at its own address while a test is
-    on its way (live-status-v1.js), without renewing idle time. Once the test
-    settles, the list carries the quiet follow-up that re-reads the form's
-    region, and Send is offered again. A tampered preview is refused and
-    sends nothing."""
+def test_a_tampered_preview_is_refused_and_sends_nothing(campaign_test):
+    """Only the exact preview the page signed can be sent."""
     _, browser, path, _ = campaign_test
-    queue(campaign_test)
     with web_login():
-        before = PortalSession.objects.get().last_activity_at
-        page = browser.get(path, HTTP_REFERER="https://testserver" + path)
-        assert PortalSession.objects.get().last_activity_at == before
-        html = page.content.decode()
-        assert 'action="#campaign-tests"' in html
-        assert 'data-in-place="campaign-test-send"' in html
-        assert f'data-live-url="{path}"' in html and "data-live-pending" in html
-        assert "data-live-follow" not in html
-        assert "Refresh test results" not in html
-    from parishkit.stewardship.accounts import campaign_mail_tasks as tasks
+        token = browser.get(path).context["form"]["preview_token"].value()
+        assert post(browser, path, {"preview_token": token + "x"}).status_code == 400
+    assert not CampaignMailTest.objects.exists()
 
-    monkeypatch.setattr(
-        tasks, "submit_sample", lambda *args, **kwargs: DeliveryOutcome.ACCEPTED
-    )
-    assert deliver(campaign_test).state == "accepted"
+
+def test_a_testing_draft_refuses_the_sample_and_names_the_other_test(
+    campaign_test, monkeypatch
+):
+    """The page has no form for it, and an older page's post sends nothing (#4168)."""
+    monkeypatch.setattr(campaign_mail_views, "_in_testing", IN_TESTING)
+    _, browser, path, _ = campaign_test
     with web_login():
         page = browser.get(path)
-        html = page.content.decode()
-        assert not page.context["pending"] and "data-live-pending" not in html
-        assert f'href="{path}#campaign-test-send"' in html
+        assert b"Send sample test" not in page.content
+        assert 'data-in-place="campaign-test-send"' not in page.content.decode()
         token = page.context["form"]["preview_token"].value()
-        assert post(browser, path, {"preview_token": token + "x"}).status_code == 400
-    assert CampaignMailTest.objects.count() == 1
+        refused = post(browser, path, {"preview_token": token})
+    assert refused.status_code == 409
+    words = refused.content.decode()
+    assert "this email is tried with real Families, not a made-up one." in words
+    assert "goes to the Testing recipient, never to the Family." in words
+    assert path in words
+    assert not CampaignMailTest.objects.exists()
 
 
 def test_revoked_requesting_admin_prevents_new_effects(campaign_test):
@@ -803,14 +804,13 @@ def test_email_editor_preview_shows_the_banner_it_would_send(campaign_test, sett
 
 
 def test_preview_marks_samples_and_says_what_go_live_needs(campaign_test, monkeypatch):
-    """Preview and test email for a campaign leader (#3227): the page's
-    sample marks each value filled in for each Family, with its legend, but
-    the test it sends does not (D19). The go-live badge says the email does
-    not count while no invitation or reminder sends it, Needed to go live
-    once one does, and Done for go-live once its sample test is accepted,
-    which then reads "Counts for go-live" (D4). Try it as real Families is
-    hidden while no schedule sends the email, and shown unavailable, with
-    its reason, while the Testing rehearsal is not ready (D5)."""
+    """Preview and test email for a campaign leader (#3227, #4168): the page's
+    sample marks each value filled in for each Family, with its legend, but a
+    sample test sent does not (D19). An email that no invitation or reminder
+    schedule sends has no test. Once one sends it, the page says Needed to go live
+    and shows Choose Families to try unavailable, with its reason, while the Testing
+    rehearsal is not ready (D5). A sample test that was accepted, as one sent from
+    a scheduled email's page is, counts: Done for go-live (D4)."""
     from parishkit.stewardship.accounts import campaign_mail_tasks as tasks
     from parishkit.stewardship.accounts.campaign_family_test import (
         GO_LIVE_RUNNING,
@@ -825,9 +825,9 @@ def test_preview_marks_samples_and_says_what_go_live_needs(campaign_test, monkey
         page = browser.get(path)
     html = page.content.decode()
     assert page.context["go_live"] == "other"
-    assert "Doesn't count for go-live" in html
+    assert ">No test yet</h2>" in html and "Dates and mail schedules" in html
     assert page.context["families_url"] is None
-    assert "Try it as real Families" not in html
+    assert "Choose Families to try" not in html
     assert "content-sample-legend" in html
     assert '<mark title="Filled in with each Family&#x27;s own code">ABCDEFGH' in html
     # The invitation's schedule sends this email from now on.
@@ -858,11 +858,11 @@ def test_preview_marks_samples_and_says_what_go_live_needs(campaign_test, monkey
     assert "Needed to go live" in page.content.decode()
     assert page.context["families_url"]
     assert page.context["families_reason"] in {NO_REHEARSAL, NO_LINKS, GO_LIVE_RUNNING}
-    assert 'id="campaign-families-unavailable"' in page.content.decode()
+    assert 'id="campaign-test-unavailable"' in page.content.decode()
     row, _ = queue(campaign_test)
     # The test that is sent is the unmarked sample.
     assert "<mark" not in row.mail["html"] and "<mark" not in row.mail["subject"]
-    assert not any("" <= char <= "" for char in row.mail["html"])
+    assert not any("\ue000" <= char <= "\uf8ff" for char in row.mail["html"])
     monkeypatch.setattr(
         tasks, "submit_sample", lambda *args, **kwargs: DeliveryOutcome.ACCEPTED
     )
@@ -873,4 +873,30 @@ def test_preview_marks_samples_and_says_what_go_live_needs(campaign_test, monkey
     assert page.context["go_live"] == "done"
     assert "Done for go-live" in html and "Counts for go-live." in html
     assert page.context["items"][0]["counts"] is True
-    assert "</time>: delivered to the mail service." in html
+    assert "<strong>Sample test with a made-up Family</strong>" in html
+    assert "Done for go-live: tested with the invitation" in html
+
+
+def test_the_confirmation_email_says_how_to_see_it(campaign_test):
+    """No schedule sends it, so it has no test: its page says to fill in a Family's
+    form, whose confirmation goes to the Testing recipient (#4168)."""
+    service, browser, _, _ = campaign_test
+    template = content(
+        str(Campaign.objects.get().pk), kind="email", slot="confirmation"
+    )
+    assert (
+        campaign_builders.change(
+            service.store,
+            service.store.active(),
+            uuid4(),
+            [{"operation": "add", "section": "content", **template}],
+        ).state
+        == "applied"
+    )
+    with web_login():
+        page = browser.get(reverse("admin:campaign_mail", args=[template["id"]]))
+    html = page.content.decode().replace("&#x27;", "'")
+    assert page.context["go_live"] == "other" and page.context["confirmation"]
+    assert ">See it arrive</h2>" in html
+    assert "its confirmation email then goes to <strong>test@example.org" in html
+    assert "Choose Families to try" not in html and "Needed to go live" not in html

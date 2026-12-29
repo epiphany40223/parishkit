@@ -10,7 +10,7 @@ code, a link, rendered content or a recipient address.
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4, uuid5
 
-from django.db.models import F
+from django.db.models import Exists, F, OuterRef
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
@@ -48,7 +48,14 @@ from parishkit.stewardship.web.field_rules import SPACE
 from parishkit.stewardship.web.refusals import UserFacingDenied, load_preview
 
 from .admin_editing import editable_configuration, principal
-from .campaign_mail import recipient_digest
+from .campaign_mail import (
+    counting_family_tests,
+    email_label,
+    email_labels,
+    family_templates,
+    recipient_digest,
+    why_not,
+)
 from .content_models import ContentVersion
 from .sessions import sign_in_instant
 
@@ -243,7 +250,7 @@ def _template_in_schedule(campaign_id, revision_id):
 
 
 def families_link(runtime, campaign, revision_id):
-    """Where the fictional-sample page offers chosen-Family tests, if at all."""
+    """Where Preview and test email offers chosen-Family tests, if at all."""
     if (
         runtime.mode != "testing"
         or campaign.state != "draft"
@@ -256,27 +263,31 @@ def families_link(runtime, campaign, revision_id):
 
 # Why no chosen-Family test can be sent for now: the page's Send reason
 # (campaign_family_test_views._unavailable) and Preview and test email's
-# reason beside Choose Families to try (#3227 D5) say the same.
+# reason beside Choose Families (#3227 D5) say the same.
 NO_REHEARSAL = _(
-    "This campaign's Testing rehearsal has not started yet, so no Family "
-    "test can be sent."
+    "The site is still getting this campaign ready for tests. That happens by "
+    "itself, a few minutes after its ParishSoft data is loaded, unless the "
+    "campaign's dates have passed."
 )
 NO_LINKS = _(
     "This campaign's Family links are not made yet, so no Family test "
     "can be sent. A full ParishSoft refresh makes them."
 )
-GO_LIVE_RUNNING = _("Go-live is in progress, so no Family test can be sent.")
+GO_LIVE_RUNNING = _(
+    "Go-live is in progress, so no Family test can be sent. To send one, choose "
+    "Stop go-live on the Go live page first."
+)
 WORK_HELD = _("Campaign work is in progress, so no test can be sent until it finishes.")
 
 
 def families_offer(runtime, campaign, revision_id, *, rehearsal=None):
-    """``(url, reason)`` for Preview and test email's Try it as real Families.
+    """``(url, reason)`` for Preview and test email's Send yourself a test.
 
-    ``url`` is ``families_link``'s: None hides the panel, since this email
-    can never be tried as real Families (#3227 D5, UI-R-014). ``reason``
+    ``url`` is ``families_link``'s: None when this email can never be tried
+    as real Families, and the page then says how to see it (#4168). ``reason``
     says why no Family test can be sent for now (no rehearsal yet, go-live
-    running, Family links not made), so the panel shows Choose Families to
-    try unavailable with it (UI-R-013); None when one can. The page that
+    running, Family links not made), so the panel shows Choose Families
+    unavailable with it (UI-R-013); None when one can. The page that
     sends rechecks all of it. ``rehearsal`` is a page's shared reading of
     the rehearsal (``assisted_entry.one_rehearsal_reading``).
     """
@@ -632,7 +643,7 @@ def _behind_unknown(campaign_id, messages):
     )
 
 
-def recent_tickets(campaign_id, *, limit=25):
+def recent_tickets(campaign_id, version, *, limit=25):
     """Status rows for the page: sequence, states, and the Family's DUID and name.
 
     A queued ticket still names its Family; a prepared one is followed through
@@ -647,10 +658,24 @@ def recent_tickets(campaign_id, *, limit=25):
     page lists Families by name rather than by DUID (#3227); a Family the
     current source no longer has gets no name (the page then says "Not in
     ParishSoft", as every Admin table does).
+    Each also says whether it ``counts`` for Go live while ``version`` is
+    applied, and, once delivered, ``why`` not (``campaign_mail.why_not``), as
+    ``campaign_mail.recent_tests`` says of the sample tests (#4168). ``email`` is the
+    email it tried (``campaign_mail.email_label``), and ``applied`` whether that was
+    under ``version``.
     """
+    labels = email_labels(version.canonical_document, campaign_id)
+    templates = family_templates(version.canonical_document, campaign_id)
     rows = list(
         FamilyMailTest.objects.filter(campaign_id=campaign_id)
-        .annotate(task_state=F("task__state"))
+        .annotate(
+            task_state=F("task__state"),
+            record_id=F("template__record_id"),
+            slot=F("template__slot"),
+            counts=Exists(
+                counting_family_tests(version, campaign_id).filter(pk=OuterRef("pk"))
+            ),
+        )
         .order_by("-created_at", "-sequence", "-id")
         .only(
             "id",
@@ -660,6 +685,7 @@ def recent_tickets(campaign_id, *, limit=25):
             "family_id",
             "outbox_id",
             "request_key",
+            "configuration_id",
         )[:limit]
     )
     messages = {
@@ -704,6 +730,19 @@ def recent_tickets(campaign_id, *, limit=25):
                 and family_id in behind,
                 "duid": duids.get(family_id),
                 "name": names.get(duids.get(family_id), ""),
+                "email": email_label(labels, row.record_id, row.slot),
+                "applied": row.configuration_id == version.pk,
+                "counts": row.counts,
+                "why": None
+                if row.counts or message is None or message["shown"] != "delivered"
+                else why_not(
+                    {
+                        "template__record_id": row.record_id,
+                        "configuration_id": row.configuration_id,
+                    },
+                    templates,
+                    version.pk,
+                ),
             }
         )
     return items

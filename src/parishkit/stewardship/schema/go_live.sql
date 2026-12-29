@@ -57,7 +57,7 @@ BEGIN
             WHERE principal_id=NEW.actor_id AND revoked_at IS NULL
                 AND authenticated_at=NEW.reauthenticated_at AND expires_at>clock_timestamp()
                 AND last_activity_at>clock_timestamp()-interval '60 minutes'
-        ) OR NOT EXISTS (
+        ) OR (NOT EXISTS (
             SELECT 1 FROM public.stewardship_system_configuration runtime
             JOIN public.stewardship_campaign_mail_test mail
                 ON mail.configuration_id=runtime.active_configuration_id
@@ -81,7 +81,33 @@ BEGIN
                     JOIN public.stewardship_production_request prior ON prior.id=confirmation.request_id
                     WHERE prior.campaign_id=campaign_uuid AND withdrawal.created_at>=mail.created_at
                 )
-        ) THEN
+        ) AND NOT EXISTS (
+            -- A test made for a real Family proves the same (#4168): its email
+            -- was delivered to the Testing recipient. The configuration names
+            -- the Google Workspace key too, so the same one means the same key.
+            SELECT 1 FROM public.stewardship_system_configuration runtime
+            JOIN public.stewardship_family_mail_test ticket
+                ON ticket.configuration_id=runtime.active_configuration_id
+                AND ticket.campaign_id=runtime.current_campaign_id AND ticket.state='prepared'
+            JOIN public.stewardship_outbox_message message ON message.id=ticket.outbox_id
+                AND message.campaign_id=ticket.campaign_id AND message.purpose='family_test'
+                AND message.mode='testing' AND message.state='delivered'
+            JOIN public.stewardship_content_version content ON content.id=ticket.template_id
+            JOIN public.stewardship_schedule_revision revision
+                ON revision.values->>'template_version'=content.record_id::text
+                AND revision.campaign_id=ticket.campaign_id
+            JOIN public.stewardship_schedule_definition definition
+                ON definition.current_revision_id=revision.id
+                AND definition.kind IN ('initial','reminder')
+            WHERE runtime.active_configuration_id=NEW.configuration_id
+                AND runtime.current_campaign_id=campaign_uuid
+                AND NOT EXISTS (
+                    SELECT 1 FROM public.stewardship_production_withdrawal withdrawal
+                    JOIN public.stewardship_production_confirmation confirmation ON confirmation.id=withdrawal.confirmation_id
+                    JOIN public.stewardship_production_request prior ON prior.id=confirmation.request_id
+                    WHERE prior.campaign_id=campaign_uuid AND withdrawal.created_at>=ticket.created_at
+                )
+        )) THEN
             RAISE EXCEPTION 'Go-live requires authenticated current Family-test evidence' USING ERRCODE='23514';
         END IF;
     END IF;

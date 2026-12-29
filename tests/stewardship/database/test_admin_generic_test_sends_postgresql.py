@@ -4,7 +4,8 @@
 families-preview``/``test families``/``test status`` and ``refresh
 start``/``refresh status``. Each page's whole flow, the review or read and
 the action, works through the generic interface (#2779), proved here end
-to end on the restricted web login: the sample test email, a chosen-Family
+to end on the restricted web login: a paused live campaign's sample test email (Testing
+refuses it, #4168), a chosen-Family
 test and a manual full refresh. None of these pages confirms through a
 review dialog, whose Apply ``post`` cannot submit yet.
 """
@@ -12,9 +13,11 @@ review dialog, whose Apply ``post`` cannot submit yet.
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
 import json
+from dataclasses import replace
 
 import pytest
 
+from parishkit.stewardship.accounts import campaign_mail_views
 from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.cryptography import (
     CodeMacKeyring,
@@ -31,6 +34,7 @@ from .admin_cli_helpers.generic import runner
 from .automation_builders import paired
 from .credential_builders import TestKeys
 from .test_campaign_mail_postgresql import (  # noqa: F401
+    IN_TESTING,
     campaign_test,
     deliver,
     queue,
@@ -71,11 +75,24 @@ def revision(path):
     return path.rstrip("/").rsplit("/", 1)[-1]
 
 
+@pytest.fixture
+def live_page(campaign_test, monkeypatch):
+    """``campaign_test``, its page drawn as a paused live campaign's: the one that
+    has a sample test (#4168). test_delivery_control_postgresql opens a real one."""
+    prepare = campaign_mail_views.prepare
+    monkeypatch.setattr(
+        campaign_mail_views,
+        "prepare",
+        lambda *args: replace(prepare(*args), go_live_templates=None),
+    )
+    return campaign_test
+
+
 def test_a_sample_test_email_is_sent_through_get_and_post(
-    campaign_test, monkeypatch, tmp_path
+    live_page, monkeypatch, tmp_path
 ):
     """``get campaign_mail`` signs the review; posting its form sends once."""
-    service, _, path, _ = campaign_test
+    service, _, path, _ = live_page
     run = runner(service, monkeypatch, tmp_path, rings())
     _, secret, _ = paired(service)
     target = f"revision_id={revision(path)}"
@@ -90,19 +107,46 @@ def test_a_sample_test_email_is_sent_through_get_and_post(
     assert CampaignMailTest.objects.count() == 1
 
 
+def test_testing_refuses_a_sample_posted_from_an_older_page(
+    live_page, monkeypatch, tmp_path
+):
+    """In Testing the page has no such form, and one saved before is refused as not
+    available: reading the page again would not help (#4168)."""
+    service, _, path, _ = live_page
+    run = runner(service, monkeypatch, tmp_path, rings())
+    _, secret, _ = paired(service)
+    target = f"revision_id={revision(path)}"
+    older = page(run, "get", "campaign_mail", target, secret=secret)
+    send = with_hidden(older, "preview_token")
+    monkeypatch.setattr(campaign_mail_views, "_in_testing", IN_TESTING)
+    code, body, errors = run.raw(
+        "post",
+        "--from",
+        run.save(older, "sample"),
+        "--form",
+        send["id"],
+        "--out",
+        "-",
+        secret=secret,
+    )
+    assert code == 1 and body == b"", errors
+    assert '"not_available"' in errors and '"sample_in_testing"' in errors
+    assert not CampaignMailTest.objects.exists()
+
+
 def test_a_sample_test_after_an_unknown_one_needs_the_tick_and_yes(
-    campaign_test, monkeypatch, tmp_path
+    live_page, monkeypatch, tmp_path
 ):
     """While an earlier test may have arrived, the tick alone is refused before
     anything is sent (exit 4), and --yes alone by the page (#3762)."""
     from parishkit.stewardship.accounts import campaign_mail_tasks as tasks
 
-    queue(campaign_test)
+    queue(live_page)
     monkeypatch.setattr(
         tasks, "submit_sample", lambda *args, **kwargs: DeliveryOutcome.UNKNOWN
     )
-    assert deliver(campaign_test).state == "delivery_unknown"
-    service, _, path, _ = campaign_test
+    assert deliver(live_page).state == "delivery_unknown"
+    service, _, path, _ = live_page
     run = runner(service, monkeypatch, tmp_path, rings())
     _, secret, _ = paired(service)
     target = f"revision_id={revision(path)}"
