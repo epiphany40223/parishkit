@@ -78,12 +78,35 @@ END $$;
 CREATE FUNCTION public.stewardship_ops_render_matches_v1(proposed jsonb, notice uuid,
     configuration uuid, address text, deployment_mode text)
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
-DECLARE email jsonb; content jsonb;
+DECLARE email jsonb; content jsonb; said text; earlier text;
 BEGIN
     SELECT settings INTO email FROM stewardship_applied_integration
       WHERE configuration_id=configuration AND kind='email';
     IF email IS NULL OR address IS NULL THEN RETURN false; END IF;
     content:=stewardship_ops_content_v2(notice,deployment_mode,configuration);
+    -- The release before 0297 says what to do in other words. Its start check
+    -- refuses this schema; should it ever run here, take its sentence for
+    -- this very notice, and nothing else, in place of the one said now.
+    IF proposed->>'text' IS DISTINCT FROM content->>'text' THEN
+      said:=split_part(content->>'text',E'\n\n',2);
+      earlier:=CASE WHEN said LIKE 'This condition has recovered. Open %'
+          OR said LIKE 'A copy was made, the newest backup still waits%'
+        THEN 'This condition has recovered. Review the operational log if follow-up is needed.'
+        WHEN said LIKE '%the automation notices on Automation access%'
+        THEN replace(said,'on Automation access','on the Admin dashboard')
+        WHEN said LIKE 'Administrator attention is required. Open %'
+          OR EXISTS(SELECT 1 FROM stewardship_ops_notice n
+            JOIN stewardship_ops_incident incident ON incident.id=n.incident_id
+            WHERE n.id=$2 AND n.phase<>'resolved' AND incident.kind IN ('task_failed',
+              'source_refresh_failed','source_stale',
+              'source_destructive_change','source_tenant_mismatch',
+              'backup_rpo_breach','backup_offsite_failed'))
+        THEN 'Administrator attention is required. Review the operational log for details.' END;
+      IF earlier IS NOT NULL THEN
+        content:=content||jsonb_build_object('html',replace(content->>'html',said,earlier),
+          'text',replace(content->>'text',said,earlier));
+      END IF;
+    END IF;
     RETURN (proposed->>'configuration_id')::uuid=configuration
       AND proposed->>'template_id' IS NULL
       AND proposed->>'sender'=email->>'sender'

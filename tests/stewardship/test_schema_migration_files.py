@@ -923,6 +923,9 @@ FROZEN = {
     "0296_family_test_counts.sql": (
         "fe5b1031f1786b0d55af76ffdfeb8d0740cb9041f6d3445e3a636a70836d3a45"
     ),
+    "0297_alert_words.sql": (
+        "1be9fad303b2f216d74ff4d331591a4d97fdcb2d0c3b303dd38b813061b9c0b3"
+    ),
 }
 
 

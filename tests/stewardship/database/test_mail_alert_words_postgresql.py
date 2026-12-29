@@ -38,7 +38,7 @@ from parishkit.stewardship.jobs.operational_storage import (
     record_recovery,
 )
 
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, words_before_0297
 from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
@@ -61,7 +61,7 @@ CHECK = MIGRATION[MIGRATION.index("DO $check$") :]
 START = MIGRATION.index("SELECT set_config('stewardship.migration_0264_acl'")
 ACL = MIGRATION[START : MIGRATION.index(";\n\n", START) + 1]
 OLD_TITLE = "Email provider unavailable"
-OLD_WORDS = "Review the operational log for details."
+OLD_WORDS = words_before_0297()[0][IncidentKind.SCHEDULER_LAG]
 
 
 def sql_content(notice, configuration):
@@ -141,9 +141,10 @@ def test_an_alert_open_before_the_upgrade_is_sent_and_resolved_after_it(
         send(FamilyDeliveryResult(Status.UNAVAILABLE, 1))
     collect()
     with monkeypatch.context() as older:
-        # The release before: its title and general words.
+        # The release before: its title and words, for the other alerts too that
+        # this health pass opens (an overdue refresh).
         titles = {**operational_content.TITLES, KIND: OLD_TITLE}
-        general = {k: v for k, v in INSTRUCTIONS.items() if k is not KIND}
+        general = {**words_before_0297()[0], KIND: OLD_WORDS}
         older.setattr(operational_content, "TITLES", titles)
         older.setattr(operational_content, "INSTRUCTIONS", general)
         for identifier in schedule_fanout():
