@@ -2848,6 +2848,27 @@ retries the whole install up to three times, 20 seconds apart. A genuine
 resolution conflict fails every attempt and still fails the job. Changing the
 wrapper runs every job group, like changing `ci.yml` outside Sync's jobs.
 
+Two more losses from fetching get another try
+([#4209](https://github.com/epiphany40223/parishkit/issues/4209)). A test is
+never repeated by itself, and a fetch that keeps failing still fails the job:
+
+- **Ubuntu packages.** After a package's update, some of a mirror's servers can
+  lack its new version for hours, on and off, while the lists already name it,
+  and the install answers 404 (five times on 2026-12-16, each seconds after a
+  fresh `apt-get update`). Another try may reach a server that has it, so
+  `tools/ci-apt-install.sh` runs `apt-get update` and `install` together, up to
+  five times, 20 seconds apart; packages already fetched are kept. Every
+  workflow step that installs packages uses it. `sync-process` starts in a
+  bare Ubuntu image, so it checks out twice: first without git, for the script,
+  then with the git the script installed.
+- **Checkout.** On 2026-12-18 five shards of one run could not reach GitHub,
+  which cost 126 machine minutes. In the database and browser jobs, where a
+  repeat costs most, a second checkout runs 90 seconds after a first that did
+  not succeed within 5 minutes. The pause matters: that failure lasted about
+  two and a half minutes, and the action's own tries give up after 40 seconds.
+  Only the first may fail without failing the job, so no job goes on without its
+  files.
+
 One check installs LibreOffice from Ubuntu's mirror, to save a campaign
 archive again with it, and so has a workflow of its own,
 `archive-libreoffice.yml`

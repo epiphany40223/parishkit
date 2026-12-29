@@ -39,6 +39,7 @@ def test_it_starts_for_its_own_paths_and_its_tags():
         "requirements/statements.txt",
         "src/parishkit/statements/**",
         "tests/statements/**",
+        "tools/ci-apt-install.sh",
     ):
         assert path in paths
 

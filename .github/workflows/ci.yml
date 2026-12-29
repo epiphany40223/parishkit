@@ -518,8 +518,9 @@ jobs:
 
       # Statements' own workflow runs only its own tests, so a change to its
       # files alone runs here the shared tests that read them (#3413): the
-      # import boundary, the scan for direct program starts (PS-R-003) and
-      # the workflows' container-test variable; and the release files' test,
+      # import boundary, the scan for direct program starts (PS-R-003), the
+      # workflows' container-test variable and how they fetch packages and
+      # files (#4209); and the release files' test,
       # which reads the Release Please setup and, for Statements' release
       # pull request alone, its manifest and version file. A change that
       # runs the Stewardship suite runs these in it; a release beside another
@@ -532,6 +533,7 @@ jobs:
             tests/test_import_boundary.py \
             tests/test_child_start.py \
             tests/test_container_only.py \
+            tests/test_ci_fetch_again.py \
             tests/test_release_please.py \
             --require-no-skips -q
 
@@ -875,15 +877,23 @@ jobs:
       run:
         shell: bash
     steps:
+      # Only for tools/ci-apt-install.sh: the image has no git, so the
+      # action downloads the files alone. The checkout below, with git,
+      # replaces them with a repository.
+      - name: Fetch the package script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Install Ubuntu's Python
+        # All its attempts: a slow mirror is named here, not by the job's
+        # own limit, which the tests need.
+        timeout-minutes: 5
         # And curl: the installer downloads with /usr/bin/curl (#2225
         # 7.2c), so tier P's download tests need it, as the hosts do.
         # And systemd, for systemd-analyze: the shared tier P checks the
         # update timer's units with it (#3574), and --require-no-skips
         # fails the skip it would be without it.
         run: |
-          apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
-          apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates curl git python3 python3-venv systemd
+          tools/ci-apt-install.sh --no-install-recommends ca-certificates curl git python3 python3-venv systemd
           test "$(python3 -c 'import platform; print(platform.python_version())')" = 3.12.3
           python3 -m venv /opt/venv
           echo /opt/venv/bin >> "$GITHUB_PATH"
@@ -1086,7 +1096,19 @@ jobs:
     env:
       HOME: /root
     steps:
+      # GitHub sometimes cannot be reached for a few minutes (#4209): a
+      # second checkout then, after a pause, whose own failure fails the
+      # job. The limit is for a first one that hangs (good ones take 12 s).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome != 'success' }}
+        run: sleep 90
+      - name: Check out again if that failed
+        if: ${{ steps.checkout.outcome != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The image's own Python 3.12 in a virtualenv, for the reasons
       # stewardship-browser-engine gives (no setup-python, PEP 668).
       - name: Use the image's Python 3.12 in a virtualenv
@@ -1772,7 +1794,19 @@ jobs:
       # CI_BROWSER_BUDGET_KILLED instead of being cancelled silently.
       - name: Record the job start
         run: echo "BROWSER_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      # GitHub sometimes cannot be reached for a few minutes (#4209): a
+      # second checkout then, after a pause, whose own failure fails the
+      # job. The limit is for a first one that hangs (good ones take 12 s).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome != 'success' }}
+        run: sleep 90
+      - name: Check out again if that failed
+        if: ${{ steps.checkout.outcome != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # actions/setup-python cannot run in this image: it calls lsb_release
       # (absent here) to pick its toolcache build. Use the image's own Python
       # 3.12 in a virtualenv, because Ubuntu noble refuses a system-wide pip
@@ -1981,11 +2015,25 @@ jobs:
     env:
       DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.database_test
     steps:
+      # GitHub sometimes cannot be reached for a few minutes (#4209): a
+      # second checkout then, after a pause, whose own failure fails the
+      # job. The limit is for a first one that hangs (good ones take 12 s).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
         with:
           # The upgrade-parity test exports the previous release tag's tree
           # (test_upgrade_parity_postgresql.py), so the tags and the history
           # back to one must be present; a shallow checkout has neither.
+          fetch-depth: 0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome != 'success' }}
+        run: sleep 90
+      - name: Check out again if that failed
+        if: ${{ steps.checkout.outcome != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

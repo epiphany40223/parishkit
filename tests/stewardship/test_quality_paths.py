@@ -849,9 +849,13 @@ def test_database_shards_check_out_the_release_history():
     branch and tag, which is what ``git describe`` needs to find the tag
     (tests/stewardship/database/test_upgrade_parity_postgresql.py).
     """
-    checkout = workflow()["jobs"]["stewardship-postgresql-shard"]["steps"][0]
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["fetch-depth"] == 0
+    steps = workflow()["jobs"]["stewardship-postgresql-shard"]["steps"]
+    checkouts = [
+        step for step in steps if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    # The second runs only when the first failed (#4209).
+    assert len(checkouts) == 2
+    assert all(step["with"]["fetch-depth"] == 0 for step in checkouts)
 
 
 def test_skipped_shards_are_replaced_by_the_non_database_suite():
