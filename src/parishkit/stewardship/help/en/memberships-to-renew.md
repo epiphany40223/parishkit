@@ -41,6 +41,9 @@ memberships have no end date, nearly every row says **No end date**.
 - A Family that answers after a membership's end date has passed has no row
   for it: the form no longer showed it. Asking to join again is on
   [Ministry requests](page:ministry_report).
+- A confirmed leave is the exception: if ParishSoft has the Member in the
+  Ministry again, it is at **Leave to review**. It has no row if the Family asked
+  to join again, unless you ignored that or edited it into another Ministry.
 
 ## Renew the memberships {#renew}
 

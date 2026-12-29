@@ -21,8 +21,11 @@ from datetime import date
 from uuid import uuid4
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
+from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.finish_campaign import read_renewals
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
@@ -394,10 +397,107 @@ def test_a_member_who_left_and_joined_again_stays_renewed(response_service, goog
         decide(home.harness, home.staff, action, join)
     refresh(home.harness, "2100-12-31")
     assert checks(request=join) == ["confirmed"]
-    # The latest answer's form did not show the Ministry; the next one does.
+    # The latest answer's form did not show the Ministry, and the join says why
+    # the Member is in it (#4159); the next form shows it.
     assert home.listed() == {}
     keep(home.harness)
     assert home.listed() == {"Choir": "Renewed"}
+
+
+def test_a_leave_that_came_back_after_the_family_answered_again(
+    response_service, google, settings
+):
+    """The Family's second form no longer had the Ministry, so its answer says
+    nothing of it: the membership waits all the same once ParishSoft has it again,
+    in the counts and the download too, and follows its request (#4159)."""
+    settings.STEWARDSHIP_DOWNLOAD_POOL = None
+    home = Reviewed(response_service, google, pantry=True, leave=[4])
+    leave = home.leave_and_confirm(lapsed=True, pantry=True)
+    keep(home.harness)
+    assert home.listed() == {"Food pantry": "To renew"}
+    refresh(home.harness, "2100-12-31", pantry=True)
+    assert home.listed() == {"Choir": "Leave to review", "Food pantry": "Renewed"}
+    with restricted_download_pool(settings):
+        _, body = search(home.browser, EXPORT, CSV | {"status": "leave_to_review"})
+    assert b",3,Choir,Leave to review," in body and b"Food pantry" not in body
+    # Staff ask the Family, which stays after all: undone, sent back, ignored.
+    for action in ("back_to_review", "back_to_review", "ignore"):
+        leave.refresh_from_db()
+        decide(home.harness, home.staff, action, leave, note="Asked the Family")
+        if action == "ignore":
+            assert home.listed() == {"Choir": "Renewed", "Food pantry": "Renewed"}
+    refresh(home.harness, "2099-12-31", pantry=True)
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
+    # Not renewed in time, it is still to renew: Staff said that the Member stays.
+    refresh(home.harness, "2099-12-31", pantry=True, lapsed=True)
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
+
+
+@pytest.mark.parametrize("action, value", [("ignore", None), ("edit", "9")])
+def test_a_join_staff_turned_away_explains_no_return(
+    response_service, google, action, value
+):
+    """While the Family's join waits, it says why the Member is in the Ministry
+    again. Ignored, or edited into another one, it no longer does (#4159)."""
+    home = Reviewed(response_service, google, leave=[4])
+    home.leave_and_confirm(lapsed=True)
+    keep(home.harness, join=[4])
+    refresh(home.harness, "2100-12-31")
+    assert home.listed() == {}
+    join = MinistryRequest.objects.get(action="join")
+    fields = {"value": [value]} if value else {}
+    decide(home.harness, home.staff, action, join, fields=fields)
+    assert home.listed() == {"Choir": "Leave to review"}
+
+
+def test_a_later_answer_explains_a_leave_that_came_back(response_service, google):
+    """The third form has the Ministry again, and the Family keeps it (#4159)."""
+    home = Reviewed(response_service, google, end=None, leave=[4])
+    home.leave_and_confirm(None, lapsed=True)
+    keep(home.harness)
+    assert home.listed() == {}
+    refresh(home.harness, None)
+    assert home.listed() == {"Choir": "Leave to review"}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "No end date"}
+
+
+def test_more_leaves_cost_no_more_statements(response_service, google, monkeypatch):
+    """The page runs as many statements for one leave that came back as for
+    several, in two Ministries and with a history (#4159)."""
+    # Cached for seconds per process: its expiry would add an unrelated read.
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 3600)
+    home = Reviewed(response_service, google, pantry=True, leave=[4])
+    home.leave_and_confirm(lapsed=True, pantry=True)
+    keep(home.harness)
+    refresh(home.harness, "2100-12-31", pantry=True)
+
+    def cost():
+        """How many statements one view of the page runs."""
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            CaptureQueriesContext(connection) as queries,
+        ):
+            response, _ = get(home.browser, ROUTE + "?status=all")
+        assert response.status_code == 200
+        return len(queries)
+
+    cost()  # Fill per-process caches first.
+    before = cost()
+    assert before and list(home.listed().values()).count("Leave to review") == 1
+    keep(home.harness, leave=[4, 9])
+    asked = list(MinistryRequest.objects.filter(state="new", action="leave"))
+    assert len(asked) == 2
+    for request in asked:
+        for action in ("accept", "entered_by_hand"):
+            request.refresh_from_db()
+            decide(home.harness, home.staff, action, request)
+    refresh(home.harness, None, lapsed=True)
+    assert [checks(request=request) for request in asked] == [["confirmed"]] * 2
+    keep(home.harness)
+    refresh(home.harness, "2100-12-31", pantry=True)
+    assert set(home.listed().values()) == {"Leave to review"}
+    assert len(home.listed()) == 2 and cost() == before
 
 
 def test_a_date_correction_after_an_answer_that_said_nothing(response_service, google):
