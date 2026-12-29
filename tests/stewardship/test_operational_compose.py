@@ -672,8 +672,15 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             str(layout.service_directory / "web.yaml"),
         )
         assert auth_probe.stdout.strip() == "RUNTIME_AUTH_CONSUMERS_OK"
-        from .runtime_health_checks import check_dependency_failure
+        from .runtime_health_checks import check_dependency_failure, wait_for_background
 
+        if production:
+            from .runtime_ingress_checks import check_ingress, start_ingress
+
+            # Before Valkey is stopped (#4231).
+            start_ingress(
+                file, project, configuration, compose_run, background=background
+            )
         check_dependency_failure(
             file, project, layout.service_directory / "web.yaml", compose_run
         )
@@ -694,11 +701,10 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             )
             assert periodic.stdout.strip() == "PERIODIC_AUTH_OBSERVATION_OK"
         if production:
-            from .runtime_ingress_checks import check_ingress
-
-            check_ingress(
-                file, project, configuration, compose_run, background=background
-            )
+            check_ingress(file, project, configuration, compose_run)
+            # Only Production's containers restart by themselves.
+            if background:
+                restarts = wait_for_background(file, project, compose_run)
         cohort_probe = (
             "import json, sys\nfrom pathlib import Path\n"
             "from parishkit.stewardship.deployment import load_deployment\n"
@@ -879,3 +885,7 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
         )
         assert denied.returncode != 0
         assert "offline operation refused" in denied.stderr
+        if production and background:
+            from .runtime_health_checks import check_background_stayed
+
+            check_background_stayed(file, project, compose_run, restarts)

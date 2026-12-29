@@ -23,11 +23,13 @@ from parishkit.stewardship.quality_pytest import (
 )
 from parishkit.stewardship.quality_sharding import (
     BROWSER_JOBS,
+    BROWSER_PR_JOBS,
     parse_browser_runs,
     side_by_side,
 )
 
-RUNS = [("chromium", 1, 2), ("chromium", 2, 2)]
+# At least as many as any job of a pull request has (BROWSER_PR_JOBS, #4231).
+RUNS = [("chromium", 1, 3), ("chromium", 2, 3), ("chromium", 3, 3)]
 # Longer than any wait here needs; reaching it is a failure.
 LIMIT = 20
 # A child pytest's stand-in: it runs the case in CASES for its partition,
@@ -38,7 +40,7 @@ from pathlib import Path
 options = dict(a.split("=", 1) for a in sys.argv[2:] if "=" in a)
 part = options["--ci-browser-partition"]
 receipt = Path(options["--ci-browser-evidence"])
-print("CI_BROWSER_PARTITION chromium " + part + ": 1 out of 2")
+print("CI_BROWSER_PARTITION chromium " + part + ": 1 out of 3")
 print("to standard error", part, file=sys.stderr)
 print("base", part, options["--basetemp"])
 index, count = map(int, part.split("/"))
@@ -114,28 +116,33 @@ class Hung:
 
 
 def test_only_one_engines_partitions_run_side_by_side():
-    """Not one partition alone; and every job of a full run still runs in turn."""
+    """Not one partition alone; and every job of a full run still runs in turn.
+
+    A pull request's jobs all do, with no more to each than RUNS has here.
+    """
     assert side_by_side(parse_browser_runs("chromium:1/6 chromium:2/6"))
     assert not side_by_side(parse_browser_runs("chromium:1/5"))
     assert not side_by_side(parse_browser_runs("chromium:1/9 webkit:1/9"))
     assert not any(side_by_side(parse_browser_runs(job)) for job in BROWSER_JOBS)
+    for job in map(parse_browser_runs, BROWSER_PR_JOBS):
+        assert side_by_side(job) and len(job) <= len(RUNS)
 
 
-def test_both_partitions_run_at_once_with_the_whole_budget(monkeypatch, capfd):
-    """Each waits for the other to have started, which in turn would deadlock."""
-    together = threading.Barrier(2)
+def test_all_partitions_run_at_once_with_the_whole_budget(monkeypatch, capfd):
+    """Each waits for the others to have started, which in turn would deadlock."""
+    together = threading.Barrier(3)
     limits = []
 
     def run_engine(root, engine, index, count, timeout, cancel):
-        """Meet the other partition, or fail after LIMIT seconds."""
+        """Meet the other partitions, or fail after LIMIT seconds."""
         together.wait(timeout=LIMIT)
         limits.append(timeout)
 
     monkeypatch.setattr(quality_browser, "run_engine", run_engine)
     assert quality_browser.run_job(Path.cwd(), RUNS) == []
-    assert limits == [quality_browser.JOB_SECONDS] * 2
+    assert limits == [quality_browser.JOB_SECONDS] * 3
     assert (
-        "CI_BROWSER_JOB_BUDGET 3,000 s for 2 partition(s) side by side, "
+        "CI_BROWSER_JOB_BUDGET 3,000 s for 3 partition(s) side by side, "
         "all of it for each; setup used 0 s of the 3,600 s job limit\n"
     ) in capfd.readouterr().out
 
@@ -143,21 +150,21 @@ def test_both_partitions_run_at_once_with_the_whole_budget(monkeypatch, capfd):
 def test_each_partition_has_its_own_prefix_receipt_and_folder(
     monkeypatch, capfd, tmp_path
 ):
-    """Real children: every line is tagged, standard error too, and both prove
+    """Real children: every line is tagged, standard error too, and all prove
     their own cases; their temporary roots differ and are gone afterwards."""
-    scripted(monkeypatch, "pass,pass")
+    scripted(monkeypatch, "pass,pass,pass")
     assert quality_browser.run_job(tmp_path, RUNS) == []
     captured = capfd.readouterr()
     lines = captured.out.splitlines()
     bases = set()
-    for index in (1, 2):
-        tag = f"[chromium {index}/2] "
-        assert f"{tag}CI_BROWSER_PARTITION chromium {index}/2: 1 out of 2" in lines
-        assert f"{tag}to standard error {index}/2" in lines
-        assert f"CI_BROWSER_COMPLETE chromium {index}/2: 1 executed cases" in lines
-        (base,) = [x for x in lines if x.startswith(f"{tag}base {index}/2 ")]
+    for index in (1, 2, 3):
+        tag = f"[chromium {index}/3] "
+        assert f"{tag}CI_BROWSER_PARTITION chromium {index}/3: 1 out of 3" in lines
+        assert f"{tag}to standard error {index}/3" in lines
+        assert f"CI_BROWSER_COMPLETE chromium {index}/3: 1 executed cases" in lines
+        (base,) = [x for x in lines if x.startswith(f"{tag}base {index}/3 ")]
         bases.add(base.rsplit(" ", 1)[1])
-    assert len(bases) == 2
+    assert len(bases) == 3
     assert not any(Path(base).parent.exists() for base in bases)
     assert captured.err == ""
 
@@ -166,65 +173,67 @@ def test_each_partition_has_its_own_prefix_receipt_and_folder(
     ("mode", "reason"),
     [("fail", "returned non-zero exit status 1"), ("empty", "valid completion")],
 )
-def test_a_failed_partition_leaves_the_other_running(
+def test_a_failed_partition_leaves_the_others_running(
     monkeypatch, capfd, tmp_path, mode, reason
 ):
     """A failure, or an exit without a receipt, fails the job by name; the
-    other partition still proves its cases."""
+    other partitions still prove their cases."""
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    scripted(monkeypatch, f"{mode},pass")
-    assert quality_browser.run_job(tmp_path, RUNS) == ["chromium 1/2"]
+    scripted(monkeypatch, f"{mode},pass,pass")
+    assert quality_browser.run_job(tmp_path, RUNS) == ["chromium 1/3"]
     out = capfd.readouterr().out
-    assert re.search(rf"^CI_BROWSER_FAILED chromium 1/2: .*{reason}", out, re.M)
-    assert "CI_BROWSER_COMPLETE chromium 2/2: 1 executed cases\n" in out
-    assert ("- `t.py::case1` (chromium 1/2)" in summary.read_text()) is (mode == "fail")
-    # The failed test is named again after both have finished.
+    assert re.search(rf"^CI_BROWSER_FAILED chromium 1/3: .*{reason}", out, re.M)
+    for index in (2, 3):
+        assert f"CI_BROWSER_COMPLETE chromium {index}/3: 1 executed cases\n" in out
+    assert ("- `t.py::case1` (chromium 1/3)" in summary.read_text()) is (mode == "fail")
+    # The failed test is named again after all have finished.
     last = out.rstrip().splitlines()[-1]
-    named = last == "CI_BROWSER_FAILED_TEST chromium 1/2: t.py::case1"
+    named = last == "CI_BROWSER_FAILED_TEST chromium 1/3: t.py::case1"
     assert named is (mode == "fail")
 
 
-def test_a_hung_partition_is_named_and_the_other_finishes(monkeypatch, capfd, tmp_path):
+def test_a_hung_partition_is_named_and_the_others_finish(monkeypatch, capfd, tmp_path):
     """The budget kill stops only the hung child and names its last test."""
     stopped = []
-    scripted(monkeypatch, "pass,pass")
+    scripted(monkeypatch, "pass,pass,pass")
     real = quality_browser.start_child
 
     def start_child(command, **options):
-        """Partition one hangs; partition two is a real child."""
-        if "--ci-browser-partition=1/2" in command:
+        """Partition one hangs; the others are real children."""
+        if "--ci-browser-partition=1/3" in command:
             return Hung(command, stopped)
         return real(command, **options)
 
     monkeypatch.setattr(quality_browser, "start_child", start_child)
     # The hung child's waits return at once, so its budget is spent by calls;
-    # the real child ends well inside it.
+    # the real children end well inside it.
     monkeypatch.setattr(quality_browser, "JOB_SECONDS", 3)
-    assert quality_browser.run_job(tmp_path, RUNS) == ["chromium 1/2"]
-    assert [name for name, _ in stopped] == ["1/2"]
+    assert quality_browser.run_job(tmp_path, RUNS) == ["chromium 1/3"]
+    assert [name for name, _ in stopped] == ["1/3"]
     out = capfd.readouterr().out
-    assert "CI_BROWSER_KILL_REPORT chromium 1/2: partition budget ran out" in out
-    assert "  running: t.py::hung1/2\n" in out
-    assert "CI_BROWSER_BUDGET_KILLED chromium 1/2: running t.py::hung1/2 after" in out
-    assert "CI_BROWSER_COMPLETE chromium 2/2: 1 executed cases\n" in out
+    assert "CI_BROWSER_KILL_REPORT chromium 1/3: partition budget ran out" in out
+    assert "  running: t.py::hung1/3\n" in out
+    assert "CI_BROWSER_BUDGET_KILLED chromium 1/3: running t.py::hung1/3 after" in out
+    for index in (2, 3):
+        assert f"CI_BROWSER_COMPLETE chromium {index}/3: 1 executed cases\n" in out
 
 
 @pytest.mark.parametrize("raised", [KeyboardInterrupt, SystemExit])
-def test_an_interrupted_job_stops_both_children_itself(monkeypatch, capfd, raised):
+def test_an_interrupted_job_stops_every_child_itself(monkeypatch, capfd, raised):
     """Each child is stopped once, by the thread that waits for it, before
     the interrupt goes on; the earlier signal handler is back afterwards."""
     stopped, started = [], []
 
     def start_child(command, **options):
-        """Two hung children."""
+        """Three hung children."""
         started.append(Hung(command, stopped))
         return started[-1]
 
     def interrupted(futures, timeout):
-        """The job's own wait ends in the interrupt once both have started."""
+        """The job's own wait ends in the interrupt once all have started."""
         deadline = time.monotonic() + LIMIT
-        while len(started) < 2 and time.monotonic() < deadline:
+        while len(started) < 3 and time.monotonic() < deadline:
             time.sleep(0.01)
         raise raised
 
@@ -234,16 +243,16 @@ def test_an_interrupted_job_stops_both_children_itself(monkeypatch, capfd, raise
     with pytest.raises(raised):
         quality_browser.run_job(Path.cwd(), RUNS)
     assert signal.getsignal(signal.SIGTERM) is before
-    assert sorted(name for name, _ in stopped) == ["1/2", "2/2"]
+    assert sorted(name for name, _ in stopped) == ["1/3", "2/3", "3/3"]
     assert threading.main_thread().name not in {thread for _, thread in stopped}
     out = capfd.readouterr().out
-    for index in (1, 2):
+    for index in (1, 2, 3):
         assert (
-            f"CI_BROWSER_KILL_REPORT chromium {index}/2: interrupted or cancelled"
+            f"CI_BROWSER_KILL_REPORT chromium {index}/3: interrupted or cancelled"
         ) in out
         # What the child still printed comes before its report.
-        assert out.index(f"[chromium {index}/2] last words\n") < out.index(
-            f"CI_BROWSER_KILL_REPORT chromium {index}/2"
+        assert out.index(f"[chromium {index}/3] last words\n") < out.index(
+            f"CI_BROWSER_KILL_REPORT chromium {index}/3"
         )
     assert "CI_BROWSER_FAILED" not in out
 
@@ -258,7 +267,7 @@ def test_sigterm_reaches_the_partitions_as_an_exit(monkeypatch):
 
     monkeypatch.setattr(quality_browser, "run_engine", run_engine)
     quality_browser.run_job(Path.cwd(), RUNS)
-    assert handlers == [quality_browser.terminated] * 2
+    assert handlers == [quality_browser.terminated] * 3
 
 
 @pytest.mark.parametrize(
@@ -301,24 +310,24 @@ def test_a_partition_alone_runs_as_before(monkeypatch, capfd, error, what):
 
 
 def test_unexpected_errors_are_each_named_and_fail_the_job(monkeypatch, capfd):
-    """The log names both partitions, though only the first error is raised."""
+    """The log names every partition, though only the first error is raised."""
 
     def run_engine(root, engine, index, count, timeout, cancel):
-        """Both partitions meet a fault of the runner's own code."""
+        """Every partition meets a fault of the runner's own code."""
         raise KeyError(f"fault {index}")
 
     monkeypatch.setattr(quality_browser, "run_engine", run_engine)
     with pytest.raises(KeyError, match="fault 1"):
         quality_browser.run_job(Path.cwd(), RUNS)
     out = capfd.readouterr().out
-    for index in (1, 2):
+    for index in (1, 2, 3):
         assert (
-            f"CI_BROWSER_FAILED chromium {index}/2: KeyError('fault {index}')\n" in out
+            f"CI_BROWSER_FAILED chromium {index}/3: KeyError('fault {index}')\n" in out
         )
 
 
 def test_an_unexpected_error_still_fails_the_job(monkeypatch):
-    """An error run_job does not expect is raised once the other has finished."""
+    """An error run_job does not expect is raised once the others have finished."""
     finished = []
 
     def run_engine(root, engine, index, count, timeout, cancel):
@@ -330,7 +339,7 @@ def test_an_unexpected_error_still_fails_the_job(monkeypatch):
     monkeypatch.setattr(quality_browser, "run_engine", run_engine)
     with pytest.raises(KeyError, match="fault"):
         quality_browser.run_job(Path.cwd(), RUNS)
-    assert finished == [2]
+    assert sorted(finished) == [2, 3]
 
 
 def test_the_lowest_memory_is_logged(monkeypatch, capfd):
@@ -375,9 +384,10 @@ def test_a_failure_recorded_before_a_kill_is_no_clean_kill(monkeypatch, capfd):
     )
     monkeypatch.setattr(quality_browser, "JOB_SECONDS", 0.5)
     assert sorted(quality_browser.run_job(Path.cwd(), RUNS)) == [
-        "chromium 1/2",
-        "chromium 2/2",
+        "chromium 1/3",
+        "chromium 2/3",
+        "chromium 3/3",
     ]
     out = capfd.readouterr().out
-    assert out.count("1 test phase(s) had already failed: t.py::a") == 2
+    assert out.count("1 test phase(s) had already failed: t.py::a") == 3
     assert "CI_BROWSER_BUDGET_KILLED" not in out

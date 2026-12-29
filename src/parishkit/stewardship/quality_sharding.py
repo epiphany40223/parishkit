@@ -54,21 +54,19 @@ BROWSER_JOBS = (
 # A pull request's run tests Chromium alone (#2788): engine-specific breaks
 # are rare, and every dispatched full run (release trains and evidence, and
 # the nightly run on main, #2787) still runs BROWSER_JOBS, every engine, so
-# one shows within a day. Chromium alone runs in sixths, two side by side in
-# each job (#4090): one pytest process drives one page at a time and leaves
-# most of a runner's four CPUs idle. Until then it ran in fifths (#3334), one
-# to a job, five jobs of about 18 minutes. Chromium's suite is about 5,100 s
-# in three pull request runs of 2026-12-28; replayed on them, a sixth takes 720
-# to 920 s alone. docs/guides/stewardship-browser-ci.md ("Two partitions side by
-# side") says how to measure what sharing the runner costs, and when to go
-# back to fifths. The label below asks a pull request's run for every
+# one shows within a day. Chromium alone runs in sixths, three side by side in
+# each job (#4231; two since #4090): one pytest process drives one page at a
+# time and leaves most of a runner's four CPUs idle. Chromium's suite is about
+# 5,650 s in full run 52487862713; replayed on it, a sixth takes 790 to 1,140 s
+# alone. docs/guides/stewardship-browser-ci.md ("Partitions side by side") says
+# how to measure what sharing the runner costs, and when to go back to two on
+# each of three runners. The label below asks a pull request's run for every
 # engine; a run reads it when it starts, so it takes effect at the pull
 # request's next run (a push, or reopening it). It asks for Sync's browser
 # jobs in every engine too (tools/ci/sync_browser.py, #3334).
 BROWSER_PR_JOBS = (
-    "chromium:1/6 chromium:2/6",
-    "chromium:3/6 chromium:4/6",
-    "chromium:5/6 chromium:6/6",
+    "chromium:1/6 chromium:2/6 chromium:3/6",
+    "chromium:4/6 chromium:5/6 chromium:6/6",
 )
 ALL_ENGINES_LABEL = "ci: all-engines"
 

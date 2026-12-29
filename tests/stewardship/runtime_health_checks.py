@@ -4,6 +4,10 @@ import json
 import subprocess
 import time
 
+from .runtime_ingress_checks import inspect_service
+
+BACKGROUND = ("worker", "scheduler", "mail-dispatch")
+
 
 def wait_for_consumer_cohort(file, project, probe, configuration, run):
     """A detached restart is not evidence that every new worker has finished booting."""
@@ -49,6 +53,68 @@ def wait_for_live_web(file, project, run):
         if time.monotonic() >= deadline:
             raise AssertionError("Synthetic web did not start without its broker")
         time.sleep(0.5)
+
+
+def check_background(file, project, run, service):
+    """Whether SERVICE's own health check passes; a stopped container's does not."""
+    return not run(
+        file,
+        project,
+        "exec",
+        "-T",
+        service,
+        "pk-stewardship",
+        "installer-healthcheck",
+        check=False,
+    ).returncode
+
+
+def background_failure(file, project, run, service, problem):
+    """An error that names SERVICE and its PROBLEM, with the end of its log."""
+    logs = run(file, project, "logs", "--tail", "50", service)
+    return AssertionError(
+        f"Synthetic {service} {problem}: " + logs.stdout + logs.stderr
+    )
+
+
+def restart_counts(file, project, run):
+    """How often Docker has started each background service again."""
+    return {
+        service: inspect_service(file, project, service, run)["RestartCount"]
+        for service in BACKGROUND
+    }
+
+
+def wait_for_background(file, project, run):
+    """Wait for the background services after Valkey was away; return their restarts.
+
+    The worker and mail dispatch end when they lose Valkey, and Docker starts
+    them again, later each time, so their health check shows that they are
+    connected again. The scheduler keeps running without Valkey, so its check
+    shows only that it still runs. ``/status`` says "not ok" for three minutes
+    after several restarts, by design: that rule is tested in
+    ``test_outside_status.py`` (#4231).
+    """
+    deadline = time.monotonic() + 90
+    for service in BACKGROUND:
+        while not check_background(file, project, run, service):
+            if time.monotonic() >= deadline:
+                raise background_failure(file, project, run, service, "did not recover")
+            time.sleep(1)
+    return restart_counts(file, project, run)
+
+
+def check_background_stayed(file, project, run, restarts):
+    """No background service ended again since ``wait_for_background``.
+
+    RESTARTS is what that returned. This asks once and waits for nothing.
+    """
+    for service in BACKGROUND:
+        if not check_background(file, project, run, service):
+            raise background_failure(file, project, run, service, "failed later")
+    for service, count in restart_counts(file, project, run).items():
+        if count != restarts[service]:
+            raise background_failure(file, project, run, service, "restarted again")
 
 
 def check_dependency_failure(file, project, web_config, run):

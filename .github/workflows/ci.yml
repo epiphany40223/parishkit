@@ -1594,12 +1594,13 @@ jobs:
         env:
           PARISHKIT_RUN_RUNTIME_TESTS: "1"
           # pytest's mode-production case ids, in two lanes that run at once
-          # (#2845), balanced by measured call times: about 13 and 12
-          # minutes run alone. complete-True is the slowest by far (backup
+          # (#2845), balanced by their call times side by side in four runs
+          # of December 29, 2026, without the wait that #4231 ended: about
+          # 15 and 14.5 minutes. complete-True is the slowest by far (backup
           # and restore, #305). test_database_gate.py checks that the lanes
           # together are exactly what pytest collects.
-          LANE_1: complete-True configured-False initial-False abort-True
-          LANE_2: complete-False configured-True initial-True abort-False
+          LANE_1: complete-True abort-False initial-False abort-True
+          LANE_2: complete-False configured-True initial-True configured-False
           # Every scenario's Compose networks have fixed subnets, and Docker
           # refuses overlapping ones, so lane 2 names its own BACKEND PROXY
           # OFFLINE set (test_operational_compose.NETWORKS_VARIABLE), outside
@@ -1770,8 +1771,8 @@ jobs:
     # every job about half the test budget (#3359; halves, fifths,
     # sevenths and eighths had outgrown it). WebKit runs last so it
     # inherits Chromium's unused budget (#1112). A pull request's run is
-    # BROWSER_PR_JOBS, Chromium alone in sixths, two side by side in each
-    # job (#4090), unless it asks for every engine. Each job must prove
+    # BROWSER_PR_JOBS, Chromium alone in sixths, three side by side in each
+    # job (#4090, #4231), unless it asks for every engine. Each job must prove
     # every partition ran all of its cases.
     strategy:
       fail-fast: false
@@ -1865,7 +1866,7 @@ jobs:
           npm ci --ignore-scripts --prefix tests/stewardship/browser
           # A no-op when the image's browsers match the playwright pin; it
           # never installs OS packages, because the image already has them.
-          # Each engine once: two partitions of a job may share one (#4090).
+          # Each engine once: a job's partitions may share one (#4090).
           read -ra runs <<<"$BROWSER_RUNS"
           mapfile -t engines < <(printf '%s\n' "${runs[@]%%:*}" | sort -u)
           python -m playwright install "${engines[@]}"
