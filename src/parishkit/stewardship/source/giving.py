@@ -177,7 +177,7 @@ def _periods(window):
     """Even internal callers cannot request arbitrary or ambiguous source windows."""
     if not isinstance(window, RefreshWindow) or type(window.periods) is not tuple:
         raise InvalidSourcePayload("A validated source window is required.")
-    if len(window.periods) > 2 or (
+    if len(window.periods) not in (0, 2) or (
         window.periods and not isinstance(window.campaign_id, UUID)
     ):
         raise InvalidSourcePayload("Source giving requires the current campaign.")
@@ -318,6 +318,10 @@ def _record(row, *, kind, fund, organization_id):
 def load_giving(client, *, corpus, window, as_of):
     """Return only complete, exact current/comparison-period Family giving.
 
+    Pledges are kept for both periods. Contributions are asked for the
+    comparison period only (#4211): nothing counts a gift of the commitment
+    period, so an odd one must not stop a refresh.
+
     Every read uses the coherent client's page/budget checks and owning bounded
     Session. No financial window means no detail reads. A missing selected fund,
     unsupported response or ambiguous in-scope ownership fails the entire load;
@@ -346,6 +350,10 @@ def load_giving(client, *, corpus, window, as_of):
         raise InvalidSourcePayload("Giving requires a coherent source client and date.")
     client._guard()
     periods = _periods(window)
+    scopes = {
+        "pledge": periods,
+        "contribution": (window.comparison,) if periods else (),
+    }
     funds = sorted({fund for period in periods for fund in period.funds})
     if any(str(fund) not in corpus["fund"] for fund in funds):
         raise InvalidSourcePayload("A selected source giving fund is unavailable.")
@@ -356,10 +364,10 @@ def load_giving(client, *, corpus, window, as_of):
     adjusted = {name: [] for name in ADJUSTMENTS}
     comparable = 0  # records naming both a listed Family and a listed Member
     tolerate = client.organizations_reached == 1
-    seen = {"pledge": {}, "contribution": {}}
+    seen = {"pledge": set(), "contribution": set()}
     for fund in funds:
-        selected = [period for period in periods if fund in period.funds]
         for kind in ("pledge", "contribution"):
+            selected = [period for period in scopes[kind] if fund in period.funds]
             queries = (
                 [None]
                 if kind == "pledge"
@@ -429,21 +437,17 @@ def load_giving(client, *, corpus, window, as_of):
                         "amount": amount,
                         "effective_date": day.isoformat(),
                     }
-                    # Overlapping current/comparison queries may repeat the same
-                    # record. A changed second observation invalidates coherence.
-                    previous = seen[kind].get(identifier)
-                    if previous is not None:
-                        if previous != payload:
-                            # Overlapping queries read minutes apart (#387):
-                            # a record edited in between is a shifted scan,
-                            # retried, not invalid data.
-                            raise ShiftedSourceScan(
-                                "Source giving changed during the load.",
-                                check="giving_changed",
-                                collection=COLLECTIONS[kind],
-                            )
-                        continue
-                    seen[kind][identifier] = payload
+                    if identifier in seen[kind]:
+                        # One query never returns a record twice, so this one
+                        # moved to another fund between two funds' queries,
+                        # minutes apart (#387): a shifted scan, retried, not
+                        # invalid data.
+                        raise ShiftedSourceScan(
+                            "Source giving changed during the load.",
+                            check="giving_changed",
+                            collection=COLLECTIONS[kind],
+                        )
+                    seen[kind].add(identifier)
                     elsewhere = _member_elsewhere(row, corpus, kind=kind)
                     comparable += elsewhere is not None
                     if elsewhere:

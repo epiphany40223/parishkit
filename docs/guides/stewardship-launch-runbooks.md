@@ -629,8 +629,8 @@ one:
     total it saw earlier, since the empty last page carries no total.
     During office hours treat it like `total_changed`; report it with
     the collection only if it also repeats at night.
-  - `giving_changed`: a gift came back different from two overlapping
-    reads; edited in between, it passes on retry.
+  - `giving_changed`: a gift or pledge came back from the reads of two
+    funds; moved to another fund in between, it passes on retry.
   - `contact_list_short`: below.
 
   Before a refresh or the setup final load gives up on a collection whose

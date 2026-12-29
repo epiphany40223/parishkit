@@ -31,13 +31,21 @@ class GivingPeriod:
 class RefreshWindow:
     """Immutable campaign binding; no archive may expand the live source window.
 
-    ``families`` is the campaign's Families rule (#1393), which decides the
-    load's Portal and email eligibility; ``None`` is the legacy rule.
+    ``periods`` is empty (no giving is read) or holds the commitment period,
+    then the comparison period: the order that ``document`` stores and that
+    SQL's ``stewardship_source_current_window_v1`` repeats. ``families`` is
+    the campaign's Families rule (#1393), which decides the load's Portal and
+    email eligibility; ``None`` is the legacy rule.
     """
 
     campaign_id: UUID | None
     periods: tuple[GivingPeriod, ...]
     families: dict | None = None
+
+    @property
+    def comparison(self):
+        """The comparison period, or None when the window reads no giving."""
+        return self.periods[1] if self.periods else None
 
     def document(self):
         """Serialize only query-relevant values for durable optimistic admission.

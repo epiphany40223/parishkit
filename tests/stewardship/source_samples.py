@@ -88,9 +88,13 @@ def source():
 
 
 def window(*, year=2026, funds=(9,)):
-    """Select one complete annual period; second-window cases provide it explicitly."""
+    """Compare with calendar ``year``; the commitment period is the year after."""
     return RefreshWindow(
-        uuid4(), (GivingPeriod(date(year, 1, 1), date(year, 12, 31), funds),)
+        uuid4(),
+        tuple(
+            GivingPeriod(date(start, 1, 1), date(start, 12, 31), funds)
+            for start in (year + 1, year)
+        ),
     )
 
 

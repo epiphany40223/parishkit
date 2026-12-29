@@ -23,11 +23,14 @@ def test_current_campaign_retains_both_exact_periods_through_reconciliation(stat
             {"start": "2026-01-01", "end": "2026-12-31", "funds": [2]},
         ],
     }
+    # Named, so that no reader relies on the order above (#4211).
+    assert window.comparison.document() == window.document()["periods"][1]
 
 
 def test_no_current_or_archived_campaign_adds_no_live_giving():
     """An archived current pointer is not permission to refresh its retained period."""
     empty = refresh_window(campaign_id=None, state=None, values=None)
+    assert empty.comparison is None
     assert empty.document() == {"campaign_id": None, "periods": []}
     values = campaign(modules=["financial"], financial=financial())["values"]
     assert (
