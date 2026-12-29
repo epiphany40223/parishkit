@@ -2477,8 +2477,9 @@
     if (room !== conditional) node("p", paymentWords(39999997, "quarterly").join(""), room, {"aria-hidden": "true"});
     const payment = node("p", null, room, {"aria-live": "polite", id: "financial-installment"});
     // A part each, so a screen reader hears the full-year sentence when it
-    // appears and not again for every digit typed.
-    const paymentParts = ["", "", ""].map((text) => node("span", text, payment));
+    // appears and not again for every digit typed. ``paymentSaid`` has the words
+    // last written: the ones shown may since have been translated (#4207).
+    const paymentSaid = ["", "", ""], paymentParts = paymentSaid.map((text) => node("span", text, payment));
     // The controls whose errors are revealed. Leaving the pledge reveals only
     // its own: flagging the untouched frequency then would insert an error
     // line above the share methods just as the Family taps one, moving it
@@ -2502,7 +2503,7 @@
         input.setAttribute("aria-invalid", String(revealed.has(input) && !input.checkValidity()));
       }
       paymentWords(cents, frequency.value).forEach((text, index) => {
-        if (paymentParts[index].textContent !== text) paymentParts[index].textContent = text;
+        if (paymentSaid[index] !== text) paymentParts[index].textContent = paymentSaid[index] = text;
       });
     };
     annual.addEventListener("input", () => {
@@ -3282,6 +3283,16 @@
     editor.addEventListener("input", () => {
       if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
     });
+    // An extension or a script may fill a field and send only "change" (#4207).
+    // The fields keep their value on "input", so one is sent first, unless one
+    // came with this value already, as browsers do: then nothing happens twice.
+    // Both listeners run before the field's own.
+    const heard = new WeakMap();
+    editor.addEventListener("input", ({target}) => heard.set(target, target.value), true);
+    editor.addEventListener("change", ({target}) => {
+      if (["checkbox", "radio"].includes(target.type) || heard.get(target) === target.value) return;
+      target.dispatchEvent(new Event("input", {bubbles: true}));
+    }, true);
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it

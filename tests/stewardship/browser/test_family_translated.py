@@ -7,11 +7,12 @@ and a test calls it again where a browser would translate what has changed.
 import pytest
 
 from ..census_factory import address
+from .test_family_financial import HEAR, financial_form
 from .test_family_ministry import ministry_form
 from .test_family_page_order import opened
-from .test_family_response import expect, member_field, review, show
+from .test_family_response import expect, member_field, review, review_answer, show
 from .test_family_review_changes import SECTIONS
-from .test_member_requests import fill_new
+from .test_member_requests import capture, fill_new
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -207,4 +208,86 @@ def test_names_and_contact_details_stay_as_written(page, component_origin, way):
     assert {"Bell", "rose.bell@example.org"} <= set(unchanged.all_text_contents())
     phone = unchanged.filter(has_text="555-0100").locator("[translate=no]")
     expect(phone).to_have_text("+1 (502) 555-0100")
+    assert not errors
+
+
+def test_the_full_year_sentence_is_written_once(page, component_origin):
+    """A translated sentence stays while the amount changes, so a screen reader
+    hears it when it appears and not again for every digit."""
+    form = financial_form()
+    form["today"] = "2055-01-20"
+    errors = opened(page, component_origin, form)
+    words = {"That is for a full year of payments": "Es para un año completo"}
+    pledge = show(page, page.get_by_label("Annual pledge in dollars"))
+    pledge.fill("1200")
+    page.get_by_label("Pledge frequency").select_option("monthly")
+    translate(page, words)
+    payment = page.locator("#financial-installment")
+    expect(payment).to_contain_text("$100 per month. Es para un año completo")
+    payment.evaluate(HEAR)
+    pledge.press("End")
+    for key, amount in (("0", "$1,000"), ("Backspace", "$100")):
+        pledge.press(key)
+        expect(payment).to_contain_text(f"{amount} per month. Es para un año")
+    assert page.evaluate("window.heard") == ["$1,000 per month.", "$100 per month."]
+    assert not errors
+
+
+# ----- A field filled without an input event -----
+
+# Fill a field as a script does, and send only these events.
+FILL = """(field, [value, events]) => {
+  field.value = value;
+  for (const type of events) field.dispatchEvent(new Event(type, {bubbles: true}));
+}"""
+
+# Count what each event redraws or marks in the page.
+WATCH = """() => {
+  window.redrawn = 0;
+  new MutationObserver((changes) => { window.redrawn += changes.length; }).observe(
+    document.body,
+    {childList: true, characterData: true, attributes: true, subtree: true});
+}"""
+
+
+@pytest.mark.parametrize("events", [["change"], ["input", "change"]], ids="-".join)
+def test_a_field_filled_by_a_script_is_sent(page, component_origin, events):
+    """Whatever events come, the field's value is marked, reviewed and sent, and
+    a change after an input with the same value does nothing more."""
+    form = financial_form(census=True)
+    home = address(line1="12 Bell Street")
+    form["household"]["fields"][0].update(value=home, available=True)
+    sent = []
+    errors = opened(page, component_origin, form, capture(sent))
+
+    def fill(name, value):
+        """Fill the field ``name`` and return its locator."""
+        field = show(page, page.locator(f"#{name}"))
+        field.evaluate(FILL, [value, events])
+        return field
+
+    fill("family-home_address-line1", "9 Rose Street")
+    expect(page.locator("#family-home_address-status")).to_contain_text("Updated")
+    first = fill("member-3-first_name", "Rose")
+    expect(page.locator("#member-3-first_name-status")).to_contain_text("Updated")
+    expect(page.locator("[data-page]:not([hidden]) h1")).to_have_text("Rose Sample")
+    page.evaluate(WATCH)
+    first.dispatch_event("change")
+    assert page.evaluate("window.redrawn") == 0
+    mobile = fill("member-3-mobile_phone", "5025550142")
+    mobile.focus()
+    mobile.blur()
+    expect(mobile).to_have_value("+1 (502) 555-0142")
+    fill("financial-annual_pledge", "1200")
+    page.get_by_label("Pledge frequency").select_option("monthly")
+    page.get_by_label("I will send a check", exact=True).check()
+    assert review(page)
+    expect(review_answer(page, "First name")).to_contain_text("Rose")
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    [answers] = sent
+    assert answers["family"]["home_address"]["line1"] == "9 Rose Street"
+    assert answers["members"]["3"]["first_name"] == "Rose"
+    assert answers["members"]["3"]["mobile_phone"] == "5025550142"
+    assert answers["financial"]["annual_pledge"] == "1200"
     assert not errors

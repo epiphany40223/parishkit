@@ -805,6 +805,13 @@ summary cards and on Review, a name, an address, an email address or a phone
 number stays as it was written when a browser
 [translates the page](../ui-conventions/spec.md#language-and-localization).
 
+The form keeps a field's value as it is typed or filled in, also when what fills
+it (an extension, say) sends the page only a `change` event and no `input`, so
+what is sent is what the field shows
+([#4207](https://github.com/epiphany40223/parishkit/issues/4207)). When both
+events arrive with the same value, it is stored once; a drop-down is still checked
+at its `change`.
+
 Required-but-unknown fields offer an explicit Unknown/prefer-not-to-answer
 choice where defined. An untouched blank is not equivalent to explicit
 Unknown. Server errors return the user to Review with a summary linked to every
@@ -1645,7 +1652,8 @@ zone decides, never the browser's clock. A pledge given once annually, a
 pledge of $0 and Review have no such sentence. From then on the line keeps
 the room of its longest words, so nothing below it moves
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
-reader hears the sentence when it appears, not again as the amount changes.
+reader hears the sentence when it appears, not again as the amount changes, also
+on a [translated](../ui-conventions/spec.md#language-and-localization) page.
 
 Review shows the financial answer in its "Your answer" box, a row for each
 fact: "Your *year* pledge" with the amount, followed in parentheses by the
