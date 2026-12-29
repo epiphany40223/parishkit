@@ -19,6 +19,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from parishkit.stewardship.pipeline import Stage
+from parishkit.stewardship.web.content import subject_line
 from parishkit.stewardship.web.dates import format_date, format_time
 
 from .participation import ParticipationDocument
@@ -269,6 +270,5 @@ def report_subject(authored, document, *, campaign, parish, test=False):
         suffix += f" ({', '.join(notes)})"
     room = MAX_SUBJECT - len(suffix)
     if len(base) > room:
-        base = base[: max(room - 1, 0)].rstrip() + "…"
-    subject = base + suffix
-    return subject if len(subject) <= MAX_SUBJECT else subject[: MAX_SUBJECT - 1] + "…"
+        base = subject_line(base, room)
+    return subject_line(base + suffix, MAX_SUBJECT)
