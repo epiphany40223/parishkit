@@ -146,6 +146,17 @@ def pytest_collection_modifyitems(items):
                 )
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Explain a refusal that a step of the database's clock can cause (#4275)."""
+    from .clock_steps import hint
+
+    report = yield
+    if call.excinfo and report.failed and (text := hint(call.excinfo.value)):
+        report.sections.append(("Database clock", text))
+    return report
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _template_use(request, django_test_environment):
     """Record which templates each test renders, for the test map (#2844).
