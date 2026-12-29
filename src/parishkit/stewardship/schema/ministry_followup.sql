@@ -35,6 +35,7 @@ CREATE FUNCTION public.stewardship_ministry_revision_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE target stewardship_ministry_request%ROWTYPE; campaign uuid; asked jsonb;
     reopen boolean; ticked boolean; undo boolean; confirmed boolean; operational boolean;
+    led jsonb;
 BEGIN
     IF TG_OP<>'INSERT' THEN
         RAISE EXCEPTION 'Ministry follow-up history is immutable' USING ERRCODE='23514';
@@ -49,6 +50,16 @@ BEGIN
     -- resolved or closed request changes only by going back to review,
     -- below; one the parish added too, never withdrawn (#2173).
     reopen := target.state IN ('resolved','closed_no_response');
+    -- The actor's authority, read once for every check of this row (#4243):
+    -- after the lock, which activating a configuration (a change of roles) and
+    -- promoting ParishSoft data take too, and again for the next row, so a role
+    -- just taken away counts.
+    -- Staff and Administrators hold every Ministry; only of anyone else is it
+    -- asked which ones they lead, which reads the whole roster.
+    operational := stewardship_export_authorized_v1(NEW.actor_id);
+    IF NOT operational THEN
+        led := stewardship_ministry_scope_v1(NEW.actor_id)->'ministries';
+    END IF;
     -- Authority follows the request's current Ministry: the one an Edit
     -- carried forward, once edited (#1684).
     IF target.id IS NULL OR campaign IS NULL
@@ -56,8 +67,8 @@ BEGIN
        -- Set aside with its ignored New Member: nobody decides it until the
        -- Ignore is undone (#3307).
        OR public.stewardship_ministry_request_set_aside_v1(target.id)
-       OR NOT stewardship_ministry_followup_authorized_v1(NEW.actor_id,
-           coalesce(target.reviewed_ministry_duid,target.ministry_duid))
+       OR NOT (operational OR coalesce(led OPERATOR(pg_catalog.@>)
+           to_jsonb(coalesce(target.reviewed_ministry_duid,target.ministry_duid)),false))
        OR NOT stewardship_export_admitted_v1(campaign,true)
        OR NEW.expected_version IS DISTINCT FROM target.version
        OR NEW.expected_version>=9223372036854775807
@@ -80,8 +91,6 @@ BEGIN
     confirmed := EXISTS (SELECT 1 FROM stewardship_refresh_check k
         WHERE k.request_id=target.id AND k.item_version=target.version
           AND k.outcome='confirmed');
-    operational := coalesce((stewardship_ministry_scope_v1(NEW.actor_id)->'operational')
-        ='true'::jsonb,false);
     IF (NEW.assignee_id IS NOT NULL AND NOT
             stewardship_ministry_followup_authorized_v1(NEW.assignee_id,target.ministry_duid))
        OR (NEW.outcome='joined' AND target.action<>'join')
@@ -123,7 +132,8 @@ BEGIN
                CASE WHEN target.action='join' THEN 'joined' ELSE 'leave_confirmed' END
            OR NEW.reviewed_ministry_duid=target.ministry_duid
            OR NOT coalesce(asked OPERATOR(pg_catalog.@>) to_jsonb(NEW.reviewed_ministry_duid),false)
-           OR NOT stewardship_ministry_followup_authorized_v1(NEW.actor_id,NEW.reviewed_ministry_duid)
+           OR NOT (operational OR coalesce(led OPERATOR(pg_catalog.@>)
+               to_jsonb(NEW.reviewed_ministry_duid),false))
            -- Never a second current request about one Member and Ministry.
            OR EXISTS (SELECT 1 FROM stewardship_ministry_request other
                JOIN stewardship_submission history ON history.id=other.submission_id

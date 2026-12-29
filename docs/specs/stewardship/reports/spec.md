@@ -2988,7 +2988,11 @@ search is cleared.
 
 The selection is `stewardship_directory_report_v2` (migration 0050). It reads
 the funnel through `stewardship_family_response_v1`, so the directory and the
-dashboard share one definition. The selection also takes an optional mode and
+dashboard share one definition. It looks each Family's heads up by their key,
+so a read of the whole directory, as an export makes, does not read every
+Member again for every head
+([#4243](https://github.com/epiphany40223/parishkit/issues/4243), frozen
+migration 0298). The selection also takes an optional mode and
 rehearsal epoch, which the Testing responses above use to read one rehearsal's
 funnel. An export's captured parameters keep the Response,
 data check and response columns choices, and its report details add

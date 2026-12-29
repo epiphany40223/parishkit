@@ -512,3 +512,9 @@ number = 297
 issue = 4195
 branch = "pr/alert-words"
 status = "reserved"
+
+[[reservation]]
+number = 298
+issue = 4243
+branch = "pr/guard-speed"
+status = "reserved"
