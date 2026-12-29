@@ -7,6 +7,7 @@ UI-A-002 (axe) and UI-A-005 (focus).
 """
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from playwright.sync_api import expect
@@ -284,7 +285,10 @@ def test_a_linked_slot_takes_focus(page, app, stored):
 def test_times_show_in_the_browsers_zone(browser_engine, app, stored, monkeypatch):
     """UI-R-018: a UTC time shows in the browser's zone and locale, also in
     a table swapped in place; never labelled UTC."""
-    used_at = datetime(datetime.now(UTC).year, 6, 15, 17, 30, tzinfo=UTC)
+    # The page leaves the year out by its own zone's year, which on New Year's
+    # Eve begins six hours after UTC's.
+    year = datetime.now(ZoneInfo("America/Chicago")).year
+    used_at = datetime(year, 6, 15, 17, 30, tzinfo=UTC)
     with monkeypatch.context() as patch:
         # A job reads the core slot at that moment (slots.note_use).
         patch.setattr(slots.timezone, "now", lambda: used_at)
