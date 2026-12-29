@@ -4076,10 +4076,10 @@ live-status pattern and explains each failure in plain language. A pending check
 until it finishes; a finished result shows for up to ten minutes and
 disappears as soon as the tested folder is saved after it (other
 configuration changes don't hide it). The folder that was tested stays in the
-folder field and is named beside the result, so the Administrator can save it
-without pasting the link again. The Integrations list always links to this
-page: "Set up off-site backups" before it is configured, and "Change" after.
-The page and System health's
+folder field, so the Administrator can save it without pasting the link
+again, and a finished result links to it ("Open the tested folder"). The
+Integrations list always links to this page: "Set up off-site
+backups" before it is configured, and "Change" after. The page and System health's
 [backups panel](#backups-panel) show
 the last successful off-host copy; until the integration is added, System
 health invites the Administrator to set it up, in Production as the

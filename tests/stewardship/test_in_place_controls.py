@@ -528,18 +528,26 @@ def test_campaign_test_send_is_in_place_and_live():
 
 def test_backup_test_access_is_in_place():
     """Off-site backups' Test access posts in place (#519): only the backup
-    page's settings form is data-in-place, naming the status line region,
-    and Test access is no Review (data-review-skip), while Save opens the
-    review dialog (#750). The settled check's follow-up re-reads the status
-    line in place instead of reloading the page."""
+    page's settings form is data-in-place, naming the region at the top,
+    where a refused one's error summary goes, and Test access is no Review
+    (data-review-skip), while Save opens the review dialog (#750). The
+    check's status line is under the form, with its room kept (#4219), and
+    the settled check's follow-up re-reads it in place instead of reloading
+    the page."""
     text = (TEMPLATES / "integration-settings.html").read_text()
     form = re.search(r'<form method="post"[^>]*id="integration-form"[^>]*>', text)
     assert (
-        "{% if target == 'backup' %} action=\"{{ page_url }}#integration-status\" "
+        "{% if target == 'backup' %} action=\"{{ page_url }}#integration-offsite\" "
         'data-in-place="backup-test"'
     ) in form.group(0)
     assert 'data-review-open="integration-review"' in form.group(0)
-    assert names_region(text, "integration-status")
+    assert names_region(text, "integration-offsite")
+    line = (
+        '<div id="integration-status"{% if probe or workspace_configured and not '
+        'drive_in_local %} class="backup-check"{% endif %} data-in-place-region>'
+    )
+    assert text.index('<div id="integration-offsite"') < form.start()
+    assert form.end() < text.index(line) < text.index('id="integration-remove"')
     test = re.search(
         r'\{% button type="submit" name="action" value="test"[^%]*%\}', text
     ).group(0)

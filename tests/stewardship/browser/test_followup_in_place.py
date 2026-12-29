@@ -27,7 +27,17 @@ from .test_in_place import (
     count_requests,
     scroll_below,
 )
-from .waits import available, greyed, has_count, has_text, hidden, reads, visible
+from .waits import (
+    available,
+    greyed,
+    has_count,
+    has_text,
+    hidden,
+    painted,
+    reads,
+    same_place,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -244,6 +254,26 @@ def test_followup_save_is_in_place(page, component_origin):
     page.get_by_label("Contact status").select_option("resolved")
     available(page.get_by_label("Outcome", exact=True))
     assert save.is_disabled()
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_a_followup_save_moves_neither_the_form_nor_save(page, component_origin, width):
+    """The request's notices are above the form, in the region a save redraws,
+    but an ordinary save changes none of them: the form and Save stay where
+    they are on the page, and only the history below grows (#4219, UI-R-011)."""
+    places = """() => ['#followup-form', '#followup-save', '#followup-history']
+        .map((name) => document.querySelector(name).getBoundingClientRect().top
+          + window.scrollY)"""
+    page.set_viewport_size({"width": width, "height": 1400})
+    page.goto(component_origin + FOLLOWUP_ITEM)
+    page.get_by_label("Contact status").select_option("in_progress")
+    painted(page)
+    before = page.evaluate(places)
+    page.locator(FOLLOWUP_SAVE).click()
+    visible(page.locator("#followup-item").get_by_text("Saved <note>", exact=True))
+    painted(page)
+    after = page.evaluate(places)
+    assert same_place(after, before), (before, after)
 
 
 @pytest.mark.parametrize("start", [RESOLVE_ITEM, GATE_ITEM])
