@@ -20,12 +20,10 @@ def inspect_service(file, project, service, run):
     return json.loads(result.stdout)[0]
 
 
-def check_ingress(file, project, configuration, run, *, background):
-    """Prove live route/privacy/network/filesystem and persistent certificate state.
-
-    ``background`` is whether this stack runs the background services.
-    """
-    run(file, project, "up", "--detach", "caddy")
+def request_ingress(file, project, configuration, run, path, *, check=True):
+    """Ask Caddy for PATH from web's namespace, by the synthetic hostname and SNI."""
+    # Only the disposable locally issued certificate uses an unverified client;
+    # production trust/TLS configuration is unchanged by this fixture.
     probe = (
         "import http.client, json, socket, ssl, sys\n"
         "context = ssl._create_unverified_context()\n"
@@ -40,52 +38,77 @@ def check_ingress(file, project, configuration, run, *, background):
         "print(json.dumps({'status': response.status, "
         "'body': response.read().decode()}))\n"
     )
+    return run(
+        file,
+        project,
+        "exec",
+        "-T",
+        "web",
+        "python",
+        "-c",
+        probe,
+        configuration.runtime_network.caddy,
+        path,
+        check=check,
+    )
 
-    def request(path, *, check=True):
-        """Connect from web's namespace using the synthetic hostname and SNI."""
-        # Only the disposable locally issued certificate uses an unverified client;
-        # production trust/TLS configuration is unchanged by this fixture.
-        return run(
-            file,
-            project,
-            "exec",
-            "-T",
-            "web",
-            "python",
-            "-c",
-            probe,
-            configuration.runtime_network.caddy,
-            path,
-            check=check,
-        )
 
+def start_ingress(file, project, configuration, run, *, background):
+    """Start Caddy, and prove what ``/status`` says of this stack (#3764).
+
+    ``background`` is whether the stack runs the background services. Call it
+    before anything stops Valkey: the worker and mail dispatch restart until
+    it is back, and after four starts they count as restarting for three
+    minutes more, so a later check would wait that long for "ok" (#4231).
+    """
+    run(file, project, "up", "--detach", "caddy")
     deadline = time.monotonic() + 30
-    while True:
-        result = request("/health/live", check=False)
-        if result.returncode == 0:
-            break
+    while request_ingress(
+        file, project, configuration, run, "/health/live", check=False
+    ).returncode:
         if time.monotonic() >= deadline:
             logs = run(file, project, "logs", "caddy")
             raise AssertionError(
                 "Synthetic ingress failed: " + logs.stdout + logs.stderr
             )
         time.sleep(0.5)
-    for path in ("/health/live", "/health/ready", "/metrics", "/metrics/private"):
-        assert json.loads(request(path).stdout)["status"] == 404
-    # The one health answer that Caddy passes on (#3764): "ok" from a whole
-    # stack, "not ok" from one without its background services. Valkey was
-    # stopped just before, so these may have restarted often enough to count
-    # as restarting for three minutes more.
+
+    def status():
+        """The one health answer that Caddy passes on."""
+        return json.loads(
+            request_ingress(file, project, configuration, run, "/status").stdout
+        )
+
+    # "ok" from a whole stack, "not ok" from one without its background
+    # services. A service whose first report failed on a slow machine makes
+    # the next within about 90 seconds, and web keeps an answer for 15.
     healthy = {"status": 200, "body": "ok\n"}
-    deadline = time.monotonic() + (240 if background else 0)
-    while (answer := json.loads(request("/status").stdout)) != healthy:
-        assert answer == {"status": 503, "body": "not ok\n"}
+    deadline = time.monotonic() + (120 if background else 0)
+    while (answer := status()) != healthy:
+        assert answer == {"status": 503, "body": "not ok\n"}, answer
         if time.monotonic() >= deadline:
             break
-        time.sleep(5)
-    assert (answer == healthy) is background
+        time.sleep(2)
+    if (answer == healthy) is not background:
+        # Web's log names the part that failed; the answer never does.
+        logs = run(file, project, "logs", "--tail", "50", "web")
+        raise AssertionError(f"/status said {answer}: " + logs.stdout + logs.stderr)
+
+
+def check_ingress(file, project, configuration, run):
+    """Prove live route/privacy/network/filesystem and persistent certificate state.
+
+    ``start_ingress`` has started Caddy.
+    """
+
+    def request(path):
+        """One answer through Caddy."""
+        return request_ingress(file, project, configuration, run, path)
+
+    for path in ("/health/live", "/health/ready", "/metrics", "/metrics/private"):
+        assert json.loads(request(path).stdout)["status"] == 404
     # Valkey was stopped just before. Each web process opens sign-in by its own
-    # health check, every 5 seconds, so one may lag the readiness seen above.
+    # health check, every 5 seconds, so one may lag the readiness seen before.
     deadline = time.monotonic() + 30
     while True:
         response = json.loads(request("/admin/login?private-query-canary").stdout)
