@@ -294,53 +294,15 @@ def test_ministry_without_a_roster_count_shows_only_to_review():
     ]
 
 
-def test_a_leaders_ministry_panel_has_one_card_per_ministry():
-    """A leader's cards are their own Ministries, each linking the queue
-    filtered to it; a removed one with open requests is marked."""
-    mine = {
-        "ministries": [
-            {
-                "duid": 9,
-                "name": "Food pantry",
-                "in_campaign": True,
-                "join": 2,
-                "leave": 1,
-            },
-            {"duid": 4, "name": "Choir", "in_campaign": False, "join": 0, "leave": 1},
-        ]
-    }
-    review = {"campaign": object(), "counts": {"leader": mine}}
-    (panel,) = review_work.panels(chrome(names=["ministry_report"]), review)
-    assert cards(panel) == [
-        ("Food pantry", "/ministry_report/?ministry=9", None, 3, "to review"),
-        (
-            "Choir (no longer in this campaign)",
-            "/ministry_report/?ministry=4",
-            None,
-            1,
-            "to review",
-        ),
-    ]
-
-
 def test_a_panel_is_named_as_the_viewers_menu_names_its_page():
     """The Ministry panel's heading is the viewer's menu label: Review in
     bulk in a Ministry leader's menu (#2393), Ministry requests in Staff's;
     the panels and the menu never disagree (#2108)."""
     from parishkit.stewardship.accounts import admin_context
 
-    mine = {
-        "ministries": [
-            {"duid": 9, "name": "Choir", "in_campaign": True, "join": 1, "leave": 0}
-        ]
-    }
-    for roles, review, name in (
-        (
-            {"ministry_leader"},
-            {"campaign": object(), "counts": {"leader": mine}},
-            "Review in bulk",
-        ),
-        ({"staff"}, staff_counts(), "Ministry requests"),
+    for roles, name in (
+        ({"ministry_leader"}, "Review in bulk"),
+        ({"staff"}, "Ministry requests"),
     ):
         actor = Principal(uuid4(), frozenset(roles), frozenset({9}))
         campaign = SimpleNamespace(
@@ -354,7 +316,7 @@ def test_a_panel_is_named_as_the_viewers_menu_names_its_page():
             "entries": {item.name: item for item in items},
             "sections": [{"items": [{"name": item.name} for item in items]}],
         }
-        panels = review_work.panels(menu, review)
+        panels = review_work.panels(menu, staff_counts())
         ministry = next(panel for panel in panels if panel.stream == "ministry")
         assert str(ministry.title) == name, roles
 
@@ -548,15 +510,11 @@ def test_home_takes_its_counts_from_the_menu_statement():
     """Admin Home's panel reads no statement of its own: ``with_counts`` takes
     what the menu's open counts left on the request, or none at all."""
     flags = {"census": True, "information": False}
-    home = {"campaign": object(), "flags": flags, "leader": None}
+    home = {"campaign": object(), "flags": flags}
     request = SimpleNamespace(_stewardship_review_counts={Stream.CENSUS: {"x": 1}})
-    assert review_work.with_counts(request, home)["counts"] == {
-        Stream.CENSUS: {"x": 1},
-        "leader": None,
-    }
+    assert review_work.with_counts(request, home)["counts"] == {Stream.CENSUS: {"x": 1}}
     assert review_work.with_counts(SimpleNamespace(), home)["counts"] == {
-        Stream.CENSUS: None,
-        "leader": None,
+        Stream.CENSUS: None
     }
     # My review work's own value already has its counts.
     landing = {"campaign": None, "counts": {}}
@@ -566,8 +524,7 @@ def test_home_takes_its_counts_from_the_menu_statement():
     pending = {Stream.CENSUS: {"to_enter_by_hand": 1}, review_work.CHECKS: {}}
     request = SimpleNamespace(_stewardship_review_counts=pending)
     assert review_work.with_counts(request, home)["counts"] == {
-        Stream.CENSUS: {"to_enter_by_hand": 1},
-        "leader": None,
+        Stream.CENSUS: {"to_enter_by_hand": 1}
     }
     assert request._stewardship_review_counts == {
         Stream.CENSUS: {"to_enter_by_hand": 1}

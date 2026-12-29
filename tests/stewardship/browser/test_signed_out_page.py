@@ -445,6 +445,22 @@ def test_a_window_clicked_early_asks_a_little_later(page, component_origin):
     assert len(site.asked) == 1
 
 
+def pass_time(page, milliseconds):
+    """Let the page's clock go on by ``milliseconds``, once its load has ended.
+
+    Playwright leaves a page out of run_for without a word while a load of it
+    is under way, also one that will bring no new page: on a slow machine the
+    answer comes only after run_for, and no time passes for the page.
+    """
+    due = page.evaluate("Date.now()") + milliseconds
+    for _ in range(100):
+        page.clock.run_for(milliseconds)
+        if page.evaluate("Date.now()") >= due:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("the page's load never ended")
+
+
 def run(page, seconds):
     """Let ``seconds`` pass, five at a time (the rest at the end), with each
     request answered in between, as in life: one long run_for outruns them."""
@@ -592,7 +608,7 @@ def test_a_fresh_load_that_never_comes_ends_in_the_dialog(page, component_origin
     site.come_back()
     eventually(page, SHOWN, [])
     hidden(site.dialog)
-    page.clock.run_for(11_000)
+    pass_time(page, 11_000)
     site.is_hidden()
     assert site.loads == ["GET", "GET"]
     page.unroute(component_origin + PAGE)

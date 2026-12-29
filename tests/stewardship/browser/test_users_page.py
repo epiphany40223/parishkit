@@ -234,7 +234,18 @@ def test_delete_asks_names_the_user_and_redraws_in_place(
         "Delete leader@example.org (Leader, Lee, Ministry leader)?"
     )
     assert "can no longer sign in" in dialog.inner_text()
+    # Their role in ParishSoft would bring them back (#4227).
+    assert "otherwise Import all adds them again." in dialog.inner_text()
     assert axe_violations(page, axe_source) == []
+    # Another role's dialog keeps the usual words.
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    page.get_by_role("button", name=f"Delete {LONG_EMAIL}").click()
+    visible(dialog)
+    assert "can be added again later as a new user." in dialog.inner_text()
+    assert "Import all" not in dialog.inner_text()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    delete.click()
+    visible(dialog)
     with page.expect_request(lambda request: request.method == "POST") as sent:
         dialog.get_by_role("button", name="Delete", exact=True).click()
     fields = parse_qs(sent.value.post_data or "")
@@ -607,8 +618,8 @@ def test_google_account_guidance_shows_where_sign_in_fails(page, component_origi
     heights = set()
     for text in (
         "1 Ministry leader has never signed in.",
-        "12 Ministry leaders have never signed in.",
-        "Every Ministry leader has signed in.",
+        "112 Ministry leaders and 12 Staff users have never signed in.",
+        "Every Ministry leader and Staff user has signed in.",
     ):
         line.evaluate("(el, t) => { el.textContent = t; }", text)
         heights.add(line.bounding_box()["height"])

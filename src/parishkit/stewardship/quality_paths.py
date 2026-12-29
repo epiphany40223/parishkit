@@ -97,6 +97,8 @@ DATABASE_INPUTS = (
     "tools/stewardship-ops/*",
     # test_mail_send_report_postgresql.py runs the guide's SQL.
     "docs/guides/stewardship-mail-send-report.md",
+    # test_answers_after_backup_postgresql.py runs the guide's query.
+    "docs/guides/stewardship-answers-after-backup.md",
     # test_upgrade_parity_postgresql.py loads the release tag rule (#2203).
     "tools/release_tags.py",
 )

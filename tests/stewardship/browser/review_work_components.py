@@ -15,7 +15,9 @@ Ministries, one long-named, and 3 requests To review;
 ``LEADER_EMPTY_PATH`` the same with nothing To review,
 ``LEADER_LIMIT_PATH`` the same with a Step 1 file too large for a PDF,
 ``LEADER_TESTING_PATH`` the same in Testing, whose answers can't be
-reviewed one at a time yet (#3151), and
+reviewed one at a time yet (#3151),
+``LEADER_BEFORE_PATH`` and ``STAFF_BEFORE_PATH`` a leader's and Staff's page
+the day before a live campaign opens (#4227), and
 ``LEADER_GREYED_PATH`` a campaign without Ministries, whose menu greys
 both of the leader's pages out. A leader's menu badge for Review in bulk is
 the cards' count, as on a real page. ``HOME_PATH`` is an Administrator's Home
@@ -25,7 +27,7 @@ someone else accepted one census change, what its check is answered with.
 out, its pane showing the menu's reason (#2804).
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -44,6 +46,8 @@ LEADER_EMPTY_PATH = "/review-work-leader-empty"
 LEADER_GREYED_PATH = "/review-work-leader-greyed"
 LEADER_LIMIT_PATH = "/review-work-leader-limit"
 LEADER_TESTING_PATH = "/review-work-leader-testing"
+LEADER_BEFORE_PATH = "/review-work-leader-before"
+STAFF_BEFORE_PATH = "/review-work-staff-before"
 # The Staff page after someone else accepted one census change (#2174): its
 # To review card counts one fewer, what the page's check is answered with.
 LATER_PATH = "/review-work-later"
@@ -83,23 +87,30 @@ COUNTS = {
     "leader": None,
 }
 LEADER = {
+    "total": 3,
     "ministries": [
         {
             "duid": 12,
             "name": "Extraordinary Ministers of Holy Communion",
             "in_campaign": True,
-            "join": 2,
-            "leave": 1,
         },
-        {"duid": 9, "name": "Food pantry", "in_campaign": True, "join": 0, "leave": 0},
-    ]
+        {"duid": 9, "name": "Food pantry", "in_campaign": True},
+    ],
 }
 # The same leader with nothing To review.
-LEADER_EMPTY = {
-    "ministries": [
-        ministry | {"join": 0, "leave": 0} for ministry in LEADER["ministries"]
-    ]
-}
+LEADER_EMPTY = LEADER | {"total": 0}
+# A live campaign the day before it opens (#4227), and that day.
+OPENS_ON = date(2027, 1, 5)
+BEFORE = SimpleNamespace(
+    **vars(CAMPAIGN)
+    | {
+        "state": "scheduled",
+        "active_configuration": SimpleNamespace(
+            **vars(CAMPAIGN.active_configuration)
+            | {"start_date": OPENS_ON, "end_date": date(2027, 2, 5)}
+        ),
+    }
+)
 # A campaign that asks about no Ministry: the menu greys a leader's pages.
 NO_MINISTRIES = SimpleNamespace(
     **vars(CAMPAIGN)
@@ -162,9 +173,7 @@ def bulk_badge(counts):
     if "leader" not in counts:
         return 8
     mine = counts["leader"]
-    if mine is None:
-        return None
-    return sum(item["join"] + item["leave"] for item in mine["ministries"])
+    return None if mine is None else mine["total"]
 
 
 def components(context, admin):
@@ -187,6 +196,8 @@ def components(context, admin):
         (LEADER_TESTING_PATH, leader, {"leader": LEADER}, None, CAMPAIGN, None),
         (LEADER_GREYED_PATH, leader, {"leader": None}, None, NO_MINISTRIES, None),
         (LATER_PATH, staff, COUNTS, later, CAMPAIGN, None),
+        (LEADER_BEFORE_PATH, leader, {"leader": LEADER_EMPTY}, None, BEFORE, None),
+        (STAFF_BEFORE_PATH, staff, COUNTS, None, BEFORE, None),
     ):
         actor = Principal(UUID(int=1690), frozenset(roles), scope, pledges=pledges)
         configuration, page_chrome = chrome(
@@ -206,6 +217,7 @@ def components(context, admin):
                         "counts": counts,
                         "pdf_limit": pdf_limit,
                         "testing": path == LEADER_TESTING_PATH,
+                        "opens_on": OPENS_ON if campaign is BEFORE else None,
                     },
                 },
             ),

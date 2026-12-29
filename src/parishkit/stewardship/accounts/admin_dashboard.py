@@ -281,13 +281,8 @@ def summary(actor, configuration, now):
         # Administrator's alone (#1726), so this is the only role that
         # reaches it. The counts are read at render time inside the menu's
         # open-count statement (review_work.with_counts), so the panel adds
-        # no statement. An Administrator gets the Staff Ministry cards, never
-        # a leader's per-Ministry ones, so there is no leader value.
-        result["review"] = {
-            "campaign": campaign,
-            "flags": read_flags(actor),
-            "leader": None,
-        }
+        # no statement.
+        result["review"] = {"campaign": campaign, "flags": read_flags(actor)}
     if "administrator" in actor.roles:
         from .security_events import open_events
 
@@ -325,7 +320,7 @@ def promoted_at():
 
 
 def leads_ministries(actor):
-    """Whether My review work shows this person one card per Ministry they lead.
+    """Whether My review work counts the requests of this person's Ministries.
 
     Only a Ministry leader whose follow-up access is scoped to particular
     Ministries (``review_work.read_counts``): someone with campaign-wide

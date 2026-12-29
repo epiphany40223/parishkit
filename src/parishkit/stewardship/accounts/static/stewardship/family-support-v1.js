@@ -1,4 +1,5 @@
-/* Old-browser notice for the Family form (#384 L1).
+/* Old-browser notice for the Family form (#384 L1), and the notice that the
+   form's own script didn't run (#4199; at the end).
 
    The Family form needs a browser at the ParishKit browser floor (UI-B-001,
    #2660): Safari 16.4 (iOS 16.4), Chrome and Edge 111, Firefox 121. Below
@@ -84,4 +85,35 @@
   } catch (error) {
     // A feature check must never break the page; stay silent.
   }
+})();
+
+/* The form's script never arrived, or stopped before it could load the form
+   (#4199): without it the page is empty, and nothing on it says why. The
+   browser runs or gives up every deferred script before DOMContentLoaded, so
+   while a slow phone is still loading nothing shows. The screen is a failed
+   load's (family-v1.js, retry()), but its Try again loads the whole page. */
+(function () {
+  "use strict";
+  document.addEventListener("DOMContentLoaded", function () {
+    var byId = function (id) { return document.getElementById(id); };
+    var notice = byId("family-not-loaded"), old = byId("browser-unsupported");
+    if (!notice || byId("family-flow").hasAttribute("data-started")) return;
+    // A browser too old for the script has its own notice, and trying again
+    // would not help it.
+    if (old && !old.hidden) return;
+    var title = byId("family-title"), cancel = byId("family-cancel");
+    title.textContent = title.getAttribute("data-failed-text");
+    title.hidden = notice.hidden = false;
+    byId("family-entry").hidden = false;
+    byId("family-start").addEventListener("click", function () { window.location.reload(); });
+    cancel.className = "family-cancel-quiet";
+    cancel.querySelector("button").className = "btn btn-quiet";
+    title.focus();
+    // The session's own script still ends it, with its screen: only that stays.
+    document.addEventListener("stewardship:family-expired", function () {
+      notice.hidden = cancel.hidden = byId("family-entry").hidden = true;
+      title.textContent = title.getAttribute("data-ended-text");
+      title.focus();
+    });
+  });
 })();

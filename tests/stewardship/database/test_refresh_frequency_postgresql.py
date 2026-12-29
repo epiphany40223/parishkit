@@ -6,9 +6,11 @@ from unittest.mock import patch
 
 import pytest
 from django.db import IntegrityError
+from django.db.models.functions import Now
 
 from parishkit.stewardship.accounts import source_cadence_schema
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.source import cadence, production
 from parishkit.stewardship.source.attempts import begin_refresh_attempt
@@ -21,6 +23,7 @@ from parishkit.stewardship.source.refresh_models import SourceRefreshTick
 from parishkit.stewardship.source.refresh_status import full_refresh_status
 from parishkit.stewardship.source.snapshots import promote_snapshot
 
+from .auth_builders import unguarded
 from .campaign_builders import change
 from .source_builders import command, configured, permit
 from .test_source_attempts_postgresql import setup, stage
@@ -144,6 +147,13 @@ def test_sql_refuses_a_full_tick_off_its_frequency_boundary(tmp_path, monkeypatc
             )
 
 
+def cancelled():
+    """A newer full refresh that the system cancelled before it ran."""
+    run = TaskRun.objects.filter(pk=command().task_root_id)
+    with unguarded():
+        assert run.update(state="cancelled", updated_at=Now()) == 1
+
+
 def test_full_refresh_status_reports_success_then_a_later_failure(tmp_path):
     """The status line names the last success and a failure only if newer."""
     assert full_refresh_status().succeeded_at is None
@@ -158,6 +168,11 @@ def test_full_refresh_status_reports_success_then_a_later_failure(tmp_path):
     status = full_refresh_status()
     assert status.succeeded_at is not None
     assert status.failed_at is None and not status.running
+    # One cancelled since, because the campaign needs other data, is no failure
+    # (#4198), and it hides none below.
+    cancelled()
+    status = full_refresh_status()
+    assert status.failed_at is None and status.failed_task_id is None
     # A later full refresh that fails is reported after the success.
     failing = claim(command())
     failing.transition("permanent_failure")
@@ -165,6 +180,8 @@ def test_full_refresh_status_reports_success_then_a_later_failure(tmp_path):
     assert status.failed_at is not None and status.failed_at > status.succeeded_at
     # The banner links straight to the failed run's task page.
     assert status.failed_task_id == failing.claim.run_id
+    cancelled()
+    assert full_refresh_status() == status
 
 
 def test_daytime_full_refresh_tick_records_its_listed_time(tmp_path, monkeypatch):

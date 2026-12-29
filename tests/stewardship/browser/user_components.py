@@ -125,6 +125,7 @@ from parishkit.stewardship.accounts.leader_import_views import PREFIX as LEADER_
 from parishkit.stewardship.accounts.user_changes import plan_changes, saved_users
 from parishkit.stewardship.accounts.user_reads import USER_SORTING, user_list
 from parishkit.stewardship.accounts.user_views import (
+    DELETE_BODY,
     OWN_DELETE,
     PREFIX,
     TABS_ID,
@@ -425,6 +426,7 @@ def _list(
                 "new_url": NEW,
                 "delete_url": delete,
                 "delete_reason": OWN_DELETE,
+                "delete_body": DELETE_BODY,
                 "never_signed_in": never_signed_in(rows),
                 "leaders": leader_table,
                 "leaders_unreachable": 2 if leaders else 0,

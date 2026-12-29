@@ -80,7 +80,7 @@ def window(fake):
         sorted(f["fundId"] for f in fake.parish.funds if f["requiresPledges"])
     )
     return RefreshWindow(
-        uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), funds),)
+        uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), funds),) * 2
     )
 
 
@@ -350,7 +350,7 @@ def test_a_full_load_of_the_first_other_organization_succeeds(servers, tmp_path)
     loaded = load_full_source(
         client(multi, tmp_path, organization=HOLDING),
         window=RefreshWindow(
-            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), funds),)
+            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), funds),) * 2
         ),
         as_of=ANCHOR,
     )

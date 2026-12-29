@@ -1,8 +1,10 @@
 """When ParishSoft data was last fully reloaded, for the Admin pages.
 
 A successful full load is a promoted full snapshot; this includes the load that
-finished setup. A failed full refresh leaves its task failed or cancelled,
-often before any snapshot exists, so failures come from the refresh tasks.
+finished setup. A failed full refresh leaves its task failed, often before any
+snapshot exists, so failures come from the refresh tasks. A cancelled one is no
+failure: only the system cancels a refresh, once the campaign needs other data
+(#4198, ``superseding``).
 
 The incremental ("delta") refreshes, or quick updates, were reported beside
 it until they were removed (#1147).
@@ -140,7 +142,7 @@ OUTCOMES_SQL = (
     "FROM stewardship_task_run t "
     "JOIN stewardship_source_refresh_request r ON r.task_root_id=t.root_id), "
     "failures AS (SELECT id, updated_at FROM runs "
-    "WHERE kind='full' AND state IN ('failed','cancelled') "
+    "WHERE kind='full' AND state='failed' "
     "ORDER BY updated_at DESC LIMIT 1) "
     "SELECT (SELECT max(promoted_at) FROM stewardship_source_snapshot "
     "WHERE kind='full' AND state='promoted'), "

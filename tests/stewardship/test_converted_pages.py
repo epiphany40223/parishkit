@@ -348,6 +348,7 @@ CONVERTED_PARTS_GROUPS = {
         # them from (#3074).
         "integration-summary.html",
         "integration-status.html",
+        "backup-offsite-line.html",
         "backup-status-lines.html",
         "backup-status.html",
         "backup-settings-help.html",

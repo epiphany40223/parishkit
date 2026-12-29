@@ -1,6 +1,7 @@
 """Real Family JS under CSP, with synthetic boundary responses and no providers."""
 
 from copy import deepcopy
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -309,6 +310,7 @@ def prepare(
     form=None,
     load=None,
     presence=None,
+    paused=False,
 ):
     """Capture boundary traffic; presence is explicitly answer-free and separate.
 
@@ -316,9 +318,11 @@ def prepare(
     in place before ``goto``: pass a fixed ``form`` or a ``load`` handler here
     rather than routing ``/family/form`` afterwards. ``assisted`` opens the
     page of a session Open form started (#3096), and ``presence`` is more of
-    each beat's answer.
+    each beat's answer. With ``paused`` only the test lets time pass.
     """
     page.clock.install(time=NOW)
+    if paused:
+        page.clock.pause_at(NOW + timedelta(seconds=1))
     attempts = []
 
     def begin(route):

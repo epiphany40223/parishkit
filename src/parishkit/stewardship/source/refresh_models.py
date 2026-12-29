@@ -7,7 +7,10 @@ from parishkit.stewardship.storage import ImmutableRecord, UTCDateTimeField
 REFRESH_KINDS = ("full", "delta")
 # ``catch_up`` is the schedule-change catch-up (#632): one full refresh the
 # scheduler requests when a new schedule takes effect while a full slot of
-# the previous one is already overdue.
+# the previous one is already overdue. ``initial`` is the scheduler's request to
+# read a draft's data again after its scope changed and changed back (#4198,
+# superseding.refresh_to_repeat): it belongs to no slot, so it has no tick, and
+# the rules about late scheduled refreshes don't count it.
 REFRESH_CAUSES = ("manual", "nightly", "initial", "delta", "fallback", "catch_up")
 
 

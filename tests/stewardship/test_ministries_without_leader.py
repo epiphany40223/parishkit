@@ -73,23 +73,18 @@ def campaign(state="active", **values):
     )
 
 
-@pytest.mark.parametrize("state", ["scheduled", "active", "closed"])
+@pytest.mark.parametrize("state", ["draft", "scheduled", "active", "closed"])
 def test_a_campaign_whose_requests_can_wait_is_counted_in_one_query(database, state):
-    """Its Ministries, and no saved leader roles: SQL has the default. A closed
-    campaign's requests are still being decided. JIT is off for the count."""
+    """Its Ministries, and no saved leader roles: SQL has the default. A draft's
+    parish can still enter leaders (#4227), and a closed campaign's requests are
+    still being decided. New is the week that Home's Ministry changes show. JIT
+    is off for the count."""
     assert home_leader_counts(campaign(state), NOW) == (3, 2)
     (asked,) = database.asked
     assert asked["ministries"] == ["4", "9"]
+    assert asked["new_since"] == NOW - timedelta(days=7)
     assert json.loads(asked["asks"]) == [{"roles": {}, "ministries": ["4", "9"]}]
     assert database.statements == ["SET LOCAL jit = off", counting.HOME_SQL]
-
-
-def test_a_draft_counts_only_its_new_leaders(database):
-    """The parish enters its leaders then; its Ministries are still being chosen.
-    New is the week that Home's Ministry changes show."""
-    assert home_leader_counts(campaign("draft"), NOW) == (0, 2)
-    (asked,) = database.asked
-    assert asked["new_since"] == NOW - timedelta(days=7)
 
 
 def test_the_campaigns_own_leader_roles_are_sent_alone(database):

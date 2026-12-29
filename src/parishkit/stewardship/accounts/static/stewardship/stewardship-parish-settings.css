@@ -23,8 +23,8 @@
 
 /* ---- The pages ------------------------------------------------------------ */
 
-/* The parts a step apart. A region drawn empty (no upload notice, no
-   refusal) adds no space: its margins collapse into the next part's. */
+/* The parts a step apart. A region drawn empty adds no space: its margins
+   collapse into the next part's. */
 .hosted-files-page > * + *, .parish-settings-page > * + *, .parish-logos-page > * + * { margin-top: var(--s4); }
 /* A form's status line (review-outcome.html) sits close under its form. */
 :is(.parish-settings-page, .parish-logos-page) > .review-outcome { margin-top: var(--s2); }
@@ -50,8 +50,16 @@
    then the gate's reserved hint. */
 #hosted-file-upload-action > * + * { margin-top: var(--s2); }
 #hosted-file-upload-action > .help { margin: var(--s1) 0 0; }
-/* The usage line under the upload panel. */
-#hosted-file-usage { margin-bottom: 0; font-size: var(--text-md); }
+/* Under the upload panel, the usage line and the upload's notice: one under
+   the other, side by side in a wide window. The notice's room (its padding,
+   its borders and one line, two on a phone) is kept while it is blank, so
+   it moves nothing below when it comes or goes (UI-R-011, #4215); a name
+   too long for that takes more. */
+.hosted-file-outcome { display: grid; align-items: center; gap: var(--s2) var(--s4); font-size: var(--text-md); }
+#hosted-file-usage { margin: 0; }
+#hosted-file-uploaded { min-height: calc(2lh + 2 * var(--s3) + 2px); }
+@media (min-width: 40rem) { #hosted-file-uploaded { min-height: calc(1lh + 2 * var(--s3) + 2px); } }
+@media (min-width: 75rem) { .hosted-file-outcome { grid-template-columns: auto minmax(0, 1fr); } }
 /* A thumbnail at its small size, each in its Light and Dark panels (#3001),
    which keep their content's width, so a narrow column never squeezes
    them; on a phone they stack. */

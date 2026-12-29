@@ -13,6 +13,7 @@ sent per click.
 
 import pytest
 
+from .test_dialog_refusal_levels import LIVE_HOLDING
 from .test_in_place import MARK, MARKED, count_requests
 from .upload_defaults_components import (
     BY_NAME,
@@ -26,7 +27,15 @@ from .upload_defaults_components import (
     UPLOAD,
     UPLOADED,
 )
-from .waits import eventually, has_text, has_value, hidden, painted, visible
+from .waits import (
+    eventually,
+    has_text,
+    has_value,
+    hidden,
+    painted,
+    same_place,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -137,6 +146,75 @@ def test_upload_follows_its_redirect_in_place(page, component_origin):
     # (the delegated data-slug-from listener).
     page.locator("#id_file").set_input_files({**PDF, "name": "Next Flyer.pdf"})
     has_value(page.locator("#id_slug"), "next-flyer")
+
+
+# Where the Upload panel and Upload are in the window, and what follows them:
+# the usage line and the file table with its paging controls.
+PLACES = """() => {
+  const top = (selector) => (
+    document.querySelector(selector).getBoundingClientRect().top
+  );
+  return {
+    scrolled: scrollY,
+    panel: top('#hosted-file-upload'),
+    button: top('#hosted-file-upload button[type=submit]'),
+    usage: top('#hosted-file-usage'),
+    table: top('[data-table-region]'),
+  };
+}"""
+
+
+@pytest.mark.parametrize(
+    ("width", "height"), [(1280, 900), (320, 1400)], ids=["desktop", "phone"]
+)
+def test_an_upload_at_the_top_of_the_page_moves_nothing(
+    page, component_origin, width, height
+):
+    """With the page at its very top, where no browser keeps the reader's
+    place by itself, the "Uploaded …" notice comes below the panel, in view,
+    and moves nothing (#4215, UI-R-011): not for the first upload, not for a
+    second, whose notice replaces it, and a refused one, which takes it away,
+    leaves the panel where it was and the room under it as tall. On a phone
+    the notice takes two lines, the room kept there. Its words are in one live
+    region only, the page's own, so they are said once (#3360)."""
+
+    def places():
+        """The held places, once the page has settled."""
+        painted(page)
+        return page.evaluate(PLACES)
+
+    words = "Uploaded parish-flyer.pdf as {{ file.parish-flyer }}."
+
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(component_origin + LIBRARY)
+    page.evaluate(MARK)
+    notice = page.locator("#hosted-file-uploaded .notice")
+    page.locator("#id_file").set_input_files(PDF)
+    before = places()
+    assert before["scrolled"] == 0
+    for _ in range(2):
+        page.locator("#id_file").set_input_files(PDF)
+        page.locator(UPLOAD_BUTTON).click()
+        # The answer empties the file field.
+        eventually(page, "() => document.querySelector('#id_file').files.length === 0")
+        visible(notice)
+        after = places()
+        assert same_place(after, before), (before, after)
+        has_text(page.locator(STATUS), words)
+        assert page.evaluate(LIVE_HOLDING, words) == [words]
+        box = notice.bounding_box()
+        assert box["y"] + box["height"] <= height, box
+    room = "document.querySelector('#hosted-file-uploaded').offsetHeight"
+    tall = page.evaluate(room)
+    answer(page, component_origin, UPLOAD, REFUSED_TYPE, 400)
+    page.locator("#id_file").set_input_files(PDF)
+    page.locator(UPLOAD_BUTTON).click()
+    visible(page.locator("#hosted-file-upload [data-error-summary]"))
+    hidden(notice)
+    refused = places()
+    assert same_place(refused["panel"], before["panel"]), (before, refused)
+    assert page.evaluate(room) == tall
+    assert page.evaluate(MARKED) == "kept"
 
 
 def test_upload_sends_the_chosen_file_as_multipart(page, component_origin):

@@ -25,7 +25,7 @@
    do; the form's own content keeps the 42rem reading column. */
 .fam-form .fam-frame { display: flex; flex-direction: column; }
 .fam-form .fam-main { display: flex; flex: 1 0 auto; flex-direction: column; max-width: none; padding: var(--s5) 0 0; }
-.fam-form .flow { flex: 1 0 auto; width: 100%; max-width: 42rem; margin-inline: auto; padding: 0 var(--s4) var(--s8); }
+.fam-form .flow { flex: 1 0 auto; width: 100%; max-width: 42rem; margin-inline: auto; padding: 0 min(var(--s4), 5vw) var(--s8); }
 #family-actions { display: contents; }
 
 /* The campaign's name beneath the parish's, beside the logo. */
@@ -93,7 +93,7 @@
    script focuses (tabindex -1, to move the reading place) is not a control,
    so it draws no focus ring. */
 .fam-form h1 { margin: 0 0 var(--s4); }
-.fam-form [tabindex="-1"]:focus { outline: none; }
+:is(.fam-form, .family-dialog) [tabindex="-1"]:focus { outline: none; }
 .family-page-icon { display: block; width: 6rem; height: auto; margin: 0 0 var(--s3); }
 
 /* ---- Content ------------------------------------------------------------ */
@@ -122,7 +122,7 @@
 .fam-form .content-block img { max-width: 100%; height: auto; }
 
 /* A panel the script draws without a panel-body. */
-.fam-form .panel { margin-block: var(--s4); padding: var(--s4); }
+.fam-form .panel { margin-block: var(--s4); padding: var(--s4) min(var(--s4), 5vw); }
 .fam-form .panel > h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
 .fam-form .panel > :last-child { margin-bottom: 0; }
 .fam-form .panel > h3 { margin: var(--s4) 0 var(--s2); }
@@ -143,6 +143,8 @@
    below a control never moves the next one (#2598). */
 .fam-form .label, .fam-form .tip-line { display: flex; margin: var(--s4) 0 var(--s1); }
 .fam-form .tip-line > .label { margin: 0; }
+/* Room above a label that Next scrolls into view (#4199). */
+.fam-form :is(.label, legend) { scroll-margin-top: var(--s2); }
 /* A field's reserved error line (below) is already space: the next label
    needs only enough to read as the next field's, not the last one's (#3097). */
 .fam-form .family-error-line + :is(.label, .tip-line) { margin-top: var(--s2); }
@@ -244,7 +246,7 @@
 .member-card .card-mark { display: block; font-size: var(--text-sm); }
 /* A field's error, listed under its fact when All correct hides the panels. */
 .member-card .card-error { margin-top: .125rem; }
-.fam-form fieldset.card-choice { margin: var(--s2) calc(-1 * var(--s4)) 0; padding: var(--s2) var(--s4) 0; border-top: 1px solid var(--border); }
+.fam-form fieldset.card-choice { margin: var(--s2) calc(-1 * min(var(--s4), 5vw)) 0; padding: var(--s2) min(var(--s4), 5vw) 0; border-top: 1px solid var(--border); }
 .card-choice > legend { float: left; width: 100%; margin-bottom: var(--s1); font-weight: 600; }
 /* The two answers share a row when both fit on one line each, and
    otherwise take a row each, full width. */
@@ -284,7 +286,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    card's question is: the rule is on what follows, so it goes when a tick
    hides that, and the box itself never moves. The line naming what stops
    takes its place. */
-.fam-form .limitation + :is(dl, .ministry-choices) { margin-inline: calc(-1 * var(--s4)); padding: var(--s2) var(--s4) 0; border-top: 1px solid var(--border); }
+.fam-form .limitation + :is(dl, .ministry-choices) { margin-inline: calc(-1 * min(var(--s4), 5vw)); padding: var(--s2) min(var(--s4), 5vw) 0; border-top: 1px solid var(--border); }
 .limitation + .stopping { margin: var(--s2) 0; }
 
 /* The parish's own questions (#1063): those that follow each other share one
@@ -296,7 +298,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 .fam-form .question .label { margin-bottom: var(--s2); }
 .question .card-options { flex-direction: column; max-width: 36rem; }
 .fam-form .question .card-option { white-space: normal; font-weight: 400; }
-.fam-form .question .question-clear { margin: 0 0 calc(-1 * var(--s2)) calc(-1 * var(--s3)); padding-inline: var(--s3); }
+.fam-form .question .question-clear { margin: 0 0 calc(-1 * var(--s2)) calc(-1 * min(var(--s3), 3.75vw)); padding-inline: min(var(--s3), 3.75vw); }
 
 /* A choice group (checkboxes or radios) is a bordered box, so an unanswered
    required choice only colours its border: nothing moves (UI-R-011). */
@@ -371,7 +373,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    the pointer (#736). The box reaches into the panel's padding, so a name
    lines up with the words above it and the answers have the panel's whole
    width (#3040). */
-.fam-form .ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); container: ministry-row / inline-size; margin: 2px calc(-1 * var(--s3) - 1px); padding: var(--s2) var(--s3); border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 0; }
+.fam-form .ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); container: ministry-row / inline-size; margin: 2px calc(-1 * min(var(--s3), 3.75vw) - 1px); padding: var(--s2) min(var(--s3), 3.75vw); border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 0; }
 .ministry-choices > h3 + .ministry-row, .ministry-choices > .ministry-row:first-of-type { border-top-color: var(--border); }
 /* In a narrow row (a phone) the answers, the cards' own boxes, always take
    the line under the name and fill it, so that a Member's rows look alike
@@ -427,7 +429,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    group rule above) changes only colours and moves nothing (UI-R-011). Its
    edges reach into the panel's padding, so its words line up with the
    fields above. */
-.fam-form fieldset.share-group { margin: var(--s4) calc(-1 * var(--s3)) 0; padding: var(--s3); border-color: transparent; border-top-color: var(--border); border-radius: 0; }
+.fam-form fieldset.share-group { margin: var(--s4) calc(-1 * min(var(--s3), 3.75vw)) 0; padding: var(--s3) min(var(--s3), 3.75vw); border-color: transparent; border-top-color: var(--border); border-radius: 0; }
 .fam-form fieldset.share-group:has(> label > input[aria-invalid="true"]) { border-radius: var(--radius); }
 @media (forced-colors: active) { .fam-form fieldset.share-group { border-color: Canvas; border-top-color: CanvasText; } }
 
@@ -436,7 +438,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    does not fit there (above), Edit goes under the name, still at the end. */
 .review-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s3); margin: calc(-1 * var(--s2)) 0 var(--s3); }
 .review-header > h2 { margin: 0; font-size: var(--text-lg); }
-.fam-form .review-header .btn { flex: none; gap: var(--s2); margin: 0 calc(-1 * var(--s3)) 0 0; padding-inline: var(--s3); }
+.fam-form .review-header .btn { flex: none; gap: var(--s2); margin: 0 calc(-1 * min(var(--s3), 3.75vw)) 0 0; padding-inline: min(var(--s3), 3.75vw); }
 .fam-form .review-details > h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); }
 /* Every section keeps one column of terms, so they all line up; a longer
    term wraps in it. On a phone the term is above its value. */
@@ -448,7 +450,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* What the Family told us, first in every section (#3088): one box for a
    census answer, a Ministry, a pledge or a note. Its terms start a little
    further in than the details' below, by the box's padding. */
-.fam-form .review-box { padding: var(--s3) var(--s4); }
+.fam-form .review-box { padding: var(--s3) min(var(--s4), 5vw); }
 .fam-form .review-box > h3 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); color: var(--accent-text); font-size: var(--text-md); }
 .review-box > h3 .icon { flex: none; width: 1rem; height: 1rem; }
 .fam-form .review-box > dl, .fam-form .review-box dd:last-child, .fam-form .review-panel > p:last-child { margin-bottom: 0; }
@@ -492,7 +494,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
   display: grid; grid-template-columns: minmax(10rem, 1fr) auto minmax(10rem, 1fr);
   grid-template-areas: "note note note" "back action next";
   align-items: start; column-gap: var(--s4);
-  padding: var(--s2) max(var(--s4), 50% - 21rem + var(--s4)) calc(var(--s2) + env(safe-area-inset-bottom, 0px));
+  padding: var(--s2) max(min(var(--s4), 5vw), 50% - 21rem + min(var(--s4), 5vw)) calc(var(--s2) + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
@@ -566,16 +568,58 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    to No layout shift, Stewardship UI conventions spec); the page and the
    buttons stay put. Stay signed in sits at the notice's foot (under the
    words on a phone, beside them from 40rem), so the working and error lines
-   above it never move it. */
-.family-dock { position: sticky; bottom: 0; z-index: 10; container: family-dock / inline-size; }
+   above it never move it.
+
+   With large text or page zoom the warning would cover the form (#4199). So
+   while it shows, the bar leaves the page 6rem, or about a third of a low
+   window: a field and its focus ring. Then the warning's words give way and
+   scroll; Stay signed in and the button row never do. min-height is what the
+   warning needs for its button and one line, so it changes nothing where
+   there is room. Should even that not fit (Next's note on two lines), the
+   bar grows upwards (flex-end), never off the screen's foot. */
+.family-dock { position: sticky; bottom: 0; z-index: 10; display: flex; flex-direction: column; justify-content: flex-end; container: family-dock / inline-size; }
+.family-dock:has(> .family-warning:not([hidden])) {
+  max-height: calc(100vh - min(6rem, 35vh));
+  max-height: calc(100svh - min(6rem, 35svh));
+}
+.family-dock > *, .family-nav { flex: none; }
+/* At the bar's top, where it adds nothing to the page's height. */
+.family-dock > .visually-hidden { top: 0; }
 .family-warning {
-  padding: var(--s2) max(var(--s4), 50% - 21rem + var(--s4));
+  display: flex; flex: 0 1 auto; flex-direction: column;
+  min-height: calc(4 * var(--s2) + 3px + 1.5rem);
+  padding: var(--s2) max(min(var(--s4), 5vw), 50% - 21rem + min(var(--s4), 5vw));
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
-.family-warning .notice { padding: var(--s2) var(--s3); }
+.family-warning:has([data-session-stay]:not([hidden])) { min-height: calc(4 * var(--s2) + 3px + var(--control-h) + var(--s2) + 1.5rem); }
+@media (min-width: 40rem) {
+  .family-warning:has([data-session-stay]:not([hidden])) { min-height: calc(4 * var(--s2) + 3px + var(--control-h)); }
+}
+.family-warning .notice { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); padding: var(--s2) var(--s3); }
+/* family-session-v1.js gives it a name and a tab stop while it scrolls. The
+   2 px keep the edge of its first letters, which a scrolling box cuts. */
+.family-warning .notice-body { align-self: stretch; overflow-y: auto; margin-inline: -2px; padding-inline: 2px; }
 .family-warning .notice-body p + p { margin-top: var(--s2); }
 .family-warning .notice-action { align-self: end; margin: 0; }
+/* Where the button row takes two lines (large text or page zoom on a phone):
+   Stay signed in on one line under the words, and less space around both, so
+   that about two lines of the words show. */
+@container family-dock (max-width: 15.9em) {
+  .family-warning { padding-block: var(--s1); }
+  .family-warning .notice { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); padding: var(--s1) var(--s2); }
+  .family-warning .notice > .icon { display: none; }
+  .family-warning .notice-action { padding-inline: var(--s2); font-size: var(--text-md); }
+}
+/* A window as low as a phone's on its side with the keyboard open, or a
+   laptop's at 400%: Stay signed in beside two lines of the words, and hardly
+   more height than the button's. */
+@media (max-height: 16rem) and (min-width: 19rem) {
+  .family-warning, .family-warning:has([data-session-stay]:not([hidden])) { min-height: calc(var(--control-h) + 3px); padding: 0 max(var(--s2), 50% - 21rem + min(var(--s4), 5vw)); }
+  .family-warning .notice, .family-warning .notice:has(> .notice-action:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 0 0 var(--s2); font-size: var(--text-sm); line-height: 1.35; }
+  .family-warning .notice > .icon { display: none; }
+  .family-warning .notice-action { align-self: center; }
+}
 .family-warning-working .spinner { margin-inline-end: var(--s2); }
 
 /* ---- Session ended and load failure ------------------------------------ */
@@ -593,6 +637,9 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 #family-loading { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; color: var(--text-muted); }
 #family-loading::before { content: attr(data-text); grid-area: 1 / 1; padding-inline-start: calc(1rem + var(--s2)); visibility: hidden; }
 #family-loading > span { display: flex; grid-area: 1 / 1; align-items: center; gap: var(--s2); }
+/* The form's script never ran (#4199, family-support-v1.js): as a failed
+   load, with the parish's number for one that keeps failing. */
+#family-not-loaded p + p { margin-top: var(--s2); }
 #family-cancel.family-cancel-quiet { margin-bottom: 1.5rem; text-align: center; }
 /* Why Cancel and sign out, or Submit, is unavailable (#3736), under Cancel and
    sign out in the space that ends the page's content, so it takes no room and
@@ -604,7 +651,12 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---- Confirmations ------------------------------------------------------ */
 
-.family-dialog .dialog-header h2 { font-size: var(--text-xl); }
+/* Limited by the window's width, as the page's side space is, so that no word
+   of the question breaks with large text; from 320 px on nothing changes. The
+   max-width is the browsers' own for a dialog, with its 2em limited. */
+.family-dialog { width: min(32rem, calc(100vw - min(2rem, 10vw))); max-width: calc(100% - 6px - min(2em, 10.625vw)); }
+.family-dialog > div { padding-inline: min(var(--s5), 6.25vw); }
+.family-dialog .dialog-header h2 { font-size: clamp(var(--text-base), 6.9vw, var(--text-xl)); }
 .family-dialog .dialog-body { font-size: var(--text-base); }
 .family-dialog .dialog-footer .btn { flex: 1 1 auto; }
 

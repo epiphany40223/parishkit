@@ -851,9 +851,6 @@ SUBPAGES = {
 _SAME_PAGE = {"artwork_upload": "images"}
 
 
-# A refresh run that ended without loading anything: the load "failed".
-_UNFINISHED = frozenset({"failed", "cancelled"})
-
 # What a full refresh after the load makes of Load ParishSoft data (#4192),
 # from the state it would give a campaign with no Families yet: refreshing
 # while it is under way, and kept when it did not finish, since the data
@@ -940,12 +937,14 @@ def load_status(task, *, families, notice=None, later=False):
     ``task`` is the run as the Background task read names it (``_task_read``).
     The passive status fragment (``?view=load``) draws the step's live region
     from it while the run is watched: loading while it is under way and
-    failed once it failed or was cancelled. A run that succeeded reads as
-    loaded only when ``families`` (``current_campaign_has_families``) says
-    the campaign has its Families, the same test the page's re-read makes
+    failed once it failed. A run that succeeded reads as loaded only when
+    ``families`` (``current_campaign_has_families``) says the campaign has its
+    Families, the same test the page's re-read makes
     (``completed``); otherwise it is "empty" (loaded, but no Families
     matched; #1587), so the region never says and announces "loaded" just
-    before the re-read says it is not (#1517 review, L2). The settled
+    before the re-read says it is not (#1517 review, L2). A cancelled run was
+    for data that the campaign no longer needs (#4198): nothing failed, so it
+    reads as loaded with ``families``, else as "offer". The settled
     answer's follow-up link then re-reads the page in place, which draws
     the step's full state (the Family count, Continue, Try again).
     ``notice`` is the run's changed-data notice (#2911; ``_task_read``'s
@@ -960,9 +959,11 @@ def load_status(task, *, families, notice=None, later=False):
         "loading"
         if state in NONTERMINAL_STATES
         else "failed"
-        if state in _UNFINISHED
+        if state == "failed"
         else "loaded"
         if families
+        else "offer"
+        if state == "cancelled"
         else "empty"
     )
     if later:
@@ -1039,9 +1040,11 @@ def _load_state(campaign, done):
     refresh requested since the campaign was created (an earlier one could
     not load it; a quick refresh never counts, #1587; the full requests are
     a subquery, so it is one statement): "loading" while it is under way
-    (requested and not finished), "failed" when it failed or was cancelled,
-    so the step says so and offers Try again rather than looking as if no
-    load was started (#1404 PR 5). With no full refresh yet, a campaign
+    (requested and not finished), "failed" when it failed, so the step says
+    so and offers Try again rather than looking as if no load was started
+    (#1404 PR 5). A cancelled refresh doesn't count: only the
+    system cancels one, when the campaign needs other data (#4198), and the
+    scheduler asks for that by itself. With no full refresh yet, a campaign
     created less than ``LOAD_START_WAIT`` ago is "loading" with no task
     (the system is about to start its load, #1951), else "offer"; that
     check reads the database's clock, one more statement, so a step page
@@ -1072,6 +1075,7 @@ def _load_state(campaign, done):
                 kind="full"
             ).values("pk"),
         )
+        .exclude(state="cancelled")
         .order_by("-created_at", "-pk")
         .values_list(
             "pk",
@@ -1106,7 +1110,7 @@ def _load_state(campaign, done):
     )
     if state in NONTERMINAL_STATES:
         return "loading", task, progress, notice
-    if state in _UNFINISHED:
+    if state == "failed":
         return "failed", task, progress, notice
     return "empty", task, progress, None
 

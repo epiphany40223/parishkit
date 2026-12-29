@@ -97,39 +97,37 @@ def baseline_digests(directory, parts=None):
     ]
 
 
-def workflow_partitions(job, count):
-    """Every partition the packed shard matrix runs, in matrix order."""
-    return [
-        index
-        for number in job["strategy"]["matrix"]["job"]
-        for index in ci.job_partitions(number, count)
-    ]
+def workflow_partitions(jobs, count):
+    """Every partition the planned shard jobs run, in matrix order."""
+    return [index for job in jobs for index in ci.job_partitions(job, count)]
 
 
-def test_workflow_partition_count_matches_required_combiner():
-    """The real matrix and strict coverage receipt count cannot silently drift."""
+@pytest.mark.parametrize(
+    ("event", "command", "most"),
+    [("workflow_dispatch", "combine", 16), ("pull_request", "account", 13)],
+)
+def test_workflow_partition_count_matches_required_combiner(event, command, most):
+    """The planned matrix of each kind of run and the receipts its gate
+    requires cannot silently drift (#4209)."""
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     shard = jobs["stewardship-postgresql-shard"]
-    combine = jobs["stewardship-postgresql"]
-    command = next(
-        step["run"]
-        for step in combine["steps"]
-        if "quality_ci combine " in step.get("run", "")
-    )
-    count = int(command.split("--count ", 1)[1].split()[0])
-    assert count == sharding.DATABASE_PARTITIONS
+    count, planned = sharding.database_plan(event)
+    run = workflow_step(command)["run"]
+    assert int(run.split("--count ", 1)[1].split()[0]) == count
     # The matrix is exactly the jobs PARTITIONS_PER_JOB implies, and together
     # they run every partition the combiner requires, each once.
     jobs_needed = ci.job_count(count)
-    assert shard["strategy"]["matrix"]["job"] == list(range(1, jobs_needed + 1)), (
-        f"PARTITIONS_PER_JOB={ci.PARTITIONS_PER_JOB} needs {jobs_needed} jobs"
+    assert planned == list(range(1, jobs_needed + 1))
+    assert shard["strategy"]["matrix"]["job"] == (
+        "${{ fromJSON(needs.decide.outputs.database_jobs) }}"
     )
-    assert workflow_partitions(shard, count) == list(range(1, count + 1))
-    # The PostgreSQL group stays under two thirds of the account's twenty
-    # concurrent job slots (#2065, #2707, #3365).
-    assert jobs_needed <= 13, "the PostgreSQL group would crowd out other jobs"
+    assert workflow_partitions(planned, count) == list(range(1, count + 1))
+    # Of the account's twenty concurrent job slots the PostgreSQL group
+    # leaves four to the other jobs of a full run that is alone, and under two
+    # thirds go to a pull request's (#2065, #2707, #3365, #4209).
+    assert jobs_needed <= most, "the PostgreSQL group would crowd out other jobs"
     # Each carrier job runs its baseline parts beside its one partition
     # (#1205). That lighter partition needs one cluster rather than three,
     # so its runner may hold one pytest process more than the others, never
@@ -152,7 +150,8 @@ def test_workflow_partition_count_matches_required_combiner():
     # A pull request's applied selection may plan fewer (#2844).
     assert '--count "$COUNT" ' in step["run"]
     assert step["env"]["COUNT"] == (
-        f"${{{{ needs.decide.outputs.database_count || '{count}' }}}}"
+        "${{ needs.decide.outputs.database_count || "
+        "needs.decide.outputs.database_partitions }}"
     )
 
 
@@ -201,7 +200,7 @@ def test_the_carriers_do_not_wait_for_validates_baseline_split():
     assert not any("baseline-split" in step.get("run", "") for step in steps)
 
 
-@pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 29, 33, 35])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 29, 33, 35, 42])
 @pytest.mark.parametrize("per_job", [1, 2, 3, 4])
 def test_packed_jobs_cover_every_partition_once(count, per_job):
     """Packing never drops or repeats a partition, and each carrier, which
@@ -542,10 +541,10 @@ def test_a_pull_requests_gate_accounts_for_every_test_without_coverage(
     repository, tmp_path, monkeypatch, capsys
 ):
     """The workflow's own command passes on complete unmeasured evidence of
-    the full partition count, says so, and writes nothing (#4088); with one
-    partition's artifact gone it fails."""
+    a pull request's partition count, says so, and writes nothing (#4088);
+    with one partition's artifact gone it fails."""
     nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(99)]
-    count = sharding.DATABASE_PARTITIONS
+    count = sharding.PULL_REQUEST_PARTITIONS
     made = artifacts(
         repository, tmp_path, monkeypatch, nodes=nodes, count=count, measured=False
     )
@@ -568,6 +567,30 @@ def test_a_pull_requests_gate_accounts_for_every_test_without_coverage(
     (tmp_path / "stewardship-shards/17/receipt.json").unlink()
     assert ci.main(words[3:]) == 2
     assert "accounted for" not in capsys.readouterr().out
+
+
+def test_a_full_runs_gate_refuses_one_missing_partition(
+    repository, tmp_path, monkeypatch, capsys
+):
+    """The workflow's own combine command needs every one of a full run's
+    partitions, the ones a pull request does not have included (#4209)."""
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(99)]
+    count = sharding.DATABASE_PARTITIONS
+    made = artifacts(repository, tmp_path, monkeypatch, nodes=nodes, count=count)
+    split = tmp_path / "baseline-splits/stewardship-baseline-split-validate"
+    split.mkdir(parents=True)
+    ci.write_baseline_split(repository, split / ci.BASELINE_SPLIT)
+    shards = made.rename(tmp_path / "stewardship-shards")
+    command = workflow_step("combine")["run"].replace("$RUNNER_TEMP", str(tmp_path))
+    words = shlex.split(command)
+    monkeypatch.chdir(repository)
+    (shards / str(count)).rename(tmp_path / "gone")
+    assert ci.main(words[3:]) == 2
+    assert "accounted for" not in capsys.readouterr().out
+    (tmp_path / "gone").rename(shards / str(count))
+    assert ci.main(words[3:]) == 0
+    printed = capsys.readouterr().out
+    assert f"All 99 database tests accounted for across {count} shards" in printed
 
 
 @pytest.mark.parametrize(
@@ -885,20 +908,19 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
 @pytest.mark.parametrize("grown", [-60, 0, 60, 120])
 def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     """Files of many slow cases count at their own rate (#3133), so by the
-    seconds measured in #3856's runs of 2026-12-24 (each file's median
+    seconds measured in #4209's runs of 2026-12-28 (each file's median
     over its cases, the other files' average) no part takes much more than
     its share or the heaviest file, also after a heavy file grows or shrinks
     by dozens of cases; every test still runs in exactly one part."""
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (496 + grown, 0.93),
-        f"{stewardship}ops_scripts.py": (189, 1.41),
-        # Estimated from one later run, since #3864 made it cheaper.
-        "tests/test_ci_affected.py": (490, 0.23),
-        f"{stewardship}quality_paths.py": (310, 0.88),
-        f"{stewardship}pk_restore.py": (241, 0.6),
-        f"{stewardship}backup.py": (97, 2.6),
+        f"{stewardship}upgrade_script.py": (573 + grown, 1.25),
+        f"{stewardship}ops_scripts.py": (203, 1.48),
+        "tests/test_ci_affected.py": (492, 0.22),
+        f"{stewardship}quality_paths.py": (357, 1.11),
+        f"{stewardship}pk_restore.py": (332, 0.9),
+        f"{stewardship}backup.py": (97, 3.04),
     }
     nodes = [
         f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
@@ -911,7 +933,7 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
         ]
         assert sorted(node for share in shares for node in share) == sorted(nodes)
         loads = [
-            sum(measured.get(file_of(node), (0, 0.022))[1] for node in share)
+            sum(measured.get(file_of(node), (0, 0.023))[1] for node in share)
             for share in shares
         ]
         # No part can take less than the file it holds.

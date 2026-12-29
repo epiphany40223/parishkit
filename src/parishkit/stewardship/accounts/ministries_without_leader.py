@@ -39,11 +39,10 @@ from parishkit.stewardship.campaigns.configuration import MINISTRY_LEADER_ROLES
 from parishkit.stewardship.source.ministry_catalog import WINDOW
 
 # Requests can wait for a decision, or soon will: after the close too, when
-# those already sent are still being decided and late answers may add more. A
-# draft's Ministries and leader roles are still being chosen.
-STATES = frozenset({"scheduled", "active", "closed"})
-# A new leader needs a user in a draft too: that is when the parish enters them.
-IMPORT_STATES = STATES | {"draft"}
+# those already sent are still being decided and late answers may add more. In a
+# draft too (#4227): giving leaders their role in ParishSoft takes people days,
+# so the parish has to know before it goes live.
+STATES = frozenset({"draft", "scheduled", "active", "closed"})
 
 # The leaders definition's own shape: the campaign's roster rows parsed once,
 # their few distinct labels compared once, and only the leaders looked up.
@@ -244,19 +243,18 @@ def home_leader_counts(campaign, now):
     refresh in the ``WINDOW`` before ``now``, the week for which Home shows
     ParishSoft's Ministry changes too (#4064). The site can't record that a
     parish leaves a leader out on purpose, so the line on Home must end by
-    itself. A draft has no ``leaderless``.
+    itself.
 
     One query, and none without a current campaign that asks about Ministries
     or once it is archived. The caller first checks that ParishSoft data has
     been loaded: before that there is nobody to call missing.
     """
-    if campaign is None or campaign.state not in IMPORT_STATES:
+    if campaign is None or campaign.state not in STATES:
         return HomeCounts()
     values = campaign.active_configuration.values
     if "ministry" not in values["modules"] or not values.get("ministry_duids"):
         return HomeCounts()
-    counts = HomeCounts(*_read(HOME_SQL, values, new_since=now - WINDOW))
-    return counts if campaign.state in STATES else counts._replace(leaderless=0)
+    return HomeCounts(*_read(HOME_SQL, values, new_since=now - WINDOW))
 
 
 def roles_nobody_holds(campaign):

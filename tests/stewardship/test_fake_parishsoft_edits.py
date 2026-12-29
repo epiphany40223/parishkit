@@ -503,7 +503,7 @@ def test_every_editable_field_passes_the_strict_loaders(tmp_path, parish):
         period = GivingPeriod(date(year, 1, 1), date(year, 12, 31), (fund,))
         result = load_full_source(
             client(server, tmp_path),
-            window=RefreshWindow(uuid.uuid4(), (period,)),
+            window=RefreshWindow(uuid.uuid4(), (period, period)),
             as_of=ANCHOR,
         )
     finally:

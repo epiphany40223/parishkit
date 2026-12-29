@@ -244,11 +244,11 @@ def test_failed_load_says_so_and_offers_try_again(auth_service, google):
     assert "The campaign's ParishSoft data did not load." in content
     assert task_link in content and ">Try again<" in content
     assert '<input type="hidden" name="return_step" value="content">' in content
-    # A cancelled run reads the same; a newer run under way replaces it.
-    cancelled = refresh_run("cancelled")
-    assert f'href="{reverse("admin:background_task_page", args=[cancelled])}"' in (
-        page(browser)
-    )
+    # A cancelled run after it says nothing (#4198): the last one that ended
+    # by itself did fail. A newer run under way replaces it.
+    refresh_run("cancelled")
+    html = page(browser)
+    assert state(html) == "failed" and task_link in html
     refresh_run("queued")
     html = page(browser)
     assert state(html) == "loading" and "did not load" not in summary(html)
@@ -332,10 +332,7 @@ def test_refresh_now_follows_its_run_and_the_step_stays_done(auth_service, googl
     assert "Continue campaign setup: Share options" in page(browser, "/admin/")
 
 
-@pytest.mark.parametrize("ending", ["failed", "cancelled"])
-def test_a_later_refresh_that_fails_keeps_the_step_and_its_data(
-    auth_service, google, ending
-):
+def test_a_later_refresh_that_fails_keeps_the_step_and_its_data(auth_service, google):
     """Whoever started it, a refresh that did not finish says so (#4192).
 
     The runs seeded here name no requester, as the nightly schedule's do.
@@ -346,7 +343,7 @@ def test_a_later_refresh_that_fails_keeps_the_step_and_its_data(
     refresh_run("succeeded")
     populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
     browser, _ = signed_in()
-    task = refresh_run(ending)
+    task = refresh_run("failed")
     html = page(browser)
     assert state(html) == "kept"
     assert "The last refresh from ParishSoft did not finish." in summary(html)
@@ -364,6 +361,34 @@ def test_a_later_refresh_that_fails_keeps_the_step_and_its_data(
     html = page(browser)
     assert state(html) == "loaded"
     finished_step(html)
+
+
+def test_a_cancelled_refresh_is_no_failure(auth_service, google):
+    """The system cancels a refresh for data that isn't needed any more (#4198).
+
+    Nothing went wrong, so the loaded step says loaded, on the page and in the
+    poll of a page that followed the run. A campaign without its Families gets
+    the plain offer, not "did not load".
+    """
+    row, _, _ = setup(auth_service.store)
+    aged(row)
+    browser, _ = signed_in()
+    task = refresh_run("cancelled")
+    status = reverse("admin:background_task_status", args=[task])
+    for html in (page(browser), page(browser, status + "?view=load")):
+        assert state(html) == "offer" and NOT_LOADED in summary(html)
+        assert "See what went wrong" not in summary(html)
+    refresh_run("succeeded")
+    task = refresh_run("cancelled")
+    populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
+    html = page(browser)
+    finished_step(html)
+    status = reverse("admin:background_task_status", args=[task])
+    polled = page(browser, status + "?view=later")
+    assert "data-live-follow" in polled
+    for text in (html, polled):
+        assert state(text) == "loaded" and "is loaded." in summary(text)
+        assert "did not finish" not in summary(text)
 
 
 def test_no_families_matched_can_be_loaded_again(auth_service, google):

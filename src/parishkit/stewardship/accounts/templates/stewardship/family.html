@@ -61,6 +61,10 @@
   {% comment %}Revealed by family-support-v1.js only when this browser lacks what
   family-v1.js needs (#384); the form itself is left as it is.{% endcomment %}
   <div id="browser-unsupported" class="notice notice-danger" role="alert" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This browser is too old to use this form. Please update your device’s software, or use another device or browser." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div>
+  {% comment %}Revealed by family-support-v1.js, with the h1 above and Try again
+  below, when the form's own script never arrived or stopped at its start
+  (#4199), as it does without the phone or the session script (#4217).{% endcomment %}
+  <div id="family-not-loaded" class="notice notice-warning" role="status" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Check your internet connection, then try again." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div>
   {% comment %}The session-ended screen (#3086): under the h1 above, a notice
   with the reason family-session-v1.js found (one data-session-ended
   paragraph shows) and what happened to unsubmitted answers (family-v1.js
@@ -135,7 +139,7 @@ although the warning itself was hidden, then only the minutes left. The
 working and error lines sit above Stay signed in, so neither moves it.{% endcomment %}
 <div class="family-dock">
   <div id="session-warning" class="family-warning" hidden>
-    <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body">
+    <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body" data-scroll-name="{% translate "Signing out soon" %}">
       <p data-session-warning-text data-idle-text="{% translate "You'll be signed out in {time} unless you keep working. Your answers aren't sent until you submit." %}" data-absolute-text="{% translate "You'll be signed out in {time}, when your session reaches its four-hour limit. Your answers aren't sent until you submit." %}" data-left-text="{% translate "{time} left." %}"></p>
       <p class="family-warning-working" data-session-stay-working hidden>{% include 'stewardship/components/spinner.html' %}{% translate "Keeping you signed in…" %}</p>
       <p class="family-warning-error" data-session-stay-error hidden>{% translate "Your session couldn't be extended. Check your connection, then try again." %}</p>

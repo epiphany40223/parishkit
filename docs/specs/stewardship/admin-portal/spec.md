@@ -2695,11 +2695,14 @@ ParishSoft, which the
 [Ministry catalog changes](#parishsoft-ministry-catalog-changes) notice
 names. At zero the fact is left out.
 
-It shows only while the campaign is scheduled, open or closed and asks about
-Ministries, once ParishSoft data is loaded, to those who may open that tab. A
-closed campaign is included because its requests are still being decided, and
-leader roles often end with the year, after the close; a draft is not, as its
-Ministries and leader roles are still being chosen.
+It shows while the current campaign asks about Ministries and isn't archived,
+once ParishSoft data is loaded, to those who may open that tab. A draft is
+included ([#4227](https://github.com/epiphany40223/parishkit/issues/4227))
+because that is when the parish can still give its leaders their role in
+ParishSoft before it goes live, which people have to do and which takes days;
+going live never waits for it. A closed campaign is included because its
+requests are still being decided, and leader roles often end with the year,
+after the close.
 
 A parish may leave a Ministry without a leader on purpose, and the data
 cannot tell that from a leader lost. So it is a fact of the campaign, not a
@@ -2895,7 +2898,22 @@ current campaign the page says so, as
 Staff's does. A leader who leads no Ministry in this campaign, whether
 none is assigned or all of theirs are outside it
 ([#922](https://github.com/epiphany40223/parishkit/issues/922)), gets no
-steps, only the plain sentence "Nothing is waiting for you to review."
+steps, only "ParishSoft lists no leader with your email address for the
+Ministries in this campaign. If you expected one, ask the parish office.",
+so that a role missing in ParishSoft, or another address on their Member
+record there, is found
+([#4227](https://github.com/epiphany40223/parishkit/issues/4227)). In a
+campaign that asks about no Ministry, which ParishSoft can't change, the
+sentence is "Nothing is waiting for you to review."
+
+From going live until the campaign's first day comes, in the campaign's
+time zone, one line with the heading says "The campaign opens on" that day,
+since most leaders are told of the portal before then and find nothing.
+Staff's page has the same line. It stands beside the heading on a laptop, so
+the page still fits its window, and under it on a phone. A draft has no such line: its
+going live isn't sure, and a Testing rehearsal's answers can already wait. A
+leader who has no steps to wait at gets none either. The line comes with the
+page, not with its live counts, so it never moves what is below it.
 
 #### Page names and placement
 
@@ -3537,7 +3555,7 @@ Needs attention has, beside its badge, a link to the place that says why:
 | Integration | Reason | Link |
 | --- | --- | --- |
 | ParishSoft, Google Workspace mail, Slack | A new key waits for Finish switching, perhaps before the integration is set up, or a key change that did not finish may have stopped it ([#3795](https://github.com/epiphany40223/parishkit/issues/3795)) | Its own page |
-| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that did not finish, whatever stopped it) or `source_tenant_mismatch` | System health's ParishSoft tile |
+| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that failed; a cancelled one did not, [#4198](https://github.com/epiphany40223/parishkit/issues/4198)) or `source_tenant_mismatch` | System health's ParishSoft tile |
 | Google Workspace mail | System health lists `sender_halted`, `sender_outage`, `mail_provider_unavailable`, or a mail sender in `not_running` or `not_reported` | System health's Mail sender tile |
 | Off-site backups | System health lists `backup_offsite_failed` | System health's Backups tile |
 | Off-site backups | The newest copy to the folder now set failed, and System health does not list it yet | Its own page |
@@ -4076,10 +4094,10 @@ live-status pattern and explains each failure in plain language. A pending check
 until it finishes; a finished result shows for up to ten minutes and
 disappears as soon as the tested folder is saved after it (other
 configuration changes don't hide it). The folder that was tested stays in the
-folder field and is named beside the result, so the Administrator can save it
-without pasting the link again. The Integrations list always links to this
-page: "Set up off-site backups" before it is configured, and "Change" after.
-The page and System health's
+folder field, so the Administrator can save it without pasting the link
+again, and a finished result links to it ("Open the tested folder"). The
+Integrations list always links to this page: "Set up off-site
+backups" before it is configured, and "Change" after. The page and System health's
 [backups panel](#backups-panel) show
 the last successful off-host copy; until the integration is added, System
 health invites the Administrator to set it up, in Production as the
@@ -5766,6 +5784,9 @@ every campaign state. There is no second, read-only copy of the settings.
   page's saved text again: Census." A draft from before this rule can have a
   page without its text. The page then says so above Save, which is available
   with nothing else changed, and [Check](#production-transition) names the page.
+  While a test email counts and go-live has not started, Check also says to send
+  a new one after that save, which ends it
+  ([#4198](https://github.com/epiphany40223/parishkit/issues/4198)).
   A change of the dates alone still leads to Dates and mail schedules and leaves
   the text for the next save.
 - **What one Review covers.** On a draft, one Review covers every changed
@@ -7851,7 +7872,7 @@ Families;
 pressed there, it returns to that step, which then says "ParishSoft data is
 loading; going live waits for it." while the refresh is under way.
 After a failed load (the newest ParishSoft refresh requested since the
-campaign was created failed or was cancelled, and the campaign has no
+campaign was created failed, and the campaign has no
 Families) that notice says "The campaign's ParishSoft data did not load. The
 last ParishSoft refresh did not finish.", links the run's Background task ("See
 what went wrong"; the cause is in System logs, as that page says) and its
@@ -7950,7 +7971,12 @@ live.
   was never "the load": it neither showed the step as loading nor hid an
   earlier full load's failure or success
   ([#1587](https://github.com/epiphany40223/parishkit/issues/1587); quick
-  updates were removed in #1147).
+  updates were removed in #1147). Nor does a cancelled refresh count: only the
+  system cancels one, because the campaign needs
+  [other data](../background-processing/spec.md#data-needed-again) since, so
+  nothing failed. The poll of a run that is cancelled settles as *Loaded*, or
+  as *Not loaded* without Families, and the page's re-read follows
+  ([#4198](https://github.com/epiphany40223/parishkit/issues/4198)).
   - *Not loaded* (no full refresh under way or finished since the campaign
     was created, and the campaign was created more than two minutes ago):
     "This campaign's ParishSoft data hasn't been loaded yet.", every stage
@@ -8001,7 +8027,7 @@ live.
     the run ends, the page re-reads itself in place, with the new Family
     count and data age. A page that was already open does not notice a
     refresh started elsewhere, as on the ordinary page.
-  - *Refresh failed* (loaded, and that refresh failed or was cancelled):
+  - *Refresh failed* (loaded, and that refresh failed):
     "The last refresh from ParishSoft did not finish. The data loaded
     before stays in use.", with **See what went wrong**, the stage the
     run stopped in marked failed, the changed-data words as in *Failed*
@@ -12457,13 +12483,16 @@ refreshes in place like every other Admin table.
 
 Each row's Email links that user's [Timeline](#user-timeline).
 
-A muted line under the table counts the Ministry leader users who have
-never signed in (their Last successful sign-in reads Never), across every
-page of the table, such as "3 Ministry leaders have never signed in."
-([#1593](https://github.com/epiphany40223/parishkit/issues/1593)), so an
+A muted line under the table counts the Ministry leader and Staff users who
+have never signed in (their Last successful sign-in reads Never), across every
+page of the table, such as "3 Ministry leaders and 1 Staff user have never
+signed in.", or only the role that has some
+([#1593](https://github.com/epiphany40223/parishkit/issues/1593),
+[#4227](https://github.com/epiphany40223/parishkit/issues/4227)), so an
 Administrator sees who may be stuck, often for want of a Google Account
-for their address. With none it says "Every Ministry leader has signed
-in.", so the line is always there, keeps one height in every form (a narrow
+for their address. With none it says "Every Ministry leader and Staff user
+has signed in."; only a site whose users are all Administrators has no line.
+So the line stays while there is anybody to count, keeps one height in every form (a narrow
 screen reserves two lines for the count that may wrap), and a redraw
 moves nothing below it. It is counted from the rows the
 page already reads, adding no query. The `users` help topic, which the
@@ -12652,7 +12681,14 @@ the user to a Member afterwards.
 A row's Delete opens the shared confirmation dialog. It names the user's
 email, Name and role, and says that they can no longer sign in, that their
 open Admin sessions end on their next request, and that the address can be
-added again later as a new user. Confirming records one configuration change
+added again later as a new user. For a Ministry leader it says in place of
+the last "If they no longer lead a Ministry, end their role in ParishSoft
+too: otherwise Import all adds them again.", since the
+[import](#parishsoft-ministry-leaders-without-a-user) adds whoever leads
+there and isn't a user
+([#4227](https://github.com/epiphany40223/parishkit/issues/4227)). It is said
+only of one who stops leading: a deletion is also how a leader's address is
+changed, and then they keep their role. Confirming records one configuration change
 and follows it until it is applied, as
 [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) describe.
 Because the dialog names the Name and role, a user changed since the page was

@@ -118,9 +118,10 @@ def configured(monkeypatch, **periods):
 def test_giving_in_a_period_already_begun_never_joins_the_comparison(
     response_service, monkeypatch
 ):
-    """Once the commitment period has begun, a refresh brings gifts dated in
-    it beside the comparison period's (here 2025's beside 2024's, all before
-    the giving read's own day, so no cutoff hides them). They are in neither
+    """Once the commitment period had begun, a refresh before #4211 stored
+    gifts dated in it beside the comparison period's (here 2025's beside
+    2024's, all before the giving read's own day, so no cutoff hides them);
+    pledges still come for both. They are in neither
     of the comparison's figures: the Family's giving history and the
     Financial report's pledged and contributed amounts stay 2024's."""
     configured(

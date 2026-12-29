@@ -1038,6 +1038,7 @@ def table_actions(
     caution=False,
     post=None,
     version=None,
+    confirm_body=None,
 ):
     """One row's Actions cell in an action table (#879).
 
@@ -1062,6 +1063,8 @@ def table_actions(
     post`` can submit the one row's action, marked ``destructive`` (it
     needs ``--yes``). The form has no submit button, so a browser never
     submits it: the row's button still only opens the dialog.
+    ``confirm_body`` is the dialog's text for this row, in place of the
+    dialog's own (Users: a Ministry leader's Delete, #4227).
     Leave out an action the row does not offer; a row with none gets an
     empty cell.
     """
@@ -1081,6 +1084,7 @@ def table_actions(
         "caution": bool(caution),
         "post": post,
         "version": version,
+        "confirm_body": confirm_body,
         "csrf_token": context.get("csrf_token"),
     }
 

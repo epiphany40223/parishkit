@@ -10,6 +10,8 @@ Ministry leader's My review work").
 
 import html
 import re
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -49,13 +51,19 @@ def steps(actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, testing=False):
 
 
 def page(
-    actor=LEADER_ACTOR, counts=None, campaign=CAMPAIGN, pdf_limit=None, testing=False
+    actor=LEADER_ACTOR,
+    counts=None,
+    campaign=CAMPAIGN,
+    pdf_limit=None,
+    testing=False,
+    opens_on=None,
 ):
     """My review work as ``actor`` sees it, from its heading on.
 
     ``pdf_limit`` is the page load's ``review_work.leader_pdf_limit``: the
     export's limit when Step 1's file would exceed it. ``testing``: the
-    answers that count now are a Testing rehearsal's.
+    answers that count now are a Testing rehearsal's. ``opens_on``:
+    ``review_work.opening``'s day.
     """
     configuration, admin_chrome = chrome(ADMIN, actor, {}, None, campaign)
     if counts is None:
@@ -72,6 +80,7 @@ def page(
                 "counts": counts,
                 "pdf_limit": pdf_limit,
                 "testing": testing,
+                "opens_on": opens_on,
             },
         },
     )
@@ -123,7 +132,7 @@ def test_the_choices_are_named_linked_and_counted_as_the_menu_has_them():
     assert found.bulk.label == navigation.page_label("ministry_report", LEADER_ACTOR)
     assert found.one.url == reverse("admin:review_wizard")
     assert found.bulk.url == reverse("admin:ministry_report")
-    # 2 joins and 1 leave in one Ministry, none in the other.
+    # The leader's total over both Ministries.
     assert (found.count, found.one.count, found.bulk.count) == (3, 3, 3)
     assert str(found.one.note) == str(found.bulk.note) == "to review"
 
@@ -136,38 +145,96 @@ def test_the_count_is_zero_for_nothing_and_none_when_unread():
     assert (unread.count, unread.one.count, unread.bulk.count) == (None,) * 3
 
 
-def test_a_leader_of_no_ministry_is_told_plainly_that_nothing_waits():
+NO_MINISTRY = (
+    '<p data-help-section="leader-nothing">'
+    "ParishSoft lists no leader with your email address for the "
+    "Ministries in this campaign. If you expected one, ask the parish office.</p>"
+)
+
+
+def test_a_leader_of_no_ministry_is_told_that_and_whom_to_ask():
     """A leader who leads no Ministry here has neither page in the menu: no
-    steps are drawn, only a plain sentence."""
+    steps are drawn, only what ParishSoft says and whom to ask (#4227)."""
     nobody = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset())
     found = steps(nobody, counts={"leader": None})
     assert (found.offered, found.count) == (False, 0)
     assert str(found.one.label) == "Review one at a time"
     assert str(found.bulk.label) == "Review in bulk"
-    body = page(nobody, counts={"leader": None})
+    body = page(nobody, counts={"leader": None}, opens_on=date(2027, 1, 5))
+    assert NO_MINISTRY in body
+    # Nothing will appear here for them, so the opening day isn't said.
+    assert "data-campaign-opens" not in body
+    assert "leader-step" not in body and "data-review-stream" not in body
+    assert steps().offered is True
+
+
+def test_a_campaign_without_ministries_only_says_that_nothing_waits():
+    """ParishSoft can't change that, so nobody is sent to the parish office."""
+    nobody = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset())
+    body = page(nobody, counts={"leader": None}, campaign=NO_MINISTRIES)
     assert (
         '<p data-help-section="leader-nothing">'
         "Nothing is waiting for you to review.</p>"
     ) in body
-    assert "leader-step" not in body and "data-review-stream" not in body
-    assert steps().offered is True
+    assert "ParishSoft lists no leader" not in body
+
+
+@pytest.mark.parametrize(
+    ("state", "now", "day"),
+    [
+        # The day before, still that day in the campaign's zone late at night.
+        ("scheduled", datetime(2027, 1, 4, 17, tzinfo=UTC), date(2027, 1, 5)),
+        ("scheduled", datetime(2027, 1, 5, 4, 59, tzinfo=UTC), date(2027, 1, 5)),
+        # Its first day, whether or not the campaign has been opened yet.
+        ("scheduled", datetime(2027, 1, 5, 5, tzinfo=UTC), None),
+        ("active", datetime(2027, 1, 5, 17, tzinfo=UTC), None),
+        # A draft may never go live, and may hold a rehearsal's answers.
+        ("draft", datetime(2027, 1, 4, 17, tzinfo=UTC), None),
+    ],
+)
+def test_the_opening_day_is_a_live_campaigns_before_it_opens(state, now, day):
+    """``opening`` (#4227) has a day only from going live until that day."""
+    settings = SimpleNamespace(
+        start_date=date(2027, 1, 5),
+        end_date=date(2027, 2, 5),
+        timezone="America/New_York",
+    )
+    campaign = SimpleNamespace(state=state, active_configuration=settings)
+    assert review_work.opening(campaign, now) == day
+    assert review_work.opening(None, now) is None
+
+
+def test_the_opening_day_is_said_with_the_heading():
+    """One line, for a leader and for Staff, outside the region that updates
+    itself; without a day there is none."""
+    line = "<span data-campaign-opens>The campaign opens on January 5, 2027.</span>"
+    for actor in (LEADER_ACTOR, STAFF_ACTOR):
+        body = page(actor, opens_on=date(2027, 1, 5))
+        assert line in body
+        assert body.index(line) < body.index("data-live-items")
+        plain = page(actor)
+        assert "data-campaign-opens" not in plain
+        # Empty, so the sheet draws no line at all.
+        assert '<p class="data-line"></p>' in plain
+    # A campaign that asks about no Ministry has no request to wait for.
+    body = page(
+        counts={"leader": None}, campaign=NO_MINISTRIES, opens_on=date(2027, 1, 5)
+    )
+    assert "data-campaign-opens" not in body
 
 
 def test_a_leader_whose_ministries_are_all_outside_the_campaign_is_told_too():
     """A leader whose Ministries are all outside the campaign leads none of
     them here (#922): the menu still lists both pages, but ``my_ministries``
-    reads no Ministries, so the page draws no steps, only the plain
-    sentence, as for a leader of no Ministry at all."""
+    reads no Ministries, so the page draws no steps, only the sentence of a
+    leader of no Ministry at all."""
     outside = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({99}))
-    none_here = {"leader": {"ministries": []}}
+    none_here = {"leader": {"total": 0, "ministries": []}}
     found = steps(outside, counts=none_here)
     assert (found.offered, found.count) == (False, 0)
     assert found.one.url and found.bulk.url
     body = page(outside, counts=none_here)
-    assert (
-        '<p data-help-section="leader-nothing">'
-        "Nothing is waiting for you to review.</p>"
-    ) in body
+    assert NO_MINISTRY in body
     assert "leader-step" not in body and "data-review-stream" not in body
     # An unread count keeps the steps: both pages still open.
     assert steps(outside, counts={"leader": None}).offered is True

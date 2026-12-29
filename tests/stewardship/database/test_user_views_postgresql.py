@@ -162,12 +162,13 @@ def test_the_own_row_note_counts_every_page(auth_service, google):
     )
 
 
-def test_the_page_counts_leaders_who_never_signed_in(auth_service, google):
-    """The line under the table counts Ministry leaders never signed in (#1593).
+def test_the_page_counts_who_never_signed_in(auth_service, google):
+    """The line under the table counts Ministry leaders and Staff who never
+    signed in (#1593, #4227).
 
-    Staff without a sign-in are not counted; the page's Help opens the users
-    topic, which carries the shared Google Account guidance for the
-    Administrator to pass on (its About panel did until #3196).
+    The page's Help opens the users topic, which carries the shared Google
+    Account guidance for the Administrator to pass on (its About panel did
+    until #3196).
     """
     add_rules(
         auth_service.store,
@@ -181,8 +182,10 @@ def test_the_page_counts_leaders_who_never_signed_in(auth_service, google):
     body = page(browser)
     assert (
         '<p class="help" id="users-never-signed-in">'
-        "2 Ministry leaders have never signed in.</p>"
+        "2 Ministry leaders and 1 Staff user have never signed in.</p>"
     ) in body
+    # Deleting a leader says where else their role is (#4227); Staff, not.
+    assert body.count("otherwise Import all adds them again.") == 2
     assert 'data-help-toggle="/admin/help/users/"' in body
 
 

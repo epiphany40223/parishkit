@@ -1,8 +1,8 @@
-"""A Ministry leader's open requests per Ministry (#533 slice 1, #1690).
+"""A Ministry leader's open requests (#533 slice 1, #1690, #4220).
 
-The panel reads the follow-up queue's own selection with the leader's scope,
-so it counts exactly the open requests the queue would list for them; each
-Ministry's link opens that queue filtered to it by GET, checked against the
+The count reads the follow-up queue's own selection with the leader's scope,
+so it holds exactly the open requests the queue would list for them; a link to
+one Ministry opens that queue filtered to it by GET, checked against the
 person's scope, and the request pages keep the filter on the way back.
 """
 
@@ -28,16 +28,14 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def summary(harness, principal):
-    """The panel's data through the web login's real grants."""
+    """The leader's value through the web login's real grants."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True), transaction.atomic():
         return my_ministries(harness.campaign.pk, principal)
 
 
 def counts(mine):
-    """(DUID, in campaign, joining, leaving) per listed Ministry."""
-    return [
-        (m["duid"], m["in_campaign"], m["join"], m["leave"]) for m in mine["ministries"]
-    ]
+    """The leader's count, and the DUIDs of the Ministries it covers."""
+    return mine["total"], sorted(m["duid"] for m in mine["ministries"])
 
 
 def test_counts_are_exact_and_follow_the_leaders_scope(response_service):
@@ -46,9 +44,9 @@ def test_counts_are_exact_and_follow_the_leaders_scope(response_service):
     requests()  # A join for Ministry 9, a leave for Ministry 4.
     scoped = actor(harness, ("ministry_leader",), (9,))
     mine = summary(harness, scoped)
-    assert counts(mine) == [(9, True, 1, 0)] and mine["ministries"][0]["name"]
+    assert counts(mine) == (1, [9])
     both = actor(harness, ("ministry_leader",), (4, 9))
-    assert sorted(counts(summary(harness, both))) == [(4, True, 0, 1), (9, True, 1, 0)]
+    assert counts(summary(harness, both)) == (2, [4, 9])
     # Someone with no Ministry in scope gets no panel at all.
     nobody = actor(harness, ("ministry_leader",), ())
     assert summary(harness, nobody) is None
@@ -62,9 +60,9 @@ def test_a_removed_ministry_leaves_its_leaders_panel(response_service):
     harness = setup(response_service)
     requests()
     scoped = actor(harness, ("ministry_leader",), (9,))
-    assert counts(summary(harness, scoped)) == [(9, True, 1, 0)]
+    assert counts(summary(harness, scoped)) == (1, [9])
     assert applied(select(harness, [4]))  # Ministry 9 leaves the campaign.
-    assert summary(harness, scoped) == {"ministries": []}
+    assert summary(harness, scoped) == {"total": 0, "ministries": []}
 
 
 def test_a_ministry_link_opens_the_queue_by_get_and_the_filter_survives(

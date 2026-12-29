@@ -23,8 +23,10 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts import integration_views
 from parishkit.stewardship.accounts.admin_editing import error_response
+from parishkit.stewardship.accounts.backup_destination import ACCESS_CONFIRMED
 from parishkit.stewardship.accounts.integration_forms import IntegrationForm
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.backup_drive import DriveFailure
 from parishkit.stewardship.web import error_pages
 from parishkit.stewardship.web.refusals import UserFacingError
 
@@ -41,6 +43,14 @@ DENIED_SIGNED_OUT = f"{PAGE}?refused=signed-out"
 BAD_LINK = f"{PAGE}?bad=link"
 BAD_FOLDER = "https://drive.google.com/drive/u/0/my-drive"
 FOLDER = "https://drive.google.com/drive/folders/synthetic-folder"
+# A check that passed and the longest failure, in the product's own words: the
+# room kept for the line is measured with them (#4219). FAILED_STATUS is the
+# status address's answer once the check failed, whose follow-up re-reads
+# FAILED.
+PASSED_WORDS = str(ACCESS_CONFIRMED)
+FAILED_WORDS = max(DriveFailure.MESSAGES.values(), key=len)
+FAILED = f"{PAGE}?failed=1"
+FAILED_STATUS = "/backup-test-status-failed"
 
 
 def components(context, admin):
@@ -52,7 +62,8 @@ def components(context, admin):
     pending = SimpleNamespace(
         kind="pending", message="Checking access to the folder…", folder_url=FOLDER
     )
-    passed = SimpleNamespace(kind="passed", message="Access works.", folder_url=FOLDER)
+    passed = SimpleNamespace(kind="succeeded", message=PASSED_WORDS, folder_url=FOLDER)
+    failed = SimpleNamespace(kind="failed", message=FAILED_WORDS, folder_url=FOLDER)
 
     def settings(probe=None, form=None, url=PAGE):
         """The settings page at ``url`` with ``probe`` as the reader's latest
@@ -65,6 +76,7 @@ def components(context, admin):
                 "target": "backup",
                 "label": "Off-site backups (Google Drive)",
                 "configured": True,
+                "removable": True,
                 "workspace_configured": True,
                 "offsite": offsite,
                 "probe": probe,
@@ -80,20 +92,30 @@ def components(context, admin):
             },
         )
 
-    status = render_to_string(
-        "stewardship/backup-status.html",
-        {"offsite": offsite, "probe": passed, "pending": False, "follow_url": SETTLED},
-    )
+    def status(probe, follow):
+        """The status address's answer once ``probe`` has settled."""
+        return render_to_string(
+            "stewardship/backup-status.html",
+            {
+                "offsite": offsite,
+                "probe": probe,
+                "pending": False,
+                "follow_url": follow,
+            },
+        )
+
     responses = {
         PAGE: settings(),
         TESTED: settings(pending),
         SETTLED: settings(passed),
+        FAILED: settings(failed),
+        FAILED_STATUS: status(failed, FAILED),
         REFUSED: settings(url=REFUSED),
         REFUSED_LINKED: settings(url=REFUSED_LINKED),
         DENIED_SIGNED_IN: settings(url=DENIED_SIGNED_IN),
         DENIED_SIGNED_OUT: settings(url=DENIED_SIGNED_OUT),
         BAD_LINK: settings(url=BAD_LINK),
-        STATUS: status,
+        STATUS: status(passed, SETTLED),
     }
     return {path: ("text/html", html) for path, html in responses.items()}
 

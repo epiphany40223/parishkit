@@ -95,7 +95,8 @@ PROBLEMS = {
     "tenant_unavailable": _("Check the configured ParishSoft organization."),
     "full_refresh_required": _("Complete a full ParishSoft refresh for this campaign."),
     "source_scope_changed": _(
-        "Refresh the source for this campaign's commitment and comparison periods."
+        "The campaign's settings changed since the ParishSoft data was read. Wait "
+        "for the refresh, or choose Refresh now."
     ),
     "full_refresh_stale": _(
         "The last full refresh is too old. Run another full refresh."
@@ -464,6 +465,15 @@ def _problems(preview, *, going_live=False):
             name = FIXES.get(code)
             if code == "page_text_left_out":
                 text = left_out_words(preview.configuration.left_out_pages)
+                # That save ends the test email that counts (#4198). Without one,
+                # or with nothing scheduled to test, there is none to renew; while
+                # going live, stopping comes first.
+                if (
+                    preview.configuration.family_templates
+                    and "family_test_mail_required" not in preview.problems
+                    and not going_live
+                ):
+                    text = f"{text} {_('Then send a new test email.')}"
             if code == "ministry_mapping_unavailable":
                 if _NO_SOURCE.isdisjoint(preview.problems):
                     text = _missing_ministries() or text

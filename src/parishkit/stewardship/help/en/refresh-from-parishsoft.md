@@ -32,6 +32,10 @@ The step stays done, and you can continue while the refresh runs. If it
 fails, the data loaded before stays in use, and **See what went wrong** opens
 its Background task.
 
+When the campaign needs other data, such as after you switch Financial
+stewardship off or on, a refresh usually starts by itself. If Check still asks
+for one, choose **Refresh now**.
+
 ## Read the status {#status}
 
 - “ParishSoft data as of” is when the newest data was read, normally at the

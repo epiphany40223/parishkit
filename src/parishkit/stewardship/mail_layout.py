@@ -54,9 +54,15 @@ class Look:
     notice: str
 
     def tag_styles(self):
-        """Inline styles for the bare tags that sanitized content contains."""
+        """Inline styles for the bare tags that sanitized content contains.
+
+        A word wider than a phone, such as the sign-in address in enlarged
+        text, breaks instead of widening the whole email (#4199). That is on
+        the paragraphs and list items, never on the whole body, where it would
+        let a report's table break the words in its cells.
+        """
         return {
-            "p": "margin:0 0 16px;",
+            "p": "margin:0 0 16px;overflow-wrap:anywhere;",
             "h2": (
                 "margin:24px 0 12px;font-size:20px;line-height:1.3;"
                 f"color:{self.heading};"
@@ -67,7 +73,7 @@ class Look:
             ),
             "ul": "margin:0 0 16px;padding:0 0 0 24px;",
             "ol": "margin:0 0 16px;padding:0 0 0 24px;",
-            "li": "margin:0 0 6px;",
+            "li": "margin:0 0 6px;overflow-wrap:anywhere;",
             "blockquote": (
                 f"margin:0 0 16px;padding:0 0 0 14px;border-left:3px solid "
                 f"{self.quote_rule};color:{self.quote_text};"

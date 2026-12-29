@@ -56,6 +56,7 @@ from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods, require_POST
 
 from parishkit.config import ConfigError
@@ -175,6 +176,20 @@ OWN_ROLE = _(
 )
 OWN_DELETE = _(
     "Your own user has no Delete: you can't delete yourself. Another Administrator can."
+)
+# What the Delete dialog says, and what it says of a Ministry leader: deleting
+# one ends no role in ParishSoft, so the next import would add them (#4227).
+# Only for one who stops leading: a leader's address is changed by a deletion
+# too, and they keep their role.
+DELETE_BODY = _(
+    "This person can no longer sign in to the Admin portal, and their open "
+    "sessions end on their next request. The address can be added again later "
+    "as a new user."
+)
+DELETE_LEADER_BODY = _(
+    "This person can no longer sign in to the Admin portal, and their open "
+    "sessions end on their next request. If they no longer lead a Ministry, end "
+    "their role in ParishSoft too: otherwise Import all adds them again."
 )
 
 
@@ -345,7 +360,8 @@ def table_rows(rows, users, own_email=None):
     (#563); the reason is said once under the table (the only Administrator
     is always the reader, who must be one), and the server refuses either
     deletion anyway. ``confirm_name`` is how the Delete dialog names the
-    user.
+    user, and ``confirm_body`` what it says of a Ministry leader, None for
+    the dialog's own words (``DELETE_BODY``).
     """
     own = own_user_ids(users, own_email)
     return [
@@ -364,21 +380,49 @@ def table_rows(rows, users, own_email=None):
                 "name": row["name"],
                 "role": ROLE_LABELS[row["role"]],
             },
+            "confirm_body": DELETE_LEADER_BODY
+            if row["role"] == "ministry_leader"
+            else None,
         }
         for row in rows
     ]
 
 
 def never_signed_in(rows):
-    """How many Ministry leader users have never signed in (#1593).
+    """The line on who has never signed in: Ministry leaders and Staff (#1593).
 
     Counted over every user, not only the shown page, from the rows the page
-    already read, so the line under the table adds no query. A leader whose
-    address has no Google Account is the usual reason for it.
+    already read, so the line under the table adds no query. An address with
+    no Google Account is the usual reason, and Staff can be stuck there as
+    leaders can (#4227). Administrators aren't counted: they read this page.
+    With no leader and no Staff user at all there is no line (None).
     """
-    return sum(
-        1 for row in rows if row["role"] == "ministry_leader" and not row["last_login"]
-    )
+    if all(row["role"] == "administrator" for row in rows):
+        return None
+    waiting = [row["role"] for row in rows if not row["last_login"]]
+    leaders, staff = waiting.count("ministry_leader"), waiting.count("staff")
+    if leaders and staff:
+        return _("%(leaders)s and %(staff)s have never signed in.") % {
+            "leaders": ngettext(
+                "%(count)s Ministry leader", "%(count)s Ministry leaders", leaders
+            )
+            % {"count": leaders},
+            "staff": ngettext("%(count)s Staff user", "%(count)s Staff users", staff)
+            % {"count": staff},
+        }
+    if leaders:
+        return ngettext(
+            "%(count)s Ministry leader has never signed in.",
+            "%(count)s Ministry leaders have never signed in.",
+            leaders,
+        ) % {"count": leaders}
+    if staff:
+        return ngettext(
+            "%(count)s Staff user has never signed in.",
+            "%(count)s Staff users have never signed in.",
+            staff,
+        ) % {"count": staff}
+    return _("Every Ministry leader and Staff user has signed in.")
 
 
 def user_tabs(path, parameters, tables):
@@ -499,6 +543,7 @@ def users(request):
                 # only Administrator, when there is one, is the reader too,
                 # and the own-Administrator rule is the one that governs.
                 "delete_reason": OWN_DELETE,
+                "delete_body": DELETE_BODY,
                 "never_signed_in": never_signed_in(rows),
             },
         )

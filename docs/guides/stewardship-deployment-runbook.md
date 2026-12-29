@@ -697,14 +697,18 @@ under the older release can't draw the form of a release with
    [backup runbook](stewardship-backup-runbook.md#the-nightly-backup) says;
    it runs beside `web` under the shared interlock) and confirm its off-host
    copy. Taking it now, after the drain and just before `web` stops, keeps
-   the loss window small. A database-restore rollback loses only what `web`
-   accepted after the backup's snapshot: Family submissions during the
-   backup's own run (about half a minute on the validation host) and the
-   moment until step 2. Do not continue without the backup: it is the only
-   rollback. When step 4 runs migration and grants, they refuse a configured
-   deployment whose newest recorded backup is more than 24 hours old. When
-   step 4's check lets them be skipped, nothing checks the backup's age, so
-   confirm yourself that this backup completed.
+   small what a database-restore rollback loses: everything that `web`
+   accepted after the backup began. While the site is still down, that is what
+   Families submitted during the backup (about half a minute on the validation
+   host) and its off-site copy, until step 2. The copy is usually short. The
+   updater allows it and the backup 45 minutes together; a run by hand can wait
+   for hours on a bad connection. Once the new release has served, everything
+   since then is lost too. Before a restore,
+   [list those answers](stewardship-answers-after-backup.md). Do not continue
+   without the backup: it is the only rollback. When step 4 runs migration and
+   grants, they refuse a configured deployment whose newest recorded backup is
+   more than 24 hours old. When step 4's check lets them be skipped, nothing
+   checks the backup's age, so confirm yourself that this backup completed.
 2. **Stop `web`** with `stop` on the same Compose file and project name. The
    site is down from this moment. If a background service was restarted
    since step 1, stop it again too: every online service must be stopped
@@ -2647,7 +2651,10 @@ deployment YAML and put back the step 1 set's record, both as
 [upgrade step 4](#upgrade) describes, and run it again; the database
 restore below needs the same YAML change. When the release
 changed the schema, an older image must never be pointed at the newer
-database; the rollback is a database restore from the backup taken
+database. First try to go on: repeating the upgrade loses nothing that was
+recorded, while a restore loses every answer since the backup began, so
+[list those answers](stewardship-answers-after-backup.md) before it. The
+rollback is then a database restore from the backup taken
 in upgrade step 1 (after a repeated run, the first run's step-1 set, whose
 manifest's `image` names the previous release, never the repeat's
 half-migrated one: see *Migrations that stopped partway* under
@@ -2811,7 +2818,10 @@ site for a person. It ends in one of these ways:
     Once such a run has started the scheduler, even if it then failed or was
     stopped, the next `--resume` is a whole one, with downtime. If the site
     serves, `--record-running` records the release without it.
-  - **Go back:** wait until `sudo docker ps` shows no one-off container of
+  - **Go back,** only if going on doesn't work: `--resume` loses nothing that
+    was recorded. If the update changed the database, going back takes a
+    restore, which loses every answer submitted since the update's backup
+    began. Wait until `sudo docker ps` shows no one-off container of
     the project (one named `PROJECT-upgrade-…` or `PROJECT-rollback-…`, or
     with `run` in its name), since one may still be working. Then follow steps 1 to 6, with the
     [scripted rollback](#scripted-rollback) at step 2.
@@ -2878,7 +2888,11 @@ site for a person. It ends in one of these ways:
          the update did not finish, then go to step 6.
 2. **Run the [scripted rollback](#scripted-rollback) or
    [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
-   If it refuses, see below. If it fails later, do what its last lines say.
+   Try the rollback first: it loses no answer, and refuses where only a restore
+   will do. Before `pk-restore run`,
+   [list the answers it loses](stewardship-answers-after-backup.md); afterwards
+   that can't be done.
+   If one refuses, see below. If it fails later, do what its last lines say.
    If it was killed outright, the Docker call it was waiting for goes on, up
    to its time limit, and keeps the locks: until it has ended, a repeat and
    an update refuse. Let it finish; do not kill it too. Then repeat, once
@@ -2886,7 +2900,8 @@ site for a person. It ends in one of these ways:
    limit
    ([A one-off container that does not end](#a-one-off-container-that-does-not-end)).
 3. **After a restore,** settle and release the Restore review (backup
-   runbook, step 8).
+   runbook, step 8). Then give the office the list of step 2: it
+   [asks those Families to submit again](stewardship-answers-after-backup.md#after-the-restore).
 4. **After a rollback,** step 5 leaves the release you left marked failed
    (as `rolled back from`, or as `failed, then rolled back from` if its
    update did not finish; a mark that the failed update left stays), so the

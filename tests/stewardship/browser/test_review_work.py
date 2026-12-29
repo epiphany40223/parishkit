@@ -5,12 +5,14 @@ import pytest
 
 from .review_work_components import (
     HOME_PATH,
+    LEADER_BEFORE_PATH,
     LEADER_EMPTY_PATH,
     LEADER_GREYED_PATH,
     LEADER_LIMIT_PATH,
     LEADER_PATH,
     LEADER_TESTING_PATH,
     PATH,
+    STAFF_BEFORE_PATH,
     UNDESIGNATED_PATH,
 )
 from .test_family_response import expect
@@ -256,6 +258,39 @@ def test_a_leader_with_nothing_to_review_is_told_so(
     if width == 1366:
         (_first, second) = page.evaluate(CHOICES)
         assert second[1] + second[3] <= 768
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    ("path", "below"),
+    [
+        (LEADER_BEFORE_PATH, "[data-leader-choice=bulk]"),
+        (STAFF_BEFORE_PATH, "[data-review-stream=cannot_participate]"),
+    ],
+)
+def test_before_the_campaign_opens_the_page_says_when(
+    page, component_origin, axe_source, path, below, width
+):
+    """The day (#4227) stands first, for a leader and for Staff: beside the
+    heading on a laptop, so what is below still fits its window, and under it
+    on a phone, where nothing scrolls sideways."""
+    page.set_viewport_size({"width": width, "height": 768})
+    page.goto(component_origin + path)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    line = page.locator("[data-campaign-opens]")
+    expect(line).to_have_text("The campaign opens on January 5, 2027.")
+    last = page.locator(below).bounding_box()
+    day, heading = line.bounding_box(), page.locator("h1").bounding_box()
+    assert day["y"] < last["y"]
+    if width == 1366:
+        assert day["x"] >= heading["x"] + heading["width"]
+        assert day["y"] < heading["y"] + heading["height"]
+        assert last["y"] + last["height"] <= 768, last
+    else:
+        assert day["y"] >= heading["y"] + heading["height"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
 

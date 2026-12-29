@@ -90,7 +90,9 @@ information**, the text of its page is kept. Families see it again when you swit
 the choice on. Your own [share options](help:share-options) are not kept.
 
 If a message says that the Family form shows a page without its saved text, choose
-**Save**. You don't have to change anything else.
+**Save**. You don't have to change anything else. Like any saved change, this
+ends an earlier [test email](help:pages-and-emails#test): if you had sent one,
+send a new one.
 
 On a draft that has mail schedules, change the dates and time zone on their
 own: Save then reviews them with the schedules. Days are in the campaign's time

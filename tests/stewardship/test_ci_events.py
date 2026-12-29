@@ -11,6 +11,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,12 +19,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from parishkit.stewardship import quality_ci, quality_paths
+from parishkit.stewardship import quality_ci, quality_paths, quality_select
 from parishkit.stewardship.quality_pytest import baseline_receipt
 from parishkit.stewardship.quality_sharding import (
     BASELINE_CARRIERS,
+    DATABASE_PARTITIONS,
     baseline_partition,
     carriers,
+    database_plan,
     node_summary,
 )
 
@@ -100,6 +103,9 @@ class Run:
         self.outputs = {name: str(name in on).lower() for name in EVERY}
         planned = "chromium" if event == "pull_request" else ENGINES
         self.outputs |= {"browser_engines": planned, "sync_browser_engines": planned}
+        count, shards = database_plan(event)
+        self.outputs["database_partitions"] = str(count)
+        self.outputs["database_jobs"] = json.dumps(shards)
         self.outputs |= context.get("outputs", {})
         # What stewardship-operational says it ran (#4127).
         self.scenarios = context.get("scenarios", "all")
@@ -681,7 +687,7 @@ def test_every_carrier_keeps_its_split_for_the_gate():
     ]
     assert keep["if"] == f"${{{{ matrix.job <= {BASELINE_CARRIERS} }}}}"
     jobs = range(1, BASELINE_CARRIERS + 1)
-    for count in range(BASELINE_CARRIERS + 1, 34):
+    for count in range(BASELINE_CARRIERS + 1, DATABASE_PARTITIONS + 1):
         assert carriers(count) == BASELINE_CARRIERS
         assert [quality_ci.job_partitions(job, count) for job in jobs] == [
             [job] for job in jobs
@@ -810,7 +816,8 @@ def test_only_a_full_run_measures_but_every_whole_run_is_accounted_for(
     assert done.returncode == 0, done.stderr
     words = done.stdout.split()
     assert words[:3] == ["-m", "parishkit.stewardship.quality_ci", "job"]
-    assert words[words.index("--count") + 1] == "33"
+    count = 33 if event["event"] == "pull_request" else 42
+    assert words[words.index("--count") + 1] == str(count)
     assert ("--no-coverage" not in words) == measured
     assert ("--select" in words) == (selection == "subset")
     after = {
@@ -824,6 +831,84 @@ def test_only_a_full_run_measures_but_every_whole_run_is_accounted_for(
         "Retain successful partition evidence"
     ]
     assert bool(run.value(keep["if"])) == bool(checks)
+
+
+@pytest.mark.parametrize(
+    ("event", "partitions", "shards"),
+    [
+        (READY, 33, 13),
+        (DRAFT, 33, 13),
+        # The nightly run and a release's are dispatches of main or a tag.
+        (dispatch(), 42, 16),
+        (dispatch(product="stewardship", ref="refs/tags/v"), 42, 16),
+        (dispatch("affected", ref="refs/heads/x"), 42, 16),
+        ({"event": "push", "ref": MAIN}, 42, 16),
+    ],
+)
+def test_each_kind_of_run_plans_its_own_shards(tmp_path, event, partitions, shards):
+    """decide's own command plans 33 partitions in 13 jobs for a pull request
+    and 42 in 16 for any other run (#4209), the matrix is that plan, and the
+    gate then passes it, but not with any one job missing."""
+    step = named_steps("decide")["Choose the database jobs"]
+    assert "if" not in step and "continue-on-error" not in step
+    assert step["env"] == {"EVENT": "${{ github.event_name }}"}
+    words = shlex.split(step["run"])
+    assert words[:3] == ["python", "-m", "parishkit.stewardship.quality_select"]
+    output = tmp_path / "output"
+    values = {"$EVENT": event["event"], "$GITHUB_OUTPUT": str(output)}
+    assert quality_select.main([values.get(word, word) for word in words[3:]]) == 0
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert outputs["database_partitions"] == str(partitions)
+    planned = json.loads(outputs["database_jobs"])
+    assert planned == list(range(1, shards + 1))
+    matrix = jobs()["stewardship-postgresql-shard"]["strategy"]["matrix"]
+    assert matrix["job"] == "${{ fromJSON(needs.decide.outputs.database_jobs) }}"
+    if event in (DRAFT, {"event": "push", "ref": MAIN}):
+        return  # no shard starts
+    assert Run(**event, outputs=outputs).red() == set()
+    for gone in planned:
+        short = {
+            **outputs,
+            "database_jobs": json.dumps([n for n in planned if n != gone]),
+        }
+        assert Run(**event, outputs=short).red() == {"stewardship-postgresql"}
+
+
+def test_an_affected_dispatch_fits_the_full_runs_plan(tmp_path):
+    """Its selection is made for, and run in, all 42 partitions of 16 jobs
+    (#4209). It only narrows the tests: the selector is not told to apply a
+    pull request's smaller plan, so it leaves no job out, and the gate, whose
+    skip list knows a pull request's 13 jobs alone, refuses one. Neither
+    account (33 partitions) nor combine judges the run, whether it narrowed
+    or not."""
+    event = dispatch("affected", ref="refs/heads/x")
+    count, planned = database_plan(event["event"])
+    assert (count, len(planned)) == (42, 16)
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+    python.chmod(0o755)
+    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
+    step = named_steps("decide")["Select database tests"]
+    assert step["env"]["COUNT"] == "${{ steps.plan.outputs.database_partitions }}"
+    assert step["env"]["SHADOW"] == "${{ github.event_name == 'pull_request' }}"
+    done = run_step(step, PATH=path, COUNT=str(count), SHADOW="false")
+    words = done.stdout.split()
+    assert words[words.index("--count") + 1] == "42"
+    assert not {"--shadow", "--apply"} & set(words)
+    gate = named_steps("stewardship-postgresql")
+    for selection in ("subset", "all", ""):
+        run = Run(**event, outputs={"database_selection": selection})
+        assert run.red() == set()
+        for check in (ACCOUNT, COMBINE):
+            assert not run.value(gate[check]["if"])
+    # The jobs a pull request, and those a full run, would leave out.
+    for last in (13, 16):
+        skip = json.dumps([{"job": job} for job in range(4, last + 1)])
+        narrowed = {"database_selection": "subset", "database_skip_jobs": skip}
+        run = Run(**event, outputs=narrowed)
+        assert run.red() == {"stewardship-postgresql"}
+        said = run.said["stewardship-postgresql"]
+        assert "outside a ready pull request's applied selection" in said
 
 
 def test_the_accounting_can_fail_the_gate():

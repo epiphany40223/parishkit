@@ -23,6 +23,7 @@ on:
       - "requirements/statements.txt"
       - "src/parishkit/statements/**"
       - "tests/statements/**"
+      - "tools/ci-apt-install.sh"
   push:
     tags: ["statements-v*"]
 
@@ -75,9 +76,7 @@ jobs:
       # The window's tests need a display: a virtual one, and they fail
       # rather than skip when they cannot run.
       - name: Install a virtual display
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q xvfb
+        run: tools/ci-apt-install.sh -q xvfb
 
       # Without the repository's top conftest, which serves Stewardship and
       # Sync (tests/conftest.py).
