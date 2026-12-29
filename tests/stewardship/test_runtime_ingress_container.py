@@ -20,6 +20,7 @@ from parishkit.stewardship.runtime_ingress import (
     HOSTED_FILE_UPLOAD,
     HOSTED_FILE_UPLOAD_LIMIT,
     ORDINARY_BODY_LIMIT,
+    REQUEST_BUFFER,
     SETUP_FILE_UPLOAD,
     SETUP_FILE_UPLOAD_LIMIT,
     render_caddy,
@@ -103,14 +104,15 @@ def test_stock_caddy_accepts_real_generated_configuration(tmp_path):
     assert "too large to send" in json.dumps(too_large)
 
 
-def post_headers(port, path, length):
-    """Send only a POST's headers, claiming ``length`` bytes, and read the answer.
+def post_headers(port, path, length, *, passes=False):
+    """Send a POST's headers, claiming ``length`` bytes, and read the answer.
 
     No body follows: since Caddy 2.11.8 ``request_body`` refuses an
-    over-limit ``Content-Length`` before reading anything, and a request it
-    passes on fails to reach the (absent) application, so either way Caddy
-    answers without waiting for the body. Returns the status, the headers
-    (lower-cased names) and up to 8 KiB of the body.
+    over-limit ``Content-Length`` before reading anything. A request that
+    Caddy ``passes`` on needs as much body as its buffer takes (#4282); it
+    then fails to reach the (absent) application, and Caddy answers without
+    waiting for the rest. Returns the status, the headers (lower-cased
+    names) and up to 8 KiB of the body.
     """
     # Only the container's throwaway internal CA signs this certificate.
     context = ssl._create_unverified_context()
@@ -123,6 +125,8 @@ def post_headers(port, path, length):
                 f"Content-Length: {length}\r\nConnection: close\r\n\r\n"
             ).encode()
         )
+        if passes:
+            connection.sendall(b"x" * min(length, caddy_bytes(REQUEST_BUFFER)))
         response = http.client.HTTPResponse(connection)
         response.begin()
         headers = {name.lower(): value for name, value in response.getheaders()}
@@ -218,21 +222,32 @@ def local_caddy(tmp_path_factory):
         docker("rm", "-fv", name, check=False)
 
 
-# A tiny upstream that reads every chunked request body to its end, as web
-# would, then answers 200.
-READING_UPSTREAM = (
-    "import http.server as h\n"
-    "class R(h.BaseHTTPRequestHandler):\n"
-    "    def do_POST(self):\n"
-    "        while True:\n"
-    "            size = int(self.rfile.readline().split(b';')[0], 16)\n"
-    "            self.rfile.read(size + 2)\n"
-    "            if not size:\n"
-    "                break\n"
-    "        self.send_response(200); self.send_header('Content-Length', '0')\n"
-    "        self.end_headers()\n"
-    "h.ThreadingHTTPServer(('', 8000), R).serve_forever()\n"
-)
+# A tiny upstream with a few threads. Each reads a request
+# body to its end, whether it has a length or comes in chunks, then answers 200.
+WEB_THREADS = 4
+READING_UPSTREAM = f"""
+import concurrent.futures as c
+import http.server as h
+class R(h.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header('Content-Length', '0')
+        self.end_headers()
+    def do_POST(self):
+        length = self.headers['Content-Length']
+        if length is not None:
+            self.rfile.read(int(length))
+        while length is None:
+            size = int(self.rfile.readline().split(b';')[0], 16)
+            self.rfile.read(size + 2)
+            if not size:
+                break
+        self.do_GET()
+class S(h.ThreadingHTTPServer):
+    pool = c.ThreadPoolExecutor({WEB_THREADS})
+    def process_request(self, *a):
+        self.pool.submit(self.process_request_thread, *a)
+S(('', 8000), R).serve_forever()
+"""
 
 
 @pytest.fixture(scope="module")
@@ -240,10 +255,10 @@ def local_caddy_with_upstream(tmp_path_factory):
     """Caddy in front of a stand-in web that reads whole request bodies.
 
     A chunked body has no ``Content-Length`` to refuse up front, so Caddy
-    must read it while proxying; with web absent the dial fails before any
-    body is read. This puts a throwaway network on web's real address (the
-    one the rendered Caddyfile names) with a Python upstream there, using the
-    already-built application image. Production rendering is unchanged.
+    must read it while proxying, and a test needs a web that answers. This puts
+    a throwaway network on web's real address (the one the rendered
+    Caddyfile names) with a Python upstream there, using the already-built
+    application image. Production rendering is unchanged.
     """
     suffix = uuid.uuid4().hex[:12]
     network, upstream = f"pk-2435-net-{suffix}", f"pk-2435-up-{suffix}"
@@ -334,7 +349,9 @@ def test_stock_caddy_refuses_only_bodies_over_its_own_limit(
         "MAX_REVIEW_REQUEST": MAX_REVIEW_REQUEST,
     }
     if view_bound is not None:
-        status, _, body = post_headers(local_caddy, path, bounds[view_bound] + 1)
+        status, _, body = post_headers(
+            local_caddy, path, bounds[view_bound] + 1, passes=True
+        )
         assert status == 503
         assert "updating the site" in body
     status, headers, body = post_headers(local_caddy, path, caddy_bytes(limit) + 1)
@@ -347,7 +364,7 @@ def test_stock_caddy_refuses_only_bodies_over_its_own_limit(
     assert headers["referrer-policy"] == "no-referrer"
     assert "That is too large to send" in body
     # At exactly Caddy's limit the request still passes.
-    status, _, _ = post_headers(local_caddy, path, caddy_bytes(limit))
+    status, _, _ = post_headers(local_caddy, path, caddy_bytes(limit), passes=True)
     assert status == 503
 
 
@@ -372,11 +389,17 @@ def test_stock_caddy_refuses_a_chunked_body_over_its_limit(local_caddy_with_upst
     assert status == 200
 
 
-def post_slowly(port, path, chunk, *, seconds=40):
+def post_slowly(port, path, chunk, *, seconds=40, chunked=True):
     """POST ``chunk`` bytes every two seconds for ``seconds``, then end the body.
 
+    A body that isn't ``chunked`` says its length first, as a browser's form does.
     Returns the status, or None if the connection was closed without an answer.
     """
+    framing = "Transfer-Encoding: chunked"
+    part, end = b"%x\r\n" % chunk + b"x" * chunk + b"\r\n", b"0\r\n\r\n"
+    if not chunked:
+        framing = f"Content-Length: {seconds // 2 * chunk}"
+        part, end = b"x" * chunk, b""
     context = ssl._create_unverified_context()
     raw = socket.create_connection(("127.0.0.1", port), timeout=30)
     with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
@@ -384,13 +407,13 @@ def post_slowly(port, path, chunk, *, seconds=40):
             connection.sendall(
                 (
                     f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
-                    "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    f"{framing}\r\nConnection: close\r\n\r\n"
                 ).encode()
             )
             for _ in range(seconds // 2):
-                connection.sendall(b"%x\r\n" % chunk + b"x" * chunk + b"\r\n")
+                connection.sendall(part)
                 time.sleep(2)
-            connection.sendall(b"0\r\n\r\n")
+            connection.sendall(end)
         except OSError:
             pass  # Caddy closed it; its answer may still be there.
         try:
@@ -420,6 +443,29 @@ def test_only_the_starting_file_may_take_longer_than_thirty_seconds(
         statuses = {name: future.result() for name, future in found.items()}
     assert statuses.pop("slow file") == 200
     assert 200 not in statuses.values(), statuses
+
+
+def test_web_answers_others_while_forms_still_arrive(local_caddy_with_upstream):
+    """Caddy receives a form whole before web sees the request (#4282): while forms
+    are still arriving, on each proxied route, another page is answered at once, and
+    every form gets its answer at the end."""
+    routes = [("/", False), ("/admin/parish/logos/", True), ("/files/example", False)]
+    port = local_caddy_with_upstream
+    with ThreadPoolExecutor(len(routes) * (WEB_THREADS + 1)) as pool:
+        forms = [
+            pool.submit(post_slowly, port, path, 1000, seconds=16, chunked=chunked)
+            for path, chunked in routes
+            for _ in range(WEB_THREADS + 1)
+        ]
+        time.sleep(4)
+        began = time.monotonic()
+        status, _, _ = get_static(port, "/")
+        waited = time.monotonic() - began
+        arriving = not any(form.done() for form in forms)
+        statuses = {form.result() for form in forms}
+    assert status == 200
+    assert arriving and waited < 5, waited
+    assert statuses == {200}
 
 
 def get_static(port, path, accept_encoding=None, headers=None, method="GET"):

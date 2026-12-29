@@ -22,6 +22,7 @@ from parishkit.stewardship.runtime_ingress import (
     LONGEST_READ_SECONDS,
     MAINTENANCE_PAGE,
     ORDINARY_BODY_LIMIT,
+    REQUEST_BUFFER,
     SETUP_FILE_READ_RATE,
     SETUP_FILE_UPLOAD_LIMIT,
     TOO_LARGE_PAGE,
@@ -967,7 +968,12 @@ def test_ingress_admits_large_bodies_only_for_the_three_upload_routes(tmp_path):
         "/admin/parish/past-campaigns/review/ /admin/campaign/first/file/uploads/\n"
     ) in output
     assert "request_body @ordinary_body {\n            max_size 6MB" in output
-    assert "@hosted_file path /files/*" in output
+    # Web gets a form whole (#4282), on both proxied routes, and no ordinary body
+    # fills the buffer. The parish's images are buffered like hosted files.
+    assert output.count("            request_buffers 7MB\n") == 2
+    assert output.count("reverse_proxy ") == 2
+    assert caddy_bytes(REQUEST_BUFFER) > caddy_bytes(ORDINARY_BODY_LIMIT)
+    assert "@hosted_file path /files/* /branding/*\n" in output
     hosted = output.index("reverse_proxy @hosted_file")
     ordinary = output.index("\n        reverse_proxy ", hosted)
     assert hosted < output.index("response_buffers 11MB", hosted) < ordinary

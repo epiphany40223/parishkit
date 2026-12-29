@@ -354,7 +354,19 @@ own plain-language message. Caddy's limit on each of those routes sits above
 its view's own, by one MiB or a little less, so the view explains a refusal;
 Caddy stays only a backstop for a body over its own limit
 ([#2435](https://github.com/epiphany40223/parishkit/issues/2435)). The
-bounds are stated once, in those feature specs. The
+bounds are stated once, in those feature specs.
+
+Caddy receives a form whole before web sees the request
+([#4282](https://github.com/epiphany40223/parishkit/issues/4282)), so web never
+waits for an ordinary form: `request_buffers`, on every proxied route, is a little
+larger than the ordinary 6 MB limit. Its memory grows with the bytes that arrive,
+to at most about twice their number, and is kept until the answer has been passed
+on. A body over its limit still gets the answer
+described below, and one that is not complete in its time is still cut off. The three
+larger routes get the first 7 MB of a body this way; each of their views checks
+the CSRF token, in the `X-CSRFToken` header, and the role before it reads the
+body. The parish's images (`/branding/`) are answered through the same
+response buffer as [hosted files](../hosted-files/spec.md#public-serving). The
 30-second body-read timeout is shared by every route but the starting file's,
 which has [more time](../campaign-setup-file/spec.md#a-new-sites-upload) as long
 as the file keeps arriving.

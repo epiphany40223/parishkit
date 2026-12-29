@@ -622,6 +622,11 @@ it, and its **Link** tool lists every file ([the content editor](../admin-portal
   ([campaign history](../campaign-history/spec.md#validation)).
   The view refuses a `Content-Length` over 11 MiB (a 10 MiB file plus form
   overhead) before reading the body, with "The upload is too large."
+  It takes the CSRF token only from the `X-CSRFToken` header
+  (`csrf_header_only`; the form is marked `data-csrf-header`, and the Insert
+  image dialog sends the header itself), so that a request without a valid
+  token is refused before its body is read
+  ([#4282](https://github.com/epiphany40223/parishkit/issues/4282)).
   Caddy admits up to 12 MiB on this route, one MiB more than the view, so
   the view's message is what the person sees; a larger body gets Caddy's
   413 page

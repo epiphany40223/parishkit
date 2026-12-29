@@ -2668,8 +2668,11 @@ directly, without the dialog (rule 5).
   enctype is `multipart/form-data` (an upload editor's file), otherwise
   URL-encoded. A form marked `data-csrf-header` also sends its CSRF token
   in the `X-CSRFToken` header, for a route that checks only the header so
-  that it can refuse a request before reading its body (Past campaigns'
-  archive Review, [campaign history](../campaign-history/spec.md#validation)).
+  that it can refuse a request before reading its body: the three large
+  uploads, Past campaigns' archive Review
+  ([campaign history](../campaign-history/spec.md#validation)), last year's
+  starting file ([its upload](../campaign-setup-file/spec.md#a-new-sites-upload))
+  and hosted files ([their upload](../hosted-files/spec.md#operations)).
   A form's other submit button marked `data-review-skip`
   (Off-site backups' Test access) is no Review: it takes the form's other
   way. A form marked `data-review-key="<field>"` holds a secret: while that
