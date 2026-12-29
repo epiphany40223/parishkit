@@ -1087,15 +1087,15 @@ every other doubt above), and also:
 
 A selection runs in fewer partitions, packed into fewer shard jobs
 (`quality_sharding.selected_count`): each ordinary partition is planned at
-about 900 estimated seconds (`SELECTED_PARTITION_SECONDS`, a little under
-a full run's share, which leaves a margin under the shard timeout), the
+about 830 estimated seconds (`SELECTED_PARTITION_SECONDS`, well under
+a whole run's share, which leaves a margin under the shard timeout), the
 carriers take three quarters of that each, and whole jobs of three partitions take
 the rest, at least one such job so that tests the map does not know still
 run. The estimate counts the selection's known tests, plus one estimate
 for each test function in a selected test file the map knows nothing of,
 such as a new or renamed database test module
 (`quality_select.unknown_seconds`). So 6 partitions run
-in 4 jobs, 9 in 5, and so on up to the full 33 in 13. An empty selection
+in 4 jobs, 9 in 5, and so on up to a pull request's full 33 in 13. An empty selection
 that the carriers-only rule below accepts runs in the three carriers alone.
 The step writes the selection with its partition count, and the outputs
 `database_selection=subset`, `database_count` and `database_skip_jobs`
@@ -1113,7 +1113,7 @@ is left out; the other rules stay shadow-only and keep their lines and
 would-be-miss checks. `stewardship-postgresql` accepts left-out jobs only
 for a ready pull request's applied selection, and only exactly the jobs
 after those its `database_count` needs (by `quality_sharding.job_count`;
-at 33, the full count, only the carriers-only list). Release evidence
+at 33, a pull request's full count, only the carriers-only list). Release evidence
 cannot accept such a run: it is a `pull_request` run, never a dispatched
 `CI (jobs: all)` run, and `quality_ci combine` refuses selected evidence.
 
@@ -2270,7 +2270,8 @@ ordinary partitions, 1,800 s each) showed:
   95 s of collection and template (inside the deadline), 15 s of upload.
 
 So the count became thirty-five (`quality_sharding.DATABASE_PARTITIONS`,
-[thirty-three](#baseline-parts-at-their-limit-again) since #3856), on
+[thirty-three](#baseline-parts-at-their-limit-again) since #3856,
+[forty-two](#sixteen-database-jobs) in full runs since #4209), on
 thirteen jobs, and those weights are corrected. Replaying each test's median
 on every runner measured, with the weights fitted to half of the jobs and
 judged on the other half, gives for the suite of 2026-12-17:
@@ -2512,6 +2513,65 @@ warnings become regular.
 A pull request's narrowed run holds one more job, for about as many machine
 minutes in all, and its carriers end sooner.
 
+### Sixteen database jobs
+
+In the full run of 2026-12-29, nine partitions took 81 to 87% of the limit, and
+four had been stopped at it since 2026-12-15 with every test still passing
+([#4209](https://github.com/epiphany40223/parishkit/issues/4209)). The shard
+logs of the six dispatched full runs of 2026-12-26 to 29 whose shards all
+passed (78 jobs, 180 ordinary partitions) showed:
+
+- **The suite grew.** From 10,907 database tests to 12,084 in three days, 11%,
+  and from 83,048 to 91,510 in the baseline. An ordinary partition's median went
+  from 1,054 s in the first four runs to 1,187 s in the last two, although
+  [#4125](https://github.com/epiphany40223/parishkit/issues/4125) had made
+  emptying the tables cheaper in between.
+- **The runner decides most.** Against the median runner, the same tests took
+  0.71 times as long on the fastest, 1.34 times at the 90th percentile, 1.40 at
+  the 95th and 1.50 on the slowest. With so many jobs in a run, most full runs
+  meet a runner of the slowest tenth. These six runs were chosen because every
+  shard passed, so they flatter: of 1,191 shards of saved red or repeated runs,
+  0.8% took over 1.6 times their run's median, at most 1.83.
+- **Stale hints** cost less: one baseline part took 1,631 s, and the slowest
+  ordinary partition was 5% longer than with fitted hints.
+
+The hints are refitted from the two runs since #4125 (52342232694 and
+52448820152), and a full run's count became forty-two, on sixteen jobs. Replayed on
+those two runs, in seconds on a median runner:
+
+| Partitions, jobs, hints | Slowest ordinary partition | 1.40 times slower | 1.50 times slower | Longest job | Machine minutes |
+| --- | --- | --- | --- | --- | --- |
+| 33, 13, as they were | 1,301 | 1,821 (over) | 1,951 (over) | 1,301 | 272 |
+| 33, 13, new hints | 1,255 | 1,756 (98%) | 1,882 (over) | 1,255 | 265 |
+| 36, 14, new hints | 1,138 | 1,593 (89%) | 1,707 (95%) | 1,138 | 267 |
+| 39, 15, new hints | 1,081 | 1,513 (84%) | 1,621 (90%) | 1,081 | 271 |
+| **42, 16, new hints** | 989 | 1,385 (77%) | 1,484 (82%) | 996 | 274 |
+
+Fitted on one of the two runs and replayed on the other, the slowest ordinary
+partition of the forty-two took 1,011 and 989 s, and the longest baseline part
+1,000 and 1,059 s. Sixteen jobs are the fewest that stay under 80% on a runner
+1.40 times slower, and one about 1.7 times slower would still finish. They take
+about as many machine minutes as thirteen did, but sixteen of the account's
+twenty slots. A full run does not end later for it, since its browser jobs end
+last. That is as far as the count goes: at 20% more tests a shard would be lost
+in about one full run of nine, so next, make tests cheaper. The baseline keeps
+its nine parts, now 769 to 891 s against the limit; if they warn, split
+`test_upgrade_script.py`, the largest file. `SHARD_TIMEOUT` stays, because a
+longer limit would only hide the growth.
+
+**A pull request keeps thirty-three partitions on thirteen jobs**
+(`quality_sharding.PULL_REQUEST_PARTITIONS`). Since
+[#4088](https://github.com/epiphany40223/parishkit/issues/4088) it measures no
+coverage and its shards take 0.71 of the time, so it does not come near the
+limit. With sixteen it would have 24 jobs for the twenty slots: simulated, it
+would end about 3 minutes later alone, and about 10 with a second pull request
+beside it. `decide` makes the plan from the kind of run
+(`quality_sharding.database_plan`), the shard matrix is that plan, and the
+`stewardship-postgresql` gate has each kind's own written down: a run planned
+with a job too few, or as the other kind, fails there although every shard that
+ran is green. Every dispatched run, the nightly one and a release's among them,
+has forty-two.
+
 ### Cheaper database tests
 
 [#3367](https://github.com/epiphany40223/parishkit/issues/3367) took the
@@ -2647,19 +2707,30 @@ the runs and replayed on the fourth, the slowest job came down from 1,172 to
 wall clock on average, before the runners' own differences. The carriers then
 ended last by under a minute, and their baseline parts well after their
 database partitions, at half a share. Since
-[#3856](#baseline-parts-at-their-limit-again) the ordinary partitions end
-last, and on a carrier its database partition.
+[#3856](#baseline-parts-at-their-limit-again) the ordinary partitions ended
+last, and on a carrier its database partition; with
+[sixteen jobs](#sixteen-database-jobs) all end about together, and a carrier's
+baseline parts after its database partition again.
+
+[#4209](#sixteen-database-jobs) refitted both kinds from only two runs, since
+older ones had the dearer teardown. The estimates came to 37,200 s instead of
+33,800, so `SELECTED_PARTITION_SECONDS` went from 750 to 830. With so few runs
+the tool finds the runners more alike than they are (each test's median lies
+halfway between its two times), so the projections above solve for the
+runners' speeds and the tests' times in turn until both settle. Rates below
+twice the default are left out, as a test requires.
 
 ### What the coverage gate does
 
 Every run of all database tests ends in `stewardship-postgresql`, which
-downloads the 33 partitions' evidence after the last shard. A full run then
+downloads the partitions' evidence (42, a pull request's 33) after the last
+shard. A full run then
 runs `quality_ci combine`: it proves that every test ran, then applies the
 coverage floors and writes the test map. A pull request measures no coverage
 ([#4088](https://github.com/epiphany40223/parishkit/issues/4088)) and runs
 `quality_ci account`, which is the first half of `combine`, the same code:
 
-- there is exactly one receipt for each of the 33 partitions;
+- there is exactly one receipt for each of the run's partitions;
 - each receipt has the expected count, schema and place of the baseline
   parts, and was made from this same source tree;
 - each partition's `tests.json` has the digest its receipt names, and holds
@@ -2671,7 +2742,7 @@ coverage floors and writes the test map. A pull request measures no coverage
   coverage, so release evidence stays measured, and `account` one with it;
   both refuse a selected one.
 
-Without coverage the 33 partitions no longer show that their measured files
+Without coverage the partitions no longer show that their measured files
 belong to the checkout, and nothing checks the floors; both need the
 measurement itself. Two more kinds of fault pass a pull request and fail the
 next full run, so look for them when only the full run fails: a test that

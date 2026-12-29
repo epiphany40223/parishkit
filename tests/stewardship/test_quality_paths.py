@@ -16,8 +16,8 @@ import pytest
 import yaml
 
 from parishkit.stewardship import quality_paths as paths
-from parishkit.stewardship.quality_sharding import DATABASE_PARTITIONS as FULL
-from parishkit.stewardship.quality_sharding import carriers, job_count
+from parishkit.stewardship.quality_sharding import PULL_REQUEST_PARTITIONS as FULL
+from parishkit.stewardship.quality_sharding import carriers, database_plan, job_count
 
 from .source_scope import tracked_paths
 
@@ -35,9 +35,9 @@ GATES = {
     },
 }
 # The database_skip_jobs values the selector writes (quality_select's
-# main, from apply_decision with the full count), as JSON integers: every shard
-# job but the carriers, which hold the non-database baseline, for an empty
-# selection at the full count (carriers_only) ...
+# main, from apply_decision with a pull request's whole count), as JSON
+# integers: every shard job but the carriers, which hold the non-database
+# baseline, for an empty selection at that count (carriers_only) ...
 SKIP_ALL_BUT_CARRIERS = json.dumps(
     [{"job": job} for job in range(carriers(FULL) + 1, job_count(FULL) + 1)],
     separators=(",", ":"),
@@ -48,6 +48,12 @@ SKIP_AFTER_SIX = json.dumps(
     [{"job": job} for job in range(job_count(6) + 1, job_count(FULL) + 1)],
     separators=(",", ":"),
 )
+
+
+def planned(event):
+    """The gate's inputs for the plan decide makes for ``event`` (#4209)."""
+    count, jobs = database_plan(event)
+    return {"PARTITIONS": str(count), "SHARD_JOBS": json.dumps(jobs)}
 
 
 def skip_matches(skip, count):
@@ -89,6 +95,8 @@ EXTRA_SOURCES = {
     "SKIP_JOBS": "${{ needs.decide.outputs.database_skip_jobs }}",
     "COUNT": "${{ needs.decide.outputs.database_count }}",
     "SELECTION": "${{ needs.decide.outputs.database_selection }}",
+    "PARTITIONS": "${{ needs.decide.outputs.database_partitions }}",
+    "SHARD_JOBS": "${{ needs.decide.outputs.database_jobs }}",
     "OPERATIONAL_RAN": "${{ needs.stewardship-operational.outputs.scenarios }}",
 }
 HEAVY = {
@@ -217,13 +225,17 @@ def assert_gate_truth_table(step, pairs, extra=None):
         "DRAFT",
         "JOBS",
         "PRODUCT",
-    }
+    } | (set(planned("")) if "SKIP_JOBS" in domains else set())
     names = list(domains)
     cases = []
     for values in itertools.product(*(domains[name] for name in names)):
         env = dict(zip(names, values, strict=True))
         env["EVENT"], env["DRAFT"], env["JOBS"], env["PRODUCT"] = env.pop("CONTEXT")
         env["DECIDE_RESULT"], env["VALIDATE_RESULT"] = env.pop("PREFLIGHT")
+        # Always the event's own plan: test_each_kind_of_run_needs_its_own_plan
+        # has the wrong ones.
+        if "SKIP_JOBS" in env:
+            env |= planned(env["EVENT"])
         cases.append(env)
     script = "".join(
         "(set -e; "
@@ -280,6 +292,7 @@ def run_gate(name, **env):
         "REF": "refs/pull/1/merge",
         **dict.fromkeys(EXTRA.get(name, {}), ""),
         "OPERATIONAL_RAN": "all",
+        **planned(env.get("EVENT", "pull_request")),
     }
     for result, (run, _group) in GATES[name].items():
         values[result], values[run] = "success", "true"
@@ -354,6 +367,7 @@ def test_gates_say_why_a_job_was_skipped(name, product, message):
         "JOBS": "affected",
         "PRODUCT": product,
         "REF": "refs/heads/main",
+        **planned("workflow_dispatch"),
     }
     for result, (run, _group) in pairs.items():
         env[result], env[run] = "skipped", "false"
@@ -547,6 +561,7 @@ def test_the_database_gate_names_the_applied_selection(
         "SKIP_JOBS": skip,
         "COUNT": count,
         "SELECTION": "subset",
+        **planned(event),
     }
     completed = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
@@ -565,6 +580,42 @@ def test_the_database_gate_names_the_applied_selection(
         assert [cause for cause in causes if cause in completed.stdout] == [message]
 
 
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_each_kind_of_run_needs_its_own_plan(event):
+    """The database gate passes exactly the plan of its own kind of run
+    (#4209), however green the shards: never one that lacks any single job,
+    has one too many or another count, nor the other kind's, nor none. An
+    applied selection's or an affected dispatch's run is held to it too, and
+    so is one whose shards were skipped."""
+    other = {"pull_request": "workflow_dispatch", "workflow_dispatch": "pull_request"}
+    count, jobs = database_plan(event)
+    wrong = [
+        *(
+            {"SHARD_JOBS": json.dumps([job for job in jobs if job != gone])}
+            for gone in jobs
+        ),
+        {"SHARD_JOBS": json.dumps([*jobs, len(jobs) + 1])},
+        {"SHARD_JOBS": ""},
+        {"SHARD_JOBS": "[]"},
+        {"PARTITIONS": str(count - 1)},
+        {"PARTITIONS": ""},
+        planned(other[event]),
+    ]
+    skipped = {"SHARD_RESULT": "skipped", "PATH_RUN": "false"}
+    for more in ({}, {"SELECTION": "subset"}, {"JOBS": "affected", **skipped}):
+        context = {"EVENT": event, **more}
+        done = run_gate("stewardship-postgresql", **context)
+        assert done.returncode == 0, done.stdout
+        for change in wrong:
+            done = run_gate("stewardship-postgresql", **context, **change)
+            assert done.returncode == 1, (context, change)
+            assert "The database shards were planned as" in done.stdout
+    # The right plan passes no shard that did not end well.
+    for result in ("failure", "cancelled", "skipped", ""):
+        done = run_gate("stewardship-postgresql", EVENT=event, SHARD_RESULT=result)
+        assert done.returncode == 1, result
+
+
 def gate_check():
     """The PostgreSQL gate's embedded check of the jobs left out: its
     Python, between the heredoc's markers."""
@@ -577,7 +628,7 @@ def test_the_gate_expects_the_selectors_own_skip_list(count):
     """For every partition count beyond the carriers, the gate accepts exactly the jobs
     quality_select.apply_decision leaves out, by the same arithmetic as
     quality_sharding.job_count (#2844), and prints the jobs that ran; at
-    FULL, the full run's count, only the carriers-only list (an empty
+    FULL, a pull request's whole count, only the carriers-only list (an empty
     selection, carriers_only)."""
     from parishkit.stewardship import quality_select as qs
 
@@ -615,7 +666,7 @@ def test_the_gate_expects_the_selectors_own_skip_list(count):
 
 
 def test_only_decide_can_leave_shard_jobs_out():
-    """The shard matrix lists every job, and leaves out only what decide's
+    """The shard matrix is decide's plan, and leaves out only what decide's
     database_skip_jobs names (#2844); an empty output, as on every push,
     dispatch, draft, failed select step or other decision, leaves out none."""
     matrix = workflow()["jobs"]["stewardship-postgresql-shard"]["strategy"]["matrix"]
@@ -648,6 +699,9 @@ def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
         "operational_reason": "${{ steps.paths.outputs.operational_reason }}",
         # The database test selection (#858) narrows, never skips, a group.
         "database_selection": "${{ steps.select.outputs.database_selection }}",
+        # The partitions and shard jobs of this kind of run (#4209).
+        "database_partitions": "${{ steps.plan.outputs.database_partitions }}",
+        "database_jobs": "${{ steps.plan.outputs.database_jobs }}",
         # The shard jobs a ready pull request's applied selection leaves
         # out of the matrix (#2844), which narrow, never skip, it ...
         "database_skip_jobs": "${{ steps.select.outputs.database_skip_jobs }}",
@@ -711,6 +765,7 @@ def test_decide_only_decides():
         "Classify changed paths",
         "Choose the browser jobs",
         "Choose Sync's browser jobs",
+        "Choose the database jobs",
         "Select database tests",
         "Retain the database test selection",
         "Retain the shadow database selection",

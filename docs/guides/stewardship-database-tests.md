@@ -29,9 +29,10 @@ duplicating full local and CI acceptance runs during ordinary development.
 ## Parallel CI and live progress
 
 Pull-request CI runs thirty-three deterministic PostgreSQL partitions on
-thirteen runners (#1529, #2065, #2707, #3365, #3856), up to three at once per
-runner, each with its own PostgreSQL/Valkey cluster. Packing leaves runner
-slots free for other PRs' runs (#158, #625); the
+thirteen runners, and a full run forty-two on sixteen (#1529, #2065, #2707,
+and since then #3365, #3856 and #4209), up to three at once per runner, each
+with its own PostgreSQL/Valkey cluster. Packing leaves runner slots free for
+other jobs and PRs (#158, #625); the
 [test-efficiency guide](stewardship-test-efficiency.md#postgresql-partition-packing)
 explains the choice and how to retune it. Only the three carrier partitions,
 one to three, also run the credential-free baseline, beside their database
@@ -49,7 +50,7 @@ universe, and takes the unsplit baseline from `validate`'s collection, made
 apart from the carriers'
 ([why](stewardship-test-efficiency.md#what-the-coverage-gate-does)). It
 requires successful receipts for all
-thirty-three exact partitions from the same source tree. It also requires each
+of that run's exact partitions from the same source tree. It also requires each
 baseline part's receipt to match its share of that baseline, and the shares to
 be disjoint and to cover all of it. In a full run it then combines raw
 line/branch data before enforcing both 80% floors; a pull request measures no

@@ -3947,7 +3947,7 @@ def test_a_full_run_fits_one_page_of_jobs():
 
     import yaml
 
-    from parishkit.stewardship.quality_sharding import BROWSER_JOBS
+    from parishkit.stewardship.quality_sharding import BROWSER_JOBS, database_plan
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     total = 0
@@ -3977,6 +3977,11 @@ def test_a_full_run_fits_one_page_of_jobs():
             assert matrix.pop("exclude") == (
                 "${{ fromJSON(needs.decide.outputs.database_skip_jobs || '[]') }}"
             )
+            # The rest is decide's plan, sixteen jobs in a full run (#4209).
+            assert matrix == {
+                "job": "${{ fromJSON(needs.decide.outputs.database_jobs) }}"
+            }
+            matrix = {"job": database_plan("workflow_dispatch")[1]}
         # Only list-valued axes, as every other matrix here is; include/exclude
         # or another expression would need GitHub's expansion rules to count.
         assert isinstance(matrix, dict)
