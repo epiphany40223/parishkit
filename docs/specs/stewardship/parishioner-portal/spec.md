@@ -800,7 +800,10 @@ decimal places and a documented maximum suitable for reporting.
 The code, email, phone and name fields turn off a phone's automatic correction,
 and the email field also its capitals and spelling marks
 ([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Fields for
-ordinary words keep them.
+ordinary words keep them. Shown elsewhere on the form, in headings, on the
+summary cards and on Review, a name, an address, an email address or a phone
+number stays as it was written when a browser
+[translates the page](../ui-conventions/spec.md#language-and-localization).
 
 Required-but-unknown fields offer an explicit Unknown/prefer-not-to-answer
 choice where defined. An untouched blank is not equivalent to explicit

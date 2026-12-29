@@ -6,9 +6,12 @@ and a test calls it again where a browser would translate what has changed.
 
 import pytest
 
+from ..census_factory import address
 from .test_family_ministry import ministry_form
 from .test_family_page_order import opened
-from .test_family_response import expect, show
+from .test_family_response import expect, member_field, review, show
+from .test_family_review_changes import SECTIONS
+from .test_member_requests import fill_new
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -113,4 +116,95 @@ def test_the_search_finds_the_words_shown(page, component_origin, way):
     assert found("DESPÉNSA") == found("pantry") == pantry
     expect(page.locator("#ministry-3-join-9")).to_be_checked()
     assert found("zzz") == [NO_MATCH]
+    assert not errors
+
+
+# ----- Names, addresses, emails and phone numbers -----
+
+# English words that are also names here, and some of the form's own.
+WORDS = {
+    "Rose": "Rosa",
+    "rose": "rosa",
+    "Bell": "Campana",
+    "bell": "campana",
+    "Sunday": "Domingo",
+    "Street": "Calle",
+    "First name": "Nombre",
+    "Household member": "Miembro",
+    "Was": "Antes",
+    "Edit": "Editar",
+}
+
+
+def fact(page, card, term):
+    """The value that a summary card shows for ``term``."""
+    return page.locator(
+        f"xpath=//*[@id='member-{card}-card']//dt[.='{term}']/following-sibling::dd[1]"
+    )
+
+
+@both_ways
+def test_names_and_contact_details_stay_as_written(page, component_origin, way):
+    """In headings, on the cards and on Review, while the words around them, and
+    the form's own words where there is no value, are translated."""
+    form = ministry_form()
+    form["family"]["lastName"] = "Bell"
+    home = address(line1="12 Bell Street")
+    form["household"]["fields"][0].update(value=home, available=True)
+    member_field(form, "first_name")["value"] = "Rose"
+    member_field(form, "last_name")["value"] = "Bell"
+    member_field(form, "email")["value"] = "rose.bell@example.org"
+    member_field(form, "home_phone")["value"] = "+15025550100"
+    errors = opened(page, component_origin, form)
+    title = page.locator("[data-page]:not([hidden]) h1")
+
+    translate(page, WORDS, way)
+    expect(page.locator(".family-name")).to_have_text("The Bell Family")
+    street = show(page, page.locator("#family-home_address-line1"))
+    translate(page, WORDS, way)
+    where = "12 Bell Street, Louisville, KY, 40223, United States"
+    expect(fact(page, "household", "Home address")).to_have_text(where)
+    street.fill("9 Rose Street")
+
+    first = show(page, page.locator("#member-3-first_name"))
+    translate(page, WORDS, way)
+    expect(title).to_have_text("Rose Bell")
+    expect(fact(page, "3", "Email")).to_have_text("rose.bell@example.org")
+    # No number is given, so the words there are the form's own.
+    expect(fact(page, "3", "Mobile phone")).to_have_text("Not provided")
+    expect(fact(page, "3", "Mobile phone").locator("[translate]")).to_have_count(0)
+    first.fill("Sunday")
+    translate(page, WORDS, way)
+    expect(title).to_have_text("Sunday Bell")
+    expect(page.locator("[data-step-title]")).to_have_text(": Sunday Bell")
+
+    # A new person's page is called by the form's own words until there is a name.
+    added = fill_new(page)
+    names = [page.locator(f"#member-{added}-{part}_name") for part in ("first", "last")]
+    for name, words, shown in (
+        (names[0], "", "Household"),
+        (names[1], "", "Miembro 2"),
+        (names[0], "Rose", "Rose"),
+        (names[1], "Bell", "Rose Bell"),
+    ):
+        name.fill(words)
+        translate(page, WORDS, way)
+        expect(title).to_have_text(shown)
+
+    assert review(page)
+    translate(page, WORDS, way)
+    sections = dict(page.evaluate(SECTIONS))
+    assert list(sections)[:3] == ["Family information", "Sunday Bell", "Rose Bell"]
+    assert sections["Family information"] == [
+        ["Home address", where.replace("12 Bell", "9 Rose"), f"Antes: {where}"]
+    ]
+    assert sections["Sunday Bell"] == [["Nombre", "Sunday", "Antes: Rose"]]
+    assert ["Nombre", "Rose", ""] in sections["Rose Bell"]
+    edit = page.locator("[data-review-edit]").nth(1)
+    expect(edit).to_have_accessible_name("Editar Sunday Bell")
+    page.locator(".review-details > summary").nth(1).click()
+    unchanged = page.locator(".review-details").nth(1).locator("dd")
+    assert {"Bell", "rose.bell@example.org"} <= set(unchanged.all_text_contents())
+    phone = unchanged.filter(has_text="555-0100").locator("[translate=no]")
+    expect(phone).to_have_text("+1 (502) 555-0100")
     assert not errors

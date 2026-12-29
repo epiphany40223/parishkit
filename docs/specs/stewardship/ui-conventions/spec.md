@@ -163,7 +163,10 @@ claim a translated Spanish UI in the first release.
 so, and it then changes the words in the page, at any time and again after each
 change ([#4207](https://github.com/epiphany40223/parishkit/issues/4207)). So an
 answer is never read from the words shown, and a search on the page also matches
-the words shown, read at the moment of the search.
+the words shown, read at the moment of the search. An element that shows only a
+person's name, an address, an email address or a phone number has
+`translate="no"`, so it stays as it was written. A sentence with such a value in
+it, and a Ministry's name, whose meaning helps the Family, may be translated.
 
 ### ParishSoft organization names
 
