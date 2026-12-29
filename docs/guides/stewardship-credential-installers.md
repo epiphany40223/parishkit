@@ -18,7 +18,8 @@ three. For the others:
 
 | Credential | How it is replaced |
 | --- | --- |
-| Google sign-in client, backup public key | by its file, as the deployment and backup runbooks say |
+| Google sign-in client | by its file: see [Replacing the Google sign-in client](stewardship-launch-runbooks.md#replacing-the-google-sign-in-client) |
+| Backup public key | by its file, as the [backup runbook](stewardship-backup-runbook.md#replacing-the-key) says |
 | Django signing, general encryption, Family code and link keys | not yet: see [Replacing a stored key](../specs/stewardship/architecture/spec.md#replacing-a-stored-key) |
 | Metrics token | no page or command does it |
 | Backup target | not used: the off-site uploader uses the Workspace key |

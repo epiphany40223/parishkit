@@ -94,7 +94,6 @@ not_yet_specified:
     - authentication_limits.admin_identity
     - authentication_limits.admin_per_minute
     - authentication_limits.admin_sources
-    - authentication_limits.admin_starts
     - authentication_limits.aggregate_attempts
     - authentication_limits.family_ip
     - authentication_limits.family_pair

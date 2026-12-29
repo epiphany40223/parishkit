@@ -1,5 +1,6 @@
 """Real final Ministry answers, exact web authority and retained request history."""
 
+import json
 from contextlib import nullcontext
 from uuid import uuid4
 
@@ -80,6 +81,51 @@ def test_ministry_complete_submission_and_same_intent_revisit(
                 "state", flat=True
             )
         ) == {"cancelled"}
+
+
+@pytest.mark.parametrize("census", [True, False])
+def test_namesakes_are_told_apart_and_nothing_of_it_is_stored(response_service, census):
+    """A father and son with one name (#4180): the form calls them apart, with
+    or without the census, on the web login's own reads. The answers sent back
+    as drawn change no name, and the request is the right person's."""
+    harness = response_service
+    data = ministry_source()
+    people = {
+        3: ("Sam", None, "1950-02-03"),
+        5: ("Sam", "Jr.", "1980-02-03"),
+        6: ("Kim", None, "1951-04-05"),
+    }
+    first = data.members[3]
+    for duid, (name, suffix, born) in people.items():
+        data.members[duid] = {
+            **first,
+            "memberDUID": duid,
+            "firstName": name,
+            "suffix": suffix,
+            "birthdate": born,
+        }
+    snapshot, claim = prepare(data)
+    promote(snapshot, claim, harness.campaign, harness.rings)
+    configure(harness, census=census)
+    with web_login():
+        form = load_form(harness)
+        called = {row["id"]: row["display_name"] for row in form["members"]}
+        assert called == {
+            "3": "Sam Example",
+            "5": "Sam Example Jr.",
+            "6": "Kim Example",
+        }
+        told = {row["id"]: row.get("told_apart") for row in form["members"]}
+        apart = ["suffix"] if census else None
+        assert told == {"3": apart, "5": apart, "6": None}
+        if not census:
+            assert "19" not in json.dumps(form["members"])
+        answers = answers_for(form)
+        answers["ministries"]["members"]["5"]["join"] = [9]
+        respond(harness, form, answers)
+    assert not ProposedChange.objects.exists()
+    request = MinistryRequest.objects.get()
+    assert (request.entity_key, request.ministry_duid) == ("5", 9)
 
 
 def test_hidden_request_survives_omission_and_returns_when_selected_again(

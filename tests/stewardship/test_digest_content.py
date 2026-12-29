@@ -334,6 +334,21 @@ def test_long_subject_keeps_the_date_and_names():
     assert subject.endswith("…, October 5, 2026 (Annual campaign, Example Parish)")
 
 
+@pytest.mark.parametrize("lead", range(4))
+def test_a_long_subject_is_one_line_cut_between_characters(lead):
+    """As a Family email's is (#4180), wherever the limit falls."""
+    couple = "\U0001f468\u200d\U0001f469"
+    subject = identified_subject(
+        "Weekly\x01summary " + "x" * lead + couple * 90,
+        WEEKLY,
+        campaign="Annual campaign",
+        parish="Example Parish",
+    )
+    kept, _, _ = subject.partition("…")
+    assert kept.startswith("Weekly summary ") and len(subject) <= 247
+    assert kept.removeprefix("Weekly summary ").replace(couple, "") == "x" * lead
+
+
 def test_an_untouched_daily_intro_is_left_out_and_an_edited_one_kept():
     """The compiled opening line says "Here is yesterday’s report" (#1532).
 

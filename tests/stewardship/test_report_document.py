@@ -301,6 +301,7 @@ def test_captured_blocks_are_json_and_count_content(renderer):  # noqa: F811
         "Morning summary",
         "Our weekly update",
         "x" * 260,
+        "Our\x01" + "\U0001f468\u200d\U0001f469" * 90,
     ],
 )
 def test_the_subject_rule_matches_todays_digests(authored, renderer):  # noqa: F811

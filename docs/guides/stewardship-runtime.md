@@ -385,6 +385,10 @@ exclusively for offline work. A surviving
 child retains exclusion; do not replace or unlink the lock file to force progress.
 All invocations must use the same resolved runtime/configuration paths.
 
+The steps for a locked-out Administrator are
+[below](#when-no-administrator-can-sign-in); the next paragraphs explain its two
+commands.
+
 Preview the current verified policy and minimal proposed diff using the separate
 offline profile before confirming a recovery:
 
@@ -419,6 +423,94 @@ afterward. Follow the
 [normative recovery protocol](../specs/stewardship/operations/spec.md#offline-admin-access-recovery);
 notifications retain their later delivery-worker owner; offline recovery does not
 send provider email itself.
+
+### When no Administrator can sign in
+
+First rule out the simple causes:
+
+- **Another Administrator can sign in:** they correct the **Users** page. Stop
+  here.
+- **Google shows an error, or the site says "Sign-in didn't finish":** check the
+  server's date and time (`timedatectl`), then the
+  [Google sign-in client](stewardship-launch-runbooks.md#replacing-the-google-sign-in-client).
+- **The site says "No access with this account":** go on. Go on too if the only
+  Administrator's Google account is lost.
+
+These steps make one Google address an Administrator. The parish must have
+agreed to it. They remove and change no other user and no setting, but everyone
+in the Admin portal must sign in again. The site is closed for some minutes;
+email that falls due waits and goes out afterwards. So don't do this while
+Family email is being sent. *Not tried by hand.*
+
+Work in a root shell (`sudo -i`): `docker compose ls --all` shows the project
+and its Compose file, and `docker compose ...` below means
+`docker compose -f COMPOSE_FILE -p PROJECT`.
+
+1. On a server with the updater, do step 1 of
+   [its section](stewardship-deployment-runbook.md#on-a-server-with-the-updater),
+   so that no update runs or starts.
+2. Get two values. The first command prints the deployment's `UUID`, the second
+   a new one, `NEW_UUID`. `RUNTIME_ROOT` is `/opt/parishkit`, unless yours
+   differs:
+
+   ```sh
+   jq -r '.deployment' RUNTIME_ROOT/config/deployment/bootstrap.json
+   cat /proc/sys/kernel/random/uuid
+   ```
+
+3. Write down which services run (`docker compose ... ps`), then stop all but
+   `postgres`, `valkey` and `caddy`. Leave out a name that `ps` doesn't show:
+
+   ```sh
+   docker compose ... stop web worker scheduler mail-dispatch config-installer \
+     credential-installer-google-workspace credential-installer-parishsoft \
+     credential-installer-slack
+   ```
+
+4. Preview. `RECOVERY_CONFIG` is
+   `RUNTIME_ROOT/config/services/admin-recovery.yaml`, and `EMAIL` the Google
+   address:
+
+   ```sh
+   docker compose ... run --rm admin-recovery preview-admin-recovery \
+     --config RECOVERY_CONFIG --confirm-deployment UUID --target-email EMAIL
+   ```
+
+   It changes nothing. If it shows `"already_granted": true`, that address is an
+   Administrator already and the cause is another one: go to step 6. If it says
+   "Offline and online services cannot overlap", something still runs, perhaps
+   a backup: look with `docker ps`, let a backup end, and repeat.
+5. Do it. `NAME` and `REASON` go into the site's records:
+
+   ```sh
+   docker compose ... run --rm admin-recovery recover-admin \
+     --config RECOVERY_CONFIG --confirm-deployment UUID \
+     --operation-id NEW_UUID --operator-name "NAME" --reason "REASON" \
+     --target-email EMAIL --confirm-email EMAIL
+   ```
+
+   It must end with `"recovery_applied": true`. If the connection was lost, run
+   the same command again, with the same `NEW_UUID`: that is safe. If it
+   refused, correct what it says and use a new one.
+
+   **To give up** after the preview or a refusal, go to step 6: it opens the
+   site as it was.
+6. Start what you stopped, and nothing that did not run before. `start` keeps
+   each container's settings. First `docker compose ... start web`; once
+   `docker compose ... ps web` says `healthy`, `docker compose ... start` with
+   the other names.
+7. On a server with the updater, do its section's step 6.
+8. Sign in with that address. A security email to the earlier Administrators
+   and the new address, and an entry "Administrator added to an exact address"
+   on Home, are expected: tell them that it was you. Look at the entry: it must
+   name the address you gave, and you must know of no other such entry. Only
+   then delete the address that is no longer used on the **Users** page.
+9. Open **System health**. If a backup was due in these minutes, it did not
+   run: take one. Look at **Mail** too: starting the services lifts a halt
+   unseen and tries an email again. If it says **Halted**, follow
+   [mail-provider outage](stewardship-launch-runbooks.md#mail-provider-outage).
+
+### Upgrades and role limits
 
 An upgrade changes the image of a provisioned deployment and re-renders its
 generated documents: `pk-stewardship retarget-image --config CONFIG --image IMAGE`

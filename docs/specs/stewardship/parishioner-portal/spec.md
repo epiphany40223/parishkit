@@ -593,6 +593,19 @@ beneath it, the campaign
 ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)). Browser
 history cannot resubmit or expose a completed form.
 
+A Member is called by first and last name. When two listed Members have the
+same one when the form opens, their page titles, step-bar names, Review panels and the notes about
+them add the suffix ("Sam Example Jr."); if the suffixes don't tell them all
+apart, also the birth year ("Sam Example (born 1950)"), even when it leaves two
+of three alike; if that helps nobody either, the name stays as it is
+([#4180](https://github.com/epiphany40223/parishkit/issues/4180)). With the census
+the addition follows what is typed in those Members' fields; names that typing
+makes alike, and a New Member's, get none. This is only
+how the form calls them: it is not stored, compared or a change, and it makes no
+open form out of date. A form without the census receives the suffix or year only
+inside the name shown, for these Members alone, and never a whole birth date
+(`responses/member_names.py`).
+
 Pages are action-first, because many Families answer on a phone. The Back/Next
 bar (Back to edit/Submit on Review) is sticky at the bottom of the screen, so
 the next action is always one tap away. It is the
@@ -1017,7 +1030,11 @@ no household question, so its page starts with Name. The page's own heading,
 the Member's name, follows the first and last name the same way: one line
 that ends in an ellipsis for a long name, its text still the whole name for
 screen readers, so typing never moves the field being typed in
-([#2679](https://github.com/epiphany40223/parishkit/issues/2679)).
+([#2679](https://github.com/epiphany40223/parishkit/issues/2679)). What tells two
+Members with one name apart stays in sight at the end of that line; the ellipsis
+takes the name before it. On a form without the census nothing is typed over, so
+the heading wraps and shows the whole name
+([#4180](https://github.com/epiphany40223/parishkit/issues/4180)).
 
 An existing Member's page starts with a summary card, "What the parish has"
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): the

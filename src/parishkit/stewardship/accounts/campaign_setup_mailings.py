@@ -34,7 +34,7 @@ from . import campaign_setup_upload as files
 from .campaign_setup_create import made_from_file, text_id
 from .campaign_setup_reader import Line, SetupFileRefused, mailings, shown_name
 from .campaign_setup_upload_models import CampaignSetupUpload
-from .email_order import first_written
+from .email_order import first_written, latest_first, schedulable
 from .request_patch import MAX_OPERATIONS
 
 # One save is one change, with every report email that a campaign can have beside them.
@@ -126,7 +126,10 @@ def last_year(configuration, campaign):
     """The ``LastYear`` of a draft created from the kept file, or None.
 
     An email is followed through every edit since (``email_order.first_written``), so
-    a schedule sends the text that came along with it as it is now.
+    a schedule sends the text that came along with it as it is now. An invitation
+    written since the campaign was created corrects last year's, so it is sent instead,
+    as Home opens it (#4189). A reminder written since is not: nothing says which of
+    several it corrects.
     """
     sha256 = _kept(campaign)
     try:
@@ -137,19 +140,24 @@ def last_year(configuration, campaign):
         return None
     version = configuration.active_configuration
     now = {
-        row["id"]
+        row["id"]: row
         for row in version.canonical_document["sections"].get("content", [])
         if row["values"]["campaign_id"] == str(campaign.pk)
     }
+    places = first_written(version.pk, campaign.pk)
     first = {
-        written: record
-        for record, (_version, written) in first_written(
-            version.pk, campaign.pk
-        ).items()
-        if record in now
+        written: record for record, (_, written) in places.items() if record in now
     }
     keys = {row["text"] for row in found.schedules} - {None}
     emails = {key: first.get(text_id(campaign.pk, key)) for key in keys}
+    invitations = [
+        row for row in schedulable(now.values()) if row["values"]["slot"] == "initial"
+    ]
+    if invitations:
+        newest = latest_first(version, campaign.pk, invitations, places)[0]["id"]
+        # Every campaign's first emails are written by the change that creates it.
+        if places[newest][0] > min(position for position, _ in places.values()):
+            emails |= {key: newest for key in keys if key.startswith("email.initial.")}
     return LastYear(found, emails)
 
 

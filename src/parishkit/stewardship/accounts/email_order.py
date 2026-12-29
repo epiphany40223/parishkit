@@ -18,6 +18,7 @@ written in one change (a new campaign's defaults).
 """
 
 from collections import defaultdict
+from uuid import UUID
 
 from .configuration_models import AppliedConfigurationVersion
 from .content_models import ContentVersion
@@ -89,6 +90,37 @@ def creation_order(version, campaign_id, records):
     """
     places = first_written(version.pk, campaign_id)
     return sorted(records, key=lambda row: places.get(row["id"], (LAST, row["id"])))
+
+
+def latest_first(version, campaign_id, records, places=None):
+    """``records`` with the email written last first, for where no schedule names one.
+
+    The usual suggested schedules and the invitation to test
+    (``campaign_wizard.invitation_to_test``) take the first of its type here, so
+    they agree (#4189). A correction made on a schedule is a new email, written
+    after the one it corrects, which stays saved. An email edited in place keeps
+    the place of its first text (``first_written``).
+
+    Only a starting file writes several of a type in one change, their IDs in
+    last year's writing order. A campaign has one invitation, so its last is the
+    corrected one; its reminders are meant to differ, so the first stays first.
+
+    The history is read, in two queries, only when a type has more than one
+    email and the caller has not read it (``places``, ``first_written``'s).
+    """
+    types = [row["values"]["slot"] for row in schedulable(records)]
+    if len(types) == len(set(types)):
+        return records
+    if places is None:
+        places = first_written(version.pk, campaign_id)
+
+    def newest(row):
+        """The latest version first; within it the last invitation, else the first."""
+        position, written = places.get(row["id"], (LAST, row["id"]))
+        number = UUID(written).int
+        return -position, -number if row["values"]["slot"] == "initial" else number
+
+    return sorted(records, key=newest)
 
 
 def campaign_email_names(version, campaign_id, added=()):

@@ -28,8 +28,8 @@ from parishkit.stewardship.web.refusals import (
 )
 
 from .admin_editing import editable_configuration, principal
+from .campaign_wizard import invitation_to_test
 from .change_waits import mail_change, not_applied
-from .content_models import ContentVersion
 from .delivery_forecast import next_due
 from .sessions import sign_in_instant
 from .templatetags.delivery import delivery_purpose_label
@@ -643,15 +643,7 @@ def page(request, service, campaign_id):
             "cautions": CAUTIONS,
             "coverage_labels": COVERAGE_LABELS,
             **controls(campaign, runtime, actor.identity),
-            "test_template": ContentVersion.objects.filter(
-                configuration_id=runtime.active_configuration_id,
-                campaign_id=campaign_id,
-                kind="email",
-                slot="initial",
-            )
-            .order_by("record_id")
-            .values_list("record_id", flat=True)
-            .first(),
+            "test_template": invitation_to_test(runtime, campaign_id),
         }
 
 

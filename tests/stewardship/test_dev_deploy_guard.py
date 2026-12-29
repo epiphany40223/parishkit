@@ -86,6 +86,7 @@ def test_the_family_login_check_runs_before_anything_changes():
 # every call and answers as a healthy, set-up deployment would. FAKE_NOOP is
 # what the upgrade-check query answers; FAKE_RENDER_FAIL makes rendering
 # it fail, FAKE_KEY_REFUSED makes it refuse the backup key (#2548),
+# FAKE_YAML_CHANGED makes it refuse the deployment YAML (#4181),
 # FAKE_WEB_FAIL makes web never turn healthy, and FAKE_STOP_FAIL makes
 # every `compose stop` fail. FAKE_DIGESTS, when set, is what a RepoDigests
 # inspect answers (a released image's pull check). FAKE_LONG_SERVICES adds
@@ -114,6 +115,10 @@ fi
 if [ -n "$FAKE_KEY_REFUSED" ] && [[ "$*" == *" upgrade-check "* ]]; then
     echo "ERROR: upgrade refused: the installed backup_data file holds no" \
         "usable backup encryption key" >&2
+    exit 2
+fi
+if [ -n "$FAKE_YAML_CHANGED" ] && [[ "$*" == *" upgrade-check "* ]]; then
+    echo "ERROR: deployment YAML changed: mail_consumers. Put it back." >&2
     exit 2
 fi
 if [ -n "$FAKE_WEB_FAIL" ]; then
@@ -416,6 +421,16 @@ def test_a_refused_backup_key_names_what_backups_need(tmp_path):
     hint = output.index("backups will refuse (CRITICAL) until the backup_data")
     assert output.index("upgrade check could not be rendered") < hint
     assert "ML-KEM-1024 public key made with openssl" in output[hint:]
+
+
+def test_a_changed_deployment_yaml_ends_the_deploy_with_the_site_up(tmp_path):
+    """The retarget would refuse it with the site down (#4181)."""
+    calls, output = run_remote(tmp_path, "t", status=1, yaml_changed=True)
+    assert "ERROR: deployment YAML changed: mail_consumers." in output
+    assert "Nothing has stopped." in output
+    assert "migration and grants will run" not in output
+    for later in (" stop ", " collect-static ", " retarget-image "):
+        assert not any(later in call for call in calls), calls.report()
 
 
 def test_web_that_never_turns_healthy_fails_the_deploy(tmp_path):

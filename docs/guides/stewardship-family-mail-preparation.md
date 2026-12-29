@@ -84,7 +84,8 @@ public substitutions cannot synthesize additional private markers. Submission
 receipts have a separate non-credential contract and cannot use this renderer.
 Testing retains its mandatory subject prefix; subjects longer than 247 rendered
 characters are shortened with an ellipsis to keep the final subject at most
-254 characters. Production subjects are unchanged.
+254 characters. In either mode a filled-in subject is
+[one line within the limit](../specs/stewardship/data/spec.md#content-and-email-templates).
 
 ### Trusted computation and SQL scope
 

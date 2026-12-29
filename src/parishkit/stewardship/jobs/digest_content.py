@@ -12,6 +12,7 @@ from parishkit.stewardship.web.content import (
     bounded_text,
     prepare_content,
     render_template,
+    subject_line,
     text_html,
     validate_admin_digest_content,
 )
@@ -98,9 +99,8 @@ def identified_subject(authored, report, *, campaign, parish):
     room = MAX_SUBJECT - len(suffix)
     if len(base) > room:
         # Keep what the report adds; shorten the Administrator's text.
-        base = base[: max(room - 1, 0)].rstrip() + "…"
-    subject = base + suffix
-    return subject if len(subject) <= MAX_SUBJECT else subject[: MAX_SUBJECT - 1] + "…"
+        base = subject_line(base, room)
+    return subject_line(base + suffix, MAX_SUBJECT)
 
 
 def default_daily_intro(html, text):
@@ -186,7 +186,7 @@ def render_digest_envelope(
             raise ValueError("Testing requires one canonical override recipient.")
         routed = testing_recipient
         description = f"TEST — sent to {routed} instead of Administrator {recipient}."
-        subject = "[TEST] " + (subject if len(subject) <= 247 else subject[:246] + "…")
+        subject = "[TEST] " + subject_line(subject, MAX_SUBJECT)
         # text_html matches sanitizer output, so the delivery check passes.
         html = "<h2>TEST</h2><p>" + text_html(description) + "</p>" + html
         text = description + "\n\n" + text

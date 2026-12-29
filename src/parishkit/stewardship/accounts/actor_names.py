@@ -38,6 +38,12 @@ from django.db.models import OuterRef, Subquery
 from django.db.models.functions import Lower
 from django.utils.safestring import mark_safe
 
+from parishkit.stewardship.graphemes import (
+    ZERO_WIDTH_JOINER,
+    attached,
+    regional,
+)
+
 # Who acted when the account is gone, as every review page already says it.
 FORMER = "Former portal user"
 
@@ -109,31 +115,14 @@ def from_parts(email, user_id, name, fallback=FORMER):
     return Actor((name or "").strip() or email, email, user_id)
 
 
-# Code points that attach to the one before them in what a reader sees as
-# one character: variation selectors, emoji skin-tone modifiers and the
-# supplementary variation selectors (combining marks go by category).
-ATTACHED = ((0xFE00, 0xFE0F), (0x1F3FB, 0x1F3FF), (0xE0100, 0xE01EF))
-ZERO_WIDTH_JOINER = "\N{ZERO WIDTH JOINER}"
-# Two regional indicator letters make one flag.
-REGIONAL = (0x1F1E6, 0x1F1FF)
-
-
-def _attached(char):
-    """Whether ``char`` joins the character before it (``first_grapheme``)."""
-    point = ord(char)
-    return unicodedata.category(char) in ("Mn", "Mc", "Me") or any(
-        low <= point <= high for low, high in ATTACHED
-    )
-
-
 def first_grapheme(text):
     """The first character of ``text`` as a reader sees it, for an initial.
 
-    Python has no grapheme segmentation, so this is a close approximation:
-    the text is first composed (NFC, so a decomposed "É" is one code point),
-    then the first code point keeps what attaches to it: combining marks,
-    variation selectors, emoji skin-tone modifiers, a zero-width joiner with
-    the code point it joins, and a second regional indicator (a flag).
+    A close approximation (``graphemes``): the text is first composed (NFC,
+    so a decomposed "É" is one code point), then the first code point keeps
+    what attaches to it: combining marks, variation selectors, emoji
+    skin-tone modifiers, a zero-width joiner with the code point it joins,
+    and a second regional indicator (a flag).
     Leading punctuation (a quote or a parenthesis) is skipped when anything
     else follows, so the initial is the name's, not the mark's. Empty text
     gives "".
@@ -145,12 +134,12 @@ def first_grapheme(text):
     )
     end = start + 1
     pair = text[start : start + 2]
-    if len(pair) == 2 and all(REGIONAL[0] <= ord(c) <= REGIONAL[1] for c in pair):
+    if len(pair) == 2 and all(map(regional, pair)):
         end += 1
     while end < len(text):
         if text[end] == ZERO_WIDTH_JOINER:
             end += 2
-        elif _attached(text[end]):
+        elif attached(text[end]):
             end += 1
         else:
             break

@@ -32,7 +32,11 @@ from .runtime_paths import (
     explicit_path,
     private_directory,
 )
-from .runtime_provisioning import MAX_DOCUMENT, provisioning_plan
+from .runtime_provisioning import (
+    MAX_DOCUMENT,
+    provisioning_intent,
+    provisioning_plan,
+)
 from .startup_interlock import StartupLease
 
 TOPOLOGIES = ("compose.json", "compose-initial.json", "compose-slack.json")
@@ -112,14 +116,39 @@ def _fixed_inputs(intent):
     return fixed | {"deployment": fixed["deployment"] | {"deployment": deployment}}
 
 
-def recorded_plan(configuration, *, image=None):
-    """The recorded record and the plan for its inputs with ``image``.
+class InputsChanged(ConfigError):
+    """The deployment YAML differs from the provisioning record in ``fields``,
+    named as the YAML nests them (``operational_alerts.suppression_seconds``),
+    never with a value."""
 
-    ``image`` defaults to the recorded one. Refused unless provisioning is
-    complete and the operator's current inputs match the recorded ones in
-    everything but the image (and ``_fixed_inputs``' one limit), so what is
-    planned is what provisioning (or the last retarget) wrote. The plan is
-    ``provisioning_plan``'s tuple.
+    def __init__(self, fields):
+        super().__init__(
+            "Deployment inputs differ from provisioning; only the image may change."
+        )
+        self.fields = tuple(fields)
+
+
+def _differing(one, other, prefix=""):
+    """The names of the fields in which two documents differ, the innermost
+    of nested ones; none exactly when the two are equal."""
+    names = []
+    for key in sorted(one.keys() | other.keys()):
+        mine, theirs = one.get(key, _differing), other.get(key, _differing)
+        if type(mine) is type(theirs) is dict:
+            names += _differing(mine, theirs, f"{prefix}{key}.")
+        elif mine != theirs:
+            names.append(prefix + key)
+    return names
+
+
+def recorded_inputs(configuration):
+    """The provisioning record, once the operator's inputs match it.
+
+    The one rule for both the retarget and the upgrade check (#4181), which
+    asks it while the site is up. ``InputsChanged`` when the inputs differ in
+    more than ``_fixed_inputs`` allows; any other refusal says that the two
+    could not be compared. It writes and renders nothing, so what the running
+    release cannot render is told as the changed input it is.
     """
     root = explicit_path(configuration.paths.root)
     private_directory(root)
@@ -127,17 +156,35 @@ def recorded_plan(configuration, *, image=None):
     if not completed.exists():
         raise ConfigError("Provisioning is unfinished; resume it before upgrading.")
     recorded = read_provisioning_record(completed)
+    proposed = provisioning_intent(
+        configuration,
+        image=recorded["image"],
+        checkout=recorded["checkout"],
+        bind_source_root=recorded["bind_source_root"],
+    )
+    if recorded["version"] != proposed["version"]:
+        raise ConfigError("The provisioning record has an unknown version.")
+    expected = dict(recorded, deployment=_rederived(recorded["deployment"]))
+    documents = (_fixed_inputs(each)["deployment"] for each in (proposed, expected))
+    if fields := _differing(*(each["deployment"] for each in documents)):
+        raise InputsChanged(fields)
+    return recorded
+
+
+def recorded_plan(configuration, *, image=None):
+    """The recorded record and the plan for its inputs with ``image``.
+
+    ``image`` defaults to the recorded one. Refused unless provisioning is
+    complete and the operator's current inputs match the recorded ones
+    (``recorded_inputs``), so what is planned is what provisioning (or the
+    last retarget) wrote. The plan is ``provisioning_plan``'s tuple.
+    """
+    recorded = recorded_inputs(configuration)
     # The plan re-derives every document from the operator's current inputs
     # with the new image; only the image may differ from what was recorded.
     plan = _plan(
         configuration, recorded, image=recorded["image"] if image is None else image
     )
-    proposed = json.loads(plan[5])
-    expected = dict(recorded, deployment=_rederived(recorded["deployment"]))
-    if _fixed_inputs(proposed) != _fixed_inputs(expected):
-        raise ConfigError(
-            "Deployment inputs differ from provisioning; only the image may change."
-        )
     return recorded, plan
 
 

@@ -9,8 +9,8 @@ phase: any
 ---
 
 A Family can't open the Family form when a Member's ParishSoft data holds a
-value the form can't accept, such as a birth date that is not a real date, a
-name that is too long, or a choice the form doesn't offer.
+value the form can't accept, such as a name that is too long, or one
+with a tab or a line break in it.
 
 The list checks every campaign Family, including those that haven't tried the
 form, as of the newest ParishSoft refresh.

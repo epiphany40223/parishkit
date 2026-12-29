@@ -47,6 +47,7 @@ from .financial import household_pronoun
 from .financial_presentation import financial_presentation
 from .inputs import ADDITIONAL_MAX_LENGTH, MEMBER_FIELDS
 from .member_census import browser_value
+from .member_names import birth_year, shown_name, suffix_words, told_apart
 from .member_requests import MAX_PROPOSED_MEMBERS
 from .merge import KnownValue
 from .ministry_requests import PEOPLE, last_answers, ministry_presentation
@@ -138,6 +139,8 @@ def form_presentation(
         for field in values
         if field.entity == "member_context"
     }
+    people = _people(form.inputs, indexed, context, census)
+    apart = told_apart(people)
     # Heads of household first (#3259). Only the order shown: every answer is
     # keyed by the Member's DUID.
     for identifier in form.inputs.shown_duids:
@@ -171,12 +174,7 @@ def form_presentation(
                     "added": ("member", str(identifier), definition.name) in added,
                 }
             )
-        first, last = (
-            (indexed[identifier, name].value.value or "")
-            if census
-            else (context.get((identifier, name)) or "")
-            for name in ("first_name", "last_name")
-        )
+        first, last, *_ = people[identifier]
         # Separate names for the salutation, so the browser payload does not
         # grow. A listed Member whose source relationship is a head role is one
         # of the Family's active heads (the source's active_head_duids are its
@@ -193,7 +191,17 @@ def form_presentation(
                 "id": str(identifier),
                 "fields": fields,
                 "relationship": relationships.get(identifier),
-                "display_name": f"{first} {last}".strip(),
+                "display_name": shown_name(
+                    people[identifier], apart.get(identifier, ())
+                ),
+                # The fields that ``display_name`` adds to tell namesakes
+                # apart (#4180). A page whose names can be typed over writes
+                # the name itself, from what those fields hold now.
+                **(
+                    {"told_apart": list(apart[identifier])}
+                    if census and identifier in apart
+                    else {}
+                ),
                 "request": _terminal_presentation(
                     identifier,
                     indexed,
@@ -348,6 +356,33 @@ def form_presentation(
         **({"boxes_off": sorted(off)} if off else {}),
         **({"attend_page": attend} if attend != "welcome" else {}),
         **({"questions": asked} if asked else {}),
+    }
+
+
+def _people(inputs, indexed, context, census):
+    """Each listed Member's ``(first, last, suffix, birth year)``.
+
+    With the census, the values the form draws. Without it, ParishSoft's name,
+    and the last two only for Members who share a name (``inputs.alike``).
+    """
+    if census:
+        return {
+            key: (
+                indexed[key, "first_name"].value.value or "",
+                indexed[key, "last_name"].value.value or "",
+                suffix_words(indexed[key, "suffix"].value.value),
+                birth_year(indexed[key, "birth_date"].value.value),
+            )
+            for key in inputs.shown_duids
+        }
+    alike = {key: tuple(rest) for key, *rest in inputs.alike}
+    return {
+        key: (
+            context.get((key, "first_name")) or "",
+            context.get((key, "last_name")) or "",
+            *alike.get(key, ("", "")),
+        )
+        for key in inputs.shown_duids
     }
 
 

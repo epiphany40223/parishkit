@@ -77,8 +77,9 @@ Collect, outside the runtime root and outside the repository:
   the backup's private key: restoring onto a new host needs it, and no
   backup set holds it. It holds no secrets. The offline
   commands read it as UID `10001`, so it must be readable by that user (for
-  example mode `0644`). Set `operational_alerts` now: a later change needs a
-  reinstall.
+  example mode `0644`). Set every field now, `operational_alerts` too: an
+  installed site can change only the
+  [few that an update takes](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site).
 - The **Google OAuth client** (web application type) whose authorized
   redirect URIs are on the public origin, exported as JSON with only
   `client_id` and `client_secret`, with the authorized redirect URI
@@ -475,10 +476,10 @@ records its design.
 
 **ParishSoft values the form refuses.** One malformed Member value in
 ParishSoft (a name or other field over its length limit, a tab or line break,
-a birth date that is not a real date, an over-long email or phone) stops that
-whole Family's form from loading. Before launch, and after a large ParishSoft
-cleanup, list every such value for the current campaign's portal-eligible
-Families:
+an over-long email or phone) stops that whole Family's form from loading. (A
+date that can't be read stops the whole refresh instead.) Before launch, and
+after a large ParishSoft cleanup, list every such value for the current
+campaign's portal-eligible Families:
 
 ```text
 docker compose ... exec -T web pk-stewardship source-form-check --config WEB_CONFIG > source-form-check.json
@@ -667,7 +668,11 @@ under the older release can't draw the form of a release with
      will run migration and grants. A sentence saying the inspection login
      owns objects means
      [clean them up](#clean-up-when-the-inspection-login-owns-objects)
-     first; the scripted upgrade refuses it here. For a release whose notes promise no
+     first; the scripted upgrade refuses it here. If the command itself says
+     `deployment YAML changed`, stop: step 3 would refuse it with the site
+     down. Do as
+     [Changing the YAML](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)
+     says. For a release whose notes promise no
      schema or grant change, or one that narrows a grant, `f` is the cue to
      stop and investigate before anything stops. Only step 4's answer
      decides anything.
@@ -2314,12 +2319,14 @@ has the table and the rule). At v1.28.0 they add up to 135, more than
   stops step 1, before anything stops, with `connection_budget_exceeded`
   (with the total, `max_connections` and the reserved slots) or
   `unlimited_login` in the message. Nothing has changed then. Give the
-  other login a limit (`ALTER ROLE … CONNECTION LIMIT`, as the operator),
-  or raise the server's maximum: `max_connections` is rendered from the
-  deployment YAML's `runtime_budget.database_connections` as a PostgreSQL
-  command-line flag, so `ALTER SYSTEM` would be overridden; change the YAML
-  field, run `retarget-image` with the current digest, and recreate
-  `postgres` (a restart). Then repeat the run. Should step 4's
+  other login a limit, or a lower one (`ALTER ROLE … CONNECTION LIMIT`, as
+  the operator). Lower only a login that isn't one of ParishKit's
+  `pk_stewardship_*`: those count at the release's own limits. The message
+  also offers to raise `max_connections`, but don't: it comes from the
+  deployment YAML's `runtime_budget.database_connections`, which
+  [an installed site can't change](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site),
+  and which overrides an `ALTER SYSTEM`. Then repeat the run. If no other
+  login's limit can be lowered, stop and ask for help. Should step 4's
   `--limits-only` still refuse, the database is unchanged but the services
   stay stopped with the maintenance page up: repeat the run after fixing
   it, or roll back image-only.
@@ -2694,7 +2701,11 @@ open (use `tmux`): stopped with Ctrl-C while the upgrade runs, it leaves the
 site for a person. It ends in one of these ways:
 
 - **Refused, deferred or abandoned:** the old release runs as before, and the
-  last lines say why. Run it again once the cause is gone.
+  last lines say why. Run it again once the cause is gone. If they, or the
+  upgrade's log that they name, say `deployment YAML changed`, put the old
+  values back first, as
+  [Changing the YAML](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)
+  says.
 - **Nothing to do:** no newer release is published, or none newer than one
   that failed here; the lines before then name the failed one.
 - **Done:** the new release runs.
@@ -2739,6 +2750,14 @@ site for a person. It ends in one of these ways:
   the last ones shown count. But if a `--resume` was begun after them, they
   no longer hold: read the log's last lines instead, and go on with the
   change or go back, as below.)
+
+  If the transcript says "image retarget refused" and "keep the recorded
+  deployment inputs", the deployment YAML was probably changed since the site
+  was installed. (From this release on, an update finds that before it stops
+  the site, unless the YAML was changed while it ran.) Going on and going back
+  both need the old values: put them back, as
+  [Changing the YAML](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)
+  says, then **Go on with the change**.
   - **Start the services again,** only if "What to do next" gives "The
     shortest way back" (or one of the two texts below), and no `--resume`,
     restore, rollback or upgrade by hand was begun since. The update had then
@@ -2796,9 +2815,9 @@ site for a person. It ends in one of these ways:
     the project (one named `PROJECT-upgrade-…` or `PROJECT-rollback-…`, or
     with `run` in its name), since one may still be working. Then follow steps 1 to 6, with the
     [scripted rollback](#scripted-rollback) at step 2.
-- **Stopped part-way** (Ctrl-C, a dropped session, or the updater stopped):
-  the upgrade is stopped too, and given up to an hour to clean up first. Let
-  the command end. If the session dropped, wait until
+- **Stopped part-way** (Ctrl-C, a dropped session, the updater stopped, or
+  the server restarted): the upgrade is stopped too, and given up to an hour
+  to clean up first. Let the command end. If the session dropped, wait until
   `sudo fuser -v /run/parishkit-server.lock` names no process. Then read the
   update log's last lines: `sudo tail -n 40 /var/log/parishkit/stewardship-update.log`.
   - **"Nothing was changed"** or **"Nothing past the point of no return
@@ -2816,9 +2835,12 @@ site for a person. It ends in one of these ways:
   - **"What to do next":** as **Failed**, also when it goes on to say that
     nothing was changed. The change's record is marked failed, so `--resume`
     and the scripts take it.
-  - **Neither:** the run stopped before the upgrade began, and the
-    scheduler may be stopped. The next run, or `--record-running`, starts
-    it again, as above. After a `--resume`, neither does: start nothing by
+  - **None of these:** the run stopped before the upgrade began, or the
+    server lost power or restarted during it. The scheduler may be stopped,
+    or the whole site. The next run, or `--record-running`, starts again what
+    was stopped, as above, or says that the update failed: then do as
+    **Failed** says. With the timer off nothing does this by itself, so run
+    one of the two now. After a `--resume`, neither does: start nothing by
     hand, and run `sudo parishkit-stewardship-update --resume` again (after
     `Interrupted at recheck` the new release usually serves meanwhile).
 
@@ -2941,6 +2963,10 @@ alert goes to the Administrators. A `--now` that works counts as a check;
 purpose, expect that alert unless somebody runs `--now` at least that often.
 If the policy had `check` false when the updater last ran, no alert comes:
 only the time beside "turned off" on Home shows that the timer has stopped.
+With the timer off, Home may still say that the server tries again by itself:
+it does not. Turning off **Check for new releases** on the Updates page does
+not change that at once, since only a run of the updater reads the settings,
+and a `--now` run for that would also install a newer release if there is one.
 
 **After a rollback, once step 5 has recorded it, Home says so,** until the
 release you left or a newer one runs. If that release worked and you went back
@@ -3305,6 +3331,88 @@ here.
 
 The exact rules are in the host-tooling spec's
 [Timer and policy](../specs/host-tooling/spec.md#timer-and-policy) (P-9).
+
+### Changing a setting without an update
+
+For three settings of an installed site: `admin_starts` (under
+`authentication_limits`), `bulk_send_batch` and
+`export_download_window_minutes`. An update applies an edited `admin_starts`
+too, but only an update to another release. The site is closed for some
+minutes. Don't do this while Family email is being sent, or while System health
+says that Mail is **Halted**: starting again lifts the halt unseen. *Not tried
+by hand.*
+
+Work in a root shell (`sudo -i`): `docker compose ls --all` shows the project
+and its Compose file, and `docker compose ...` below means
+`docker compose -f COMPOSE_FILE -p PROJECT`.
+
+1. On a server [with the updater](#on-a-server-with-the-updater), do that
+   section's step 1: these steps take no lock.
+2. Write down what runs now: the services, the image's complete digest
+   (`IMAGE`), and the three settings (`null` means the default: 20 for the
+   batch, 60 for the window). `RUNTIME_ROOT` is `/opt/parishkit`, unless yours
+   differs:
+
+   ```sh
+   docker compose ... ps
+   docker inspect --format '{{.Config.Image}}' $(docker compose ... ps --quiet web)
+   jq '.deployment | {admin_starts: .authentication_limits.admin_starts, bulk_send_batch, export_download_window_minutes}' RUNTIME_ROOT/config/services/worker.yaml
+   ```
+
+3. Write the new value in the deployment YAML, and change nothing else there.
+   All are whole numbers:
+
+   | Setting | Where in the YAML | From | To |
+   | --- | --- | --- | --- |
+   | `admin_starts` | in `authentication_limits:`, under `deployment:` | 1 | 1000 |
+   | `bulk_send_batch` | directly under `deployment:` | 1 | 100 |
+   | `export_download_window_minutes` | directly under `deployment:` | 15 | 240 |
+
+   Nothing here looks for another changed field while the site is up, and step
+   5 refuses one with the site down. So compare the rest of the YAML with the
+   installation's record now, as
+   [Changing the YAML](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)
+   shows in its step 1.
+
+4. Stop every service that runs except `postgres`, `valkey` and `caddy`:
+   `docker compose ... stop SERVICES`.
+5. Render the settings again, with the image that ran. Put numbers in place of
+   both `BATCH` and `MINUTES`: the new one, or the one that step 2 showed (20
+   and 60 for `null`). They win over the YAML.
+
+   ```text
+   docker run --rm --init --network none --user 10001:10001 --read-only \
+     --cap-drop ALL --security-opt no-new-privileges:true \
+     --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
+     --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT \
+     --mount type=bind,source=/path/to/deployment.yaml,target=/run/operator.yaml,readonly \
+     -e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=BATCH \
+     -e PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES=MINUTES \
+     IMAGE retarget-image --config /run/operator.yaml --image IMAGE
+   ```
+
+   It must print `documents_changed` with a number above 0. With 0, the files
+   had these values already: unless an earlier try wrote them, look at your
+   numbers and the YAML.
+
+   "image retarget refused" has the same words for every cause. Look for a
+   service or a backup that still runs (`docker ps`; let a backup end), a number
+   outside its range or not filled in, and any other change in the YAML
+   ([put the old value back](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)).
+   For none of these was anything written. Correct it and repeat. To give up, put
+   the YAML back and go on.
+6. Start the services you stopped, and no other. First
+   `docker compose ... start web`; once `docker compose ... ps web` says
+   `healthy`, `docker compose ... start` with the other names. A stopped
+   container reads the new files when it starts.
+7. See that a running service has the new values. This reads the file inside
+   its container:
+
+   ```sh
+   docker compose ... exec -T worker cat RUNTIME_ROOT/config/services/worker.yaml | jq '.deployment | {admin_starts: .authentication_limits.admin_starts, bulk_send_batch, export_download_window_minutes}'
+   ```
+
+8. On a server with the updater, do its section's step 6.
 
 ### Scripted rollback
 

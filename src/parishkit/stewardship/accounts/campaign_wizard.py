@@ -53,7 +53,7 @@ Go live's Check step lists one summary line per earlier step
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.urls import reverse
 from django.utils import timezone
@@ -613,25 +613,41 @@ def resume(wizard):
     )
 
 
-def invitation_revision(configuration, campaign_id):
+def invitation_to_test(configuration, campaign_id):
     """The initial invitation's current revision (its record id), or None.
 
     Preview and test email for this revision is the stepper's test step, as
-    it is Home's next step (``admin_dashboard``). One small indexed query.
+    it is Home's next step (``admin_dashboard``) and Pause and resume mail's
+    link. It is the email that the invitation's schedule sends (#4185): a
+    correction made on that schedule saves a new email and keeps the old one,
+    which nothing sends any more. While no schedule names a saved invitation,
+    it is the one written last, as the usual suggested schedules take it
+    (``email_order.latest_first``, #4189; ``campaign_family_test`` then has none,
+    since only a scheduled email can go to real Families). Read from the
+    applied document in hand, so without a query, unless several invitations
+    are saved and no schedule names one: then two.
     """
-    from .content_models import ContentVersion
+    from .email_order import latest_first
 
-    return (
-        ContentVersion.objects.filter(
-            configuration_id=configuration.active_configuration_id,
-            campaign_id=campaign_id,
-            kind="email",
-            slot="initial",
-        )
-        .order_by("record_id")
-        .values_list("record_id", flat=True)
-        .first()
+    version = configuration.active_configuration
+    sections = version.canonical_document["sections"]
+    owner = str(campaign_id)
+    emails = [
+        row
+        for row in sections.get("content", [])
+        if (values := row["values"])["campaign_id"] == owner
+        and (values["kind"], values["slot"]) == ("email", "initial")
+    ]
+    if not emails:
+        return None
+    saved = {row["id"] for row in emails}
+    scheduled = (
+        row["values"]["template_version"]
+        for row in sections.get("schedules", [])
+        if row["values"]["campaign_id"] == owner and row["values"]["kind"] == "initial"
     )
+    found = next((each for each in scheduled if each in saved), None)
+    return UUID(found or latest_first(version, campaign_id, emails)[0]["id"])
 
 
 def _creation_sequence(campaign_id):
@@ -1080,7 +1096,7 @@ def for_request(match, campaign, configuration, *, parent=None):
     financial = _financial(campaign)
     if current == "share_options" and not financial:
         return None
-    revision = invitation_revision(configuration, campaign.pk)
+    revision = invitation_to_test(configuration, campaign.pk)
     if current == "mail_test" and str(match.kwargs.get("revision_id")) != str(revision):
         return None
     sub = name in SUBPAGES
@@ -1188,7 +1204,7 @@ def current_wizard(configuration, *, revision=_UNREAD):
     ):
         return None
     if revision is _UNREAD:
-        revision = invitation_revision(configuration, campaign.pk)
+        revision = invitation_to_test(configuration, campaign.pk)
     read = progress(campaign, configuration.active_configuration)
     return build(
         _financial(campaign),
@@ -1290,7 +1306,7 @@ def record_review(store, actor_id, step, item=""):
                 campaign_id=campaign.pk,
                 context={"outcome": Outcome.SUCCEEDED},
             )
-        revision = invitation_revision(configuration, campaign.pk)
+        revision = invitation_to_test(configuration, campaign.pk)
         wizard = build(
             _financial(campaign),
             step,
@@ -1462,7 +1478,7 @@ def continue_for(receipt, *, tab=None):
             )
             return StatusLink(url, step.label, back=True)
     order = [page.key for page in PAGES]
-    revision = invitation_revision(configuration, campaign.pk)
+    revision = invitation_to_test(configuration, campaign.pk)
     upcoming = build(
         _financial(campaign),
         max(keys, key=order.index),
