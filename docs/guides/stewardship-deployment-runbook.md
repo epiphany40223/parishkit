@@ -703,8 +703,9 @@ under the older release can't draw the form of a release with
    host) and its off-site copy, until step 2. The copy is usually short. The
    updater allows it and the backup 45 minutes together; a run by hand can wait
    for hours on a bad connection. Once the new release has served, everything
-   since then is lost too. Before a restore,
-   [list those answers](stewardship-answers-after-backup.md). Do not continue
+   since then is lost too. `pk-restore` saves
+   [a list of those answers](stewardship-answers-after-backup.md); before a
+   restore by hand, make it yourself. Do not continue
    without the backup: it is the only rollback. When step 4 runs migration and
    grants, they refuse a configured deployment whose newest recorded backup is
    more than 24 hours old. When step 4's check lets them be skipped, nothing
@@ -2652,8 +2653,9 @@ deployment YAML and put back the step 1 set's record, both as
 restore below needs the same YAML change. When the release
 changed the schema, an older image must never be pointed at the newer
 database. First try to go on: repeating the upgrade loses nothing that was
-recorded, while a restore loses every answer since the backup began, so
-[list those answers](stewardship-answers-after-backup.md) before it. The
+recorded, while a restore loses every answer since the backup began.
+`pk-restore` saves [a list of those answers](stewardship-answers-after-backup.md);
+before a restore by hand, make it yourself. The
 rollback is then a database restore from the backup taken
 in upgrade step 1 (after a repeated run, the first run's step-1 set, whose
 manifest's `image` names the previous release, never the repeat's
@@ -2889,9 +2891,9 @@ site for a person. It ends in one of these ways:
 2. **Run the [scripted rollback](#scripted-rollback) or
    [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
    Try the rollback first: it loses no answer, and refuses where only a restore
-   will do. Before `pk-restore run`,
-   [list the answers it loses](stewardship-answers-after-backup.md); afterwards
-   that can't be done.
+   will do. `pk-restore run` saves
+   [the list of the answers it loses](stewardship-answers-after-backup.md) and
+   names the file at its end.
    If one refuses, see below. If it fails later, do what its last lines say.
    If it was killed outright, the Docker call it was waiting for goes on, up
    to its time limit, and keeps the locks: until it has ended, a repeat and

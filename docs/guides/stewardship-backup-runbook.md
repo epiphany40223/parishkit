@@ -1469,7 +1469,7 @@ the host's own password file". Before you start:
   more [backup](#the-nightly-backup) after step 2 and before step 4, while the
   database still runs. A backup also deletes old sets, so first copy the
   directory of the set you restore to another place. Also
-  [list the answers that will be lost](stewardship-answers-after-backup.md),
+  [list the answers that will be lost](stewardship-answers-after-backup.md#make-the-list-by-hand),
   between steps 1 and 4: afterwards nobody can say which Families must submit
   again.
 - **Never show a password or a key** with `cat` or an editor, and never paste
@@ -2401,13 +2401,16 @@ read-only `docker compose ls` (under the same logged time limit as `run`)
 and refuses, like `run`, a project that does not exist or whose Compose file
 is missing. Pass `--compose FILE` to skip that lookup.
 
-**Before `run`,**
-[list the answers that the restore loses](stewardship-answers-after-backup.md),
-which can't be done afterwards. Then
-[check the host's clock](#check-the-hosts-clock). `pk-restore` does neither.
-For a set of an older release, also read the restored sign-ins entry of
-[the limitations](#restore-limitations-in-v1): `run` starts `web` itself, so
-any wait comes before it.
+**Before `run`,** [check the host's clock](#check-the-hosts-clock), which
+`pk-restore` does not do. For a set of an older release, also read the restored
+sign-ins entry of [the limitations](#restore-limitations-in-v1): `run` starts
+`web` itself, so any wait comes before it.
+
+**`run` lists the answers that the restore loses.** It says how many Families
+submitted since the backup before it asks for the UUID, saves the list for root
+in `/root` once the site is stopped, and names the file at its end. If it says
+that no list can be made, you can still stop at the question:
+[what the file holds and what to do with it](stewardship-answers-after-backup.md).
 
 The UUID is the database's provisioning marker. On the host, read it with
 the deployment's `docker compose` prefix (`DATABASE_NAME` as in step 2):
@@ -2659,7 +2662,10 @@ sudo tools/stewardship-ops/pk-restore plan --replacement \
 `--set` names a directory called after the set that holds its
 `manifest.json`. Before `run`, make the same two checks as for the
 [same-host restore](#scripted-same-host-restore): the host's clock, and the
-age of an older release's set.
+age of an older release's set. A new host can't list the answers that the
+restore loses. If the old server's database still works, and this is no drill,
+[make the list there by hand](stewardship-answers-after-backup.md#make-the-list-by-hand)
+first.
 
 Before anything changes, it refuses unless:
 

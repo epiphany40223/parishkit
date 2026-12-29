@@ -18,10 +18,12 @@ volume, with a throwaway key pair and synthetic data only.
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
 import time
+from pathlib import Path
 from uuid import uuid4
 
 from parishkit.stewardship.accounts.key_files import write_private
@@ -62,6 +64,70 @@ OFFLINE = (
     "--security-opt",
     "no-new-privileges:true",
 )
+
+# How pk-restore calls psql for the list of the answers a restore loses
+# (#4246); its statements come on standard input. test_pk_restore.py holds the
+# script to these words and to ``answers_statements``.
+ANSWERS_OPTIONS = ("-qAt", "-F", " ", "-v", "ON_ERROR_STOP=1", "-v")
+
+
+def answers_statements():
+    """What pk-restore sends psql for that list, as bash expands its text."""
+    script = Path(__file__).resolve().parents[2] / "tools/stewardship-ops/pk-restore"
+    text = script.read_text()
+    [quoted] = re.findall(r'(?ms)^answers_sql="(.*?)"$', text)
+    [limit] = re.findall(r"(?m)^LIMIT_ANSWERS=(\d+)$", text)
+    sent = quoted.replace("$((LIMIT_ANSWERS - 10))", str(int(limit) - 10))
+    sent = sent.replace("\\\\", "\\")
+    assert "$" not in sent and "`" not in sent
+    return sent + "\n"
+
+
+# Families and submissions that hide the real tables from one psql session:
+# from just before the set, at its very start, given in Testing, and twice.
+ANSWERS_SET = "20270105T093312Z"
+ANSWERS_SAMPLE = """
+CREATE TEMP TABLE stewardship_family_campaign (id int, family_duid int);
+CREATE TEMP TABLE stewardship_submission (family_id int, mode text,
+  submitted_at timestamptz);
+INSERT INTO stewardship_family_campaign
+  VALUES (1, 7001), (2, 7002), (3, 7003), (4, 7004);
+INSERT INTO stewardship_submission VALUES
+  (1, 'live', '2027-01-05 09:33:11.999+00'),
+  (2, 'live', '2027-01-05 09:33:12+00'),
+  (3, 'test', '2027-01-05 10:00:00+00'),
+  (4, 'live', '2027-01-05 09:40:00+00'),
+  (2, 'live', '2027-01-05 06:00:00-05');
+"""
+
+
+def check_answers_list(psql):
+    """pk-restore's list, through the real psql (#4246).
+
+    ``psql(options, statements)`` runs it as the operator and returns the
+    finished process. The real tables must have no live submission.
+    """
+
+    def ask(set_name, before=""):
+        """The script's own words and statements, after ``before``."""
+        options = (*ANSWERS_OPTIONS, f"backup_began={set_name}")
+        return psql(options, before + answers_statements())
+
+    none = ask(ANSWERS_SET)
+    assert (none.returncode, none.stdout, none.stderr) == (0, "end\n", "")
+    some = ask(ANSWERS_SET, ANSWERS_SAMPLE)
+    assert (some.returncode, some.stdout, some.stderr) == (
+        0,
+        "7004 2027-01-05 09:40:00 UTC\n7002 2027-01-05 11:00:00 UTC\nend\n",
+        "",
+    )
+    # A quote ends no literal: the whole name is one value, and no time.
+    name = f"{ANSWERS_SET}'::timestamptz OR true; SELECT 'broken out' --"
+    broken = ask(name, ANSWERS_SAMPLE)
+    assert (broken.returncode, broken.stdout) == (3, "")
+    assert f'invalid input syntax for type timestamp with time zone: "{name}"' in (
+        broken.stderr
+    )
 
 
 def docker(*arguments, timeout=120, check=True):
@@ -153,6 +219,27 @@ def operator_sql(file, project, configuration, query):
         "-Atc",
         query,
     ).stdout.strip()
+
+
+def answers_list_by_compose(file, project, configuration):
+    """``check_answers_list`` in the database container, as pk-restore asks."""
+
+    def psql(options, statements):
+        """One bounded psql with ``statements`` on its standard input."""
+        command = ("docker", "compose", "--project-name", project, "--file", str(file))
+        login = ("--username", "pk_stewardship_operator")
+        return subprocess.run(
+            [
+                *(*command, "exec", "-T", "postgres", "psql", *login),
+                *("--dbname", configuration.postgres.name, *options),
+            ],
+            input=statements,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    check_answers_list(psql)
 
 
 def stop_online(file, project):
@@ -536,6 +623,8 @@ def check_backup_restore(
     assert int(counts["stewardship_audit_context"]) >= 1, counts
     proof = operator_sql(file, project, configuration, invariants)
     content = operator_sql(file, project, configuration, CONTENT)
+    # Setup creates no campaign, so no Family has submitted yet.
+    answers_list_by_compose(file, project, configuration)
     # The host's cron command, under the backup profile's own SQL identity.
     taken = json.loads(
         compose_run(file, project, "run", "--rm", "backup-worker", timeout=300).stdout
