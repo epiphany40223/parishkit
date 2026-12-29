@@ -1945,8 +1945,10 @@ ended.
 A Submit that got the [ten seconds after a sleep](#form-state-and-navigation) is
 uncertain too when it is then refused
 ([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), since the
-session may have ended because it was accepted. Only field errors, or a form out
-of date, show that it was not saved.
+session may have ended because it was accepted. Only field errors, a form out
+of date, or a portal closed for maintenance, which reads no Submit
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)), show that it
+was not saved; an earlier Submit still without an answer stays uncertain.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears: the ended screen
 ([above](#form-state-and-navigation)), at the page's next request (a Submit, or

@@ -11,6 +11,7 @@ from contextlib import suppress
 import pytest
 
 from .test_components import axe_violations
+from .test_family_maintenance import MAINTENANCE
 from .test_family_ministry_card import option
 from .test_family_phone_density import assert_row, larger_text
 from .test_family_reads_alike import open_page
@@ -515,6 +516,7 @@ def answer_late(page, held, status, reply):
     [
         (403, "session_ended"),
         (503, "temporarily_unavailable"),
+        (503, "maintenance"),
         (422, "validation"),
         (409, "review_required"),
     ],
@@ -524,7 +526,8 @@ def test_a_refusal_after_a_sleep_claims_only_what_it_proves(
 ):
     """An accepted Submit ends the session, so a 403 may follow one that was
     saved, and a 503 says nothing of it: both leave it in doubt. Field errors
-    or the current form come from a session that still lives: not saved."""
+    or the current form come from a session that still lives, and a portal
+    closed for maintenance read no Submit (#4229): not saved."""
     held, told = slept(page, component_origin, 3_700_000 if ended else 600_000)
     screen = page.locator("#session-expired")
     if ended:
@@ -537,22 +540,80 @@ def test_a_refusal_after_a_sleep_claims_only_what_it_proves(
         reply["fields"] = {"members.3.first_name": "Review the name."}
     elif error == "review_required":
         reply["form"] = answered_form()
+    elif error == "maintenance":
+        reply = MAINTENANCE
     answer_late(page, held, status_code, reply)
     if not ended and status_code != 403:
-        if status_code == 503:
+        if error == "temporarily_unavailable":
             unconfirmed(page)
             ready(page)
         else:
-            words = "Please correct" if error == "validation" else "was not saved"
-            expect(message(page)).to_contain_text(words)
+            words = {"validation": "Please correct", "maintenance": "Nothing was lost"}
+            expect(message(page)).to_contain_text(words.get(error, "was not saved"))
         # What the ended screen says later shows what the page took it for.
         page.clock.fast_forward(3_700_000)
     expect(screen).to_be_visible()
-    doubt = status_code in (403, 503)
+    expect(message(page)).to_be_hidden()
+    doubt = error in ("session_ended", "temporarily_unavailable")
     shown, hidden = (UNCERTAIN, UNSENT) if doubt else (UNSENT, UNCERTAIN)
     expect(screen.get_by_text(shown)).to_be_visible()
     expect(screen.get_by_text(hidden)).to_be_hidden()
     assert len(held) == 1 and told == []
+
+
+@pytest.mark.parametrize("earlier", [False, True], ids=["one try", "an earlier try"])
+def test_maintenance_after_a_sleep_settles_only_its_own_try(
+    page, component_origin, earlier
+):
+    """The page says that nothing was lost, so signing out doesn't call the
+    Submit unconfirmed (#4229). An earlier one without an answer still is."""
+    held, _ = slept(page, component_origin)
+    if earlier:
+        answer_late(page, held, 503, {"error": "temporarily_unavailable"})
+        unconfirmed(page)
+        press(page)
+        recorded(page, held, 2)
+        page.clock.fast_forward(600_000)
+        page.clock.run_for(1_000)
+    answer_late(page, held, 503, MAINTENANCE)
+    expect(message(page)).to_contain_text("Nothing was lost")
+    expect(message(page)).to_be_focused()
+    sign_out(page)
+    question = (UNCONFIRMED if earlier else QUESTION)[0]
+    expect(page.get_by_role("dialog", name=question)).to_be_visible()
+
+
+@pytest.mark.parametrize("ended", [False, True], ids=["form", "ended screen"])
+@pytest.mark.parametrize("closed", [True, False], ids=["maintenance", "cut off"])
+def test_a_sleep_while_the_current_form_loads_puts_nothing_in_doubt(
+    page, component_origin, closed, ended
+):
+    """The server has said that the Submit saved nothing. What then happens to
+    the load of the current form changes nothing in that (#4229)."""
+    submits, loads = [], []
+    on_review(page, component_origin, lambda route: submits.append(route), paused=True)
+    page.route("**/family/form", lambda route: loads.append(route))
+    press(page)
+    recorded(page, submits, 1)
+    submits[0].fulfill(status=409, json={"error": "reload_required"})
+    recorded(page, loads, 1)
+    page.clock.fast_forward(3_700_000 if ended else 600_000)
+    page.clock.run_for(1_000)
+    if closed:
+        loads[0].fulfill(status=503, json=MAINTENANCE)
+    else:
+        loads[0].abort()
+    page.wait_for_timeout(100)
+    if ended:
+        screen = page.locator("#session-expired")
+        expect(screen.get_by_text(UNSENT)).to_be_visible()
+        expect(screen.get_by_text(UNCERTAIN)).to_be_hidden()
+        expect(message(page)).to_be_hidden()
+        return
+    words = "Nothing was lost" if closed else "could not be submitted"
+    expect(message(page)).to_contain_text(words)
+    sign_out(page)
+    expect(page.get_by_role("dialog", name=QUESTION[0])).to_be_visible()
 
 
 @pytest.mark.parametrize("accepted", [True, False])

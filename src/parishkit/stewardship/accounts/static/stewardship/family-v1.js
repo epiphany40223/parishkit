@@ -3938,13 +3938,19 @@
       // After a sleep it is in doubt at once: a refusal such as a 403 may only
       // mean that the server accepted it, which ends the session.
       const inDoubt = uncertainSubmission;
-      const limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
+      let limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
           card_answers: cardAnswers(payload)}, limit.signal);
-        if (closedForMaintenance) showMessage();
+        if (closedForMaintenance) {
+          // Refused before it was read, so this Submit is in no doubt, even
+          // after a sleep (#4229). One before it stays in doubt as it was.
+          uncertainSubmission = submissionAttempted = inDoubt;
+          if (finished) expired();
+          else showMessage();
+        }
         if (!result) return;
         // The server gives these only while it holds the session, so this
         // Submit saved nothing. One before it stays in doubt as it was.
@@ -4005,9 +4011,13 @@
           // message, which takes focus (showMessage); the Family's unsent
           // changes are lost (Administrator, 2026-12-20, #3464). A failed
           // fetch is not an uncertain Submit, so it must not reach the catch
-          // below.
+          // below. It has its own limit: a sleep during it says nothing of the
+          // Submit, which is settled (#4229).
+          limit.end();
+          limit = timeLimit("the form's load", ANSWER_MS, 10000);
           const fresh = result.form || (await send("/family/form", {}, limit.signal).catch(() => null))?.form;
-          if (closedForMaintenance) showMessage();
+          if (finished) expired();
+          else if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;
           if (!fresh) {
             submitRefused();
