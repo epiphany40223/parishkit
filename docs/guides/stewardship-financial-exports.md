@@ -66,7 +66,7 @@ refuses a capture whose row count is not its total, so a page can never
 masquerade as a complete export. The generic field/value renderer produces the
 three formats, with the whole-result summary, the comparison period, the
 giving through-date or an explicit unavailability note, and the giving read's
-own observation time, stated apart from the source promotion time because a
+own observation time, stated apart from the "Source as of" time because a
 Family-only refresh keeps an older giving read, carried as metadata. Column
 and metadata labels follow the
 [page's wording](../specs/stewardship/reports/spec.md#financial-stewardship-detail)

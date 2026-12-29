@@ -34,6 +34,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
 from parishkit.stewardship.responses.open_answers import answers_open, same_answers
 from parishkit.stewardship.responses.refresh_checks import check_states
+from parishkit.stewardship.source.snapshot_names import with_data_time
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.time_entry import (
     TimeEntryError,
@@ -627,6 +628,7 @@ def _page_response(
             context = dict(
                 listed,
                 **_overview(campaign_id, principal, coverage, extra, **scoped(scope)),
+                metadata=with_data_time(result["metadata"]),
                 campaign_id=campaign_id,
                 # The answers the page is drawn with, which its in-place
                 # reads send back (``drawn_answers``, #3151).
@@ -773,6 +775,7 @@ def _page_response(
                 )
             context = dict(
                 result,
+                metadata=with_data_time(result["metadata"]),
                 campaign_id=campaign_id,
                 query=query,
                 mutable=mutable,

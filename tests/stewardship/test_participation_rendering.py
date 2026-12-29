@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, localcontext
 from itertools import pairwise
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from matplotlib.text import Text
@@ -19,10 +20,13 @@ from parishkit.stewardship.reports import charts
 from parishkit.stewardship.reports.charts import (
     RENDERER_VERSION,
     axis_top,
+    daily_pdf_rows,
     participation_figure,
+    pdf_cell,
     render_participation,
 )
 from parishkit.stewardship.reports.participation import (
+    participation_columns,
     participation_csv,
     participation_table,
 )
@@ -150,6 +154,38 @@ def test_table_and_csv_keep_exact_money_counts_without_internal_ids():
     assert str(value.fact_set_id).encode() not in data
     assert "November 1, 2026 at 9:00 PM PST" in value.as_of_label
     assert "cutoff" not in value.as_of_label and "#" not in value.as_of_label
+
+
+def test_a_file_shows_when_each_refresh_started():
+    """Source as of, in the header, each daily row and the original request, is
+    the start of the refresh that read the data, not its end (#4248); without
+    the starts (a report email's chart) it stays the promotion time."""
+    ended = document()
+    starts = {
+        day.source_generation: day.source_as_of - timedelta(minutes=7)
+        for day in ended.days
+    }
+    value = replace(ended, refresh_starts=starts)
+    zone = ZoneInfo(value.browser_timezone)
+    stream = io.BytesIO()
+    participation_csv(value, stream)
+    data = stream.getvalue()
+    header = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))[2]
+    assert header == ["Source as of", starts[3].astimezone(zone).isoformat(sep=" ")]
+    exported = csv.DictReader(io.StringIO(csv_table(data)))
+    assert [datetime.fromisoformat(row["Source as of"]) for row in exported] == [
+        starts[1],
+        starts[2],
+        starts[3],
+    ]
+    column = [heading for _, heading in participation_columns(value)].index(
+        "Source as of"
+    )
+    assert [row[column] for row in daily_pdf_rows(value)] == [
+        pdf_cell(starts[generation].astimezone(zone)) for generation in (1, 2, 3)
+    ]
+    assert "November 1, 2026 at 8:53 PM PST" in value.as_of_label
+    assert "November 1, 2026 at 9:00 PM PST" in ended.as_of_label
 
 
 def test_figure_coordinates_match_table_and_do_not_mix_units():

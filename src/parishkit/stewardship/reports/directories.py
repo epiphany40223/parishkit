@@ -23,6 +23,7 @@ from parishkit.stewardship.source.family_names import (
     family_heads_name,
     name_series,
 )
+from parishkit.stewardship.source.snapshot_names import with_data_time
 from parishkit.stewardship.source.source_status import (
     NOT_IN_CAMPAIGN,
     NOT_IN_PARISHSOFT,
@@ -609,13 +610,13 @@ WITH captured AS (
     SELECT s.id FROM stewardship_source_snapshot s
     WHERE s.id=%(captured)s AND s.state='promoted' AND s.compacted_at IS NULL
 ), chosen AS (
-    SELECT s.id,s.promoted_at FROM stewardship_source_snapshot s
+    SELECT s.id,s.started_at FROM stewardship_source_snapshot s
     WHERE s.state='promoted' AND s.compacted_at IS NULL
       AND s.id=coalesce((SELECT id FROM captured),
           (SELECT c.snapshot_id FROM stewardship_source_current c
            WHERE c.singleton AND %(current)s))
 )
-SELECT x.id,x.promoted_at,
+SELECT x.id,x.started_at,
     -- Which of the heads the chosen snapshot still has as Members at all.
     ARRAY(SELECT m.source_key FROM stewardship_snapshot_member m
           WHERE m.snapshot_id=x.id AND m.source_key=ANY(%(members)s)),
@@ -647,7 +648,7 @@ class HeadEmailsUnavailable(ReadUnavailable):
 def _head_contacts(source_id, keys, *, current=False):
     """Contact JSON by source key for ``keys`` and the snapshot it came from.
 
-    Returns ``(contacts, (snapshot_id, promoted_at, members))``, where
+    Returns ``(contacts, (snapshot_id, started_at, members))``, where
     ``members`` is the set of the heads' DUIDs that snapshot has as Members,
     or ``({}, None)`` when there are no keys (nothing is read). With
     ``current`` a compacted ``source_id`` falls back to the current promoted
@@ -676,8 +677,8 @@ def _head_contacts(source_id, keys, *, current=False):
             "just replaced; try again."
         )
     contacts = {key: json.loads(canonical) for *_, key, canonical in found if key}
-    snapshot, promoted_at, members = found[0][:3]
-    return contacts, (snapshot, promoted_at, set(members))
+    snapshot, started_at, members = found[0][:3]
+    return contacts, (snapshot, started_at, set(members))
 
 
 def head_email_groups(heads):
@@ -754,7 +755,7 @@ def add_head_emails(source_id, rows, *, current=False):
 
     ``current`` lets an export read the same heads' emails from the current
     ParishSoft data once its captured source is compacted. Returns that
-    data's promotion time when it was used, so the file can say how current
+    refresh's start when it was used, so the file can say how current
     its emails are, and ``None`` when the captured source was read (or
     nothing was). With the current data, a head it no longer has as a Member
     is marked ``missing`` ("(Not in ParishSoft)", not "no
@@ -800,8 +801,7 @@ def directory_page(campaign_id, query, *, postal, general, mac, codes=True):
         report["rehearsal"] = parameters.get("epoch")
         add_codes(campaign_id, report["rows"], general=general, codes=codes)
         add_head_emails(report["metadata"]["source_id"], report["rows"])
-        metadata = report["metadata"]
-        metadata["source_as_of"] = datetime.fromisoformat(metadata["source_as_of"])
+        report["metadata"] = metadata = with_data_time(report["metadata"])
         # When the response funnel was read: the page's "Counted at" (#933).
         if metadata.get("counted_at"):
             metadata["counted_at"] = datetime.fromisoformat(metadata["counted_at"])

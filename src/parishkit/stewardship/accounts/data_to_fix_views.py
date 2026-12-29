@@ -46,6 +46,7 @@ from parishkit.stewardship.jobs.delivery_views import UNAVAILABLE
 from parishkit.stewardship.load_check import LoadCheckRefused
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
+from parishkit.stewardship.source.snapshot_names import current_data_time
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -467,8 +468,6 @@ def _read(request, *, page):
     page left open never keeps an idle sign-in alive or fills the audit
     trail. Neither accepts a query key.
     """
-    from .admin_dashboard import promoted_at
-
     try:
         filters(request.GET, allowed=set())
         service = runtime()
@@ -480,7 +479,7 @@ def _read(request, *, page):
         rows = read_sections(actor, configuration, campaign)
         context = {
             "campaign": campaign,
-            "refreshed_at": promoted_at(),
+            "refreshed_at": current_data_time(),
             "sections": rows,
             "keys": [row["key"] for row in rows],
             # Every shown section counted and found nothing.

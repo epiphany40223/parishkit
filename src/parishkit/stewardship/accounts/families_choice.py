@@ -79,12 +79,13 @@ class Group:
 class Source:
     """The latest promoted snapshot's facts the section reads.
 
+    ``started_at`` is its refresh's start, the data time shown (#4248).
     ``facts`` holds one tuple per Family: (registered here, famGroupID,
     group name, Member statuses, statuses of heads with a valid email).
     """
 
     snapshot_id: object
-    promoted_at: object
+    started_at: object
     groups: tuple
     facts: tuple
 
@@ -144,7 +145,7 @@ def source():
     if cached is not None:
         return cached
     snapshot = (
-        SourceSnapshot.objects.only("id", "promoted_at", "cursor")
+        SourceSnapshot.objects.only("id", "started_at", "cursor")
         .filter(pk=current.snapshot_id)
         .first()
     )
@@ -187,7 +188,7 @@ def source():
             + sum(counts.get(identifier, 0) for identifier in joined),
         ),
     )
-    value = Source(snapshot.pk, snapshot.promoted_at, groups, facts)
+    value = Source(snapshot.pk, snapshot.started_at, groups, facts)
     _CACHE.clear()
     _CACHE[snapshot.pk] = value
     return value
@@ -443,7 +444,7 @@ def section_context(form):
 
     ``mode`` is the mode it opens in (Basic unless the form's first values or
     a bound form chose Advanced), ``line`` the count preview for the shown choice
-    (``posted_line``), ``as_of`` the snapshot's promotion instant,
+    (``posted_line``), ``as_of`` when the snapshot's refresh started,
     ``groups`` each offered group's name by id, which the page script maps
     a preset with, and ``words`` the section's refusals.
     """
@@ -471,7 +472,7 @@ def section_context(form):
             "no_group": NO_GROUP_CHOSEN,
             "no_status": NO_STATUS_CHOSEN,
         },
-        "as_of": data.promoted_at if data is not None else None,
+        "as_of": data.started_at if data is not None else None,
         "groups": json.dumps(
             {str(group.id): group.name for group in (data.groups if data else ())}
         ),

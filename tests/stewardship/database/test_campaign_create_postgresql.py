@@ -20,6 +20,7 @@ from parishkit.stewardship.accounts.content_forms import (
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
 from ..policy_factory import address
 from ..source_samples import source
@@ -754,6 +755,10 @@ def test_the_families_choice_is_stored_and_confirmed(auth_service, google):
     assert "Active (1 Family)" in page and "(No Family Group) (1 Family)" in page
     assert "1 Family matches in the ParishSoft data as of" in page
     assert "data-local-instant" in page
+    # When the data's refresh started, not when it ended (#4248).
+    read = SourceCurrent.objects.select_related("snapshot").get().snapshot
+    assert read.started_at.isoformat() in page
+    assert read.promoted_at.isoformat() not in page
     preview = post(browser, CREATE, new_fields(store)).content.decode()
     assert "Families in this campaign: Active parishioners:" in preview
     assert "1 Family matches now; 1 of them can be emailed." in preview

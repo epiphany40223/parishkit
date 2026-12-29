@@ -50,7 +50,10 @@ from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.schema_primitives import timezone_names
-from parishkit.stewardship.source.snapshot_names import snapshot_family_names
+from parishkit.stewardship.source.snapshot_names import (
+    snapshot_family_names,
+    with_data_time,
+)
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import dates, drawn_answers, pdf_deadline
@@ -562,6 +565,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
     # an exception, never as a broken download.
     if fmt == "pdf" and count > EXPORT_PDF_LIMIT:
         raise PdfTooLarge("Too many requests for one PDF.")
+    result["metadata"] = with_data_time(result["metadata"])
     contacts = request_contacts(campaign_id, principal, result["rows"], **scoped(scope))
     # The roster-entry columns are Staff's and Administrators' (R39 finding
     # 2): one read each for the rows' Family DUIDs and names.

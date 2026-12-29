@@ -209,6 +209,8 @@ def stub_reads(monkeypatch, module):
     monkeypatch.setattr(module, "database_now", lambda: NOW)
     if hasattr(module, "link_families"):
         monkeypatch.setattr(module, "link_families", lambda *args: None)
+    if hasattr(module, "with_data_time"):
+        monkeypatch.setattr(module, "with_data_time", lambda metadata: metadata)
 
 
 # Each stream's file writer, the empty list it is given and its CSV's

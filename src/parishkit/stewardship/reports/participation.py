@@ -171,6 +171,12 @@ class ParticipationDocument:
     # Whether the figures count a Testing rehearsal's answers (#3151): the
     # export's files then say so (``testing_files``).
     testing: bool = False
+    # When the refresh behind each source generation started (#4248), which an
+    # export's file shows as "Source as of" (``documents.with_refresh_starts``).
+    # ``source_as_of``, here and in each day, is the promotion time the figures
+    # are counted by. None for pages, which show no such line, and for a report
+    # email's chart, which names the promotion time in its PNG's metadata only.
+    refresh_starts: dict | None = None
 
     def __post_init__(self):
         """Reject mixed, reordered or incomplete series rather than repairing them."""
@@ -259,6 +265,11 @@ class ParticipationDocument:
         """Use the same human-readable population scope in every output format."""
         return str(SCOPE_LABELS[self.population_scope])
 
+    def shown_as_of(self, source):
+        """The "Source as of" of ``source``, this document or one of its days."""
+        starts = self.refresh_starts or {}
+        return starts.get(source.source_generation, source.source_as_of)
+
     @property
     def header_rows(self):
         """The CSV's and each XLSX table sheet's header block (R59, #2324).
@@ -270,13 +281,13 @@ class ParticipationDocument:
         return header_rows(
             "Family participation",
             self.population_scope,
-            self.source_as_of.astimezone(ZoneInfo(self.browser_timezone)),
+            self.shown_as_of(self).astimezone(ZoneInfo(self.browser_timezone)),
         ) + testing_files.details(self.testing)
 
     @property
     def as_of_label(self):
         """Localize instants only; graph calendar dates stay in campaign time."""
-        source = dates.format_instant(self.source_as_of, self.browser_timezone)
+        source = dates.format_instant(self.shown_as_of(self), self.browser_timezone)
         requested = dates.format_instant(self.requested_at, self.browser_timezone)
         # No source generation or submission cutoff number: they are
         # internal sequence values, not something a reader can use (#966).
@@ -303,7 +314,7 @@ def participation_table(document):
             ),
             "participation": day.participation,
             "source_as_of": (
-                day.source_as_of.astimezone(UTC).isoformat()
+                document.shown_as_of(day).astimezone(UTC).isoformat()
                 if day.source_as_of is not None
                 else None
             ),
