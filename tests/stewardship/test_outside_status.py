@@ -10,6 +10,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import cycle
 from pathlib import Path
 from threading import Event as Signal
 from types import SimpleNamespace
@@ -23,7 +24,13 @@ from parishkit.stewardship import disk_space, health_probe, outside_status
 from parishkit.stewardship.deployment import load_deployment
 from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.observability import SafeJsonFormatter
-from parishkit.stewardship.outside_status import OutsideStatus, failing_parts
+from parishkit.stewardship.outside_status import (
+    OUTAGE_GAP_SECONDS,
+    OUTAGE_SECONDS,
+    OutsideStatus,
+    failing_parts,
+    unbroken_since,
+)
 from parishkit.stewardship.runtime_health import RuntimeHealth
 from parishkit.stewardship.runtime_valkey import web_acl
 from parishkit.stewardship.service_status import NOT_RUNNING_SECONDS
@@ -183,8 +190,8 @@ def test_a_halted_sender_counts_while_it_runs():
 def test_the_read_has_its_limits_and_a_halt_counts_only_with_email_due(
     monkeypatch, due
 ):
-    """In Production with a campaign that is scheduled or open; the query is
-    made only while a sender is halted."""
+    """In Production with a campaign that is scheduled or open; whether one is
+    due is asked by itself only while a sender is halted."""
     from parishkit.stewardship.accounts import runtime_models, sessions
     from parishkit.stewardship.jobs import service_status_models
 
@@ -202,18 +209,145 @@ def test_the_read_has_its_limits_and_a_halt_counts_only_with_email_due(
     monkeypatch.setattr(
         runtime_models, "SystemConfiguration", SimpleNamespace(objects=campaigns)
     )
+    outage = Mock(return_value=False)
+    monkeypatch.setattr(outside_status, "_outage_lasts", outage)
     assert outside_status._failing_services() == ()
     execute = cursor.__enter__.return_value.execute
     assert [call.args[0] for call in execute.call_args_list] == [
         "SET statement_timeout='2s'",
         "SET lock_timeout='1s'",
     ]
-    campaigns.filter.assert_not_called()
+    due_now = campaigns.filter.return_value
+    due_now.exists.assert_not_called()
+    outage.assert_called_once_with(NOW, due_now.values.return_value)
     rows[-1]["sender_state"] = "halted"
     assert outside_status._failing_services() == (("mail-halted",) if due else ())
-    campaigns.filter.assert_called_once_with(
+    due_now.exists.assert_called_once_with()
+    campaigns.filter.assert_called_with(
         mode="production", current_campaign__state__in=("scheduled", "active")
     )
+    outage.return_value = True
+    rows[-1]["sender_state"] = "outage_paused"
+    assert outside_status._failing_services() == ("mail-outage",)
+    # Google answered the other sender since, with its limit.
+    rows[-2]["sender_state"] = "gmail_held"
+    assert outside_status._failing_services() == ()
+    # Not one that has stopped since.
+    rows[-2]["reported_at"] -= timedelta(seconds=NOT_RUNNING_SECONDS + 1)
+    assert outside_status._failing_services() == ("mail-dispatch", "mail-outage")
+
+
+def test_an_outage_that_cannot_be_read_hides_nothing_and_is_logged_once(
+    monkeypatch, caplog
+):
+    """A SQL limit or any other error: no outage, one WARNING until it works."""
+    caplog.set_level(logging.INFO, logger="parishkit.stewardship")
+    monkeypatch.setattr(outside_status, "_outage_unread", False)
+    limit = OperationalError("canceling")
+    limit.__cause__ = cause = Exception("canceling statement")
+    cause.sqlstate = "57014"
+    cause.diag = SimpleNamespace(
+        message_primary="canceling statement due to statement timeout"
+    )
+    read = Mock(side_effect=[limit, limit, False, ValueError("private"), True])
+    monkeypatch.setattr(outside_status, "_outage_lasts", read)
+    answers = [outside_status._outage_counts([], NOW, None) for _ in range(5)]
+    assert answers == [False] * 4 + [True]
+    assert [record.levelname for record in caplog.records] == ["WARNING"] * 2
+    first, second = (
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records
+    )
+    assert first["failure_kind"] == "outside_status_mail_outage_unread"
+    assert (first["timeout"], first["limit_seconds"]) == ("statement_timeout", 2)
+    assert second["failure_kind"] == first["failure_kind"]
+    assert "private" not in str(second)
+
+
+# --- A mail outage that lasts (#4280) ------------------------------------------
+
+
+def ago(*minutes):
+    """Times so many minutes before NOW."""
+    return [NOW - timedelta(minutes=each) for each in minutes]
+
+
+@pytest.mark.parametrize(
+    ("failures", "began"),
+    [
+        ((), 0),
+        ((3,), 3),
+        # Two senders, each trying about every ten minutes, in any order.
+        ((61, 5, 15, 25, 36, 46, 56, 4, 14), 61),
+        # A restart of the server, and a silence too long for one.
+        ((70, 60, 30, 10), 70),
+        ((70, 60, 29, 10), 29),
+        # An old outage, with nothing tried since.
+        ((80, 70, 60, 50, 40, 31), 0),
+        # The clock was set back: later times count as now.
+        ((-20, -10, 5), 5),
+        ((-20,), 0),
+    ],
+)
+def test_an_outage_is_as_old_as_its_unbroken_tries(failures, began):
+    assert unbroken_since(ago(*failures), NOW) == NOW - timedelta(minutes=began)
+
+
+@pytest.mark.parametrize(
+    ("failures", "emails", "accepted", "lasts"),
+    [
+        (range(5, 60, 10), "ab", None, False),
+        (range(0, 61, 10), "ab", None, True),
+        # Only one email can't be handed over: in all, or since the last silence.
+        (range(0, 61, 10), "a", None, False),
+        ((0, 10, 20, 30, 40, 50, 60, 91), "aaaaaaab", None, False),
+        # An email of either sender went out, or did as the clock was set back.
+        (range(5, 86, 10), "ab", 2, False),
+        (range(5, 86, 10), "ab", -30, False),
+        # One went out as the outage began, and none for an hour since.
+        (range(5, 86, 10), "ab", 80, True),
+        (range(5, 86, 10), "aaaaaaaab", 80, False),
+        (range(5, 86, 10), "ab", 50, False),
+        ((), "ab", None, False),
+    ],
+)
+def test_an_outage_counts_after_an_hour_without_an_accepted_email(
+    monkeypatch, failures, emails, accepted, lasts
+):
+    """The second query is made only for tries of two emails over an hour."""
+    from parishkit.stewardship.jobs import outbox_models
+
+    tries = list(zip(ago(*failures), cycle(emails), strict=False))
+    last = None if accepted is None else ago(accepted)[0]
+    asked = []
+
+    def query(**conditions):
+        """The two reads, told apart by the outcome they ask for."""
+        asked.append(conditions["reason"])
+        return Mock(
+            values_list=Mock(return_value=tries),
+            aggregate=Mock(return_value={"last": last}),
+        )
+
+    events = SimpleNamespace(objects=SimpleNamespace(filter=query))
+    monkeypatch.setattr(outbox_models, "OutboxEvent", events)
+    assert outside_status._outage_lasts(NOW, Mock()) is lasts
+    second = lasts or accepted is not None
+    assert asked == ["smtp_unavailable", "smtp_accepted"][: 1 + second]
+
+
+def test_the_outage_limits_fit_the_mail_senders_pause_and_the_spec():
+    """Two tries of a paused sender are never a silence."""
+    from parishkit.stewardship.jobs.family_mail_delivery_tasks import (
+        OUTAGE_RECOVERY_SECONDS,
+    )
+
+    # The cooldown, a held email's wait of up to 6 minutes, and the try itself.
+    assert OUTAGE_RECOVERY_SECONDS + 360 + 60 < OUTAGE_GAP_SECONDS == 1800
+    assert OUTAGE_SECONDS == 3600
+    spec = (ROOT / "docs/specs/stewardship/operations/spec.md").read_text()
+    assert "at most half an hour apart" in spec
+    assert "A mail outage has lasted an hour in Production" in spec
 
 
 # --- What fails, and what the log says of it ----------------------------------
@@ -278,6 +412,9 @@ def test_the_log_has_one_line_for_each_change_and_none_for_each_ask(stopped, cap
         ]
         assert lines(("mail-halted",)) == [
             ("ERROR", "outside_status_mail_sender_halted")
+        ]
+        assert lines(("mail-outage",)) == [
+            ("ERROR", "outside_status_mail_outage_lasts")
         ]
         assert lines(OperationalError("private")) == [
             ("ERROR", "outside_status_database_unavailable")

@@ -1246,16 +1246,15 @@ Then open the address in a browser: it says `ok`. Keep the check of the
 "Not ok" means that the database, Valkey, the scheduler, the worker or the
 mail sender does not answer or keeps restarting, that the scheduler fails at
 all it does, that the server's disk is nearly full, or, in Production with a
-campaign scheduled or open, that the mail sender is halted. With a check every
-minute you hear of a stopped service in six to seven minutes; with one every
-five minutes, in up to about 13. The answer never says which part it is,
-because anyone can read it.
+campaign scheduled or open, that the mail sender is halted or that a mail outage
+has let no email out for an hour. With a check every minute you hear of a
+stopped service in six to seven minutes; with one every five minutes, in up to
+about 13. The answer never says which part it is, because anyone can read it.
 
 It says nothing of mail that Google limits, a refused email that halts nothing,
-mail that waits after an outage (also one that lasts, such as a firewall that
-answers with its own certificate), mail that a person paused, a halt in Testing,
-a single task that hangs or a failed ParishSoft refresh. Those are on System
-health or in the alerts.
+mail that waits after an outage of less than an hour, mail that a person paused,
+a halt or an outage in Testing, a single task that hangs or a failed ParishSoft
+refresh. Those are on System health or in the alerts.
 
 **The disk.** "Not ok" comes only when it is nearly full (less than 5% free,
 but at least 2 GB and at most 5 GB), since the site may then soon stop. It
@@ -1322,8 +1321,11 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
    do not restart anything: follow
    [mail-provider outage](#mail-provider-outage), where step 5 has an
    Administrator clear the halt. A restart of `mail-dispatch` lifts it
-   unseen and tries an email again. If the site does not open, or nothing
-   opens, go on.
+   unseen and tries an email again. If nothing else is wrong there and Mail says
+   that sending is paused after an outage, that is the cause: follow the same
+   steps, from step 1. Sending goes on by itself once the cause is gone, and "ok"
+   comes back with the first email. If you pause the mail, "ok" comes back within
+   half an hour, though the outage may last. If the site does not open, or nothing opens, go on.
 4. If an update may be running or did not finish, do step 2 first. Then see on
    the server what runs and why something does not. Work in a root shell
    (`sudo -i`): `docker compose ls --all` shows `PROJECT` and `COMPOSE_FILE`
@@ -1335,6 +1337,10 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      starts, so the last lines count. `outside_status_check_hung` means that
      the check itself did not end: most likely the database or its disk hangs.
      `outside_status_disk_nearly_full` means that the disk needs space.
+     `outside_status_mail_outage_lasts` means that the mail service could not be
+     reached for an hour: follow [mail-provider outage](#mail-provider-outage).
+     `outside_status_mail_outage_unread`, a warning, means only that the check
+     could not tell whether there is such an outage.
    - If `ps` shows a container as Restarting, or up for only seconds each time
      you look, read why first, with
      `docker compose -f COMPOSE_FILE -p PROJECT logs --since 1h SERVICE`.

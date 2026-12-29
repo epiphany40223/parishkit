@@ -25,9 +25,10 @@ An email marked Not sure it arrived or Failed isn't waiting: it is never
 tried again by itself.
 
 A note says when Family email is held up. A sending limit or a pause after a
-mail outage ends by itself; a halted mail sender, marked Warning, needs a
-person. If many emails are refused for now, [look into
-it](help:sent-mail#waiting) before their tries run out.
+mail outage ends by itself, but somebody should look into an outage that lasts
+an hour. A halted mail sender, marked Warning, needs a person. If many emails are
+refused for now, [look into it](help:sent-mail#waiting) before their tries run
+out.
 
 [When something goes wrong](help:when-something-goes-wrong#stopped) says what to
 do for the usual reasons that no emails go out, and when to call your IT person.

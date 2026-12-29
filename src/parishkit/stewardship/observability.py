@@ -141,7 +141,8 @@ class FailureKind(StrEnum):
     WEB_PROBE_TIMEOUT = "web_probe_timeout"
     WEB_UNREACHABLE = "web_unreachable"
     WEB_BAD_RESPONSE = "web_bad_response"
-    # Which part made /status answer "not ok", or that all is well again
+    # Which part made /status answer "not ok", that it could not tell of a
+    # mail outage (which leaves the answer as it is), or that all is well again
     # (#3764, outside_status): process log only, once for each change, riding
     # on request_completed because event names are mirrored in SQL.
     STATUS_DATABASE = "outside_status_database_unavailable"
@@ -150,6 +151,8 @@ class FailureKind(StrEnum):
     STATUS_SCHEDULER = "outside_status_scheduler_stopped"
     STATUS_MAIL_SENDER = "outside_status_mail_sender_stopped"
     STATUS_MAIL_HALTED = "outside_status_mail_sender_halted"
+    STATUS_MAIL_OUTAGE = "outside_status_mail_outage_lasts"
+    STATUS_OUTAGE_UNREAD = "outside_status_mail_outage_unread"
     STATUS_DISK = "outside_status_disk_nearly_full"
     STATUS_HUNG = "outside_status_check_hung"
     STATUS_OK_AGAIN = "outside_status_ok_again"

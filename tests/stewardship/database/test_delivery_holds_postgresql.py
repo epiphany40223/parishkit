@@ -7,6 +7,7 @@ already reads; it never reads a refused address.
 
 from datetime import timedelta
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from django.db import connection, transaction
@@ -155,6 +156,113 @@ def test_status_counts_a_halt_only_while_families_emails_are_due(
             Campaign.objects.update(state=state)
             assert halted() is expected, state
             transaction.set_rollback(True)
+
+
+def test_status_counts_an_outage_of_an_hour_while_its_emails_are_due(
+    family_mail,  # noqa: F811
+):
+    """/status (#4280), by web's own login and rights: tries that didn't reach
+    the mail service, stored by the real sender, over an hour, of two emails and
+    with nothing accepted. What the senders report of themselves decides nothing."""
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.campaigns.models import Campaign
+    from parishkit.stewardship.jobs.outbox_models import OutboxEvent, OutboxMessage
+
+    def outage():
+        """Whether /status counts an outage; its SQL limits end here."""
+        with web_login():
+            failing = failing_parts(Mock(ping=Mock(return_value=True)))
+            with connection.cursor() as cursor:
+                cursor.execute("RESET statement_timeout")
+                cursor.execute("RESET lock_timeout")
+        assert "database" not in failing
+        return "mail-outage" in failing
+
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        message = prepare(family_mail)
+        result = FamilyDeliveryResult(Status.UNAVAILABLE, 1)
+        assert submit(message, family_mail, result).state.value == "retry_wait"
+    tried = OutboxEvent.objects.get(message=message, reason="smtp_unavailable")
+    report("main", ("outage_paused", 300.0))
+    report("mail", ("running", None))
+    # As above: the guards admit only real transitions and times, and this
+    # test only needs the values to read.
+    with transaction.atomic(), connection.cursor() as cursor:
+        for table in (
+            "stewardship_system_configuration",
+            "stewardship_campaign",
+            "stewardship_outbox_message",
+            "stewardship_outbox_event",
+        ):
+            cursor.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        SystemConfiguration.objects.update(mode="production")
+        Campaign.objects.update(state="active")
+        OutboxMessage.objects.update(
+            mode="production", routing="production", rehearsal_epoch_id=None
+        )
+        now = database_now()
+
+        # A second email of the campaign, and one of no campaign. Nothing here
+        # is committed, so the rows that they would name are never missed.
+        second = OutboxMessage.objects.get(pk=message.pk)
+        epoch = message.rehearsal_epoch_id
+        second.pk = second.id = uuid4()
+        second.semantic_key, second.command_id = uuid4(), uuid4()
+        second.task_id = uuid4()
+        OutboxMessage.objects.bulk_create([second])
+
+        def store(minutes, reason="smtp_unavailable", email=message.pk):
+            """One more outcome of an email, so many minutes ago."""
+            tried.message_id = email
+            tried.pk = tried.id = uuid4()
+            tried.command_id = uuid4()
+            tried.version += 1
+            tried.reason = reason
+            tried.created_at = now - timedelta(minutes=minutes)
+            OutboxEvent.objects.bulk_create([tried])
+
+        assert not outage()
+        for minutes in (50, 40, 30, 20, 10):
+            store(minutes)
+        assert not outage()
+        store(61)
+        # One email that always fails is no outage.
+        assert not outage()
+        store(15, email=second.pk)
+        assert outage()
+        for state in ("pending", "submitting", "retry_wait"):
+            OutboxMessage.objects.update(state=state)
+            assert outage(), state
+        with transaction.atomic():
+            # Nothing is due any more, though nothing was accepted either.
+            OutboxMessage.objects.update(
+                state="cancelled",
+                finished_at=now,
+                sealed_substitutions=None,
+                sealed_key_id=None,
+            )
+            assert not outage()
+            transaction.set_rollback(True)
+        for state, expected in (("scheduled", True), ("closed", False)):
+            Campaign.objects.update(state=state)
+            assert outage() is expected, state
+        Campaign.objects.update(state="active")
+        SystemConfiguration.objects.update(mode="testing")
+        assert not outage()
+        SystemConfiguration.objects.update(mode="production")
+        assert outage()
+        with transaction.atomic():
+            # Emails left from Testing are not the campaign's.
+            OutboxMessage.objects.update(
+                mode="testing", routing="testing_override", rehearsal_epoch_id=epoch
+            )
+            assert not outage()
+            transaction.set_rollback(True)
+        assert outage()
+        # Any email that went out proves the mail service, whatever it was.
+        store(5, "smtp_accepted", email=uuid4())
+        assert not outage()
+        transaction.set_rollback(True)
 
 
 def test_running_senders_report_the_daily_and_gmail_limits():

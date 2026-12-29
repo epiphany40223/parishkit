@@ -15,6 +15,7 @@ room (``DISK_KEY``).
 """
 
 import logging
+from datetime import timedelta
 from math import ceil
 from threading import Lock
 from time import monotonic
@@ -28,6 +29,7 @@ from .observability import (
     emit,
     emit_failure,
 )
+from .service_status import NOT_RUNNING_SECONDS
 
 # How long one asker waits for a new answer, how long an answer serves every
 # caller, and how old the last one may be once a check has passed that wait.
@@ -37,6 +39,13 @@ STALE_SECONDS = 60
 # The read's own SQL limits.
 STATEMENT_SECONDS = 2
 LOCK_SECONDS = 1
+
+# How long a mail outage lasts before it counts (#4280), and the longest time
+# between two failed tries of one outage. A paused sender tries again about
+# every ten minutes, so half an hour also spans a restart. A longer silence
+# means that nothing was due, or that sending stopped for another reason.
+OUTAGE_SECONDS = 3600
+OUTAGE_GAP_SECONDS = 1800
 
 # There while a web process found the disk nearly full in the last
 # ``DISK_HOLD_SECONDS``. In Valkey, so that the web processes agree: each asks
@@ -53,18 +62,124 @@ PARTS = {
     "scheduler": FailureKind.STATUS_SCHEDULER,
     "mail-dispatch": FailureKind.STATUS_MAIL_SENDER,
     "mail-halted": FailureKind.STATUS_MAIL_HALTED,
+    "mail-outage": FailureKind.STATUS_MAIL_OUTAGE,
     "disk": FailureKind.STATUS_DISK,
 }
 # Not a part, but logged like one: a check that passed WAIT_SECONDS.
 HUNG = "hung"
 
+# Whether this web process's last read of the mail outage failed, so that the
+# log has one line for it and not one for each check.
+_outage_unread = False
+
+
+def unbroken_since(failures, now):
+    """When the outage that still goes on at ``now`` began, or ``now`` without one.
+
+    ``failures`` are the times of the tries that did not reach the mail
+    service. Back from ``now``, the first silence longer than
+    ``OUTAGE_GAP_SECONDS`` ends the outage they belong to.
+    """
+    since = now
+    for at in sorted(failures, reverse=True):
+        if since - at > timedelta(seconds=OUTAGE_GAP_SECONDS):
+            break
+        # A clock set back leaves times after ``now``.
+        since = min(since, at)
+    return since
+
+
+def _outage_lasts(now, campaigns):
+    """Whether no email has gone out for ``OUTAGE_SECONDS`` because of an outage.
+
+    Read from the stored outcomes of the emails of ``campaigns`` that are still
+    unsent, so a restart begins nothing anew, and an outage whose emails were
+    all sent or cancelled is over. The other stored facts are not enough. A
+    sender's own state begins anew at each try and each restart, and stays
+    "paused" with nothing due. "Email sending failed" may be open for another
+    cause, and stays open until an email is accepted, though none is due.
+
+    The tries must be of two emails at least. One that always fails before it is
+    handed over, with nothing else due, is no outage; in a real one each try
+    takes the email that has waited longest, so another each time.
+
+    Any email that the mail service took, of either sender and of any kind,
+    ends the outage. That is asked only once the tries reach back far enough,
+    since it may read the whole table.
+    """
+    from django.db.models import Max
+
+    from .jobs.outbox_models import OutboxEvent
+    from .jobs.stuck_mail import WAITING_STATES
+
+    limit = timedelta(seconds=OUTAGE_SECONDS)
+
+    def long_enough(tries):
+        """Whether the unbroken ``tries`` reach back so far, and are of two emails."""
+        since = unbroken_since([at for at, _ in tries], now)
+        emails = {message for at, message in tries if at >= since}
+        return now - since >= limit and len(emails) > 1
+
+    tries = list(
+        OutboxEvent.objects.filter(
+            reason="smtp_unavailable",
+            created_at__gte=now - limit - timedelta(seconds=OUTAGE_GAP_SECONDS),
+            message__campaign__in=campaigns,
+            message__mode="production",
+            # An email that is being tried again right now is unsent too.
+            message__state__in=(*WAITING_STATES, "submitting"),
+        ).values_list("created_at", "message_id")
+    )
+    if not long_enough(tries):
+        return False
+    accepted = OutboxEvent.objects.filter(
+        reason="smtp_accepted", created_at__gte=min(at for at, _ in tries)
+    ).aggregate(last=Max("created_at"))["last"]
+    return accepted is None or long_enough(
+        [(at, message) for at, message in tries if at > accepted]
+    )
+
+
+def _outage_counts(rows, now, campaigns):
+    """``_outage_lasts``, but never while Google answers, or when it can't be read.
+
+    A mail sender held at Gmail's limit has had an answer since. A failed read
+    must neither hide the services that were read before it nor pass for a
+    database that is gone: it counts as no outage, and the log says so once.
+    """
+    global _outage_unread
+
+    current = now - timedelta(seconds=NOT_RUNNING_SECONDS)
+    if any(
+        row["sender_state"] == "gmail_held" and row["reported_at"] >= current
+        for row in rows
+    ):
+        return False
+    started = monotonic()
+    try:
+        lasts = _outage_lasts(now, campaigns)
+    except Exception as error:
+        if not _outage_unread:
+            emit(
+                Event.REQUEST_COMPLETED,
+                level=logging.WARNING,
+                failure_kind=FailureKind.STATUS_OUTAGE_UNREAD,
+                **_timing(error, started),
+            )
+        _outage_unread = True
+        return False
+    _outage_unread = False
+    return lasts
+
 
 def _failing_services():
     """The background services that System health shows as not running, and a
-    halted mail sender while Families' emails are due.
+    mail sender that is halted, or kept from sending by an outage for an hour,
+    while Families' emails are due.
 
-    A halt ends only when a person acts. In Testing, or between campaigns, it
-    would otherwise alarm day and night with no email due.
+    A halt ends only when a person acts, and an outage that lasts may need one.
+    In Testing, or between campaigns, they would otherwise alarm day and night
+    with no email due.
     """
     from django.db import connection
 
@@ -76,15 +191,16 @@ def _failing_services():
     with connection.cursor() as cursor:
         cursor.execute(f"SET statement_timeout='{STATEMENT_SECONDS}s'")
         cursor.execute(f"SET lock_timeout='{LOCK_SECONDS}s'")
-    rows = ServiceStatus.objects.filter(service__in=BACKGROUND_SERVICES).values()
-    failing = failing_services(list(rows), database_now())
-    if (
-        "mail-halted" in failing
-        and not SystemConfiguration.objects.filter(
-            mode="production", current_campaign__state__in=("scheduled", "active")
-        ).exists()
-    ):
-        return tuple(name for name in failing if name != "mail-halted")
+    rows = list(ServiceStatus.objects.filter(service__in=BACKGROUND_SERVICES).values())
+    now = database_now()
+    failing = failing_services(rows, now)
+    due = SystemConfiguration.objects.filter(
+        mode="production", current_campaign__state__in=("scheduled", "active")
+    )
+    if "mail-halted" in failing and not due.exists():
+        failing = tuple(name for name in failing if name != "mail-halted")
+    if _outage_counts(rows, now, due.values("current_campaign")):
+        failing += ("mail-outage",)
     return failing
 
 
