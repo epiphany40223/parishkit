@@ -1,0 +1,14 @@
+{% load i18n static %}{% comment %}
+  Off-site backups' newest copy outcome: a standing line at the top of the
+  settings page, above the form, and in the fragment its status address
+  answers (backup-status.html). A family notice of its outcome's level, with
+  that level's icon (UI-R-022): success for a copy made, danger for a failed
+  one, information otherwise (no copy yet, copies turned off). It is no part
+  of the access check's live line (backup-status-lines.html), which is under
+  the form, so a check that comes, settles or goes never moves the form
+  (UI-R-011, #4219).
+{% endcomment %}{% if offsite %}{% if offsite.kind == 'failed' %}{% firstof "danger" as level %}{% firstof "i-error" as icon %}{% elif offsite.kind == 'uploaded' %}{% firstof "success" as level %}{% firstof "i-ok" as icon %}{% else %}{% firstof "info" as level %}{% firstof "i-info" as icon %}{% endif %}<div class="notice notice-{{ level }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#{{ icon }}"/></svg><p class="notice-body">
+  {{ offsite.message }}
+  {% if offsite.at %}<time datetime="{{ offsite.at|date:'c' }}" data-local-instant>{{ offsite.at|date:'c' }}</time>{% endif %}
+  {% if offsite.kind != 'uploaded' and offsite.last_copy_at %}{% translate "Last successful copy:" %} <time datetime="{{ offsite.last_copy_at|date:'c' }}" data-local-instant>{{ offsite.last_copy_at|date:'c' }}</time>{% endif %}
+</p></div>{% endif %}

@@ -1085,7 +1085,9 @@ never scrolls to show it (Administrator, pk-local review of
   Campaign setup the follow-up also re-reads the stepper and its action
   row, so the first accepted test marks the step completed and shows
   Continue in place.
-  Off-site backups' Test access posts in place as well: its status line
+  Off-site backups' Test access posts in place as well: its status line,
+  under the form
+  ([the integration pages](../ui/spec.md#which-pages-this-governs)),
   is swapped in and watched while the check runs, focus stays on Test
   access, and the settled check re-reads that line in place, so a folder
   link typed but not saved is kept. Save in the same form opens the

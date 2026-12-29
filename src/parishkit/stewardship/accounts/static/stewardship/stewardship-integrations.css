@@ -48,9 +48,15 @@
    Turn off off-site copies) wraps inside its notice or panel rather than
    widen a phone's page, larger text too. */
 #integration-status .btn, #integration-editor .btn, .integration-page > section.panel .btn { max-width: 100%; padding-block: var(--s1); white-space: normal; }
-/* A tested folder's link, which has no space, breaks anywhere rather than
-   widen a phone's page. */
-#integration-status a { overflow-wrap: anywhere; }
+/* Test access's status line, under the form. Its room is that of the notice
+   of a check that passed (its borders, padding and two lines, five on a
+   phone), which holds the running line too, kept while it is blank, so a
+   check moves nothing when it comes, passes or goes (UI-R-011, #4219). A
+   longer failure moves only the removal panel under it. The running line's
+   own bottom margin would add to the room. */
+.backup-check { min-height: 4.5rem; }
+@media (max-width: 40rem) { .backup-check { min-height: 8.25rem; } }
+.backup-check .live-running { margin: 0; }
 /* Several ParishSoft organizations' notice (parishsoft-organizations.html,
    drawn by System health too) is as wide as the parts around it. */
 #integration-editor > [data-parishsoft-organizations] { max-width: none; }
