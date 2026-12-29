@@ -576,15 +576,18 @@ once to try again, as is one whose wait runs out. The form's checks of its sessi
 wait, since they come again by themselves.
 
 While the session lasts, a Submit that gets no answer leaves the form open
-with a message: "We could not confirm submission. Keep this tab open and try
-again, or sign in again to check the last submission time." In a session Open
-form started it says "or choose Open form again" instead of "or sign in
-again", since signing in again would lead Staff to the Family code page.
+with a message: "We could not confirm that your response arrived. Keep this page
+open and choose Submit again; sending it twice does no harm." Two tries never save
+twice, also when the first arrives after the second: they run one at a time, and the
+accepted one ends the session, so the other is refused
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). It doesn't offer
+to sign in again (or to choose Open form again), which ends the form still open, and
+with it the answers if the first try never arrived.
 It stays the message when a later try is refused, because the first may have
 been accepted.
 That message, and the one for a Submit the server definitely refused ("The
-response could not be submitted. Your edits remain in this tab; please try
-again."), ends with whom to tell when trying again does not help: "If it
+response could not be submitted. Your answers are still on this page;
+please try again."), ends with whom to tell when trying again does not help: "If it
 keeps happening, call the parish office at +1 (202) 555-0100.", with the
 parish's own number ("contact the parish office." without one), or, in a
 session Open form started, "If it keeps happening, tell an Administrator."

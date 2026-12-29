@@ -111,7 +111,7 @@ def ready(page):
 
 def unconfirmed(page):
     """The message for a Submit that may have arrived, and no other claim."""
-    expect(message(page)).to_contain_text("We could not confirm submission.")
+    expect(message(page)).to_contain_text("We could not confirm that your")
     expect(message(page)).not_to_contain_text("could not be submitted")
 
 

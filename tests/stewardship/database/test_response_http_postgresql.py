@@ -1,6 +1,7 @@
 """Real CSRF/session HTTP entry, final submission and safe revisit projection."""
 
 from contextlib import nullcontext
+from copy import copy, deepcopy
 from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
@@ -24,6 +25,7 @@ from .response_builders import (
     login,
     post,
     response_source,
+    revisit,
     schedule_production,
 )
 from .role_grants import web_login
@@ -476,6 +478,39 @@ def test_multiple_source_addresses_submit_unchanged_and_revisit(live_response_se
     assert not ProposedChange.objects.exists()
     harness.client, _ = login(harness.code)
     assert answers_for(load_form(harness)) == answers
+
+
+@pytest.mark.parametrize("back", [False, True], ids=["signed out", "signed in again"])
+def test_a_first_submit_that_arrives_after_the_second_saves_nothing(
+    live_response_service, back
+):
+    """The page says that sending twice does no harm (#4292). So the first try,
+    held up on its way until the second was accepted, is refused, also once the
+    Family has signed in again: it still carries its own, ended session. (The
+    two at once: ``test_simultaneous_duplicate_submit_has_one_atomic_winner``.)
+    """
+    harness = live_response_service
+    form = load_form(harness)
+    answers = answers_for(form)
+    answers["members"]["3"]["first_name"] = "Second try"
+    late = copy(harness.client)
+    late.cookies = deepcopy(harness.client.cookies)
+    second = post(
+        harness.client,
+        "/family/submit",
+        {"baseline": form["baseline"], "answers": answers},
+    )
+    assert second.status_code == 200, second.content
+    if back:
+        revisit(harness)
+    answers["members"]["3"]["first_name"] = "First try"
+    first = post(
+        late, "/family/submit", {"baseline": form["baseline"], "answers": answers}
+    )
+    assert first.status_code == 403
+    assert first.json() == {"error": "session_ended"}
+    row = Submission.objects.get()
+    assert row.answers["members"]["3"]["first_name"] == "Second try"
 
 
 def test_an_older_tabs_submit_is_accepted(response_service):

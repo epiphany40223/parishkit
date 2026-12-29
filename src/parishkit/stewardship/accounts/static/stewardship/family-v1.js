@@ -39,15 +39,18 @@
     showMessage();
   }
   function submitUnconfirmed() {
-    // No answer came: the parish may have the response, or not.
-    submitFailed("We could not confirm submission. Keep this tab open and try again, or " +
-      `${assisted ? "choose Open form" : "sign in"} again to check the last submission time.`);
+    // No answer came: the parish may have the response, or not. Another try
+    // settles it and never saves twice, in whatever order the two arrive: the
+    // accepted one ends the session (submit_family). Signing in again would
+    // end this form and lose the answers (#4292).
+    submitFailed("We could not confirm that your response arrived. Keep this page open and " +
+      "choose Submit again; sending it twice does no harm.");
   }
   function submitRefused() {
     // The server refused this Submit. One before it may still have been
     // accepted, if its answer was lost, so that stays the message (#3736).
     if (uncertainSubmission) submitUnconfirmed();
-    else submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
+    else submitFailed("The response could not be submitted. Your answers are still on this page; please try again.");
   }
   function showMessage() {
     // The message is at the top of the page and Submit at its foot, so it
