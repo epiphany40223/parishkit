@@ -11,44 +11,56 @@ BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 # INDEX/COUNT input (parse_browser_partition and browser_partition) against
 # a typo such as "1/90"; nothing in ci.yml caps the matrix. It sits a few
 # splits above BROWSER_JOBS's largest COUNT, so the next split or two is a
-# BROWSER_JOBS edit alone. At twelve, paired twelfths and the Firefox
-# quarters would take 16 of the 20 shared runners; past that, look at the
-# runner pool before raising this. test_browser_ci.py's rejection cases and
-# its split test's collection follow this constant.
+# BROWSER_JOBS edit alone. WebKit runs one partition to a job, the others two
+# (#4235), so every engine in twelfths would take 24 jobs, more than the 20
+# shared runners: look at the runner pool before splitting that far, or
+# raising this. test_browser_ci.py's rejection cases and its split test's
+# collection follow this constant.
 MAX_BROWSER_PARTITIONS = 12
 
 # The browser CI jobs (#627), one workflow matrix entry each, in every run
-# but a pull request's (BROWSER_PR_JOBS below, #2788); every entry runs its
-# ENGINE:INDEX/COUNT partitions in turn (side_by_side). ci.yml's decide job writes the
-# matrix (quality_browser --plan), and test_browser_ci.py requires every
-# engine's partitions to appear exactly once. Firefox runs in quarters,
-# alone in each of its four jobs (#2051), and WebKit and Chromium in ninths,
-# paired one ninth of each per job (#3359; eighths since #3334, sevenths
-# since #2051). Replayed on the run the hints below were fitted to, the
-# paired ninths take 1,350 to 1,510 s of tests, 45 to 50% of the budget
-# (quality_browser.JOB_SECONDS), where eighths took up to 1,760 s (59%), and
-# the Firefox quarters 1,300 to 1,410 s (43 to 47%).
-# WebKit, the slowest engine, runs last in its job so it inherits whatever
-# time Chromium leaves of its reserved share (quality_browser.partition_limit,
-# #1112). When a job's tests near 60% of the budget again, refit the hints
-# below and split further rather than raising the budget, up to
+# but a pull request's (BROWSER_PR_JOBS below, #2788). ci.yml's decide job
+# writes the matrix (quality_browser --plan), and test_browser_ci.py requires
+# every engine's partitions to appear exactly once. Firefox in eighths and
+# Chromium in sixths run two partitions of one engine side by side in each job
+# (side_by_side, #4235): measured so in two full runs of December 29, 2026, a
+# Firefox eighth took 1,020 to 1,740 s and a Chromium sixth 790 to 1,310 s.
+# The slowest Firefox eighth is thus at 58% of the budget, so Firefox is the
+# next to split (tenths, one job more). WebKit runs one eighth to a job, to be
+# safe: on the tests that all the compared runs have, a pair took 1.40 times
+# as long as alone, right at the limit at which an engine leaves the pairs;
+# one of the two runs was over it, and its longest pair took 32 minutes.
+# Alone, by estimate from four full runs of December 27 to 29, an eighth takes
+# 1,140 to 1,520 s. Each partition may use the whole budget
+# (quality_browser.JOB_SECONDS). The longer
+# partitions are paired with the shorter ones, so that a long one has the
+# runner to itself at its end; new tests move files, so this is only roughly
+# right. docs/guides/stewardship-browser-ci.md ("The full run") says how to
+# measure it, and when an engine goes back to one partition a job. That, or
+# the former plan (Firefox in quarters, alone, and a Chromium and a WebKit
+# ninth in turn), is an edit of this list alone. In a job of several engines
+# WebKit, the slowest, runs last, so it inherits whatever time the others
+# leave (quality_browser.partition_limit, #1112). When a partition's tests, as
+# its job runs them (beside another or alone), near 60% of the budget, refit the
+# hints below and split further rather than raising the budget, up to
 # MAX_BROWSER_PARTITIONS per engine (raise it, and see its comment, beyond
-# that). Since #3380 no file takes more than about 110 s on Chromium or 220 s
-# on WebKit, so no single file stands in the way of a finer split.
+# that).
 BROWSER_JOBS = (
-    "firefox:1/4",
-    "firefox:2/4",
-    "firefox:3/4",
-    "firefox:4/4",
-    "chromium:1/9 webkit:1/9",
-    "chromium:2/9 webkit:2/9",
-    "chromium:3/9 webkit:3/9",
-    "chromium:4/9 webkit:4/9",
-    "chromium:5/9 webkit:5/9",
-    "chromium:6/9 webkit:6/9",
-    "chromium:7/9 webkit:7/9",
-    "chromium:8/9 webkit:8/9",
-    "chromium:9/9 webkit:9/9",
+    "firefox:1/8 firefox:8/8",
+    "firefox:5/8 firefox:7/8",
+    "firefox:2/8 firefox:4/8",
+    "firefox:3/8 firefox:6/8",
+    "webkit:1/8",
+    "webkit:2/8",
+    "webkit:3/8",
+    "webkit:4/8",
+    "webkit:5/8",
+    "webkit:6/8",
+    "webkit:7/8",
+    "webkit:8/8",
+    "chromium:4/6 chromium:6/6",
+    "chromium:1/6 chromium:2/6",
+    "chromium:3/6 chromium:5/6",
 )
 
 # A pull request's run tests Chromium alone (#2788): engine-specific breaks
@@ -57,7 +69,7 @@ BROWSER_JOBS = (
 # one shows within a day. Chromium alone runs in sixths, three side by side in
 # each job (#4231; two since #4090): one pytest process drives one page at a
 # time and leaves most of a runner's four CPUs idle. Chromium's suite is about
-# 5,650 s in full run 52487862713; replayed on it, a sixth takes 790 to 1,140 s
+# 5,650 s in full run 52487862713; replayed on it, a sixth takes 860 to 1,000 s
 # alone. docs/guides/stewardship-browser-ci.md ("Partitions side by side") says
 # how to measure what sharing the runner costs, and when to go back to two on
 # each of three runners. The label below asks a pull request's run for every
@@ -91,76 +103,88 @@ def browser_job_engines(jobs):
 
 
 # Scheduling hints only, fitted by quality_browser_hints to the per-test
-# CI_PROGRESS seconds of every browser job of full CI run 50236742026
-# (every engine, after #3380 shortened test_system_health.py's and
-# test_campaign_stepper.py's waits and #3374 made the test databases
-# cheaper; #3359). docs/guides/stewardship-browser-ci.md says how to refit.
+# CI_PROGRESS seconds of every browser job of the three newest green full
+# runs of December 27 to 29, 2026 (52058745285, 52236828448 and 52448820152,
+# each test's median; #4235). The last was green at its third attempt; the
+# failed ones are in the medians too.
+# docs/guides/stewardship-browser-ci.md says how to refit.
 # A test file costs its engine's fixed seconds (opening pages and module
 # fixtures) plus its per-case seconds for each case, plus any
 # BROWSER_FILE_EXTRA_SECONDS: fixed waits in that file that cost about the
-# same on every engine. Replayed on that run, every partition's estimate
-# falls within about 12% of its seconds. Hints never select or exclude a
+# same on every engine. Hints never select or exclude a
 # test; they only balance whole files (which keeps module-scoped fixtures
 # together) across an engine's partitions, and give each partition's logged
 # estimate.
 BROWSER_ENGINE_SECONDS = {
     # engine: (seconds per file, seconds per case)
-    "chromium": (2, 0.35),
-    "firefox": (2, 0.58),
-    "webkit": (3, 0.96),
+    "chromium": (2, 0.31),
+    "firefox": (3, 0.64),
+    "webkit": (3, 0.87),
 }
 BROWSER_FILE_EXTRA_SECONDS = {
-    "test_export_in_place.py": 74,
-    "test_one_step_indicator.py": 66,
-    "test_help_panel_component.py": 48,
-    "test_live_status_in_place.py": 40,
+    "test_go_live_prepare.py": 110,
+    "test_export_in_place.py": 89,
+    "test_one_step_indicator.py": 78,
+    "test_go_live_check_clear.py": 63,
+    "test_send_progress.py": 57,
+    "test_help_panel_component.py": 53,
+    "test_family_cannot_participate.py": 48,
+    "test_campaign_comparison.py": 45,
+    "test_updates_page.py": 40,
     "test_participation_in_place.py": 39,
-    "test_campaign_comparison.py": 38,
-    "test_send_progress.py": 37,
-    "test_system_health_clear_halt.py": 34,
+    "test_live_status_in_place.py": 39,
+    "test_change_waits.py": 33,
+    "test_campaign_stepper.py": 32,
     "test_refresh_stage_boxes.py": 32,
-    "test_family_ministry_card.py": 31,
-    "test_family_member_pages.py": 24,
-    "test_option_pages.py": 24,
-    "test_admin_stepper_row.py": 23,
-    "test_acknowledgment_hints.py": 22,
-    "test_financial_report.py": 21,
-    "test_content_pages.py": 19,
-    "test_editor_replacing.py": 19,
-    "test_refresh_schedule_editor.py": 19,
-    "test_schedule_calendar.py": 19,
-    "test_family_review_changes.py": 18,
-    "test_go_live_prepare.py": 18,
-    "test_leader_import_then_email.py": 18,
-    "test_system_health.py": 18,
-    "test_chart_scheme.py": 18,
-    "test_acknowledge_in_place.py": 16,
+    "test_admin_stepper_row.py": 31,
+    "test_system_health_clear_halt.py": 31,
+    "test_editor_gates.py": 28,
+    "test_system_health.py": 28,
+    "test_shared_tiles_cards.py": 26,
+    "test_acknowledgment_gating.py": 24,
+    "test_acknowledgment_hints.py": 24,
+    "test_admin_menu.py": 24,
+    "test_acknowledge_in_place.py": 23,
+    "test_system_health_page.py": 22,
+    "test_leader_import_then_email.py": 21,
+    "test_report_email_editor.py": 21,
+    "test_family_review_changes.py": 19,
+    "test_financial_report.py": 19,
+    "test_chart_scheme.py": 19,
+    "test_campaign_suggested_schedules.py": 18,
+    "test_refresh_schedule_editor.py": 18,
+    "test_family_member_pages.py": 18,
+    "test_schedule_calendar.py": 17,
+    "test_share_options_preview.py": 17,
+    "test_family_ministry_card.py": 17,
+    "test_editor_replacing.py": 17,
+    "test_go_live_pages.py": 17,
     "test_family_reads_alike.py": 16,
     "test_report_workspace.py": 16,
-    "test_acknowledgment_gating.py": 15,
-    "test_review_worklist_compact.py": 15,
-    "test_editor_gates.py": 14,
-    "test_mail_pages.py": 14,
-    "test_refusal_focus.py": 14,
-    "test_schedule_list.py": 14,
+    "test_census_worklist.py": 16,
+    "test_ministries_live_notice.py": 15,
+    "test_schedule_fields.py": 15,
+    "test_family_test_in_place.py": 15,
+    "test_toggletip_component.py": 14,
+    "test_content_pages.py": 14,
     "test_send_count_notice.py": 14,
-    "test_campaign_stepper.py": 14,
+    "test_share_options_table.py": 14,
     "test_family_acceptance.py": 14,
-    "test_ministries_live_notice.py": 14,
-    "test_family_financial.py": 14,
-    "test_source_form.py": 14,
-    "test_toggletip_component.py": 13,
-    "test_schedule_fields.py": 13,
-    "test_share_options_preview.py": 12,
+    "test_schedule_list.py": 14,
+    "test_admin_fit_narrow.py": 13,
+    "test_page_help.py": 13,
+    "test_refusal_focus.py": 12,
+    "test_signed_out_page.py": 12,
+    "test_users_tabs.py": 12,
+    "test_review_worklist_compact.py": 12,
     "test_editor_images.py": 11,
-    "test_home_getting_started.py": 11,
-    "test_editor_layout.py": 11,
-    "test_report_figures.py": 11,
     "test_setup_source_check.py": 11,
-    "test_admin_javascript_gate.py": 11,
-    "test_family_test_in_place.py": 10,
-    "test_refusal_levels_in_place.py": 10,
-    "test_share_options_table.py": 10,
+    "test_dialog_refusal_levels.py": 11,
+    "test_review_wizard.py": 11,
+    "test_home_getting_started.py": 11,
+    "test_report_figures.py": 10,
+    "test_editor_layout.py": 10,
+    "test_find_family.py": 10,
 }
 
 
@@ -203,8 +227,8 @@ def parse_browser_runs(value):
 def side_by_side(runs):
     """Whether a job runs RUNS, its parsed partitions, at once, not in turn.
 
-    Only partitions of one engine do (#4090). A full run's Chromium and
-    WebKit pairs still run in turn.
+    Only partitions of one engine do (#4090); those of several engines run in
+    turn. Today every job of more than one partition does (#4235).
     """
     return len(runs) > 1 and len({engine for engine, _, _ in runs}) == 1
 

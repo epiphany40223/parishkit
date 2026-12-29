@@ -17,6 +17,7 @@ from parishkit.stewardship.accounts.configuration_requests import record_request
 from parishkit.stewardship.accounts.hosted_file_content import pin_references
 from parishkit.stewardship.accounts.hosted_file_models import HostedFile
 from parishkit.stewardship.accounts.hosted_file_uses import file_uses
+from parishkit.stewardship.accounts.hosted_file_views import MAX_UPLOAD_REQUEST
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign
@@ -37,6 +38,7 @@ from .campaign_builders import (
 )
 from .task_logins import task_login
 from .test_admin_refusal_log_postgresql import entries
+from .test_campaign_setup_upload_postgresql import Broken, Tripwire
 from .test_campaign_views_postgresql import apply, post
 from .test_content_views_postgresql import values
 from .test_family_mail_dispatch_postgresql import prepare as prepare_mail
@@ -61,11 +63,17 @@ def media(tmp_path, settings):
 
 
 def upload(browser, name, data, slug=""):
-    """Post one file through the real form, with the real CSRF cookie."""
-    return post(
-        browser,
-        UPLOAD,
-        {"file": SimpleUploadedFile(name, data), "slug": slug},
+    """Post one file as the form's script does: its token in the header, and the
+    whole form, so the token's own field too."""
+    fields = {"file": SimpleUploadedFile(name, data), "slug": slug}
+    fields["csrfmiddlewaretoken"] = browser.cookies["pk_admin_csrf"].value
+    return post_file(browser, fields)
+
+
+def post_file(browser, fields):
+    """Post ``fields`` to the upload route with the token in the header."""
+    return browser.post(
+        UPLOAD, fields, HTTP_X_CSRFTOKEN=browser.cookies["pk_admin_csrf"].value
     )
 
 
@@ -218,6 +226,63 @@ def test_hostile_uploads_are_refused_and_leave_nothing(
     assert not AuditEvent.objects.filter(event_type="hosted_file_uploaded").exists()
     directory = media / storage.DIRECTORY
     assert not directory.exists() or {p.name for p in directory.iterdir()} <= {".lock"}
+
+
+def test_an_upload_without_the_token_in_the_header_is_refused(
+    auth_service, google, media
+):
+    """The form's own token field doesn't count (#4282), so the view never
+    needs the body to refuse a request."""
+    browser, _ = signed_in()
+    fields = {"file": SimpleUploadedFile("a.pdf", samples.pdf()), "slug": ""}
+    assert post(browser, UPLOAD, fields).status_code == 403
+    assert not HostedFile.objects.exists()
+
+
+def post_body(browser, body, *, csrf=True, length=1000):
+    """Post ``body``, a stand-in for the connection, to the upload route."""
+    header = {"HTTP_X_CSRFTOKEN": browser.cookies["pk_admin_csrf"].value}
+    return browser.generic(
+        "POST",
+        UPLOAD,
+        **(header if csrf else {}),
+        **{
+            "wsgi.input": body,
+            "CONTENT_LENGTH": str(length),
+            "CONTENT_TYPE": "multipart/form-data; boundary=x",
+        },
+    )
+
+
+def test_what_can_be_refused_is_refused_before_the_body_is_read(
+    auth_service, google, media
+):
+    """The token, the session, the length and the role (#4282)."""
+    browser, _ = signed_in()
+    stranger = Client(enforce_csrf_checks=True)
+    stranger.cookies["pk_admin_csrf"] = browser.cookies["pk_admin_csrf"].value
+    store = auth_service.store
+    staff = address("staff@example.org", roles=("staff",))
+    added = [{"operation": "add", "section": "login_rules", **staff}]
+    assert change(store, store.active(), uuid4(), added).state == "applied"
+    google[0].update(email="staff@example.org", sub="synthetic-staff")
+    helper, _ = signed_in()
+    for client, options, status in (
+        (browser, {"csrf": False}, 403),
+        (stranger, {}, 403),
+        (helper, {}, 403),
+        (browser, {"length": MAX_UPLOAD_REQUEST + 1}, 400),
+    ):
+        body = Tripwire()
+        answer = post_body(client, body, **options)
+        assert (answer.status_code, body.reads) == (status, 0), options
+
+
+def test_an_upload_that_breaks_off_is_a_refusal(auth_service, google, media):
+    """The connection's end is no fault of the site's: 400, and nothing is kept."""
+    browser, _ = signed_in()
+    assert post_body(browser, Broken()).status_code == 400
+    assert not HostedFile.objects.exists()
 
 
 def test_a_polyglot_upload_is_stored_as_a_clean_image(auth_service, google, media):

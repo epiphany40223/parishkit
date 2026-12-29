@@ -86,12 +86,17 @@ CONTAINER_LOGGING = {
 # the highest badness score. Every application-image service raises its own
 # score, so a runaway export or a leak kills that application process (an
 # online service restarts; a one-shot run fails and is re-run) before it can
-# take PostgreSQL, Valkey or Caddy, which keep the default 0 (#392 L3). It
+# take PostgreSQL or Valkey, which keep the default 0 (#392 L3). It
 # limits and slows nothing in normal operation, and a positive value needs no
 # extra privilege. Hard memory limits were rejected until peak usage per
 # service is measured: one set too low would kill web or a large export
 # mid-campaign.
 APPLICATION_OOM_SCORE_ADJ = 500
+# Caddy goes before an application process of ordinary size: it comes back by
+# itself within seconds (``unless-stopped``) and holds nothing. The score also counts
+# each process's share of the memory, 10 points for each percent, so an application
+# process that takes over 10 percent more than Caddy, a runaway one, still goes first.
+PROXY_OOM_SCORE_ADJ = 600
 
 
 def bind(path, *, target=None, read_only=True, create=False):
@@ -581,8 +586,8 @@ def render_runtime(configuration, *, image, checkout=None, provider_mode="config
                 service["restart"] = "unless-stopped"
     for service in services.values():
         service["logging"] = deepcopy(CONTAINER_LOGGING)
-        # Only the application image: the stock images (PostgreSQL first)
-        # share _application's hardening but keep the default OOM score.
+        # Only the application image, and Caddy (_caddy): the other stock images
+        # (PostgreSQL first) share _application's hardening but keep the default.
         if service["image"] == image:
             service["oom_score_adj"] = APPLICATION_OOM_SCORE_ADJ
     result = {
@@ -1062,6 +1067,7 @@ def _caddy(configuration):
         entrypoint=["/bin/sh", "-c"],
         command=["exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"],
         ports=ports,
+        oom_score_adj=PROXY_OOM_SCORE_ADJ,
         networks={
             "proxy": {"ipv4_address": configuration.runtime_network.caddy},
             "ingress": {},

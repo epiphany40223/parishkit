@@ -246,6 +246,8 @@ def test_upload_sends_the_chosen_file_as_multipart(page, component_origin):
     )
     assert len(seen) == 1
     assert seen[0].headers["content-type"].startswith("multipart/form-data")
+    # The view takes the token from this header alone (#4282).
+    assert seen[0].headers["x-csrftoken"]
 
 
 @pytest.mark.parametrize(

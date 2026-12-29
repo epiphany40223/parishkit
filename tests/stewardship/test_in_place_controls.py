@@ -1129,6 +1129,8 @@ def test_hosted_file_upload_is_in_place():
     assert "action=\"{% url 'admin:hosted_file_upload' %}#hosted-file-upload\"" in tag
     assert 'enctype="multipart/form-data"' in tag
     assert 'data-in-place-message-from="hosted-file-uploaded"' in tag
+    # Its view takes the token from the header alone (#4282).
+    assert " data-csrf-header " in tag
     # The form sits inside the panel region, which closes right after it.
     assert text.index(region) < form.start()
     assert text[form.start() :].split("</form>", 1)[1].startswith("</div>")
@@ -1139,8 +1141,13 @@ def test_hosted_file_upload_is_in_place():
     # The page's live region says its words, so it has no role (#3360).
     assert "role=" not in text[notice:].split("</div>", 1)[0]
     # The emptied form holds Upload, so the file field takes focus instead.
-    from parishkit.stewardship.accounts.hosted_file_views import UploadForm
+    from parishkit.stewardship.accounts.hosted_file_views import (
+        UploadForm,
+        upload,
+    )
+    from parishkit.stewardship.accounts.sessions import HEADER_TOKEN_ONLY
 
+    assert getattr(upload, HEADER_TOKEN_ONLY) is True
     assert "data-in-place-focus" in UploadForm().fields["file"].widget.attrs
 
 

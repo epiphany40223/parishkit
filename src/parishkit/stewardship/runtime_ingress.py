@@ -215,6 +215,24 @@ LONGEST_READ_SECONDS = 185
 # application would explain is cut off; Django's own bound,
 # DATA_UPLOAD_MAX_MEMORY_SIZE, is a plain 400 in any case.
 ORDINARY_BODY_LIMIT = "6MB"
+# A GET or HEAD has no use for a body: none of our pages or tools sends one, and a
+# browser's ``fetch`` refuses to. A little is let through for an odd client.
+READ_BODY_LIMIT = "8KB"
+# Caddy receives a form whole before web sees the request (#4282), so web never
+# waits for an ordinary form. The buffer is larger than the ordinary limit, so that no
+# ordinary body fills it: Caddy reads on until the body's end, its limit or its
+# time. Its memory grows with the bytes that arrive, to at most about twice their
+# number, and is kept until the answer is passed on. The three larger routes get
+# only their first part this way; their views check the token in the header, and the
+# role, before they read the body.
+REQUEST_BUFFER = "7MB"
+# How long one piece of an answer (32 KiB of what web sends, 64 KiB of a static file)
+# may wait for its reader. The time starts again with every piece, so a slow reader
+# still gets everything within the server's ``write`` limit for the whole answer; it
+# doesn't run while web is still preparing one. This is Caddy 2.11.9's own default,
+# written down so that another Caddy keeps it. The container test shows it with
+# shorter times.
+STALLED_READER_SECONDS = 60
 
 
 def render_caddy(configuration):
@@ -294,8 +312,10 @@ def _caddyfile(configuration, *, site, global_options, tls):
     and sends its stored bytes, with ``Vary: Accept-Encoding`` and its own
     ETag, and never compresses or decompresses anything.
     Hosted files (#346): only their upload route admits a body over 6 MB,
-    and Caddy buffers each served file so a slow phone download never holds
-    a web thread. Past campaigns (#1018): only the archive Review admits a
+    and Caddy buffers each served file, and each of the parish's images
+    (``/branding/``, #4282), so a slow phone download never holds a web
+    thread. Request bodies are buffered too, on every proxied route (see
+    ``REQUEST_BUFFER``). Past campaigns (#1018): only the archive Review admits a
     larger one still. Both limits sit above their views' own (#2435; see
     ``HOSTED_FILE_UPLOAD_LIMIT``), and a body over any limit gets Caddy's
     too-large page.
@@ -318,13 +338,17 @@ def _caddyfile(configuration, *, site, global_options, tls):
     ``file_server`` sends the stored bytes collect-static wrote, so no
     compression code runs, gzip or zstd, and nothing is decoded. A bare
     ``precompressed`` would mean ``br zstd gzip``, hence the explicit list.
+    ``request_buffers`` and ``response_buffers`` (#4282) are options of
+    ``reverse_proxy`` that copy bytes in memory; they reach none of the code
+    those entries name.
     """
     budget = configuration.runtime_budget
     upstreams = " ".join(
         configuration.runtime_network.web(index) + ":8000"
         for index in range(budget.replicas)
     )
-    transport = f"""            header_up -Forwarded
+    transport = f"""            request_buffers {REQUEST_BUFFER}
+            header_up -Forwarded
             header_up -X-Real-IP
             transport http {{
                 dial_timeout 5s
@@ -353,6 +377,7 @@ def _caddyfile(configuration, *, site, global_options, tls):
             read_header 10s
             read_body {LONGEST_READ_SECONDS}s
             write {budget.proxy_timeout_seconds}s
+            write_idle {STALLED_READER_SECONDS}s
             idle 60s
         }}
     }}
@@ -397,6 +422,10 @@ def _caddyfile(configuration, *, site, global_options, tls):
         request_body @ordinary_body {{
             max_size {ORDINARY_BODY_LIMIT}
         }}
+        @only_reads method GET HEAD
+        request_body @only_reads {{
+            max_size {READ_BODY_LIMIT}
+        }}
         handle_path /static/* {{
             header Cache-Control "no-cache"
             root * /srv/static
@@ -404,7 +433,7 @@ def _caddyfile(configuration, *, site, global_options, tls):
                 precompressed gzip
             }}
         }}
-        @hosted_file path /files/*
+        @hosted_file path /files/* /branding/*
         reverse_proxy @hosted_file {upstreams} {{
             response_buffers 11MB
 {transport}

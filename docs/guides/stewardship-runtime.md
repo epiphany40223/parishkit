@@ -259,7 +259,8 @@ next `retarget-image` and `up`, which recreate the containers.
 Application-image services likewise get `oom_score_adj: 500` on that next
 recreation, so under memory pressure the host's OOM killer takes one of them,
 not PostgreSQL; `docker inspect -f '{{.HostConfig.OomScoreAdj}}' CONTAINER`
-shows `500` for them and `0` for `postgres`, `valkey` and `caddy`.
+shows `500` for them, `600` for `caddy`, which comes back by itself within seconds,
+and `0` for `postgres` and `valkey`.
 Selected installer failures log `installer_request_failed`, using the durable
 request UUID as the correlation ID and a closed database, credential,
 configuration, filesystem or unexpected-failure category. A separate failed-pass

@@ -20,6 +20,7 @@
             read_header 10s
             read_body 185s
             write 380s
+            write_idle 60s
             idle 60s
         }
     }
@@ -68,6 +69,10 @@ parish.example {
         request_body @ordinary_body {
             max_size 6MB
         }
+        @only_reads method GET HEAD
+        request_body @only_reads {
+            max_size 8KB
+        }
         handle_path /static/* {
             header Cache-Control "no-cache"
             root * /srv/static
@@ -75,9 +80,10 @@ parish.example {
                 precompressed gzip
             }
         }
-        @hosted_file path /files/*
+        @hosted_file path /files/* /branding/*
         reverse_proxy @hosted_file 172.29.241.10:8000 {
             response_buffers 11MB
+            request_buffers 7MB
             header_up -Forwarded
             header_up -X-Real-IP
             transport http {
@@ -88,6 +94,7 @@ parish.example {
             }
         }
         reverse_proxy 172.29.241.10:8000 {
+            request_buffers 7MB
             header_up -Forwarded
             header_up -X-Real-IP
             transport http {
