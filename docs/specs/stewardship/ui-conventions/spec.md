@@ -3831,7 +3831,7 @@ wrong, and opening the page again is all that is needed. **Shared code.**
 | Cause | Heading | Notice | Admin next step | Family next step |
 |---|---|---|---|---|
 | Out of date: from this site, with a missing or an old token | This page is out of date | Nothing was done, and anything you typed in the form was not saved. This can happen when you sign in again in another tab or window after you open a page. | Open the page again, then try again. | If your form is open in another tab or window, continue there. If not, go to the sign-in page to start again. |
-| No cookie: from this site, but the browser sent no CSRF cookie | This website needs cookies | Nothing was done, and anything you typed in the form was not saved. Your browser did not send a cookie that this website needs. | Make sure your browser settings allow cookies for this website, then open the page again. | Make sure your browser settings allow cookies for this website, then go to the sign-in page to start again. |
+| No cookie: from this site, but the browser sent no CSRF cookie | This website needs cookies | Nothing was done, and anything you typed in the form was not saved. Your browser did not send a cookie that this website needs. | Make sure your browser settings allow cookies for this website, then open the page again. | If you opened this page from an email app, open it in your phone's own browser and enter your Family code there. Otherwise, allow cookies for this website, then go to the sign-in page to start again. |
 | Any other, or not certain | Request not accepted | Nothing was done. This request could not be accepted. | Use the button below to continue. | Go to the sign-in page to continue. |
 
 - **The check is unchanged.** It refuses before any view runs, with HTTP
@@ -3849,7 +3849,9 @@ wrong, and opening the page again is all that is needed. **Shared code.**
 - **A missing cookie** may be blocked or only cleared while the page was
   open, so the words claim neither. A browser that blocks cookies gets this
   page at every try, the sign-in forms of both portals included, so each
-  time it names the cause and the setting to change.
+  time it names the cause and the setting to change (the Family's page
+  first sends a mail app's reader to the phone's own browser,
+  [#4286](https://github.com/epiphany40223/parishkit/issues/4286)).
 - **A Family with a newer form open** is told to continue there first:
   signing in again from the old tab would end that form and clear its
   unsent answers.
