@@ -30,8 +30,8 @@ from .quality_sharding import (
 # 50 minutes for all of one job's partitions together; a job's tests should
 # take about 22 to 25 on an ordinary runner (a Firefox quarter, or a
 # Chromium and WebKit ninth, #3334, #3359). A pull request's Chromium sixths
-# run three side by side, so each may use all of it (#4090, #4231): 13 to 19
-# minutes alone, so at most 27 if sharing the runner costs 1.4 times that.
+# run three side by side, so each may use all of it (#4090, #4231): 14 to 17
+# minutes alone, so at most 24 if sharing the runner costs 1.4 times that.
 # When a job's tests near 30, split the engines further
 # (quality_sharding.BROWSER_JOBS or BROWSER_PR_JOBS) rather than raising
 # this. Setup usually takes 1 to 2 minutes, so this leaves 10 minutes of the 60-minute

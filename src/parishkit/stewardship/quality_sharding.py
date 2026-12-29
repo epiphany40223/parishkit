@@ -24,10 +24,10 @@ MAX_BROWSER_PARTITIONS = 12
 # engine's partitions to appear exactly once. Firefox runs in quarters,
 # alone in each of its four jobs (#2051), and WebKit and Chromium in ninths,
 # paired one ninth of each per job (#3359; eighths since #3334, sevenths
-# since #2051). Replayed on the run the hints below were fitted to, the
-# paired ninths take 1,350 to 1,510 s of tests, 45 to 50% of the budget
-# (quality_browser.JOB_SECONDS), where eighths took up to 1,760 s (59%), and
-# the Firefox quarters 1,300 to 1,410 s (43 to 47%).
+# since #2051). Replayed on full run 52487862713, the paired ninths take
+# 1,740 to 2,010 s of tests, 58 to 67% of the budget
+# (quality_browser.JOB_SECONDS), and the Firefox quarters 2,140 to 2,330 s
+# (71 to 78%).
 # WebKit, the slowest engine, runs last in its job so it inherits whatever
 # time Chromium leaves of its reserved share (quality_browser.partition_limit,
 # #1112). When a job's tests near 60% of the budget again, refit the hints
@@ -57,7 +57,7 @@ BROWSER_JOBS = (
 # one shows within a day. Chromium alone runs in sixths, three side by side in
 # each job (#4231; two since #4090): one pytest process drives one page at a
 # time and leaves most of a runner's four CPUs idle. Chromium's suite is about
-# 5,650 s in full run 52487862713; replayed on it, a sixth takes 790 to 1,140 s
+# 5,650 s in full run 52487862713; replayed on it, a sixth takes 860 to 1,000 s
 # alone. docs/guides/stewardship-browser-ci.md ("Partitions side by side") says
 # how to measure what sharing the runner costs, and when to go back to two on
 # each of three runners. The label below asks a pull request's run for every
@@ -91,76 +91,88 @@ def browser_job_engines(jobs):
 
 
 # Scheduling hints only, fitted by quality_browser_hints to the per-test
-# CI_PROGRESS seconds of every browser job of full CI run 50236742026
-# (every engine, after #3380 shortened test_system_health.py's and
-# test_campaign_stepper.py's waits and #3374 made the test databases
-# cheaper; #3359). docs/guides/stewardship-browser-ci.md says how to refit.
+# CI_PROGRESS seconds of every browser job of the three newest green full
+# runs of December 27 to 29, 2026 (52058745285, 52236828448 and 52448820152,
+# each test's median; #4235). The last was green at its third attempt; the
+# failed ones are in the medians too.
+# docs/guides/stewardship-browser-ci.md says how to refit.
 # A test file costs its engine's fixed seconds (opening pages and module
 # fixtures) plus its per-case seconds for each case, plus any
 # BROWSER_FILE_EXTRA_SECONDS: fixed waits in that file that cost about the
-# same on every engine. Replayed on that run, every partition's estimate
-# falls within about 12% of its seconds. Hints never select or exclude a
+# same on every engine. Hints never select or exclude a
 # test; they only balance whole files (which keeps module-scoped fixtures
 # together) across an engine's partitions, and give each partition's logged
 # estimate.
 BROWSER_ENGINE_SECONDS = {
     # engine: (seconds per file, seconds per case)
-    "chromium": (2, 0.35),
-    "firefox": (2, 0.58),
-    "webkit": (3, 0.96),
+    "chromium": (2, 0.31),
+    "firefox": (3, 0.64),
+    "webkit": (3, 0.87),
 }
 BROWSER_FILE_EXTRA_SECONDS = {
-    "test_export_in_place.py": 74,
-    "test_one_step_indicator.py": 66,
-    "test_help_panel_component.py": 48,
-    "test_live_status_in_place.py": 40,
+    "test_go_live_prepare.py": 110,
+    "test_export_in_place.py": 89,
+    "test_one_step_indicator.py": 78,
+    "test_go_live_check_clear.py": 63,
+    "test_send_progress.py": 57,
+    "test_help_panel_component.py": 53,
+    "test_family_cannot_participate.py": 48,
+    "test_campaign_comparison.py": 45,
+    "test_updates_page.py": 40,
     "test_participation_in_place.py": 39,
-    "test_campaign_comparison.py": 38,
-    "test_send_progress.py": 37,
-    "test_system_health_clear_halt.py": 34,
+    "test_live_status_in_place.py": 39,
+    "test_change_waits.py": 33,
+    "test_campaign_stepper.py": 32,
     "test_refresh_stage_boxes.py": 32,
-    "test_family_ministry_card.py": 31,
-    "test_family_member_pages.py": 24,
-    "test_option_pages.py": 24,
-    "test_admin_stepper_row.py": 23,
-    "test_acknowledgment_hints.py": 22,
-    "test_financial_report.py": 21,
-    "test_content_pages.py": 19,
-    "test_editor_replacing.py": 19,
-    "test_refresh_schedule_editor.py": 19,
-    "test_schedule_calendar.py": 19,
-    "test_family_review_changes.py": 18,
-    "test_go_live_prepare.py": 18,
-    "test_leader_import_then_email.py": 18,
-    "test_system_health.py": 18,
-    "test_chart_scheme.py": 18,
-    "test_acknowledge_in_place.py": 16,
+    "test_admin_stepper_row.py": 31,
+    "test_system_health_clear_halt.py": 31,
+    "test_editor_gates.py": 28,
+    "test_system_health.py": 28,
+    "test_shared_tiles_cards.py": 26,
+    "test_acknowledgment_gating.py": 24,
+    "test_acknowledgment_hints.py": 24,
+    "test_admin_menu.py": 24,
+    "test_acknowledge_in_place.py": 23,
+    "test_system_health_page.py": 22,
+    "test_leader_import_then_email.py": 21,
+    "test_report_email_editor.py": 21,
+    "test_family_review_changes.py": 19,
+    "test_financial_report.py": 19,
+    "test_chart_scheme.py": 19,
+    "test_campaign_suggested_schedules.py": 18,
+    "test_refresh_schedule_editor.py": 18,
+    "test_family_member_pages.py": 18,
+    "test_schedule_calendar.py": 17,
+    "test_share_options_preview.py": 17,
+    "test_family_ministry_card.py": 17,
+    "test_editor_replacing.py": 17,
+    "test_go_live_pages.py": 17,
     "test_family_reads_alike.py": 16,
     "test_report_workspace.py": 16,
-    "test_acknowledgment_gating.py": 15,
-    "test_review_worklist_compact.py": 15,
-    "test_editor_gates.py": 14,
-    "test_mail_pages.py": 14,
-    "test_refusal_focus.py": 14,
-    "test_schedule_list.py": 14,
+    "test_census_worklist.py": 16,
+    "test_ministries_live_notice.py": 15,
+    "test_schedule_fields.py": 15,
+    "test_family_test_in_place.py": 15,
+    "test_toggletip_component.py": 14,
+    "test_content_pages.py": 14,
     "test_send_count_notice.py": 14,
-    "test_campaign_stepper.py": 14,
+    "test_share_options_table.py": 14,
     "test_family_acceptance.py": 14,
-    "test_ministries_live_notice.py": 14,
-    "test_family_financial.py": 14,
-    "test_source_form.py": 14,
-    "test_toggletip_component.py": 13,
-    "test_schedule_fields.py": 13,
-    "test_share_options_preview.py": 12,
+    "test_schedule_list.py": 14,
+    "test_admin_fit_narrow.py": 13,
+    "test_page_help.py": 13,
+    "test_refusal_focus.py": 12,
+    "test_signed_out_page.py": 12,
+    "test_users_tabs.py": 12,
+    "test_review_worklist_compact.py": 12,
     "test_editor_images.py": 11,
-    "test_home_getting_started.py": 11,
-    "test_editor_layout.py": 11,
-    "test_report_figures.py": 11,
     "test_setup_source_check.py": 11,
-    "test_admin_javascript_gate.py": 11,
-    "test_family_test_in_place.py": 10,
-    "test_refusal_levels_in_place.py": 10,
-    "test_share_options_table.py": 10,
+    "test_dialog_refusal_levels.py": 11,
+    "test_review_wizard.py": 11,
+    "test_home_getting_started.py": 11,
+    "test_report_figures.py": 10,
+    "test_editor_layout.py": 10,
+    "test_find_family.py": 10,
 }
 
 
