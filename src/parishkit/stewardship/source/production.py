@@ -43,7 +43,7 @@ from .outcomes import scope_fingerprint
 from .refresh_models import SourceRefreshTick, SourceSlotDecision
 from .requests import TASK_TYPE, _organization, _receipt, _window, request_refresh
 from .send_hold import daytime_held
-from .superseding import cancel_superseded_refresh
+from .superseding import cancel_superseded_refresh, refresh_to_repeat
 
 
 class SourceProducer:
@@ -171,7 +171,8 @@ def _ticked(settings):
     catch-up always goes to the locked pass. For a schedule that skips
     refreshes around Family emails, the locked pass may also record a
     decision for an older due slot (``_decide``); when one may be recorded
-    (``_may_decide``) this returns None too. Anything it cannot compute (no
+    (``_may_decide``) this returns None too, and when a draft's data is to be
+    asked for again (``refresh_to_repeat``, #4198). Anything it cannot compute (no
     applied configuration, an unconfigured organization, a missing row or an
     invalid window) returns None, so the locked pass decides as before.
     """
@@ -184,7 +185,8 @@ def _ticked(settings):
         return None
     scope = WorkScope(runtime, campaign, None)
     try:
-        cadence = _cadence(scope, _organization(scope), database_now())
+        organization = _organization(scope)
+        cadence = _cadence(scope, organization, database_now())
         catch_up = _catch_up(_catch_up_at(), cadence.timezone, cadence.fingerprint)
     except (PermissionError, ValueError, ObjectDoesNotExist):
         return None
@@ -203,6 +205,8 @@ def _ticked(settings):
     if any(slot.slot_key not in ticks for slot in slots):
         return None
     if skips_around_emails(cadence.settings) and _may_decide(cadence):
+        return None
+    if refresh_to_repeat(scope, organization, cadence.window.digest) is not None:
         return None
     return tuple(_receipt(ticks[slot.slot_key].command) for slot in slots)
 
@@ -268,7 +272,11 @@ def produce_refreshes(guard, *, skipped=None, refused=None, settings=None):
     The scheduler retains its pinned session throughout. Restore/purge and absent
     configuration are holds, not consumed slots. Each cadence command and its
     provenance commit atomically; a lost insertion hint is recovered by the
-    ordinary Task scanner. Existing slots never retry terminal work implicitly.
+    ordinary Task scanner. Existing slots never retry terminal work implicitly:
+    only a draft that needs data again which another scope's refresh cancelled or
+    replaced gets one more request for it (``refresh_to_repeat``, #4198), once
+    every current slot has its tick and while nothing holds refreshes. It has no
+    slot, so it has no tick either.
 
     While a go-live attempt holds refreshes (#462), every not yet created
     slot is held the same way and logs
@@ -386,6 +394,16 @@ def produce_refreshes(guard, *, skipped=None, refused=None, settings=None):
                 waiting=waiting,
             )
             slots = (*slots, *extra)
+
+        def authorize(current):
+            """Recheck exact applied inputs while retaining the same work order."""
+            return (
+                current.runtime.active_configuration_id
+                == scope.runtime.active_configuration_id
+                and _organization(current) == organization
+                and _window(current).digest == window.digest
+            )
+
         for slot in slots:
             guard.check()
             previous = (
@@ -419,15 +437,6 @@ def produce_refreshes(guard, *, skipped=None, refused=None, settings=None):
                 waiting.add(slot.slot_key)
                 continue
 
-            def authorize(current):
-                """Recheck exact applied inputs while retaining the same work order."""
-                return (
-                    current.runtime.active_configuration_id
-                    == scope.runtime.active_configuration_id
-                    and _organization(current) == organization
-                    and _window(current).digest == window.digest
-                )
-
             def create(slot=slot, authorize=authorize):
                 """Request the slot's refresh and record its tick."""
                 receipt = request_refresh(
@@ -459,6 +468,19 @@ def produce_refreshes(guard, *, skipped=None, refused=None, settings=None):
                 rejected.add(slot.slot_key)
             else:
                 result.append(receipt)
+        if len(result) == len(slots) and not (go_live or held):
+            again = refresh_to_repeat(scope, organization, window.digest)
+            if again is not None:
+                guard.check()
+                result.append(
+                    request_refresh(
+                        command_id=again,
+                        cause="initial",
+                        actor_id=None,
+                        correlation_id=again,
+                        authorize=authorize,
+                    )
+                )
         guard.check()
     if skipped is not None:
         # Only the current slots can be skipped again; forget older ones.
