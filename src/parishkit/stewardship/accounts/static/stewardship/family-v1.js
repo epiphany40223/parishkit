@@ -78,7 +78,18 @@
     if (!shown) return;
     const words = kind && screenTitle.dataset[kind + "Text"];
     if (words) screenTitle.textContent = words;
+    nameTab(screenTitle.textContent);
     focusTop(screenTitle);
+  }
+  // The page's own title: the campaign's name, which stays in the tab's.
+  const CAMPAIGN = document.title;
+  function nameTab(heading) {
+    // Name the browser's tab for the page shown: its heading, then the campaign
+    // (#4229). Never a person's name, which the browser would keep in the
+    // history of a computer that others may use. Written once the present code
+    // is done: a page is drawn before it gets its own place in the history, and
+    // the place being left must keep its title.
+    queueMicrotask(() => { document.title = heading + " · " + CAMPAIGN; });
   }
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
@@ -831,7 +842,11 @@
         const label = group ? input.querySelector(":scope > legend") ||
           document.getElementById(input.getAttribute("aria-labelledby") || "") :
           document.querySelector('label[for="' + input.id + '"]');
-        const link = node("a", (shownText(label) || "Field") + ": " + text, item, {href: "#" + input.id});
+        // A Member's field is named with its person, since another may have the
+        // same one refused (#4229).
+        const whose = match && document.getElementById("member-section-" + match[1]);
+        const link = node("a", (whose ? sectionName(whose) + ": " : "") + (shownText(label) || "Field") + ": " + text,
+          item, {href: "#" + input.id});
         link.addEventListener("click", (event) => {
           // Look the field up again: an address region's id moves to the
           // control for the country now chosen (#1777).
@@ -2710,7 +2725,8 @@
     // Its summary card comes first (#3090), as on a Member's page, and Change
     // details shows the panels. The section has no name of its own: the
     // page's region is already "Family information", and a second region of
-    // that name inside it would be announced twice.
+    // that name inside it would be announced twice. So Review's Edit focuses
+    // the page's heading, not this (editControl).
     const section = node("section", null, editor, {id: "household-section", tabindex: "-1"});
     const card = summaryCard(HOUSEHOLD, section, {paint: householdFacts});
     const validators = [];
@@ -3014,6 +3030,7 @@
     actions.querySelector("[data-page-next]").hidden = index === pages.length - 1;
     actions.querySelector("[data-page-review]").hidden = index !== pages.length - 1;
     if (push) pushPage({familyPage: page.key}, "");
+    nameTab(page.key.startsWith("member-") ? "Household member" : page.title);
     if (focus) focusTop(page.element.querySelector("h1"));
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
@@ -3485,7 +3502,12 @@
     asWritten(node("span", " " + label, button, {class: "visually-hidden"}), named);
     button.addEventListener("click", () => {
       if (busy || finished) return;
-      edit(target);
+      // Family information's section has no name to hear, so its page opens as
+      // Next opens it, with focus on its heading (#4229).
+      if (target === "household-section") {
+        currentPage = HOUSEHOLD;
+        edit();
+      } else edit(target);
       pushPage({familyPage: currentPage}, "");
     });
   }
@@ -3811,6 +3833,7 @@
     stepText(step, pages.length + 1, pages.length + 1, "Review and submit");
     visited.add("review");
     paintTrack("review");
+    nameTab("Review and submit");
     focusTop(node("h1", "Review and submit", root, {tabindex: "-1", class: "fam-subject"}));
     if (history.state?.familyPage !== "review") pushPage({familyPage: "review"}, "");
     const payload = submittedAnswers();
@@ -3965,6 +3988,7 @@
           // are no live region, so they are heard once.
           describe(thanks, [...root.querySelectorAll(":scope > .family-thanks .notice-body")].map(
             (words, index) => words.id = "family-thanks-" + index));
+          nameTab(thanks.textContent);
           focusTop(thanks);
         } else if (finished) {
           expired();

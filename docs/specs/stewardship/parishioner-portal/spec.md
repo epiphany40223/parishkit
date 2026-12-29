@@ -560,6 +560,10 @@ maintenance, is a warning
 as a refused field's does, so it is in view at the top of the page however far
 down Submit was pressed
 ([#3317](https://github.com/epiphany40223/parishkit/issues/3317)).
+The message for refused fields links to each, named by its label and, for a
+Member's, first by the person ("Alex Sample: Email address (optional): …"), since
+two Members can have the same field refused
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
@@ -619,6 +623,13 @@ step bar, and takes focus when the page opens; the header names the parish and,
 beneath it, the campaign
 ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)). Browser
 history cannot resubmit or expose a completed form.
+
+The browser tab's title starts with that heading, then the campaign's title
+("Review and submit · Stewardship 2027"), also on the thank-you page, the
+session-ended screen and those without a form
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). On a Member's page
+it says "Household member", never the name: the browser keeps titles in its
+history, and others may use the computer.
 
 A Member is called by first and last name. When two listed Members have the
 same one when the form opens, their page titles, step-bar names, Review panels and the notes about
@@ -1816,7 +1827,10 @@ stand in their page's section, or in one of their own. Each is a panel with, in 
 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
-   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). Where
+   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). It puts the
+   focus on the section or field it is named for; Family information, whose
+   section has no name of its own, opens at its page's heading, as Next opens it
+   ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). Where
    the name's longest word does not fit beside it, as with larger text on a
    phone, Edit goes under the name, still at the row's end, so a word breaks
    only where it is wider than the card
