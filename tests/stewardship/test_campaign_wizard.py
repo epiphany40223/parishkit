@@ -75,9 +75,9 @@ def test_the_invitation_to_test_is_the_one_its_schedule_sends(scheduled, expecte
     }
     version = SimpleNamespace(canonical_document={"sections": sections})
     configuration = SimpleNamespace(active_configuration=version)
-    assert wizard.invitation_revision(configuration, CAMPAIGN) == UUID(expected)
+    assert wizard.invitation_to_test(configuration, CAMPAIGN) == UUID(expected)
     sections["content"] = []
-    assert wizard.invitation_revision(configuration, CAMPAIGN) is None
+    assert wizard.invitation_to_test(configuration, CAMPAIGN) is None
 
 
 def test_steps_are_the_campaign_pages_under_their_own_names():
@@ -677,7 +677,7 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
     images' refused upload, drawing Campaign images again, saves directly
     with that page's own save form (PR 4c).
     """
-    monkeypatch.setattr(wizard, "invitation_revision", lambda *_: None)
+    monkeypatch.setattr(wizard, "invitation_to_test", lambda *_: None)
     monkeypatch.setattr(
         wizard, "progress", lambda *_: wizard.Progress(done=frozenset({"settings"}))
     )

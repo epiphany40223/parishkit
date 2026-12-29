@@ -611,7 +611,7 @@ def resume(wizard):
     )
 
 
-def invitation_revision(configuration, campaign_id):
+def invitation_to_test(configuration, campaign_id):
     """The initial invitation's current revision (its record id), or None.
 
     Preview and test email for this revision is the stepper's test step, as
@@ -1084,7 +1084,7 @@ def for_request(match, campaign, configuration, *, parent=None):
     financial = _financial(campaign)
     if current == "share_options" and not financial:
         return None
-    revision = invitation_revision(configuration, campaign.pk)
+    revision = invitation_to_test(configuration, campaign.pk)
     if current == "mail_test" and str(match.kwargs.get("revision_id")) != str(revision):
         return None
     sub = name in SUBPAGES
@@ -1192,7 +1192,7 @@ def current_wizard(configuration, *, revision=_UNREAD):
     ):
         return None
     if revision is _UNREAD:
-        revision = invitation_revision(configuration, campaign.pk)
+        revision = invitation_to_test(configuration, campaign.pk)
     read = progress(campaign, configuration.active_configuration)
     return build(
         _financial(campaign),
@@ -1294,7 +1294,7 @@ def record_review(store, actor_id, step, item=""):
                 campaign_id=campaign.pk,
                 context={"outcome": Outcome.SUCCEEDED},
             )
-        revision = invitation_revision(configuration, campaign.pk)
+        revision = invitation_to_test(configuration, campaign.pk)
         wizard = build(
             _financial(campaign),
             step,
@@ -1466,7 +1466,7 @@ def continue_for(receipt, *, tab=None):
             )
             return StatusLink(url, step.label, back=True)
     order = [page.key for page in PAGES]
-    revision = invitation_revision(configuration, campaign.pk)
+    revision = invitation_to_test(configuration, campaign.pk)
     upcoming = build(
         _financial(campaign),
         max(keys, key=order.index),
