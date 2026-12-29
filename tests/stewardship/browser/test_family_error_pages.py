@@ -17,7 +17,7 @@ in ``tests/stewardship/test_web_error_pages.py``.
 import pytest
 from shared_ui.components import notice_problems
 
-from .family_error_components import FORMS, NEUTRAL, PAGES
+from .family_error_components import FORMS, INTERNAL, NEUTRAL, PAGES
 from .keyboard import tab_to_next
 from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of
@@ -30,6 +30,7 @@ pytestmark = pytest.mark.parametrize(
 
 HEADINGS = {path: title for path, (_code, _status, title) in PAGES.items()}
 HEADINGS[NEUTRAL] = "Page not found"
+HEADINGS[INTERNAL] = "Something went wrong"
 HEADINGS |= {path: title for path, (_cause, title) in FORMS.items()}
 # A notice's four border widths and styles, as drawn.
 BORDERS = """(el) => { const style = getComputedStyle(el);
@@ -78,7 +79,7 @@ def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, pa
     full-width sign-in button, a comfortable target at 320 px."""
     open_page(page, component_origin, path, 320)
     brand = page.locator("header.site-header .brand")
-    expected = "Parish campaign" if path == NEUTRAL else "Sample Parish"
+    expected = "Parish campaign" if path in {NEUTRAL, INTERNAL} else "Sample Parish"
     assert brand.inner_text().strip() == expected
     notices = page.locator("main .notice")
     assert notices.count() == 1
@@ -99,8 +100,8 @@ def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, pa
     )
     assert abs(box["x"] - main[0]) <= 1 and abs(box["x"] + box["width"] - main[1]) <= 1
     assert box["height"] >= 44, box
-    # The parish's contact text, on the branded denial alone.
-    contact = page.locator("main .content-block").count()
+    # The line with the parish's number, on the denial alone (#4293).
+    contact = page.get_by_text("call the parish office at +1 (202) 555-0100.").count()
     assert contact == (1 if path == "/family-error-denied" else 0)
 
 

@@ -34,21 +34,39 @@ category, never a reason within it. The kinds and their callers:
 | `link` | This secure Family link cannot be found or used. | `/access/<token>`, 403 |
 | `busy_link` | Many people are signing in at once. Wait a few seconds, then choose Try again. | `/access/<token>`, 429 with a wait of at most 5 seconds ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)) |
 | `wrong_codes` | Too many wrong codes were entered from this network, perhaps by other people. We didn't check your code. Then, under the notice: Wait ten minutes, then try again. If you got an invitation email, try the personal link in it now. | Manual code entry, 429 before the code is read ([#3753](https://github.com/epiphany40223/parishkit/issues/3753)) |
-| `unavailable` | Sign-in is temporarily unavailable. Please try again later. | Any other Family 429; any 503, Family or Admin |
+| `unchecked` | Sign-in is temporarily unavailable, so we couldn't check your code. Then, under the notice: Wait a few minutes, then try again. While only the limiter is away: If you got an invitation email, try the personal link in it now. | Manual code entry, 503 ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)) |
+| `unchecked_link` | Sign-in is temporarily unavailable, so we couldn't check your link. Then, under the notice: Wait a few minutes, then open the link in your email again. | `/access/<token>`, 503 ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)) |
+| `unavailable` | Sign-in is temporarily unavailable. Please try again later. | Any other Family 429; any other 503, Family or Admin |
 | `no_access` | You signed in with Google as the verified address, but that address doesn't have access to the Administration portal. | Admin sign-in refused by policy after Google verified the address, 403 |
 | `unfinished` | Signing in with Google didn't complete. | Other Admin sign-in refusals (cancelled, provider error, used or expired state, local test link), 403 |
 | `busy` | Sign-in is busy right now. Wait a few seconds, then try again. | Admin 429 with a wait of at most 5 seconds ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)) |
 | `rate_limited` | Too many sign-in attempts. Wait ten minutes, then try again. (Fifteen once Google has verified the account.) | Any other Admin 429 |
 | default | Sign-in is unavailable. Please try again. | Admin refusals such as report views for a reader without a current session (a signed-in reader's page load gets the [signed-in refusal page](../specs/stewardship/ui-conventions/spec.md#pages-the-role-may-not-open), #2165, and a signed-in reader's script its typed `denied` JSON, #2172); Family fetch 400/403 |
 
+- On the phone, a Family reads out the heading first, and three rows share
+  "Sign-in temporarily unavailable". The sentence under it tells them apart:
+  "so we couldn't check your code" (or "your link") is an outage. "Please try
+  again later" with the parish's own text below it is a wrong code tried too
+  often; with the line to call the office it is an outage that the sign-in page
+  or the form met.
 - Family `denied()` maps any 429 or 503 to `unavailable`, except the
   `wrong_codes` its caller names: manual entry's first limiter check, for a
-  network whose wrong-code allowance is spent (#3753). `unavailable` covers
-  the wrong code that reaches either limit, Open form's hand-off,
-  and the outage handlers of code entry, link exchange, the portal shell,
+  network whose wrong-code allowance is spent (#3753), and `unchecked` and
+  `unchecked_link`, which `outage()` chooses for a posted code and an opened
+  link (#4293). `unavailable`
+  covers the wrong code that reaches either limit, Open form's hand-off,
+  and the outage handlers of the opened sign-in page, the portal shell,
   keepalive and presence.
+- The parish's access-denied text asks to check the code, so `denied()` adds
+  it only under a code or link that was looked up: `code`, `link`, and the
+  wrong code that reaches a limit. The page for paused codes, and an outage's
+  page that a Family sees, have the fixed line "If it
+  keeps happening, call the parish office at +1 (202) 555-0100.", with the
+  parish's own number, or without one when it can't be read (#4293). Open
+  form's hand-off, which Staff see, has neither.
 - The `/access/` outage gate in the authentication middleware, and the
-  access-gate outage path on Family routes, use `unavailable`. The
+  access-gate outage path on Family routes, use `outage()` too, without
+  looking up the number. The
   middleware's `/access/` rate limit uses `busy_link` when it ends within
   seconds and the address has a link's shape (#3802), otherwise
   `unavailable`.
@@ -89,14 +107,14 @@ campaign-ended page that `/` shows, still byte-identical across credentials
 (see
 [after the campaign ends](../specs/stewardship/parishioner-portal/spec.md#after-the-campaign-ends)). Status
 codes, `Retry-After`, `Cache-Control: no-store` and limiter accounting are
-unchanged, and so is the optional access-denied help, except that after
-close the ended page's "After the campaign" content takes its place.
+unchanged. After close the ended page's "After the campaign" content takes the
+place of the optional access-denied help.
 
 Since #2597 the `code` and `link` pages show the parish's name and logo in
 the header, as the sign-in page does. The neutral header was a side effect of
 rendering the page without the request. The outage and rate-limit pages keep
-that header: they make no header lookup, though their optional access-denied
-help still reads the configuration.
+that header: they make no header lookup, though the parish's text or phone
+number on them still reads the configuration.
 
 ## Focused validation
 
@@ -111,9 +129,10 @@ help still reads the configuration.
 - PostgreSQL, Family authentication: unknown, malformed, Production-in-Testing
   and inactive codes each return 403 with one identical code
   page and no session; an unknown link and a link invalidated with its
-  rehearsal return 403 with one identical link page; the pair-limit 429, a
-  repeat 429 and a limiter outage 503 render one identical
-  temporary-unavailability page with no private diagnostic.
+  rehearsal return 403 with one identical link page; the pair-limit 429 and a
+  repeat 429 render one identical temporary-unavailability page, and a limiter
+  outage 503 one identical `unchecked` page for a right and a wrong code, with
+  no private diagnostic, while the link that it suggests signs in.
 - PostgreSQL, wrong codes from one network (#3753): once the allowance is
   spent, a right, a wrong and a malformed code get one identical 429 page and
   no session, while the emailed link, and the right code from another

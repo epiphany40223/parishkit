@@ -87,8 +87,9 @@ def test_optional_help_sql_failure_preserves_session_revocation(
     assert denied.status_code == 403
     assert denied["Cache-Control"] == "no-store"
     assert b"division by zero" not in denied.content
-    # The closed campaign's own words fail first, so the answer is general.
-    assert calls == ["post_end", "access_denied"]
+    # The closed campaign's own words fail, so the answer is general; nobody
+    # sees its page, which reads no parish text (#4293).
+    assert calls == ["post_end"]
     assert FamilySession.objects.get().revoked_at is not None
     assert (
         AuditEvent.objects.filter(event_type="family_session_ended").count()

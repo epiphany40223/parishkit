@@ -86,5 +86,8 @@ def test_the_family_page_without_javascript_names_no_browser_versions():
     """Its advice is to turn JavaScript on and reload (#3780)."""
     text = (TEMPLATES / "family.html").read_text(encoding="utf-8")
     said = text[text.index("<noscript>") : text.index("</noscript>")]
-    assert "enable JavaScript" in said
+    assert (
+        "This form needs JavaScript. Turn it on in your browser’s settings, then "
+        "reload this page."
+    ) in said
     assert "version" not in said

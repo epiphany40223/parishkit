@@ -162,7 +162,7 @@ def test_delete_asks_then_redraws_the_library_in_place(
     delete.click()
     visible(dialog(page))
     assert dialog(page).locator("h2").inner_text() == "Delete parish-picnic?"
-    assert "no longer available" in dialog(page).inner_text()
+    assert "isn't available" in dialog(page).inner_text()
     assert page.evaluate("document.activeElement.textContent.trim()") == "Cancel"
     assert axe_violations(page, axe_source) == []
     dialog(page).get_by_role("button", name="Cancel").click()

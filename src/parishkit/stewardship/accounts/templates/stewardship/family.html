@@ -52,7 +52,7 @@
   when it has one, and not for Staff in an Open form session, who are the
   parish office.{% endcomment %}
   {% if parish_phone and not assisted %}{% blocktranslate with number=parish_phone|phone asvar call_office %}Or call the parish office at {{ number }}, and they can fill in the form with you.{% endblocktranslate %}{% endif %}
-  <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in your browser’s settings, then reload this page." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div></noscript>
+  <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "This form needs JavaScript. Turn it on in your browser’s settings, then reload this page." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
   screens, with the words for each (#3086, the parishioner-portal spec), and

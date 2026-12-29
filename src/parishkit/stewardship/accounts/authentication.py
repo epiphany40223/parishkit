@@ -334,7 +334,11 @@ class AuthLimitMiddleware:
                     link_address=request.get_full_path() if link else "",
                 )
         except LimiterUnavailable:
-            return denial(status=503, retry=5, admin=admin)
+            if access:
+                from .family_authentication import outage
+
+                return outage(request, office_phone="")
+            return denial(status=503, retry=5)
         return self.get_response(request)
 
 

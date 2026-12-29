@@ -9679,7 +9679,10 @@ Google round trip happened: a compromised web process could present one.
 **The Restore review page.** During a review the access gate sends an
 Administrator to the Restore review page (`/admin/maintenance`); Staff and
 Ministry leaders see a plain "The site is being restored" notice, and Families
-the neutral maintenance page.
+a neutral page: "The parish is working on this site. Please try again
+later." It doesn't say that submitted answers are safe, since those sent after
+the backup may be missing
+([#4293](https://github.com/epiphany40223/parishkit/issues/4293)).
 
 The page begins with what is to be done, naming **Release the site**: find and
 decide on the emails that may have gone out, then release; or only the

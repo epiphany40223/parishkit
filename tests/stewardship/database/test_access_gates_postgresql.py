@@ -187,7 +187,9 @@ def test_current_marker_changes_and_invalid_marker_results_fail_closed(
     for path in ("/", "/family/", "/access/opaque"):
         response = Client().get(path)
         assert response.status_code == 503 and response["Retry-After"] == "5"
-        assert b"Sign-in is temporarily unavailable." in response.content
+        # An opened link was not checked, so its page says so (#4293).
+        words = b", so we couldn't check your link." if "access" in path else b"."
+        assert b"Sign-in is temporarily unavailable" + words in response.content
         assert b"synthetic-private-value" not in response.content
 
 

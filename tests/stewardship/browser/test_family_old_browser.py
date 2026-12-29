@@ -148,7 +148,7 @@ def test_without_javascript_the_page_says_whom_to_call(
         # Playwright's text search passes over a noscript, though it is drawn.
         words = page.locator("noscript .notice-body p")
         expect(words).to_have_count(2)
-        for line, text in enumerate(("enable JavaScript", CALL)):
+        for line, text in enumerate(("needs JavaScript", CALL)):
             expect(words.nth(line)).to_be_visible()
             assert text in words.nth(line).inner_text()
         expect(page.locator("#family-not-loaded")).to_be_hidden()

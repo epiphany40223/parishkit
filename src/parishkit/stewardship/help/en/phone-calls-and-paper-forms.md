@@ -50,11 +50,16 @@ If you aren't sure, send the code only to an email address or phone number under
   use the code and this portal's address, not the link.
 - **"Why do you have my data?", or a question about privacy:** it comes from the
   parish's own membership records in ParishSoft. The Privacy policy says what the
-  site uses and who sees it: its link is at the foot of the form's pages. If they
-  want something removed, promise nothing yet, and ask an Administrator.
+  site uses and who sees it: its link is at the foot of the sign-in page and
+  the Thank You page. If they want something removed, promise nothing yet, and
+  ask an Administrator.
 - **"My code doesn't work":** read it out again. It has eight letters, never I,
   L or O. If the page says that codes are paused, the code is fine:
   [what to do then](help:families-and-codes#paused).
+- **"It asks me for a code":** they are in another browser, or came back after
+  a break. If the form is still open in the email app, tell them to go on
+  there: what they typed is not in this browser. If not, they type the code,
+  or tap the button in the email again.
 - **"It says my browser is too old", or asks for JavaScript:** choose **Open
   form** and fill in the form together.
 - **"Did you get my answers?":** look at Submitted on the Timeline. If it says

@@ -313,7 +313,14 @@ def test_a_browser_that_blocks_cookies_is_told_so(
         body = refused.content.decode()
         assert refused.status_code == 403 and not refused.cookies
         assert "<h1>This website needs cookies</h1>" in body
-        assert "Make sure your browser settings allow cookies" in body
+        # Only the Family's page first sends a mail app's reader to the
+        # phone's own browser (#4286).
+        advice = (
+            "If you opened this page from an email app"
+            if cookie == "pk_family_csrf"
+            else "Make sure your browser settings allow cookies"
+        )
+        assert advice in body
         assert re.search(f'<a [^>]*href="{address}"[^>]*>{label}</a>', body)
     assert not FamilySession.objects.exists()
 

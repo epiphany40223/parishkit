@@ -4,7 +4,7 @@ Anyone with a file's link can open it: no sign-in, no listing, and the query
 string is ignored so mail programs' link rewriting still works. Documents
 download (``attachment``) and images show inline, all under a sandbox policy
 the security middleware keeps. Any unknown, deleted or missing file gets the
-same friendly "no longer available" page. See
+same friendly "This file isn't available" page. See
 docs/specs/stewardship/hosted-files/spec.md.
 """
 
@@ -37,7 +37,11 @@ def _disposition(row):
 
 
 def unavailable():
-    """The one page for an unknown, deleted or missing file (HTTP 404)."""
+    """The one page for an unknown, deleted or missing file (HTTP 404).
+
+    Also for one that can't be read at the moment, so its words don't say that
+    the file is gone (#4293).
+    """
     parish = None
     try:
         from .configuration_models import Parish

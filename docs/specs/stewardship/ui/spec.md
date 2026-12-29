@@ -697,16 +697,27 @@ general rule, the not-found case and what scripts get are in the
 [UX conventions](../ui-conventions/spec.md#accessibility-and-client-behavior);
 this is the Family page's own shape.
 
-- **The card.** The parish's logo and name at its top, as on sign-in, so
-  the header says "Parish campaign" only when no parish is known; a heading
+- **Outside `/family/`** the same card answers a person's page load in three
+  cases, each described below: a form that its CSRF check refused, an internal
+  error, and an unknown address
+  ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). Which
+  addresses keep a plain not-found answer is in the
+  [UX conventions](../ui-conventions/spec.md#accessibility-and-client-behavior).
+- **Two cards read nothing:** an internal error's, and the one for an unknown
+  address outside `/family/`. No database, parish setting or session is read for
+  them, so their header says "Parish campaign" and their palette is teal. LOCAL's
+  banner still shows: it comes from the process's own settings. If such a card
+  can't be drawn, the plain answer with the same status remains.
+- **The card.** The parish's logo and name at its top, as on sign-in, or
+  "Parish campaign" when no parish is known or read; a heading
   that names what happened; one notice saying it; a sentence saying what
-  to do next; on a denial (`denied`) only, the parish's access-denied
-  contact text (the same Pages and emails text the refused-code page
-  shows), when the campaign has one; and one full-width **Go to the sign-in
-  page** button. Parishes write that text for a refused code or link ("If
-  you still can't get in, …"), so it would not fit a missing page, a
-  changed record or an outage. No other link, so the page needs no menu
-  and no account.
+  to do next; on a denial (`denied`) only, "If it keeps happening, call the
+  parish office at +1 (202) 555-0100.", with the parish's own number, or
+  without one when it can't be read; and one full-width **Go to the sign-in
+  page** button. The parish's access-denied text never shows here: it asks
+  to check the code, and
+  [it stands only under a code or link that was looked up](../parishioner-portal/spec.md#availability-and-entry).
+  No other link, so the page needs no menu and no account.
 - **Its level** follows the
   [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
   (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):
@@ -734,13 +745,26 @@ this is the Family page's own shape.
   outside the Admin portal, the sign-in page at `/` included. Its words are
   in the UX conventions'
   [forms refused before any view](../ui-conventions/spec.md#forms-refused-before-any-view).
-- **What it reads.** Nothing about the Family, the session or the address:
-  only the parish's branding and the campaign-wide contact text, both
-  rendered without the request, the same lookups the refused-code page
-  makes. The contact text is read only when the header shows a parish:
-  with no campaign yet, during a restore review or after a failed read it
-  is left out too, so a restore under review shows Families nothing of the
-  restored campaign. A failure of either just leaves it out, so
+- **An internal error** (500) is the same card, for a person's page load on
+  any address outside the Admin portal, the sign-in page at `/` and an emailed
+  link included ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)).
+  - Its heading is "Something went wrong", its notice, an error, "This page
+    couldn't be shown just now.", and its next step "Wait a few minutes, then
+    try again. If it keeps happening, call the parish office."
+  - It reads nothing, since the database, the settings or the session may be
+    what failed. So the line has no phone number.
+  - When it was the sign-out that failed, the session may still be alive. The
+    button then leads to the sign-in page that says "Signing out didn't
+    finish, so you may still be signed in." and has a **Sign out** button.
+  - The error is logged and counted as before, and the status and the security
+    headers stay. If the page itself can't be drawn, the plain sentence "The
+    request could not be completed." remains. Scripts, the Admin portal, static
+    files, images, parish files and health checks always get that sentence.
+- **What the other cards read.** Nothing about the Family, the session or the
+  address: only the parish's branding and phone number, rendered without
+  the request. With no campaign yet, during a restore review or after a
+  failed read there is neither, so a restore under review shows Families
+  nothing of the restored campaign, and
   presentation never turns a refusal into a different error. It checks no
   Admin session, sets no cookie of its own and keeps the refusal's status,
   `no-store`, `Retry-After` and cookie changes, except that a form its CSRF

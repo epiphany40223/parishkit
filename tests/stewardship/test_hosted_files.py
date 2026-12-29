@@ -700,3 +700,46 @@ def test_the_help_topic_names_the_librarys_own_limits():
         f"{models.MAX_FILES} files and {models.MAX_LIBRARY_BYTES // mebibyte} MB in all"
     ) in text
     assert f"fitted within {models.MAX_IMAGE_SIDE:,} pixels" in text
+
+
+@pytest.mark.parametrize("phone", ["+12025550100", "", None])
+def test_the_page_for_a_file_gives_the_number_and_never_says_it_is_gone(phone):
+    """#4293: the same page comes when the file only can't be read just now.
+    ``None`` is a parish that can't be read either."""
+    from django.template.loader import render_to_string
+
+    parish = phone if phone is None else SimpleNamespace(name="A", phone=phone)
+    html = render_to_string(
+        "stewardship/hosted-file-unavailable.html", {"parish": parish}
+    )
+    assert "<h1>This file isn't available</h1>" in html
+    number = " at +1 (202) 555-0100" if phone else ""
+    assert (
+        "<p>The parish may have removed or replaced it. Try again in a few minutes, "
+        f"or call the parish office{number} if you need it.</p>"
+    ) in html
+    assert "no longer" not in html
+
+
+def test_an_unreadable_database_gives_that_page(monkeypatch):
+    """The file's row can't be read, and neither can the parish's."""
+    from django.db import DatabaseError
+    from django.test import RequestFactory
+
+    from parishkit.stewardship.accounts import hosted_file_serving
+    from parishkit.stewardship.accounts.hosted_file_models import HostedFile
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+
+    def away(*args, **kwargs):
+        """The database is away."""
+        raise DatabaseError("private detail")
+
+    monkeypatch.setattr(HostedFile.objects, "filter", away)
+    monkeypatch.setattr(SystemConfiguration.objects, "values_list", away)
+    token = "x" * 43
+    response = hosted_file_serving.public_file(
+        RequestFactory().get(f"/files/{token}"), token
+    )
+    assert response.status_code == 404 and response["Cache-Control"] == "no-store"
+    assert b"<h1>This file isn't available</h1>" in response.content
+    assert b"private detail" not in response.content
