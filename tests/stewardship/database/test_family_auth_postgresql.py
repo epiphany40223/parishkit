@@ -490,11 +490,12 @@ def test_restored_deployment_epoch_invalidates_existing_family_session(family_se
 
 
 # Fixed denial texts. The code and link sentences quote the parishioner-portal
-# specification; the outage sentence is the generic temporary-unavailability
-# response shared by rate limiting and limiter/configuration outages.
+# specification. UNAVAILABLE is the general sentence of a rate limit and of an
+# outage met without a code or link; UNCHECKED is an outage's for a code (#4293).
 CODE_DENIAL = b"This Family code cannot be found or used."
 LINK_DENIAL = b"This secure Family link cannot be found or used."
 UNAVAILABLE = b"Sign-in is temporarily unavailable. Please try again later."
+UNCHECKED = b"Sign-in is temporarily unavailable, so we couldn't check your code."
 # A network that sent too many wrong codes (#3753).
 WRONG_CODES = (
     b"Too many wrong codes were entered from this network, perhaps by other "
@@ -505,8 +506,13 @@ DENIAL_TEXTS = (
     LINK_DENIAL,
     WRONG_CODES,
     UNAVAILABLE,
+    UNCHECKED,
     b"Sign-in is unavailable.",
 )
+
+
+# The line of every page whose code or link was not checked (#4293).
+OFFICE = b"<p>If it keeps happening, call the parish office"
 
 
 def denial_kind(response):
@@ -806,7 +812,9 @@ def test_failed_ended_check_falls_back_to_the_generic_denial(
 def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
     family_service, monkeypatch
 ):
-    """Throttling and outage keep their statuses but never claim the code is bad."""
+    """Throttling and outage keep their statuses and their heading. An outage
+    says that the code was not checked, a right and a wrong one alike, and the
+    link that its page suggests signs in meanwhile (#4293)."""
     from parishkit.stewardship.accounts.limiting import LimiterUnavailable
 
     client = Client(enforce_csrf_checks=True)
@@ -825,12 +833,20 @@ def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
     assert outage.status_code == 503 and outage["Retry-After"] == "5"
     assert b"synthetic-private-diagnostic" not in outage.content
     for response in (limited, still_limited, outage):
-        assert denial_kind(response) == UNAVAILABLE
+        assert b"<h1>Sign-in temporarily unavailable</h1>" in response.content
         assert b"Try signing in again" in response.content
-        # No header lookup while throttled or down (#2597); the page's
-        # optional help is the only configuration read.
+        # No header lookup while throttled or down (#2597); the parish's
+        # text or phone number is the only configuration read.
         assert brand(response) == NEUTRAL_BRAND
-    assert limited.content == still_limited.content == outage.content
+    assert denial_kind(limited) == denial_kind(still_limited) == UNAVAILABLE
+    assert limited.content == still_limited.content
+    assert denial_kind(outage) == UNCHECKED
+    assert OFFICE in outage.content and OFFICE not in limited.content
+    right = Client().post("/", {"code": family_service.code}, REMOTE_ADDR="192.0.2.21")
+    assert right.status_code == 503 and right.content == outage.content
+    assert b"try the personal link in it now" in outage.content
+    link = Client().get("/access/" + family_service.token, REMOTE_ADDR="192.0.2.22")
+    assert link.status_code == 302 and link["Location"] == "/family/"
 
 
 def test_a_start_without_valkey_closes_only_the_code(family_service):
@@ -876,7 +892,7 @@ def test_a_network_with_too_many_wrong_codes_is_told_so_and_links_still_work(
     for page in paused:
         assert page.status_code == 429 and not page.cookies
         assert denial_kind(page) == WRONG_CODES
-        assert brand(page) == NEUTRAL_BRAND
+        assert brand(page) == NEUTRAL_BRAND and OFFICE in page.content
     assert len({page.content for page in paused}) == 1
     # Every response has a random correlation ID of its own; the rest is equal.
     assert len({page.headers.pop("X-Correlation-ID") for page in paused}) == 3

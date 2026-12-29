@@ -700,13 +700,13 @@ this is the Family page's own shape.
 - **The card.** The parish's logo and name at its top, as on sign-in, so
   the header says "Parish campaign" only when no parish is known; a heading
   that names what happened; one notice saying it; a sentence saying what
-  to do next; on a denial (`denied`) only, the parish's access-denied
-  contact text (the same Pages and emails text the refused-code page
-  shows), when the campaign has one; and one full-width **Go to the sign-in
-  page** button. Parishes write that text for a refused code or link ("If
-  you still can't get in, …"), so it would not fit a missing page, a
-  changed record or an outage. No other link, so the page needs no menu
-  and no account.
+  to do next; on a denial (`denied`) only, "If it keeps happening, call the
+  parish office at +1 (202) 555-0100.", with the parish's own number, or
+  without one when it can't be read; and one full-width **Go to the sign-in
+  page** button. The parish's access-denied text never shows here: it asks
+  to check the code, and
+  [it stands only under a code or link that was looked up](../parishioner-portal/spec.md#availability-and-entry).
+  No other link, so the page needs no menu and no account.
 - **Its level** follows the
   [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
   (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):
@@ -735,12 +735,10 @@ this is the Family page's own shape.
   in the UX conventions'
   [forms refused before any view](../ui-conventions/spec.md#forms-refused-before-any-view).
 - **What it reads.** Nothing about the Family, the session or the address:
-  only the parish's branding and the campaign-wide contact text, both
-  rendered without the request, the same lookups the refused-code page
-  makes. The contact text is read only when the header shows a parish:
-  with no campaign yet, during a restore review or after a failed read it
-  is left out too, so a restore under review shows Families nothing of the
-  restored campaign. A failure of either just leaves it out, so
+  only the parish's branding and phone number, rendered without
+  the request. With no campaign yet, during a restore review or after a
+  failed read there is neither, so a restore under review shows Families
+  nothing of the restored campaign, and
   presentation never turns a refusal into a different error. It checks no
   Admin session, sets no cookie of its own and keeps the refusal's status,
   `no-store`, `Retry-After` and cookie changes, except that a form its CSRF

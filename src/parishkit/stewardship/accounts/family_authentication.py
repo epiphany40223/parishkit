@@ -145,7 +145,23 @@ def _portal_title():
     return title
 
 
-def denied(kind="", *, status=403, retry=None, branding=None, assisted=False):
+def office_phone_of(request):
+    """The parish's phone number, or "" when it has none or can't be read."""
+    from .branding_context import display_parish
+
+    return getattr(display_parish(request), "phone", None) or ""
+
+
+def denied(
+    kind="",
+    *,
+    status=403,
+    retry=None,
+    branding=None,
+    assisted=False,
+    office_phone=None,
+    links_work=False,
+):
     """Unknown, inactive and non-parishioner credentials use identical responses.
 
     ``kind`` names only the denial category ("code" or "link"), never the
@@ -153,26 +169,70 @@ def denied(kind="", *, status=403, retry=None, branding=None, assisted=False):
     Rate limiting (429) and outages (503) use the generic temporary
     unavailability text instead: the status already distinguishes them, and a
     Family that is merely throttled must not be told its code is wrong. The
-    one exception is "wrong_codes" (#3753), the 429 of a network whose
-    wrong-code allowance is spent, decided before the code is read.
+    exceptions are "wrong_codes" (#3753), the 429 of a network whose
+    wrong-code allowance is spent, decided before the code is read, and
+    "unchecked" and "unchecked_link" (#4293), an outage's 503 for a posted
+    code and for an opened link (``outage`` chooses). "Unchecked" is not exact
+    for a wrong code whose failure could not be counted: it was looked up, but
+    a page of its own would tell it from an unread one.
+
+    The parish's access-denied text asks to check the code, so it stands only
+    under a code or link that was looked up and refused, a code whose failure
+    reached a limit (the 429 without "wrong_codes") included. Any other page
+    that a Family sees gets a fixed line to call the office instead, with the
+    number in ``office_phone``, or without one when that is empty. None leaves
+    the line out: an answer that only a script gets, or Open form's hand-off.
+    ``links_work`` lets the "unchecked" page suggest the emailed link.
     ``branding`` (``parish_branding``'s values) puts the parish in the header.
     ``assisted`` is for Open form's hand-off alone, which only Staff post
     (#3114): its page leads back to the Admin portal, and it leaves out the
     parish's help for Families, which tells a Family how to sign in.
     """
-    if status == 503 or (status == 429 and kind != "wrong_codes"):
+    if (status == 503 and kind not in {"unchecked", "unchecked_link"}) or (
+        status == 429 and kind != "wrong_codes"
+    ):
         kind = "unavailable"
+    looked_up = kind in {"code", "link"} or (status == 429 and kind == "unavailable")
+    parish_text = looked_up and not assisted
     response = login_denial(
         status=status,
-        public_content="" if assisted else optional_public_help("access_denied"),
+        public_content=optional_public_help("access_denied") if parish_text else "",
         kind=kind,
         branding=branding,
         admin_return=assisted,
+        links_work=links_work,
+        office_phone=office_phone,
     )
     response.stewardship_safe_error = True
     if retry:
         response["Retry-After"] = str(min(3600, max(1, int(retry))))
     return response
+
+
+def outage(request, *, office_phone=None, links_work=False):
+    """The 503 page of a Family address, worded by what the request sent (#4293).
+
+    A posted code and an opened link were not checked, so their pages say so;
+    a right and a wrong one get the same page. Any other request sent neither.
+    The middlewares that meet an outage before any view pass ``office_phone=""``:
+    their page reads nothing more, so its line has no number. Open form's
+    hand-off, which only Staff post, gets its own way back (#3114).
+    """
+    path = request.path_info
+    if path == "/family/assisted":
+        return denied(status=503, retry=5, assisted=True)
+    kind = ""
+    if path.startswith("/access/"):
+        kind = "unchecked_link"
+    elif path == "/" and request.method == "POST":
+        kind = "unchecked"
+    return denied(
+        kind,
+        status=503,
+        retry=5,
+        office_phone=office_phone_of(request) if office_phone is None else office_phone,
+        links_work=links_work,
+    )
 
 
 def _branding(request):
@@ -717,6 +777,7 @@ def entry(request):
     """Eight-letter manual entry; code values never enter a URL, log or audit."""
     from parishkit.stewardship.responses.availability import unavailable_page
 
+    service = None
     try:
         service = runtime()
         if request.method != "POST":
@@ -740,7 +801,8 @@ def entry(request):
             # answer. The page says ten minutes, _ip_counter's whole window:
             # ``delay`` is only a backoff (usually 30 seconds), not the time
             # until a code is accepted (#3753).
-            return denied("wrong_codes", status=429, retry=delay)
+            phone = office_phone_of(request)
+            return denied("wrong_codes", status=429, retry=delay, office_phone=phone)
         code = canonical_code(request.POST.get("code"))
         pair, fingerprint = None, ""
         if code is not None:
@@ -766,8 +828,10 @@ def entry(request):
             # A wrong code, over either limit: the general words (#3753).
             return denied(status=429, retry=delay)
         return _rejected(request, service, "code")
-    except (LimiterUnavailable, CryptographicError, ConfigError):
-        return denied(status=503, retry=5)
+    except (LimiterUnavailable, CryptographicError, ConfigError) as error:
+        # ``access`` needs no limiter, so only its outage leaves links working.
+        links_work = service is not None and isinstance(error, LimiterUnavailable)
+        return outage(request, links_work=links_work)
 
 
 @require_GET
@@ -788,7 +852,7 @@ def access(request, token):
         record_link_rejection()
         return _rejected(request, service, "link")
     except (LimiterUnavailable, CryptographicError, ConfigError):
-        return denied(status=503, retry=5)
+        return outage(request)
 
 
 @require_safe
@@ -826,7 +890,7 @@ def portal(request):
             },
         )
     except (LimiterUnavailable, CryptographicError, ConfigError):
-        return denied(status=503, retry=5)
+        return outage(request)
 
 
 @require_POST

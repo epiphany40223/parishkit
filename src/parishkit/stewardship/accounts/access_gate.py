@@ -144,7 +144,11 @@ class AccessGateMiddleware(MiddlewareMixin):
         except (ConfigError, LimiterUnavailable):
             # Keep the missing-runtime scaffold closed, with a stable retry URL.
             # An outage reads as temporary on Admin and Family routes alike.
-            response = login_denial(admin=admin, status=503, kind="unavailable")
+            if not admin:
+                from .family_authentication import outage
+
+                return outage(request, office_phone="")
+            response = login_denial(admin=True, status=503, kind="unavailable")
             response["Retry-After"] = "5"
             return response
         return None

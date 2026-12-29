@@ -1603,36 +1603,31 @@ BRANDING = {
         "menu_height": 64,
     }
 }
-CONTACT = '<div class="content-block"><p>Call the parish office.</p></div>'
-
-
-class _Slots(list):
-    """The contact slots read, and the branding the stub returns."""
-
-    branding = None
+CONTACT = "<p>If it keeps happening, call the parish office at +1 (202) 555-0100.</p>"
+OFFICE = "If it keeps happening, call the parish office"
 
 
 @pytest.fixture
 def lookups(monkeypatch):
-    """Stub the two campaign-wide lookups; returns the contact slots read.
-
-    ``lookups.branding`` is what ``parish_branding`` returns (the fixture
-    parish, or ``{}`` for no parish shown).
-    """
+    """A parish with a phone number, and no reading of its text for a refused
+    code (#4293). ``lookups.parish`` None is no parish shown."""
     from parishkit.stewardship.accounts import branding_context, family_authentication
 
-    slots = _Slots()
+    def refuse(slot):
+        """No code or link was looked up, so that text has no place here."""
+        raise AssertionError("the access-denied text was read")
+
+    state = SimpleNamespace(parish=SimpleNamespace(phone="+12025550100"))
+    monkeypatch.setattr(
+        branding_context, "display_parish", lambda request: state.parish
+    )
     monkeypatch.setattr(
         branding_context,
         "parish_branding",
-        lambda request: BRANDING if slots.branding is None else slots.branding,
+        lambda request: BRANDING if state.parish else {},
     )
-    monkeypatch.setattr(
-        family_authentication,
-        "optional_public_help",
-        lambda slot: slots.append(slot) or "<p>Call the parish office.</p>",
-    )
-    return slots
+    monkeypatch.setattr(family_authentication, "optional_public_help", refuse)
+    return state
 
 
 def _denied(path="/family/form"):
@@ -1644,15 +1639,15 @@ def _denied(path="/family/form"):
     return response.content.decode()
 
 
-def test_a_family_denial_shows_the_parishs_branding_and_contact_text(lookups):
+@pytest.mark.usefixtures("lookups")
+def test_a_family_denial_shows_the_parishs_branding_and_number():
     """The header names the parish with its logo, as on sign-in, and on a
-    denial the parish's access-denied contact text follows the next step;
-    both are the campaign-wide lookups the refused-code page makes."""
+    denial the line to call the office follows the next step. The parish's
+    text for a refused code is not even read (#4293)."""
     body = _denied()
     assert '<img src="/branding/menu.png" alt="" width="64" height="64">' in body
     assert "Saint Example Parish" in body and "Parish campaign" not in body
     assert CONTACT in body
-    assert lookups == ["access_denied"]
 
 
 @pytest.mark.parametrize(
@@ -1668,10 +1663,9 @@ def test_a_family_denial_shows_the_parishs_branding_and_contact_text(lookups):
         (ErrorCode.GONE, 410),
     ],
 )
-def test_only_a_family_denial_reads_the_contact_text(lookups, code, status):
-    """Parishes write the access-denied text for a refused code or link
-    ("If you still can't get in, …"): every other Family card keeps the
-    parish's header but neither shows nor reads that text."""
+@pytest.mark.usefixtures("lookups")
+def test_only_a_family_denial_names_the_office(code, status):
+    """Every other Family card keeps the parish's header without that line."""
     original = (
         error_pages.not_found_response()
         if code is None
@@ -1680,33 +1674,29 @@ def test_only_a_family_denial_reads_the_contact_text(lookups, code, status):
     response = through(RequestFactory().get("/family/missing", **PAGE), original)
     body = response.content.decode()
     assert "Saint Example Parish" in body
-    assert "content-block" not in body
-    assert lookups == []
+    assert OFFICE not in body
 
 
-def test_without_a_parish_shown_no_contact_text_is_read(lookups):
+def test_without_a_parish_shown_the_line_has_no_number(lookups):
     """No parish in the header (no campaign yet, a restore under review, or
-    a failed read: ``display_parish`` returns None, so ``parish_branding``
-    returns nothing) means no contact text either, not even on a denial:
-    during a restore review it would be the restored campaign's, not yet
-    reviewed (#3083 review M1)."""
-    lookups.branding = {}
+    a failed read: ``display_parish`` returns None) means no number either:
+    during a restore review nothing of the restored campaign shows before it
+    is reviewed (#3083 review M1)."""
+    lookups.parish = None
     body = _denied()
-    assert "Parish campaign" in body and "content-block" not in body
-    assert lookups == []
+    assert "Parish campaign" in body and f"<p>{OFFICE}.</p>" in body
 
 
 def test_without_a_parish_the_family_page_stays_neutral():
     """No configured parish or campaign (these settings have no runtime):
-    the header says "Parish campaign" and there is no contact text, and the
-    page still renders."""
+    the header says "Parish campaign", and the page still renders."""
     response = through(
         RequestFactory().get("/family/missing", **PAGE),
         error_pages.not_found_response(),
     )
     body = response.content.decode()
     assert response.status_code == 404
-    assert "Parish campaign" in body and "content-block" not in body
+    assert "Parish campaign" in body and OFFICE not in body
 
 
 def test_a_local_family_page_carries_the_local_banner():

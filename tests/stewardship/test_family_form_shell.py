@@ -16,6 +16,8 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import assisted_entry, family_authentication
+from parishkit.stewardship.accounts.authority import AuthorityChanging
+from parishkit.stewardship.accounts.limiting import LimiterUnavailable
 
 from .test_family_shell import FORM_SCRIPTS, FORM_SHEET
 from .test_stewardship_accent import STATIC, read
@@ -420,6 +422,8 @@ def test_open_forms_throttled_or_unavailable_hand_off_leads_back(
     assert html.count(BACK) == 1 and html.count("/admin") == 1
     assert 'href="/"' not in html and "Try signing in again" not in html
     assert HELP_MARKER not in html
+    # Staff are the parish office, so nothing tells them to call it (#4293).
+    assert "call the parish office" not in html and "your code" not in html
 
 
 # A secure link is never throttled by the source-address budget, so it has
@@ -431,7 +435,9 @@ def test_a_familys_throttled_or_unavailable_sign_in_never_names_the_admin_portal
     monkeypatch, route, throttled
 ):
     """#3114: a Family's own code and link keep the Family sign-in as their
-    one way on; only Open form's hand-off is given the Admin portal."""
+    one way on; only Open form's hand-off is given the Admin portal. The code
+    or link was not checked, so the page says so, without the parish's text for
+    a refused one, which asks to check the code (#4293)."""
     if throttled:
         service = SimpleNamespace(limiter=_Throttled())
         monkeypatch.setattr(family_authentication, "runtime", lambda: service)
@@ -448,10 +454,175 @@ def test_a_familys_throttled_or_unavailable_sign_in_never_names_the_admin_portal
     html = response.content.decode()
     title = "Family codes are paused for now" if throttled else UNAVAILABLE
     assert f"<h1>{title}</h1>" in html
-    assert "Try signing in again" in html and 'href="/"' in html
+    way = (
+        "Try signing in again" if route == "code" else "Enter your Family code instead"
+    )
+    assert way in html and 'href="/"' in html
     assert "/admin" not in html and "Admin portal" not in html
-    # The parish's help for Families stays on the Family pages (#3114).
-    assert HELP_MARKER in html
+    assert HELP_MARKER not in html
+    assert "<p>If it keeps happening, call the parish office.</p>" in html
+    # The test settings have no Family service at all, so a link would fail
+    # as well and the outage page suggests none.
+    assert (UNCHECKED.format(sent=route) in html) is not throttled
+    assert ("try the personal link" in html) is throttled
+
+
+UNCHECKED = (
+    "<p>Sign-in is temporarily unavailable, so we couldn't check your {sent}.</p>"
+)
+WAIT = "Wait a few minutes, then try again."
+OPEN_AGAIN = "Wait a few minutes, then open the link in your email again."
+TRY_LINK = "If you got an invitation email, try the personal link in it now."
+
+
+def _fails(error):
+    """A step that raises ``error``."""
+
+    def step(*args, **kwargs):
+        """Fail as an outage or a settings change does."""
+        raise error
+
+    return step
+
+
+@pytest.fixture
+def parish_numbers(monkeypatch):
+    """A parish with a phone number, and its text for a refused code."""
+    from parishkit.stewardship.accounts import branding_context
+
+    parish = SimpleNamespace(phone="+12025550100")
+    monkeypatch.setattr(branding_context, "display_parish", lambda request: parish)
+    monkeypatch.setattr(
+        family_authentication, "optional_public_help", lambda name: HELP_MARKER
+    )
+
+
+CALL = "If it keeps happening, call the parish office at +1 (202) 555-0100."
+
+
+@pytest.mark.parametrize(
+    "error,links",
+    [(LimiterUnavailable("down"), True), (AuthorityChanging("changing"), False)],
+)
+@pytest.mark.usefixtures("parish_numbers")
+def test_an_outage_says_that_the_code_was_not_checked(monkeypatch, error, links):
+    """#4293: the limiter's outage and a long settings change don't ask to
+    check a code that may be right. Only the first leaves links working, so
+    only it names them. A right and a wrong code get one page. So does a
+    malformed one while the limiter is away; the settings change never meets
+    it, since a malformed code is looked up nowhere."""
+    limiter = _Counting(0)
+    service = SimpleNamespace(limiter=limiter)
+    if links:
+        monkeypatch.setattr(limiter, "counters", _fails(error))
+    else:
+        monkeypatch.setattr(family_authentication, "_signed_in", _fails(error))
+    monkeypatch.setattr(family_authentication, "runtime", lambda: service)
+    pages = set()
+    for code in ("ABCDEFGH", "ZZZZZZZZ", *(["1"] if links else [])):
+        request = RequestFactory().post("/", {"code": code}, **ORIGIN)
+        request.client_address = "192.0.2.1"
+        response = family_authentication.entry(request)
+        assert response.status_code == 503 and response["Retry-After"] == "5"
+        pages.add(response.content.decode())
+    (html,) = pages
+    assert f"<h1>{UNAVAILABLE}</h1>" in html
+    assert UNCHECKED.format(sent="code") in html
+    advice = f"{WAIT} {TRY_LINK}" if links else WAIT
+    assert f"<p>{advice}</p>" in html and f"<p>{CALL}</p>" in html
+    assert HELP_MARKER not in html and 'href="/"' in html
+
+
+@pytest.mark.usefixtures("parish_numbers")
+def test_a_link_that_a_settings_change_stops_says_that_it_was_not_checked(monkeypatch):
+    """#4293: who opened a link is told to open it again, not to enter a code."""
+    monkeypatch.setattr(
+        family_authentication, "runtime", lambda: SimpleNamespace(limiter=None)
+    )
+    error = AuthorityChanging("changing")
+    monkeypatch.setattr(family_authentication, "_signed_in", _fails(error))
+    request = RequestFactory().get("/access/x")
+    request.client_address = "192.0.2.1"
+    html = family_authentication.access(request, "x").content.decode()
+    assert UNCHECKED.format(sent="link") in html and f"<p>{OPEN_AGAIN}</p>" in html
+    assert TRY_LINK not in html and WAIT not in html
+    assert f"<p>{CALL}</p>" in html and HELP_MARKER not in html
+
+
+@pytest.mark.parametrize(
+    "gate,method,path,sent",
+    [
+        ("access gate", "post", "/", "code"),
+        ("access gate", "get", "/access/x", "link"),
+        ("access gate", "get", "/", None),
+        ("access gate", "get", "/family/", None),
+        ("access gate", "post", "/family/assisted", "staff"),
+        ("link limit", "get", "/access/x", "link"),
+    ],
+)
+def test_an_outage_before_the_view_has_the_same_words(
+    monkeypatch, gate, method, path, sent
+):
+    """#4293: the middlewares' own outage pages say what was not checked, and
+    read nothing more: no number and no parish text. The test settings have
+    no runtime, which is such an outage."""
+    from parishkit.stewardship.accounts import branding_context
+    from parishkit.stewardship.accounts.access_gate import AccessGateMiddleware
+    from parishkit.stewardship.accounts.authentication import AuthLimitMiddleware
+
+    monkeypatch.setattr(branding_context, "display_parish", _fails(AssertionError()))
+    monkeypatch.setattr(
+        family_authentication, "optional_public_help", _fails(AssertionError())
+    )
+    request = getattr(RequestFactory(), method)(path, **ORIGIN)
+    request.client_address = "192.0.2.1"
+    if gate == "access gate":
+        response = AccessGateMiddleware(lambda _: None).process_view(
+            request, None, (), {}
+        )
+    else:
+        response = AuthLimitMiddleware(_fails(AssertionError()))(request)
+    html = response.content.decode()
+    assert response.status_code == 503 and response["Retry-After"] == "5"
+    assert response["Cache-Control"] == "no-store" and TRY_LINK not in html
+    if sent in {"code", "link"}:
+        assert UNCHECKED.format(sent=sent) in html
+        assert f"<p>{WAIT if sent == 'code' else OPEN_AGAIN}</p>" in html
+    else:
+        assert "couldn't check" not in html
+    office = "<p>If it keeps happening, call the parish office.</p>"
+    assert (office in html) is (sent != "staff") and (BACK in html) is (sent == "staff")
+
+
+@pytest.mark.parametrize("view", ["entry", "portal"])
+@pytest.mark.usefixtures("parish_numbers")
+def test_an_outage_without_a_code_or_link_names_neither(view):
+    """#4293: opening the sign-in page or the form sent no code or link."""
+    request = RequestFactory().get("/")
+    response = getattr(family_authentication, view)(request)
+    html = response.content.decode()
+    assert response.status_code == 503 and "couldn't check" not in html
+    assert "Sign-in is temporarily unavailable. Please try again later." in html
+    assert f"<p>{CALL}</p>" in html and HELP_MARKER not in html
+
+
+@pytest.mark.usefixtures("parish_numbers")
+def test_a_paused_network_is_given_the_number_not_the_refused_codes_text(monkeypatch):
+    """#4293: "We didn't check your code" is no longer followed by the
+    parish's "check that you entered the code exactly"."""
+    service = SimpleNamespace(limiter=_Counting(30))
+    monkeypatch.setattr(family_authentication, "runtime", lambda: service)
+    html = _post(family_authentication.entry, "/", **ORIGIN).content.decode()
+    assert "We didn't check your code." in html
+    assert f"<p>{CALL}</p>" in html and HELP_MARKER not in html
+
+
+@pytest.mark.parametrize("kind", ["code", "link"])
+@pytest.mark.usefixtures("parish_numbers")
+def test_a_checked_code_or_link_keeps_the_parishs_text(kind):
+    """The parish wrote that text for exactly these two pages."""
+    html = family_authentication.denied(kind).content.decode()
+    assert HELP_MARKER in html and "If it keeps happening" not in html
 
 
 class _Counting(_Throttled):
@@ -473,7 +644,9 @@ def _enter(monkeypatch, limiter, data):
     """POST ``data`` to the Family sign-in with ``limiter`` in place."""
     service = SimpleNamespace(limiter=limiter)
     monkeypatch.setattr(family_authentication, "runtime", lambda: service)
-    monkeypatch.setattr(family_authentication, "optional_public_help", lambda name: "")
+    monkeypatch.setattr(
+        family_authentication, "optional_public_help", lambda name: HELP_MARKER
+    )
     request = RequestFactory().post("/", data, **ORIGIN)
     request.client_address = "192.0.2.1"
     return family_authentication.entry(request)
@@ -526,3 +699,8 @@ def test_a_wrong_code_that_reaches_a_limit_keeps_the_general_words(monkeypatch):
     assert [failure for _, failure in limiter.asked] == [False, True]
     html = response.content.decode()
     assert f"<h1>{UNAVAILABLE}</h1>" in html and "wrong codes" not in html
+    # The code was looked up, so the page is not the one for an outage, and
+    # keeps the parish's text for a refused code (#4293).
+    assert "Sign-in is temporarily unavailable. Please try again later." in html
+    assert UNCHECKED not in html and "If it keeps happening" not in html
+    assert html.count(HELP_MARKER) == 1

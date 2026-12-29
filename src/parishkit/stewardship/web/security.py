@@ -118,6 +118,8 @@ def private_response(message, *, status=200):
 # Denial kinds select only the fixed message category, never a reason within
 # it. "code" and "link" are the Family portal's generic credential failures;
 # "unavailable" is a limiter/configuration outage, or a Family rate limit;
+# "unchecked" is such an outage met by a Family code or link, which was
+# therefore not checked, right or wrong (#4293);
 # "busy_link" is the one Family rate limit that ends within seconds, the
 # emailed links' (#3802), and "wrong_codes" the one a network's wrong Family
 # codes cause, whether the code now typed is right or wrong (#3753).
@@ -136,6 +138,8 @@ DENIAL_KINDS = frozenset(
         "busy_link",
         "wrong_codes",
         "unavailable",
+        "unchecked",
+        "unchecked_link",
         "no_access",
         "unfinished",
         "clock",
@@ -157,6 +161,8 @@ def login_denial(
     admin_return=False,
     link_address="",
     account_limit=False,
+    links_work=False,
+    office_phone=None,
 ):
     """Accessible error with a fixed retry route, never an input redirect.
 
@@ -178,6 +184,10 @@ def login_denial(
     this response only, never into a URL, query string or cookie (#2116).
     ``account_limit`` makes an Admin ``rate_limited`` page say fifteen
     minutes, the window of one account's limit, instead of a network's ten.
+    ``links_work`` makes an ``unchecked`` page, a typed code's, suggest the
+    emailed link; ``unchecked_link`` is an opened link's.
+    ``office_phone``, unless None, adds a Family page's line to call the parish
+    office, with that number when it isn't empty (#4293).
 
     ``branding`` is the parish name and logo for the header (#2597), the same
     public values the Family sign-in page shows. A Family caller looks them
@@ -227,6 +237,9 @@ def login_denial(
                 "parish_branding": branding or {},
                 "admin_return": admin_return,
                 "account_limit": account_limit,
+                "links_work": links_work,
+                "call_office": office_phone is not None,
+                "office_phone": office_phone,
             },
         )
     response = HttpResponse(content, status=status)

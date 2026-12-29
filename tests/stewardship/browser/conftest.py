@@ -1929,7 +1929,35 @@ def component_responses():
         (
             "/denied-wrong-codes",
             "family-denied",
-            {"retry_path": "/", "kind": "wrong_codes"},
+            {
+                "retry_path": "/",
+                "kind": "wrong_codes",
+                "call_office": True,
+                "office_phone": "+12025550100",
+            },
+        ),
+        # An outage that a typed code met (#4293), with every line it can have.
+        (
+            "/denied-unchecked",
+            "family-denied",
+            {
+                "retry_path": "/",
+                "kind": "unchecked",
+                "links_work": True,
+                "call_office": True,
+                "office_phone": "+12025550100",
+            },
+        ),
+        # The same for an opened link, which is opened again.
+        (
+            "/denied-unchecked-link",
+            "family-denied",
+            {
+                "retry_path": "/",
+                "kind": "unchecked_link",
+                "call_office": True,
+                "office_phone": "+12025550100",
+            },
         ),
         (
             "/denied-unavailable",

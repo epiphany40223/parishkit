@@ -2,10 +2,10 @@
 
 Each page is the real ``BrowserErrorMiddleware`` answer to a person who
 opened a Family address: an address no page answers, or a view's typed
-error. The branded pages read the fixture parish's name and contact text in
+error. The branded pages read the fixture parish's name and phone number in
 place of the two configuration lookups ``error_pages._family_extras`` makes,
 which these settings cannot make; ``_family_extras`` itself still decides
-that only the denial shows the contact text. The neutral page makes the
+that only the denial shows the number. The neutral page makes the
 real lookups and so shows the header's neutral text. The fixture server
 answers these paths
 with 200; the status is checked server-side in
@@ -13,12 +13,13 @@ with 200; the status is checked server-side in
 """
 
 import contextlib
+from types import SimpleNamespace
 from unittest import mock
 
 from django.http import HttpResponseNotFound
 from django.test import RequestFactory
 
-from parishkit.stewardship.accounts import branding_context, family_authentication
+from parishkit.stewardship.accounts import branding_context
 from parishkit.stewardship.web import error_pages
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
@@ -29,10 +30,7 @@ from parishkit.stewardship.web.security import FORM_CAUSE, RefusedForm, csrf_fai
 
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 BRANDING = {"parish_branding": {"name": "Sample Parish"}}
-CONTACT = (
-    "<p>If you still can’t get in, contact the Sample Parish office at "
-    "555-0100 or email office@example.org, and we’ll help.</p>"
-)
+PARISH = SimpleNamespace(phone="+12025550100")
 # Fixture path -> (closed code, or None for no page; status; heading).
 PAGES = {
     "/family-error-not-found": (None, 404, "Page not found"),
@@ -59,14 +57,12 @@ FORMS = {
 
 @contextlib.contextmanager
 def parish():
-    """The fixture parish's name and contact text, for the two lookups."""
+    """The fixture parish's name and phone number, for the two lookups."""
     with (
         mock.patch.object(
             branding_context, "parish_branding", lambda request: BRANDING
         ),
-        mock.patch.object(
-            family_authentication, "optional_public_help", lambda slot: CONTACT
-        ),
+        mock.patch.object(branding_context, "display_parish", lambda request: PARISH),
     ):
         yield
 

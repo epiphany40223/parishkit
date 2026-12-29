@@ -13,6 +13,9 @@ TEXTS = {
     "wrong_codes": b"Too many wrong codes were entered from this network, "
     b"perhaps by other people. We didn't check your code.",
     "unavailable": b"Sign-in is temporarily unavailable. Please try again later.",
+    "unchecked": b"Sign-in is temporarily unavailable, so we couldn't check your code.",
+    "unchecked_link": b"Sign-in is temporarily unavailable, so we couldn't check "
+    b"your link.",
     "unfinished": b"Signing in with Google didn't complete.",
     "clock": b"The date and time on this site's server don't match Google's, so "
     b"signing in with Google didn't complete.",

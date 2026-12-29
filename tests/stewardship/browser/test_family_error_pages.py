@@ -99,8 +99,8 @@ def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, pa
     )
     assert abs(box["x"] - main[0]) <= 1 and abs(box["x"] + box["width"] - main[1]) <= 1
     assert box["height"] >= 44, box
-    # The parish's contact text, on the branded denial alone.
-    contact = page.locator("main .content-block").count()
+    # The line with the parish's number, on the denial alone (#4293).
+    contact = page.get_by_text("call the parish office at +1 (202) 555-0100.").count()
     assert contact == (1 if path == "/family-error-denied" else 0)
 
 

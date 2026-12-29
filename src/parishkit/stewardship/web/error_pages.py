@@ -858,30 +858,22 @@ def _page_response(response, content):
 
 
 def _family_extras(request, *, contact):
-    """The Family card's parish branding and, when ``contact``, its contact text.
+    """The Family card's parish branding and, when ``contact``, its office line.
 
-    The same campaign-wide lookups the refused-code page makes
-    (``family_authentication.denied``), and nothing about the Family, the
-    session or the address: the request only caches the configuration
-    read (``branding_context.display_parish``). Each lookup returns nothing
-    when it cannot read the configuration, so a failure only leaves its
-    part out: the header then says "Parish campaign".
-
-    The contact text is read only when a parish is shown. Without one (no
-    campaign yet, a restore under review, or a failed read) the campaign's
-    text must not show either: during a restore review it would be the
-    restored, not yet reviewed campaign's (#3083 review M1). That also
-    spares an outage a second failed connection attempt.
+    One campaign-wide lookup, and nothing about the Family, the session or
+    the address: the request only caches the configuration read
+    (``branding_context.display_parish``). It returns nothing without a
+    campaign, during a restore review and when it can't read the
+    configuration: the header then says "Parish campaign", and the line to
+    call the parish office has no number.
     """
     from ..accounts.branding_context import parish_branding
-    from ..accounts.family_authentication import optional_public_help
+    from ..accounts.family_authentication import office_phone_of
 
-    branding = parish_branding(request).get("parish_branding") or {}
     return {
-        "parish_branding": branding,
-        "public_content": (
-            optional_public_help("access_denied") if branding and contact else ""
-        ),
+        "parish_branding": parish_branding(request).get("parish_branding") or {},
+        "call_office": contact,
+        "office_phone": office_phone_of(request) if contact else "",
     }
 
 
@@ -891,8 +883,9 @@ def _family_error_page(request, response):
     The Stewardship UI spec's "Family error pages": a heading, one notice,
     a next step and one "Go to the sign-in page" button, in Family words
     chosen by the case alone (no page, a view's 404, or the first error's
-    closed code). Only a denial adds the parish's access-denied contact
-    text, which parishes write for a refused code or link. A refusal only
+    closed code). Only a denial adds the line to call the parish office, and
+    never the parish's access-denied text, which asks to check a code: no
+    code or link was looked up here (#4293). A refusal only
     waiting clears (503, 429) is a warning with ``role="status"``, anything
     else an error with ``role="alert"`` (#3100; UI-R-025, UI-R-022), as
     ``web.refusal_levels`` maps every refusal. An Admin refusal's own
@@ -925,7 +918,7 @@ def _family_error_page(request, response):
 def _family_page(request, response, *, title, message, guidance, contact=False):
     """The Family card with these closed words, in place of ``response``.
 
-    ``contact`` adds the parish's access-denied contact text.
+    ``contact`` adds the line to call the parish office.
     """
     context = {
         "title": title,

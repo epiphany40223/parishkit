@@ -36,6 +36,8 @@ PAGES = {
     "/denied-busy-link": "Sign-in is busy right now",
     "/denied-wrong-codes": "Family codes are paused for now",
     "/denied-unavailable": "Sign-in temporarily unavailable",
+    "/denied-unchecked": "Sign-in temporarily unavailable",
+    "/denied-unchecked-link": "Sign-in temporarily unavailable",
     "/family-not-yet": "This campaign hasn't opened yet",
     "/family-ended": "Sorry, the campaign is over",
     "/family-maintenance": "Sorry, the site is temporarily unavailable",
