@@ -994,8 +994,9 @@ after `parishkit.css`, and `pinned-actions.js` with `defer`. Markup is its
 whole interface:
 
 - `.table-actions` marks each row's last cell, the one that holds its
-  actions, an empty one included. The heading row's last cell needs no mark.
-  The table is a child of its scrolling box, which has a solid background.
+  actions, an empty one included. The heading row's last cell is a `th`,
+  also when it is empty, and needs no mark. The table is a child of
+  its scrolling box, which has a solid background.
 - The sheet counts the buttons and pins the column by itself, so it is in
   place from the first paint and no size is measured
   ([UI-R-011](#controls-and-saving)). It draws a pinned cell in its row's

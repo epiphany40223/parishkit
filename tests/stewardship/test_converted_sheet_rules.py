@@ -87,8 +87,8 @@ NARROWER_OVERRIDES = {
     # The review pages (#2756).
     "stewardship-review.css": {
         ":is(.review-work, .leader-step) > * + *": (
-            ".page :where(.panel:not(:has(> :is(.panel-header, .panel-body))))"
-            " > :where(* + *)"
+            ".page :where(.panel > * + :not(.panel-header, .panel-body,"
+            " .panel-header ~ *, .panel-body ~ *))"
         ),
         # My review work's cards are Home's (the Administrator, 2026-12-21,
         # #2804), but narrower, to fit their panels, and their count's line

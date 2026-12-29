@@ -3,4 +3,4 @@
   inside the shared filters form (components/review-worklist.html): the
   search. There is no submitted-date filter (#1888), as on the other
   review worklists.
-{% endcomment %}{% with q=query.information %}<div><label for="information-search">{% translate "Search Family name, DUID, submitted text or Staff notes" %}</label><input id="information-search" name="search" maxlength="200" value="{{ q.search }}"></div>{% endwith %}
+{% endcomment %}{% with q=query.information %}<div class="worklist-search"><label for="information-search">{% translate "Search Family name, DUID, submitted text or Staff notes" %}</label><input id="information-search" name="search" maxlength="200" value="{{ q.search }}"></div>{% endwith %}
