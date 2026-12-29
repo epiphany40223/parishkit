@@ -48,7 +48,7 @@ from .test_family_delivery import SETTINGS, delivery
 from .test_provider_checks import Process
 from .test_readiness_notification import http as http_fixture
 
-# Reuse the existing fake HTTP session without another real-service bootstrap.
+# Reuse the existing fake HTTPS connection without another real-service bootstrap.
 http = http_fixture
 
 
@@ -182,10 +182,8 @@ def test_operational_mail_preserves_actual_smtp_acceptance_boundary(
 
 def test_fixed_slack_message_and_delivery_reuse_safe_transport(http):
     """The new purpose keeps fixed endpoint, one POST, mode label and no previews."""
-    factory, session, response = http
-    response.iter_content.return_value = [
-        b'{"ok":true,"channel":"CFIXTURE","ts":"123.456"}'
-    ]
+    factory, connection, response = http
+    response.read.return_value = b'{"ok":true,"channel":"CFIXTURE","ts":"123.456"}'
     sample = slack()
     assert OperationalSlack.from_payload(sample.payload()) == sample
     assert (
@@ -193,25 +191,23 @@ def test_fixed_slack_message_and_delivery_reuse_safe_transport(http):
         is DeliveryOutcome.ACCEPTED
     )
     factory.assert_called_once()
-    session.post.assert_called_once()
-    message = session.post.call_args.kwargs["json"]
+    connection.request.assert_called_once()
+    message = json.loads(connection.request.call_args.kwargs["body"])
     assert message["text"].startswith("[TESTING] CRITICAL:")
     assert message["channel"] == "CFIXTURE"
     assert not message["mrkdwn"] and not message["unfurl_links"]
     assert not message["unfurl_media"] and message["parse"] == "none"
-    assert session.trust_env is False
-    assert session.post.call_args.kwargs["allow_redirects"] is False
 
 
 def test_slack_ambiguity_does_not_retry_or_echo_private_failure(http):
     """Once POST entry occurs, an unexpected exception is not proof of no effect."""
-    _, session, _ = http
-    session.post.side_effect = RuntimeError("private provider failure")
+    _, connection, _ = http
+    connection.request.side_effect = RuntimeError("private provider failure")
     assert (
         deliver_operational_slack(b"synthetic-token", slack())
         is DeliveryOutcome.UNKNOWN
     )
-    session.post.assert_called_once()
+    connection.request.assert_called_once()
 
 
 def test_operational_and_readiness_slack_types_are_not_interchangeable(http):

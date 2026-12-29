@@ -8,10 +8,14 @@ import sys
 from parishkit.config import ConfigError
 
 from .accounts.integration_candidates import _object
+from .data_report import report_data
 from .operational_delivery import OperationalSlack, deliver_operational_slack
 from .readiness_delivery import DeliveryOutcome
+from .readiness_notification import slack_connects
 
 MAX_INPUT = 16384
+# The whole input that asks only whether Slack can be reached.
+CONNECT = b"connect\n"
 
 
 def decode_request(raw):
@@ -32,13 +36,21 @@ def decode_request(raw):
 
 
 def submit_request(raw):
-    """A malformed request is unsent; exceptions after transport entry are unknown."""
+    """A malformed request is unsent; exceptions after transport entry are unknown.
+
+    ``CONNECT`` posts nothing: "accepted" then says only that Slack can be
+    reached, and "not sent" that it can't (#4274).
+    """
+    if raw == CONNECT:
+        return (
+            DeliveryOutcome.ACCEPTED if slack_connects() else DeliveryOutcome.NOT_SENT
+        )
     try:
         candidate, notification = decode_request(raw)
     except (ValueError, TypeError, ConfigError, RecursionError):
         return DeliveryOutcome.NOT_SENT
     try:
-        result = deliver_operational_slack(candidate, notification)
+        result = deliver_operational_slack(candidate, notification, report_data)
         return (
             result if isinstance(result, DeliveryOutcome) else DeliveryOutcome.UNKNOWN
         )

@@ -6132,9 +6132,12 @@ from the timer or by hand with `update --now`
     accepted counts as told: an Administrator whose own email failed is not
     written to again for that run, nor is anybody by email when Slack alone
     accepted it.
-  - **What may have arrived.** A helper stopped at its limit, or a command
-    killed outright, leaves a message that may have arrived or may never have
-    left the server, as when its outgoing traffic is dropped. A command
+  - **What may have arrived.** A helper stopped at its limit after it began to
+    send, or a command killed outright, leaves a message that may have arrived
+    or may never have left the server. One stopped
+    [before that](../stewardship/background-processing/spec.md#critical-errors-and-notification),
+    as when the server has no internet connection, certainly sent nothing, and
+    its message is tried once more. A command
     killed outright also leaves its row unfinished; after five minutes nobody
     takes it for sent. When nothing was accepted, such a run may be told
     again by a later try, once an hour has passed since the row last changed

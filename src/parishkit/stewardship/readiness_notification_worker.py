@@ -8,6 +8,7 @@ import sys
 from parishkit.config import ConfigError
 
 from .accounts.integration_candidates import _object
+from .data_report import report_data
 from .readiness_delivery import DeliveryOutcome
 from .readiness_notification import ReadinessNotification, deliver_notification
 
@@ -38,7 +39,7 @@ def submit_request(raw):
     except (ValueError, TypeError, ConfigError, RecursionError):
         return DeliveryOutcome.NOT_SENT
     try:
-        result = deliver_notification(candidate, notification)
+        result = deliver_notification(candidate, notification, report_data)
         return (
             result if isinstance(result, DeliveryOutcome) else DeliveryOutcome.UNKNOWN
         )

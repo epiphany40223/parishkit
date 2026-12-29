@@ -90,11 +90,11 @@ def submit_sample(value, settings, mail, *, seconds, check):
 def _submit_private(payload, *, helper, seconds, check, decode=None):
     """Share finite transport, but admit only compiled delivery-helper entry points.
 
-    A mail helper reports just before ``DATA`` (``data_report``, #4267). One that
-    ended, by itself or killed at the deadline, and wrote nothing at all sent
-    nothing: NOT_SENT. If it wrote anything but one whole result, or was killed
-    after it wrote something, the email is UNKNOWN. The Slack helpers don't
-    report, so their silence stays UNKNOWN.
+    A mail helper reports just before ``DATA`` (``data_report``, #4267), a Slack
+    helper just before its request (#4274). One that ended, by itself or killed
+    at the deadline, and wrote nothing at all sent nothing: NOT_SENT. If it
+    wrote anything but one whole result, or was killed after it wrote
+    something, the message is UNKNOWN.
     """
     # Each compiled report adapter has its own bounded input budget. Existing
     # readiness and Family helpers keep their original limits and payload types.

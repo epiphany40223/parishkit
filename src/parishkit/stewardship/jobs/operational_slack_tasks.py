@@ -9,7 +9,10 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.configuration_models import AppliedIntegration
 from parishkit.stewardship.accounts.key_files import file_fingerprint, read_private
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.operational_delivery_process import submit_operational_slack
+from parishkit.stewardship.operational_delivery_process import (
+    slack_answers,
+    submit_operational_slack,
+)
 from parishkit.stewardship.provider_checks import ProviderCheckDrainFailure
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.runtime_background import mail_authority
@@ -26,7 +29,10 @@ from .operational_slack_storage import (
     configured_channel,
     finish_submission,
     latest_attempt,
+    pointless,
+    queue_pause,
     recover_submission,
+    waited_out,
 )
 from .outcome_storage import store_outcome
 from .ownership import database_now, lock_task_claim
@@ -36,6 +42,8 @@ from .scheduler import SchedulerGuard
 from .storage import _status, enqueue
 
 NOTICE_BATCH = 25
+# The whole look: the helper's start, the lookup and 5 seconds for each address.
+CONNECT_SECONDS = 15
 
 
 def produce_slack(guard):
@@ -129,6 +137,11 @@ def admit_task(action, status, *, store, available):
         return (
             outcome == DeliveryOutcome.UNKNOWN
             or preparation_attempts(status) >= MAX_ATTEMPTS
+            or (outcome == DeliveryOutcome.NOT_SENT and waited_out(status))
+        )
+    if action == "safe_cancel":
+        return (attempt is None or outcome == DeliveryOutcome.NOT_SENT) and pointless(
+            status
         )
     if action == "retryable_failure":
         return attempt is None or outcome == DeliveryOutcome.NOT_SENT
@@ -186,6 +199,35 @@ def _check(execution):
         connections.close_all()
 
 
+def _hold(execution, seconds):
+    """Wait without using a try: ``preparation_attempts`` leaves this phase out."""
+    execution.progress(0, 0, phase=TaskPhase.RECONCILING)
+    execution.transition("retryable_failure", retry_seconds=seconds)
+
+
+def _reachable(execution, status, attempt):
+    """Whether to post now, for an alert whose last try was certainly not sent.
+
+    SQL admits five tries in a run, whatever became of them, and an outage would
+    use them up in minutes. So from the second on Slack must first answer a
+    connection that carries no request (#4274). If it doesn't, no try is
+    recorded or used: the alert waits, twice as long each time up to ten
+    minutes, until it is a day old.
+    """
+    if attempt is None or attempt["run_id"] != status.run_id:
+        return True
+    connections.close_all()
+    if slack_answers(seconds=CONNECT_SECONDS):
+        return True
+    with work_transaction():
+        over = waited_out(status)
+    if over:
+        execution.transition("permanent_failure")
+    else:
+        _hold(execution, retry_delay(status.attempt))
+    return False
+
+
 def _execute(execution, *, store, credential_path):
     """Pin the credential, commit the attempt, then submit outside SQL transactions."""
     if connection.in_atomic_block or not execution.control.active:
@@ -199,6 +241,8 @@ def _execute(execution, *, store, credential_path):
             attempt = latest_attempt(status)
             outcome = None if attempt is None else attempt["observed"]
             if outcome not in {DeliveryOutcome.ACCEPTED, DeliveryOutcome.UNKNOWN}:
+                pause = queue_pause(status)
+                drop = not pause and pointless(status)
                 runtime = mail_authority(store)
                 channel = AppliedIntegration.objects.filter(
                     configuration_id=runtime.active_configuration_id, kind="slack"
@@ -210,6 +254,12 @@ def _execute(execution, *, store, credential_path):
                 else "permanent_failure"
             )
             return
+        if pause:
+            _hold(execution, pause)
+            return
+        if drop:
+            execution.transition("safe_cancel")
+            return
         if (
             channel is None
             or channel.credential_fingerprint is None
@@ -219,6 +269,8 @@ def _execute(execution, *, store, credential_path):
         candidate = read_private(credential_path)
         if file_fingerprint(candidate) != channel.credential_fingerprint:
             raise PermissionError("Installed Slack credential differs.")
+        if not _reachable(execution, status, attempt):
+            return
         execution.check()
         identifier, deadline, notification = begin_submission(
             execution.claim,

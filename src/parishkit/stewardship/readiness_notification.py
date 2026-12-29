@@ -2,10 +2,12 @@
 
 import json
 import re
+from contextlib import closing
 from dataclasses import dataclass
 from uuid import UUID
 
-import requests
+from requests.certs import where
+from urllib3.connection import HTTPSConnection
 
 from parishkit.config import ConfigError
 
@@ -13,7 +15,6 @@ from .accounts.integration_candidates import _object, slack_candidate
 from .accounts.provider_context import validated_context
 from .readiness_delivery import DeliveryOutcome
 
-ENDPOINT = "https://slack.com/api/chat.postMessage"
 MAX_RESPONSE = 65536
 # Only explicit documented refusals prove non-submission. Unknown provider
 # errors, including internal_error/fatal_error, may follow a successful effect.
@@ -79,15 +80,13 @@ class ReadinessNotification:
 
 def _outcome(response, notification):
     """Read a bounded response; only exact acceptance or known refusal is decisive."""
-    if response.status_code == 429:
+    if response.status == 429:
         return DeliveryOutcome.NOT_SENT
-    if response.status_code != 200:
+    if response.status != 200:
         return DeliveryOutcome.UNKNOWN
-    content = bytearray()
-    for chunk in response.iter_content(chunk_size=8192):
-        if len(content) + len(chunk) > MAX_RESPONSE:
-            return DeliveryOutcome.UNKNOWN
-        content.extend(chunk)
+    content = response.read(MAX_RESPONSE + 1)
+    if len(content) > MAX_RESPONSE:
+        return DeliveryOutcome.UNKNOWN
     result = json.loads(content.decode("utf-8"), object_pairs_hook=_object)
     if type(result) is not dict:
         return DeliveryOutcome.UNKNOWN
@@ -103,12 +102,13 @@ def _outcome(response, notification):
     return DeliveryOutcome.UNKNOWN
 
 
-def deliver_notification(value, notification):
+def deliver_notification(value, notification, before_send=None):
     """Issue one fixed-endpoint POST; the owning subprocess enforces total time.
 
     No retries, redirects, environment proxies, arbitrary body or recipient are
     admitted. Once HTTP submission begins, missing evidence remains uncertain.
     This adapter is not authorization: its caller must commit submission first.
+    ``before_send`` is the helper's report to its parent (``data_report``).
     """
     try:
         token = slack_candidate(value)
@@ -116,26 +116,58 @@ def deliver_notification(value, notification):
             raise ValueError("Invalid notification.")
     except (ConfigError, ValueError, TypeError):
         return DeliveryOutcome.NOT_SENT
-    return _post_notification(token, notification)
+    return _post_notification(token, notification, before_send)
 
 
-def _post_notification(token, notification):
+def _slack():
+    """One direct connection to Slack: no proxy, redirect or retry. ``connect()``
+    looks up the name, connects, and checks TLS and the certificate."""
+    return closing(
+        HTTPSConnection(
+            "slack.com", 443, timeout=5, cert_reqs="CERT_REQUIRED", ca_certs=where()
+        )
+    )
+
+
+def slack_connects():
+    """Whether Slack can be reached now, up to TLS. It sends no request."""
+    try:
+        with _slack() as connection:
+            connection.connect()
+    except Exception:
+        return False
+    return True
+
+
+def _post_notification(token, notification, before_send=None):
     """Share bounded Slack transport after each purpose validates its closed type.
 
     This internal transport is not an authorization boundary or a generic text
     notification API. Entry points own type validation and durable admission.
+    An error before the request can have left is NOT_SENT; any later one is
+    UNKNOWN, since that message must never be posted twice (#4274). The place
+    decides, not the error's type: a reset connection looks alike in both.
+    ``before_send`` runs once the connection stands; if it raises, nothing is
+    posted.
     """
+    may_have_left = False
     try:
-        with requests.Session() as session:
-            session.trust_env = False
-            with session.post(
-                ENDPOINT,
-                headers={"Authorization": "Bearer " + token},
-                json=notification.message(),
-                timeout=(5, 10),
-                allow_redirects=False,
-                stream=True,
-            ) as response:
-                return _outcome(response, notification)
+        with _slack() as connection:
+            connection.connect()
+            if before_send is not None:
+                before_send()
+            may_have_left = True
+            connection.timeout = 10
+            connection.request(
+                "POST",
+                "/api/chat.postMessage",
+                body=json.dumps(notification.message()).encode(),
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Content-Type": "application/json",
+                },
+                preload_content=False,
+            )
+            return _outcome(connection.getresponse(), notification)
     except Exception:
-        return DeliveryOutcome.UNKNOWN
+        return DeliveryOutcome.UNKNOWN if may_have_left else DeliveryOutcome.NOT_SENT

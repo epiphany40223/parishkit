@@ -647,6 +647,10 @@ def test_unsent_work_uses_current_channel_exactly_once(slack_setup, monkeypatch,
     monkeypatch.setattr(
         "parishkit.stewardship.jobs.operational_slack_tasks.retry_delay", lambda _: 1
     )
+    monkeypatch.setattr(
+        "parishkit.stewardship.jobs.operational_slack_tasks.slack_answers",
+        lambda *, seconds: True,
+    )
     if retry:
         assert consume(identifier, slack_setup)
         with connection.cursor() as cursor:

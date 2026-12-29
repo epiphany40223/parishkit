@@ -103,6 +103,24 @@ has the rules. For operators:
   with `mrkdwn: false`. If it can't be tapped, check that the bare address can
   still be read and copied, and report it on the issue.
 
+## Slack alerts during an outage
+
+Alerts that are raised while the server can't reach Slack wait, for a day at most
+([rules](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)).
+Up to about ten minutes after the connection is back the oldest is posted, and the
+others follow in order, usually within half a minute of each other. They keep the
+times of the problem, so they read late, not new. For operators:
+
+- System logs has an entry for the oldest, `slack_alert` with the reason
+  `slack_not_sent`, from its first try. Each look for a connection that hung adds
+  `helper_timed_out` for `operational_slack_worker`.
+- Background work shows the tasks, "Posting system alerts to Slack", waiting. Many
+  turns there are normal.
+- If only Slack is blocked, System health says nothing until the oldest alert is a
+  day old and has failed.
+- A cancelled task is a RESOLVED whose alert never reached Slack. Nothing is
+  missing: the emails tell of both.
+
 ## The server clock was set back
 
 This alert comes when the server's clock went back by more than five minutes
@@ -401,7 +419,9 @@ they carry the site's address, for [the link](#the-link-in-each-alert)). Each em
 exactly one recipient; Slack disables markup and previews. Existing SMTP
 acceptance/uncertainty and bounded Slack POST behavior are reused without
 widening the Family, digest or fictional readiness payload types. Provider
-uncertainty remains unknown, not an automatic retry decision.
+uncertainty remains unknown, not an automatic retry decision. A Slack helper
+reports before its request, as a mail helper does before `DATA`
+(`data_report`, #4274).
 
 The new transports plus existing Slack/weekly regressions pass 129 checks in
 1.55 seconds, including synthetic real-helper invocation with invalid credentials

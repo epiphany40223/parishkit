@@ -391,6 +391,10 @@ problem too, those emails may be late.
    [Slack notifications](help:integrations#slack) and check the channel ID, or
    paste a new bot token.
 
+If the server's internet connection is down, there is nothing to repair in Slack.
+Alerts that could not leave the server wait, and come late, in order, once the
+connection is back. One that still can't leave after a day fails.
+
 The warning ends when a later alert arrives in Slack, or when you change the
 channel or the bot token. A change doesn't prove that alerts arrive: the next
 alert does. After a repair in Slack alone the warning stays until that alert,

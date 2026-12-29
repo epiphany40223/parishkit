@@ -23,6 +23,7 @@ from parishkit.stewardship import (
 )
 from parishkit.stewardship.data_report import (
     HELPERS,
+    SLACK_HELPERS,
     DataReportFailed,
     report_data,
 )
@@ -167,8 +168,9 @@ def words(helper):
 
 
 def test_every_mail_helper_is_covered():
-    """A new mail helper must report, and be tested here."""
-    assert set(SENDERS) == HELPERS
+    """A new mail helper must report, and be tested here. The Slack helpers
+    are tested in ``test_slack_in_outage.py``."""
+    assert set(SENDERS) == HELPERS - SLACK_HELPERS
 
 
 @pytest.mark.parametrize("helper", sorted(SENDERS))
@@ -302,15 +304,16 @@ def test_what_a_killed_helper_wrote_is_read_after_the_kill(monkeypatch, rest, un
     assert process.calls == 2
 
 
-def test_a_silent_slack_helper_stays_uncertain(monkeypatch):
-    """It doesn't report, so its silence proves nothing."""
+@pytest.mark.parametrize("rest,unsent", [(b"", True), (b"data\n", False)])
+def test_a_killed_slack_helper_is_read_the_same_way(monkeypatch, rest, unsent):
+    """It reports before its request, so its silence proves the same (#4274)."""
     monkeypatch.setattr(
-        readiness_delivery_process, "start_child", lambda *args, **pipes: Killed(b"")
+        readiness_delivery_process, "start_child", lambda *args, **pipes: Killed(rest)
     )
     outcome = _submit_private(
         b"{}", helper="operational_slack_worker", seconds=5, check=lambda: None
     )
-    assert outcome is DeliveryOutcome.UNKNOWN
+    assert outcome is (DeliveryOutcome.NOT_SENT if unsent else DeliveryOutcome.UNKNOWN)
 
 
 class Scripted:
