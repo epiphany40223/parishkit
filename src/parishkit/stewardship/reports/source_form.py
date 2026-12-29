@@ -1,8 +1,9 @@
 """Families whose ParishSoft data keeps the Family form from opening (#774).
 
 A Family whose ParishSoft record holds a Member value the form cannot accept
-(an unparseable birth date, a name over the length limit, a value outside a
-closed list) cannot open the Family form at all. This lists every such
+(a name over the length limit, or one that holds a tab) cannot open the
+Family form at all. (A date that can't be read never gets here: it stops the
+whole ParishSoft refresh, ``source/corpus.py``.) This lists every such
 Family of the current campaign, for an Administrator to correct in
 ParishSoft, from the same check ``pk-stewardship source-form-check`` runs
 (``source_form_check.member_source_findings`` over ``scan_inputs``), so the

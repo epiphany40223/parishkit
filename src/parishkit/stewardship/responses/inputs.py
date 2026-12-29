@@ -36,6 +36,7 @@ from .comparison import COMPARISON_VERSION, ValueKind, canonical_value
 from .financial import FREQUENCIES, MAX_PLEDGE_CENTS, SHARE_TEXT_LIMIT
 from .financial_inputs import FinancialInputs
 from .member_census import MEMBER_FIELDS, InvalidMemberSource, source_value
+from .member_names import birth_year, look_alikes, suffix_words
 from .member_requests import MAX_PROPOSED_MEMBERS, REQUEST_FIELDS
 from .merge import KnownValue
 from .ministry import MinistryInputs
@@ -140,6 +141,11 @@ class CensusInputs:
     # dependency: no digest covers it, so the order alone never makes an open
     # form stale.
     shown_duids: tuple[int, ...] = ()
+    # On a form without the census, ``(DUID, suffix, birth year)`` of each Member
+    # who shares a name with another, to tell them apart (#4180). As with the
+    # order, no digest covers it: it is only how the form calls them, and a form
+    # open across the upgrade, or a refresh that changes it, stays good.
+    alike: tuple[tuple[int, str, str], ...] = ()
 
     @property
     def projection_digest(self):
@@ -396,6 +402,28 @@ def family_field_value(field, family, address=None):
     return KnownValue(True, source_address(address))
 
 
+def _alike(active):
+    """``CensusInputs.alike`` for a household's active Member records.
+
+    Nobody else's suffix or birth year is taken. A value that can't be read
+    counts as missing: it must not keep a form without the census closed.
+    """
+    records = {member["memberDUID"]: member for member in active}
+    names = {
+        key: (member.get("firstName") or "", member.get("lastName") or "")
+        for key, member in records.items()
+    }
+    return tuple(
+        (
+            key,
+            suffix_words(records[key].get("suffix")),
+            birth_year(records[key].get("birthdate")),
+        )
+        for group in look_alikes(names)
+        for key in group
+    )
+
+
 def census_inputs(
     family,
     members,
@@ -527,6 +555,7 @@ def census_inputs(
         financial,
         parish_name,
         tuple(member["memberDUID"] for member in sorted(active, key=household_order)),
+        () if census else _alike(active),
     )
     # Detect a malformed typed source before issuing a baseline, not on Submit.
     _ = result.projection_digest

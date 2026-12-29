@@ -1,7 +1,7 @@
 """Read-only scan for Families whose form ParishSoft Member data would refuse.
 
 One malformed ParishSoft Member or contact value (a name over the length
-limit, a tab or newline, a non-ISO birth date, an over-long email) makes the
+limit, a tab or newline, an over-long email) makes the
 Family form's inputs raise ``MemberSourceUnavailable``, and the whole form is
 refused for that Family (#315). Nothing reports this until the Family tries to
 open the form. This scan checks every portal-eligible Family of the current

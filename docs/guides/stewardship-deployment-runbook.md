@@ -475,10 +475,10 @@ records its design.
 
 **ParishSoft values the form refuses.** One malformed Member value in
 ParishSoft (a name or other field over its length limit, a tab or line break,
-a birth date that is not a real date, an over-long email or phone) stops that
-whole Family's form from loading. Before launch, and after a large ParishSoft
-cleanup, list every such value for the current campaign's portal-eligible
-Families:
+an over-long email or phone) stops that whole Family's form from loading. (A
+date that can't be read stops the whole refresh instead.) Before launch, and
+after a large ParishSoft cleanup, list every such value for the current
+campaign's portal-eligible Families:
 
 ```text
 docker compose ... exec -T web pk-stewardship source-form-check --config WEB_CONFIG > source-form-check.json
