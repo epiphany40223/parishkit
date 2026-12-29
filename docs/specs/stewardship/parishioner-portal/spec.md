@@ -269,7 +269,8 @@ spinner and "Opening your form…", in a polite status whose room is kept, so
 nothing moves. They come after half a second, so a quick load flashes nothing.
 A load without a whole answer after 60 seconds, the limit of a
 [Submit](#review-and-submission), has failed as above, and an answer that comes
-later changes nothing. A phone that slept past the limit gives the load ten
+later changes nothing. A phone that slept past the limit gives the load, or a
+Submit ([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), ten
 seconds more, once, since its answer may be waiting. While **Try again** loads, the screen stays as it is, with
 the words under the button, which is `aria-busy` and keeps the focus; the new
 load has the same limit. **Cancel and sign out** works throughout: it ends the
@@ -508,8 +509,9 @@ Submit is unavailable in the same way from a sign-out's confirmation on
 ("Signing out…"), since leaving would drop the request and its answer.
 Leaving the page while a Submit is on its way or in doubt always brings the
 browser's own warning. Nothing moves (UI-R-011). A Submit without a whole
-answer after 60 seconds is abandoned and is uncertain, as one whose answer was lost: the message below
-says so, the controls work again, and an answer that comes later changes
+answer after 60 seconds (ten more, once, for a phone that slept,
+[above](#form-state-and-navigation)) is abandoned and is uncertain, as one whose
+answer was lost: the message below says so, the controls work again, and an answer that comes later changes
 nothing on the page. The page never tries again by itself, so that the Family
 sees that the first try is in doubt; trying again cannot save twice.
 
@@ -1910,6 +1912,11 @@ not submitted and remain in the tab; only a lost reply, or none in
 a later try is refused. Only a refusal that brings the current form settles it:
 the server then still holds the session, which an accepted Submit would have
 ended.
+A Submit that got the [ten seconds after a sleep](#form-state-and-navigation) is
+uncertain too when it is then refused
+([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), since the
+session may have ended because it was accepted. Only field errors, or a form out
+of date, show that it was not saved.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears: the ended screen
 ([above](#form-state-and-navigation)), at the page's next request (a Submit, or
