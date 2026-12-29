@@ -2898,7 +2898,22 @@ current campaign the page says so, as
 Staff's does. A leader who leads no Ministry in this campaign, whether
 none is assigned or all of theirs are outside it
 ([#922](https://github.com/epiphany40223/parishkit/issues/922)), gets no
-steps, only the plain sentence "Nothing is waiting for you to review."
+steps, only "ParishSoft lists no leader with your email address for the
+Ministries in this campaign. If you expected one, ask the parish office.",
+so that a role missing in ParishSoft, or another address on their Member
+record there, is found
+([#4227](https://github.com/epiphany40223/parishkit/issues/4227)). In a
+campaign that asks about no Ministry, which ParishSoft can't change, the
+sentence is "Nothing is waiting for you to review."
+
+From going live until the campaign's first day comes, in the campaign's
+time zone, one line with the heading says "The campaign opens on" that day,
+since most leaders are told of the portal before then and find nothing.
+Staff's page has the same line. It stands beside the heading on a laptop, so
+the page still fits its window, and under it on a phone. A draft has no such line: its
+going live isn't sure, and a Testing rehearsal's answers can already wait. A
+leader who has no steps to wait at gets none either. The line comes with the
+page, not with its live counts, so it never moves what is below it.
 
 #### Page names and placement
 

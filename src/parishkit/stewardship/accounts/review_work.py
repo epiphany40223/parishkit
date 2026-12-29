@@ -55,6 +55,7 @@ from parishkit.stewardship.pipeline import TERMS, Stage, Stream
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
 from .admin_navigation import MENU, page_label
+from .ministries_without_leader import asks_about_ministries
 from .policy import Capability, allows
 
 # Streams whose page reads ``?stage=<value>`` and filters by it, so each
@@ -390,7 +391,7 @@ def observe(principal, store, *, page=False):
     rehearsal's (#3151). ``page`` is the page's own load (not a live read),
     which also reads, for a Ministry leader's Step 1 download, ``scope``:
     the answers its file holds; and ``pdf_limit``: whether that file is too
-    large for a PDF (``leader_pdf_limit``).
+    large for a PDF (``leader_pdf_limit``). ``opens_on`` is ``opening``'s day.
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
@@ -413,6 +414,7 @@ def observe(principal, store, *, page=False):
         # The answers that count now, which every count here is of (#3151).
         scope = counted_now(campaign.pk, config.mode) if campaign else None
         counts = read_counts(principal, campaign.pk, scope) if campaign else {}
+        now = database_now()
         review = {
             "campaign": campaign,
             "counts": counts,
@@ -421,11 +423,29 @@ def observe(principal, store, *, page=False):
             "testing": scope is not None and scope.mode == "testing",
             # Whose requests a leader's Step 1 file holds (#3151), or None.
             "scope": None,
+            "opens_on": opening(campaign, now),
         }
         if page and campaign and is_leader_page(principal):
             review["scope"] = scope
             review["pdf_limit"] = leader_pdf_limit(campaign.pk, principal, scope=scope)
-        return config, review, database_now()
+        return config, review, now
+
+
+def opening(campaign, now):
+    """The first day of a scheduled campaign, until that day comes; else None.
+
+    My review work says it (#4227), since nothing can be waiting before then.
+    The day is judged in the campaign's time zone, as Home's Opens in is
+    (``campaign_facts``). A draft has none: it may never go live, and its
+    Testing rehearsal's answers can wait for review.
+    """
+    from .admin_dashboard import campaign_facts
+
+    if campaign is None or campaign.state != "scheduled":
+        return None
+    if "opens_in" not in campaign_facts(campaign, now):
+        return None
+    return campaign.active_configuration.start_date
 
 
 def leader_pdf_limit(campaign_id, principal, *, scope=None):
@@ -526,7 +546,8 @@ class LeaderSteps:
     the CSRF token, ``stage``, ``format`` and ``browser_timezone``; the
     worklist's defaults give the rest).
     ``offered`` is False while the leader leads no Ministry in this
-    campaign (``leader_steps``).
+    campaign (``leader_steps``); ``asks`` is whether the campaign asks about
+    Ministries, so that the page may say so (#4227).
     """
 
     one: Card
@@ -534,6 +555,7 @@ class LeaderSteps:
     count: int | None
     export_fields: dict
     offered: bool = True
+    asks: bool = True
 
     @property
     def one_variant(self):
@@ -567,8 +589,12 @@ def leader_steps(chrome, review, principal):
     choice is the leader's menu entry, so its name ("Review one at a time",
     "Review in bulk", #2393), its link and a greyed entry's reason are the
     menu's own. A leader who leads no Ministry in this campaign gets steps
-    that are not ``offered``: the page then says plainly that nothing is
-    waiting, its help still the leader's. That is a leader whose menu lacks
+    that are not ``offered``: the page then says that ParishSoft lists no leader
+    with their address (a leader is found by address alone, so it may be the
+    role or the address that is missing), and whom to ask (#4227), or only
+    that nothing is waiting
+    when the campaign asks about no Ministry, which ParishSoft can't change;
+    its help is still the leader's. That is a leader whose menu lacks
     the pages (no Ministry assigned), and one whose Ministries are all
     outside the campaign, whom ``my_ministries`` reads as no Ministries
     (#922). The count is ``my_ministries``' total To review
@@ -603,11 +629,13 @@ def leader_steps(chrome, review, principal):
     # Both pages in the menu, and the leader leads some Ministry here (an
     # unread count, None, keeps the steps, which still open both pages).
     listed = all(name in entries for name in ("review_wizard", "ministry_report"))
+    campaign = (review or {}).get("campaign")
     return LeaderSteps(
         *cards,
         count,
         {"stage": EVERY},
         offered=listed and (mine is None or bool(mine["ministries"])),
+        asks=asks_about_ministries(campaign and campaign.active_configuration.values),
     )
 
 

@@ -17,8 +17,10 @@ name. [Phone calls and paper forms](help:phone-calls-and-paper-forms) says what 
 
 ## If nothing is waiting {#leader-nothing roles=ministry_leader}
 
-If the page says only “Nothing is waiting for you to review.”, you lead no
-Ministry in this campaign. Ask the parish office if you expected to.
+If the page says that ParishSoft lists no leader with your email address,
+there is nothing for you to do here. If you expected a Ministry, ask the
+parish office: your role may be missing in ParishSoft, or your Member record
+there may have another email address.
 
 ## Start on My review work {#leader roles=ministry_leader}
 
@@ -30,6 +32,9 @@ If you see two steps:
 2. Choose [Review one at a time](page:review_wizard) or
    [Review in bulk](page:ministry_report). Both show the same requests, so
    either one is enough.
+
+Once the campaign is live, the page says until its first day when it opens.
+Families' requests appear from that day on.
 
 In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
 download holds that rehearsal's requests, and its name and the file say
@@ -43,6 +48,7 @@ see the requests already decided. The steps to decide are in
 ## Start on My review work {#staff roles=staff}
 
 My review work is your start page. It shows what Families sent, list by list.
+Once the campaign is live, it says until the first day when the campaign opens.
 
 Each card's count is the number its list shows at that step, so a card with
 0 opens an empty list. The menu shows one number for each list: what waits

@@ -2511,7 +2511,10 @@ changes what each role lands on:
   each with its To review and Conflict counts and, for Staff, To enter by
   hand (or To handle), Entered incorrectly and Not seen in ParishSoft
   counts, each linking to that stream's review worklist filtered to the
-  stage. Nothing else is above it. It is the Staff and leader form of Home
+  stage. Nothing else is above it, except, before a live campaign's first
+  day, the
+  [line that says when it opens](../admin-portal/spec.md#a-ministry-leaders-my-review-work).
+  It is the Staff and leader form of Home
   ([#1673](https://github.com/epiphany40223/parishkit/issues/1673),
   [#1590](https://github.com/epiphany40223/parishkit/issues/1590)), and it
   replaces My Ministries for a leader. As built

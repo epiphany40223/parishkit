@@ -12,6 +12,7 @@ later stages (refresh checks, additions, pledges).
 import re
 from collections import Counter
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -671,8 +672,8 @@ def test_a_leader_of_no_ministry_in_the_campaign_is_told_plainly(
     response_service, google
 ):
     """A leader whose Ministries are all outside the campaign leads none of
-    them here (#922): My review work draws no steps, only the plain
-    sentence (#2405)."""
+    them here (#922): My review work draws no steps (#2405), only what
+    ParishSoft says and whom to ask (#4227)."""
     from .test_live_ministries_postgresql import applied, select
 
     harness = setup(response_service)
@@ -683,6 +684,39 @@ def test_a_leader_of_no_ministry_in_the_campaign_is_told_plainly(
     assert response.status_code == 200
     assert (
         b'<p data-help-section="leader-nothing">'
-        b"Nothing is waiting for you to review.</p>"
+        b"ParishSoft lists no leader with your email address for the "
+        b"Ministries in this campaign. If you expected one, ask the parish office.</p>"
     ) in body
     assert b"leader-step" not in body and b"data-review-stream" not in body
+
+
+def test_a_leader_is_told_the_opening_day_once_the_campaign_is_live(
+    response_service, google
+):
+    """Before the first day the page says when it comes (#4227); a draft,
+    whose going live isn't sure, says nothing of it."""
+    from parishkit.stewardship.accounts.templatetags.stewardship import parish_date
+
+    from .campaign_builders import campaign_clock
+    from .response_builders import ministry_source, schedule_production
+    from .source_builders import promote
+    from .test_ministry_reports_postgresql import prepare
+
+    harness = response_service
+    start(harness)
+    # Leaders are read once the campaign has its Ministries, as in setup().
+    promote(*prepare(ministry_source()), harness.campaign, harness.rings)
+    browser, _, _, _ = leader(harness, google)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = get(browser, "/admin/")
+    assert response.status_code == 200 and b"leader-step" in body
+    assert b"data-campaign-opens" not in body
+    dates = harness.campaign.active_configuration
+    day = parish_date(dates.start_date)
+    with campaign_clock(dates.starts_at - timedelta(days=1)):
+        schedule_production(harness.campaign)
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, body = get(browser, "/admin/")
+    assert response.status_code == 200
+    line = f"<span data-campaign-opens>The campaign opens on {day}.</span>"
+    assert line.encode() in body

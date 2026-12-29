@@ -283,9 +283,10 @@ def my_ministries(campaign_id, principal, scope=None):
     unavailable or outside this person's scope. A leader whose Ministries
     are all outside the campaign leads none of them here (#922): the
     selection reads, but authorizes and names no Ministry, so ``ministries``
-    is empty and My review work says plainly that nothing is waiting
-    (#2405). ``scope`` is the answers counted (live ones when None): in
-    Testing mode the current rehearsal's, as the queue lists them (#3151).
+    is empty and My review work says that ParishSoft lists no leader with
+    their address here (#4227). ``scope`` is the answers counted (live ones
+    when None): in Testing mode the current rehearsal's, as the queue lists
+    them (#3151).
     """
     if not can_follow_up(principal):
         return None
