@@ -24,6 +24,14 @@ its Background task says how many changed.
 While a refresh runs, the one you request follows it. A request while a full
 refresh waits to run may join that run.
 
+While a campaign is set up, this page is the wizard's load step. Once the
+campaign's data is loaded, **Refresh now** is there too, under the number of
+Families and the time of the data.
+
+The step stays done, and you can continue while the refresh runs. If it
+fails, the data loaded before stays in use, and **See what went wrong** opens
+its Background task.
+
 ## Read the status {#status}
 
 - “ParishSoft data as of” is when the newest data was read, normally at the
@@ -61,10 +69,15 @@ or failed. The page updates by itself, and the load goes on if you leave and
 come back.
 
 Once it is done, continue: going live needs the data, and the scheduled
-refreshes then keep it current.
+refreshes then keep it current. After a correction in ParishSoft, choose
+**Refresh now** here instead of waiting for the next one.
 
 If the load fails, **See what went wrong** opens its Background task, and
 **Try again** starts a new load.
+
+“no Families matched” means that the load finished, but ParishSoft has no
+Family that the campaign's choice of Families includes. Correct the Families
+in ParishSoft, then choose **Try again**.
 
 ## Related {#related}
 

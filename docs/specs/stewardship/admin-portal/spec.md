@@ -7911,9 +7911,11 @@ then says "People or settings changed since the sample: send it again, last
 of all.", and so do Check's problem line and Home's Next steps. A Cancel
 go-live asks for a new sample too, but changes neither, so the ordinary words
 stand then. Load ParishSoft
-data counts once the campaign has its Families (a Family campaign record exists,
-the read the load offer already uses), so it needs no stored review and
-no schema change (#1404 PR 5). Defaults
+data counts once the campaign has its Families (a Family campaign record that
+the [Families rule](#families-in-this-campaign) selects exists, the read the
+load offer uses too; a refresh also keeps a record of every other ParishSoft
+Family, [#4192](https://github.com/epiphany40223/parishkit/issues/4192)), so
+it needs no stored review and no schema change (#1404 PR 5). Defaults
 (the default text and share options that Create the campaign adds) never
 complete a step by themselves, and Go live completes only by going
 live.
@@ -7928,9 +7930,11 @@ live.
   schedules have sent nothing.
 - **Load ParishSoft data** (#1404 PR 5). It opens Refresh from
   ParishSoft in wizard mode, which shows exactly one state of the
-  campaign's ParishSoft data, chosen on the server, with no Refresh now and
-  none of the page's queue wording, since the step is the campaign's load,
-  not a refresh to repeat (Administrator, 2026-10-17). Below its summary
+  campaign's ParishSoft data, chosen on the server, with none of the page's
+  queue wording, since the step is the campaign's load. Until the data is
+  loaded there is no Refresh now (Administrator, 2026-10-17); afterwards
+  there is, since the days before a campaign opens are when corrections in
+  ParishSoft need one ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)). Below its summary
   line, the full refresh's major stages are
   [stage boxes](../ui-conventions/spec.md#stage-boxes), left to right:
   the shared **Start the load** box for the time the run waits for a
@@ -7979,23 +7983,46 @@ live.
     ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)); that line then takes the focus.
   - *Loaded* (the campaign has its Families, the step's completion): "The
     campaign's ParishSoft data is loaded.", every stage done, the line after
-    them giving the campaign's Family count and the data's age ("as of",
+    them giving the campaign's Family count (the Families its rule selects,
+    as on Home) and the data's age ("as of",
     in the browser's time zone), and the action row's primary **Continue
-    to** the next step not done yet, a link.
+    to** the next step not done yet, a link. Below that line, in the
+    button's slot, is the secondary **Refresh now** with "Re-reads
+    everything from ParishSoft; usually a few minutes." It posts the
+    same request as [the ordinary page's](#manual-parishsoft-refresh),
+    and stays in the next two states, so a second press joins a waiting
+    run as there.
+  - *Refreshing* (loaded, and the newest full refresh since the campaign
+    was created is queued, running or waiting to retry, whether from
+    Refresh now, the schedule or Integrations): "Refreshing from
+    ParishSoft… The data loaded before stays in use.", with the boxes,
+    the line after them and the passive polling of *Loading*
+    (`?view=later`). The step stays completed and Continue stays. Once
+    the run ends, the page re-reads itself in place, with the new Family
+    count and data age. A page that was already open does not notice a
+    refresh started elsewhere, as on the ordinary page.
+  - *Refresh failed* (loaded, and that refresh failed or was cancelled):
+    "The last refresh from ParishSoft did not finish. The data loaded
+    before stays in use.", with **See what went wrong**, the stage the
+    run stopped in marked failed, the changed-data words as in *Failed*
+    (which say that the download was not used, in place of the second
+    sentence), and still the Family count, the data's age, Refresh now and Continue.
+    The next refresh that finishes brings back *Loaded*. No refresh after
+    the load undoes the step, and the other Campaign setup pages and Home
+    say nothing of it, with one exception: a refresh that finishes and
+    leaves the campaign no Family gives *Loaded, no Families* ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)).
   - *Loaded, no Families* (the newest full refresh succeeded, yet the
     campaign has no Families, because no ParishSoft Family matched its
     [Families rule](#families-in-this-campaign)): "The campaign's ParishSoft data loaded,
     but no Families matched. Check that ParishSoft has matching Families,
     then load again.", with **See the load** (the run's
-    Background task) and **Refresh from ParishSoft** (which shows what
-    the load found). Every stage is done, since the load ran and finished;
-    the line after the boxes is empty; and there is no button at all, not
-    the plain Load again (a load did run) and not Continue (the later
-    steps need Families). Once ParishSoft has the Families, the next full
-    refresh, scheduled or run from Refresh from ParishSoft outside the
-    stepper, loads them. The other Campaign setup pages show the same
-    sentences, with the same Refresh from ParishSoft link, in place of the
-    load offer.
+    Background task). Every stage is done, since the load ran and finished;
+    the line after the boxes is empty; the primary is **Try again**, for
+    once ParishSoft has the Families; and there is no Continue (the later
+    steps need Families). The next scheduled full refresh loads them too.
+    The other Campaign setup pages show the same sentences and Try again
+    in place of the load offer. The page outside the stepper can't be
+    reached during setup, so nothing sends a person there ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)).
   - *Failed* (as above): "The campaign's ParishSoft data did not load.",
     with **See what went wrong**, which opens the run's Background task,
     the stage the run stopped in marked failed, and the primary **Try
@@ -8013,7 +8040,8 @@ live.
   and the line after the boxes keep room for their longest wording on a
   phone, the changed-data and dangling-reference wordings included, the
   button's slot keeps
-  the height of the taller of its two labels in every state, even with no
+  the height of the tallest of its labels, Refresh now's line included, in
+  every state, even with no
   button, and the region keeps its height (`data-keep-height`), so a change
   of state moves nothing, the action row below included
   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The
@@ -8022,10 +8050,18 @@ live.
   and that the scheduled refreshes keep the data up to date afterwards
   ([page help](../ui-conventions/spec.md#page-help)). The step draws no
   load notice above the page, since the page is the load. The load starts by
-  itself after creation (above); the button is for when it did not, or
-  failed. Outside the stepper Refresh from
+  itself after creation (above); the button is for when it did not,
+  failed or matched no Families. Once loaded, the step shows above its
+  panel the warning that [a refresh left many fewer Families in the
+  campaign](../background-processing/spec.md#families-lost-in-a-refresh),
+  as the ordinary page does, since the alert email and System health send
+  Administrators here. It is drawn when the page is opened; the page's own
+  re-read updates it, or takes it away and keeps its room until the next
+  page load (`data-grow-only`), and never adds
+  one, so it moves nothing ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)). Outside the stepper Refresh from
   ParishSoft is unchanged
-  ([manual ParishSoft refresh](#manual-parishsoft-refresh)).
+  ([manual ParishSoft refresh](#manual-parishsoft-refresh)). Refresh now
+  keeps the focus through its answer, the polls and the re-read.
 - **Share options.** The existing page in wizard mode.
 - **Campaign images** (#1404 PR 4c). The existing page in wizard mode, whose
   slots draw no Upload and review: each keeps its image, its file field and
@@ -13304,9 +13340,9 @@ campaign](../background-processing/spec.md#families-lost-in-a-refresh), with
 both counts.
 While the current campaign is a Testing draft being prepared, the page is
 also step 2 of the campaign wizard, Load ParishSoft data, which shows
-the campaign's load in one state instead of this page's panels and
-Refresh now ([Create the campaign](#create-the-campaign), the steps page
-by page).
+the campaign's load in one state instead of this page's panels, and
+Refresh now once the data is loaded
+([Create the campaign](#create-the-campaign), the steps page by page).
 
 The line beside the "Run a full refresh now" button says that a full refresh
 re-reads everything and usually takes a few minutes. The refresh page's help
