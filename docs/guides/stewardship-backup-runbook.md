@@ -3288,8 +3288,7 @@ limitations remain:
   when no reminder is left, or when second copies matter less than missed
   Families.
 - **Mid-hand-off emails are not held.** An email the provider was being given
-  at the backup is settled from the delivery warning on Background work after
-  release.
+  at the backup is settled on Sent mail after release.
 - **A backup taken in Testing.** Restored after go-live, it releases into
   Testing, and the next go-live invites every Family again.
 - **Restored sign-ins, with a set of an older release.** A set is restored

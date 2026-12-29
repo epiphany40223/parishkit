@@ -9506,7 +9506,7 @@ These are left out:
 - one being handed to the provider at the backup (submitting, or delivery
   unknown), whose outcome the ordinary
   [delivery resolution](../background-processing/spec.md#family-invitations-and-reminders)
-  settles after release (the Admin-only delivery warning);
+  settles on Sent mail after release;
 - other work that ended before the backup without sending (a reminder that
   failed, an email skipped for any other reason, such as a response, any
   coalesced email), which nothing revives.
@@ -9595,8 +9595,8 @@ Administrator changes, sent emails, ParishSoft refreshes), and the current
 campaign. In Production it finds the held emails on request and lists them by
 send (the invitation and each reminder, by due date) with how many are not
 decided, assumed sent, or to be sent again. It also counts the emails that
-were being handed to the provider at the backup, which the delivery warning
-settles after release. Each send offers "Assume these were sent" and "Send
+were being handed to the provider at the backup, which are settled on Sent
+mail after release. Each send offers "Assume these were sent" and "Send
 these again"; each shows the exact count and asks for a short note before the
 confirm (unavailable until the note is written), and a count that changed in
 the meantime settles nothing. The send-again confirm names the send, **Send

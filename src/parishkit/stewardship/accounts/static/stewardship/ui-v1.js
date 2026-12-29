@@ -4240,11 +4240,11 @@
   const EXPORT_DOWNLOAD_TRIES = 5;
   const EXPORT_TEXT = {
     waiting: "Still working… If a ParishSoft refresh is finishing, this can take up to two minutes. Keep this page open.",
-    failed: "The file could not be created. Try again; if it fails again, check System logs or ask whoever runs the server.",
+    failed: "The file could not be created. Try again; if it keeps happening, an Administrator can check System logs.",
     gone: "This export ended before it was downloaded. Try again.",
     cancelled: "This export was cancelled. Try again.",
     signedOut: "Couldn't check on the file: your sign-in may have ended. Reload the page or sign in again.",
-    slow: "The file is taking longer than usual. Try again later; if it keeps happening, ask whoever runs the server.",
+    slow: "The file is taking longer than usual. Try again later; if it goes on, an Administrator can check Background work.",
     noAnswer: "No response from the server yet. Your export may still have been started; try again in a few minutes.",
     unreachable: "The server could not be reached. Check your connection, then try again.",
     empty: "No file came back. Reload the page, then try again.",

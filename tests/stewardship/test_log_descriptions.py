@@ -98,6 +98,23 @@ def test_prefix_built_types_are_explained_with_their_state():
     assert describe("brand_new_type") == "Brand new type."
 
 
+def test_a_refused_refresh_gets_system_healths_advice():
+    """Only an Administrator reads this, who can accept the change; an old
+    entry, or an empty load, has no button there (#4195)."""
+    refused = describe("source_destructive_change")
+    assert "System health offers Accept this change once while" in refused
+    assert "or says why it can't be accepted" in refused
+    assert "server operator" not in refused
+    health = (
+        PACKAGE / "accounts/templates/stewardship/system-health-problem.html"
+    ).read_text()
+    advice = (
+        "Stop and check with the parish before changing anything, as "
+        "“ParishSoft outage” in the launch runbooks describes."
+    )
+    assert advice in describe("source_tenant_mismatch") and advice in health
+
+
 def _audit(kind, context=None):
     """One audit record shaped as the view's query returns it."""
     return audit_row(

@@ -7,6 +7,7 @@ browser/test_conditional_audit.py.
 """
 
 import re
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -343,6 +344,14 @@ def test_a_production_review_asks_for_emails_only_when_one_needs_a_hold():
     assert "Find emails that may have gone out" in nothing
     for state in (_review(needed=2), _review([GROUP])):
         assert first in _restore_page(state)
+
+
+@pytest.mark.parametrize(("count", "them"), [(1, "it"), (2, "them")])
+def test_emails_in_hand_at_the_backup_are_settled_on_sent_mail(count, them):
+    """The page names where they are settled, not a warning (#4195)."""
+    said = f"after release, settle {them} on Sent mail."
+    assert said in _restore_page(replace(_review(), in_flight=count))
+    assert "on Sent mail." not in _restore_page(_review())
 
 
 def test_restore_decisions_need_no_recent_sign_in():
