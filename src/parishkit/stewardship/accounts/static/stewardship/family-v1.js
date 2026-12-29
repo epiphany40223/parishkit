@@ -541,7 +541,7 @@
     languageTyping.clear();
     cards.clear();
     renames.clear();
-    // The expired screen empties the form without heading(); drop any height
+    // The expired screen empties the form without frame(); drop any height
     // an anchored edit() kept (#384 L5).
     root.style.minHeight = "";
     root.replaceChildren();
@@ -767,14 +767,6 @@
     showTitle(false);
     quietCancel(false);
     session.dataset.presenceSection = section;
-  }
-  function heading(text, section) {
-    // A screen with one subject (Review, Thank you): its h1, focused. The
-    // editing pages each carry their own h1 (addPage) instead (#2648).
-    frame(section);
-    const title = node("h1", text, root, {tabindex: "-1", class: "fam-subject"});
-    focusTop(title);
-    return title;
   }
   function fieldErrors(errors) {
     edit();
@@ -3903,7 +3895,8 @@
           say("");
           // Testing shows exactly what Production shows; the Testing banner
           // at the top of the page is the only difference (#289).
-          heading("Thank you!", "welcome");
+          frame("welcome");
+          const thanks = node("h1", "Thank you!", root, {tabindex: "-1", class: "fam-subject"});
           // Said plainly, as the family's success notice with its tick (#2681).
           if (result.unsaved) {
             ministriesUnsaved(result.told);
@@ -3927,6 +3920,12 @@
           // has none.
           const next = document.querySelector("template[data-assisted-next]");
           if (next) root.append(next.content.cloneNode(true));
+          // The heading takes focus last, described by the notices under it
+          // (#4229): "Thank you!" alone would sound as if all was saved. They
+          // are no live region, so they are heard once.
+          describe(thanks, [...root.querySelectorAll(":scope > .family-thanks .notice-body")].map(
+            (words, index) => words.id = "family-thanks-" + index));
+          focusTop(thanks);
         } else if (finished) {
           expired();
           return;

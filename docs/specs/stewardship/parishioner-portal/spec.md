@@ -1947,6 +1947,11 @@ Family's form is opened and where **Cancel and sign out** leads too
 **Return to the Admin portal**, to its Home. A Family's own thank-you page
 has neither, not even hidden.
 
+Keyboard focus goes to the "Thank you!" heading once the page is drawn. The
+notices under it (what was submitted, what was not saved, what could not be kept)
+describe it, so a screen reader says them with it, once: they are no live region
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
+
 The page itself says nothing of the confirmation email. A parish that wants to
 mention it does so in its own Thank You text, and the note above that text in
 the page editor says so (Administrator, 2026-12-28,
