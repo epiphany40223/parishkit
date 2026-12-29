@@ -54,6 +54,11 @@ NEW_LEADERS_PATH = "/home-new-leaders"
 # The same with Ministry memberships that end before the campaign does (#4152),
 # at the line's longest.
 MEMBERSHIPS_ENDING_PATH = "/home-memberships-ending"
+# A Testing draft's Home without and with that line (#4170), and with it in the
+# last three days, when it also says that the campaign isn't live.
+DRAFT_PATH = "/home-overview-draft"
+DRAFT_ENDING_PATH = "/home-overview-draft-ending"
+DRAFT_LATE_PATH = "/home-overview-draft-late"
 # A busy Home in the campaign's last week (#527), and once it has closed.
 LAST_WEEK_PATH = "/home-overview-last-week"
 CLOSED_OVERVIEW_PATH = "/home-overview-closed"
@@ -142,6 +147,88 @@ def missing_ministries(now):
             }
         ],
         "campaign_id": CAMPAIGN.pk,
+    }
+
+
+def draft_homes(context, admin, dashboard):
+    """A busy Testing draft's Home (#4170), 20 days before its start or two.
+
+    As the index view draws it: the Testing banner, the draft's own menu, Continue
+    campaign setup first in Next steps, and Testing's words under the response
+    tiles."""
+    now = context["server_now"]
+    actor = Principal(UUID(int=1), frozenset({"administrator"}))
+    configuration = SimpleNamespace(mode="testing")
+
+    def home(days, **changes):
+        """One Home, ``days`` before the start."""
+        start = now.date() + timedelta(days=days)
+        settings = vars(CAMPAIGN.active_configuration) | {
+            "start_date": start,
+            "end_date": start + timedelta(days=33),
+        }
+        draft = SimpleNamespace(
+            **vars(CAMPAIGN)
+            | {
+                "state": "draft",
+                "ever_active": False,
+                "structural_locked": False,
+                "active_configuration": SimpleNamespace(**settings),
+            }
+        )
+        items = admin_context._navigation_items(
+            actor, True, draft, configuration, parishsoft_data=True
+        )
+        sections, _breadcrumbs = admin_navigation.build(
+            SimpleNamespace(
+                url_name="index", namespace=admin_navigation.NAMESPACE, kwargs={}
+            ),
+            items,
+        )
+        admin_context.attach_counts(sections, COUNTS)
+        return (
+            "text/html",
+            render_to_string(
+                "stewardship/home.html",
+                context
+                | {
+                    "admin_chrome": admin
+                    | {
+                        "sections": sections,
+                        "breadcrumbs": [],
+                        "entries": {item.name: item for item in items},
+                    },
+                    "principal": actor,
+                    "configuration": configuration,
+                    "dashboard": dashboard
+                    | {
+                        "campaign": draft,
+                        "campaign_facts": campaign_facts(draft, now),
+                        "next_mail": {
+                            "kind": "initial",
+                            "due_at": now + timedelta(days=days),
+                        },
+                        "family_tiles": family_tiles(
+                            FAMILIES, recent=FAMILIES["recent"], testing=True
+                        ),
+                        "setup_next": SimpleNamespace(
+                            key="mail_test",
+                            label="Preview and test email",
+                            url="/admin/campaign/content/1/test/",
+                        ),
+                        "test_email": UUID(int=9),
+                    }
+                    | changes,
+                },
+            ),
+        )
+
+    ending = {"memberships_ending": EndingMemberships(1972, date(2026, 9, 30))}
+    return {
+        DRAFT_PATH: home(20),
+        DRAFT_ENDING_PATH: home(20, **ending),
+        # Without the failed tasks: four lines, as many as share a row.
+        DRAFT_LATE_PATH: home(2, failed_tasks=0, **ending),
     }
 
 
@@ -242,24 +329,30 @@ def components(context, admin):
     # Testing email is long settled by then, so Sent mail has its one count: at
     # four cards to a row its second link would take a line of its own.
     settled = chrome | {"delivery_unknown": mode_split({"production": 2}, "production")}
-    return {
-        path: home(updates, **changes.get(path, {})) for path, updates in states.items()
-    } | {
-        STOPPED_PATH: home(states[PATH], stopped_send=invitation, **leaderless),
-        STOPPED_REMINDER_PATH: home(states[PATH], stopped_send=reminder),
-        NEW_LEADERS_PATH: home(states[PATH], new_leaders=71, **leaderless),
-        MEMBERSHIPS_ENDING_PATH: home(
-            states[PATH],
-            memberships_ending=EndingMemberships(1972, date(2026, 9, 30)),
-            **leaderless,
-        ),
-        LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
-        CLOSED_OVERVIEW_PATH: home(
-            states[PATH],
-            settled,
-            campaign=closed,
-            campaign_facts={},
-            next_mail=None,
-            **leaderless,
-        ),
-    }
+    drafts = draft_homes(context, admin, dashboard | {"updates": states[PATH]})
+    return (
+        {
+            path: home(updates, **changes.get(path, {}))
+            for path, updates in states.items()
+        }
+        | drafts
+        | {
+            STOPPED_PATH: home(states[PATH], stopped_send=invitation, **leaderless),
+            STOPPED_REMINDER_PATH: home(states[PATH], stopped_send=reminder),
+            NEW_LEADERS_PATH: home(states[PATH], new_leaders=71, **leaderless),
+            MEMBERSHIPS_ENDING_PATH: home(
+                states[PATH],
+                memberships_ending=EndingMemberships(1972, date(2026, 9, 30)),
+                **leaderless,
+            ),
+            LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
+            CLOSED_OVERVIEW_PATH: home(
+                states[PATH],
+                settled,
+                campaign=closed,
+                campaign_facts={},
+                next_mail=None,
+                **leaderless,
+            ),
+        }
+    )

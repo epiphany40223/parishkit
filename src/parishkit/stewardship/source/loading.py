@@ -28,7 +28,7 @@ from .canonical import InvalidSourcePayload
 from .corpus import KINDS, LATER_KINDS, normalize_core
 from .count_names import DERIVED_COUNTS, TREND_COLLECTIONS
 from .drop_examples import counted_keys
-from .giving import FUND_NAME_LIMIT, load_giving
+from .giving import ADJUSTMENTS, FUND_NAME_LIMIT, load_giving
 from .windows import RefreshWindow
 
 # The closed names a refusal may report: a record collection, a derived count,
@@ -75,6 +75,13 @@ DOUBLED_RECORD_LIMIT = 20
 DOUBLED_LOGGED_FIELDS = ("member", "ministry")
 # The longest Ministry name such a description keeps.
 MINISTRY_NAME_LIMIT = 200
+# Where a load's evidence records gifts and pledges kept although ParishSoft
+# holds them in an odd form (#4166): ``{word: {"count": N, "records": [...]}}``
+# per ``giving.ADJUSTMENTS`` word that has any, with the first
+# ``ADJUSTED_RECORD_LIMIT`` ParishSoft record ids. Numbers only, so the log
+# line carries it as it is. A load with none records nothing here.
+ADJUSTED_GIVING_KEY = "adjusted_giving"
+ADJUSTED_RECORD_LIMIT = 20
 # Where every full load's evidence records the configured organization's
 # cleaned ParishSoft name (#1554): ``{"name": "..."}``, or ``{"name": null}``
 # when ParishSoft reports none. Display text only; the ID stays the identity.
@@ -494,6 +501,64 @@ def log_unlisted_giving(evidence, *, task_id):
             level=logging.WARNING,
             task_id=task_id,
             source_unlisted_giving=logged_unlisted_giving(value),
+        )
+
+
+def adjusted_giving_evidence(giving):
+    """The load evidence for odd gifts and pledges it kept, or {} (#4166).
+
+    ``giving`` is ``load_giving``'s ``GivingResult``.
+    """
+    if not giving.adjusted:
+        return {}
+    return {
+        ADJUSTED_GIVING_KEY: {
+            word: {"count": len(ids), "records": list(ids[:ADJUSTED_RECORD_LIMIT])}
+            for word, ids in giving.adjusted.items()
+        }
+    }
+
+
+def valid_adjusted_giving(value):
+    """``value`` when it has the ``ADJUSTED_GIVING_KEY`` evidence's exact shape."""
+
+    def valid_entry(entry):
+        """One word's count and its first distinct record ids."""
+        return (
+            type(entry) is dict
+            and set(entry) == {"count", "records"}
+            and type(entry["count"]) is int
+            and type(entry["records"]) is list
+            and 1 <= len(entry["records"]) <= min(entry["count"], ADJUSTED_RECORD_LIMIT)
+            and all(type(key) is int and 1 <= key < 2**31 for key in entry["records"])
+            and len(set(entry["records"])) == len(entry["records"])
+        )
+
+    if (
+        type(value) is dict
+        and value
+        and set(value) <= set(ADJUSTMENTS)
+        and all(valid_entry(entry) for entry in value.values())
+    ):
+        return value
+    return None
+
+
+def log_adjusted_giving(evidence, *, task_id):
+    """Log a WARNING when a load kept odd gifts or pledges (#4166).
+
+    Called by each loader with the evidence it records, once per load. The
+    line carries counts and ParishSoft record ids, never a name or an amount.
+    """
+    from parishkit.stewardship.observability import Event, emit
+
+    value = valid_adjusted_giving(evidence.get(ADJUSTED_GIVING_KEY))
+    if value is not None:
+        emit(
+            Event.TASK_STARTED,
+            level=logging.WARNING,
+            task_id=task_id,
+            source_adjusted_giving=value,
         )
 
 
@@ -1157,6 +1222,8 @@ def load_full_source(
     # Only when giving was left out for a Member or Family the load does
     # not hold (#2921).
     evidence.update(unlisted_giving_evidence(giving))
+    # Only when an odd gift or pledge was kept (#4166).
+    evidence.update(adjusted_giving_evidence(giving))
     # Only when ParishSoft holds a membership more than once (#4157).
     evidence.update(doubled_membership_evidence(doubled, corpus["ministry"]))
     # Only for a load that read a shifted collection again (#2910).
