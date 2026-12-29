@@ -31,12 +31,14 @@ from parishkit.stewardship.reports import (
     ministry_followup_exports,
     pdf_design,
 )
+from parishkit.stewardship.reports.file_filters import NARROWED
 from parishkit.stewardship.reports.information_rendering import (
     information_records,
     render_information,
 )
 from parishkit.stewardship.reports.ministry_followup import SORTING, FollowupQuery
 from parishkit.stewardship.reports.ministry_followup_exports import (
+    CARD_LINES,
     HEADINGS,
     LEADER_LEAVES_OUT,
     MORE_NOTES,
@@ -44,7 +46,10 @@ from parishkit.stewardship.reports.ministry_followup_exports import (
     notes_cell,
     queue_document,
 )
-from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
+from parishkit.stewardship.reports.ministry_worklist import (
+    WorklistQuery,
+    state_lines,
+)
 from parishkit.stewardship.reports.pdf_design import PdfFrame
 from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.web import dates
@@ -204,9 +209,10 @@ def test_each_note_is_on_a_line_with_its_day(monkeypatch):
         render_information(built, output, format=fmt)
         files[fmt] = output.getvalue()
     text = files["csv"].decode("utf-8-sig")
-    assert cell in [row[14] for row in csv.reader(io.StringIO(text))]
+    notes_at = HEADINGS.index("Notes")
+    assert cell in [row[notes_at] for row in csv.reader(io.StringIO(text))]
     sheet = load_workbook(io.BytesIO(files["xlsx"])).worksheets[0]
-    assert cell in [line[14].value for line in sheet.iter_rows()]
+    assert cell in [line[notes_at].value for line in sheet.iter_rows()]
     # The PDF wraps lines, so its words are compared.
     assert " ".join(cell.split()) in " ".join(" ".join(drawn).split())
 
@@ -232,12 +238,13 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
     """
     built = document()
     assert built.headings == HEADINGS
-    assert HEADINGS[:15] == (
+    assert HEADINGS[:16] == (
         "Member",
         "Member DUID",
         "ParishSoft status",
         "Family",
         "Family DUID",
+        "Ministry to enter",
         "Ministry",
         "Request",
         "Stage",
@@ -349,14 +356,16 @@ def test_a_leader_file_blanks_the_roster_entry_cells_the_rows_carry():
 
 
 def test_the_file_names_its_scope_and_privacy_but_no_internal_reference():
-    """Report details carry the filters and privacy line, never ids."""
+    """Report details carry the filters in words and the privacy line, never ids,
+    and never the search text, which may name a Family (#4277)."""
     built = document()
     labels = dict(built.metadata)
     assert labels["Report"] == "Ministry follow-up requests"
     assert labels["Matching results"] == "4"
     assert labels["Display time zone"] == "America/Chicago"
     assert "Sensitive parish information" in labels["Privacy"]
-    assert '"search": "private"' in labels["Filters and sort"]
+    assert labels["Filters"] == f"Ministry: Every Ministry. {NARROWED}"
+    assert "private" not in str(built)
     text = str(built.rows)
     assert all(request_id not in text for request_id in (JOIN, LEAVE, PROPOSED))
     assert "p-1" not in text
@@ -367,7 +376,7 @@ LEFT_OUT = {
     "Display time zone",
     "Age reference date",
     "Matching results",
-    "Filters and sort",
+    "Filters",
     "Privacy",
     "Contacts",
     "Addresses",
@@ -417,6 +426,8 @@ def test_a_leaders_file_leaves_out_the_audit_details():
     card = next(iter(information_records(lean)))
     assert card.stats == ()
     assert not LEFT_OUT & {label for label, _ in card.fields}
+    # Nor a line about the filters under its title (#4277).
+    assert lean.frame_details == () and staff.frame_details
     staff_card = next(iter(information_records(staff)))
     assert dict(staff_card.stats) == {"Matching results": "4"}
     output = io.BytesIO()
@@ -1043,3 +1054,160 @@ def test_the_file_reads_the_queues_own_selection(monkeypatch):
     }
     ministry_followup_exports.export(RequestFactory().post("/", values), uuid4())
     assert calls == [(FollowupQuery(action="join"), {"whole": True})]
+
+
+def test_the_ministry_to_enter_comes_first(monkeypatch):
+    """Whoever types from a file enters the Ministry in force: an Edit's, not the one
+    the Family chose, which stays beside it (#4277). With nothing to enter it is
+    blank, and the PDF's card, which else opens with it, has no such line."""
+    built = document(roster=True)
+    lines = [dict(zip(HEADINGS, line, strict=True)) for line in built.rows]
+    assert [(line["Ministry to enter"], line["Ministry"]) for line in lines] == [
+        ("", "Choir"),
+        ("", "Choir"),
+        ("Food pantry", "Choir"),
+        ("", "Choir"),
+    ]
+    cards = list(information_records(built))[1:]
+    # The writer draws no line for a blank.
+    assert [next(filter(lambda pair: pair[1], card.fields)) for card in cards] == [
+        ("Request", "Join"),
+        ("Request", "Leave (cannot participate)"),
+        ("Ministry to enter", "Food pantry"),
+        ("Request", "Join"),
+    ]
+    ordered = [name for line in CARD_LINES for name in line]
+    assert sorted((*ordered, "Member", "Member DUID")) == sorted(HEADINGS)
+
+
+@pytest.mark.parametrize(
+    ("stage", "flags", "expected"),
+    [
+        (Stage.TO_ENTER_BY_HAND, {}, "Choir"),
+        (Stage.TO_ENTER_BY_HAND, {"already_held": True}, ""),
+        (Stage.ENTERED_BY_HAND, {}, ""),
+        (Stage.ENTERED_BY_HAND, {"not_seen": True}, "Choir"),
+        (Stage.CONFIRMED, {}, ""),
+        (Stage.HISTORY, {}, ""),
+    ],
+)
+def test_the_ministry_to_enter_is_only_what_is_still_to_type(stage, flags, expected):
+    """A name reads as an order, so none stands where ParishSoft has it already."""
+    given = row(JOIN, placement=Placement(stage), stage_label=stage.label, **flags)
+    assert ministry_followup_exports.ministry_to_enter(given) == expected
+
+
+@pytest.mark.parametrize(
+    ("values", "asked", "words"),
+    [
+        ({}, None, []),
+        ({"in_campaign": True}, None, []),
+        ({"already_held": True}, None, ["ParishSoft already holds this value."]),
+        (
+            {"now_matches": True},
+            None,
+            ["ParishSoft now matches the Family's answer."],
+        ),
+        ({}, (None, CONTACTED, False), ["Family unticked Oct 7."]),
+        (
+            {"action": "leave"},
+            (None, CONTACTED, False),
+            ["Family chose to continue Oct 7."],
+        ),
+        ({}, (None, CONTACTED, True), ["Family removed this New Member Oct 7."]),
+        ({}, (CONTACTED, None, False), ["Family asked again Oct 7."]),
+        # The Family's Ministry is the one removed, not the one of the Edit.
+        (
+            {"in_campaign": False, "reviewed_ministry_name": "Food pantry"},
+            None,
+            ["Removed from this campaign: Choir."],
+        ),
+        # The page says nothing else of a request in History.
+        (
+            {"state": "cancelled", "already_held": True, "in_campaign": False},
+            (None, CONTACTED, False),
+            ["Removed from this campaign: Choir."],
+        ),
+    ],
+)
+def test_the_lines_beside_a_stage(values, asked, words):
+    """What the page says of a request's state goes into a file too (#4277)."""
+    lines = state_lines(row(JOIN, **values), asked, lambda when: f"Oct {when.day}")
+    assert lines == words
+
+
+def requests_file(query, rows, **options):
+    """A Staff file of ``rows`` for ``query``, whose Ministries have names."""
+    found = result(rows) | {"ministries": [{"duid": 9, "name": "Food pantry"}]}
+    return queue_document(
+        found,
+        {},
+        query,
+        parish_name="P",
+        requested_at=SUBMITTED,
+        zone=CHICAGO,
+        **options,
+    )
+
+
+def test_the_stage_cell_holds_the_lines_and_the_flag():
+    """In the Stage's own cell, so that no column is new; a bare one stays bare."""
+    entered = {
+        "placement": Placement(Stage.ENTERED_BY_HAND, Decision.ACCEPTED),
+        "stage_label": "Entered by hand",
+        "not_seen": True,
+    }
+    rows = [row(JOIN), row(BARE), row(LEAVE, **entered)]
+    states = {BARE: ["ParishSoft already holds this value.", "Family unticked Oct 7."]}
+    built = requests_file(WorklistQuery(stage="all"), rows, states=states)
+    at = HEADINGS.index("Stage")
+    assert [line[at] for line in built.rows] == [
+        "To review",
+        "To review. ParishSoft already holds this value. Family unticked Oct 7.",
+        "Entered by hand, Not seen in ParishSoft",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("values", "words"),
+    [
+        (
+            {"stage": "to_enter_by_hand", "ministry": "9"},
+            "Stage: To enter by hand. Ministry: Food pantry.",
+        ),
+        ({"stage": "all"}, "Stage: Every stage. Ministry: Every Ministry."),
+        (
+            {"stage": "not_seen", "kind": "join"},
+            f"Stage: Not seen in ParishSoft. Ministry: Every Ministry. {NARROWED}",
+        ),
+        (
+            {"stage": "history", "search": "Sample"},
+            f"Stage: History. Ministry: Every Ministry. {NARROWED}",
+        ),
+        # One that no list names keeps what identifies it.
+        (
+            {"stage": "to_review", "ministry": "12"},
+            "Stage: To review. Ministry: DUID 12.",
+        ),
+    ],
+)
+def test_a_file_says_which_part_of_the_list_it_is(monkeypatch, values, words):
+    """The Stage and the Ministry's name, on every page of the PDF and on the XLSX's
+    information sheet, never the search text (#4277)."""
+    built = requests_file(WorklistQuery(**values), [row(JOIN)] * 7)
+    drawn, draw = [], pdf_design.Canvas.text
+
+    def keep(canvas, x, y, value, *args, **kwargs):
+        """Note each text drawn, then draw it."""
+        drawn.append(str(value))
+        return draw(canvas, x, y, value, *args, **kwargs)
+
+    monkeypatch.setattr(pdf_design.Canvas, "text", keep)
+    render_information(built, io.BytesIO(), format="pdf")
+    pages = sum(text.startswith("Page ") for text in drawn)
+    assert pages > 1 and drawn.count(words) == pages
+    output = io.BytesIO()
+    render_information(built, output, format="xlsx")
+    sheet = load_workbook(io.BytesIO(output.getvalue()))["Report information"]
+    assert dict(sheet.iter_rows(values_only=True))["Filters"] == words
+    assert "Sample" not in str(built)

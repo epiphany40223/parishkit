@@ -574,6 +574,7 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
         details = dict(book["Report information"].iter_rows(values_only=True))
         assert details["Display time zone"] == "Asia/Tokyo"
         assert details["Parish"] and details["Campaign"]
+        assert details["Filters"] == "Stage: To enter by hand."
     # An Edit value the server refuses is answered at its field.
     decide(harness, staff, "back_to_review", [submission])
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):

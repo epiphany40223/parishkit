@@ -873,6 +873,39 @@ def _ministry_cell(row):
     )
 
 
+def _undid(row, taken_off):
+    """What a Family's reviewed form did to a decided request it no longer chose."""
+    if taken_off:
+        return TAKEN_OFF
+    return UNTICKED if row["action"] == "join" else CONTINUED
+
+
+def state_lines(row, asked, day):
+    """What the page says of ``row``'s state beside its stage, for a file (#4277).
+
+    Someone who types from the file would else enter what ParishSoft has already, or
+    what the Family no longer wants. ``asked`` is the row's ``asked_again`` and
+    ``day`` words its times. The Removed badge names its Ministry, which is the
+    Family's and so not the one to enter after an Edit.
+    """
+    lines = []
+    if row.get("in_campaign") is False:
+        lines.append(f"{NOT_IN_CAMPAIGN}: {row['ministry_name']}.")
+    if outranked(row):
+        # The page tells of nothing else once a request is History's.
+        return lines
+    if row.get("now_matches"):
+        lines.append(NOW_MATCHES)
+    if row.get("already_held"):
+        lines.append(ALREADY_HELD)
+    again, undone, taken_off = asked or (None, None, False)
+    if again:
+        lines.append(f"Family asked again {day(again)}.")
+    if undone:
+        lines.append(f"{_undid(row, taken_off)} {day(undone)}.")
+    return lines
+
+
 def _decision_line(row, leader, asked, replaced_by, principal=None):
     """The line under a row's stage, as safe HTML (or "").
 
@@ -924,10 +957,7 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         # Family's reviewed form showed chosen and the Family undid (#1705):
         # it keeps its decision (or, sent back to review, its stage, #2173)
         # for Staff to decide.
-        undid = UNTICKED if row["action"] == "join" else CONTINUED
-        if taken_off:
-            undid = TAKEN_OFF
-        parts.append(format_html("{} {}", undid, _time(undone)))
+        parts.append(format_html("{} {}", _undid(row, taken_off), _time(undone)))
     if not leader and placement.stage is Stage.ENTERED_BY_HAND:
         # The marker by name, linked for a reader who may open users'
         # Timelines (#2259).

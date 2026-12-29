@@ -113,14 +113,27 @@ show what somebody decided, undid or typed since.
 1. Download a new list each day, with only what is still to type. On
    [Ministry requests](page:ministry_report), set **Stage** to **To enter by
    hand** first. A PDF and a printed spreadsheet say on each page when they were
-   made.
+   made. Each page of a PDF also says which Stage it lists.
 2. Give each person a part of their own, such as their own Ministries.
-3. Look each line up on the site before you type it. If it isn't at **To enter by
-   hand** any more, somebody changed it: ask before you type.
+3. If you are a user of this site, look each line up there before you type it. If it
+   isn't at **To enter by hand** any more, somebody changed it: ask before you type.
 4. Type it into ParishSoft, and choose **Entered by hand** on its row the same
    day.
 5. Destroy the printed list when the day's work is done. It holds personal
    details.
+
+Someone who isn't a user can type from a list made the same day:
+
+1. They tick each line on paper as they type it. Beside a line that they couldn't
+   enter, they write why. Beside a New Member, they write the person's new Member DUID.
+2. The same day, a user finds those lines on the site, ticks them there, and
+   chooses **Entered by hand**.
+3. The user marks New Members [one by one](help:census-changes#enter), each with
+   its DUID.
+
+The Ministry requests file holds more than typing needs. For a volunteer, download
+it as XLSX and delete the columns from Last contact to Age first: they hold the
+notes, addresses and phone numbers.
 
 [Memberships to renew](page:memberships_to_renew) has no such mark: the next
 refresh shows what was renewed. Its XLSX and PDF files, and those of

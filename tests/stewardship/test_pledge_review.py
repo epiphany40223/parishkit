@@ -6,6 +6,7 @@ shared worklist. The decisions, the guard and the page against PostgreSQL
 are in ``database/test_pledge_review_postgresql.py``.
 """
 
+import io
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -34,7 +35,7 @@ from parishkit.stewardship.responses.financial import ShareOption
 from parishkit.stewardship.responses.reviewed import pledge_shown
 from parishkit.stewardship.web.review_worklist import build
 
-from .pledge_samples import ONLINE, OTHER, item, pledge_row, review
+from .pledge_samples import ONLINE, OTHER, SUBMITTED, item, pledge_row, review
 
 STAFF = frozenset({"staff"})
 
@@ -571,3 +572,30 @@ def test_a_terminal_pledges_back_to_review_needs_a_note(found, body):
     assert back["decide"] == "back_to_review"
     assert back["choice"] == "reopen" and back["body"] == body
     assert row["choice"] == "reopen"
+
+
+def test_the_files_say_which_stage_they_are(monkeypatch):
+    """Under the PDF's title and on the XLSX's information sheet, never the search
+    text, which may name a Family (#4277)."""
+    from openpyxl import load_workbook
+
+    from parishkit.stewardship.reports import pdf_design
+    from parishkit.stewardship.reports.file_filters import NARROWED
+
+    given = dict(parish="P", campaign="C", as_of=SUBMITTED)
+    words = f"Stage: To enter by hand. {NARROWED}"
+    zone, frames = ZoneInfo("America/Chicago"), []
+    body = views.pledges_xlsx([pledge_row()], zone, filters=words, **given)
+    sheet = load_workbook(io.BytesIO(body))["Report information"]
+    assert dict(sheet.iter_rows(values_only=True))["Filters"] == words
+    monkeypatch.setattr(
+        pdf_design,
+        "write_records",
+        lambda output, frame, records, **options: frames.append(frame),
+    )
+    views.pledges_pdf([pledge_row()], zone, filters=words, **given)
+    views.pledges_pdf([pledge_row()], zone, **given)
+    assert [frame.details for frame in frames] == [
+        (f"1 pledge in this file. {words}",),
+        ("1 pledge in this file.",),
+    ]

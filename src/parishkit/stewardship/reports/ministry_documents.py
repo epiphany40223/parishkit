@@ -31,6 +31,11 @@ class MinistryDocument:
     header_rows: tuple[tuple[str, str], ...] = ()
     # The column that titles each of the PDF's cards, each one a Member's.
     card_title: str = "Member"
+    # Its cards' fields in reading order, where it isn't the columns'
+    # (``pdf_design.CardLayout``).
+    card_lines: tuple[tuple[str, ...], ...] = ()
+    # The lines under every PDF page's title.
+    frame_details: tuple[str, ...] = ()
 
 
 def new_member_labels(items):

@@ -8,8 +8,11 @@ These tests run the real form issue, the HTTP submit and the SQL guards
 signs in.
 """
 
+import csv
+import io
 from contextlib import contextmanager
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -506,6 +509,7 @@ def test_an_added_join_unticked_keeps_its_decision(response_service):
     its decision, and its row says so."""
     from django.db import transaction
 
+    from parishkit.stewardship.reports.ministry_followup_exports import export_body
     from parishkit.stewardship.reports.ministry_worklist import (
         WorklistQuery,
         read_rows,
@@ -544,6 +548,14 @@ def test_an_added_join_unticked_keeps_its_decision(response_service):
     (row,) = [r for r in context["worklist"].rows if r["id"] == str(added.pk)]
     assert "Family unticked" in row["decision_label"]
     assert "Family asked again" not in row["decision_label"]
+    # So does the file: whoever types from it must not enter it unasked (#4277).
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True), transaction.atomic():
+        zone = ZoneInfo("UTC")
+        body = export_body(harness.campaign.pk, query, staff, "csv", zone, {})
+    lines = list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
+    (line,) = [line for line in lines if "Family unticked" in line["Stage"]]
+    assert line["Stage"].startswith("To enter by hand. ")
+    assert line["Reviewer's value"] == f"Join {line['Ministry to enter']}"
 
 
 # --- Pledge ----------------------------------------------------------------

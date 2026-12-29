@@ -13,9 +13,12 @@ from openpyxl import load_workbook
 from parishkit.stewardship.reports import pdf_design
 from parishkit.stewardship.reports.census_change_views import SORTING
 from parishkit.stewardship.reports.census_changes import (
+    BLANK,
     HEADINGS,
     PDF_LINES,
     PRIVACY,
+    REMOVE,
+    REMOVE_ANY,
     CensusQuery,
     census_csv,
     census_pdf,
@@ -23,10 +26,12 @@ from parishkit.stewardship.reports.census_changes import (
     display,
     export_rows,
     family_answer,
+    filter_words,
     select,
     status,
 )
 from parishkit.stewardship.reports.census_worklist import notice_name, worklist_rows
+from parishkit.stewardship.reports.file_filters import NARROWED
 from parishkit.stewardship.responses.refresh_checks import CheckState
 
 from .census_factory import SUBMITTED, address, row, shape
@@ -899,16 +904,151 @@ def test_xlsx_report_information_states_what_the_pdf_frame_states():
     assert b"Report information" not in census_csv(result, zone)
 
 
+CLEAR, CLEAR_ANY = f"{BLANK}: {REMOVE}", f"{BLANK}: {REMOVE_ANY}"
+CLEARED = {"submitted_value": None, "handling": "manual", "decision": "approved"}
+NEVER = dict.fromkeys(("baseline_value", "current_value"))
+UNREAD = {"current_available": False, "current_value": None}
+DEATH_DATE = {
+    "field": "death_date",
+    "baseline_value": None,
+    "taken_change": "0",
+    "taken_value": "2026-08-01",
+    "member_status": "deceased",
+}
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        # What ParishSoft has now is what must go.
+        ({}, CLEAR),
+        ({"field": "email", "submitted_value": ""}, CLEAR),
+        # It never had a value, or no longer has one: nothing to do.
+        (NEVER, BLANK),
+        ({"current_value": None}, BLANK),
+        # Not read now: what it had before the answer.
+        (UNREAD, CLEAR),
+        (UNREAD | NEVER, BLANK),
+        # Never read at all.
+        (UNREAD | NEVER | {"baseline_available": False}, CLEAR_ANY),
+        # The Family took back a value that Staff had typed.
+        (
+            NEVER
+            | {
+                "current_value": None,
+                "taken_change": "0",
+                "taken_value": "555-0100",
+                "refreshed_since": False,
+            },
+            CLEAR,
+        ),
+        # Nobody types it now: not decided, declined, sent by itself, or typed.
+        ({"decision": "unreviewed"}, BLANK),
+        ({"decision": "ignored"}, BLANK),
+        ({"handling": "api"}, BLANK),
+        ({"execution": "resolved_external"}, BLANK),
+        # Typed, but ParishSoft still has it.
+        (
+            {
+                "execution": "resolved_external",
+                "check": CheckState(
+                    "entered_incorrectly", {"available": True, "value": "555-0100"}
+                ),
+            },
+            CLEAR,
+        ),
+        # The reviewer's value is the one to type.
+        ({"admin_value_set": True, "admin_value": "555-0123"}, BLANK),
+        # A death date taken back is one to remove, read since it was entered or not.
+        (DEATH_DATE | {"current_value": "2026-08-01", "refreshed_since": True}, CLEAR),
+        (DEATH_DATE | {"current_value": None, "refreshed_since": False}, CLEAR),
+        (DEATH_DATE | {"current_value": None, "refreshed_since": True}, BLANK),
+    ],
+)
+def test_a_cleared_value_is_said(values, expected):
+    """Every format says that the Family's answer is blank, and to remove the value
+    where someone must (#4277)."""
+    shown = shape(row(**CLEARED | values))
+    assert shown["family_answer"] == ""
+    (line,) = export_rows({"rows": [shown]}, UTC)
+    assert line[HEADINGS.index("Family's answer")] == expected
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({}, f"Unknown: {REMOVE}"),
+        ({"current_value": None}, "Unknown"),
+        ({"decision": "unreviewed"}, "Unknown"),
+        ({"admin_value_set": True, "admin_value": "1961-01-01"}, "Unknown"),
+        ({"submitted_value": "1961-01-01"}, "1961-01-01"),
+    ],
+)
+def test_an_unknown_birth_date_is_one_to_remove(values, expected):
+    """Nobody can type Unknown into a date, so it says what to do as a blank does."""
+    given = CLEARED | {"field": "birth_date", "current_value": "1960-01-01"} | values
+    (line,) = export_rows({"rows": [shape(row(**given))]}, UTC)
+    assert line[HEADINGS.index("Family's answer")] == expected
+
+
+def test_a_change_the_parish_added_has_no_familys_answer():
+    """Nor is it one that the Family cleared."""
+    added = shape(row(**CLEARED, admin_value_set=True, admin_value="555-0123"))
+    (line,) = export_rows({"rows": [added | {"added": True}]}, UTC)
+    assert line[HEADINGS.index("Family's answer")] == ""
+
+
+def test_the_downloads_say_what_parishsoft_already_holds():
+    """As the page does beside the stage (#4277), and with the Not seen flag."""
+    held = {"decision": "approved", "handling": "manual", "current_value": "555-0199"}
+    ignored = {"decision": "ignored", "current_value": "555-0199"}
+    rows = [
+        shape(row(**held)),
+        shape(row(**ignored)),
+        shape(row()) | {"not_seen": True},
+    ]
+    lines = export_rows({"rows": rows}, UTC)
+    assert [line[HEADINGS.index("Stage")] for line in lines] == [
+        "To enter by hand. ParishSoft already holds this value.",
+        "Ignored. ParishSoft now matches the Family's answer.",
+        "To review, Not seen in ParishSoft",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("values", "words"),
+    [
+        ({"stage": "to_enter_by_hand"}, "Stage: To enter by hand."),
+        ({"stage": "to_review_conflict"}, "Stage: To review and Conflict."),
+        ({"stage": "all", "search": "Sample"}, f"Stage: Every stage. {NARROWED}"),
+        ({"stage": "history", "route": "by_hand"}, f"Stage: History. {NARROWED}"),
+        (
+            {"stage": "not_seen", "kind": "moved"},
+            (f"Stage: Not seen in ParishSoft. {NARROWED}"),
+        ),
+        # A form without a Stage chose by its status.
+        ({}, NARROWED),
+    ],
+)
+def test_the_filters_in_words(values, words):
+    """The Stage by its own name; a search text may name a Family, so it only says
+    that there is one (#4277)."""
+    assert filter_words(CensusQuery(**values)) == words
+
+
 def test_files_say_how_old_their_parishsoft_data_is(monkeypatch):
     """ParishSoft now is as old as the data it comes from (#4239): the XLSX's
     information sheet and the PDF's header give that time in the file's zone."""
     zone, frames = ZoneInfo("America/Chicago"), []
     place = dict(parish="P", campaign="C", as_of=SUBMITTED)
     read = SUBMITTED - timedelta(hours=6)
-    body = census_xlsx({"rows": []}, zone, **place, data_as_of=read)
+    part = dict(data_as_of=read, filters="Stage: To review.")
+    body = census_xlsx({"rows": []}, zone, **place, **part)
     sheet = load_workbook(io.BytesIO(body))["Report information"]
     values = dict(sheet.iter_rows(values_only=True))
     assert values["ParishSoft data as of"] == datetime(2054, 10, 5, 3, 30)
+    # And which part of the list they are (#4277).
+    assert values["Filters"] == "Stage: To review."
     original = pdf_design.write_records
 
     def capture(output, frame, records, **options):
@@ -917,9 +1057,9 @@ def test_files_say_how_old_their_parishsoft_data_is(monkeypatch):
         return original(output, frame, records, **options)
 
     monkeypatch.setattr(pdf_design, "write_records", capture)
-    census_pdf({"rows": []}, zone, **place, data_as_of=read)
+    census_pdf({"rows": []}, zone, **place, **part)
     assert frames[0].details == (
-        "0 changes in this file.",
+        "0 changes in this file. Stage: To review.",
         "ParishSoft data as of October 5, 2054 at 3:30 AM CDT.",
     )
 

@@ -7669,8 +7669,8 @@ Recorded exceptions to the rule above:
   list has [native dates](#date-format), because Excel's built-in date format shows no
   seconds and a log needs them
   ([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
-- **Ministry requests, Export these requests:** the worklist's columns and
-  the roster-entry ones, then each request's contact details from its request
+- **Ministry requests, Export these requests:** the worklist's columns,
+  the roster-entry ones and the Ministry to enter, then each request's contact details from its request
   page (Email, Phones, Known primary Family address, Gender, Age, Current
   Ministry role).
   The contact details are what the export is for: they replaced the retired
