@@ -42,7 +42,7 @@ from .test_ministry_reports_postgresql import actor, page, setup
 from .test_ministry_responses_postgresql import revisit
 from .test_parish_views_postgresql import digest
 from .test_policy_postgresql import user
-from .test_renewals_postgresql import keep, refresh
+from .test_renewals_postgresql import Reviewed, keep, refresh
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -379,7 +379,7 @@ def test_adding_a_ministry_says_whose_renewals_are_left_out(
     """Member 3 is in Choir (4), which the campaign adds later (#4079). The
     review says that Memberships to renew leaves out Families that submitted
     without it, but not before one has, nor when the membership has no end
-    date, nor when the Family's latest response did have it."""
+    date, nor when one of the Family's responses did have it (#4263)."""
     harness = response_service
     harness.snapshot = refresh(harness, end)
     configure(harness, selected=(9,))
@@ -404,6 +404,25 @@ def test_adding_a_ministry_says_whose_renewals_are_left_out(
     keep(harness)
     assert applied(select(harness, [9]))
     assert not said()
+    keep(harness)
+    assert not said()
+
+
+def test_a_kept_ministry_stays_to_renew_once_it_is_removed(response_service, google):
+    """The Family keeps Choir, which then leaves the campaign, and answers again on
+    a form without it: that answer says nothing of Choir (#4263)."""
+    harness = response_service
+    harness.snapshot = refresh(harness, "2099-12-31")
+    configure(harness)
+    harness = activate_response_service(harness)
+    keep(harness)
+    page = Reviewed.over(harness, google)
+    assert applied(select(harness, [9]))
+    assert page.listed() == {"Choir": "To renew"}
+    keep(harness)
+    assert page.listed() == {"Choir": "To renew"}
+    refresh(harness, "2100-12-31")
+    assert page.listed() == {"Choir": "Renewed"}
 
 
 def test_a_live_campaign_keeps_a_ministry(response_service, google):

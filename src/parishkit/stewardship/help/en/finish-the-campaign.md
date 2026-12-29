@@ -36,10 +36,10 @@ can't be sure: they stay at **Look** and say what to check.
 
 ## What some rows mean {#rows}
 
-- **Memberships to renew**: renew them before the date in the row. Those that
-  have already ended are no longer in ParishSoft: renew them now, but leave one
-  that somebody ended on purpose. The second link counts those that wait for
-  [a decision](help:memberships-to-renew#leave). **Done** can miss
+- **Memberships to renew**: renew them before the date in the row, or now if they
+  have already ended. If somebody ended one on purpose,
+  [add a leave](help:memberships-to-renew#gone) for it. The second link counts
+  those that wait for [a decision](help:memberships-to-renew#leave). **Done** can miss
   Families that didn't answer, Ministries
   [added late](help:memberships-to-renew#added) and Members who
   [moved to another Family](help:memberships-to-renew#moved).

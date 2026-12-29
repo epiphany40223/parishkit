@@ -161,8 +161,8 @@ def test_an_added_ministry_says_what_memberships_to_renew_leaves_out(missed):
         },
     )
     words = (
-        "<p>A Family that submitted while a Ministry was not on the form is left "
-        "out of Memberships to renew for it, until it submits again. Look up "
+        "<p>A Family that has only submitted while a Ministry was not on the form "
+        "is left out of Memberships to renew for it, until it submits again. Look up "
         "those memberships in ParishSoft, and decide which to renew.</p>"
     )
     assert (words in html) is missed
@@ -174,7 +174,7 @@ def test_only_a_removed_ministry_warns_about_memberships_to_renew():
     """The review of removed Ministries says what Memberships to renew leaves
     out (#3787); an added one has its own words."""
     words = (
-        "A Family that submits while a Ministry is removed is left out of "
+        "A Family that first submits while a Ministry is removed is left out of "
         "Memberships to renew for it, even if you add it back."
     )
     choir = {"name": "Choir", "duid": 8, "answers": 0, "open": 0}

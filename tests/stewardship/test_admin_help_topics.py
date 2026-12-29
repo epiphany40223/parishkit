@@ -1760,9 +1760,19 @@ def test_help_prepares_a_parish_whose_memberships_end_on_one_day(every):
     renew = section_words(every["memberships-to-renew"], "renew")
     assert "change the end date of the membership that is there" in renew
     assert "only if ParishSoft doesn't let you change the date" in renew
-    assert "renew that Family's memberships first" in section_words(
-        every["after-the-campaign"], "late"
-    )
+    # A late answer takes no earlier wish off the list (#4263).
+    late = section_words(every["after-the-campaign"], "late")
+    assert "until somebody renews it" in late and "first" not in late
+    which = section_words(every["memberships-to-renew"], "which")
+    assert "until somebody renews it or the Family says otherwise" in which
+    # How to clear a membership ended on purpose, and what can't be cleared.
+    gone = section_words(every["memberships-to-renew"], "gone")
+    assert "If you ended it on purpose, choose Add on Ministry requests" in gone
+    assert "mark it Entered by hand. The row goes away" in gone
+    rows = section_words(every["finish-the-campaign"], "rows")
+    assert "ended one on purpose, add a leave for it" in rows
+    leave = section_words(every["memberships-to-renew"], "leave")
+    assert "can't add a leave for a Ministry that was removed" in leave
     assert "give a join the new end date" in section_words(
         every["ministry-requests"], "enter"
     )

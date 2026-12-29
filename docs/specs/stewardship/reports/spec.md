@@ -5381,9 +5381,10 @@ login already reads for the Family form. It is offered to every parish
 whose campaign asks about Ministries; for a parish whose memberships have
 no end date, nearly every row is No end date.
 
-**What a row is.** From each Family's latest response among the
-[answers that count now](#answers-that-count-now), the Ministries its form
-showed the Member, less the ones the Member leaves (**Leaves**, below). What
+**What a row is.** From each Family's responses among the
+[answers that count now](#answers-that-count-now), the Ministries a form
+showed the Member, less the ones the Member leaves (**Leaves**, below). The last
+response whose form showed a membership decides (**A later answer**, below). What
 the form showed is read as the form drew it: from the ParishSoft snapshot the response was
 checked against (its validation snapshot, which the response pins, so it is
 never compacted), under the configuration it was submitted with, so a Ministry
@@ -5393,8 +5394,7 @@ configuration's Ministries whose role counted there
 ([active Ministry roles](../data/spec.md#active-ministry-roles)). A Member
 the response does not answer for (added on the form, or
 reported gone unless Staff turned that down) has no row, and nor has a membership that lapsed before the Family
-answered (the form no longer showed it), except after a Confirmed leave
-(**Leaves**, below). A Member with two roles in one
+first answered (no form showed it). A Member with two roles in one
 Ministry is one row, its roles joined, and its end date the latest of
 theirs, or none while any has none, so renewing either role renews the
 row.
@@ -5456,6 +5456,45 @@ way. Any later date counts as renewed, with no campaign setting. In
 Testing mode, a rehearsal answer given before the end dates were moved
 shows those rows Renewed.
 
+**A later answer.** A Family's wish to keep a Ministry stays until somebody
+renews the membership or the Family says otherwise (Administrator, 2026-12-29,
+[#4263](https://github.com/epiphany40223/parishkit/issues/4263)). ParishSoft stops
+sending a membership that has ended, so the form of an answer given after that
+doesn't show it, and that answer, online or from a paper card, says nothing of it.
+Before, the row vanished with no count to show it. Now it goes by the last answer
+whose form showed the membership, and its Answered cell gives that answer's time.
+
+- It doesn't matter why the later forms lacked it: the membership had ended, its
+  Ministry was removed from the campaign, its role no longer counted, or ParishSoft
+  had the Member away for a while. An answer without a Ministry section (the module
+  was off) is not read at all.
+- A later form that does show it decides alone: kept, left, or renewed by then.
+- Renewed since, the row is Renewed; ended again, To renew, as with one answer.
+- For a Member who has left the Family or the parish it is Member gone, which asks
+  for nothing. A reported move or death decides as below (**Leaves**).
+- An answer that reports a Member as moved or deceased leaves them out, though its
+  form showed their memberships. Those go by the report then, and once Staff ignore
+  it, a later answer after the end takes them off no more than any other. Whom the
+  form showed is read from its snapshot: an active Member of that same Family.
+- A newer request to join the Ministry again takes the row's place: it is the
+  Family's newest wish, and a row here too would have it entered twice. One that
+  Staff ignored still does: they settled it on Ministry requests, where it stays
+  and can be taken up again. One edited into another Ministry does not. An ignored
+  leave is no such case: the Member stays, so the row is To renew.
+- Where a later answer raises a doubt, the row is Leave to review in place of To
+  renew: the Family took back such a join, or now says that the Member cannot
+  participate in Ministries, for which its form could send no leave. A leave that
+  Staff add settles it, accepted or ignored.
+- A membership that no form showed stays out: most are new ones, which nobody has
+  to decide.
+- A membership that Staff ended on purpose stays at To renew until they add a leave
+  for it on Ministry requests, which the help says. For a Ministry removed from the
+  campaign no request can be added, so its rows stay, and the help says to leave
+  them out with the Ministry filter.
+
+Showing ended memberships on the form again was rejected: it would offer what
+ParishSoft no longer holds.
+
 **Leaves.** What holds after
 [review](../review-pipeline/spec.md#ministry-requests-at-a-submit) decides, not
 the answer alone ([#4029](https://github.com/epiphany40223/parishkit/issues/4029)):
@@ -5486,16 +5525,14 @@ a decided request would change with nobody's action.
 
 A Family that answers again while the membership is gone has a form without that
 Ministry, so its latest answer says nothing of it
-([#4159](https://github.com/epiphany40223/parishkit/issues/4159)). A membership
-that only an earlier form showed is therefore listed too if a refresh once
-Confirmed a leave of it: the table applies, with the last answer whose form
-showed it. So it is at Leave to review once ParishSoft has the Member there
-again, and follows the request when Staff send it back and decide it anew.
-Edited into another Ministry then, it keeps the row of the first one. There is no
-row with a newer request to join that Ministry, which says why the Member is
-back, or for a Member gone. A join that Staff ignored, or edited into another
-Ministry, says nothing of the kind. Any other membership that the latest form did
-not show stays out: most are new ones, which nobody has to decide.
+([#4159](https://github.com/epiphany40223/parishkit/issues/4159)). The table
+applies then too, with the last answer whose form showed the membership
+(**A later answer**, above). So it is at Leave to review once ParishSoft has the
+Member there again, and follows the request when Staff send it back and decide it
+anew. Edited into another Ministry then, it keeps the row of the first one. A
+newer request to join that Ministry says why the Member is back, so there is no
+row, unless Staff ignored it: then nobody has said so. Nor is there a row for a
+Member gone whose leave a refresh once Confirmed.
 
 A Member the Family reports as moved or deceased has no Ministry part in that
 answer, so their memberships go by the report
@@ -5505,8 +5542,8 @@ Member leaves by the table above, read from the last answer that had them;
 accepted, or entered since, they have no row. A report a refresh Confirmed, of a
 Member ParishSoft has in the Family again, is Leave to review.
 
-Otherwise a request to join never changes a row; only the membership entered for
-it does.
+A request to join never changes the row of a membership the latest form showed;
+only the membership entered for it does.
 The downloads and the count on
 [Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
 rows. Finish the campaign counts To renew and Leave to review apart: an entered or
@@ -5517,11 +5554,12 @@ confirmed leave that waits here is in none of its review counts.
 row header, named and linked as on the
 [Campaign Family directory](#campaign-family-directory), with the shared
 mark for a Family the current data no longer has), Family DUID, Member
-(as the snapshot of the Family's latest answer names them), Member DUID,
+(as the snapshot of the Family's latest answer that has them names them), Member DUID,
 Ministry, Status (a badge: word, icon and colour,
 [UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), Role (as the
 current data names it, or as it did then when the membership is gone), End
-date in ParishSoft and Answered (the latest response's time,
+date in ParishSoft and Answered (the latest response's time, or that of the
+earlier one the row goes by,
 [responses and submissions](../ui-conventions/spec.md#responses-and-submissions)).
 Status, the column Staff work from, comes right after Ministry, ahead of
 Role and the dates, so it stays in view in a 1366-pixel window; the table

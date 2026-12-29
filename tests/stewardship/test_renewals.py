@@ -29,6 +29,7 @@ from parishkit.stewardship.reports.renewals import (
     SORTING,
     TO_RENEW,
     Held,
+    Join,
     Leave,
     RenewalQuery,
     Response,
@@ -376,36 +377,44 @@ STAYS, LEAVES = {"join": [], "leave": []}, {"join": [], "leave": [4]}
         ([made("ignored", was_confirmed=True)], "2027-01-31", {}, TO_RENEW),
         ([made("ignored", was_confirmed=True)], "2028-01-31", {}, RENEWED),
         ([made("ignored", was_confirmed=True)], "out", {}, TO_RENEW),
-        # A newer join says why; a leave no refresh Confirmed is not looked for.
+        # A newer join says why. A leave that no refresh Confirmed is as good
+        # (#4263), and without a request only the new end date tells.
         (
-            [made("confirmed", joined_since=frozenset({4}), **LEFT)],
+            [made("confirmed", **LEFT)],
             "2028-01-31",
-            {},
+            {"joins": [Join(3, 4, 4)]},
             None,
         ),
+        ([made("ignored")], "2028-01-31", {}, RENEWED),
+        ([], "2028-01-31", {}, RENEWED),
         # Sent back, then edited into Ministry 5: the Member stays in this one,
         # and a join is looked at for each of the two.
         ([made("accepted", 4, 5, was_confirmed=True)], "2028-01-31", {}, RENEWED),
         ([made("accepted", 4, 5, was_confirmed=True)], "2027-01-31", {}, TO_RENEW),
         (
-            [made("accepted", 4, 5, was_confirmed=True, joined_since=frozenset({5}))],
+            [made("accepted", 4, 5, was_confirmed=True)],
             "2028-01-31",
-            {},
+            {"joins": [Join(3, 5, 5)]},
             RENEWED,
         ),
         (
-            [made("accepted", 4, 5, was_confirmed=True, joined_since=frozenset({4}))],
+            [made("accepted", 4, 5, was_confirmed=True)],
             "2028-01-31",
-            {},
+            {"joins": [Join(3, 4, 4)]},
             None,
         ),
         # The other way round: made for 5, edited into this one and Confirmed.
         ([made("confirmed", 5, 4, **LEFT)], "2028-01-31", {}, LEAVE_TO_REVIEW),
-        ([made("ignored")], "2028-01-31", {}, None),
-        ([], "2028-01-31", {}, None),
         # The Member left the Family, or the last answer reports that they did.
         ([made("confirmed", **LEFT)], "2028-01-31", {"members_now": {}}, None),
-        ([made("confirmed", **LEFT)], "2028-01-31", {"last": {}}, None),
+        (
+            [made("confirmed", **LEFT)],
+            "2028-01-31",
+            {"last": {}, "reports": {(7, "11"): {Stage.ENTERED_BY_HAND}}},
+            None,
+        ),
+        # It only lacks them, and ParishSoft has them in the Family.
+        ([made("confirmed", **LEFT)], "2028-01-31", {"last": {}}, LEAVE_TO_REVIEW),
         # A form between showed it, and the Family kept it or left again.
         (
             [made("confirmed", **LEFT)],
@@ -422,8 +431,8 @@ STAYS, LEAVES = {"join": [], "leave": []}, {"join": [], "leave": [4]}
     ],
 )
 def test_a_membership_only_an_earlier_form_showed(leaves, end, changes, status):
-    """It goes by its leave, once Confirmed (#4159): the last form had no word
-    of it. ``changes`` are what the case has otherwise."""
+    """It goes by its leave (#4159): the last form had no word of it.
+    ``changes`` are what the case has otherwise."""
     last = changes.get("last", {"11": STAYS})
     families = [response({"11": LEAVES})]
     if "middle" in changes:
@@ -438,9 +447,244 @@ def test_a_membership_only_an_earlier_form_showed(leaves, end, changes, status):
         now,
         changes.get("members_now", HERE),
         {(7, "11"): leaves},
+        reports=changes.get("reports", {}),
+        joins={(7, "11"): changes.get("joins", ())},
     )
     assert [row["status"] for row in rows] == ([] if status is None else [status])
-    assert all(row["named_in"] == "without" for row in rows)
+    named = "without" if last else "then"
+    assert all(row["named_in"] == named for row in rows)
+
+
+def answer(version, *, join=(), leave=(), unable=False, members=None):
+    """The Family's response ``version``, on a form of its own."""
+    if members is None:
+        members = {"11": {"join": list(join), "leave": list(leave)}}
+    return Response(
+        7,
+        ANSWERED + timedelta(days=30 * version),
+        f"form {version}",
+        "configuration",
+        members,
+        version,
+        unable=frozenset(members if unable else ()),
+    )
+
+
+def listed(shown, *answers, now=None, **others):
+    """The rows of a Family that gave ``answers``. ``shown`` are the end dates
+    its forms had for Ministry 4, "out" being none, and ``now`` today's."""
+    forms = {
+        response.form: {}
+        if end == "out"
+        else renewals.held([roster(end=end)], frozenset())
+        for response, end in zip(answers, shown, strict=True)
+    }
+    today = {} if now is None else renewals.held([roster(end=now)], frozenset())
+    given = {"members_now": HERE, "leaves": {}} | others
+    return renewals.kept_rows([list(answers)], forms, today, today, **given)
+
+
+FEB28, NEXT = "2027-02-28", "2028-02-28"
+
+
+def test_a_wish_stays_after_an_answer_whose_form_lost_the_membership():
+    """The reported case (#4263): kept in January, ended, answered in March. The
+    row says when the answer that it goes by was given."""
+    first, second = answer(1), answer(2)
+    [row] = listed([FEB28, "out"], first, second)
+    assert (row["status"], row["in_parishsoft"]) == (TO_RENEW, False)
+    assert row["submitted_at"] == first.submitted_at
+    assert row["named_in"] == second.snapshot_id
+    # Two such answers in a row, and then somebody renews it.
+    [row] = listed([FEB28, "out", "out"], first, second, answer(3))
+    assert (row["status"], row["submitted_at"]) == (TO_RENEW, first.submitted_at)
+    [row] = listed([FEB28, "out", "out"], first, second, answer(3), now=NEXT)
+    assert (row["status"], row["end_date"]) == (RENEWED, date(2028, 2, 28))
+
+
+@pytest.mark.parametrize(
+    ("shown", "answers", "leaves", "statuses"),
+    [
+        # The last form that showed it decides: kept there, or left.
+        ([FEB28, FEB28, "out"], [{"leave": [4]}, {}, {}], [], [TO_RENEW]),
+        (
+            [FEB28, FEB28, "out"],
+            [{}, {"leave": [4]}, {}],
+            [made("accepted", version=2)],
+            [],
+        ),
+        # An earlier leave goes by its request, as it does with one answer.
+        ([FEB28, "out"], [{"leave": [4]}, {}], [made("open")], [LEAVE_TO_REVIEW]),
+        ([FEB28, "out"], [{"leave": [4]}, {}], [made("ignored")], [TO_RENEW]),
+        ([FEB28, "out"], [{"leave": [4]}, {}], [made("entered")], []),
+        ([FEB28, "out"], [{"leave": [4]}, {}], [], [LEAVE_TO_REVIEW]),
+        # The parish added a leave since.
+        ([FEB28, "out"], [{}, {}], [made("accepted", version=2)], []),
+        # No form showed it: a new membership, which nobody has to decide.
+        (["out", "out"], [{}, {}], [], []),
+    ],
+)
+def test_the_last_form_that_showed_a_membership_decides(
+    shown, answers, leaves, statuses
+):
+    """Any later form is silent about it (#4263)."""
+    given = [answer(version, **said) for version, said in enumerate(answers, 1)]
+    rows = listed(shown, *given, leaves={(7, "11"): leaves})
+    assert [row["status"] for row in rows] == statuses
+
+
+@pytest.mark.parametrize(
+    ("later", "joins", "leaves", "statuses"),
+    [
+        # It asked to join again: Ministry requests has that, also once Staff
+        # ignored it, until it is moved to another Ministry.
+        ([{"join": [4]}], [Join(2, 4, 4)], [], []),
+        ([{"join": [4]}, {"join": [4]}], [Join(2, 4, 4)], [], []),
+        ([{"join": [4]}], [Join(2, 4, 4, ignored=True)], [], []),
+        ([{"join": [4]}, {}], [Join(2, 4, 4, ignored=True)], [], []),
+        ([{"join": [5]}], [Join(2, 5, 5, ignored=True)], [], [TO_RENEW]),
+        # An ignored join doesn't say why a confirmed leave is undone (#4159).
+        (
+            [{"join": [4]}],
+            [Join(2, 4, 4, ignored=True)],
+            [made("ignored", was_confirmed=True)],
+            [TO_RENEW],
+        ),
+        ([{"join": [4]}], [Join(2, 4, 5)], [], [TO_RENEW]),
+        ([{"join": [5]}], [Join(2, 5, 4)], [], []),
+        # An older join is why the Member was in it.
+        ([{}], [Join(1, 4, 4)], [], [TO_RENEW]),
+        # It took that back, or says that the Member cannot participate: somebody
+        # must decide, and a leave that the parish adds does.
+        ([{"join": [4]}, {}], [], [], [LEAVE_TO_REVIEW]),
+        ([{"unable": True}], [], [], [LEAVE_TO_REVIEW]),
+        ([{"unable": True}], [], [made("accepted", version=2)], []),
+        ([{"unable": True}], [], [made("ignored", version=2)], [TO_RENEW]),
+        ([{"unable": True}, {}], [], [], [TO_RENEW]),
+    ],
+)
+def test_a_family_that_says_otherwise_on_a_later_form(later, joins, leaves, statuses):
+    """What a form without the membership can still say of it (#4263)."""
+    given = [answer(version, **said) for version, said in enumerate(later, 2)]
+    rows = listed(
+        [FEB28, *("out" for _ in given)],
+        answer(1),
+        *given,
+        joins={(7, "11"): joins},
+        leaves={(7, "11"): leaves},
+    )
+    assert [row["status"] for row in rows] == statuses
+
+
+def test_cannot_participate_said_before_is_no_new_word():
+    """Its leaves were turned down then, and the box is only still checked."""
+    first = answer(1, leave=[4], unable=True)
+    rows = listed(
+        [FEB28, "out"],
+        first,
+        answer(2, unable=True),
+        leaves={(7, "11"): [made("ignored")]},
+    )
+    assert [row["status"] for row in rows] == [TO_RENEW]
+
+
+@pytest.mark.parametrize("last", [{"11": STAYS}, {}])
+@pytest.mark.parametrize("payload", [None, {"family_key": "8", "active": True}])
+def test_a_wish_of_a_member_who_is_gone_says_so(last, payload):
+    """Moved, or out of the parish, before or after the later answer: Member
+    gone, as with one answer (#4079), named as the last form that had them."""
+    first = answer(1)
+    second = answer(2, members=last)
+    [row] = listed(
+        [FEB28, "out"], first, second, members_now={"11": payload} if payload else {}
+    )
+    assert row["status"] == MEMBER_GONE
+    assert row["named_in"] == (second if last else first).snapshot_id
+
+
+@pytest.mark.parametrize(
+    ("stages", "statuses"),
+    [
+        (None, [TO_RENEW]),
+        ({Stage.IGNORED}, [TO_RENEW]),
+        ({Stage.TO_REVIEW}, [LEAVE_TO_REVIEW]),
+        ({Stage.ENTERED_BY_HAND}, []),
+    ],
+)
+def test_a_wish_when_the_later_form_had_no_such_member(stages, statuses):
+    """Without a report the form was silent: ParishSoft had the Member away for
+    a while. A report of a move or a death decides, as for any row (#4035)."""
+    reports = {} if stages is None else {(7, "11"): stages}
+    rows = listed([FEB28, "out"], answer(1), answer(2, members={}), reports=reports)
+    assert [row["status"] for row in rows] == statuses
+
+
+IN_7 = {"family_key": "7", "active": True}
+
+
+def reported_then(*later, stages, then=IN_7, shown=(FEB28, "out"), **others):
+    """The rows of a Family whose first answer reports Member 11 gone, whose
+    record was ``then``, and which gave the answers ``later``."""
+    answers = [answer(1, members={}), *later]
+    records = {("form 1", "11"): then} | {(r.snapshot_id, "11"): IN_7 for r in later}
+    answers = renewals.with_absent(answers, {"11"}, records)
+    reports = {(7, "11"): stages} if stages else {}
+    return listed(shown, *answers, reports=reports, **others)
+
+
+@pytest.mark.parametrize(
+    ("last", "stages", "statuses"),
+    [
+        # Back on the form, with the report ignored or taken back since.
+        (None, {Stage.IGNORED}, [TO_RENEW]),
+        (None, None, [TO_RENEW]),
+        # Reported again.
+        ({}, {Stage.IGNORED}, [TO_RENEW]),
+        ({}, {Stage.TO_REVIEW}, [LEAVE_TO_REVIEW]),
+        ({}, {Stage.ENTERED_BY_HAND}, []),
+    ],
+)
+def test_a_reported_members_row_stays_after_a_later_answer(last, stages, statuses):
+    """The answer that reported them had a form that showed the membership, which
+    has ended by the next one (#4035, #4263)."""
+    rows = reported_then(answer(2, members=last), stages=stages)
+    assert [row["status"] for row in rows] == statuses
+
+
+def test_a_reported_members_leave_goes_by_its_request():
+    """Also one of a Member no answer has: there is nothing else to read."""
+    accepted = {(7, "11"): [made("accepted")]}
+    again = answer(2, members={})
+    assert reported_then(again, stages={Stage.IGNORED}, leaves=accepted) == []
+
+
+def test_a_renewal_between_a_report_and_the_next_answer_counts():
+    """The first form's end date is the one to beat, as for any Member."""
+    given = {"stages": {Stage.IGNORED}, "shown": (FEB28, NEXT), "now": NEXT}
+    [row] = reported_then(answer(2), **given)
+    assert row["status"] == RENEWED
+
+
+@pytest.mark.parametrize(
+    "then", [None, IN_7 | {"family_key": "8"}, IN_7 | {"active": False}]
+)
+def test_another_familys_member_was_not_on_this_form(then):
+    """One who joined this Family since: the form of its first answer is shared
+    with their old Family, whose memberships it did not show here."""
+    assert reported_then(answer(2), stages=None, then=then) == []
+
+
+def test_a_wish_when_the_form_lost_the_member_and_not_the_membership():
+    """Another Family's form of the same snapshot has the Member's membership;
+    this Family's did not show it, so its wish stays."""
+    [row] = listed([FEB28, FEB28], answer(1), answer(2, members={}), now=FEB28)
+    assert (row["status"], row["named_in"]) == (TO_RENEW, "form 1")
+
+
+def test_a_wish_without_an_end_date_has_nothing_to_renew():
+    """As with one answer."""
+    [row] = listed([None, "out"], answer(1), answer(2))
+    assert row["status"] == NO_END_DATE
 
 
 def test_a_role_that_does_not_count_is_no_return():
@@ -635,33 +879,71 @@ def test_a_membership_entered_since_the_first_answer(
 
 
 def every_membership_rows(
-    families, answered, today, present, members_now, leaves, commitment, reports, day
+    families,
+    answered,
+    today,
+    present,
+    members_now,
+    leaves,
+    commitment,
+    reports,
+    day,
+    joins,
 ):
-    """``kept_rows`` as it was before #4236: every Family goes through every
-    membership of its form. Slow, and the reference for which rows there are."""
+    """``kept_rows`` as it would be without #4236: every Family goes through
+    every membership of its forms. Slow, and the reference for which rows there
+    are. A membership goes by the last form that showed it for a Member the
+    Family answered for, else for one it reported gone."""
     rows = []
     for responses in families:
         latest = responses[-1]
-        earlier = renewals.left_before(responses, answered, leaves)
-        for key in (*answered.get(latest.form, {}), *earlier):
+        on_latest = [
+            key
+            for key in answered.get(latest.form, {})
+            if key[0] in latest.members or (latest.family_duid, key[0]) in reports
+        ]
+        older = {}
+        for response in responses[:-1]:
+            for key in answered.get(response.form, {}):
+                asked = key[0] in response.members
+                if key not in on_latest and (asked or key[0] in response.absent):
+                    older.setdefault(key, []).append((asked, response.version))
+        # The newest that asked about the Member, else the newest of all.
+        earlier = {key: responses[max(found)[1] - 1] for key, found in older.items()}
+        for key in (*on_latest, *earlier):
             member, ministry = key
             person = (latest.family_duid, member)
             gone = renewals.member_gone(members_now.get(member), latest.family_duid)
-            stays = type(latest.members.get(member)) is dict or renewals.staying(
-                reports.get(person, frozenset()), gone=gone
-            )
             before = earlier.get(key)
-            if stays is False or (before and gone):
+            silent = before is not None and person not in reports
+            stays = member in latest.members or silent
+            if not stays:
+                stays = renewals.staying(reports[person], gone=gone)
+            left = [x for x in leaves.get(person, ()) if x.concerns(int(ministry))]
+            if stays is False or (
+                before and gone and any(leave.was_confirmed for leave in left)
+            ):
                 continue
-            answer = before or next(
-                (r for r in reversed(responses) if member in r.members), None
+            said = before and renewals.said_since(
+                member,
+                int(ministry),
+                responses,
+                before,
+                leaves.get(person, ()),
+                joins.get(person, ()),
             )
+            if said:
+                continue
+            doubted = before is not None and said is None
+            until = (before or latest).version
+            had = [r for r in responses[:until] if member in r.members]
+            answer = had[-1] if had else None
             now = today.get(key)
             leaving = renewals.leave_of(
                 int(ministry),
                 leaves.get(person, ()),
                 answer.members[member].get("leave", ()) if answer else (),
-                answer or latest,
+                answer or before or latest,
                 held_then=renewals.held_on(
                     answered[(before or latest).form][key], commitment
                 ),
@@ -674,7 +956,7 @@ def every_membership_rows(
             first = key in answered.get(responses[0].form, {})
             if status == TO_RENEW and renewals.began_covered(first, now, commitment):
                 status = RENEWED
-            if status == TO_RENEW and None in (leaving, stays):
+            if status == TO_RENEW and (None in (leaving, stays) or doubted):
                 status = LEAVE_TO_REVIEW
             if leaving == CAME_BACK and status in (TO_RENEW, RENEWED, NO_END_DATE):
                 status = LEAVE_TO_REVIEW
@@ -691,8 +973,10 @@ def every_membership_rows(
                     "in_parishsoft": seen is not None,
                     "status": status,
                     "status_label": str(renewals.STATUSES[status]),
-                    "submitted_at": latest.submitted_at,
-                    "named_in": latest.snapshot_id,
+                    "submitted_at": (before or latest).submitted_at,
+                    "named_in": before.snapshot_id
+                    if silent and member not in latest.members
+                    else latest.snapshot_id,
                 }
             )
     return rows
@@ -723,7 +1007,6 @@ def mixture(seed):
         """A request to leave, in any state."""
         state = random.choice(("open", "ignored", "accepted", "entered", "confirmed"))
         moved = random.choice((None, None, *MINISTRIES))
-        joined = random.choice(((), (), MINISTRIES[:1]))
         return made(
             state,
             random.choice(MINISTRIES),
@@ -735,35 +1018,52 @@ def mixture(seed):
             else None,
             undone_at=random.choice((None, None, ANSWERED)),
             was_confirmed=state == "confirmed" or random.random() < 0.4,
-            joined_since=frozenset(joined),
         )
 
     forms = {(name, "configuration"): memberships() for name in ("a", "b", "c")}
-    families, leaves, reports = [], {}, {}
+    families, leaves, reports, joins = [], {}, {}, {}
     for duid in FAMILIES:
-        families.append(
-            [
-                Response(
-                    duid,
-                    ANSWERED,
-                    random.choice("abc"),
-                    "configuration",
-                    {
-                        who: {"join": [], "leave": random.choice(([], [], [4], [5]))}
-                        for who in random.sample(MEMBERS, random.randint(0, 4))
-                    },
-                    version,
-                    random.random() < 0.8,
-                )
-                for version in range(1, random.randint(1, 3) + 1)
-            ]
-        )
+        answers = [
+            Response(
+                duid,
+                ANSWERED + timedelta(hours=version),
+                random.choice("abc"),
+                "configuration",
+                {
+                    who: {
+                        "join": random.choice(([], [], [4])),
+                        "leave": random.choice(([], [], [4], [5])),
+                    }
+                    for who in random.sample(MEMBERS, random.randint(0, 4))
+                },
+                version,
+                random.random() < 0.8,
+                frozenset(random.sample(MEMBERS, random.randint(0, 1))),
+            )
+            for version in range(1, random.randint(1, 3) + 1)
+        ]
+        # Whose Member each was on each form.
+        records = {
+            (form, who): {"family_key": str(random.choice(FAMILIES)), "active": True}
+            for form in "abc"
+            for who in MEMBERS
+        }
+        families.append(renewals.with_absent(answers, {*MEMBERS}, records))
         for who in MEMBERS:
             if random.random() < 0.4:
                 leaves[(duid, who)] = [leave() for _ in range(random.randint(1, 2))]
             if random.random() < 0.3:
                 stages = (Stage.IGNORED, Stage.TO_REVIEW, Stage.CONFIRMED)
                 reports[(duid, who)] = {random.choice(stages)}
+            if random.random() < 0.2:
+                joins[(duid, who)] = [
+                    Join(
+                        random.randint(1, 3),
+                        random.choice(MINISTRIES),
+                        random.choice(MINISTRIES),
+                        random.random() < 0.3,
+                    )
+                ]
     members_now = {
         who: {"family_key": str(random.choice(FAMILIES)), "active": True}
         for who in MEMBERS
@@ -772,12 +1072,13 @@ def mixture(seed):
     present = memberships()
     today = {key: value for key, value in present.items() if random.random() < 0.9}
     commitment = random.choice((None, date(2027, 1, 1)))
-    return families, forms, today, present, members_now, leaves, commitment, reports
+    known = (families, forms, today, present, members_now, leaves, commitment)
+    return (*known, reports, None, joins)
 
 
 def test_a_familys_own_members_give_the_rows_every_membership_gave():
-    """The same rows in the same order (#4236), on many mixtures of answers,
-    each kind of which must really have come up with a row."""
+    """The same rows (#4236), on many mixtures of answers, each kind of which
+    must really have come up with a row."""
     kinds, statuses = Counter(), Counter()
     for seed in range(1500):
         given = mixture(seed)
@@ -790,9 +1091,17 @@ def test_a_familys_own_members_give_the_rows_every_membership_gave():
             _leaves,
             commitment,
             reports,
+            _refreshed,
+            _joins,
         ) = given
         rows = renewals.kept_rows(*given)
-        assert rows == every_membership_rows(*given, commitment), seed
+        reference = every_membership_rows(*given[:8], commitment, given[9])
+
+        def place(row):
+            """One membership of one Family: the page sorts the rows itself."""
+            return row["family_duid"], row["member_duid"], row["ministry_duid"]
+
+        assert sorted(rows, key=place) == sorted(reference, key=place), seed
         statuses.update(row["status"] for row in rows)
         answers = {found[-1].family_duid: found for found in families}
         listed = {(row["family_duid"], str(row["member_duid"])) for row in rows}
@@ -808,8 +1117,17 @@ def test_a_familys_own_members_give_the_rows_every_membership_gave():
             kinds["reported, not in the answer"] += bool(stages) and not answered
             kinds["reported gone and back"] += stages == {Stage.CONFIRMED} and here
             kinds["several answers"] += len(answers[duid]) > 1
+        kinds["an earlier answer's"] += any(
+            row["submitted_at"] != answers[row["family_duid"]][-1].submitted_at
+            for row in rows
+        )
+        kinds["only on the form of a report"] += any(
+            any(who in answer.absent for answer in answers[duid])
+            and not any(who in answer.members for answer in answers[duid][:-1])
+            for duid, who in listed
+        )
     assert set(statuses) == set(renewals.STATUSES)
-    assert len(kinds) == 6 and all(kinds.values()), kinds
+    assert len(kinds) == 8 and all(kinds.values()), kinds
 
 
 def test_a_family_looks_only_at_its_own_members(monkeypatch):
@@ -852,6 +1170,53 @@ def test_a_family_looks_only_at_its_own_members(monkeypatch):
     assert len(rows) == 80
     assert Counter(checked) == dict.fromkeys(duids, 2)
     assert len(passes) == 1
+
+
+def test_earlier_forms_cost_a_family_only_its_own_members(monkeypatch):
+    """40 Families that answered three times, the last form without any of it:
+    each form is gone through once, and each wish checked once (#4263)."""
+    checked, real = [], renewals.said_since
+
+    def counted(member, *given):
+        """Count this check."""
+        checked.append(member)
+        return real(member, *given)
+
+    grouped, group = [], renewals.by_member
+
+    def grouping(shown):
+        """Count this form."""
+        grouped.append(1)
+        return group(shown)
+
+    monkeypatch.setattr(renewals, "said_since", counted)
+    monkeypatch.setattr(renewals, "by_member", grouping)
+    duids = range(100, 140)
+    full = {
+        (str(duid), ministry): Held(frozenset({"Lector"}), "2027-01-31")
+        for duid in duids
+        for ministry in ("4", "5")
+    }
+    families = [
+        [
+            Response(
+                duid,
+                ANSWERED,
+                f"form {version}",
+                "configuration",
+                {str(duid): {"join": [], "leave": []}},
+                version,
+            )
+            for version in (1, 2, 3)
+        ]
+        for duid in duids
+    ]
+    forms = {response.form: full for response in families[0][:2]}
+    now = {str(duid): {"family_key": str(duid), "active": True} for duid in duids}
+    rows = renewals.kept_rows(families, forms, {}, {}, now, {})
+    assert {row["status"] for row in rows} == {TO_RENEW} and len(rows) == 80
+    assert Counter(checked) == dict.fromkeys(map(str, duids), 2)
+    assert len(grouped) == 3
 
 
 def test_query_parse_accepts_only_closed_choices():

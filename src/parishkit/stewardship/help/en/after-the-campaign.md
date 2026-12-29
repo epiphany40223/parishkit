@@ -66,9 +66,8 @@ beside the Family's code on
 and the Family gets its usual receipt unless mail is paused. Enter answers
 before memberships end: the form doesn't show one that has ended.
 
-After the end date, renew that Family's memberships first: a new answer takes
-those nobody has renewed off
-[Memberships to renew](help:memberships-to-renew#which).
+What the Family kept in an earlier answer stays on
+[Memberships to renew](help:memberships-to-renew#which) until somebody renews it.
 
 ## Renew the other memberships {#renew}
 
