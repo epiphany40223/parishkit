@@ -55,7 +55,7 @@ nothing to decide: release the site.
 
 An email that was being handed to the mail service when the backup was
 taken isn't held. The page says how many there are; after release, settle
-them from the delivery warning on Background work.
+them on [Sent mail](page:deliveries).
 
 **Release the site** stays unavailable while an email still needs a hold:
 find them again if more appear, for example after a ParishSoft refresh.

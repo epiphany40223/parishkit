@@ -49,6 +49,7 @@ from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleOccurrence,
 )
+from parishkit.stewardship.jobs.delivery_metadata import OUTCOMES
 from parishkit.stewardship.jobs.delivery_reads import (
     CHANGE_OVERDUE_TEXT,
     CHANGE_WAITING_TEXT,
@@ -106,7 +107,9 @@ RESULT_LABELS = {
     NOBODY: _("Not sent: no current recipients"),
     CANCELLED: _("Not sent: cancelled"),
     FAILED: _("Failed"),
-    UNCERTAIN: _("Uncertain: check Sent mail"),
+    # Sent mail's own words. Staff can't open Sent mail, so the label doesn't
+    # name it; an Administrator has its link beside the label (#4195).
+    UNCERTAIN: OUTCOMES["delivery_unknown"],
     IN_PROGRESS: _("Sending"),
 }
 HOW_LABELS = {

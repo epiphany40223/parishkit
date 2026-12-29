@@ -8,11 +8,13 @@ tests read real task rows through the web login.
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
+from django.contrib.staticfiles import finders
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.jobs.queue_wait import (
@@ -133,6 +135,23 @@ def test_an_export_that_is_tried_again_is_no_failure(state):
     failed = _export("failed", None)
     assert "The file could not be created" in failed
     assert 'id="export-retry"' in failed and "data-live-pending" not in failed
+
+
+def test_a_failed_or_slow_export_names_who_can_look_in_two_sentences():
+    """Every role exports, but only an Administrator opens System logs, or
+    Background work, which lists an export still being made (#4195). An
+    export row's line keeps the height of two sentences, so no more."""
+    said = (
+        "The file could not be created. Try again; if it keeps happening, an "
+        "Administrator can check System logs."
+    )
+    assert said in _export("failed", None)
+    script = Path(finders.find("stewardship/ui-v1.js")).read_text()
+    assert f'failed: "{said}"' in script
+    assert (
+        'slow: "The file is taking longer than usual. Try again later; if it '
+        'goes on, an Administrator can check Background work."'
+    ) in script
 
 
 def test_queued_export_with_nothing_named_ahead_gives_the_generic_reason():

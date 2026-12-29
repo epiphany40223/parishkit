@@ -658,8 +658,8 @@ class ReviewState:
     campaign_state: str | None
     listed: bool
     groups: tuple
-    # Emails being handed to the provider at the backup: never held; the
-    # delivery warning settles them after release.
+    # Emails being handed to the provider at the backup: never held; they
+    # are settled on Sent mail after release.
     in_flight: int = 0
     paused: bool = False
     # Emails that still need a hold: release is refused until this is 0.

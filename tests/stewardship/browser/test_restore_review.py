@@ -200,7 +200,7 @@ def test_find_settle_and_preview_release_in_place(page, component_origin):
     ).to_be_disabled()
     region.get_by_role("button", name="Find emails that may have gone out").click()
     expect(region.get_by_text("Found 52 more emails")).to_be_visible()
-    # Mid-hand-off emails are counted, not held: the delivery warning owns them.
+    # Mid-hand-off emails are counted, not held: Sent mail settles them.
     expect(region.get_by_text("2 emails were being handed")).to_be_visible()
     expect(
         region.get_by_role("rowheader", name="Invitation", exact=False)
