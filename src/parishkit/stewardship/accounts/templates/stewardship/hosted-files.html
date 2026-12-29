@@ -8,22 +8,14 @@ the family look on admin-page.html, which draws the heading and the Help
 control that opens the hosted-files topic (#3196: no About panel; its
 limits are held to hosted_file_models' by test_hosted_files.py).
 Everything else is in .hosted-files-page, laid out by
-stewardship-parish-settings.css: the standing caution, the upload's
-confirmation and the page's refusal are family notices at their classic
-levels (a warning, information and an error), Upload a file is a family
-panel, and the file table and its confirmation are the shared partials
-stewardship-parts.css draws, its row actions pinned in view while the
-table scrolls (UI-R-033).
+stewardship-parish-settings.css: the standing caution and the upload's
+confirmation are family notices at their classic levels (a warning and
+information), Upload a file is a family panel, and the file table and its
+confirmation are the shared partials stewardship-parts.css draws, its row
+actions pinned in view while the table scrolls (UI-R-033).
 {% endcomment %}
 <div class="hosted-files-page">
 <div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Anyone with a file's link can open it, so never upload anything private." %}</p></div>
-{% comment %}
-The upload notice and the usage line sit outside the table region, so each
-has an id and data-table-sync: an in-place redraw after a deletion replaces
-them from the refreshed page (refresh_url keeps ?uploaded=, so the notice
-stays while its file exists and goes with it), as a reload would (#879).
-{% endcomment %}<div id="hosted-file-uploaded" data-table-sync>{% if uploaded %}<div class="notice notice-info" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg><p class="notice-body">{% blocktranslate with name=uploaded.original_name placeholder=uploaded_placeholder %}Uploaded {{ name }} as <code>{{ placeholder }}</code>.{% endblocktranslate %}</p></div>{% endif %}</div>
-<div id="hosted-file-notice" data-table-sync>{% if notice %}<div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body">{{ notice }}</p></div>{% endif %}</div>
 {% comment %}Upload waits for a file that fits (data-require-complete, data-max-bytes) with its hint after the button, and is unavailable with why while the library is full (#563). Only that action line, and the file field's size limit (data-table-sync on the field, #1252), redraw with the table, so a sort, page or deletion follows the library's room without touching the chosen file or the typed name: the Upload panel is a region only its own answer replaces (data-in-place-own).
 Upload acts in place (#519): its multipart POST follows the redirect to ?uploaded=, which redraws the panel empty, the table, the notice (whose words are read out) and the usage line; a refusal (400: wrong type, too large, a bad name) redraws the panel with the error beside its field and the summary, which takes focus.{% endcomment %}<div id="hosted-file-upload" data-in-place-region data-in-place-own><form method="post" action="{% url 'admin:hosted_file_upload' %}#hosted-file-upload" enctype="multipart/form-data" class="panel parish-form form-fields" data-require-complete data-in-place="hosted-file-upload" data-in-place-message-from="hosted-file-uploaded">{% csrf_token %}
 <div class="panel-header"><h2>{% translate "Upload a file" %}</h2></div><div class="panel-body">
@@ -32,7 +24,18 @@ Upload acts in place (#519): its multipart POST follows the redirect to ?uploade
 {% button type="submit" disabled=True aria-describedby="hosted-file-full" %}{% translate "Upload" %}{% endbutton %}
 {% else %}{% button type="submit" aria-describedby="hosted-file-upload-hint" %}{% translate "Upload" %}{% endbutton %}
 <p class="help" id="hosted-file-upload-hint" data-complete-hint="reserve"></p>{% endif %}</div></div></form></div>
-<p id="hosted-file-usage" data-table-sync>{% blocktranslate with count=count max_files=max_files used=total|filesizeformat limit=max_bytes|filesizeformat %}{{ count }} of {{ max_files }} files, {{ used }} of {{ limit }} used.{% endblocktranslate %}</p>
+{% comment %}
+The usage line and the upload notice sit outside the table region, so each
+has an id and data-table-sync: an in-place redraw after a deletion replaces
+them from the refreshed page (refresh_url keeps ?uploaded=, so the notice
+stays while its file exists and goes with it), as a reload would (#879).
+Both come after the Upload panel, so the notice never moves the panel, and
+the notice's room is kept while it is blank, so it coming or going doesn't
+move the table either (UI-R-011, #4215). The notice has no role: Upload's
+form names it (data-in-place-message-from), so the page's live region says
+its words, once (#3360).
+{% endcomment %}<div class="hosted-file-outcome"><p id="hosted-file-usage" data-table-sync>{% blocktranslate with count=count max_files=max_files used=total|filesizeformat limit=max_bytes|filesizeformat %}{{ count }} of {{ max_files }} files, {{ used }} of {{ limit }} used.{% endblocktranslate %}</p>
+<div id="hosted-file-uploaded" data-table-sync>{% if uploaded %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg><p class="notice-body">{% blocktranslate with name=uploaded.original_name placeholder=uploaded_placeholder %}Uploaded {{ name }} as <code>{{ placeholder }}</code>.{% endblocktranslate %}</p></div>{% endif %}</div></div>
 {% translate "Hosted file pages" as navigator_label %}{% comment %}
 The file table is an action table (admin-portal spec, "Row actions and
 confirmation", #879). Its region (id table.anchor) holds the navigator, the
