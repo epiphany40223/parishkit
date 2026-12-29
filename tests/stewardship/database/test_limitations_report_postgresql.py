@@ -252,22 +252,22 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert "stewardship-limitations-" in response["Content-Disposition"]
         assert b"Organ" not in body
         # The Families table names each row's limitation (R39 finding 11),
-        # with each row's Stage last. ParishSoft status follows each Family
-        # name (#1216).
+        # with each row's Stage and its decision's note last (#4244).
+        # ParishSoft status follows each Family name (#1216).
         assert (
             b"\r\nFamily,ParishSoft status,Family DUID,Limitation,"
-            b"Submitted,Stage\r\n" in body
+            b"Submitted,Stage,Note\r\n" in body
         )
         assert body.startswith(
             BOM_UTF8 + b"Member,Member DUID,Family,ParishSoft status,Family DUID,"
-            b"Cannot participate in Ministries,Submitted,Stage\r\n"
+            b"Cannot participate in Ministries,Submitted,Stage,Note\r\n"
         )
-        assert b",Ignored\r\n" in body and b",To handle\r\n" in body
+        assert b",Ignored,Seen\r\n" in body and b",To handle,\r\n" in body
         # The download applies the page's Stage.
         response, body = search(
             browser, export, {"format": "csv", "timezone": "UTC", "stage": "ignored"}
         )
-        assert b",To handle\r\n" not in body and b",Ignored\r\n" in body
+        assert b",To handle," not in body and b",Ignored,Seen\r\n" in body
         assert (
             search(browser, export, {"format": "csv", "stage": "x"})[0].status_code
             == 400
@@ -292,6 +292,7 @@ def test_native_page_and_downloads(response_service, google, settings):
             "Cannot participate in Ministries",
             "Submitted",
             "Stage",
+            "Note",
         ]
         assert book["Members"]["B2"].value == "3"
         assert book["Members"]["F2"].value == "Yes"

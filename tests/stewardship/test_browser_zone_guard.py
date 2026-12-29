@@ -126,6 +126,8 @@ SERVER_INSTANTS = {
     "reports/limitations.py": "export in the chosen zone",
     "reports/renewals.py": "export in the chosen zone",
     "reports/questions.py": "export in the chosen zone",
+    # The day before each note in Ministry requests' file (#4244).
+    "reports/ministry_followup_exports.py": "export in the chosen zone",
     # The time of a file's ParishSoft data, in the same zone (#4239).
     "reports/file_data_age.py": "export in the chosen zone",
     # A workbook's printed footer, which can't follow a reader's browser: the

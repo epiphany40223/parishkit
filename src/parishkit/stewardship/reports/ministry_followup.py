@@ -477,6 +477,45 @@ KEPT_UNDO = (
 )
 
 
+def request_notes(ids, *, leader=False):
+    """Every note the pages of requests ``ids`` show their reader, for a file.
+
+    ``{request id: [(when, note), ...]}``, newest first: each decision's note, what
+    happened at a contact attempt (at its own time), and the request's Notes. One
+    statement for them all, over the revisions ``followup_history`` reads, so a
+    Ministry ``leader``'s leaves out ``KEPT_UNDO`` too. Every later revision
+    repeats the Notes; here they stand once, at the revision that wrote them.
+    """
+    if not ids:
+        return {}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT t.id::text,v.created_at,v.decision_note,v.contact_at,"
+            "v.contact_notes,v.notes FROM unnest(%s::uuid[]) t(id) "
+            "CROSS JOIN LATERAL stewardship_ministry_workflow_chain_v1(t.id) c "
+            "JOIN stewardship_ministry_revision v ON v.request_id=c.request_id "
+            f"WHERE NOT (%s AND {KEPT_UNDO}) "
+            "ORDER BY t.id,c.depth DESC,v.expected_version",
+            [list(ids), leader],
+        )
+        rows = cursor.fetchall()
+    found, standing = {}, {}
+    # Oldest first, to see which revision changed the Notes.
+    for key, at, decision_note, contact_at, contact_notes, notes in rows:
+        written = notes if notes != standing.get(key, "") else ""
+        standing[key] = notes
+        found.setdefault(key, []).extend(
+            (when, note)
+            for when, note in (
+                (at, written),
+                (contact_at, contact_notes),
+                (at, decision_note),
+            )
+            if note
+        )
+    return {key: notes[::-1] for key, notes in found.items()}
+
+
 def followup_history(request_id, page, *, leader=False):
     """Bounded Staff history across same-intent Family resubmissions, newest first.
 

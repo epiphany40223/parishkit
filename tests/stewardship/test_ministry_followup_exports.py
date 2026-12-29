@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.template.loader import render_to_string
 from django.test import RequestFactory
+from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.schemas import (
@@ -25,7 +26,11 @@ from parishkit.stewardship.audit.schemas import (
     sanitize,
 )
 from parishkit.stewardship.pipeline import Decision, Placement, Stage
-from parishkit.stewardship.reports import ministry_contacts, ministry_followup_exports
+from parishkit.stewardship.reports import (
+    ministry_contacts,
+    ministry_followup_exports,
+    pdf_design,
+)
 from parishkit.stewardship.reports.information_rendering import (
     information_records,
     render_information,
@@ -34,12 +39,15 @@ from parishkit.stewardship.reports.ministry_followup import SORTING, FollowupQue
 from parishkit.stewardship.reports.ministry_followup_exports import (
     HEADINGS,
     LEADER_LEAVES_OUT,
+    MORE_NOTES,
     _choices,
+    notes_cell,
     queue_document,
 )
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
 from parishkit.stewardship.reports.pdf_design import PdfFrame
 from parishkit.stewardship.reports.response_metrics import ResponseScope
+from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.tables import report_table
 
 from .test_ministry_table_columns import ministry_page
@@ -119,11 +127,11 @@ def result(rows):
     }
 
 
-def document(roster=False, lean=False, **changes):
+def document(roster=False, lean=False, notes=None, **changes):
     """A queue export with a join, a leave, a request without details and a
     Member the Family added on the form; ``roster`` is a Staff reader's file
     (the roster-entry columns), ``lean`` a Ministry leader's report details
-    (#2406), ``changes`` override the third row."""
+    (#2406), ``notes`` the Notes cells, ``changes`` override the third row."""
     rows = [
         row(JOIN, last_contact_at=CONTACTED),
         row(
@@ -164,9 +172,52 @@ def document(roster=False, lean=False, **changes):
         parish_name="Example Parish",
         requested_at=SUBMITTED,
         zone=CHICAGO,
+        notes=notes,
         roster=roster,
         lean=lean,
     )
+
+
+def test_each_note_is_on_a_line_with_its_day(monkeypatch):
+    """Newest first, in the file's zone and the parish's date format (#4244)."""
+    late = datetime(2054, 10, 8, 3, 0, tzinfo=UTC)
+    found = [(late, "=Wants to start after Easter\nor later"), (CONTACTED, "Called")]
+    with dates.using("us_long"):
+        cell = notes_cell(found, CHICAGO)
+    assert cell == (
+        "Oct 7, 2054: =Wants to start after Easter\nor later\nOct 7, 2054: Called"
+    )
+    built = document(notes={JOIN: cell})
+    lines = [dict(zip(HEADINGS, line, strict=True)) for line in built.rows]
+    assert [line["Notes"] for line in lines] == [cell, "", "", ""]
+    drawn, draw = [], pdf_design.Canvas.text
+
+    def keep(canvas, x, y, value, *args, **kwargs):
+        """Note each text drawn, then draw it."""
+        drawn.append(str(value))
+        return draw(canvas, x, y, value, *args, **kwargs)
+
+    monkeypatch.setattr(pdf_design.Canvas, "text", keep)
+    files = {}
+    for fmt in ("csv", "xlsx", "pdf"):
+        output = io.BytesIO()
+        render_information(built, output, format=fmt)
+        files[fmt] = output.getvalue()
+    text = files["csv"].decode("utf-8-sig")
+    assert cell in [row[14] for row in csv.reader(io.StringIO(text))]
+    sheet = load_workbook(io.BytesIO(files["xlsx"])).worksheets[0]
+    assert cell in [line[14].value for line in sheet.iter_rows()]
+    # The PDF wraps lines, so its words are compared.
+    assert " ".join(cell.split()) in " ".join(" ".join(drawn).split())
+
+
+def test_notes_too_long_for_a_cell_say_where_the_rest_is():
+    """A spreadsheet would drop what is past its limit without a word."""
+    found = [(CONTACTED, f"{number} " + "x" * 4998) for number in range(9)]
+    cell = notes_cell(found, CHICAGO)
+    assert len(cell) < 32_767 and cell.endswith(MORE_NOTES)
+    assert ": 5 " in cell and ": 6 " not in cell
+    assert MORE_NOTES not in notes_cell(found[:6], CHICAGO)
 
 
 def test_the_file_holds_the_queue_columns_then_the_contact_details():
@@ -181,7 +232,7 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
     """
     built = document()
     assert built.headings == HEADINGS
-    assert HEADINGS[:14] == (
+    assert HEADINGS[:15] == (
         "Member",
         "Member DUID",
         "ParishSoft status",
@@ -196,6 +247,7 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
         "Entered by",
         "Entered at",
         "Last contact",
+        "Notes",
     )
     assert HEADINGS[-1] == "Current Ministry role"
     assert "Submitted" not in HEADINGS

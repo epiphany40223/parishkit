@@ -76,7 +76,13 @@ from .information_rendering import render_information
 from .ministries import reads_every_ministry
 from .ministry_contacts import current_ministry, request_contacts, scoped
 from .ministry_documents import MinistryDocument, new_member_labels
-from .ministry_followup import EXPORT_PDF_LIMIT, STATES, FollowupQuery, followup_page
+from .ministry_followup import (
+    EXPORT_PDF_LIMIT,
+    STATES,
+    FollowupQuery,
+    followup_page,
+    request_notes,
+)
 from .ministry_followup_views import _error, _page_name, _principal
 from .ministry_worklist import (
     WorklistQuery,
@@ -107,6 +113,8 @@ TITLE = "Ministry follow-up requests"
 # Member, and whether a later response replaced the request and who marked
 # it entered, and when, after the Reviewer's value. A Ministry leader's
 # file leaves the Family and the marks blank, as their page shows neither.
+# Notes holds what the request's own page shows its reader (``request_notes``,
+# #4244): once the site is gone, no other file has them.
 HEADINGS = (
     "Member",
     "Member DUID",
@@ -122,6 +130,7 @@ HEADINGS = (
     "Entered by",
     "Entered at",
     "Last contact",
+    "Notes",
     "Email",
     "Phones",
     "Known primary Family address",
@@ -129,6 +138,10 @@ HEADINGS = (
     "Age",
     "Current Ministry role",
 )
+# A spreadsheet cell holds 32,767 characters and drops the rest unsaid. One
+# note has 5,000 at most, so the newest always fit.
+NOTES_LIMIT = 27_000
+MORE_NOTES = "Earlier notes are only on the request's page."
 # The queue's own words for a request with no recorded contact attempt.
 NO_CONTACT = "None recorded"
 # A request nobody has decided yet: its Decision reads its Stage's words
@@ -244,6 +257,24 @@ def _contact_values(details, action):
     )
 
 
+def notes_cell(notes, zone):
+    """A request's Notes cell: each of ``request_notes``' on a line of its own.
+
+    Newest first, each after its day in ``zone``, in the parish's date format,
+    which the caller lends (``dates.using``). A cell too long for a spreadsheet
+    ends by saying where the rest is.
+    """
+    lines, size = [], 0
+    for when, note in notes:
+        if size > NOTES_LIMIT:
+            lines.append(MORE_NOTES)
+            break
+        day = dates.format_date(when.astimezone(zone).date(), compact=True)
+        lines.append(f"{day}: {note}")
+        size += len(lines[-1]) + 1
+    return "\n".join(lines)
+
+
 def _decision(row):
     """A row's Decision cell: its decision's words, or To review while the
     request waits for one (#2412).
@@ -306,6 +337,7 @@ def queue_document(
     parish_name,
     requested_at,
     zone,
+    notes=None,
     roster=False,
     lean=False,
     testing=False,
@@ -313,7 +345,8 @@ def queue_document(
     """The file's one detached document: report details and one row a request.
 
     ``result`` is the queue's whole filtered selection (``followup_page``),
-    ``contacts`` the details by request id (``request_contacts``) and
+    ``contacts`` the details by request id (``request_contacts``),
+    ``notes`` the Notes cells by request id (``notes_cell``) and
     ``zone`` the chosen display ``ZoneInfo``. ``roster`` fills the
     roster-entry columns (Staff and Administrators; the rows then carry
     their Family keys, ``family_keys``). ``lean`` is a Ministry leader's
@@ -372,6 +405,7 @@ def queue_document(
                 else "",
                 instant(row["roster_at"]) if entered else "",
                 instant(row["last_contact_at"]) or NO_CONTACT,
+                (notes or {}).get(row["id"], ""),
             )
             + _contact_values(details, row["action"])
         )
@@ -573,6 +607,10 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         .get()
         .active_configuration.parish
     )
+    # Their days read as in the PDF, in every format: the cell is text.
+    noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
+    with dates.using(parish.date_format):
+        notes = {key: notes_cell(found, zone) for key, found in noted.items()}
     document = queue_document(
         result,
         contacts,
@@ -581,6 +619,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         # Truncated so Requested at keeps Created's second (#2453).
         requested_at=dates.download_instant(database_now()),
         zone=zone,
+        notes=notes,
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,

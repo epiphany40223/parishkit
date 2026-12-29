@@ -65,7 +65,7 @@ Choose the Ministry in the row to open the
 Choose an export button below the table. The file holds the requests your
 filters show, every page of them. While they show none, the buttons are
 unavailable and say “Nothing to export yet.” The file has Members' contact
-details, so keep it private.
+details and the notes on each request's own page, so keep it private.
 
 ## Enter accepted changes in ParishSoft {#enter roles=administrator,staff}
 

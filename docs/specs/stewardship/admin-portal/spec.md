@@ -13882,7 +13882,7 @@ request nobody has decided yet, the Stage's own words, in every format and
 for every role:
 [#2412](https://github.com/epiphany40223/parishkit/issues/2412), the
 Administrator, 2026-11-09), Reviewer's value,
-Replaced by a later response, Entered by, Entered at and Last contact
+Replaced by a later response, Entered by, Entered at, Last contact and Notes
 (the roster-entry columns are blank in a Ministry leader's file;
 [roster entry](#roster-entry-on-ministry-requests)), in the
 [pipeline's words](../review-pipeline/spec.md#pipeline-vocabulary) (#1684;
@@ -13891,8 +13891,16 @@ page's contact details (Email, Phones, Known primary Family address, Gender,
 Age, Current Ministry role; blank where a detail does not apply to the
 request's kind). A Ministry leader's file says Accepted (or Accepted
 (edited), or Added by the parish) where Staff's says To enter by hand or
-Entered by hand, as on the page. It has no Submitted
-column (Administrator decision, 2026-10-13, on
+Entered by hand, as on the page. Notes
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244)) holds every
+note that the request's own page shows this reader, a contact attempt's
+included, the last recorded first, as on the page (a contact attempt has its own
+date, which may be earlier): each on a line of its own after its date, and one
+that later changes carried forward only once. So a leader's file has no note that
+Staff wrote on undoing an entry, as their page has none. One query reads the
+notes of the whole file. Past 27,000 characters, since a spreadsheet cell holds
+32,767, the cell ends with "Earlier notes are only on the request's page." It
+has no Submitted column (Administrator decision, 2026-10-13, on
 [#1157](https://github.com/epiphany40223/parishkit/issues/1157)); the request
 page still shows when a request was submitted. Its Report information sheet
 and PDF card

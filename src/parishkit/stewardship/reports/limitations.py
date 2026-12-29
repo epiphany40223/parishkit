@@ -90,6 +90,7 @@ MEMBER_HEADINGS = (
     "Cannot participate in Ministries",
     "Submitted",
     "Stage",
+    "Note",
 )
 FAMILY_HEADINGS = (
     "Family",
@@ -98,6 +99,7 @@ FAMILY_HEADINGS = (
     "Limitation",
     "Submitted",
     "Stage",
+    "Note",
 )
 # The heading the PDF prints above each table, on every page. The Families
 # table's names the second kind of answer only while the table has one: a reader
@@ -117,6 +119,7 @@ PDF_WEIGHTS = {
     "Limitation": 9,
     "Submitted": 8,
     "Stage": 6,
+    "Note": 12,
 }
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 # The report's name in its files: the PDF title, XLSX headers and properties.
@@ -397,6 +400,12 @@ def _family(row):
     return name or "", source_status_label(family_status(name, active=active))
 
 
+def _note(row):
+    """The note of a row's decision while it is in force, as the page shows it
+    (``limitation_worklist.worklist_rows``, #4244)."""
+    return (row["note"] or "") if row["in_force"] else ""
+
+
 def export_tables(result, zone, *, time_text=iso_time):
     """Two plain tables (Members, then Families) with localized timestamps.
 
@@ -421,6 +430,7 @@ def export_tables(result, zone, *, time_text=iso_time):
             "Yes",
             instant(row["submitted_at"]),
             row["placement"].stage.label,
+            _note(row),
         )
         for row in result["members"]
     ]
@@ -434,6 +444,7 @@ def export_tables(result, zone, *, time_text=iso_time):
             ANSWERS[row["kind"]],
             instant(row["submitted_at"]),
             row["placement"].stage.label,
+            _note(row),
         )
         for row in result.get(
             "family_table", result["families"] + result.get("contributions", [])
