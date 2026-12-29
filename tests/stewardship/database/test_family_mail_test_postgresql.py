@@ -1,5 +1,6 @@
 """Chosen-Family Testing sends: real Admin intake, worker preparation and MAIL."""
 
+import re
 from datetime import date, timedelta
 from html import unescape
 from types import SimpleNamespace
@@ -9,9 +10,11 @@ import pytest
 from django.core import signing
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F
+from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import campaign_family_test as intake
+from parishkit.stewardship.accounts.campaign_wizard import TEST_CHANGED
 from parishkit.stewardship.accounts.content_models import ContentVersion
 from parishkit.stewardship.accounts.go_live_views import code_emails_sent
 from parishkit.stewardship.accounts.key_files import file_fingerprint
@@ -73,12 +76,18 @@ from .response_builders import login
 from .role_grants import web_login
 from .task_logins import task_login
 from .taskrun_builders import act
+from .test_campaign_setup_review_postgresql import keep
 from .test_outbox_postgresql import claim as claim_task
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
 KEY = b"synthetic-installed-workspace-credential"
 ORIGIN = "https://parish.example.org"
+# What a cancelled test says on both test pages, whatever cancelled it (#4186).
+CANCELLED = (
+    "It wasn't sent: something changed first, such as settings, a user or the "
+    "Family, or its email couldn't be prepared. Send a new test."
+)
 
 
 @pytest.fixture
@@ -703,6 +712,11 @@ def test_scheduler_settles_stale_tickets_and_worker_cancels_their_tasks(family_t
     page = review(browser, path, [])
     assert {item["state"] for item in page.context["items"]} == {"cancelled", "failed"}
     assert all(item["duid"] is None for item in page.context["items"])
+    # Neither says that its Family left ParishSoft; the cancelled one says why
+    # and what to do (#4186).
+    words = page.content.decode().replace("&#x27;", "'")
+    assert words.count("A Family's test") == 2
+    assert "Not in ParishSoft" not in words and words.count(CANCELLED) == 1
 
 
 def test_restricted_roles_cannot_write_outside_their_paths(family_test):
@@ -980,6 +994,11 @@ def test_exhausted_dispatch_preparation_cancels_the_unsent_test(
 
     with work_transaction():
         assert not cleanup_preview(harness.campaign.pk).unresolved
+    # Nothing changed here, which the page's reason allows for (#4186).
+    page = review(browser, path, [])
+    (item,) = page.context["items"]
+    assert item["badge"] == "cancelled" and item["duid"] == 1
+    assert CANCELLED in page.content.decode().replace("&#x27;", "'")
 
 
 def test_lost_template_and_lasting_ineligibility_cancel_the_test(family_test):
@@ -998,6 +1017,8 @@ def test_lost_template_and_lasting_ineligibility_cancel_the_test(family_test):
     refresh(harness, data)
     assert deliver(harness, first) is None
     assert first.state == "cancelled" and first.reason == "family_ineligible"
+    page = review(browser, path, [])
+    assert CANCELLED in page.content.decode().replace("&#x27;", "'")
     refresh(harness, response_source())
     # Replace the schedule's template and remove the original record: the
     # remaining message's ticket names a template the configuration lost.
@@ -1352,6 +1373,78 @@ def test_the_test_page_survives_a_failing_family_link_query(family_test, monkeyp
     html = page.content.decode().replace("&#x27;", "'")
     assert "Whether a test can be sent couldn't be read." in html
     assert 'aria-describedby="campaign-test-unavailable"' in html
+
+
+def test_no_page_asks_for_a_test_that_no_schedule_sends(family_test):
+    """A test counted, then every schedule is deleted (#4186). Home leads to Dates and
+    mail schedules, Check names the missing schedule alone, and no page asks to send
+    the test again until a schedule sends the invitation once more."""
+    harness, browser, path, sample = family_test
+    store = harness.service.store
+
+    def applied(operation, identity, values=None):
+        """Apply one change of a schedule."""
+        item = {"operation": operation, "section": "schedules", "id": identity}
+        item |= {} if values is None else {"values": values}
+        assert change(store, store.active(), uuid4(), [item]).state == "applied"
+
+    def told():
+        """Where Home leads and what it costs, the test's step, Check's problems
+        about them, and which of the three pages ask for the test again."""
+        with web_login():
+            with CaptureQueriesContext(connection) as queries:
+                home = browser.get("/admin/")
+            step_page, check = (
+                browser.get(sample),
+                browser.get(reverse("admin:go_live")),
+            )
+        pages = [home, step_page, check]
+        assert [page.status_code for page in pages] == [200] * 3
+        leads = re.search(r"Continue campaign setup: ([^<]+)<", home.content.decode())
+        stepper = step_page.context["admin_chrome"]["campaign_wizard"]
+        (step,) = [step for step in stepper.steps if step.key == "mail_test"]
+        problems = {"initial_schedule_required", "family_test_mail_required"}
+        return (
+            leads[1],
+            str(step.status),
+            problems & set(check.context["preview"].problems),
+            [str(TEST_CHANGED) in page.content.decode() for page in pages],
+        ), len(queries)
+
+    schedule = ScheduleDefinition.objects.get()
+    identity = str(schedule.pk)
+    applied("update", identity, {"time": "10:00:00"})
+    assert keep(browser, "images").status_code == 303
+    request_tickets(browser, path, [1])
+    (message,) = prepare_tests(harness)
+    deliver(harness, message)
+    told()  # Fill per-process caches first.
+    found, cost = told()
+    assert found == ("Go live", "Completed", set(), [False] * 3)
+
+    schedule.refresh_from_db()
+    values = schedule.current_revision.values
+    applied("remove", identity)
+    missing = {"initial_schedule_required"}
+    found, after = told()
+    assert found == ("Dates and mail schedules", "Not done yet", missing, [False] * 3)
+    assert after <= cost
+    with web_login():
+        page = browser.get(sample).content.decode()
+    assert "so there is nothing to test yet" in page
+    # Going on without schedules on purpose stays allowed.
+    assert keep(browser, "schedules").status_code == 303
+    found, _ = told()
+    assert found == ("Preview and test email", "Not done yet", missing, [False] * 3)
+    # Scheduled again, the invitation needs a new test, and every page says so.
+    applied("add", str(uuid4()), values)
+    found, _ = told()
+    assert found == (
+        "Preview and test email",
+        str(TEST_CHANGED),
+        {"family_test_mail_required"},
+        [True] * 3,
+    )
 
 
 def test_a_delivered_test_counts_for_go_live_and_both_pages_say_so(family_test):

@@ -181,14 +181,14 @@ def test_keep_as_is_refuses_an_item_the_list_does_not_show(auth_service, google)
     assert "content" not in campaign_wizard.completed(campaign, version)
     # Go live's summary reads the item's mark in the same statements as
     # the steps' completion (#1942): the patches applied since the creation
-    # and one UNION of the marks and the campaign's Families. The sample
-    # test's standing is one more (#4020).
+    # and one UNION of the marks and the campaign's Families. The test
+    # email's standing (#4020) costs none while no schedule sends one (#4186).
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
     with CaptureQueriesContext(connection) as queries:
         read = campaign_wizard.progress(campaign, version)
-    assert len(queries) == 3, [query["sql"] for query in queries]
+    assert len(queries) == 2, [query["sql"] for query in queries]
     assert read.items == {"page:login_help"} and "content" not in read.kept
     with web():
         listing = browser.get(CATALOG + "?tab=outside").content.decode()

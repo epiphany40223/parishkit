@@ -295,7 +295,9 @@ def test_the_test_panel_says_what_go_live_needs(go_live, badge):
     """The test's header badge (#3227 D4, UI-R-022): a word, an icon and a colour,
     in a Testing draft only (go_live None is any other); and the Families page has
     the same badge and the same words about what counts (#4168)."""
-    rule = "Go live needs one of these tests, sent last of all"
+    rule = "Go live needs one of these tests, sent last of all: after any change "
+    rule += "to users or settings, and after Cancel go-live. After Stop go-live, "
+    rule += "Check says whether you need a new one."
     html = testing_page(go_live=go_live)
     if badge is None:
         assert "campaign-test-go-live" not in html and rule not in html
@@ -328,6 +330,7 @@ def test_each_test_says_whether_it_counts():
         real | {"badge": "delivery_unknown", "label": "Not sure", "help": "unknown"},
         sent
         | {"badge": "delivery_unknown", "label": "Not sure", "help": "sample_unknown"},
+        sent | {"why": "cancelled"},
     ]
     html = testing_page(
         go_live="done", tested="reminder of November 3, 2026", items=items
@@ -343,9 +346,27 @@ def test_each_test_says_whether_it_counts():
     assert "record on Sent mail whether it arrived</a>" in lines[4]
     # A sample isn't on Sent mail, so its line doesn't lead there.
     assert "send a new test" in lines[5] and "Sent mail" not in lines[5]
+    # Nothing changed after this one but a Cancel go-live (#4186).
+    assert "Doesn't count: sent before go-live was cancelled." in lines[6]
     # Each names the email it tried, since one test is enough for all of them.
     assert "Reminder of November 3, 2026, requested <time" in lines[0]
     assert "tested with the reminder of November 3, 2026" in html
+
+
+def test_only_a_family_the_data_lacks_is_not_in_parishsoft():
+    """A test that no longer keeps its Family, its email deleted by Testing cleanup
+    or never made, names none and says nothing of ParishSoft (#4186)."""
+    from datetime import UTC, datetime
+
+    row = {"family": True, "created_at": datetime(2054, 10, 1, tzinfo=UTC)}
+    items = [
+        row | {"badge": "cleaned", "label": "Removed", "name": "", "duid": None},
+        row | {"badge": "accepted", "label": "Delivered", "name": "", "duid": 7},
+    ]
+    html = testing_page(go_live="needed", items=items).replace("&#x27;", "'")
+    kept, gone = re.findall(r"<li>(.*?)</li>", html, re.S)[:2]
+    assert "A Family's test" in kept and "Not in ParishSoft" not in kept
+    assert "Not in ParishSoft" in gone and "A Family's test" not in gone
 
 
 def test_a_sample_that_did_not_end_well_says_what_to_do(monkeypatch):
@@ -354,7 +375,9 @@ def test_a_sample_that_did_not_end_well_says_what_to_do(monkeypatch):
 
     items = [
         {"state": state, "created_at": number}
-        for number, state in enumerate(("accepted", "delivery_unknown", "not_sent"))
+        for number, state in enumerate(
+            ("accepted", "delivery_unknown", "not_sent", "cancelled")
+        )
     ]
     monkeypatch.setattr(
         views,
@@ -365,6 +388,7 @@ def test_a_sample_that_did_not_end_well_says_what_to_do(monkeypatch):
     preview = Value(go_live_templates=frozenset(), row=Value(configuration=None))
     listed = views._tests(preview, UUID(int=1))["items"]
     assert [item["help"] for item in listed] == [
+        "cancelled",
         "sample_failed",
         "sample_unknown",
         None,
@@ -502,7 +526,7 @@ def test_family_tests_help_lines_are_whole_sentences():
             "help": badge,
             "created_at": datetime(2026, 12, 15, tzinfo=UTC),
         }
-        for badge in ("unknown", "waiting", "failed", "stuck", "unmade")
+        for badge in ("unknown", "waiting", "failed", "stuck", "unmade", "cancelled")
     ]
     html = family_page(
         sent={"count": 3, "key": "k", "revision": "r"},
@@ -521,6 +545,9 @@ def test_family_tests_help_lines_are_whole_sentences():
         "test. This one still counts toward the ten at once.",
         "It failed before its email was made, so it isn't on Sent mail. Send a "
         "new test.",
+        # Whatever cancelled it: a change, or an email that couldn't be made (#4186).
+        "It wasn't sent: something changed first, such as settings, a user or the "
+        "Family, or its email couldn't be prepared. Send a new test.",
         f'Not there? Check spam, then <a href="{deliveries}?mode=testing">'
         "Sent mail</a>.",
     ):
@@ -543,7 +570,7 @@ def test_family_tests_without_links_say_to_refresh_and_link_it():
     # While go-live runs, no rehearsal is promised (#3170).
     html = family_page(epoch_ready=False, go_live_running=True)
     assert "Go-live is in progress, so no Family test can be sent." in html
-    assert "choose Stop go-live on the Go live page first" in html
+    assert "stop go-live on the Go live page first, and wait until it has" in html
     assert "ready for tests" not in html
 
 

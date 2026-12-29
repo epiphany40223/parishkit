@@ -18,10 +18,12 @@ created, which ``step_keys`` recognizes from each applied request's patch
 the creation request), or once the Administrator pressed that step's
 **Continue to <next step>** while its form held no change (#1404): that
 stores a ``CampaignSetupReview`` row (``record_review``), the step "kept as
-is". Preview and test email is completed by a test email that counts for
-going live, by Check's own rule (``campaign_mail``, #4020,
-#4168), so a later change, of a user too, undoes it. Go live completes only by going
-live, and the stepper is no longer shown then.
+is". Dates and mail schedules is to do again once no invitation is scheduled,
+unless somebody went on without one (``progress``, #4186). Preview and test
+email is completed by a test email that counts for going live, by Check's own
+rule (``campaign_mail``, #4020, #4168), so a later change, of a user too, undoes
+it. Go live completes only by going live, and the stepper is no longer shown
+then.
 
 The stepper's summary names the next step that is not done yet and offers
 Leave campaign setup; the action row at the bottom of each step page
@@ -454,22 +456,24 @@ def _step_summary(key, progress, content, schedules):
 # Why a test email that counted counts no more (#4020), wherever it is said:
 # Home's Next steps, the setup step and Go live's Check. The Users page is
 # part of the settings version, so adding a leader is such a change; hence
-# "last of all".
+# "last of all". Going live deletes the test email, so after a Stop go-live an
+# older one can stand here though nothing changed (#4186): the words name both.
 TEST_CHANGED = _(
-    "People or settings changed since the test email: send one again, last of all."
+    "People or settings changed, or go-live was stopped, since the test email: send "
+    "one again, last of all."
 )
 
 
 def mail_test_words(done):
     """Preview and test email's summary words, named for the test Go live needs.
 
-    "test email sent" or "no test email since your last change" (#3227 D14,
-    #4168). The stepper's "done" and Go live's Check follow one rule (a test
-    that counts, ``campaign_mail``); Check still draws them
-    from its own read, so the summary never contradicts the problem list
-    beside it (go_live_views._check_context).
+    "test email sent" or "no test email that counts" (#3227 D14, #4168): a Stop or
+    Cancel go-live can be why, not only a change (#4186). The stepper's "done" and
+    Go live's Check follow one rule (a test that counts, ``campaign_mail``); Check
+    still draws them from its own read, so the summary never contradicts the
+    problem list beside it (go_live_views._check_context).
     """
-    return _("test email sent") if done else _("no test email since your last change")
+    return _("test email sent") if done else _("no test email that counts")
 
 
 def summary_lines(steps, progress, *, content, schedules):
@@ -725,6 +729,15 @@ def _settings_change(patch, campaign_id):
     )
 
 
+def _schedule_kinds(version, campaign_id):
+    """The kinds of the campaign's saved schedules, from the applied document."""
+    return {
+        row["values"]["kind"]
+        for row in version.canonical_document["sections"].get("schedules", [])
+        if row["values"]["campaign_id"] == str(campaign_id)
+    }
+
+
 def _drops_share_options(patch, campaign_id):
     """Whether ``patch`` leaves the campaign without Financial stewardship, and so
     without the parish's share options (``CampaignForm.values``)."""
@@ -745,7 +758,12 @@ def progress(campaign, version):
     steps; the campaign's Families complete Load ParishSoft data, and a
     test email that counts for going live completes Preview and test email
     (``campaign_mail.mail_test_standing``), until the next change. A
-    stored review is never undone by a later change.
+    stored review is never undone by a later change. An applied change
+    completes Dates and mail schedules only while an invitation is scheduled
+    (#4186): deleting the schedules is a change too, but leaves the step to
+    do, whatever report emails stay, until its Continue goes on without them.
+    A Continue stored before #4186 may have been pressed with the invitation
+    scheduled; it can't be told apart, so it completes the step too.
     It reads every patch applied since the creation: only the step pages,
     an applied step change's status and an Administrator's Home call it,
     while a Testing draft is being prepared, whose history is a few dozen
@@ -802,6 +820,9 @@ def progress(campaign, version):
     )
     kept = {step for step, item in rows if not item}
     done = {"settings"} | saved | kept
+    kinds = _schedule_kinds(version, campaign.pk)
+    if "schedules" not in kept and "initial" not in kinds:
+        done.discard("schedules")
     test = mail_test_standing(version, campaign.pk)
     if test == "counts":
         done.add("mail_test")
@@ -1310,11 +1331,14 @@ def record_review(store, actor_id, step, item=""):
     otherwise), then stores one ``CampaignSetupReview`` with its
     ``campaign_setup_step_reviewed`` audit event, which SQL requires
     (schema/migrations/0105_campaign_setup_review.sql). A step or item
-    already kept as is records nothing again, and neither do share options
-    that the parish saved: the row would keep the step completed after
-    Financial stewardship is switched off and takes them away (``progress``,
-    #4191). It returns the step Continue opens next, or for an item its own
-    step (Pages and emails), which the editor returns to. An item mark never
+    already kept as is records nothing again. Nor do two steps that a saved
+    change completed, since the row would keep them completed once that is
+    undone (``progress``): share options that the parish saved, which
+    switching off Financial stewardship takes away (#4191), and Dates and
+    mail schedules while an invitation is scheduled, whose row means that
+    somebody went on without one (#4186).
+    It returns the step Continue opens next, or for an item its own step
+    (Pages and emails), which the editor returns to. An item mark never
     completes the step: only the list's own Continue does. Raises
     PermissionError, ValueError or ``stale_item`` when it may not record;
     nothing is changed then.
@@ -1343,14 +1367,19 @@ def record_review(store, actor_id, step, item=""):
 
             if item not in catalog_items(configuration, campaign):
                 raise stale_item()
+        version = configuration.active_configuration
+        read = progress(campaign, version)
+        done = set(read.done)
+        counted = step == "share_options" and step in read.saved
+        scheduled = (
+            step == "schedules"
+            and step in done
+            and "initial" in _schedule_kinds(version, campaign.pk)
+        )
         kept = CampaignSetupReview.objects.filter(
             campaign_id=campaign.pk, step=step, item=item
         )
-        counted = (
-            step == "share_options"
-            and step in progress(campaign, configuration.active_configuration).saved
-        )
-        if not counted and not kept.exists():
+        if not counted and not scheduled and not kept.exists():
             review = CampaignSetupReview.objects.create(
                 campaign=campaign, step=step, item=item, actor_id=actor_id
             )
@@ -1367,7 +1396,7 @@ def record_review(store, actor_id, step, item=""):
         wizard = build(
             _financial(campaign),
             step,
-            done=completed(campaign, configuration.active_configuration),
+            done=done if item else done | {step},
             mail_test_url=_test_url(revision),
         )
         return wizard.current if item else wizard.upcoming

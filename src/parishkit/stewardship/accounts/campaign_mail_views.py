@@ -69,7 +69,11 @@ OUTCOME_LABELS = {
 }
 
 # What a sample test that did not end well needs, by its state (mail-test-item.html).
-SAMPLE_HELP = {"delivery_unknown": "sample_unknown", "not_sent": "sample_failed"}
+SAMPLE_HELP = {
+    "delivery_unknown": "sample_unknown",
+    "not_sent": "sample_failed",
+    "cancelled": "cancelled",
+}
 
 
 # This page's own flow: its Send reloads it and its "Try this email as real

@@ -171,7 +171,9 @@ def collect_inputs(caller, service, campaign_id):
         receipts = _receipts(records, problems)
         # The rule Home and the Campaign setup step follow too (#4020).
         mail = counting_test_id(configuration.active_configuration, campaign_id)
-        if mail is None:
+        # While no schedule sends an invitation or reminder, no test can be sent: the
+        # missing schedule or template, a problem above, is then the one to fix.
+        if mail is None and config.family_templates:
             problems.append("family_test_mail_required")
         if CampaignMailTest.objects.filter(
             campaign_id=campaign_id, state__in=("queued", "submitting")

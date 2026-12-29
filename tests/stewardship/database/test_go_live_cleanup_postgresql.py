@@ -627,7 +627,8 @@ def test_adding_a_user_asks_for_a_test_again_everywhere(
     browser = Client(enforce_csrf_checks=True)
     browser.cookies["pk_admin"] = request.session.session_key
     words = (
-        "People or settings changed since the test email: send one again, last of all."
+        "People or settings changed, or go-live was stopped, since the test email: "
+        "send one again, last of all."
     )
     template = ContentVersion.objects.get(slot="initial")
     sample = reverse("admin:campaign_mail", args=[template.record_id])
@@ -1051,6 +1052,120 @@ def test_chosen_family_test_blocks_cleanup_until_settled_then_is_deleted(
     assert ticket.state == "prepared" and ticket.family_id is None
     assert ticket.outbox_id == message.pk
     assert not FamilyMailTest.objects.filter(family_id__isnull=False).exists()
+
+
+def test_stop_go_live_blames_no_change_and_no_missing_family(
+    ready_cleanup, settings, real_limiter
+):
+    """After Stop go-live, its deletion having taken the Family's test (#4186).
+
+    An older sample is the newest test kept, though nothing changed since the
+    Family's: Home, the setup step and Check name the stop beside a change, and the
+    list does not say that the tested Family isn't in ParishSoft. While go-live runs,
+    the test's page says so, and opening it changes nothing.
+    """
+    from django.test import Client
+
+    from parishkit.stewardship.accounts.authentication import AuthRuntime
+    from parishkit.stewardship.accounts.campaign_wizard import TEST_CHANGED
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.deployment import ServiceRole
+
+    from .cleanup_builders import run
+    from .task_logins import task_login
+    from .test_family_mail_test_postgresql import send_family_test
+    from .test_leader_emails_postgresql import add_users
+
+    request, service, campaign = ready_cleanup
+    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
+        service.store, real_limiter, setup_is_complete
+    )
+    browser = Client(enforce_csrf_checks=True, headers={"accept": "text/html"})
+    browser.cookies["pk_admin"] = request.session.session_key
+    # The setup's own sample counts no more once a user is added.
+    add_users(service.store, ("office@example.org", "Office", "staff"))
+    send_family_test(request, service, campaign.pk, keys())
+    applied = SystemConfiguration.objects.get().active_configuration
+    template = ContentVersion.objects.get(slot="initial", configuration=applied)
+    tested = reverse("admin:campaign_mail", args=[template.record_id])
+    with web_login():
+        inputs, _, token = go_live_commands.verify_preview(
+            request, service, campaign.pk
+        )
+        assert not inputs.problems, inputs.problems
+        status = go_live_commands.start_cleanup(
+            request, service, campaign.pk, preview_token=token, acknowledge=True
+        )
+        started = CampaignCredentialState.objects.filter(campaign=campaign).values()[0]
+        refused = browser.get(tested)
+    assert refused.status_code == 409
+    words = refused.content.decode()
+    assert "Go-live is in progress, so no test email can be sent." in words
+    assert "This information changed" not in words
+    assert (
+        started
+        == (CampaignCredentialState.objects.filter(campaign=campaign).values()[0])
+    )
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert run(status)
+    with web_login():
+        preview = go_live_progress.progress(
+            request, service, campaign.pk, status.request_id
+        )
+        go_live_progress.control(
+            request,
+            service,
+            campaign.pk,
+            status.request_id,
+            token=preview["controls"]["cancel"],
+        )
+        pages = [
+            browser.get(path)
+            for path in (reverse("admin:index"), tested, reverse("admin:go_live"))
+        ]
+    assert SystemConfiguration.objects.get().active_configuration_id == applied.pk
+    assert [page.status_code for page in pages] == [200] * 3
+    assert [str(TEST_CHANGED) in page.content.decode() for page in pages] == [True] * 3
+    listed = pages[1].content.decode().replace("&#x27;", "'")
+    assert "A Family's test" in listed and "Removed by Testing cleanup" in listed
+    assert "Not in ParishSoft" not in listed
+
+
+def test_a_sample_still_counts_after_stop_go_live(ready_cleanup):
+    """The deletion takes no sample, so after a finished one and Stop go-live, with
+    nothing changed, the setup's sample still counts and Check asks for none (#4186).
+    """
+    from parishkit.stewardship.accounts.campaign_mail import mail_test_standing
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.deployment import ServiceRole
+
+    from .cleanup_builders import run
+    from .task_logins import task_login
+
+    request, service, campaign = ready_cleanup
+    with web_login():
+        _, _, token = go_live_commands.verify_preview(request, service, campaign.pk)
+        status = go_live_commands.start_cleanup(
+            request, service, campaign.pk, preview_token=token, acknowledge=True
+        )
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert run(status)
+    with web_login():
+        preview = go_live_progress.progress(
+            request, service, campaign.pk, status.request_id
+        )
+        go_live_progress.control(
+            request,
+            service,
+            campaign.pk,
+            status.request_id,
+            token=preview["controls"]["cancel"],
+        )
+        inputs, _, _ = go_live_commands.verify_preview(request, service, campaign.pk)
+    assert not CampaignCredentialState.objects.get(campaign=campaign).go_live_gate
+    applied = SystemConfiguration.objects.get().active_configuration
+    assert mail_test_standing(applied, campaign.pk) == "counts"
+    assert "family_test_mail_required" not in inputs.problems
 
 
 def test_an_old_sign_in_starts_cleanup_and_records_it(

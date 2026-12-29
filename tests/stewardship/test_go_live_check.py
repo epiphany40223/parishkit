@@ -171,6 +171,8 @@ def test_the_missing_test_says_how_to_send_it(monkeypatch):
     assert text.startswith("Send yourself a test email of an invitation or")
     assert "choose a real Family" in text and "never to the Family" in text
     assert "sample" not in text
+    # Shown only while none counts, so it is true of both ways back to Testing.
+    assert "One sent before Stop go-live or Cancel go-live no longer counts." in text
     assert line["links"] == [
         (
             reverse("admin:campaign_mail", args=[revision]),
@@ -181,7 +183,8 @@ def test_the_missing_test_says_how_to_send_it(monkeypatch):
     preview.mail_test_changed = True
     (changed,) = go_live_views._problems(preview)
     assert str(changed["text"]) == (
-        "People or settings changed since the test email: send one again, last of all."
+        "People or settings changed, or go-live was stopped, since the test email: "
+        "send one again, last of all."
     )
     assert changed["links"] == line["links"]
 
