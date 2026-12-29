@@ -109,7 +109,7 @@ def test_opaque_template_and_page_ids_remain_blockers_not_empty_content():
     assert not result.family_templates
 
 
-def test_a_page_in_the_form_without_its_saved_text_is_named():
+def test_a_page_in_the_form_without_its_saved_text_is_named(monkeypatch):
     """A draft whose module was switched off and on again before #4191 has such a
     page. Check names it and links Campaign settings, whose next save mends it; while
     going live that page refuses every change, so the line says to stop first."""
@@ -126,16 +126,32 @@ def test_a_page_in_the_form_without_its_saved_text_is_named():
     # Ministry stewardship is off, and a Member's page needs no name.
     assert result.problems == ("page_text_left_out",)
     assert result.left_out_pages == ("census", "additional")
-    preview = SimpleNamespace(problems=result.problems, configuration=result)
+    preview = SimpleNamespace(
+        problems=result.problems, configuration=result, mail_test_changed=False
+    )
     (line,) = go_live_views._problems(preview)
-    assert line["text"] == (
+    words = (
         "The Family form shows these pages without their saved text: Census, "
         "Additional information. Save Campaign settings to put the texts back, even "
         "if you change nothing there."
     )
+    # The save ends the test that counts (#4198).
+    assert line["text"] == f"{words} Then send a new test email."
     assert line["links"] == [(reverse("admin:campaign_settings"), "Campaign settings")]
     (line,) = go_live_views._problems(preview, going_live=True)
-    assert "Stop go-live first" in line["text"] and line["links"] == []
+    assert line["text"].startswith(f"{words} Stop go-live first: ")
+    assert line["links"] == []
+    # No test counts yet, or no email is scheduled that could be tested.
+    preview.problems += ("family_test_mail_required",)
+    with monkeypatch.context() as patch:
+        patch.setattr(go_live_views, "_family_emails", lambda preview: ())
+        assert go_live_views._problems(preview)[0]["text"] == words
+    invitations, sections["schedules"] = sections["schedules"], []
+    preview.configuration = check(document, owner)
+    preview.problems = preview.configuration.problems
+    assert preview.problems == ("initial_schedule_required", "page_text_left_out")
+    assert go_live_views._problems(preview)[1]["text"] == words
+    sections["schedules"] = invitations
     values["content_versions"]["census"] = texts["census"]["id"]
     assert check(document, owner).left_out_pages == ("additional",)
     # Switched off, or without any saved text, the page is as somebody chose.

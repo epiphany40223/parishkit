@@ -168,6 +168,8 @@ def test_a_draft_left_without_its_text_is_mended_by_a_save(
     browser, _ = signed_in()
     check = words(browser.get(reverse("admin:go_live")))
     assert f"{LEFT_OUT}Additional information. Save Campaign settings" in check
+    # No test email counts, so the save ends none (#4198).
+    assert "Then send a new test email." not in check
     page = browser.get(url(row))
     assert f"{LEFT_OUT}Additional information." in words(page)
     # The page script takes the version field for a change, so Save can be used.

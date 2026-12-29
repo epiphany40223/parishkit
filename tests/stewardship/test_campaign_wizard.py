@@ -1112,7 +1112,8 @@ def test_load_status_region_draws_one_state_each():
         ("running", "refreshing"),
         ("retry_wait", "refreshing"),
         ("failed", "kept"),
-        ("cancelled", "kept"),
+        # The campaign needs other data: nothing failed (#4198).
+        ("cancelled", "loaded"),
         ("succeeded", "loaded"),
     ],
 )
@@ -1280,7 +1281,9 @@ def task_values(state, task, phase="promoting"):
         # poll says what the page's re-read will (#1517 review, L2).
         ("succeeded", False, "empty"),
         ("failed", False, "failed"),
-        ("cancelled", True, "failed"),
+        # Cancelled because the campaign needs other data: no failure (#4198).
+        ("cancelled", True, "loaded"),
+        ("cancelled", False, "offer"),
     ],
 )
 def test_load_status_reads_the_run_state(state, families, load):

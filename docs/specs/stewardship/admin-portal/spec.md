@@ -3537,7 +3537,7 @@ Needs attention has, beside its badge, a link to the place that says why:
 | Integration | Reason | Link |
 | --- | --- | --- |
 | ParishSoft, Google Workspace mail, Slack | A new key waits for Finish switching, perhaps before the integration is set up, or a key change that did not finish may have stopped it ([#3795](https://github.com/epiphany40223/parishkit/issues/3795)) | Its own page |
-| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that did not finish, whatever stopped it) or `source_tenant_mismatch` | System health's ParishSoft tile |
+| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that failed; a cancelled one did not, [#4198](https://github.com/epiphany40223/parishkit/issues/4198)) or `source_tenant_mismatch` | System health's ParishSoft tile |
 | Google Workspace mail | System health lists `sender_halted`, `sender_outage`, `mail_provider_unavailable`, or a mail sender in `not_running` or `not_reported` | System health's Mail sender tile |
 | Off-site backups | System health lists `backup_offsite_failed` | System health's Backups tile |
 | Off-site backups | The newest copy to the folder now set failed, and System health does not list it yet | Its own page |
@@ -5766,6 +5766,9 @@ every campaign state. There is no second, read-only copy of the settings.
   page's saved text again: Census." A draft from before this rule can have a
   page without its text. The page then says so above Save, which is available
   with nothing else changed, and [Check](#production-transition) names the page.
+  While a test email counts and go-live has not started, Check also says to send
+  a new one after that save, which ends it
+  ([#4198](https://github.com/epiphany40223/parishkit/issues/4198)).
   A change of the dates alone still leads to Dates and mail schedules and leaves
   the text for the next save.
 - **What one Review covers.** On a draft, one Review covers every changed
@@ -7851,7 +7854,7 @@ Families;
 pressed there, it returns to that step, which then says "ParishSoft data is
 loading; going live waits for it." while the refresh is under way.
 After a failed load (the newest ParishSoft refresh requested since the
-campaign was created failed or was cancelled, and the campaign has no
+campaign was created failed, and the campaign has no
 Families) that notice says "The campaign's ParishSoft data did not load. The
 last ParishSoft refresh did not finish.", links the run's Background task ("See
 what went wrong"; the cause is in System logs, as that page says) and its
@@ -7950,7 +7953,12 @@ live.
   was never "the load": it neither showed the step as loading nor hid an
   earlier full load's failure or success
   ([#1587](https://github.com/epiphany40223/parishkit/issues/1587); quick
-  updates were removed in #1147).
+  updates were removed in #1147). Nor does a cancelled refresh count: only the
+  system cancels one, because the campaign needs
+  [other data](../background-processing/spec.md#data-needed-again) since, so
+  nothing failed. The poll of a run that is cancelled settles as *Loaded*, or
+  as *Not loaded* without Families, and the page's re-read follows
+  ([#4198](https://github.com/epiphany40223/parishkit/issues/4198)).
   - *Not loaded* (no full refresh under way or finished since the campaign
     was created, and the campaign was created more than two minutes ago):
     "This campaign's ParishSoft data hasn't been loaded yet.", every stage
@@ -8001,7 +8009,7 @@ live.
     the run ends, the page re-reads itself in place, with the new Family
     count and data age. A page that was already open does not notice a
     refresh started elsewhere, as on the ordinary page.
-  - *Refresh failed* (loaded, and that refresh failed or was cancelled):
+  - *Refresh failed* (loaded, and that refresh failed):
     "The last refresh from ParishSoft did not finish. The data loaded
     before stays in use.", with **See what went wrong**, the stage the
     run stopped in marked failed, the changed-data words as in *Failed*
