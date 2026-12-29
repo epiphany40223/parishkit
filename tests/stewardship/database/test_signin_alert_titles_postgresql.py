@@ -32,7 +32,11 @@ from parishkit.stewardship.jobs.outbox_dispatch import delivery_handler
 from parishkit.stewardship.jobs.outbox_models import OutboxRender
 from parishkit.stewardship.jobs.queues import WorkQueue
 
-from .earlier_guards import definition_before, words_before_0297
+from .earlier_guards import (
+    definition_before,
+    words_before_0297,
+    words_before_0299,
+)
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
 from .test_operational_fanout_postgresql import consume, schedule
@@ -154,14 +158,16 @@ def test_the_closing_check_refuses(change):
 @pytest.fixture
 def upgrade(monkeypatch):
     """Put the release before 0255 back, in SQL and Python, and give the step
-    that upgrades both. The schema is the current one again afterwards."""
+    that upgrades both. Python's words are the current ones again afterwards, as
+    the schema is."""
 
     def run():
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(MIGRATION)
         monkeypatch.setattr(operational_content, "TITLES", current)
 
-    current = operational_content.TITLES
+    # Neither body has 0299's title of another kind.
+    current = words_before_0299()[0]
     with connection.cursor() as cursor:
         cursor.execute(EARLIER)
     # Neither body has 0297's words, so Python has the older ones throughout.

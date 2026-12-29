@@ -79,20 +79,56 @@ def definition_before(number, name):
     raise AssertionError(f"{name} is defined nowhere before {number}")
 
 
+# The kinds whose general sentence 0299 (#4257) replaced: with a text as they open,
+# and, but for the last, as they end.
+CURED = ("scheduler_lag", "limiter_unavailable", "limiter_state_lost")
+CURED += ("admin_abuse", "family_abuse", "storage_integrity")
+
+
+def words_before_0299():
+    """The alerts' TITLES, INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before
+    0299 (#4257), which has 0297's, for a test in which that release's code makes the
+    alerts, or SQL has its words.
+
+    A later migration that changes an alert's words must put the older ones here too:
+    what is not named below is taken from today's words."""
+    from parishkit.stewardship.jobs.operational_content import (
+        INSTRUCTIONS,
+        RESOLVED_INSTRUCTIONS,
+        TITLES,
+        IncidentKind,
+    )
+
+    cured = [IncidentKind(value) for value in CURED]
+    opened = "Administrator attention is required. Open System logs for details."
+    ended = "This condition has recovered. Open System logs if follow-up is needed."
+    web = (
+        "The web server has not answered three health checks in a row, a "
+        "minute apart, so the Admin and Family portals may not be "
+        "loading. Docker restarts web only if it stops running. Ask the "
+        "server operator to restart web from the Compose directory of the "
+        "deployment (docker compose ... restart web) and to check its log."
+    )
+    title = {IncidentKind.STORAGE_INTEGRITY: "Storage integrity requires attention"}
+    return (
+        TITLES | title,
+        INSTRUCTIONS | dict.fromkeys(cured, opened) | {IncidentKind.WEB_UNHEALTHY: web},
+        RESOLVED_INSTRUCTIONS | dict.fromkeys(cured[:-1], ended),
+    )
+
+
 def words_before_0297():
     """The alerts' INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before 0297
     (#4195) has them, for a test in which that release's code makes the alerts, or
     SQL has its words. Its general sentences stand under each kind that used them."""
     from parishkit.stewardship.jobs.operational_content import (
         AUTOMATION_KINDS,
-        INSTRUCTIONS,
-        RESOLVED_INSTRUCTIONS,
         IncidentKind,
     )
 
-    # A later migration that changes an alert's words must put the older ones
-    # here too: what is not named below is taken from today's words.
-    given = (  # The kinds that 0297 gave a text of their own as they open.
+    _, instructions, endings = words_before_0299()
+    cured = tuple(IncidentKind(value) for value in CURED)
+    given = cured + (  # The kinds that 0297 gave a text of their own as they open.
         IncidentKind.TASK_FAILED,
         IncidentKind.SOURCE_REFRESH_FAILED,
         IncidentKind.SOURCE_STALE,
@@ -116,19 +152,19 @@ def words_before_0297():
     resolved += "Review the operational log if follow-up is needed."
     return (
         older(
-            INSTRUCTIONS,
+            instructions,
             opened,
             "Review the automation notices on the Admin dashboard. They name the "
             "automation session and what it did.",
         )
         | dict.fromkeys(given, opened),
         older(
-            RESOLVED_INSTRUCTIONS,
+            endings,
             resolved,
             "No further automation events of this kind in the last hour. Review the "
             "automation notices on the Admin dashboard if you have not already.",
         )
-        | {IncidentKind.BACKUP_OFFSITE_FAILED: resolved},
+        | dict.fromkeys((*cured[:-1], IncidentKind.BACKUP_OFFSITE_FAILED), resolved),
     )
 
 

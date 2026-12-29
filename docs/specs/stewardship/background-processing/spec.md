@@ -4321,7 +4321,24 @@ so it names a control only if the page always offers it. The one exception is a
 [restore review](../../../guides/stewardship-operational-alerts.md#the-link-in-each-alert):
 alerts go out, but some of their pages don't open until it is released. A
 ParishSoft refresh that failed or is late waits until the emails to Families are
-sent, so its alert says so. Any other kind says
+sent, so its alert says so.
+
+**An alert also says whether Families are affected, and who can help**
+([#4257](https://github.com/epiphany40223/parishkit/issues/4257)). Late work
+(`scheduler_lag`) may be the emails of a send, or something else; its alert
+links Mail queue and names Remaining there, since that also counts the emails not
+prepared yet, as the tiles above it do not. It says when to call the IT person:
+not for a pause or a sending limit, which the page names. While Valkey
+doesn't answer (`limiter_unavailable`), Family codes and every new Admin sign-in
+are refused and emails may wait; the links in emails work, and whoever is signed
+in stays so (only Open form fails too). Refused links count as failed Family
+sign-ins, so `family_abuse` can be the parish's own Families. The words of `limiter_state_lost`, `admin_abuse`,
+`family_abuse` and `storage_integrity` (titled "Report figures did not verify", as
+on Home) say that nothing needs to be done, and what would change that. An
+alert names a guide by its title and section, never a command, since the
+command needs the names of the site.
+
+Any other kind says
 "Administrator attention is required. Open … for details.", and at its end "This
 condition has recovered. Open … if follow-up is needed.", with the page's name.
 `web_unhealthy`, which has no link, names System logs at its end.
@@ -4333,7 +4350,9 @@ never runs on another release's schema: every service checks that when it starts
 and after a migration the way back is a
 [database restore](../../../guides/stewardship-deployment-runbook.md#rollback).
 As a second safeguard, `stewardship_ops_render_matches_v1` also takes the texts
-that frozen migration `0297_alert_words.sql` replaced, for the same notice and facts.
+that frozen migrations `0297_alert_words.sql` and `0299_alerts_cure.sql` replaced, for
+the same notice and facts, and `stewardship_security_render_matches_v1` those of a
+security notice before 0299.
 Slack messages are not compared.
 
 **The mail alert** (`mail_provider_unavailable`) has one text for every cause
@@ -4429,9 +4448,10 @@ status if it answered, and how many checks in a row. Operational intake maps
 it to the `web_unhealthy` incident ("Web server is not responding"), which
 follows the [critical error and notification](#critical-errors-and-notification)
 path: the Admin critical-events banner ([logs](../admin-portal/spec.md#logs)),
-the alert email and Slack. The alert tells the Administrator to ask the
-server operator to restart web from the Compose directory of the
-deployment (`docker compose ... restart web`) and to check its log. While the incident
+the alert email and Slack. The alert tells the Administrator to try both sites
+and, if one does not open, to call the IT person, for whom it names step 4 of
+[Outside monitor](../../../guides/stewardship-launch-runbooks.md#outside-monitor).
+While the incident
 is open, intake resolves it after five minutes of passing probes, unless a
 `web_unhealthy` entry is newer than the first of those passes or has not
 been taken in yet. A web server that keeps failing and recovering opens and
@@ -5027,7 +5047,9 @@ checked the key), or that nothing proved over ([a quiet end, or a stopped
 go-live](#how-an-incident-ends)), reads "Ended", with the instruction a
 resolved notice of its
 kind would carry (`operational_content.RESOLVED_INSTRUCTIONS`), never
-"Recovered"; a key change itself sends no resolved notice (#2637). Automation-session notices get no entry: they end after an hour
+"Recovered"; a key change itself sends no resolved notice (#2637). The kinds that a
+healthy check ends (`RECOVERED_KINDS`) read "Recovered", followed by such words
+if they have any. Automation-session notices get no entry: they end after an hour
 without events, which is not a recovery, and the dashboard's automation
 notices already say what happened. The
 [critical-problems banner](../admin-portal/spec.md#navigation-and-home)

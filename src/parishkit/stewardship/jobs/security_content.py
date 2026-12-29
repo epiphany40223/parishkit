@@ -35,8 +35,8 @@ KINDS = MappingProxyType(
 )
 INSTRUCTION = (
     "This change to who may sign in took effect on activation. Acknowledge it "
-    "on the Admin dashboard; it stays there until an Administrator who existed "
-    "before the change does."
+    "on Home in the Admin portal; it stays there until an Administrator who "
+    "existed before the change does."
 )
 # A replaced backup key (#198) changes who can open every later backup. Its
 # before and after "roles" carry the old and new key IDs instead. The SQL
@@ -46,9 +46,10 @@ KEY_INSTRUCTION = (
     "with. From the next backup on, only the matching private key can open them. "
     "If the parish key holder did not plan this, replace the key again with the "
     "parish key and ask the server operator to check the newest backup. If you "
-    "can still sign in as an Administrator, acknowledge it on the Admin dashboard; "
-    "it stays there until an Administrator other than the one who made the change "
-    "does. If you no longer can, contact the parish or its other Administrators."
+    "can still sign in as an Administrator, acknowledge it on Home in the Admin "
+    "portal; it stays there until an Administrator other than the one who made "
+    "the change does. If you no longer can, contact the parish or its other "
+    "Administrators."
 )
 
 
