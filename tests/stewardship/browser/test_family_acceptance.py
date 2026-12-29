@@ -63,7 +63,8 @@ def test_review_edit_controls_preserve_answers_and_focus_sections(
     )
     review(page)
     for label, target in [
-        ("Family information", "household-section"),
+        # Its section has no name, so its page opens at the heading (#4229).
+        ("Family information", "page-household-title"),
         ("Review edit", "member-section-3"),
         ("Financial stewardship", "financial-section"),
         ("Additional information", "additional-information"),

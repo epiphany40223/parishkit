@@ -1264,7 +1264,7 @@ def test_a_household_refusal_names_the_question(page, component_origin):
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     link = page.locator("#family-flow-message a", has_text=text)
-    expect(link).to_have_text(QUESTION + ": " + text)
+    expect(link).to_have_text(f"Alex Sample: {QUESTION}: {text}")
     link.click()
     expect(page.get_by_role("radio", name="Lives in this household")).to_be_focused()
 

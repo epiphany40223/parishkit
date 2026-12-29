@@ -87,7 +87,8 @@ reload the page. A user added or changed meanwhile doesn't matter.
 
 If you switch off Census, Ministry or Financial stewardship or **Collect additional
 information**, the text of its page is kept. Families see it again when you switch
-the choice on. Your own [share options](help:share-options) are not kept.
+the choice on. Without Financial stewardship, the commitment and comparison
+periods, their funds and your own [share options](help:share-options) are not kept.
 
 If a message says that the Family form shows a page without its saved text, choose
 **Save**. You don't have to change anything else. Like any saved change, this

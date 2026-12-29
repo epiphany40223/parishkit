@@ -129,6 +129,8 @@ def test_the_status_screens_words_and_actions():
         "use the personal link in your invitation email, or your Family code.",
         "unless you keep working. Your answers aren't sent until you submit.",
         "when your session reaches its four-hour limit.",
+        'data-stay-text="To stay signed in, choose “{button}” near the end of '
+        'the page."',
         'data-left-text="{time} left."',
         "Keeping you signed in…",
         "Your session couldn't be extended. Check your connection, then try again.",

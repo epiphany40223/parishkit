@@ -78,7 +78,18 @@
     if (!shown) return;
     const words = kind && screenTitle.dataset[kind + "Text"];
     if (words) screenTitle.textContent = words;
+    nameTab(screenTitle.textContent);
     focusTop(screenTitle);
+  }
+  // The page's own title: the campaign's name, which stays in the tab's.
+  const CAMPAIGN = document.title;
+  function nameTab(heading) {
+    // Name the browser's tab for the page shown: its heading, then the campaign
+    // (#4229). Never a person's name, which the browser would keep in the
+    // history of a computer that others may use. Written once the present code
+    // is done: a page is drawn before it gets its own place in the history, and
+    // the place being left must keep its title.
+    queueMicrotask(() => { document.title = heading + " · " + CAMPAIGN; });
   }
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
@@ -129,6 +140,8 @@
   // already filled is silent).
   let householdSaid = null;
   const ANNOUNCE_DELAY = 150;
+  // How long after the last letter a search says what it found (#4229).
+  const SEARCH_PAUSE = 500;
   // The cards drawn by the last edit(), by their cardChoices key ({choose,
   // paint, validate}), and each existing Member's household question's
   // repaint for a name typed below it (#3051), by member.id.
@@ -210,6 +223,24 @@
   }
   function undescribe(element, ...gone) {
     describe(element, described(element).filter((id) => !gone.includes(id)));
+  }
+  // How long an unseen status keeps its words: enough to be read out.
+  const SAID_MS = 5000;
+  function unseenStatus(parent) {
+    // A polite status that only screen readers have, for words that everyone
+    // else sees change (#4229). Returns what says ``words()`` in it once,
+    // ``delay`` ms after the last call; null says nothing. It empties
+    // SAID_MS later, so who reads on after that doesn't meet them twice.
+    const status = node("span", "", parent, {class: "visually-hidden", role: "status"});
+    let timer = null;
+    return (words, delay) => {
+      clearTimeout(timer);
+      status.textContent = "";
+      if (words) timer = setTimeout(() => {
+        status.textContent = words();
+        timer = setTimeout(() => { status.textContent = ""; }, SAID_MS);
+      }, delay);
+    };
   }
   function familyLook(tag, text, attributes) {
     // The shared family component each control is drawn as (#2648), so the
@@ -541,7 +572,7 @@
     languageTyping.clear();
     cards.clear();
     renames.clear();
-    // The expired screen empties the form without heading(); drop any height
+    // The expired screen empties the form without frame(); drop any height
     // an anchored edit() kept (#384 L5).
     root.style.minHeight = "";
     root.replaceChildren();
@@ -768,14 +799,6 @@
     quietCancel(false);
     session.dataset.presenceSection = section;
   }
-  function heading(text, section) {
-    // A screen with one subject (Review, Thank you): its h1, focused. The
-    // editing pages each carry their own h1 (addPage) instead (#2648).
-    frame(section);
-    const title = node("h1", text, root, {tabindex: "-1", class: "fam-subject"});
-    focusTop(title);
-    return title;
-  }
   function fieldErrors(errors) {
     edit();
     let first = null;
@@ -819,7 +842,11 @@
         const label = group ? input.querySelector(":scope > legend") ||
           document.getElementById(input.getAttribute("aria-labelledby") || "") :
           document.querySelector('label[for="' + input.id + '"]');
-        const link = node("a", (shownText(label) || "Field") + ": " + text, item, {href: "#" + input.id});
+        // A Member's field is named with its person, since another may have the
+        // same one refused (#4229).
+        const whose = match && document.getElementById("member-section-" + match[1]);
+        const link = node("a", (whose ? sectionName(whose) + ": " : "") + (shownText(label) || "Field") + ": " + text,
+          item, {href: "#" + input.id});
         link.addEventListener("click", (event) => {
           // Look the field up again: an address region's id moves to the
           // control for the country now chosen (#1777).
@@ -2233,6 +2260,7 @@
       const searchId = "ministry-search-" + member.id;
       node("label", "Search ministries", details, {for: searchId});
       const search = node("input", null, details, {id: searchId, type: "search", autocomplete: "off"});
+      const tell = unseenStatus(details);
       const list = node("div", null, details, {role: "group", "aria-label": "Ministries you can join"});
       const rows = form.ministries.options.filter((option) => !current.has(option.id)).map(({id, name}) => {
         const label = node("label", null, list);
@@ -2258,7 +2286,15 @@
         });
         none.hidden = rows.some(({label}) => !label.hidden);
       };
-      search.addEventListener("input", render);
+      const found = () => {
+        // What a screen reader hears of it: "none" in the words shown.
+        const count = rows.filter(({label}) => !label.hidden).length;
+        return !count ? none.textContent : count === 1 ? "1 ministry matches." : count + " ministries match.";
+      };
+      search.addEventListener("input", () => {
+        render();
+        tell(search.value.trim() ? found : null, SEARCH_PAUSE);
+      });
       render();
     };
     details.addEventListener("toggle", () => { if (details.open) populate(); });
@@ -2489,11 +2525,20 @@
     // sentence coming or going moves nothing below it (UI-R-011).
     const room = periodBegan() ? node("div", null, conditional, {class: "payment-line"}) : conditional;
     if (room !== conditional) node("p", paymentWords(39999997, "quarterly").join(""), room, {"aria-hidden": "true"});
-    const payment = node("p", null, room, {"aria-live": "polite", id: "financial-installment"});
-    // A part each, so a screen reader hears the full-year sentence when it
-    // appears and not again for every digit typed. ``paymentSaid`` has the words
-    // last written: the ones shown may since have been translated (#4207).
-    const paymentSaid = ["", "", ""], paymentParts = paymentSaid.map((text) => node("span", text, payment));
+    const payment = node("p", null, room, {id: "financial-installment"});
+    // A part each, so the full-year sentence is written when it appears and not
+    // again for every digit typed. ``paymentShown`` has the words last written:
+    // the ones on the screen may since have been translated (#4207).
+    const paymentShown = ["", "", ""], paymentParts = paymentShown.map((text) => node("span", text, payment));
+    // The line follows each digit for the eye. A screen reader hears it once,
+    // when the amount is left or the frequency changes, if it is new (#4229).
+    const tell = unseenStatus(conditional);
+    let told = "";
+    const tellPayment = () => {
+      const words = paymentShown.join("");
+      if (words !== told) tell(() => payment.textContent, ANNOUNCE_DELAY);
+      told = words;
+    };
     // The controls whose errors are revealed. Leaving the pledge reveals only
     // its own: flagging the untouched frequency then would insert an error
     // line above the share methods just as the Family taps one, moving it
@@ -2517,7 +2562,7 @@
         input.setAttribute("aria-invalid", String(revealed.has(input) && !input.checkValidity()));
       }
       paymentWords(cents, frequency.value).forEach((text, index) => {
-        if (paymentSaid[index] !== text) paymentParts[index].textContent = paymentSaid[index] = text;
+        if (paymentShown[index] !== text) paymentParts[index].textContent = paymentShown[index] = text;
       });
     };
     annual.addEventListener("input", () => {
@@ -2527,10 +2572,12 @@
     annual.addEventListener("blur", (event) => {
       // As for Member fields: Next and Review validate after their click.
       if (!deferValidation() && !event.relatedTarget?.closest?.(".family-nav")) validate(annual);
+      tellPayment();
     });
-    frequency.addEventListener("change", () => validate(annual, frequency));
+    frequency.addEventListener("change", () => { validate(annual, frequency); tellPayment(); });
     validators.push(() => validate(annual, frequency));
     validate();
+    told = paymentShown.join("");
     // A section of the pledge panel under a divider, not a box in its box
     // (#2681); stewardship-family-form.css draws its outline only when no
     // method is chosen, in a border it always keeps, so nothing moves.
@@ -2678,7 +2725,8 @@
     // Its summary card comes first (#3090), as on a Member's page, and Change
     // details shows the panels. The section has no name of its own: the
     // page's region is already "Family information", and a second region of
-    // that name inside it would be announced twice.
+    // that name inside it would be announced twice. So Review's Edit focuses
+    // the page's heading, not this (editControl).
     const section = node("section", null, editor, {id: "household-section", tabindex: "-1"});
     const card = summaryCard(HOUSEHOLD, section, {paint: householdFacts});
     const validators = [];
@@ -2982,6 +3030,7 @@
     actions.querySelector("[data-page-next]").hidden = index === pages.length - 1;
     actions.querySelector("[data-page-review]").hidden = index !== pages.length - 1;
     if (push) pushPage({familyPage: page.key}, "");
+    nameTab(page.key.startsWith("member-") ? "Household member" : page.title);
     if (focus) focusTop(page.element.querySelector("h1"));
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
@@ -3453,7 +3502,12 @@
     asWritten(node("span", " " + label, button, {class: "visually-hidden"}), named);
     button.addEventListener("click", () => {
       if (busy || finished) return;
-      edit(target);
+      // Family information's section has no name to hear, so its page opens as
+      // Next opens it, with focus on its heading (#4229).
+      if (target === "household-section") {
+        currentPage = HOUSEHOLD;
+        edit();
+      } else edit(target);
       pushPage({familyPage: currentPage}, "");
     });
   }
@@ -3779,6 +3833,7 @@
     stepText(step, pages.length + 1, pages.length + 1, "Review and submit");
     visited.add("review");
     paintTrack("review");
+    nameTab("Review and submit");
     focusTop(node("h1", "Review and submit", root, {tabindex: "-1", class: "fam-subject"}));
     if (history.state?.familyPage !== "review") pushPage({familyPage: "review"}, "");
     const payload = submittedAnswers();
@@ -3883,13 +3938,19 @@
       // After a sleep it is in doubt at once: a refusal such as a 403 may only
       // mean that the server accepted it, which ends the session.
       const inDoubt = uncertainSubmission;
-      const limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
+      let limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
           card_answers: cardAnswers(payload)}, limit.signal);
-        if (closedForMaintenance) showMessage();
+        if (closedForMaintenance) {
+          // Refused before it was read, so this Submit is in no doubt, even
+          // after a sleep (#4229). One before it stays in doubt as it was.
+          uncertainSubmission = submissionAttempted = inDoubt;
+          if (finished) expired();
+          else showMessage();
+        }
         if (!result) return;
         // The server gives these only while it holds the session, so this
         // Submit saved nothing. One before it stays in doubt as it was.
@@ -3903,7 +3964,8 @@
           say("");
           // Testing shows exactly what Production shows; the Testing banner
           // at the top of the page is the only difference (#289).
-          heading("Thank you!", "welcome");
+          frame("welcome");
+          const thanks = node("h1", "Thank you!", root, {tabindex: "-1", class: "fam-subject"});
           // Said plainly, as the family's success notice with its tick (#2681).
           if (result.unsaved) {
             ministriesUnsaved(result.told);
@@ -3927,6 +3989,13 @@
           // has none.
           const next = document.querySelector("template[data-assisted-next]");
           if (next) root.append(next.content.cloneNode(true));
+          // The heading takes focus last, described by the notices under it
+          // (#4229): "Thank you!" alone would sound as if all was saved. They
+          // are no live region, so they are heard once.
+          describe(thanks, [...root.querySelectorAll(":scope > .family-thanks .notice-body")].map(
+            (words, index) => words.id = "family-thanks-" + index));
+          nameTab(thanks.textContent);
+          focusTop(thanks);
         } else if (finished) {
           expired();
           return;
@@ -3942,9 +4011,13 @@
           // message, which takes focus (showMessage); the Family's unsent
           // changes are lost (Administrator, 2026-12-20, #3464). A failed
           // fetch is not an uncertain Submit, so it must not reach the catch
-          // below.
+          // below. It has its own limit: a sleep during it says nothing of the
+          // Submit, which is settled (#4229).
+          limit.end();
+          limit = timeLimit("the form's load", ANSWER_MS, 10000);
           const fresh = result.form || (await send("/family/form", {}, limit.signal).catch(() => null))?.form;
-          if (closedForMaintenance) showMessage();
+          if (finished) expired();
+          else if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;
           if (!fresh) {
             submitRefused();
@@ -4092,6 +4165,7 @@
     // shows the spinner, and the status says "Signing out…", which is also
     // why Submit is unavailable (#3736). The page then leaves for sign-in.
     signingOut = true;
+    document.dispatchEvent(new Event("stewardship:family-signing-out"));
     cancel.setAttribute("aria-busy", "true");
     [...cancel.elements].forEach((control) => {
       if (control.type === "submit") control.setAttribute("aria-disabled", "true");
@@ -4160,8 +4234,18 @@
     }
     signOutBusy(event.submitter);
     const refusal = await sessionRefusal();
-    // The session may have ended (its timer) while the check was out.
-    if (finished) return;
+    if (finished) {
+      // The page's timer ended it while the check was out. Unless refused,
+      // the check may have renewed the session, so it still has to end
+      // (#4234): in the background, so the ended screen stays whatever comes
+      // of it. Once sent, it outlives the page; a page left before the check
+      // is answered sends none.
+      if (!refusal) fetch(cancel.action, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"X-CSRFToken": csrf}, redirect: "manual", keepalive: true
+      }).catch(() => {});
+      return;
+    }
     if (refusal) {
       working.textContent = "";
       refusedByServer(refusal.reply);

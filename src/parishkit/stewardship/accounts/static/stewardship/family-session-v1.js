@@ -7,7 +7,8 @@
  * mark at this file's end and by document events:
  * "stewardship:family-finished" (from it: submitted),
  * "stewardship:family-refused" (from it: a form load or Submit got a 403;
- * its detail is the server's answer, or null)
+ * its detail is the server's answer, or null),
+ * "stewardship:family-signing-out" (from it: a sign-out is on its way)
  * and "stewardship:family-expired" (to it: the session ended; it empties
  * the form and shows the ended screen).
  *
@@ -376,7 +377,10 @@
       .replace("{time}", count);
     text.textContent = words;
     stay.hidden = limit;
-    if (kind !== spokenKind) speak(words);
+    // Who only listens doesn't see the button beside the words (#4229). A
+    // page served just before an upgrade lacks them.
+    if (kind !== spokenKind) speak(limit ? words :
+      words + " " + (text.dataset.stayText || "").replace("{button}", stay.textContent.trim()));
     else if (count !== spokenCount) speak(text.dataset.leftText.replace("{time}", count));
     spokenKind = kind;
     spokenCount = count;
@@ -387,6 +391,29 @@
   ["input", "keydown", "pointerdown"].forEach((event) => {
     document.addEventListener(event, () => { activity += 1; }, {passive: true});
   });
+  // An assistive program may press a button by its click alone (#4229). That
+  // counts too, if it is a person's (isTrusted), not a script's. The click that
+  // ends a pointer's or a key's press doesn't: the press has counted, and a
+  // keepalive sent in between would be followed by another. Counted on the way
+  // down, so that Stay signed in's own keepalive already carries it. A
+  // release without its press is no press: the program kept that one.
+  const PRESS_MS = 1000;
+  let pressed = -Infinity, held = false;
+  const press = ({type}) => {
+    const down = type.endsWith("down");
+    if (down || held) pressed = performance.now();
+    held = down;
+  };
+  ["pointerdown", "pointerup", "keydown", "keyup"].forEach((event) => {
+    document.addEventListener(event, press, {capture: true, passive: true});
+  });
+  document.addEventListener("click", (event) => {
+    if (event.isTrusted && performance.now() - pressed > PRESS_MS) activity += 1;
+  }, true);
+  // A sign-out checks the session itself, then ends it. Another keepalive
+  // beside it could arrive after the end and be refused, so none is sent.
+  let signingOut = false;
+  document.addEventListener("stewardship:family-signing-out", () => { signingOut = true; });
   function tick() {
     if (familyFinished) return;
     const remaining = deadline - now();
@@ -406,7 +433,7 @@
     if (warn) render(remaining);
     showWarning(warn);
     if (!session.hasAttribute("data-family-session") ||
-        activity <= claimed || waiting || document.hidden || !csrf ||
+        signingOut || activity <= claimed || waiting || document.hidden || !csrf ||
         Date.now() - lastAttempt < KEEPALIVE_MS) return;
     keepalive();
   }
@@ -433,7 +460,7 @@
     // While it runs the button is busy, and the working line above it
     // (UI-R-023), like the error line, grows the bar upwards, so the button
     // stays put. renewed() handles success.
-    if (!csrf || stay.getAttribute("aria-disabled") === "true") return;
+    if (signingOut || !csrf || stay.getAttribute("aria-disabled") === "true") return;
     stay.setAttribute("aria-disabled", "true");
     stay.setAttribute("aria-busy", "true");
     stayError.hidden = true;

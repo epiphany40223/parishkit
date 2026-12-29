@@ -102,7 +102,13 @@
     // would not help it.
     if (old && !old.hidden) return;
     var title = byId("family-title"), cancel = byId("family-cancel");
-    title.textContent = title.getAttribute("data-failed-text");
+    // The heading's words, which also name the tab as family-v1.js does (#4229).
+    var campaign = document.title;
+    var say = function (words) {
+      title.textContent = title.getAttribute(words);
+      document.title = title.textContent + " \u00b7 " + campaign;
+    };
+    say("data-failed-text");
     title.hidden = notice.hidden = false;
     byId("family-entry").hidden = false;
     byId("family-start").addEventListener("click", function () { window.location.reload(); });
@@ -112,7 +118,7 @@
     // The session's own script still ends it, with its screen: only that stays.
     document.addEventListener("stewardship:family-expired", function () {
       notice.hidden = cancel.hidden = byId("family-entry").hidden = true;
-      title.textContent = title.getAttribute("data-ended-text");
+      say("data-ended-text");
       title.focus();
     });
   });
