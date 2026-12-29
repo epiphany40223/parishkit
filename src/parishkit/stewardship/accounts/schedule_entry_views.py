@@ -126,7 +126,7 @@ from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_forms import counts_now, sample_banner, sample_render
 from .content_views import _records
-from .email_order import creation_order
+from .email_order import creation_order, latest_first
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .schedule_changes import (
@@ -2692,7 +2692,11 @@ def schedule_suggested(request, campaign_id):
             last = campaign_setup_mailings.last_year(state[0], campaign)
             entries = schedule_suggestions.entries(
                 campaign.active_configuration.values,
-                _records(state[0], campaign_id),
+                latest_first(
+                    state[0].active_configuration,
+                    campaign_id,
+                    _records(state[0], campaign_id),
+                ),
                 timezone.now(),
                 last,
             )

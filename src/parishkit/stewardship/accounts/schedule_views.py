@@ -59,7 +59,7 @@ from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_tabs import catalog_url
 from .content_views import _records
-from .email_order import creation_order, schedulable
+from .email_order import creation_order, latest_first, schedulable
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .schedule_changes import NO_CHANGES, build_preview, confirm_scope, preview_salt
@@ -169,7 +169,12 @@ def _list(
         if last is None and campaign_setup_mailings.refused(campaign):
             instead = "refused"
         suggested = schedule_suggestions.rows(
-            values, records, campaign.pk, now, names, last
+            values,
+            latest_first(configuration.active_configuration, campaign.pk, records),
+            campaign.pk,
+            now,
+            names,
+            last,
         )
     if suggested:
         form = reports_form or suggested_form(None, configuration, campaign, now, last)

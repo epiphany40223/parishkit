@@ -27,6 +27,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts import (
     admin_editing,
     campaign_setup_mailings,
+    campaign_wizard,
     families_choice,
     hosted_files,
     schedule_entry_views,
@@ -447,6 +448,37 @@ def test_an_edited_text_is_the_one_that_is_sent(auth_service, browser):
     add_all(store, browser)
     reminder = ScheduleDefinition.objects.get(kind="reminder")
     assert reminder.current_revision.values["template_version"] == edited["id"]
+
+
+def test_a_corrected_invitation_is_the_one_that_is_sent(auth_service, browser):
+    """As Edit this schedule's email leaves it once the schedules are deleted: a new
+    email, with the file's still there. The page, its save and Home agree (#4189)."""
+    store = auth_service.store
+    browser = created(store, browser)
+    campaign = Campaign.objects.get()
+    first = from_file.text_id(campaign.pk, "email.initial.1")
+
+    def to_test():
+        """The invitation that Home and the setup's step open."""
+        system = SystemConfiguration.objects.select_related("active_configuration")
+        return str(campaign_wizard.invitation_to_test(system.get(), campaign.pk))
+
+    assert to_test() == first
+    rows = store.active().document()["sections"]["content"]
+    (old,) = [row for row in rows if row["id"] == first]
+    new = {"id": str(uuid4()), "values": old["values"] | {"subject": "Corrected"}}
+    patch = [{"operation": "add", "section": "content", **new}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    assert ">Corrected</td>" in suggested(browser)[1]
+    assert to_test() == new["id"]
+    add_all(store, browser)
+    invitation = ScheduleDefinition.objects.get(kind="initial")
+    assert invitation.current_revision.values["template_version"] == new["id"]
+    # The reminders keep the file's texts.
+    assert {
+        row.current_revision.values["template_version"]
+        for row in ScheduleDefinition.objects.filter(kind="reminder")
+    } == {from_file.text_id(campaign.pk, f"email.reminder.{each}") for each in (1, 2)}
 
 
 def test_a_changed_start_moves_the_suggestions(auth_service, browser):

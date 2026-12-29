@@ -619,25 +619,33 @@ def invitation_to_test(configuration, campaign_id):
     link. It is the email that the invitation's schedule sends (#4185): a
     correction made on that schedule saves a new email and keeps the old one,
     which nothing sends any more. While no schedule names a saved invitation,
-    it is the one with the lowest id (``campaign_family_test`` then has none,
+    it is the one written last, as the usual suggested schedules take it
+    (``email_order.latest_first``, #4189; ``campaign_family_test`` then has none,
     since only a scheduled email can go to real Families). Read from the
-    applied document in hand, so without a query.
+    applied document in hand, so without a query, unless several invitations
+    are saved and no schedule names one: then two.
     """
-    sections = configuration.active_configuration.canonical_document["sections"]
+    from .email_order import latest_first
+
+    version = configuration.active_configuration
+    sections = version.canonical_document["sections"]
     owner = str(campaign_id)
-    emails = sorted(
-        row["id"]
+    emails = [
+        row
         for row in sections.get("content", [])
         if (values := row["values"])["campaign_id"] == owner
         and (values["kind"], values["slot"]) == ("email", "initial")
-    )
-    scheduled = [
+    ]
+    if not emails:
+        return None
+    saved = {row["id"] for row in emails}
+    scheduled = (
         row["values"]["template_version"]
         for row in sections.get("schedules", [])
         if row["values"]["campaign_id"] == owner and row["values"]["kind"] == "initial"
-    ]
-    found = next((each for each in (*scheduled, *emails) if each in emails), None)
-    return UUID(found) if found else None
+    )
+    found = next((each for each in scheduled if each in saved), None)
+    return UUID(found or latest_first(version, campaign_id, emails)[0]["id"])
 
 
 def _creation_sequence(campaign_id):
