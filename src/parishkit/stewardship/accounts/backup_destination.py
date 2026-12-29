@@ -24,6 +24,11 @@ from parishkit.stewardship.storage import StaleRecordError
 # most this long after it finished, and not at all once settings have been
 # applied after it; a pending one shows until it finishes or PROBE_WAIT ends.
 PROBE_SHOWN_FOR = timedelta(minutes=10)
+# What a passed check says. The page keeps room for a notice of this length
+# (.backup-check, stewardship-integrations.css, #4219).
+ACCESS_CONFIRMED = _(
+    "Access confirmed: a test file was written to the folder and removed again."
+)
 
 
 @dataclass(frozen=True)
@@ -178,10 +183,7 @@ def latest_probe(actor_id, now):
     if row.state == "succeeded":
         return ProbeStatus(
             "succeeded",
-            _(
-                "Access confirmed: a test file was written to the folder and "
-                "removed again."
-            ),
+            ACCESS_CONFIRMED,
             row.completed_at,
             folder_url,
             row.created_at,

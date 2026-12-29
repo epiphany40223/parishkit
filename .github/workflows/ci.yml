@@ -135,13 +135,18 @@ jobs:
       # (quality_select.apply_decision, #2844); empty or "all" runs every
       # database test (quality_select, #858).
       database_selection: ${{ steps.select.outputs.database_selection }}
+      # The partitions and shard jobs this kind of run has: 33 in 13 jobs
+      # for a pull request, 42 in 16 for any other (#4209).
+      database_partitions: ${{ steps.plan.outputs.database_partitions }}
+      database_jobs: ${{ steps.plan.outputs.database_jobs }}
       # The shard jobs a ready pull request leaves out of the matrix, as
       # its exclude entries, when its applied selection does not need them
       # (quality_select.apply_decision, #2844); empty runs every job.
       database_skip_jobs: ${{ steps.select.outputs.database_skip_jobs }}
       # The partitions a ready pull request's applied selection runs in
       # (quality_select.apply_decision, #2844): fewer than 33 for a small
-      # selection, packed into fewer shard jobs; empty runs 33.
+      # selection, packed into fewer shard jobs; empty runs
+      # database_partitions.
       database_count: ${{ steps.select.outputs.database_count }}
       # What the refined selection would run, reported but never applied
       # (shadow mode, #2844): "subset", "all", or empty when not computed.
@@ -268,6 +273,15 @@ jobs:
           ALL_ENGINES: "${{ contains(github.event.pull_request.labels.*.name, 'ci: all-engines') }}"
         run: python tools/ci/sync_browser.py --event "$EVENT" --all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"
 
+      # How many partitions and jobs the database group has, by the kind of
+      # run alone (quality_sharding.database_plan, #4209). The gate holds each
+      # kind to its own plan. Not forgiven: without a plan nothing runs.
+      - name: Choose the database jobs
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python -m parishkit.stewardship.quality_select --plan "$EVENT" --output "$GITHUB_OUTPUT"
+
       # An "affected" dispatch narrows the database group to the tests the
       # newest full run's coverage map ties to the changed files. A ready
       # pull request computes the same selection in shadow mode (#2844):
@@ -309,6 +323,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHADOW: ${{ github.event_name == 'pull_request' }}
+          COUNT: ${{ steps.plan.outputs.database_partitions }}
           # The "ci: all-database" label (quality_select.ALL_DATABASE_LABEL)
           # runs the whole group; read when the run starts.
           ALL_DATABASE: "${{ contains(github.event.pull_request.labels.*.name, 'ci: all-database') }}"
@@ -317,7 +332,7 @@ jobs:
           if test "$SHADOW" = true; then
             set -- --shadow --apply --all-database "$ALL_DATABASE"
           fi
-          python -m parishkit.stewardship.quality_select --count 33 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
+          python -m parishkit.stewardship.quality_select --count "$COUNT" --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
 
       # A "re-run all jobs" attempt runs this job again and may decide
       # again (a newer map); overwrite replaces an earlier attempt's
@@ -518,8 +533,9 @@ jobs:
 
       # Statements' own workflow runs only its own tests, so a change to its
       # files alone runs here the shared tests that read them (#3413): the
-      # import boundary, the scan for direct program starts (PS-R-003) and
-      # the workflows' container-test variable; and the release files' test,
+      # import boundary, the scan for direct program starts (PS-R-003), the
+      # workflows' container-test variable and how they fetch packages and
+      # files (#4209); and the release files' test,
       # which reads the Release Please setup and, for Statements' release
       # pull request alone, its manifest and version file. A change that
       # runs the Stewardship suite runs these in it; a release beside another
@@ -532,6 +548,7 @@ jobs:
             tests/test_import_boundary.py \
             tests/test_child_start.py \
             tests/test_container_only.py \
+            tests/test_ci_fetch_again.py \
             tests/test_release_please.py \
             --require-no-skips -q
 
@@ -875,15 +892,23 @@ jobs:
       run:
         shell: bash
     steps:
+      # Only for tools/ci-apt-install.sh: the image has no git, so the
+      # action downloads the files alone. The checkout below, with git,
+      # replaces them with a repository.
+      - name: Fetch the package script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Install Ubuntu's Python
+        # All its attempts: a slow mirror is named here, not by the job's
+        # own limit, which the tests need.
+        timeout-minutes: 5
         # And curl: the installer downloads with /usr/bin/curl (#2225
         # 7.2c), so tier P's download tests need it, as the hosts do.
         # And systemd, for systemd-analyze: the shared tier P checks the
         # update timer's units with it (#3574), and --require-no-skips
         # fails the skip it would be without it.
         run: |
-          apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
-          apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates curl git python3 python3-venv systemd
+          tools/ci-apt-install.sh --no-install-recommends ca-certificates curl git python3 python3-venv systemd
           test "$(python3 -c 'import platform; print(platform.python_version())')" = 3.12.3
           python3 -m venv /opt/venv
           echo /opt/venv/bin >> "$GITHUB_PATH"
@@ -1086,7 +1111,19 @@ jobs:
     env:
       HOME: /root
     steps:
+      # GitHub sometimes cannot be reached for a few minutes (#4209): a
+      # second checkout then, after a pause, whose own failure fails the
+      # job. The limit is for a first one that hangs (good ones take 12 s).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome != 'success' }}
+        run: sleep 90
+      - name: Check out again if that failed
+        if: ${{ steps.checkout.outcome != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The image's own Python 3.12 in a virtualenv, for the reasons
       # stewardship-browser-engine gives (no setup-python, PEP 668).
       - name: Use the image's Python 3.12 in a virtualenv
@@ -1772,7 +1809,19 @@ jobs:
       # CI_BROWSER_BUDGET_KILLED instead of being cancelled silently.
       - name: Record the job start
         run: echo "BROWSER_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      # GitHub sometimes cannot be reached for a few minutes (#4209): a
+      # second checkout then, after a pause, whose own failure fails the
+      # job. The limit is for a first one that hangs (good ones take 12 s).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome != 'success' }}
+        run: sleep 90
+      - name: Check out again if that failed
+        if: ${{ steps.checkout.outcome != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # actions/setup-python cannot run in this image: it calls lsb_release
       # (absent here) to pick its toolcache build. Use the image's own Python
       # 3.12 in a virtualenv, because Ubuntu noble refuses a system-wide pip
@@ -1923,18 +1972,19 @@ jobs:
           fi
           test "$ENGINES" = 'chromium firefox webkit'
 
-  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the 33 coverage
-  # partitions concurrently, each against its own Valkey service (valkey-N)
-  # and its own PostgreSQL cluster, which quality_ci job starts itself from
-  # one migrated template (quality_template, #2534). Slot N-1 uses the ports
+  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the run's
+  # partitions (decide's plan: 42, a pull request's 33) concurrently, each
+  # against its own Valkey service (valkey-N) and its own PostgreSQL
+  # cluster, which quality_ci job starts itself from one migrated template
+  # (quality_template, #2534). Slot N-1 uses the ports
   # quality_ci.slot_ports assigns, kept below the ephemeral port range
   # (#2085), because SQL roles are cluster-wide fixtures. Packing leaves
   # runner slots for other runs (#625). Jobs 1 to 3 each run only one
   # carrier partition, with three quarters of a share, beside three of the
   # non-database baseline's nine parts (#1200, #1205, #2065, #2707, #3856).
-  # To retune, change those constants (the count is DATABASE_PARTITIONS; when
-  # to is at SHARD_TIMEOUT); the contract tests then name the counts, matrix
-  # and Valkey services to update here.
+  # To retune, change those constants (the counts are DATABASE_PARTITIONS and
+  # PULL_REQUEST_PARTITIONS; when to is at SHARD_TIMEOUT); the contract tests
+  # then name what to update in the gate, and the Valkey services here.
   stewardship-postgresql-shard:
     needs: decide
     if: ${{ needs.decide.outputs.postgresql != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
@@ -1947,7 +1997,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        job: ${{ fromJSON(needs.decide.outputs.database_jobs) }}
         # A ready pull request's applied selection leaves out the jobs it
         # does not need, never the carriers, which hold the non-database
         # baseline, so those jobs never start (#2844); otherwise nothing is
@@ -1981,11 +2031,25 @@ jobs:
     env:
       DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.database_test
     steps:
+      # GitHub sometimes cannot be reached for a few minutes (#4209): a
+      # second checkout then, after a pause, whose own failure fails the
+      # job. The limit is for a first one that hangs (good ones take 12 s).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
         with:
           # The upgrade-parity test exports the previous release tag's tree
           # (test_upgrade_parity_postgresql.py), so the tags and the history
           # back to one must be present; a shallow checkout has neither.
+          fetch-depth: 0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome != 'success' }}
+        run: sleep 90
+      - name: Check out again if that failed
+        if: ${{ steps.checkout.outcome != 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -2017,7 +2081,7 @@ jobs:
           # A pull request's applied selection runs in fewer partitions
           # (#2844); the selection file names the same count, and the
           # partitions refuse any other.
-          COUNT: ${{ needs.decide.outputs.database_count || '33' }}
+          COUNT: ${{ needs.decide.outputs.database_count || needs.decide.outputs.database_partitions }}
         run: |
           set --
           if test "$EVENT" = pull_request || test "$JOBS" = affected; then set -- --no-coverage; fi
@@ -2092,6 +2156,8 @@ jobs:
           SKIP_JOBS: ${{ needs.decide.outputs.database_skip_jobs }}
           SELECTION: ${{ needs.decide.outputs.database_selection }}
           COUNT: ${{ needs.decide.outputs.database_count }}
+          PARTITIONS: ${{ needs.decide.outputs.database_partitions }}
+          SHARD_JOBS: ${{ needs.decide.outputs.database_jobs }}
         run: |
           echo 'Full validation requires successful preflight and all database shards.'
           # The shards need only decide (#3334), so their success says
@@ -2105,6 +2171,16 @@ jobs:
             true | false) ;;
             *) echo "::error::decide did not say whether to run the database shards ('$PATH_RUN')."; exit 1 ;;
           esac
+          # The matrix ran the jobs decide planned, so hold the plan itself to
+          # this kind of run (quality_sharding.database_plan, #4209): with a
+          # job missing from it, or the other kind's plan, every shard could
+          # be green and some tests have run nowhere.
+          plan='42 [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]'
+          if test "$EVENT" = pull_request; then plan='33 [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]'; fi
+          if test "$PARTITIONS $SHARD_JOBS" != "$plan"; then
+            echo "::error::The database shards were planned as '$PARTITIONS $SHARD_JOBS', but this kind of run needs '$plan'."
+            exit 1
+          fi
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
           # dispatch on main (on-demand Sync evidence, #2787) skips
@@ -2135,8 +2211,8 @@ jobs:
             # count (COUNT, decide's database_count) needs: that count's
             # quality_sharding.job_count, packing 3 partitions a job after
             # carrier jobs 1 to 3, which hold the non-database baseline
-            # and always run; or, for 33 partitions, the full run's count,
-            # every job after the carriers (an empty selection,
+            # and always run; or, for 33 partitions, a pull request's whole
+            # count, every job after the carriers (an empty selection,
             # quality_select.carriers_only). Each is {"job": N} with N a
             # JSON integer, up to job 13. Parse it, keeping each object's
             # key-value pairs so a repeated key cannot hide, print the jobs
@@ -2323,7 +2399,7 @@ jobs:
         run: python -m parishkit.stewardship.quality_ci account --count 33 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json"
       - name: Scoped line and branch coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' && github.event_name != 'pull_request' }}
-        run: python -m parishkit.stewardship.quality_ci combine --count 33 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
+        run: python -m parishkit.stewardship.quality_ci combine --count 42 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

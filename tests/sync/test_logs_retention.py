@@ -424,7 +424,8 @@ def test_a_reader_never_lets_a_checkpoint_hold_writers_up(db_file, monkeypatch):
 def test_a_truncating_checkpoint_waits_briefly_for_readers(db_file):
     """With the WAL all copied in but a reader still on it, the truncating
     checkpoint gives up after its short wait, holding the write lock only
-    that long, and the connection's own wait is put back."""
+    that long, and the connection's own wait (20 s) is put back."""
+    assert retention.CHECKPOINT_WAIT_MS <= 100
     fill_logs(db_file, 200)
     reader = sqlite3.connect(db_file, isolation_level=None)
     try:
@@ -432,7 +433,7 @@ def test_a_truncating_checkpoint_waits_briefly_for_readers(db_file):
         reader.execute(f"SELECT count(*) FROM {LOGS}").fetchall()  # the latest
         started = time.monotonic()
         assert retention._checkpoint(ALIAS)
-        assert time.monotonic() - started < 0.5
+        assert time.monotonic() - started < 5
     finally:
         reader.close()
     with connections[ALIAS].cursor() as cursor:

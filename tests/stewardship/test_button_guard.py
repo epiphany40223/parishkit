@@ -271,9 +271,11 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
 
 
 # The scripts a converted page alone loads, so they may name the family's
-# button classes: the Family form's (#2648) and New and Edit report
-# email's, whose chip Remove takes them (#2771).
+# button classes: the Family form's (#2648), with the one that speaks when it
+# didn't run (#4199), and New and Edit report email's, whose chip Remove takes
+# them (#2771).
 CONVERTED_PAGE_SCRIPTS = {
+    "family-support-v1.js": "family.html",
     "family-v1.js": "family.html",
     "report-email-editor-v1.js": "report-email-entry.html",
 }

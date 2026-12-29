@@ -476,11 +476,24 @@ decides by a page's base template:
   - An integration's key and Off-site backups' check and copy lines are
     family notices of their outcome's level, each with its icon
     ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)):
-    information while a key installs or a check runs, success once a key
+    information while a key installs, success once a key
     is in use, access works or a copy is made, and danger for a failed or
     unfinished key change, a failed check or a failed copy. Finish
     switching or Dismiss is the notice's one action. A check that runs is
-    the shared running line, as a key that installs is.
+    the shared running line alone, with no notice; once it has finished, its
+    notice links to the tested folder and doesn't spell out the address.
+  - Where they stand
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+    [#4219](https://github.com/epiphany40223/parishkit/issues/4219)): the
+    newest copy's line, and the error summary of a refused Test access, are
+    at the top, above the form. Test access's own line is under the form,
+    after the line that says what was applied. Its room, that of a check
+    that passed, is kept while it is blank, so a check that comes, passes or
+    goes moves neither the form nor the removal panel; a longer failure
+    moves only the removal panel. No room is kept where Test access is
+    unavailable. A key's line stays
+    above the form: the form goes while the key installs and comes back once
+    it has finished, which would push a line under it down the page.
   - The settings form and Remove are panels, and a field's reserved error
     line is under its box. ParishSoft's
     [refresh schedule](../admin-portal/spec.md#parishsoft-refresh-schedule-settings)

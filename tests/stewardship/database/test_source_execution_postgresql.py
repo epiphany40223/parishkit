@@ -384,11 +384,11 @@ def test_successful_new_owner_retires_but_never_reuses_old_staging(
     assert TaskRun.objects.get(pk=receipt.task_root_id).state == "succeeded"
 
 
-def window_provider(monkeypatch, store, *, closes_after):
+def window_provider(monkeypatch, store, *, waited_out=False):
     """Fake the provider, opening an activation window at its first request.
 
-    The window opens while the read is in flight, so the next request's
-    preflight, the staging effects and the transitions all meet it (#429).
+    The window opens while the read is in flight, so the refresh's next step
+    meets it (#429).
     """
     remaining, calls = list(pages()), []
     window = ExitStack()
@@ -396,7 +396,7 @@ def window_provider(monkeypatch, store, *, closes_after):
     def exchange(payload, **kwargs):
         """Answer from the synthetic pages; the first answer opens the window."""
         if not calls:
-            window.enter_context(activation_window(store, closes_after=closes_after))
+            window.enter_context(activation_window(store, waited_out=waited_out))
         calls.append(json.loads(payload)["url"])
         if calls[-1].endswith("/contribution/summary/list"):
             return summary_reply()
@@ -414,7 +414,7 @@ def test_refresh_in_activation_window_waits_and_succeeds(tmp_path, monkeypatch, 
     )[TASK_TYPE]
     receipt = command()
     holds = recorded_holds(monkeypatch)
-    window, remaining = window_provider(monkeypatch, store, closes_after=0.5)
+    window, remaining = window_provider(monkeypatch, store, waited_out=True)
     with window, caplog.at_level(logging.INFO):
         assert run(receipt, compiled)
     assert not remaining and SourceSnapshot.objects.get().state == "promoted"
@@ -433,7 +433,7 @@ def test_refresh_held_by_unfinished_activation_retries_without_error(
         {TASK_TYPE: handler(tmp_path, credential, reconcile=permit)}, store
     )[TASK_TYPE]
     receipt = command()
-    window, _ = window_provider(monkeypatch, store, closes_after=None)
+    window, _ = window_provider(monkeypatch, store)
     with window, caplog.at_level(logging.INFO):
         assert run(receipt, compiled)
     task = TaskRun.objects.get(pk=receipt.task_root_id)

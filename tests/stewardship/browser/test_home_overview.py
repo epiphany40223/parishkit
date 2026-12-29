@@ -352,24 +352,26 @@ def test_ministries_with_no_leader_are_a_fact_of_the_campaign(
 
 
 # A draft's facts at their longest: its mailing's label is the longer one
-# (#3885), and it has no count of Ministries with no leader (#3801).
+# (#3885), and it counts the Ministries with no leader too (#4227).
 DRAFT_LONGEST = [
     ("Status", "Draft"),
     *LONGEST[1:3],
     ("Next Family mailing, once live", "May 30, 2026 10:00 AM"),
-    LONGEST[4],
+    *LONGEST[4:],
 ]
 
 
 def test_a_drafts_longer_mailing_label_keeps_the_strip_to_one_row(
     page, component_origin
 ):
-    """The words "once live" (#3885) cost Home no second row on a laptop."""
+    """The words "once live" (#3885) cost Home no second row on a laptop, with
+    the Ministries that have no leader yet (#4227)."""
     page.set_viewport_size({"width": 1366, "height": 768})
-    page.goto(component_origin + PATH)
+    page.goto(component_origin + DRAFT_PATH)
+    expect(page.locator("[data-home-leaderless] dd")).to_have_text("71")
     page.evaluate(LENGTHEN, DRAFT_LONGEST)
     tops = page.evaluate(FACT_TOPS)
-    assert len(tops) == 5 and len(set(tops)) == 1, tops
+    assert len(tops) == 6 and len(set(tops)) == 1, tops
 
 
 @pytest.mark.parametrize("width", [320, 1366])

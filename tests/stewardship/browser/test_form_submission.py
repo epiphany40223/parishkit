@@ -1,5 +1,7 @@
 """Ordinary form submissions show a busy button and ignore repeated clicks."""
 
+from datetime import timedelta
+
 import pytest
 
 from .conftest import NOW
@@ -75,6 +77,9 @@ def test_a_response_that_does_not_navigate_releases_the_form(page, component_ori
     for a routed attachment response, which a real browser download does not.
     """
     page.clock.install(time=NOW)
+    # Held, since the click returns only with the answer: a slow one would
+    # otherwise use up the second that is left after the nine.
+    page.clock.pause_at(NOW + timedelta(minutes=1))
     page.goto(component_origin + "/setup-parish")
     page.evaluate(PROBE, "/download-probe")
     served = answered(page, "**/download-probe")

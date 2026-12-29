@@ -110,7 +110,6 @@ def _library(context, admin, rows, *, form=None, uploaded=None, sort=None, **val
             "refresh_url": LIBRARY,
             "uploaded": uploaded,
             "uploaded_placeholder": placeholder(uploaded.slug) if uploaded else "",
-            "notice": None,
             "errors": summary_errors(form) if form.is_bound else [],
             "count": len(rows),
             "total": sum(row["file"].size for row in rows),

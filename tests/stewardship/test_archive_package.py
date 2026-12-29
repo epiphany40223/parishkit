@@ -340,7 +340,7 @@ def test_ci_runs_the_libreoffice_check_for_everything_it_depends_on():
     needed = {file.resolve().relative_to(ROOT).as_posix() for file in loaded}
     lock = "requirements/stewardship.txt"
     assert re.search(r"^openpyxl==", (ROOT / lock).read_text(), re.M)
-    for name in {*needed, lock, path}:
+    for name in {*needed, lock, path, "tools/ci-apt-install.sh"}:
         assert name in files or name.startswith(tuple(folders)), name
 
     [job] = workflow["jobs"].values()

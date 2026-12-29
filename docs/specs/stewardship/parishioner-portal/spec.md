@@ -145,7 +145,9 @@ has [unsubmitted answers](#form-state-and-navigation) it first asks the
 Family, in a dialog, to confirm discarding them: "Discard your unsubmitted
 answers and sign out?", "Nothing is saved until you submit. If you leave now,
 the parish receives none of these answers." ("Keep working" is the safe
-answer). After a Submit whose answer was lost, the parish may have them, so the
+answer, and takes focus; where large text or page zoom makes the dialog taller
+than the window, the question takes it instead, so the dialog opens at its top
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199))). After a Submit whose answer was lost, the parish may have them, so the
 question is "Sign out before your response is confirmed?", "We could not confirm
 that your response was submitted. If you leave now, the parish may not have your
 answers.", also when the Family changed nothing. While a Submit is
@@ -248,6 +250,20 @@ has the heading of the
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.
 
+The same screen shows when the form's own script, or the phone number or session
+script it needs, never arrived, or stopped before it could load the form
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199),
+[#4217](https://github.com/epiphany40223/parishkit/issues/4217)):
+"Check your internet connection, then try again.", with the
+[parish's phone number](../ui-conventions/spec.md#accessibility-and-client-behavior)
+where the other notices have it. Its **Try again** loads the whole page again. It
+comes only once the browser has given the script up, so a slow connection never
+flashes it, and never beside the notice that the browser is too old. It doesn't
+say that nothing was lost: a phone may have reloaded the page by itself, and
+answers not yet submitted are then gone. If the session ends while it shows, the
+session-ended screen takes its place, unless the session script is the lost one:
+**Try again** then leads to sign-in.
+
 While the form loads the page says so
 ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
 [#4005](https://github.com/epiphany40223/parishkit/issues/4005)): the working
@@ -255,7 +271,8 @@ spinner and "Opening your form…", in a polite status whose room is kept, so
 nothing moves. They come after half a second, so a quick load flashes nothing.
 A load without a whole answer after 60 seconds, the limit of a
 [Submit](#review-and-submission), has failed as above, and an answer that comes
-later changes nothing. A phone that slept past the limit gives the load ten
+later changes nothing. A phone that slept past the limit gives the load, or a
+Submit ([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), ten
 seconds more, once, since its answer may be waiting. While **Try again** loads, the screen stays as it is, with
 the words under the button, which is `aria-busy` and keeps the focus; the new
 load has the same limit. **Cancel and sign out** works throughout: it ends the
@@ -311,8 +328,14 @@ scrolled; it takes no focus. A polite status says its words whole when it
 appears or changes kind, then only the minutes left ("4 minutes left.") as
 each minute passes. It grows the bar upwards over the page: the page, the
 scroll position and the bar's buttons do not move, and the page's scroll
-padding grows with it, so a focused field is never hidden under it
-([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). The band
+padding grows with it, so a field that takes the focus or is typed in is
+never hidden under it
+([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). With large
+text, page zoom or a low window (a phone on its side with its keyboard open)
+the bar always leaves room for a field: the warning's words scroll, by keyboard
+too, **Stay signed in** stays in view, and the field being filled in is brought
+above the bar as the warning appears
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199)). The band
 itself does appear and close over what lies under it, which
 [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) does not allow;
 Stewardship's UI conventions record it, with the reasons, as a
@@ -488,8 +511,9 @@ Submit is unavailable in the same way from a sign-out's confirmation on
 ("Signing out…"), since leaving would drop the request and its answer.
 Leaving the page while a Submit is on its way or in doubt always brings the
 browser's own warning. Nothing moves (UI-R-011). A Submit without a whole
-answer after 60 seconds is abandoned and is uncertain, as one whose answer was lost: the message below
-says so, the controls work again, and an answer that comes later changes
+answer after 60 seconds (ten more, once, for a phone that slept,
+[above](#form-state-and-navigation)) is abandoned and is uncertain, as one whose
+answer was lost: the message below says so, the controls work again, and an answer that comes later changes
 nothing on the page. The page never tries again by itself, so that the Family
 sees that the first try is in doubt; trying again cannot save twice.
 
@@ -538,7 +562,7 @@ Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
 but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
-with its message above the sticky navigation. Each problem is reported once: a
+with its label and its message above the sticky navigation. Each problem is reported once: a
 question with its own visible error line (the red outline and message under it)
 gets no second notice. Only a problem with no
 error line of its own, such as a page not yet gone through, gets a note
@@ -800,7 +824,17 @@ decimal places and a documented maximum suitable for reporting.
 The code, email, phone and name fields turn off a phone's automatic correction,
 and the email field also its capitals and spelling marks
 ([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Fields for
-ordinary words keep them.
+ordinary words keep them. Shown elsewhere on the form, in headings, on the
+summary cards and on Review, a name, an address, an email address or a phone
+number stays as it was written when a browser
+[translates the page](../ui-conventions/spec.md#language-and-localization).
+
+The form keeps a field's value as it is typed or filled in, also when what fills
+it (an extension, say) sends the page only a `change` event and no `input`, so
+what is sent is what the field shows
+([#4207](https://github.com/epiphany40223/parishkit/issues/4207)). When both
+events arrive with the same value, it is stored once; a drop-down is still checked
+at its `change`.
 
 Required-but-unknown fields offer an explicit Unknown/prefer-not-to-answer
 choice where defined. An untouched blank is not equivalent to explicit
@@ -1473,7 +1507,12 @@ declined. Existing memberships are excluded from join choices.
 "Join more ministries" ("Join a ministry" for a Member in none), on every
 device, expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
-"Joining:", one per line, while it is collapsed. Selecting and then
+"Joining:", one per line, while it is collapsed. The search ignores capitals
+and accents, takes a curly apostrophe for a straight one, and finds a Ministry
+by its name or by the words the page shows for it, which a browser may have
+[translated](../ui-conventions/spec.md#language-and-localization). While the
+Family types, rows are hidden or shown, never drawn again, so their order, ticks
+and words stay. Selecting and then
 deselecting returns to no requested change. Review lists
 each ministry stopped or joined on its own line, and the ones a Member
 continues in among their unchanged details
@@ -1637,7 +1676,8 @@ zone decides, never the browser's clock. A pledge given once annually, a
 pledge of $0 and Review have no such sentence. From then on the line keeps
 the room of its longest words, so nothing below it moves
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
-reader hears the sentence when it appears, not again as the amount changes.
+reader hears the sentence when it appears, not again as the amount changes, also
+on a [translated](../ui-conventions/spec.md#language-and-localization) page.
 
 Review shows the financial answer in its "Your answer" box, a row for each
 fact: "Your *year* pledge" with the amount, followed in parentheses by the
@@ -1874,6 +1914,11 @@ not submitted and remain in the tab; only a lost reply, or none in
 a later try is refused. Only a refusal that brings the current form settles it:
 the server then still holds the session, which an accepted Submit would have
 ended.
+A Submit that got the [ten seconds after a sleep](#form-state-and-navigation) is
+uncertain too when it is then refused
+([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), since the
+session may have ended because it was accepted. Only field errors, or a form out
+of date, show that it was not saved.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears: the ended screen
 ([above](#form-state-and-navigation)), at the page's next request (a Submit, or

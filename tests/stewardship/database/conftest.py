@@ -250,6 +250,31 @@ def _transactional(request):
 
 
 @pytest.fixture(autouse=True)
+def _clear_of_the_daily_refresh(request):
+    """Don't let the daily refresh fall due during a test (``daily_refresh``).
+
+    Autouse, so it runs before what the test itself asks for: its set-up counts
+    too. It asks PostgreSQL for the time, since the scheduler and SQL's own
+    guards go by that clock. Only a transactional test can wait:
+    ``scheduler_session`` refuses to run inside another test's transaction.
+    """
+    if not _transactional(request):
+        return
+    request.getfixturevalue("transactional_db")
+    from django.db import connection
+
+    from .daily_refresh import wait_until_past
+
+    def clock():
+        """PostgreSQL's own time now."""
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT clock_timestamp()")
+            return cursor.fetchone()[0]
+
+    wait_until_past(clock, lambda text: _say(request.config, text))
+
+
+@pytest.fixture(autouse=True)
 def _schema_leak_guard(request):
     """Fail the transactional test that commits a schema change (#1489).
 

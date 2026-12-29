@@ -260,7 +260,7 @@ def _rows(files):
     ]
 
 
-def _library(request, *, form=None, status=200, notice=None):
+def _library(request, *, form=None, status=200):
     """Render the library page with its upload form."""
     selected = filters(request.GET, allowed=table_parameters() | {"uploaded"})
     files = list(HostedFile.objects.order_by("slug"))
@@ -289,7 +289,6 @@ def _library(request, *, form=None, status=200, notice=None):
             "uploaded_placeholder": (
                 hosted_files.placeholder(uploaded.slug) if uploaded else ""
             ),
-            "notice": notice,
             # A refused upload's errors, for the page's error summary: an
             # in-place Upload (#519) moves it into the Upload panel, focuses
             # it and reads it out, so the reason is said, not only shown.

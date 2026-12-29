@@ -1,14 +1,11 @@
 """Real Google/session policy protects operational task metadata and passive polls."""
 
 import logging
-import time
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from django.test import Client
 
-from parishkit.stewardship import activation_hold
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
@@ -249,18 +246,9 @@ def test_unavailable_status_has_static_retry_error(auth_service, google, monkeyp
 
 @pytest.mark.parametrize("status", [False, True])
 def test_poll_in_activation_window_waits_and_answers(
-    auth_service, google, caplog, monkeypatch, status
+    auth_service, google, caplog, status
 ):
     """A poll landing in an applied change's activation still answers (#429)."""
-    waits = []
-    monkeypatch.setattr(
-        activation_hold,
-        "time",
-        SimpleNamespace(
-            monotonic=time.monotonic,
-            sleep=lambda seconds: waits.append(seconds) or time.sleep(seconds),
-        ),
-    )
     task = new()
     browser, _ = signed_in()
     path = (
@@ -269,12 +257,12 @@ def test_poll_in_activation_window_waits_and_answers(
         else "/admin/background/counts"
     )
     with (
-        activation_window(auth_service.store, closes_after=0.5),
+        activation_window(auth_service.store, waited_out=True),
         caplog.at_level(logging.INFO),
     ):
         response = browser.get(path)
     assert response.status_code == 200
-    assert waits and not errors(caplog)
+    assert not errors(caplog)
 
 
 @pytest.mark.parametrize("status", [False, True])

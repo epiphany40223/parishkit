@@ -198,18 +198,20 @@ class Refreshes:
 
     ``suppressed`` stands in for provider mail refusals, so a test can add a
     bounce between refreshes. ``campaign`` adds a draft campaign first:
-    ``row`` (a campaign factory record), or the default draft.
+    ``row`` (a campaign factory record), or the default draft. ``giving``
+    holds the answers to that campaign's giving questions, the same for every
+    refresh; ``calls`` the addresses the last refresh asked.
     """
 
-    def __init__(self, tmp_path, monkeypatch, *, campaign=True, row=None):
+    def __init__(self, tmp_path, monkeypatch, *, campaign=True, row=None, giving=()):
         credential, self.store, version, actor = configured(tmp_path)
         if campaign:
             add_draft(self.store, version, actor, row)
         short_drain(monkeypatch)
         self.monkeypatch = monkeypatch
-        self.suppressed = set()
+        self.suppressed, self.giving = set(), list(giving)
         self.compiled = compiled_handler(tmp_path, credential, self.suppressed)
-        self._run(command(), pages())
+        self.calls = self._run(command(), pages() + self.giving)
         self.full = SourceSnapshot.objects.get(state="promoted")
 
     def _run(self, receipt, values):
@@ -225,5 +227,5 @@ class Refreshes:
     def again(self):
         """Run one more full refresh; return its promoted snapshot."""
         delay(2.05)  # The previous refresh's request drain window.
-        self._run(command(), pages())
+        self.calls = self._run(command(), pages() + self.giving)
         return SourceSnapshot.objects.filter(kind="full").latest("started_at")

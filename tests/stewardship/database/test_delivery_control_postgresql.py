@@ -386,7 +386,7 @@ def test_pause_and_resume_beside_another_change_say_so(scheduled, monkeypatch):
                 assert_busy_page(post(item.browser, path, values), field, kept)
             # Drawn once the change is applied, whichever step met it.
             for met in (values, typed):
-                with activation_window(store, closes_after=0.5):
+                with activation_window(store, waited_out=True):
                     assert_busy_page(post(item.browser, path, met), field, kept)
             # A change that takes longer: the same words, without the page.
             with monkeypatch.context() as patch:

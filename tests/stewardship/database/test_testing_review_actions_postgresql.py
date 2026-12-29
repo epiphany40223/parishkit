@@ -913,8 +913,8 @@ def test_the_menu_and_my_review_work_count_testing_items(response_service, googl
         mine = my_ministries(harness.campaign.pk, lead, scope)
         live = my_ministries(harness.campaign.pk, lead)
     assert counts[Stream.CENSUS] == {"to_enter_by_hand": 1}
-    assert [(row["duid"], row["leave"]) for row in mine["ministries"]] == [(4, 1)]
-    assert [row["leave"] for row in live["ministries"]] == [0]
+    assert [row["duid"] for row in mine["ministries"]] == [4]
+    assert (mine["total"], live["total"]) == (1, 0)
 
 
 def test_the_hub_decides_testing_items(response_service, google):

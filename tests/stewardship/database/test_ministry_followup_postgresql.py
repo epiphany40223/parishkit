@@ -1370,7 +1370,8 @@ def test_users_read_through_the_actor_and_domain_rules_grant_nothing(
         counts.pop(admin_context.ENTRY_COUNT, None)
         assert queue["total"] == total and counts == {"ministry_report": total}
         if principal is head:
-            assert [(m["duid"], m["join"]) for m in mine["ministries"]] == [(9, 1)]
+            assert mine["total"] == 1
+            assert [m["duid"] for m in mine["ministries"]] == [9]
     # A proven domain identity with no user: SQL reads only users, so even
     # the roles a sign-in-rules configuration's domain rule names in Python
     # admit nothing there.
@@ -1510,7 +1511,7 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
     items = [SimpleNamespace(name="ministry_report", url="/admin/follow-up/")]
 
     def counts(principal):
-        """The menu count and, for the leader, the per-Ministry join count."""
+        """The menu count and, for the leader, My review work's (else None)."""
         with (
             task_login(ServiceRole.WEB, exact=True, reconnect=True),
             transaction.atomic(),
@@ -1519,11 +1520,10 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
                 SimpleNamespace(), principal, items, harness.campaign
             )["ministry_report"]
             mine = my_ministries(harness.campaign.pk, principal)
-        listed = (mine or {}).get("ministries", [])
-        return menu, [(entry["duid"], entry["join"]) for entry in listed]
+        return menu, mine and mine["total"]
 
     assert standing(join.pk) == "current"
-    assert counts(scoped) == (1, [(9, 1)]) and counts(staff)[0] == 2
+    assert counts(scoped) == (1, 1) and counts(staff)[0] == 2
     member_gone(harness, case)
     assert standing(join.pk) == standing(leave.pk) == case
     # A leader never sees, counts or opens them.
@@ -1533,7 +1533,7 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
         read(harness, scoped, request_id=join.pk)
     with pytest.raises(ValueError):
         read(harness, scoped, state="not_in_parishsoft")
-    assert counts(scoped) == (0, [(9, 0)])
+    assert counts(scoped) == (0, 0)
     # Staff's default view and count match the leader's; the one Status
     # choice lists them, of any status, each marked.
     assert read(harness, staff)["total"] == 0 and counts(staff)[0] == 0
@@ -1570,7 +1570,7 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
     ) == [("new", 1, None), ("new", 1, None)]
     # Current again: every request is back as it was, for everyone.
     member_gone(harness, "current")
-    assert counts(scoped) == (1, [(9, 1)]) and counts(staff)[0] == 2
+    assert counts(scoped) == (1, 1) and counts(staff)[0] == 2
     (back,) = read(harness, scoped)["rows"]
     assert back["id"] == str(join.pk) and back["source_mark"] is None
     assert read(harness, staff, state="not_in_parishsoft")["total"] == 0

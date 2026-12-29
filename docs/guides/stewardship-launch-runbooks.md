@@ -629,8 +629,8 @@ one:
     total it saw earlier, since the empty last page carries no total.
     During office hours treat it like `total_changed`; report it with
     the collection only if it also repeats at night.
-  - `giving_changed`: a gift came back different from two overlapping
-    reads; edited in between, it passes on retry.
+  - `giving_changed`: a gift or pledge came back from the reads of two
+    funds; moved to another fund in between, it passes on retry.
   - `contact_list_short`: below.
 
   Before a refresh or the setup final load gives up on a collection whose
@@ -1485,6 +1485,7 @@ are still skipped when sent.
 | The server's disk is full | [Above](#when-the-servers-disk-is-full) |
 | An Administrator can't sign in to the Admin portal | [Runtime guide](stewardship-runtime.md#when-no-administrator-can-sign-in) |
 | Nightly backup, off-host copy, restore drill, real restore | [Backup runbook](stewardship-backup-runbook.md) ([getting the restore script](stewardship-backup-runbook.md#getting-pk-restore)) |
+| Before a restore: which Families must submit again | [List the answers it loses](stewardship-answers-after-backup.md) |
 | Check a credential against its provider | [Smoke tools guide](stewardship-smoke-tools.md) |
 | Replace a provider credential | [Above](#replacing-a-provider-credential); design in the [credential installer guide](stewardship-credential-installers.md) |
 | Replace the Google sign-in client | [Above](#replacing-the-google-sign-in-client) |

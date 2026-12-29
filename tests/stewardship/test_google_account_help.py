@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship import help as stewardship_help
@@ -34,14 +35,31 @@ def test_the_users_topic_repeats_which_address_word_for_word():
     assert str(google_account_help.WHICH_ADDRESS) in text
 
 
-def test_never_signed_in_counts_only_ministry_leaders_without_a_sign_in():
-    """Staff and Administrators, and leaders who signed in, are not counted."""
+@pytest.mark.parametrize(
+    ("leaders", "staff", "words"),
+    [
+        (2, 1, "2 Ministry leaders and 1 Staff user have never signed in."),
+        (1, 3, "1 Ministry leader and 3 Staff users have never signed in."),
+        (1, 0, "1 Ministry leader has never signed in."),
+        (2, 0, "2 Ministry leaders have never signed in."),
+        (0, 1, "1 Staff user has never signed in."),
+        (0, 2, "2 Staff users have never signed in."),
+        (0, 0, "Every Ministry leader and Staff user has signed in."),
+    ],
+)
+def test_never_signed_in_names_the_leaders_and_staff_without_a_sign_in(
+    leaders, staff, words
+):
+    """Both can be stuck without a Google Account (#4227); Administrators, and
+    those who signed in, are not counted."""
+    signed = "2026-10-01T12:00:00Z"
     rows = [
-        {"role": "ministry_leader", "last_login": None},
-        {"role": "ministry_leader", "last_login": None},
-        {"role": "ministry_leader", "last_login": "2026-10-01T12:00:00Z"},
-        {"role": "staff", "last_login": None},
+        *[{"role": "ministry_leader", "last_login": None}] * leaders,
+        *[{"role": "staff", "last_login": None}] * staff,
+        {"role": "ministry_leader", "last_login": signed},
+        {"role": "staff", "last_login": signed},
         {"role": "administrator", "last_login": None},
     ]
-    assert never_signed_in(rows) == 2
-    assert never_signed_in([]) == 0
+    assert str(never_signed_in(rows)) == words
+    # With Administrators alone there is nobody to say it of.
+    assert never_signed_in(rows[-1:]) is None

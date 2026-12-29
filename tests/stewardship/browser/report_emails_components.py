@@ -155,6 +155,8 @@ def rows():
             DAILY,
             "Daily report",
             "paused",
+            # The longest group words: one with nobody in it now (#4227).
+            recipients="All Administrators and 1 other (All Staff: 0 people now)",
             actions={
                 "edit": None,
                 "preview": None,

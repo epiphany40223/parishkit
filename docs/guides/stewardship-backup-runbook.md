@@ -1468,7 +1468,10 @@ the host's own password file". Before you start:
   says how to go back. To keep a copy of what is newer than the set, run one
   more [backup](#the-nightly-backup) after step 2 and before step 4, while the
   database still runs. A backup also deletes old sets, so first copy the
-  directory of the set you restore to another place.
+  directory of the set you restore to another place. Also
+  [list the answers that will be lost](stewardship-answers-after-backup.md),
+  between steps 1 and 4: afterwards nobody can say which Families must submit
+  again.
 - **Never show a password or a key** with `cat` or an editor, and never paste
   one. No step on the host needs it. Only step 2 asks for the private key's
   passphrase, on the computer that holds the key.
@@ -2398,9 +2401,11 @@ read-only `docker compose ls` (under the same logged time limit as `run`)
 and refuses, like `run`, a project that does not exist or whose Compose file
 is missing. Pass `--compose FILE` to skip that lookup.
 
-**Before `run`,** [check the host's clock](#check-the-hosts-clock), which
-`pk-restore` does not do. For a set of an older release, also read the
-restored sign-ins entry of
+**Before `run`,**
+[list the answers that the restore loses](stewardship-answers-after-backup.md),
+which can't be done afterwards. Then
+[check the host's clock](#check-the-hosts-clock). `pk-restore` does neither.
+For a set of an older release, also read the restored sign-ins entry of
 [the limitations](#restore-limitations-in-v1): `run` starts `web` itself, so
 any wait comes before it.
 
@@ -3265,7 +3270,9 @@ limitations remain:
 
 - **Work after the backup is lost.** Submissions, Admin edits and deliveries
   recorded after the backup are not in the restored database. A Family whose
-  submission was lost must submit again.
+  submission was lost must submit again. Only a
+  [list made before the restore](stewardship-answers-after-backup.md) says which
+  Families those are; that page also says how the office asks them.
 - **A link emailed after the backup may be unknown.** A restore never changes
   a Family's code or link, but a link created after the backup was taken is
   not in the restored database. "Send these again" sends that Family the link

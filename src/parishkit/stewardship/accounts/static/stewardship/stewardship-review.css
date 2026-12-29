@@ -45,6 +45,16 @@
 .review-work .link-card-count { line-height: 1.875rem; }
 .review-work .link-card-note { overflow-wrap: break-word; }
 
+/* The day a live campaign opens (#4227) shares the heading's row on a
+   laptop, where Staff's panels leave no room for a row more; on a narrower
+   window it stands under the heading, as any data line does. */
+@media (width >= 64rem) {
+  .page-header-help:has(> .data-line > [data-campaign-opens]) { align-items: center; column-gap: var(--s4); }
+  .page-header-help:has(> .data-line > [data-campaign-opens]) > h1 { flex: 0 1 auto; }
+  .page-header-help > .data-line:has(> [data-campaign-opens]) { flex: 1 1 0; }
+  .page-header-help:has(> .data-line > [data-campaign-opens]) > .help-slot { order: 1; }
+}
+
 /* Beside Review one at a time's pane (stewardship-parts.css) the In bulk
    label heads the panels. */
 .review-work-tables > .review-work-kicker + .panel.review-work { margin-top: 0; }

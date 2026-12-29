@@ -187,7 +187,8 @@ SHIFT_TEXT = {
         "the Member contact list left out many more Members than last time"
     ),
     "giving_changed": gettext_lazy(
-        "a gift came back different from two overlapping reads"
+        "a gift or pledge came back from the reads of two funds (it was "
+        "moved to another fund in between)"
     ),
 }
 # A shifted read whose check is a dangling reference (#2911): a ParishSoft

@@ -634,7 +634,6 @@ HELP_LINE_ALLOWED = {
     ("refresh-schedule-editor.html", "Times are in the"),
     ("report-email-entry.html", "Every block is in"),
     ("schedule-email.html", "The generated plain text"),
-    ("users-users.html", "{{ count }} Ministry"),
 }
 
 

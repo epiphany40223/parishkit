@@ -329,10 +329,14 @@ period still exists only while Financial stewardship is enabled.
   ([first page](../admin-portal/spec.md#create-the-campaign)).
 - **Pledges** are matched by `pledgeStartDate` inside the commitment
   period, as before ([Financial stream](../review-pipeline/spec.md#financial-stream)).
-- **Giving history** is the comparison period's alone. Once the commitment
-  period has begun, a refresh also reads the gifts dated in it, and no
-  figure counts them: the Family form, Financial stewardship and the
-  statistics each total only records dated in the comparison period.
+- **Giving history** is the comparison period's alone: the Family form,
+  Financial stewardship and the statistics each total only records dated in
+  it. A refresh asks ParishSoft for the gifts of the comparison period only,
+  also once the commitment period has begun, so that an odd gift no figure
+  counts can't stop it
+  ([#4211](https://github.com/epiphany40223/parishkit/issues/4211)). Pledges
+  are read for both periods. A gift dated in both, when the periods overlap,
+  is one of the comparison period.
 - **Ministry hand-entry checks** read ParishSoft's Ministry memberships as
   of the later of the refresh's own date and the commitment period start
   ([Ministry roster date](../review-pipeline/spec.md#ministry-roster-date)).
@@ -1276,7 +1280,7 @@ and money would go to the wrong Families. So the load fails as invalid data
 when more than 20 in-period records, and more than a quarter of those that
 name both a loaded Family and a loaded Member, name a Member of another
 Family. This is decided at the end of the load, over all funds and over gifts
-and pledges together; a record that two queries return counts once. The
+and pledges together. The
 worker's CRITICAL `source_refresh_invalid` line then carries
 `source_giving_disagreement`: `records`, how many disagree, and `of`, how many
 name both.
@@ -1310,8 +1314,9 @@ a line of its own (Administrator, 2026-12-09).
 snapshot's `unattributed` collection beside the Family pledges and
 contributions: staged, checked, promoted, compacted and discarded with the
 snapshot as they are (forward migration 0223). It is read in the same scope
-as Family giving: the campaign's current and comparison periods and their
-selected funds, a pledge by its start date and a contribution through the
+as Family giving: a pledge by its start date in the commitment or the
+comparison period and its funds, a contribution in the comparison period
+alone ([Commitment period](#commitment-period)) and its funds, through the
 load's giving date. A record's identity is its kind and ParishSoft record id
 (`pledge:<id>` or `contribution:<id>`). Its payload names no Family and no
 Family or Member DUID; it holds:

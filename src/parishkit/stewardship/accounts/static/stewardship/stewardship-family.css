@@ -28,6 +28,11 @@
 /* ---- Page -------------------------------------------------------------- */
 
 html { background: var(--surface-subtle); }
+/* The space beside a page's words, here and in stewardship-family-form.css, is
+   min(var(--s4), 5vw): 1rem, but never more than a twentieth of the window, so
+   large text on a phone keeps its room for the words (#4199). From 320 px at
+   the usual text size it is the whole 1rem. Its neighbours, --s3 and --s6, are
+   limited in the same proportion. */
 .fam { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; background: var(--surface-subtle); overflow-wrap: anywhere; }
 .fam-frame { flex: 1 0 auto; width: 100%; }
 .fam-main:focus { outline: none; }
@@ -63,9 +68,9 @@ html { background: var(--surface-subtle); }
 /* ---- Card pages: sign-in, refusals and status pages -------------------- */
 
 .fam-card .fam-frame {
-  width: calc(100% - 2 * var(--s4)); max-width: 28rem;
+  width: calc(100% - 2 * min(var(--s4), 5vw)); max-width: 28rem;
   margin: var(--s8) auto var(--s10);
-  padding: var(--s8) var(--s6) var(--s6);
+  padding: var(--s8) min(var(--s6), 7.5vw) var(--s6);
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--surface);
   flex: none;
@@ -80,19 +85,22 @@ html { background: var(--surface-subtle); }
 .fam-block { width: 100%; min-height: 3rem; padding: var(--s1); white-space: normal; text-align: center; }
 .fam-card .fam-main .field { max-width: none; }
 
-/* The Family code: large, spaced letters, as the invitation prints it. */
-.code-input { font-size: var(--text-xl); letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+/* The Family code: large, spaced letters, as the invitation prints it. In a
+   window narrower than its text (a phone with large text or page zoom) the
+   letters shrink towards the page's own size, never below it, so all eight
+   are in view (#4199); from 320 px at the usual text size nothing shrinks. */
+.code-input { padding-inline: min(var(--s3), 3.75vw); font-size: clamp(var(--text-md), 6.9vw, var(--text-xl)); letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 
 /* ---- Long pages: About this site, Privacy policy, Terms of use --------- */
 
 /* The header's name lines up with the column's text: the same width and
    inline padding as .fam-main. */
 .fam-page .fam-header { padding-block: var(--s3); border-bottom: 1px solid var(--border); background: var(--surface); }
-.fam-page .brand { width: 100%; max-width: 42rem; margin-inline: auto; padding-inline: var(--s4); font-size: var(--text-md); }
+.fam-page .brand { width: 100%; max-width: 42rem; margin-inline: auto; padding-inline: min(var(--s4), 5vw); font-size: var(--text-md); }
 /* A header row, not a card: the logo is drawn 2.5rem tall at most. */
 .fam-page .brand img { width: auto; max-height: 2.5rem; }
 .fam-page .brand:has(img) { min-height: 2.5rem; }
-.fam-page .fam-main { width: 100%; max-width: 42rem; margin-inline: auto; padding: var(--s6) var(--s4) var(--s10); }
+.fam-page .fam-main { width: 100%; max-width: 42rem; margin-inline: auto; padding: var(--s6) min(var(--s4), 5vw) var(--s10); }
 
 .public-page { padding: var(--s6) var(--s5); }
 .public-page h1 { margin-bottom: var(--s4); }
