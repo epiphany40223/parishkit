@@ -1492,6 +1492,19 @@
         || unpagedTable(fresh);
     };
   };
+  // Keep what the reader looks at where it is on the screen while the page
+  // around it is redrawn (UI-R-011). ``place`` measures how far below the
+  // window's top it is, or says null for nothing to hold. Measure now; the
+  // returned function, called once the redraw is made, scrolls the page by as
+  // much as it moved, in the same frame.
+  const holdPlace = (place) => {
+    const before = place();
+    if (before === null) return () => {};
+    return () => {
+      const after = place();
+      if (after !== null) window.scrollBy({top: after - before, behavior: "instant"});
+    };
+  };
   // What the live region says (owner as for focusAfter). A data-in-place
   // control says its message
   // ("Saved.") and the rows now shown, or names the view now shown
@@ -2759,6 +2772,17 @@
     // A quiet refresh also keeps where the reader scrolled a table's box
     // sideways (a phone, #2197): each region's .table-scroll boxes, by place.
     const sideways = new Map();
+    // A row's control that sets the filters (System logs' icons, Sent mail's
+    // recipient) changes what is above it: the filters may open a part
+    // ("Filter by identifier"), and entries go. It stays under the pointer
+    // all the same (#4291). It is found again by its id, so a control that
+    // is redrawn without one is not held: today those are the two-way
+    // choices and the counts by Ministry, all above what changes.
+    const hold = holdPlace(() => {
+      if (!owner?.hasAttribute("data-in-place-filters")) return null;
+      const node = control.isConnected ? control : document.getElementById(control.id);
+      return node?.getClientRects().length ? node.getBoundingClientRect().top : null;
+    });
     swappingFor = control instanceof Element ? control : null;
     try {
       document.querySelectorAll(REGIONS).forEach((other) => {
@@ -2872,6 +2896,9 @@
       const view = parsed.querySelector("[data-queue-address]")?.getAttribute("data-queue-address");
       if (view && sameOrigin(view)) window.history.replaceState(window.history.state, "", keepHash(view));
     }
+    // After the address: a recipient's answer adds a history entry, and the
+    // one it leaves keeps the scroll position the reader had.
+    hold();
     if (options.quiet && !refused) {
       refocusHeld(held);
       background?.ok();
@@ -8079,25 +8106,15 @@
   };
   // A region marked data-hold-outcome (Campaign images' slots, #3425) can
   // grow above the controls that changed it: a slot's first image opens
-  // above its file field. Measure the status line ``id`` in it now; the
-  // returned function, called once the region is redrawn, scrolls the page
-  // by as much as the line moved, in the same frame, so the line, the
-  // controls round it and all that follows stay where they were on the
-  // screen (UI-R-011). The page's sheet leaves such a region out of the
-  // browser's own scroll anchoring, which would add a second correction
+  // above its file field. Hold the status line ``id`` in it (holdPlace), so
+  // the line, the controls round it and all that follows stay where they were
+  // on the screen (UI-R-011). The page's sheet leaves such a region out of
+  // the browser's own scroll anchoring, which would add a second correction
   // (stewardship-options.css). Anywhere else this does nothing.
-  const holdOutcome = (id) => {
-    const place = () => {
-      const line = id ? document.getElementById(id) : null;
-      return line?.closest("[data-hold-outcome]") ? line.getBoundingClientRect().top : null;
-    };
-    const before = place();
-    if (before === null) return () => {};
-    return () => {
-      const after = place();
-      if (after !== null) window.scrollBy({top: after - before, behavior: "instant"});
-    };
-  };
+  const holdOutcome = (id) => holdPlace(() => {
+    const line = id ? document.getElementById(id) : null;
+    return line?.closest("[data-hold-outcome]") ? line.getBoundingClientRect().top : null;
+  });
   // A kept line may also name the element focus moves to (focus: an id):
   // the return from Pages and emails' editor, in the campaign wizard or not
   // (data-review-return-focus), focuses its item's row (#1404 PR 6b; UX

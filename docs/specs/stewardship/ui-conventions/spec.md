@@ -1100,8 +1100,17 @@ never scrolls to show it (Administrator, pk-local review of
   read, but a POST that saves a change is never cancelled, and other
   in-place controls and repeats are ignored (the live region says "Still
   saving…") until it settles.
-- **Place, focus and announcement.** The reader keeps their scroll position;
-  focus returns to the control (or its fresh copy; when that is gone, the
+- **Place, focus and announcement.** The reader keeps their scroll position.
+  A row's control that sets the filters (`data-in-place-filters`: System
+  logs' cross-links, Sent mail's recipient) can open a part of the filter
+  form and take entries away, both above itself: the page then scrolls by as
+  much as the control moved, in the same frame, so the control stays where
+  it was on the screen as far as the page can scroll
+  ([no layout shift](#no-layout-shift),
+  [#4291](https://github.com/epiphany40223/parishkit/issues/4291)). Such a
+  control needs an `id`, by which it is found again; one redrawn without an
+  `id` is not held, so it belongs above what it changes.
+  Focus returns to the control (or its fresh copy; when that is gone, the
   link its `data-in-place-fallback` key names, so Next page on the last page
   hands focus to Previous page; when that is gone too or disabled, the
   region's first heading, else the region, or the page's own heading when

@@ -309,8 +309,10 @@ def components(context, admin):
     # (their action, the real address, is rewritten). Every kind of entry,
     # no identifier filter yet. The cross-links' answers follow: the audit
     # record's related entries and its campaign's audit records (each still
-    # listing that record), and a Same actor answer that no longer lists the
-    # entry it was chosen from.
+    # listing that record), a Same actor answer that no longer lists the
+    # entry it was chosen from, one that lists only the bare login, from
+    # which three entries above it have gone, and one that lists only the
+    # first entry (#4291).
     def live(query, rows, **options):
         """``page`` with every form posting to LIVE."""
         html = page(query, rows, action=LIVE, **options)
@@ -332,6 +334,8 @@ def components(context, admin):
             [audit[0]],
         ),
         ("/logs-actor", {"actor": str(UUID(int=900))}, [operational[1]]),
+        ("/logs-login-actor", {"actor": str(UUID(int=311))}, [audit[1]]),
+        ("/logs-first", {"correlation": str(UUID(int=200))}, [operational[0]]),
         ("/logs-live-oldest", ticks | {"sort": "oldest"}, rows[::-1]),
         # An applied search with a Ministry and an identifier (#536): the
         # address may carry the first two only.

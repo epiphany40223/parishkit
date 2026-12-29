@@ -14,7 +14,16 @@ from urllib.parse import parse_qs
 import pytest
 
 from .keyboard import tab_to_next
-from .waits import eventually, has_text, hidden, recorded, visible
+from .test_in_place import scroll_below
+from .waits import (
+    eventually,
+    has_text,
+    hidden,
+    painted,
+    recorded,
+    same_place,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -286,6 +295,32 @@ def test_a_rows_recipient_lists_it_in_place(page, component_origin):
     assert query["recipient"] == ["12345"] and query["mode"] == ["production"]
     assert page.locator("#delivery-recipient").input_value() == "12345"
     assert "recipient" not in page.url and "12345" not in page.url
+
+
+def test_a_rows_recipient_stays_under_the_pointer(page, component_origin):
+    """The rows above the pressed recipient go, and the page scrolls by as
+    much, so the recipient's name stays where it was, focused (UI-R-011,
+    #4291)."""
+    answer_with(page, component_origin, "/deliveries-applied")
+    open_list(page, component_origin, height=320)
+    # The answer lists the first row's email: let it stand last here.
+    page.evaluate(
+        "document.querySelector('tbody').append(document.querySelector('tbody tr'))"
+    )
+    link = page.locator("tbody tr:last-child .recipient-link")
+    name = link.get_attribute("id")
+    offset = scroll_below(page, f"#{name}", above=200)
+    top = "(id) => document.getElementById(id).getBoundingClientRect().top"
+    before = page.evaluate(top, name)
+    link.click()
+    eventually(page, "document.querySelectorAll('tbody tr').length", 1)
+    assert page.evaluate(MARKED) == "kept"
+    assert same_place(page.evaluate(top, name), before, tolerance=2)
+    page.wait_for_timeout(300)
+    painted(page)
+    assert same_place(page.evaluate(top, name), before, tolerance=2)
+    assert 0 < page.evaluate("window.scrollY") < offset
+    assert page.evaluate("document.activeElement.id") == name
 
 
 def test_a_through_day_before_from_holds_apply(page, component_origin):
