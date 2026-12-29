@@ -3,14 +3,16 @@
 ``schedule_suggestions`` works out the set from the campaign's values and
 saved emails alone: the Initial invitation on the start date at 9:00 AM and
 one Reminder seven days before the end date at 9:00 AM, each sending the
-first saved email of its mail type, with the rules that leave one out. No
+first email it is given of its mail type (``email_order.latest_first`` puts the
+one written last first), with the rules that leave one out. No
 digest is suggested (#1786); the report emails' starting points are
 ``suggested_reports``' (test_suggested_reports).
 """
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
-from parishkit.stewardship.accounts import schedule_suggestions
+from parishkit.stewardship.accounts import email_order, schedule_suggestions
 
 from .campaign_factory import campaign
 from .content_factory import content
@@ -49,6 +51,45 @@ def test_the_full_set_sends_each_types_first_email():
             "template_version": records[2]["id"],
         },
     ]
+
+
+def test_the_email_written_last_is_suggested(monkeypatch):
+    """A later correction is taken. Of the emails that one change wrote, as a starting
+    file's, it is the last invitation and the first reminder (#4189)."""
+    records = sorted(
+        emails("initial", "initial", "reminder", "reminder"), key=lambda row: row["id"]
+    )
+    kinds = {
+        kind: [row["id"] for row in records if row["values"]["slot"] == kind]
+        for kind in ("initial", "reminder")
+    }
+    # The invitation that sorts first was corrected; both reminders came together.
+    places = {
+        kinds["initial"][0]: (4, kinds["initial"][0]),
+        kinds["initial"][1]: (1, kinds["initial"][1]),
+        **{each: (1, each) for each in kinds["reminder"]},
+    }
+    monkeypatch.setattr(email_order, "first_written", lambda *_: places)
+    version = SimpleNamespace(pk=OWNER)
+
+    def sent():
+        """The suggested schedules' emails."""
+        ordered = email_order.latest_first(version, OWNER, records)
+        entries = schedule_suggestions.entries(values(), ordered, NOW)
+        return [entry["template_version"] for entry in entries]
+
+    assert sent() == [kinds["initial"][0], kinds["reminder"][0]]
+    # Both came with the file: last year's correction is the later one.
+    places[kinds["initial"][0]] = (1, kinds["initial"][0])
+    assert sent() == [kinds["initial"][1], kinds["reminder"][0]]
+
+
+def test_one_email_of_each_type_needs_no_history(monkeypatch):
+    """An untouched campaign keeps its suggestions, and nothing is read."""
+    monkeypatch.setattr(email_order, "first_written", lambda *_: 1 / 0)
+    records = [content(OWNER, slot="welcome"), *emails("reminder", "initial")]
+    version = SimpleNamespace(pk=OWNER)
+    assert email_order.latest_first(version, OWNER, records) == records
 
 
 def test_a_type_without_an_email_is_left_out():

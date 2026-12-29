@@ -22,7 +22,7 @@ from parishkit.stewardship.web.presentation import number, percentage
 from parishkit.stewardship.web.stat_tiles import tile
 
 from . import campaign_wizard
-from .campaign_wizard import invitation_revision
+from .campaign_wizard import invitation_to_test
 from .next_mail import held_since, next_family_mail
 from .policy import Capability, allows
 
@@ -189,8 +189,9 @@ def summary(actor, configuration, now):
             # Home's Next steps offer Preview and test email for the
             # initial invitation's current revision while a Testing draft
             # admits test mail (NAV-18); the same row Pause and resume mail
-            # links. From the applied document, so no query.
-            result["test_email"] = invitation_revision(configuration, campaign.pk)
+            # links. From the applied document, so no query, unless several
+            # invitations are saved and no schedule names one: two (#4189).
+            result["test_email"] = invitation_to_test(configuration, campaign.pk)
             # Home's Continue campaign setup (#1404): the first step of the
             # Campaign setup stepper not done yet, while the stepper applies.
             # It reuses the revision just read, in this same snapshot.

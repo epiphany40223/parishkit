@@ -485,7 +485,11 @@ the ID of its first Confirmation email, which only this creation gives.
   first day, so it follows a start that is changed before the schedules are added. The
   time of day stays, in the campaign's time zone.
 - **Schedules.** The invitation and every reminder, each with the text that came along
-  with it, also after that text was edited. One is not suggested if it falls outside the
+  with it, also after that text was edited. An invitation written since the campaign was
+  created, such as a correction made on a schedule that was deleted again, is sent in
+  place of last year's ([#4189](https://github.com/epiphany40223/parishkit/issues/4189)).
+  A reminder corrected that way is suggested with last year's text, because nothing says
+  which of several reminders a new one corrects. One is not suggested if it falls outside the
   campaign, isn't after the invitation, shares its moment with another, or its email is
   gone. At most 80 are suggested, the earliest: one save is one change of at most 100
   operations, and 20 are kept for report emails. Without an invitation to suggest, or if
