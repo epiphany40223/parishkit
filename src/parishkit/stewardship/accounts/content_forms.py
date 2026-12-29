@@ -67,11 +67,13 @@ PAGE_LABELS = {
 }
 # What an editor says above a page's text.
 PAGE_NOTES = {
-    # The page draws these itself (#3092), so a text that repeats them, as the
-    # earlier default did, says them twice.
+    # The page draws its heading itself (#3092), so a text that repeats it, as
+    # the earlier default did, says it twice. It says nothing of the
+    # confirmation email (#4165): only this text can.
     "thank_you": _(
-        'The page already shows its "Thank you!" heading and the line about the '
-        "confirmation email, so don't repeat them here."
+        'The page already shows its "Thank you!" heading, so don\'t repeat it '
+        "here. If you want to mention the confirmation email, do it in this text; "
+        "some Families have no email address and get none."
     ),
 }
 EMAIL_LABELS = {

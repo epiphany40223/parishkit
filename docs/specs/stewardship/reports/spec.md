@@ -4681,7 +4681,10 @@ comparison period is the
 campaign's configured comparison financial period, usually the giving year
 before the upcoming stewardship year that Families pledge for; the pledge
 total counts ParishSoft pledges dated in it, and the contribution total gifts
-dated in it up to the latest giving data read. Every
+dated in it up to the latest giving data read. The page names the period,
+then "Giving data read through *date*.", as the Family hub does, since that
+date may lie after the period's end
+([#4161](https://github.com/epiphany40223/parishkit/issues/4161)). Every
 export format (CSV, XLSX, PDF) heads those two aggregates "ParishSoft
 pledged" and "ParishSoft contributed" with the same years ("ParishSoft
 pledged (2026)"), and says "ParishSoft" rather than "Source" in the export
@@ -5369,7 +5372,8 @@ configuration's Ministries whose role counted there
 ([active Ministry roles](../data/spec.md#active-ministry-roles)). A Member
 the response does not answer for (added on the form, or
 reported gone unless Staff turned that down) has no row, and nor has a membership that lapsed before the Family
-answered (the form no longer showed it). A Member with two roles in one
+answered (the form no longer showed it), except after a Confirmed leave
+(**Leaves**, below). A Member with two roles in one
 Ministry is one row, its roles joined, and its end date the latest of
 theirs, or none while any has none, so renewing either role renews the
 row.
@@ -5456,6 +5460,19 @@ first day of the commitment period: until then the form still shows one that
 Staff ended for that day. Moving the request back to an open stage was rejected:
 a decided request would change with nobody's action.
 
+A Family that answers again while the membership is gone has a form without that
+Ministry, so its latest answer says nothing of it
+([#4159](https://github.com/epiphany40223/parishkit/issues/4159)). A membership
+that only an earlier form showed is therefore listed too if a refresh once
+Confirmed a leave of it: the table applies, with the last answer whose form
+showed it. So it is at Leave to review once ParishSoft has the Member there
+again, and follows the request when Staff send it back and decide it anew.
+Edited into another Ministry then, it keeps the row of the first one. There is no
+row with a newer request to join that Ministry, which says why the Member is
+back, or for a Member gone. A join that Staff ignored, or edited into another
+Ministry, says nothing of the kind. Any other membership that the latest form did
+not show stays out: most are new ones, which nobody has to decide.
+
 A Member the Family reports as moved or deceased has no Ministry part in that
 answer, so their memberships go by the report
 ([#4035](https://github.com/epiphany40223/parishkit/issues/4035)): at To review
@@ -5464,7 +5481,8 @@ Member leaves by the table above, read from the last answer that had them;
 accepted, or entered since, they have no row. A report a refresh Confirmed, of a
 Member ParishSoft has in the Family again, is Leave to review.
 
-A request to join never changes a row; only the membership entered for it does.
+Otherwise a request to join never changes a row; only the membership entered for
+it does.
 The downloads and the count on
 [Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
 rows. Finish the campaign counts To renew and Leave to review apart: an entered or

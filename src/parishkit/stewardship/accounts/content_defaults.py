@@ -268,9 +268,9 @@ PAGES = {
         "<p>Please review your household’s answers below. You can go back to any "
         "section to make changes.</p>"
     ),
-    # The page's own "Thank you!" heading, its success notice and the
-    # confirmation email line (shown only when one is sent) come before this
-    # text (#3092), so it neither repeats them nor promises an email.
+    # The page's own "Thank you!" heading and its success notice come before
+    # this text (#3092), so it repeats neither. It promises no confirmation
+    # email, which not every Family gets; a parish may add that (#4165).
     "thank_you": (
         "<p>Thank you for taking the time to complete {{ parish_name }}’s "
         "electronic stewardship renewal. We appreciate your reflection in "

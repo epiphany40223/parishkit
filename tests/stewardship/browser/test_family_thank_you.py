@@ -1,14 +1,13 @@
-"""The Family Thank You page (#3092, #3627).
+"""The Family Thank You page (#3092, #3627, #4165).
 
-Under the "Thank you!" heading and its success notice, the page says who
-the confirmation email comes from, only when the server queued one, then
-what a Submit put onto a newer form could not keep (#3371, tested in
-``test_family_response.py``), then the parish's Thank You text. It has no
-recap of the response (Administrator,
+Under the "Thank you!" heading and its success notice, the page says what a
+Submit put onto a newer form could not keep (#3371, tested in
+``test_family_response.py``), then draws the parish's Thank You text. It says
+nothing of the confirmation email, which the parish's text may mention
+(Administrator, #4165), and has no recap of the response (Administrator,
 #3627): the Family saw every answer on Review just before. Testing draws the
-same page as Production under its banner (#289). Its words are true for
-every reader: the Family, a household adult, Staff in an Open form session
-(#3096) and a tester.
+same page as Production under its banner (#289), and so does an Open form
+session (#3096).
 """
 
 import pytest
@@ -23,28 +22,17 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
+# What a reply from before #4165 says of the confirmation email.
 FROM = {"name": "Sample Parish Stewardship", "address": "stewardship@example.org"}
-RECEIPT = (
-    "A confirmation email is on its way to the household's email address on "
-    "file, from Sample Parish Stewardship (stewardship@example.org). If it "
-    "doesn't arrive soon, check the spam folder."
-)
-# While delivery is paused the receipt waits for resume (#3092).
-HELD = (
-    "A confirmation email will be sent to the household's email address on "
-    "file, from Sample Parish Stewardship (stewardship@example.org). If it "
-    "doesn't arrive, check the spam folder."
-)
 SUBMITTED = "Your response was submitted. You are now signed out."
 PARISH_TEXT = "<p>Thank you for helping our parish.</p>"
 CANNOT = (
     "Because of financial limitations, I/we cannot contribute financially at this time."
 )
-# What the page drew, top to bottom, with an email line.
-WITH_RECEIPT = [
+# What the page draws, top to bottom.
+PARTS = [
     "H1.fam-subject",
     "DIV.notice notice-success family-thanks",
-    "P.family-receipt",
     "DIV.content-block",
 ]
 
@@ -119,37 +107,41 @@ def order(page):
 
 
 def no_recap(page):
-    """Nothing of the response is recapped: no panel, pledge or Ministry."""
+    """Nothing of the response is recapped (no panel, pledge or Ministry), and
+    the page itself says nothing of an email."""
     expect(page.locator(".family-recap")).to_have_count(0)
     expect(page.get_by_role("region", name="Your response")).to_have_count(0)
     shown = page.locator("#family-flow").inner_text()
     for words in ("pledge", "asked to join", "Food pantry", "will be in touch"):
         assert words not in shown
+    assert "email" not in shown and "spam" not in shown
 
 
 @pytest.mark.parametrize(
     ("width", "scheme"), [(320, "light"), (390, "light"), (1366, "dark")]
 )
-def test_the_notice_and_email_line_without_a_recap(
+def test_the_notice_then_the_parish_text(
     page, component_origin, axe_source, width, scheme
 ):
-    """A pledge with its schedule, two Ministries joined and a queued receipt:
-    the notice, the email line and the parish's text, and no recap."""
+    """A pledge with its schedule and two Ministries joined: the notice and the
+    parish's text, set apart, and nothing of the email or the answers."""
     page.set_viewport_size({"width": width, "height": 768 if width == 1366 else 844})
     page.emulate_media(color_scheme=scheme)
     sent = submit(
         page,
         component_origin,
         form=thanks_form(),
-        reply={"accepted": True, "confirmation": FROM},
+        reply={"accepted": True},
         joins=("Food pantry", "Greeters"),
         amount="1,000.01",
     )
     assert sent["ministries"]["members"]["3"]["join"] == [9, 11]
-    assert order(page) == WITH_RECEIPT
+    assert order(page) == PARTS
     expect(page.locator(".family-thanks")).to_have_text(SUBMITTED)
-    expect(page.locator(".family-receipt")).to_have_text(RECEIPT)
     no_recap(page)
+    notice = page.locator(".family-thanks").bounding_box()
+    text = page.locator(".content-block").bounding_box()
+    assert text["y"] - notice["y"] - notice["height"] == pytest.approx(16, abs=0.5)
     # The parish's text follows; the Family's own addresses never show.
     expect(page.locator(".content-block")).to_have_text(
         "Thank you for helping our parish."
@@ -167,7 +159,7 @@ def test_a_link_in_the_parish_text_opens_a_new_tab(page, component_origin):
         '<h1>Give</h1><p><a href="/about/">Give online</a> or '
         '<a href="mailto:office@example.org">write to us</a>. &lt;b&gt;</p>'
     )
-    reply = {"accepted": True, "confirmation": None}
+    reply = {"accepted": True}
     submit(page, component_origin, form=form, reply=reply, amount="1200")
     link = page.get_by_role("link", name="Give online")
     expect(link).to_have_attribute("rel", "noopener noreferrer")
@@ -181,25 +173,38 @@ def test_a_link_in_the_parish_text_opens_a_new_tab(page, component_origin):
     expect(page.locator(".family-thanks")).to_have_text(SUBMITTED)
 
 
-def test_no_email_line_without_a_receipt(page, component_origin):
-    """No email line when the server queued no receipt (no deliverable address)."""
+@pytest.mark.parametrize(
+    "confirmation",
+    [FROM | {"held": False}, FROM | {"held": True}, None],
+    ids=["queued", "held", "none"],
+)
+def test_a_reply_from_before_the_update_draws_the_same_page(
+    page, component_origin, confirmation
+):
+    """A new page may meet the server before the update, whose reply still names
+    the confirmation email's From (#4165): the page says nothing of it."""
     page.set_viewport_size({"width": 390, "height": 844})
     submit(
         page,
         component_origin,
         form=thanks_form(),
-        reply={"accepted": True, "confirmation": None},
+        reply={"accepted": True, "confirmation": confirmation},
         joins=("Food pantry",),
         amount="1200",
     )
-    expect(page.locator(".family-receipt")).to_have_count(0)
-    assert "confirmation email" not in page.locator("main").inner_text()
-    assert order(page) == [
-        "H1.fam-subject",
-        "DIV.notice notice-success family-thanks",
-        "DIV.content-block",
-    ]
+    assert order(page) == PARTS
+    expect(page.locator(".family-thanks")).to_have_text(SUBMITTED)
     no_recap(page)
+
+
+def test_the_parish_text_may_mention_the_email(page, component_origin):
+    """The parish's own text is the place for it (#4165): it shows as written."""
+    said = "We will email you a confirmation. Check your spam folder."
+    form = thanks_form()
+    form["content"]["thank_you"] = f"<p>{said}</p>"
+    submit(page, component_origin, form=form, reply={"accepted": True}, amount="1200")
+    assert order(page) == PARTS
+    expect(page.locator(".content-block")).to_have_text(said)
 
 
 @pytest.mark.parametrize("amount", ["0", CANNOT])
@@ -213,27 +218,22 @@ def test_the_same_page_without_a_pledge_or_a_ministry_to_join(
         page,
         component_origin,
         form=thanks_form(),
-        reply={"accepted": True, "confirmation": FROM},
+        reply={"accepted": True},
         amount=amount,
     )
     assert sent["ministries"]["members"]["3"]["join"] == []
-    assert order(page) == WITH_RECEIPT
+    assert order(page) == PARTS
     assert axe_violations(page, axe_source) == []
 
 
 def test_without_the_financial_and_ministry_modules(page, component_origin):
-    """A census-only form; an old reply without ``confirmation`` draws no
-    email line."""
+    """A census-only form ends with the same page."""
     form = financial_form()
     form["financial"] = None
     form["modules"].remove("financial")
     form["content"]["thank_you"] = PARISH_TEXT
     submit(page, component_origin, form=form, reply={"accepted": True})
-    assert order(page) == [
-        "H1.fam-subject",
-        "DIV.notice notice-success family-thanks",
-        "DIV.content-block",
-    ]
+    assert order(page) == PARTS
 
 
 def test_testing_draws_the_same_page_under_its_banner(page, component_origin):
@@ -246,7 +246,7 @@ def test_testing_draws_the_same_page_under_its_banner(page, component_origin):
             page,
             component_origin,
             form=thanks_form(),
-            reply={"accepted": True, "confirmation": FROM},
+            reply={"accepted": True},
             testing=testing,
             joins=("Food pantry",),
             amount="1200",
@@ -258,68 +258,63 @@ def test_testing_draws_the_same_page_under_its_banner(page, component_origin):
     assert shown[True] == shown[False]
 
 
-def test_open_form_staff_read_words_true_for_them(page, component_origin, axe_source):
-    """In a session Open form started (#3096) Staff read the page: the email
-    goes to the household's address on file, never "you", under the Open
-    form notice."""
+def test_open_form_staff_see_the_same_page(page, component_origin, axe_source):
+    """In a session Open form started (#3096) Staff read the same page under
+    the Open form notice."""
     page.set_viewport_size({"width": 390, "height": 844})
     submit(
         page,
         component_origin,
         form=thanks_form(),
-        reply={"accepted": True, "confirmation": FROM},
+        reply={"accepted": True},
         assisted=True,
         joins=("Food pantry",),
         amount="1200",
     )
     expect(page.get_by_text(MARK, exact=True)).to_be_visible()
-    expect(page.locator(".family-receipt")).to_have_text(RECEIPT)
+    assert order(page)[:3] == PARTS
     no_recap(page)
-    shown = page.locator("main").inner_text()
-    assert "contact you" not in shown and "you will receive" not in shown
     assert axe_violations(page, axe_source) == []
 
 
-def test_a_held_receipt_will_be_sent(page, component_origin):
-    """A receipt queued while delivery is paused waits for resume, so the
-    line says it will be sent, not that it is on its way."""
+def test_a_fault_in_the_warning_never_hides_the_parish_text(page, component_origin):
+    """A fault while drawing what could not be kept, after the response was
+    accepted, leaves the warning out, but the parish's text is still drawn and
+    the submission is reported done, not uncertain."""
     page.set_viewport_size({"width": 390, "height": 844})
+    line = "Food pantry is no longer offered, so it isn't in your response."
+
+    def broken(page):
+        """Make reading the reply's lines, and nothing else, fail."""
+        page.evaluate(
+            """(line) => {
+              const filter = Array.prototype.filter;
+              Array.prototype.filter = function (...given) {
+                if (this[0] === line) {
+                  window.faulted = true;
+                  throw new Error("fault");
+                }
+                return filter.apply(this, given);
+              };
+            }""",
+            line,
+        )
+
     submit(
         page,
         component_origin,
         form=thanks_form(),
-        reply={"accepted": True, "confirmation": FROM | {"held": True}},
-        amount="1200",
-    )
-    expect(page.locator(".family-receipt")).to_have_text(HELD)
-
-
-def test_a_fault_in_the_email_line_never_hides_the_parish_text(page, component_origin):
-    """A fault while drawing the email line after the response was accepted
-    (here a From name no string can be made of) leaves the line out, but the
-    parish's text is still drawn and the submission is reported done, not
-    uncertain."""
-    page.set_viewport_size({"width": 390, "height": 844})
-    # An object whose toString is not a function cannot become a string.
-    broken = {"address": FROM["address"], "name": {"toString": 0}}
-    submit(
-        page,
-        component_origin,
-        form=thanks_form(),
-        reply={"accepted": True, "confirmation": broken},
+        reply={"accepted": True, "notes": [line]},
         joins=("Food pantry",),
         amount="1200",
+        before=broken,
     )
-    assert order(page) == [
-        "H1.fam-subject",
-        "DIV.notice notice-success family-thanks",
-        "DIV.content-block",
-    ]
+    assert page.evaluate("window.faulted") is True
+    assert order(page) == PARTS
     expect(page.locator(".content-block")).to_have_text(
         "Thank you for helping our parish."
     )
-    shown = page.locator("main").inner_text()
-    assert "could not confirm" not in shown
+    assert "could not confirm" not in page.locator("main").inner_text()
     expect(page.locator(".family-thanks")).to_have_text(SUBMITTED)
 
 
@@ -336,16 +331,14 @@ def test_a_response_kept_without_its_ministries(
         page,
         component_origin,
         form=thanks_form(),
-        reply={"accepted": True, "confirmation": FROM}
-        | {"unsaved": "ministry", "told": told},
+        reply={"accepted": True, "unsaved": "ministry", "told": told},
         assisted=assisted,
         joins=("Food pantry",),
         amount="1200",
     )
-    assert order(page)[:4] == [
+    assert order(page)[:3] == [
         "H1.fam-subject",
         "DIV.notice notice-warning family-thanks",
-        "P.family-receipt",
         "DIV.content-block",
     ]
     notice = page.locator(".family-thanks").inner_text()

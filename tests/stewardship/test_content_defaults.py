@@ -975,10 +975,10 @@ def test_confirmation_default_has_no_email_button():
     )
 
 
-def test_thank_you_default_leaves_the_heading_and_email_to_the_page():
-    """The Thank You page draws its own "Thank you!" heading, success notice
-    and, only when one is sent, the confirmation email line (#3092), so the
-    default text repeats none of them and never promises an email."""
+def test_thank_you_default_repeats_no_heading_and_promises_no_email():
+    """The Thank You page draws its own "Thank you!" heading and success notice
+    (#3092), so the default text repeats neither. Nor does it promise the
+    confirmation email, which not every Family gets (#4165)."""
     html = content_defaults.PAGES["thank_you"]
     for repeated in ("<h", "close this page", "email", "spam"):
         assert repeated not in html

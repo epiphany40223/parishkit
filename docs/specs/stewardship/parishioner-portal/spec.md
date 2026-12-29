@@ -1570,8 +1570,15 @@ on Review) that reads
 2. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
    your *comparison year* pledge of *prior pledge*.", or "… *amount* in
-   *comparison year*." when there was no prior pledge. The records' refresh
-   time is not repeated;
+   *comparison year*." when there was no prior pledge. Once the giving data
+   was read after the comparison period's last day, as in a campaign that
+   runs after that period, it reads "As of *date*, our records show that you
+   contributed *amount* towards your *comparison year* pledge of *prior
+   pledge*.", or "… *amount* in *comparison year*."
+   ([#4161](https://github.com/epiphany40223/parishkit/issues/4161)). The
+   date stays, since a gift of the period's last days may be recorded later.
+   The data's own date decides, never the browser's clock. The records'
+   refresh time is not repeated;
 3. "This pledge is for the stewardship period of *start date* – *end date*.
    This form records your intention only. It does not take a payment or
    ask for bank or card details."; and
@@ -1849,11 +1856,10 @@ are refused without a reason. A Production campaign's close does not end a sessi
 ([Open form after the campaign closes](../reports/spec.md#open-form-after-the-campaign-closes)).
 
 On success, the response says "Your response was submitted. You are now
-signed out." in a success notice under the "Thank you!" heading, draws the
-confirmation email line below it and, when the form had changed while open,
-the notice of what could not be kept below that, renders the
-campaign-versioned Thank You content below those, clears all client form
-state, and revokes the Family session. In a session
+signed out." in a success notice under the "Thank you!" heading, draws below
+it, when the form had changed while open, the notice of what could not be
+kept, renders the campaign-versioned Thank You content below those, clears
+all client form state, and revokes the Family session. In a session
 [Open form](../reports/spec.md#open-form) started, two full-width buttons
 follow the Thank You content, so Staff have a way back there too
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)):
@@ -1863,32 +1869,21 @@ Family's form is opened and where **Cancel and sign out** leads too
 **Return to the Admin portal**, to its Home. A Family's own thank-you page
 has neither, not even hidden.
 
-The confirmation email line
-([#3092](https://github.com/epiphany40223/parishkit/issues/3092)) is drawn
-by the page itself, not by the parish's editable Thank You content, so every
-site shows it whatever its saved text. It names who the confirmation email
-comes from (the configured From name and address), and shows only when the
-submission queued a receipt
-([conditional fields](../ui-conventions/spec.md#conditional-fields)): "A
-confirmation email is on its way to the household's email address on file,
-from *From name* (*address*). If it doesn't arrive soon, check the spam
-folder." The Submit reply carries that From, or nothing when no receipt was
-queued or no outgoing mail is configured; it never carries a recipient's
-address. When the campaign's delivery is paused, read in the same
-transaction, the receipt waits for resume, so the reply marks it held and the
-line reads "A confirmation email will be sent to the household's email
-address on file, from …. If it doesn't arrive, check the spam folder." A mail
-sender's halt is not known to the submission, so it does not change the
-words.
+The page itself says nothing of the confirmation email. A parish that wants to
+mention it does so in its own Thank You text, and the note above that text in
+the page editor says so (Administrator, 2026-12-28,
+[#4165](https://github.com/epiphany40223/parishkit/issues/4165)). The Submit
+reply carries nothing about the email either; the email is still queued as
+below.
 
 When the form had changed while open and the answers were put onto the
 current form ([last Submit wins](../data/spec.md#last-submit-wins)), a
-warning notice follows the email line, with a line for each answer that could
-not be kept, such as "Food pantry is no longer offered, so it isn't in your
-response." or "*Name* is no longer listed in this household, so your changes
-for this person aren't in your response." The Submit reply carries those
-lines (`notes`) only when there is at least one; otherwise the notice is not
-drawn ([conditional fields](../ui-conventions/spec.md#conditional-fields)).
+warning notice follows the success notice, with a line for each answer that
+could not be kept, such as "Food pantry is no longer offered, so it isn't in
+your response." or "*Name* is no longer listed in this household, so your
+changes for this person aren't in your response." The Submit reply carries
+those lines (`notes`) only when there is at least one; otherwise the notice is
+not drawn ([conditional fields](../ui-conventions/spec.md#conditional-fields)).
 
 The parish's Thank You text is drawn as its texts on the form's pages are: a
 link to a page opens a new tab, since Back would lead from it to the sign-in
@@ -1901,13 +1896,9 @@ The Family saw every answer on Review just before submitting (Administrator,
 2026-12-21, [#3627](https://github.com/epiphany40223/parishkit/issues/3627)).
 The Submit reply carries no recap either.
 
-The email line's words are true for every reader of the page: the Family, a
-household adult whose own address may not be the one on file, Staff in an
-Open form session, and a tester. So it says "the household's email address
-on file", never "you will receive". A fault while drawing the email line or
-the warning after the response was accepted leaves that part out; the
-parish's Thank You content is still drawn and the submission is still
-reported done.
+A fault while drawing that warning after the response was accepted leaves the
+warning out; the parish's Thank You content is still drawn and the submission
+is still reported done.
 
 When the response was kept
 [without its Ministry changes](../background-processing/spec.md#a-response-kept-without-its-ministry-changes),
@@ -1994,10 +1985,9 @@ repeat in others
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)).
 
 The Testing Thank You page is identical to Production's (the same heading,
-email line, parish's Thank You content and layout); the Testing banner at the
-top is the only difference. Its email line names the same From, since a
-Testing submission queues the same receipt, routed to the Testing recipient
-as all Testing mail is.
+notice, parish's Thank You content and layout); the Testing banner at the top
+is the only difference. A Testing submission queues the same receipt, routed
+to the Testing recipient as all Testing mail is.
 Test submissions are marked Test in administration views and do not:
 
 - count as participation or pledge;

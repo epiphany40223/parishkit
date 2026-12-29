@@ -1,7 +1,7 @@
-"""The real Submit reply that draws the Family Thank You page's email line (#3092).
+"""The real Submit reply that the Family Thank You page is drawn from.
 
-The reply says who the confirmation email comes from, only when the submission
-queued one, and never recaps the response (#3627). These run the real
+The reply says nothing of the confirmation email (#4165), whether the submission
+queued one or not, and never recaps the response (#3627). These run the real
 CSRF-protected HTTP boundary under the restricted web grants.
 """
 
@@ -16,7 +16,6 @@ from parishkit.stewardship.responses.models import (
     Submission,
     SubmissionReceiptOccurrence,
 )
-from parishkit.stewardship.sender_name import configured_sender_name
 
 from .auth_builders import unguarded
 from .response_builders import answers_for, load_form, post, response_source, start
@@ -27,23 +26,22 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def submit(harness, form, answers):
-    """Post the definitive Submit and return its accepted JSON reply."""
+    """Post the definitive Submit, whose reply only says that it was accepted."""
     response = post(
         harness.client,
         "/family/submit",
         {"baseline": form["baseline"], "answers": answers},
     )
     assert response.status_code == 200, response.content
-    reply = response.json()
-    assert reply["accepted"] is True and set(reply) == {"accepted", "confirmation"}
-    return reply
+    assert response.json() == {"accepted": True}
 
 
 @pytest.mark.parametrize("restricted", [False, True])
-def test_testing_join_reply_names_the_confirmation_from(response_service, restricted):
-    """A Testing response that joins a Ministry: the reply names the From of
-    the receipt it queued (routed to the Testing recipient), and the stored
-    answers hold the join, which the reply does not recap."""
+def test_a_testing_join_queues_the_email_the_reply_leaves_out(
+    response_service, restricted
+):
+    """A Testing response that joins a Ministry queues its receipt (routed to
+    the Testing recipient) and stores the join; the reply says neither."""
     harness = response_service
     # Promoting the Ministry source is the worker's job, not the web role's.
     start(harness)
@@ -53,28 +51,18 @@ def test_testing_join_reply_names_the_confirmation_from(response_service, restri
         assert options[9] == "Food pantry"
         answers = answers_for(form)
         answers["ministries"]["members"]["3"] = {"join": [9], "leave": []}
-        reply = submit(harness, form, answers)
+        submit(harness, form, answers)
     row = Submission.objects.get()
     assert row.mode == "test"
     assert row.answers["ministries"]["members"]["3"]["join"] == [9]
     assert SubmissionReceiptOccurrence.objects.get(submission=row).disposition == (
         "queued"
     )
-    name = configured_sender_name(row.configuration_id)
-    assert name
-    assert reply["confirmation"] == {
-        "name": name,
-        "address": "sender@example.org",
-        "held": False,
-    }
-    # Only the From: never a recipient's address.
-    assert "valid@example.org" not in str(reply)
 
 
-def test_a_paused_delivery_says_the_email_is_held(live_response_service):
-    """While delivery is paused the queued receipt waits for resume, so the
-    reply marks it held and the page says it will be sent, not that it is on
-    its way; the pause is read in the submitting transaction."""
+def test_a_paused_delivery_still_queues_the_email(live_response_service):
+    """While delivery is paused the receipt is queued all the same and waits for
+    resume; the reply does not say so."""
     harness = live_response_service
     with unguarded():
         # A pause's evidence, as Pause and resume mail records it.
@@ -86,32 +74,26 @@ def test_a_paused_delivery_says_the_email_is_held(live_response_service):
         )
     with web_login():
         form = load_form(harness)
-        reply = submit(harness, form, answers_for(form))
+        submit(harness, form, answers_for(form))
     row = Submission.objects.get()
     assert row.mode == "live"
     assert SubmissionReceiptOccurrence.objects.get(submission=row).disposition == (
         "queued"
     )
-    assert reply["confirmation"] == {
-        "name": configured_sender_name(row.configuration_id),
-        "address": "sender@example.org",
-        "held": True,
-    }
 
 
-def test_no_deliverable_address_means_no_email_line(live_response_service):
-    """With no deliverable Family-head address no receipt is queued, so the
-    reply says nothing about an email and the page draws no email line."""
+def test_no_deliverable_address_gets_the_same_reply(live_response_service):
+    """With no deliverable Family-head address no receipt is queued, and the
+    reply is the same."""
     harness = live_response_service
     data = response_source()
     data.members[3]["emailAddress"] = ""
     refresh(harness, data)
     with web_login():
         form = load_form(harness)
-        reply = submit(harness, form, answers_for(form))
+        submit(harness, form, answers_for(form))
     row = Submission.objects.get()
     assert row.mode == "live"
     assert SubmissionReceiptOccurrence.objects.get(submission=row).disposition == (
         "no_deliverable_recipient"
     )
-    assert reply == {"accepted": True, "confirmation": None}
