@@ -1,12 +1,16 @@
 """Reproduce the configuration activation window (#429) against real storage."""
 
 import logging
+import time
 from contextlib import contextmanager
-from threading import Event, Thread, Timer
+from threading import Event, Thread
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from django.db import connection, connections
 
+from parishkit.stewardship import activation_hold
 from parishkit.stewardship.accounts.authority import parse_version
 from parishkit.stewardship.accounts.installation_lock import (
     INSTALLER_LOCK,
@@ -15,18 +19,23 @@ from parishkit.stewardship.accounts.installation_lock import (
 
 
 @contextmanager
-def activation_window(store, *, closes_after=None, installing=True):
+def activation_window(store, *, waited_out=False, installing=True):
     """Select a successor YAML one activation ahead of SQL, as apply_version does.
 
     The successor is written and selected but never activated, which is the
     state between ``store.select`` and the database activation's commit. As
     in apply_version, a separate session holds the installer lock throughout
     (unless ``installing`` is False, which models an activation that failed
-    after selecting the YAML: nothing is running to finish it). After
-    ``closes_after`` seconds a timer selects the base again and releases the
-    lock: to every reader that ends the window just as the activation's commit
-    would, since YAML and SQL agree once more. With ``None`` the window stays
-    open for the block.
+    after selecting the YAML: nothing is running to finish it). The window
+    stays open for the block.
+
+    With ``waited_out`` it ends during the second wait of the code under test
+    (``activation_hold``'s, which then takes no time): the base is selected
+    again and the lock released. To every reader that is the activation's
+    commit, since YAML and SQL agree once more. No clock is involved, so a slow
+    machine meets the window too (#4216). A block that ends without those two
+    waits fails: its code never met the window, or tried again only once. The
+    waits of every thread count, so keep other waiting work out of the block.
     """
     base = store.active()
     document = base.document()
@@ -56,19 +65,26 @@ def activation_window(store, *, closes_after=None, installing=True):
         store.select(base)
         release.set()
 
-    timer = None
-    if closes_after is not None:
-        timer = Timer(closes_after, close)
-        timer.start()
-    try:
-        yield candidate
-    finally:
-        if timer is not None:
-            timer.cancel()
-            timer.join()
-        close()
-        if holder is not None:
-            holder.join(10)
+    waits = []
+
+    def wait(seconds):
+        """Stand in for the wait, and end the window during the second."""
+        waits.append(seconds)
+        if len(waits) == 2:
+            close()
+
+    with pytest.MonkeyPatch.context() as patch:
+        if waited_out:
+            clock = SimpleNamespace(monotonic=time.monotonic, sleep=wait)
+            patch.setattr(activation_hold, "time", clock)
+        try:
+            yield candidate
+        finally:
+            close()
+            if holder is not None:
+                holder.join(10)
+    if waited_out:
+        assert len(waits) >= 2, f"Waits in the window: {len(waits)}, not 2."
 
 
 def errors(caplog):

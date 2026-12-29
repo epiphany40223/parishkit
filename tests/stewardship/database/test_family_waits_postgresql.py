@@ -226,7 +226,7 @@ def test_every_step_waits_out_a_settings_change(live_response_service, caplog, s
     }[step]
     with (
         caplog.at_level(logging.INFO),
-        activation_window(harness.service.store, closes_after=0.6),
+        activation_window(harness.service.store, waited_out=True),
     ):
         response = send()
     assert response.status_code == status, response.content
@@ -248,7 +248,8 @@ def test_a_change_that_begins_during_the_read_is_waited_out_too(
         """The first full read, during which the installer selects the file."""
         result = real(digest)
         monkeypatch.setattr(configuration_installation, "intake_base", real)
-        windows.enter_context(activation_window(harness.service.store, closes_after=1))
+        window = activation_window(harness.service.store, waited_out=True)
+        windows.enter_context(window)
         return result
 
     monkeypatch.setattr(configuration_installation, "intake_base", switching)

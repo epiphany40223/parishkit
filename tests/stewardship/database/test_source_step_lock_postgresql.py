@@ -553,7 +553,7 @@ def test_a_source_step_waits_out_an_activation(tmp_path, monkeypatch):
     _, execution, _, store, *_ = setup(tmp_path)
     execution = bound(execution, store)
     holds = recorded_holds(monkeypatch)
-    with activation_window(store, closes_after=0.5), source_step(execution):
+    with activation_window(store, waited_out=True), source_step(execution):
         pass
     assert holds
     with (
@@ -576,10 +576,10 @@ def test_staging_waits_out_an_activation_and_completes(tmp_path, monkeypatch):
     real_progress = Execution.progress
 
     def progress(execution, current, total, *, phase=None):
-        """Open a half-second activation window after the first staging report."""
+        """Open an activation window after the first staging report."""
         result = real_progress(execution, current, total, phase=phase)
         if phase == "staging" and current == 0:
-            windows.enter_context(activation_window(store, closes_after=0.5))
+            windows.enter_context(activation_window(store, waited_out=True))
         return result
 
     monkeypatch.setattr(Execution, "progress", progress)

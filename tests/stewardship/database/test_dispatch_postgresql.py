@@ -1,5 +1,6 @@
 """Duplicate broker delivery cannot replace durable ownership or domain admission."""
 
+from contextlib import nullcontext
 from uuid import uuid4
 
 import pytest
@@ -545,7 +546,7 @@ def test_claim_and_recovery_wait_out_an_activation(configured_store):
     arguments = dict(
         queue=WorkQueue.GENERAL, worker_id=uuid4(), handlers={"dispatch_probe": handler}
     )
-    with activation_window(store, closes_after=0.5):
+    with activation_window(store, waited_out=True):
         assert execute_hint(task.run_id, **arguments)
     assert TaskRun.objects.get(pk=task.run_id).state == "succeeded"
     assert calls.count("claim") > 1
@@ -557,10 +558,30 @@ def test_claim_and_recovery_wait_out_an_activation(configured_store):
         recover=lambda status: RecoveryPlan("recovery_retry", 30),
     )
     arguments["handlers"] = {"dispatch_probe": handler}
-    with activation_window(store, closes_after=0.5):
+    with activation_window(store, waited_out=True):
         assert recover_hint(task.run_id, **arguments)
     assert TaskRun.objects.get(pk=task.run_id).state == "retry_wait"
     assert calls.count("lease_expired") > 1
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_a_window_not_waited_out_fails_its_test(configured_store, count):
+    """Code that comes too late, never looks, or tries again only once can't
+    pass unnoticed; the second wait ends the window (#4216)."""
+    from parishkit.stewardship import activation_hold
+
+    from .activation_builders import activation_window
+
+    base = configured_store.active()
+    refused = pytest.raises(AssertionError, match=f"Waits in the window: {count},")
+    with (
+        nullcontext() if count == 2 else refused,
+        activation_window(configured_store, waited_out=True),
+    ):
+        for _ in range(count):
+            assert configured_store.active() != base
+            activation_hold.time.sleep(0)
+        assert (configured_store.active() == base) is (count == 2)
 
 
 def test_inflight_check_in_the_window_is_unverified(configured_store):
