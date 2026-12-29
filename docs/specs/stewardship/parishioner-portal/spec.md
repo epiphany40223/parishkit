@@ -820,7 +820,17 @@ decimal places and a documented maximum suitable for reporting.
 The code, email, phone and name fields turn off a phone's automatic correction,
 and the email field also its capitals and spelling marks
 ([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Fields for
-ordinary words keep them.
+ordinary words keep them. Shown elsewhere on the form, in headings, on the
+summary cards and on Review, a name, an address, an email address or a phone
+number stays as it was written when a browser
+[translates the page](../ui-conventions/spec.md#language-and-localization).
+
+The form keeps a field's value as it is typed or filled in, also when what fills
+it (an extension, say) sends the page only a `change` event and no `input`, so
+what is sent is what the field shows
+([#4207](https://github.com/epiphany40223/parishkit/issues/4207)). When both
+events arrive with the same value, it is stored once; a drop-down is still checked
+at its `change`.
 
 Required-but-unknown fields offer an explicit Unknown/prefer-not-to-answer
 choice where defined. An untouched blank is not equivalent to explicit
@@ -1493,7 +1503,12 @@ declined. Existing memberships are excluded from join choices.
 "Join more ministries" ("Join a ministry" for a Member in none), on every
 device, expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
-"Joining:", one per line, while it is collapsed. Selecting and then
+"Joining:", one per line, while it is collapsed. The search ignores capitals
+and accents, takes a curly apostrophe for a straight one, and finds a Ministry
+by its name or by the words the page shows for it, which a browser may have
+[translated](../ui-conventions/spec.md#language-and-localization). While the
+Family types, rows are hidden or shown, never drawn again, so their order, ticks
+and words stay. Selecting and then
 deselecting returns to no requested change. Review lists
 each ministry stopped or joined on its own line, and the ones a Member
 continues in among their unchanged details
@@ -1657,7 +1672,8 @@ zone decides, never the browser's clock. A pledge given once annually, a
 pledge of $0 and Review have no such sentence. From then on the line keeps
 the room of its longest words, so nothing below it moves
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
-reader hears the sentence when it appears, not again as the amount changes.
+reader hears the sentence when it appears, not again as the amount changes, also
+on a [translated](../ui-conventions/spec.md#language-and-localization) page.
 
 Review shows the financial answer in its "Your answer" box, a row for each
 fact: "Your *year* pledge" with the amount, followed in parentheses by the
