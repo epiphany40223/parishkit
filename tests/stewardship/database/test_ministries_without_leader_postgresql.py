@@ -156,15 +156,11 @@ def test_a_ministry_gone_from_parishsoft_is_not_counted(auth_service, google):
     assert shown(browser) == 0
 
 
-def test_home_says_so_only_once_the_campaign_is_scheduled(
-    auth_service, google, monkeypatch
-):
-    """A draft's Home has no such fact. With the state admitted, an Administrator's
-    has it, and drawing it lists no leader, so it writes no such audit event."""
+def test_home_says_so_in_a_draft(auth_service, google):
+    """While the parish can still enter leaders before it goes live (#4227).
+    Drawing it lists no leader, so it writes no such audit event."""
     browser = signed(auth_service.store, [leader("ann@example.org", 9, role="Member")])
-    with web():
-        assert b"data-home-leaderless" not in browser.get("/admin/").content
-    monkeypatch.setattr(counting, "STATES", frozenset({"draft"}))
+    assert Campaign.objects.get().state == "draft"
     with web():
         home = browser.get("/admin/").content.decode()
     assert f'<a href="{TAB}">Ministries with no leader</a></dt><dd>1</dd>' in home

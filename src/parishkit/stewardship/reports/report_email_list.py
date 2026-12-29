@@ -291,16 +291,42 @@ def entry_label(entry, names):
     return value
 
 
-def recipients_short(values, names):
-    """The recipients in short: "All Administrators and 2 others"."""
+def empty_groups(values, rules):
+    """The recipient entries that are a group nobody is in now (#4227).
+
+    ``rules`` are ``resolve_cohort``'s, which decides who is in a group.
+    """
+    return [
+        entry
+        for entry in values["recipients"]
+        if "group" in entry and not resolve_cohort({"recipients": [entry]}, rules)
+    ]
+
+
+def recipients_short(values, names, empty=()):
+    """The recipients in short: "All Administrators and 2 others".
+
+    A group in ``empty`` (``empty_groups``) says so, also one that the short
+    form leaves to the others: "All Administrators and 1 other (All Staff: 0
+    people now)". Its report reaches fewer people than it seems to, or nobody.
+    """
     entries = values["recipients"]
     first = entry_label(entries[0], names)
+    if entries[0] in empty:
+        first = _("%(group)s (0 people now)") % {"group": first}
     others = len(entries) - 1
     if not others:
         return first
-    return ngettext(
+    words = ngettext(
         "%(first)s and %(count)s other", "%(first)s and %(count)s others", others
     ) % {"first": first, "count": others}
+    hidden = [entry_label(entry, names) for entry in entries[1:] if entry in empty]
+    if hidden:
+        words = _("%(recipients)s (%(groups)s: 0 people now)") % {
+            "recipients": words,
+            "groups": _join(hidden),
+        }
+    return words
 
 
 def _how(slot):
@@ -975,7 +1001,9 @@ def report_rows(
                 "name": values["name"],
                 "values": values,
                 "schedule": schedule_words(values, values_of, now),
-                "recipients": recipients_short(values, names)
+                "recipients": recipients_short(
+                    values, names, empty_groups(values, rules)
+                )
                 if administrator
                 else None,
                 "recipient_count": len(values["recipients"]),

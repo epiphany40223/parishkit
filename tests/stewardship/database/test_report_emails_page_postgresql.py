@@ -23,6 +23,7 @@ from .campaign_builders import campaign_clock, complete_empty_catchup
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .report_builders import (
     add_digest,
+    add_report,
     execute,
     produce,
     run_finalizers,
@@ -118,6 +119,19 @@ def test_the_page_lists_reports_for_administrators_and_staff(
         # Staff open the saved copy too (decision 11).
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             assert staff.get(copy).status_code == 200
+
+
+def test_a_report_to_a_group_nobody_is_in_says_so(live_response_service, google):
+    """With no Staff user All Staff is empty, and the list says it (#4227)."""
+    harness = live_response_service
+    with campaign_clock(INSTANT):
+        add_report(
+            harness.service.store, harness.campaign, recipients=[{"group": "staff"}]
+        )
+        admin, _ = signed_in()
+        assert "All Staff (0 people now)</td>" in read(admin).content.decode()
+        set_user(harness.service.store, "staff@example.org", "staff")
+        assert "All Staff</td>" in read(admin).content.decode()
 
 
 def test_a_ministry_leader_and_unknown_options_are_refused(

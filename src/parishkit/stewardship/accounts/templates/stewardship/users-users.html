@@ -14,7 +14,9 @@ own (table_actions' post, #2779) holding the same fields and that user, which
 only pk-admin post submits. The reader's own row has no Delete (an
 Administrator never deletes themselves, Administrator decision 2026-10-11),
 and neither has the only Administrator's, who is always the reader; the line
-under the table says why, and the server refuses it anyway.
+under the table says why, and the server refuses it anyway. A Ministry
+leader's Delete says in the dialog that a role left in ParishSoft brings them
+back with Import all (#4227).
 Each row's Email links that user's Timeline (#1866), where the user's
 sign-ins, actions, role changes and emails are listed. The rows have no
 Sign-in activity control (Administrator, 2026-10-11): Edit user lists one
@@ -22,8 +24,9 @@ button per recorded Google identity (#953).
 New and Edit user's reviews (#750) end here: they return to this page, whose
 reserved status line above the table says what was applied and when, and
 takes focus. The line sits outside the region, so a redraw keeps it.
-The line under the table counts Ministry leader users who never signed in,
-across every page (#1593), and is always shown so a redraw moves nothing.
+The line under the table counts Ministry leader and Staff users who never
+signed in (user_views.never_signed_in), across every page (#1593, #4227), and
+is shown while there is any such user, so a redraw moves nothing.
 Last successful sign-in uses the compact parish date format in the browser's
 time zone (data-compact, date-format-v1.js), as other dense tables do
 (Administrator, 2026-10-11); the server sorts by the timestamp itself.
@@ -52,15 +55,15 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
     <td><span class="cell-ellipsis" data-clip-tip data-room="{{ row.name }}">{{ row.name }}</span></td>
     <td class="nowrap">{{ row.role_label }}{% if row.pledges %} {# The Family pledges designation (#3018): a designated Staff user's chip; an Administrator holds it by role, so has none. #}<span class="status-badge">{% translate "Family pledges" %}</span>{% endif %}</td>
     <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
-    {% if row.deletable %}{% table_actions name=row.email edit=row.edit_url delete=row.id confirm="user-delete" field="user_id" confirm_name=row.confirm_name post=delete_url version=base_digest %}{% else %}{% table_actions name=row.email edit=row.edit_url %}{% endif %}
+    {% if row.deletable %}{% table_actions name=row.email edit=row.edit_url delete=row.id confirm="user-delete" field="user_id" confirm_name=row.confirm_name confirm_body=row.confirm_body post=delete_url version=base_digest %}{% else %}{% table_actions name=row.email edit=row.edit_url %}{% endif %}
   </tr>{% empty %}<tr><td colspan="5">{% translate "No users yet. Select New user to add one." %}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 <p class="help" id="users-delete-reason">{{ delete_reason }}</p>
-<p class="help" id="users-never-signed-in">{% if never_signed_in %}{% blocktranslate count count=never_signed_in %}{{ count }} Ministry leader has never signed in.{% plural %}{{ count }} Ministry leaders have never signed in.{% endblocktranslate %}{% else %}{% translate "Every Ministry leader has signed in." %}{% endif %}</p>
-{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} users?" as title_many %}{% translate "This person can no longer sign in to the Admin portal, and their open sessions end on their next request. The address can be added again later as a new user." as body %}{% translate "Delete" as accept %}
-{% include "stewardship/components/confirm-dialog.html" with dialog_id="user-delete" form_id="user-actions" fallback="users-table-title" title_one=title_one title_many=title_many body=body accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} users.") %}
+{% if never_signed_in %}<p class="help" id="users-never-signed-in">{{ never_signed_in }}</p>{% endif %}
+{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} users?" as title_many %}{% translate "Delete" as accept %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id="user-delete" form_id="user-actions" fallback="users-table-title" title_one=title_one title_many=title_many body=delete_body accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} users.") %}
 </div></section>
 </div>
