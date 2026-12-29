@@ -186,7 +186,11 @@ lets the sign-out go on, and the server's own check decides. That holds also
 when the tab's own timer ends the page before the answer comes, since the
 keepalive may have renewed the session: the sign-out then follows the check in
 the background, and the session-ended screen stays, even if it fails
-([#4234](https://github.com/epiphany40223/parishkit/issues/4234)). The form
+([#4234](https://github.com/epiphany40223/parishkit/issues/4234)). A sign-out
+sent in the background is marked (`X-ParishKit-Sign-Out: background`): the server
+checks its token and ends the session as for any other, but its answer changes no
+cookie, since a slow one would take away the cookie of a sign-in made meanwhile. The
+cookie left behind names an ended session, which admits nothing. The form
 carries no other session identifier: the token check runs before the
 sign-out does, so a second one could never decide anything.
 
@@ -502,6 +506,25 @@ since the tab's clock trails the server's by the time the page took to load
 and start, which on a slow phone can be many seconds. A page whose deadlines
 cannot be read gives the server's reason. A question the form was asking
 closes unanswered and changes nothing.
+
+The server may have renewed the session although the page doesn't know it: a
+keepalive's answer can be lost, or still be out, when the page's timer reaches the
+idle deadline. When one sent within the last hour has no answer, and no later
+answer settled it, the page also sends one sign-out in the background, and the ended
+screen stays, even if that fails
+([#4242](https://github.com/epiphany40223/parishkit/issues/4242)). So on a shared
+computer nobody can open the form with that session. A keepalive that arrives after
+the sign-out is refused, and the page sends none once it has ended. No such
+sign-out goes when every keepalive was answered, also with an error, or none was
+sent: a duplicated tab shares the session, and the Family may be working in the
+other one. For the same reason a tab that is hidden at the deadline sends none, then
+or when it is shown again: losing answers would be worse than a session that rarely
+stays open for up to an hour. Nor does one go at the four-hour limit, which nothing extends, after a
+refusal, or after an accepted Submit. While a Submit is on its way the sign-out waits
+until it is answered or given up, since it could get the Submit refused; a page left
+before then sends none.
+**Cancel and sign out**, once pressed, sends
+[its own](#availability-and-entry).
 
 From the press until the answer comes, the page shows that it is working
 ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),

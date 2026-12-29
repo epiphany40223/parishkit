@@ -59,6 +59,7 @@ from .cryptography import (
 from .limiting import Counter, Limiter, LimiterUnavailable, source_network
 from .policy import Principal
 from .sessions import (
+    COOKIE_LEFT,
     FAMILY_ABSOLUTE,
     FAMILY_IDLE,
     database_now,
@@ -857,6 +858,10 @@ def keepalive(request):
         return denied(status=503, retry=5)
 
 
+# The header of a sign-out that the Family form sends by itself (family-v1.js).
+BACKGROUND_HEADER = "X-ParishKit-Sign-Out"
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def logout(request):
     """Keep the Admin cookie untouched while ending this Family's authority.
@@ -867,6 +872,12 @@ def logout(request):
     the session row's ``assisted_by_id``, which only SQL writes, read here
     before the session ends; nothing the browser sends can choose it.
     A GET signs nobody out (``web/sign_out.py``).
+
+    The form's background sign-out, sent once its page has ended (#4234,
+    #4242), marks itself with ``BACKGROUND_HEADER``. It ends the session as
+    any other, but its answer changes no cookie: a slow one would take away
+    the cookie of a sign-in made meanwhile. The cookie left behind names an
+    ended session, which admits nothing. Any other value is ignored.
     """
     if request.method != "POST":
         return unfinished_redirect(request)
@@ -895,5 +906,8 @@ def logout(request):
             )
         if row is not None:
             cancel_session_baselines([row.pk])
-    request.session = import_module(settings.SESSION_ENGINE).SessionStore()
+    if request.headers.get(BACKGROUND_HEADER) == "background":
+        setattr(request, COOKIE_LEFT, True)
+    else:
+        request.session = import_module(settings.SESSION_ENGINE).SessionStore()
     return HttpResponseRedirect(reverse("admin:family_directory") if assisted else "/")

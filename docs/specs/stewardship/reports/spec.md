@@ -1664,10 +1664,12 @@ lines are:
   except one Staff started through [Open form](#open-form), which reads
   "Staff opened the form" and never names who
   ([#795](https://github.com/epiphany40223/parishkit/issues/795));
-- each **Signed out** (the Family chose Sign out, `family_logout`) and
+- each **Signed out** (the Family chose Sign out, or its form
+  [signed out by itself](../parishioner-portal/spec.md#form-state-and-navigation)
+  at the idle limit because a keepalive had no answer, `family_logout`) and
   **Session ended** (the system ended the Family's form session, for
   example after a submission or when the mode or the campaign changed,
-  `family_session_ended`); a session that simply timed out records
+  `family_session_ended`); a session that otherwise timed out records
   neither. A new sign-in in the same browser ends the earlier session in
   the same transaction, so that end has the sign-in's instant: it reads
   **Earlier session ended** (replaced by a new sign-in) and is listed as

@@ -53,7 +53,8 @@ made with Open form reads Staff opened the form.
 Session ended means the system ended the Family's form session, for example
 after a submission or when the campaign or mode changed. Earlier session
 ended means a new sign-in in the same browser replaced it. A session that
-simply timed out shows no line.
+simply timed out usually shows no line; it reads Signed out if the form's
+connection failed shortly before.
 
 Got past the first step is recorded only since ParishKit 1.2.0.
 
