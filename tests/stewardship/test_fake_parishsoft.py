@@ -171,7 +171,7 @@ def test_full_load_reads_scoped_giving(before_release, tmp_path):
     parish = fake.parish
     funds = tuple(sorted(f["fundId"] for f in parish.funds if f["requiresPledges"]))
     period = GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), funds)
-    window = RefreshWindow(__import__("uuid").uuid4(), (period,))
+    window = RefreshWindow(__import__("uuid").uuid4(), (period, period))
     result = load_full_source(client(server, tmp_path), window=window, as_of=ANCHOR)
     pledges = [
         p

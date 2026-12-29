@@ -16,7 +16,7 @@ from .test_family_phone_density import assert_row, larger_text
 from .test_family_reads_alike import open_page
 from .test_family_remaining_pages import at_end
 from .test_family_response import UNSENT, answer, expect, form_payload, review
-from .test_family_status_screens import box, centre, fits
+from .test_family_status_screens import box, centre, console_lines, fits
 from .test_family_unsubmitted_cards import (
     QUESTION,
     UNCONFIRMED,
@@ -339,8 +339,10 @@ def test_a_refusal_with_the_current_form_settles_an_earlier_try(page, component_
 
 def test_a_session_that_ends_during_a_submit_stays_uncertain(page, component_origin):
     """Refused by a beat first, then without an answer to the limit."""
-    held = []
-    errors = on_review(page, component_origin, lambda route: held.append(route))
+    held, told = [], console_lines(page, "ended a Submit")
+    errors = on_review(
+        page, component_origin, lambda route: held.append(route), paused=True
+    )
     press(page)
     recorded(page, held, 1)
     page.route(
@@ -348,10 +350,10 @@ def test_a_session_that_ends_during_a_submit_stays_uncertain(page, component_ori
         lambda route: route.fulfill(status=403, json={"error": "session_ended"}),
     )
     ended = page.locator("#session-expired")
-    page.clock.fast_forward(31_000)
+    page.clock.run_for(31_000)
     expect(ended).to_be_visible()
-    page.clock.fast_forward(LIMIT)
-    page.wait_for_timeout(100)
+    page.clock.run_for(LIMIT)
+    recorded(page, told, 1)
     expect(ended.get_by_text(UNCERTAIN)).to_be_visible()
     expect(ended.get_by_text(UNSENT)).to_be_hidden()
     assert errors == []
@@ -360,12 +362,12 @@ def test_a_session_that_ends_during_a_submit_stays_uncertain(page, component_ori
 def test_a_submit_without_an_answer_ends_after_a_minute(page, component_origin):
     """Uncertain, never "not submitted"; a new try can then be accepted."""
     held = []
-    on_review(page, component_origin, lambda route: held.append(route))
+    on_review(page, component_origin, lambda route: held.append(route), paused=True)
     press(page)
     recorded(page, held, 1)
-    page.clock.fast_forward(55_000)
+    page.clock.run_for(59_000)
     expect(status(page)).to_have_text(WORKING)
-    page.clock.fast_forward(6_000)
+    page.clock.run_for(2_000)
     unconfirmed(page)
     expect(message(page)).to_be_focused()
     ready(page)
@@ -376,16 +378,218 @@ def test_a_submit_without_an_answer_ends_after_a_minute(page, component_origin):
     expect(thanked(page)).to_be_visible()
 
 
+def slept(page, origin, asleep=600_000, *, refused=False):
+    """A phone that slept while its Submit was on its way (#4217), awake since
+    a second; with ``refused`` the server has ended its session meanwhile.
+    Returns its Submits, held, and the console's lines of its end."""
+    held, told = [], console_lines(page, "ended a Submit")
+    on_review(page, origin, lambda route: held.append(route), paused=True)
+    press(page)
+    recorded(page, held, 1)
+    if refused:
+        page.route(
+            "**/family/presence",
+            lambda route: route.fulfill(status=403, json={"error": "session_ended"}),
+        )
+    page.clock.fast_forward(asleep)
+    page.clock.run_for(1_000)
+    return held, told
+
+
+def still_working(page, held, told):
+    """The page is as in the Submit's first minute, and sent no second one."""
+    expect(submit_button(page)).to_have_attribute("aria-busy", "true")
+    expect(submit_button(page)).to_have_attribute("aria-disabled", "true")
+    expect(sign(page)).to_be_visible()
+    # The status keeps its words, so a screen reader hears nothing new.
+    expect(status(page)).to_have_text(WORKING)
+    expect(message(page)).to_have_text("")
+    expect(cancel_button(page)).to_have_attribute("aria-disabled", "true")
+    expect(page.get_by_role("button", name="Back to edit")).to_be_disabled()
+    assert len(held) == 1 and told == []
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_phone_that_slept_gives_the_submit_ten_seconds_more(
+    page, component_origin, answered
+):
+    """The waiting answer brings the thank-you page; without one the Submit is
+    uncertain, once, and the page sends no other by itself."""
+    held, told = slept(page, component_origin)
+    page.clock.run_for(8_000)
+    still_working(page, held, told)
+    if answered:
+        held[0].fulfill(json={"accepted": True})
+        expect(thanked(page)).to_be_visible()
+        page.clock.run_for(LIMIT)
+        assert told == []
+    else:
+        page.clock.run_for(2_000)
+        unconfirmed(page)
+        expect(message(page)).to_be_focused()
+        ready(page)
+        recorded(page, told, 1)
+        page.clock.run_for(2 * LIMIT)
+        page.wait_for_timeout(100)
+        unconfirmed(page)
+        recorded(page, told, 1)
+    recorded(page, held, 1)
+
+
+def test_a_connection_cut_by_the_sleep_is_told_at_once(page, component_origin):
+    """The ten seconds are for a waiting answer; a lost one needs none."""
+    held, told = slept(page, component_origin)
+    still_working(page, held, told)
+    held[0].abort()
+    unconfirmed(page)
+    ready(page)
+    page.clock.run_for(LIMIT)
+    page.wait_for_timeout(100)
+    unconfirmed(page)
+    assert len(held) == 1 and told == []
+
+
+def test_the_seconds_after_a_sleep_are_as_the_first_minute(page, component_origin):
+    """Submit pressed again, and the browser's Back, change nothing, and the
+    answer still counts."""
+    held, told = slept(page, component_origin)
+    still_working(page, held, told)
+    submit_button(page).click(force=True)
+    submit_button(page).focus()
+    page.keyboard.press("Enter")
+    page.evaluate("history.back()")
+    page.wait_for_timeout(100)
+    still_working(page, held, told)
+    held[0].fulfill(json={"accepted": True})
+    expect(thanked(page)).to_be_visible()
+
+
+def test_closing_the_page_after_a_sleep_asks_first(page, component_origin):
+    """Leaving would lose the answer that may be waiting."""
+    held, told = slept(page, component_origin)
+    still_working(page, held, told)
+    assert reload_asks(page) == ["beforeunload"]
+
+
+@pytest.mark.parametrize("answered", [True, False])
+@pytest.mark.parametrize("cause", ["its own hour", "the server"])
+def test_a_session_that_ended_in_the_sleep_still_gets_the_answer(
+    page, component_origin, cause, answered
+):
+    """The ended screen may come first: an accepted Submit ends the session,
+    which the next beat finds out. It says that the Submit is in doubt, and
+    gives way to the thank-you page."""
+    refused = cause == "the server"
+    held, told = slept(
+        page, component_origin, 600_000 if refused else 3_700_000, refused=refused
+    )
+    ended = page.locator("#session-expired")
+    expect(ended).to_be_visible()
+    page.clock.run_for(8_000)
+    page.wait_for_timeout(100)
+    assert len(held) == 1 and told == []
+    if answered:
+        held[0].fulfill(json={"accepted": True})
+        expect(thanked(page)).to_be_visible()
+        expect(ended).to_be_hidden()
+        expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    else:
+        page.clock.run_for(2_000)
+        recorded(page, told, 1)
+        expect(ended.get_by_text(UNCERTAIN)).to_be_visible()
+        expect(ended.get_by_text(UNSENT)).to_be_hidden()
+    recorded(page, held, 1)
+
+
+def answer_late(page, held, status, reply):
+    """Give the last Submit its answer, and the page time to act on it."""
+    with page.expect_response("**/family/submit") as given:
+        held[-1].fulfill(status=status, json=reply)
+    given.value.finished()
+    page.wait_for_timeout(100)
+
+
+@pytest.mark.parametrize("ended", [False, True], ids=["form", "ended screen"])
+@pytest.mark.parametrize(
+    ("status_code", "error"),
+    [
+        (403, "session_ended"),
+        (503, "temporarily_unavailable"),
+        (422, "validation"),
+        (409, "review_required"),
+    ],
+)
+def test_a_refusal_after_a_sleep_claims_only_what_it_proves(
+    page, component_origin, status_code, error, ended
+):
+    """An accepted Submit ends the session, so a 403 may follow one that was
+    saved, and a 503 says nothing of it: both leave it in doubt. Field errors
+    or the current form come from a session that still lives: not saved."""
+    held, told = slept(page, component_origin, 3_700_000 if ended else 600_000)
+    screen = page.locator("#session-expired")
+    if ended:
+        expect(screen.get_by_text(UNCERTAIN)).to_be_visible()
+    page.clock.run_for(5_000)
+    page.wait_for_timeout(100)
+    assert len(held) == 1 and told == []
+    reply = {"error": error}
+    if error == "validation":
+        reply["fields"] = {"members.3.first_name": "Review the name."}
+    elif error == "review_required":
+        reply["form"] = answered_form()
+    answer_late(page, held, status_code, reply)
+    if not ended and status_code != 403:
+        if status_code == 503:
+            unconfirmed(page)
+            ready(page)
+        else:
+            words = "Please correct" if error == "validation" else "was not saved"
+            expect(message(page)).to_contain_text(words)
+        # What the ended screen says later shows what the page took it for.
+        page.clock.fast_forward(3_700_000)
+    expect(screen).to_be_visible()
+    doubt = status_code in (403, 503)
+    shown, hidden = (UNCERTAIN, UNSENT) if doubt else (UNSENT, UNCERTAIN)
+    expect(screen.get_by_text(shown)).to_be_visible()
+    expect(screen.get_by_text(hidden)).to_be_hidden()
+    assert len(held) == 1 and told == []
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_the_next_press_after_a_sleep_settles_the_doubt_only_when_accepted(
+    page, component_origin, accepted
+):
+    """Pressing Submit again proves nothing of the first: a 403 then still
+    leaves it in doubt."""
+    held, _ = slept(page, component_origin)
+    still_working(page, held, [])
+    answer_late(page, held, 503, {"error": "temporarily_unavailable"})
+    unconfirmed(page)
+    press(page)
+    recorded(page, held, 2)
+    if accepted:
+        answer_late(page, held, 200, {"accepted": True})
+        expect(thanked(page)).to_be_visible()
+        expect(page.locator("#session-expired")).to_be_hidden()
+    else:
+        answer_late(page, held, 403, {"error": "session_ended"})
+        ended = page.locator("#session-expired")
+        expect(ended.get_by_text(UNCERTAIN)).to_be_visible()
+        expect(ended.get_by_text(UNSENT)).to_be_hidden()
+
+
 @pytest.mark.parametrize("told", ["accepted", "refused"])
 def test_an_answer_after_the_limit_changes_nothing(page, component_origin, told):
     """The message stands, and the ended screen later claims nothing either."""
     from playwright.sync_api import Error
 
     held = []
-    errors = on_review(page, component_origin, lambda route: held.append(route))
+    errors = on_review(
+        page, component_origin, lambda route: held.append(route), paused=True
+    )
     press(page)
     recorded(page, held, 1)
-    page.clock.fast_forward(LIMIT)
+    page.clock.run_for(LIMIT)
     unconfirmed(page)
     # An engine may refuse to answer a request that is gone.
     with suppress(Error):

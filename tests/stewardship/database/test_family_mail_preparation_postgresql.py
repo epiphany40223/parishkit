@@ -249,8 +249,8 @@ def test_preparation_in_activation_window_waits_and_succeeds(
 ):
     """A settings change mid-preparation is a brief hold, not a failure (#429).
 
-    The window opens after the claim, so the preparation effect and its
-    completing transition both meet it and wait for the activation.
+    The window opens after the claim, so the preparation meets it and waits
+    for the activation.
     """
     due = ScheduleDefinition.objects.get().current_revision.due_at
     store = family_mail.service.store
@@ -261,7 +261,7 @@ def test_preparation_in_activation_window_waits_and_succeeds(
         with task_login(ServiceRole.WORKER, exact=True):
             execution = claim(ticket, owner)
             with (
-                activation_window(store, closes_after=0.5),
+                activation_window(store, waited_out=True),
                 caplog.at_level(logging.INFO),
                 maintain_execution(execution),
             ):

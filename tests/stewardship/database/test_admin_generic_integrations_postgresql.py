@@ -23,6 +23,7 @@ import json
 from uuid import uuid4
 
 import pytest
+from django.db import transaction
 
 from parishkit.stewardship.accounts import integration_views
 from parishkit.stewardship.accounts.automation_models import AutomationNotice
@@ -35,6 +36,7 @@ from parishkit.stewardship.admin_automation import StewardshipAdapter
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.backup_models import BackupDriveProbe
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
+from parishkit.stewardship.jobs.ownership import database_now
 
 from . import campaign_builders
 from .admin_cli_helpers.generic import form, generic
@@ -237,7 +239,8 @@ def test_the_backup_folder_access_check_is_queued_through_post(
     configured, monkeypatch, tmp_path
 ):
     """Off-site backups' Test access queues the page's check as the
-    delegated mailbox user; its status line then shows it pending."""
+    delegated mailbox user; its status line then follows it, and once it has
+    settled gives the tested folder's address (#4219)."""
     run = generic(configured, monkeypatch, tmp_path)
     _, secret, row = paired(configured)
     code, page, _ = run("get", "integration_settings", "target=backup", secret=secret)
@@ -263,6 +266,14 @@ def test_the_backup_folder_access_check_is_queued_through_post(
     assert queued.state == "pending"
     code, status, _ = run("get", "integration_status", "target=backup", secret=secret)
     assert code == 0, status
+    assert status["live"], status
+    with transaction.atomic():
+        BackupDriveProbe.objects.update(
+            state="failed", failure_kind="permission", completed_at=database_now()
+        )
+    code, status, _ = run("get", "integration_status", "target=backup", secret=secret)
+    assert code == 0, status
+    assert not status["live"], status
     assert FOLDER in json.dumps(status)
 
 

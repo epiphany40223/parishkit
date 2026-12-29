@@ -156,7 +156,14 @@ def _page(request, service):
     return render(
         request,
         "stewardship/source-refresh.html",
-        {**values, **_run(request), "request_key": uuid4()},
+        {
+            **values,
+            **_run(request),
+            "request_key": uuid4(),
+            # The page's own re-read, which the Load step's warning asks
+            # for (#4192, source-refresh.html).
+            "reread": automatic_read(request),
+        },
     )
 
 

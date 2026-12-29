@@ -1,5 +1,7 @@
 {% load i18n %}{% comment %}
-  Off-site backup status region. The Backups settings page shows it inside a
-  live region; while an access check is pending, live-status-v1.js re-reads
-  this passive fragment (reading it never renews idle time).
-{% endcomment %}<div data-live-status="integration" role="status" aria-live="polite"{% if pending %} data-live-pending data-live-running{% endif %}>{% include 'stewardship/backup-status-lines.html' %}</div>
+  Off-site backup status: the newest copy's line, then the access check's
+  live line. While a check is pending on the Off-site backups page,
+  live-status-v1.js re-reads this passive fragment (reading it never renews
+  idle time) and takes only the live line; the copy's line is for a reader
+  without the page (pk-admin get integration_status).
+{% endcomment %}{% include 'stewardship/backup-offsite-line.html' %}<div data-live-status="integration" role="status" aria-live="polite"{% if pending %} data-live-pending data-live-running{% endif %}>{% include 'stewardship/backup-status-lines.html' %}</div>

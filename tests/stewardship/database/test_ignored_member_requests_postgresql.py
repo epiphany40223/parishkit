@@ -481,8 +481,7 @@ def test_the_lists_and_counts_leave_them_out(response_service):
     def panel():
         """How many requests a leader's Home says wait for Food pantry."""
         with web():
-            (ministry,) = my_ministries(campaign.pk, pantry)["ministries"]
-        return ministry["join"]
+            return my_ministries(campaign.pk, pantry)["total"]
 
     def contact():
         """Whether the leader may read the person's email."""

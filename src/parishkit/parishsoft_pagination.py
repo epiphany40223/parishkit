@@ -16,8 +16,8 @@ class IncompleteSourceCollection(ValueError):
 # operator can log and act on. The first four are this module's own page
 # checks; the rest are raised by a caller after the pages were read: a
 # contact list that came back cut short, a record that names one an earlier
-# collection never returned, and a gift that came back different from two
-# overlapping queries.
+# collection never returned, and a gift or pledge that came back from the
+# queries of two funds.
 SHIFT_CHECKS = frozenset(
     {
         # An identity already seen on an earlier page.

@@ -1314,13 +1314,20 @@ mail). Each status, and each send's result here and in
 | Upcoming | information | clock |
 | Sending (a status or a result) | information | the family spinner, still under reduced motion |
 | Paused | warning | warning |
-| Needs attention; Uncertain: check Sent mail | warning | interrupted |
+| Needs attention | warning | interrupted |
+| Not sure it arrived (a result) | warning | warning |
 | Done | neutral, since it says only that no send is ahead | check |
 | Sent | success | success |
 | Failed | error | error |
 | Not sent: nothing to report | neutral | skip |
 | Not sent: no current recipients | neutral | stop |
 | Not sent: cancelled | neutral | minus |
+
+"Not sure it arrived" is Sent mail's own word, icon and colour. It does not
+name Sent mail, which Staff can't open; an Administrator has the link beside
+it ([#4195](https://github.com/epiphany40223/parishkit/issues/4195),
+replacing the label "Uncertain: check Sent mail" of
+[#1955](https://github.com/epiphany40223/parishkit/issues/1955)).
 
 Row actions: **Edit**, **Preview**, **Send a test to me**, **Send
 now**, **Pause** or **Resume**, and **Delete**. Every action acts in place
@@ -2020,7 +2027,7 @@ only its own report's prefix.
 Each send shows when it was made (browser-local), what it was (Scheduled,
 Send now, Recovery), the as-of moment it reported, its email count, and
 its result (Sent, Not sent: nothing to report, Not sent: no current
-recipients, Not sent: cancelled, Failed, Uncertain: check Sent mail, or
+recipients, Not sent: cancelled, Failed, Not sure it arrived, or
 Sending, which also covers a send that [waits on an earlier
 message](#catch-up-recovery-and-holds)) with a link to its saved copy
 ("no current recipients" when every email it made was for a user who no
@@ -2170,8 +2177,8 @@ removed with no redirect.
   The sends made are the ones [Past sends](#past-sends) lists (scheduled,
   recovery and Send now sends, and a converted report's digest sends), each
   at the time it was made with Past sends' result words ("Sent", "Failed",
-  "Uncertain: check Sent mail", "Not sent: nothing to report", "Not sent:
-  no current recipients", "Not sent: cancelled", "Sending");
+  "Not sure it arrived", "Not sent: nothing to report", "Not sent: no
+  current recipients", "Not sent: cancelled", "Sending");
   they are listed muted and not linked.
   The sends to come are expanded by the same evaluator, with skipped and
   paused sends marked in words. A report created after its From date makes

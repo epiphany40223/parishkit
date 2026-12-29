@@ -19,6 +19,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts import campaign_wizard as wizard
 from parishkit.stewardship.accounts import email_order, stages
 from parishkit.stewardship.accounts.admin_navigation import PAGES as NAMES
+from parishkit.stewardship.source.failure_notice import ChangedNotice
 
 CAMPAIGN = str(uuid4())
 TEST_URL = "/admin/campaign/content/test/00000000-0000-0000-0000-000000000001/"
@@ -1101,8 +1102,86 @@ def test_load_status_region_draws_one_state_each():
     assert "is loaded." not in summary(empty)
     assert empty.count('data-stage-state="done"') == 5
     assert reverse("admin:background_task_page", args=[task]) in empty
-    assert reverse("admin:source_refresh") in empty
+    # No link to this page itself; its button is the page's (#4192).
+    assert reverse("admin:source_refresh") not in empty
     assert "<button" not in empty and "hasn't been loaded" not in summary(empty)
+
+
+@pytest.mark.parametrize(
+    ("state", "load"),
+    [
+        ("queued", "refreshing"),
+        ("running", "refreshing"),
+        ("retry_wait", "refreshing"),
+        ("failed", "kept"),
+        # The campaign needs other data: nothing failed (#4198).
+        ("cancelled", "loaded"),
+        ("succeeded", "loaded"),
+    ],
+)
+def test_a_refresh_after_the_load_says_the_data_stays(state, load):
+    """A later run (#4192) is followed as such and never reads as the load.
+
+    It polls ?view=later while under way, its boxes follow it, and it takes
+    no focus from Refresh now; one that did not finish links its run.
+    """
+    task = uuid4()
+    values = wizard.load_status(
+        task_values(state, task, "staging"), families=True, later=True
+    )
+    assert values["load"] == load
+    html = load_region(**values)
+    assert "did not load" not in summary(html)
+    assert "hasn't been loaded" not in summary(html)
+    status = reverse("admin:background_task_status", args=[task])
+    pending = load == "refreshing"
+    assert ("data-live-pending" in html) is pending
+    assert ("data-live-follow" in html) is not pending
+    if load == "loaded":
+        return
+    assert "The data loaded before stays in use." in summary(html)
+    assert f'data-live-url="{status}?view=later"' in html
+    assert "data-in-place-focus" not in html
+    details = reverse("admin:background_task_page", args=[task])
+    assert (details in summary(html)) is not pending
+    box = "active" if pending else "failed"
+    assert f'data-load-stage="staging" data-stage-state="{box}"' in html
+    if pending:
+        assert count_line(html) == "4,000 of 4,000 records checked"
+        assert "Refreshing from ParishSoft…" in summary(html)
+    else:
+        assert "The last refresh from ParishSoft did not finish." in summary(html)
+        # The page itself adds the data still in use, with its age.
+        drawn = load_region(
+            **values | {"polled": False},
+            families=1234,
+            as_of=datetime(2026, 10, 17, 12, 0, tzinfo=UTC),
+        )
+        assert "1,234 Families, as of" in count_line(drawn)
+        # A changed-data notice says that the download was not used, instead.
+        changed = summary(
+            load_region(**values | {"notice": ChangedNotice(False, attempts=5)})
+        )
+        assert "so this download was not used" in changed
+        assert "stays in use" not in changed
+
+
+def test_a_later_refresh_leaves_the_stepper_done():
+    """The step stays completed with Continue, whatever a later run does."""
+    for later in ("refreshing", "kept"):
+        stepper = wizard.build(
+            True,
+            "load",
+            done={"settings", "load"},
+            mail_test_url=None,
+            load_task=uuid4(),
+            load_progress=("staging", 10, 40),
+            families=12,
+            later=later,
+        )
+        assert stepper.load is None and stepper.load_view == later
+        assert stepper.current.state == "done"
+        assert stepper.load_stages == wizard.load_stages(later, "staging")
 
 
 def test_an_awaited_load_polls_the_steps_own_status():
@@ -1204,7 +1283,9 @@ def task_values(state, task, phase="promoting"):
         # poll says what the page's re-read will (#1517 review, L2).
         ("succeeded", False, "empty"),
         ("failed", False, "failed"),
-        ("cancelled", True, "failed"),
+        # Cancelled because the campaign needs other data: no failure (#4198).
+        ("cancelled", True, "loaded"),
+        ("cancelled", False, "offer"),
     ],
 )
 def test_load_status_reads_the_run_state(state, families, load):
@@ -1269,6 +1350,23 @@ def test_settings_change_is_an_update_of_the_campaigns_own_row():
     assert not wizard._settings_change(update(operation="add"), CAMPAIGN)
     assert not wizard._settings_change(None, CAMPAIGN)
     assert not wizard._settings_change(["junk"], CAMPAIGN)
+
+
+def test_only_a_change_without_financial_stewardship_drops_the_share_options():
+    """It ends an earlier save's Completed on Share options (#4191)."""
+
+    def drops(values, owner=CAMPAIGN):
+        """Whether an update of a campaign's row with these values does."""
+        item = {"operation": "update", "section": "campaigns", "id": owner}
+        return wizard._drops_share_options([item | {"values": values}], CAMPAIGN)
+
+    assert drops({"modules": ["census"], "share_options": []})
+    assert not drops({"modules": ["census", "financial"]})
+    assert not drops({"name": "Renamed"})
+    assert not drops({"modules": ["census"]}, owner="other")
+    assert not drops(None)
+    assert not wizard._drops_share_options(None, CAMPAIGN)
+    assert not wizard._drops_share_options(["junk"], CAMPAIGN)
 
 
 def test_window_change_is_a_dates_or_time_zone_only_update():

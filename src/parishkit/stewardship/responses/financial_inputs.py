@@ -43,7 +43,7 @@ class FinancialDefinition:
     @property
     def comparison(self):
         """Existing source pledge/contributions use the explicitly mapped comparison."""
-        return self.window.periods[1]
+        return self.window.comparison
 
 
 @dataclass(frozen=True)

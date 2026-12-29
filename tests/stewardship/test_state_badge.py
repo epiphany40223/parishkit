@@ -14,7 +14,10 @@ from django.template.loader import render_to_string
 from parishkit.stewardship.accounts import finish_campaign
 from parishkit.stewardship.accounts import integration_views as integrations
 from parishkit.stewardship.accounts.integration_forms import LABELS
+from parishkit.stewardship.accounts.schedule_calendar_views import REPORT_RESULTS
+from parishkit.stewardship.accounts.schedule_table import STATUS_LABELS
 from parishkit.stewardship.backup_sealing import parse_stored_key
+from parishkit.stewardship.jobs.delivery_metadata import OUTCOMES
 from parishkit.stewardship.reports import report_email_list as reports
 from parishkit.stewardship.system_health import REGISTRY, Problem, Subject
 
@@ -35,7 +38,7 @@ SEND_RESULTS = {
     "nobody": ("neutral", "stop"),
     "cancelled": ("neutral", "minus"),
     "failed": ("danger", "error"),
-    "uncertain": ("warning", "interrupted"),
+    "uncertain": ("warning", "warning"),
     "sending": ("info", SPINNER),
 }
 INTEGRATIONS = {
@@ -98,6 +101,33 @@ def test_every_send_result_has_its_badge_and_the_command_lines_word():
             {"send": SimpleNamespace(result=result, copy=False, id=UUID(int=1))},
         )
         assert look(html) == (*SEND_RESULTS[result], str(label))
+
+
+def test_an_uncertain_send_looks_as_it_does_on_every_mail_page():
+    """One word, icon and colour (UI-R-022), which name no page: Staff can't
+    open Sent mail, and an Administrator gets its link beside them (#4195)."""
+    send = SimpleNamespace(result="uncertain", copy=False, id=UUID(int=1))
+
+    def drawn(administrator):
+        return render_to_string(
+            "stewardship/components/report-result.html",
+            {"send": send, "administrator": administrator},
+        )
+
+    test_send = render_to_string(
+        "stewardship/components/mail-test-badge.html",
+        {"state": "delivery_unknown", "label": OUTCOMES["delivery_unknown"]},
+    )
+    assert look(drawn(False)) == look(test_send)
+    assert "Sent mail" not in drawn(False)
+    assert '<a href="/admin/mail/' in drawn(True) and "Sent mail</a>" in drawn(True)
+
+
+def test_the_calendar_says_each_result_in_the_same_words():
+    """The Campaign calendar's report sends read as Past sends does (R43)."""
+    assert {
+        result: str(STATUS_LABELS[status]) for result, status in REPORT_RESULTS.items()
+    } == {result: str(label) for result, label in reports.RESULT_LABELS.items()}
 
 
 def test_an_unknown_state_draws_no_icon():

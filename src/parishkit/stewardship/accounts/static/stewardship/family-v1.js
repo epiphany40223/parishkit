@@ -189,6 +189,16 @@
     if (parent) parent.append(element);
     return element;
   }
+  // The mark of an element that holds only a person's name, an address, an email
+  // address or a phone number (#4207). A browser that translates the page leaves
+  // it as it is: "Rose" or "Bell Street" in other words would look like a mistake
+  // of the form's. Ministry names are left out, since their meaning helps the
+  // Family choose, and so are sentences with a name in them.
+  const AS_WRITTEN = {translate: "no"};
+  function asWritten(element, named) {
+    // Set or clear that mark, for words that are a name only once one is given.
+    if (named) element.setAttribute("translate", "no"); else element.removeAttribute("translate");
+  }
   // An element's description: the ids its aria-describedby names, in order.
   function described(element) {
     return (element.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
@@ -278,18 +288,19 @@
     // A question before a change the Family may not mean (#2648): the
     // family's native <dialog>, in place of window.confirm, which the
     // Stewardship UI spec drops. Resolves true only for the yes button.
-    // Escape, and the safe "no" button (focused first), answer no; focus
+    // Escape, and the safe "no" button (focused first where the whole
+    // question fits the window), answer no; focus
     // then returns to the control that asked (``from``: Safari does not
     // focus a clicked button, so the focused element may not be it). One
     // dialog serves every question, outside the form the flow rebuilds.
     if (!dialog) {
       dialog = node("dialog", null, document.body, {class: "dialog family-dialog",
         id: "family-dialog", "aria-labelledby": "family-dialog-title"});
-      node("h2", "", node("div", null, dialog, {class: "dialog-header"}), {id: "family-dialog-title"});
+      node("h2", "", node("div", null, dialog, {class: "dialog-header"}), {id: "family-dialog-title", tabindex: "-1", autofocus: ""});
       node("p", "", node("div", null, dialog, {class: "dialog-body"}), {id: "family-dialog-body"});
       const footer = node("div", null, dialog, {class: "dialog-footer"});
-      node("button", "", footer, {type: "button", autofocus: "", "data-dialog-no": ""});
-      node("button", "", footer, {type: "button", class: "btn", "data-dialog-yes": ""});
+      node("button", "", footer, {type: "button", class: "btn btn-wrap", "data-dialog-no": ""});
+      node("button", "", footer, {type: "button", class: "btn btn-wrap", "data-dialog-yes": ""});
     }
     const returnTo = from || document.activeElement;
     dialog.querySelector("#family-dialog-title").textContent = title;
@@ -321,6 +332,10 @@
       dialog.addEventListener("cancel", () => answer(false), {signal});
       dialog.addEventListener("close", () => answer(false), {signal});
       dialog.showModal();
+      // It opens on its question (autofocus). With large text it is taller than
+      // the window, and focus on the button would scroll the question away, in
+      // Safari a moment later even with preventScroll (#4199): focus stays.
+      if (dialog.scrollHeight <= dialog.clientHeight + 1) keep.focus();
     });
   }
   function block(slot, parent, parts = {}) {
@@ -463,6 +478,14 @@
   // Phone display, cleaning and comparison come from the shared helper
   // (phone-v1.js, loaded first by family.html).
   const Phone = window.StewardshipPhone;
+  // Without it no page with a phone field draws, however often the form's
+  // data loads: stop, so family-support-v1.js offers to load the page (#4199).
+  if (!Phone) throw new Error("phone-v1.js did not load");
+  // Without the session's script nothing keeps the Family signed in or warns
+  // them, and an hour's answers are lost: stop too, before any (#4217). An old
+  // cached one without its mark, beside this script, lasts one load only: the
+  // server has browsers check both files again each time.
+  if (!window.StewardshipFamilySession) throw new Error("family-session-v1.js did not load or finish");
   function canonical(value, name) {
     if (value === undefined) return "missing";
     if (value === null || typeof value === "boolean" || typeof value === "number") return JSON.stringify(value);
@@ -557,20 +580,21 @@
     document.dispatchEvent(new CustomEvent("stewardship:family-refused", {detail: reply}));
     expired();
   }
-  function timeLimit(what, ms, more = 0) {
+  function timeLimit(what, ms, more = 0, late = () => {}) {
     // A request's limit: its ``signal`` abandons the request after ``ms``,
     // which the console tells with ``what`` it was, or at ``abort()``, and an
     // answer that comes later reaches no one. ``end()`` stops the clock. A
     // timer that fires seconds late was held up by a phone that slept; the
-    // answer may be waiting to be read, so ``more`` ms are added, once. A
-    // window timer, not AbortSignal.timeout, so a test's fake clock can run
-    // it out.
+    // answer may be waiting to be read, so ``more`` ms are added, once, and
+    // ``late`` is called. A window timer, not AbortSignal.timeout, so a test's
+    // fake clock can run it out.
     const stop = new AbortController(), sent = Date.now();
     const over = () => {
       const elapsed = Date.now() - sent;
       if (more && elapsed > ms + 5000) {
         timer = setTimeout(over, more);
         more = 0;
+        late();
         return;
       }
       console.warn(`Stewardship: ended ${what}: no whole answer, limit ${ms} ms, elapsed ${elapsed} ms.`);
@@ -864,11 +888,18 @@
     reveal(first);
     message.focus();
   }
-  function familyTitle() {
+  function familyTitle(parent) {
     // The Family's surname is the clearest confirmation that the right
     // household is open; ParishSoft's mailing name may be one person's name.
-    return form.family.lastName ? "The " + form.family.lastName + " Family" :
-      form.family.mailingName || "Your Family";
+    const {lastName, mailingName} = form.family, title = node("strong", null, parent, {class: "family-name"});
+    if (lastName) {
+      title.append("The ");
+      node("span", lastName, title, AS_WRITTEN);
+      title.append(" Family");
+    } else {
+      title.textContent = mailingName || "Your Family";
+      asWritten(title, mailingName);
+    }
   }
   function recordFacts(list, draw) {
     // The parish record's envelope number and any registration date (#3260,
@@ -966,7 +997,7 @@
     // title is said (the live line reads "Step 3 of 9: Francis Bell") but
     // not shown twice.
     const context = node("p", null, parent, {class: "fam-context"});
-    node("strong", familyTitle(), context, {class: "family-name"});
+    familyTitle(context);
     context.append(" · ");
     const step = node("span", "", context, {class: "family-step", "data-family-step": "",
       id: "family-step", "aria-live": "polite"});
@@ -1063,6 +1094,11 @@
     const name = [values.first_name, values.last_name].filter(Boolean).join(" ");
     return name ? name + nameAddition(member) :
       member.display_name || "Household member " + (index + 1).toLocaleString("en-US");
+  }
+  function hasName(member) {
+    // Whether memberName gives a name, not "Household member 3".
+    const {first_name: first, last_name: last} = memberValues(member);
+    return Boolean(first || last || member.display_name);
   }
   function nameAddition(member) {
     // " Jr. (born 1980)", or "" for a Member who shares no name.
@@ -1274,7 +1310,7 @@
     // fields for assistive technology without drawing another box.
     const group = node("fieldset", null, editor, {id: "member-section-" + member.id, tabindex: "-1",
       class: "member-section"});
-    node("legend", memberName(member, index), group, {class: "visually-hidden"});
+    asWritten(node("legend", memberName(member, index), group, {class: "visually-hidden"}), hasName(member));
     if (member.proposed) {
       node("p", NEW_MEMBER, group, {class: "changed"});
       const remove = node("button", "Remove proposed member", group, {type: "button"});
@@ -1345,6 +1381,8 @@
     ["about", ["birth_date", "gender", "marital_status", "language"]],
     ["contact", ["email", "mobile_phone", "home_phone", "work_phone"]],
   ];
+  // The fields that hold a part of a person's name.
+  const NAMES = [...MEMBER_GROUPS[0][1], ...MEMBER_GROUPS[1][1]];
   function memberPanel(parent, member, key, title, {named = true} = {}) {
     // One of a Member's family panels, named by its h2. An unnamed panel
     // (the household question, #3051) leaves its heading to name the group
@@ -1570,11 +1608,11 @@
       status: {ok: CARD_STATUS["ok" + suffix], edit: CARD_STATUS["edit" + suffix], fix: CARD_STATUS.fix},
       paint: (facts) => memberFacts(member, id, facts), chosen});
   }
-  function cardFact(facts, term, text, {kind = "", mark = "", added = false, error = ""} = {}) {
+  function cardFact(facts, term, text, {kind = "", mark = "", added = false, error = "", written = false} = {}) {
     // One fact of a card, with what the form says about its field: its mark
-    // (markOf), "Added by the parish", and an error.
+    // (markOf), "Added by the parish", and an error. ``written`` is keepsWords'.
     node("dt", term, facts);
-    const fact = node("dd", null, facts), words = node("span", null, fact);
+    const fact = node("dd", null, facts), words = node("span", null, fact, written ? AS_WRITTEN : {});
     // A phone number breaks only at its spaces, never inside "555-0100".
     if (kind === "phone") {
       text.split(" ").forEach((part, at) => {
@@ -1604,7 +1642,7 @@
       const error = hidden && document.getElementById("family-" + name + "-panel")
         .querySelector(":is(input, select):invalid")?.validationMessage;
       cardFact(facts, REVIEW_LABELS[name] || definition.label, familyWords(definition, value),
-        {mark: markOf(definition, value, initial.family[name]), added, error});
+        {mark: markOf(definition, value, initial.family[name]), added, error, written: keepsWords(definition, value)});
       errors ||= Boolean(error);
     });
     return errors;
@@ -1635,7 +1673,7 @@
       const error = definition && shownError(id + "-" + name);
       if (!definition || (!CARD_FACTS.includes(name) && !mark && !definition.added && !error)) return;
       cardFact(facts, CARD_LABELS[name] || definition.label, memberWords(member, definition, value, true),
-        {kind: definition.kind, mark, added: definition.added, error});
+        {kind: definition.kind, mark, added: definition.added, error, written: keepsWords(definition, value)});
       errors ||= Boolean(error);
     });
     return errors;
@@ -1895,7 +1933,7 @@
       if (language?.value === "other" && !value.trim()) languageTyping.add(path);
       else if (language) languageTyping.delete(path);
       if (["first_name", "last_name", ...(member.told_apart || [])].includes(definition.name)) {
-        retitle("member-" + member.id, memberName(member, index), nameAddition(member));
+        retitle("member-" + member.id, memberName(member, index), nameAddition(member), hasName(member));
         renames.get(member.id)?.();
       }
       const about = document.getElementById("member-" + member.id + "-about-heading");
@@ -2196,19 +2234,29 @@
       node("label", "Search ministries", details, {for: searchId});
       const search = node("input", null, details, {id: searchId, type: "search", autocomplete: "off"});
       const list = node("div", null, details, {role: "group", "aria-label": "Ministries you can join"});
+      const rows = form.ministries.options.filter((option) => !current.has(option.id)).map(({id, name}) => {
+        const label = node("label", null, list);
+        const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + id});
+        label.append(" " + name);
+        input.addEventListener("change", () => { toggle("join", id, input.checked); showJoining(); });
+        return {id, name, label, input};
+      });
+      const none = node("p", "No matching ministries.", list);
+      // Words as the search compares them: without capitals or accents, and with
+      // the plain apostrophe for the curly ones that an iPhone types.
+      const plain = (text) => text.toLocaleLowerCase("en-US").normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "").replace(/[\u2018\u2019]/g, "'");
       render = () => {
-        list.replaceChildren();
-        const query = search.value.normalize("NFC").trim().toLocaleLowerCase("en-US");
-        const options = form.ministries.options.filter((option) => !current.has(option.id) &&
-          option.name.toLocaleLowerCase("en-US").includes(query));
-        options.forEach((option) => {
-          const label = node("label", null, list);
-          const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + option.id});
-          input.checked = choices.join.includes(option.id);
-          label.append(" " + option.name);
-          input.addEventListener("change", () => { toggle("join", option.id, input.checked); showJoining(); });
+        // Hides the rows the search doesn't match, and never draws them again: a
+        // browser that translates the page changes their words in place, and the
+        // Family searches in the language they see (#4207). A translation can
+        // arrive at any time, so the words shown are read at each search.
+        const query = plain(search.value).trim();
+        rows.forEach(({id, name, label, input}) => {
+          input.checked = choices.join.includes(id);
+          label.hidden = ![name, label.textContent].some((words) => plain(words).includes(query));
         });
-        if (!options.length) node("p", "No matching ministries.", list);
+        none.hidden = rows.some(({label}) => !label.hidden);
       };
       search.addEventListener("input", render);
       render();
@@ -2443,8 +2491,9 @@
     if (room !== conditional) node("p", paymentWords(39999997, "quarterly").join(""), room, {"aria-hidden": "true"});
     const payment = node("p", null, room, {"aria-live": "polite", id: "financial-installment"});
     // A part each, so a screen reader hears the full-year sentence when it
-    // appears and not again for every digit typed.
-    const paymentParts = ["", "", ""].map((text) => node("span", text, payment));
+    // appears and not again for every digit typed. ``paymentSaid`` has the words
+    // last written: the ones shown may since have been translated (#4207).
+    const paymentSaid = ["", "", ""], paymentParts = paymentSaid.map((text) => node("span", text, payment));
     // The controls whose errors are revealed. Leaving the pledge reveals only
     // its own: flagging the untouched frequency then would insert an error
     // line above the share methods just as the Family taps one, moving it
@@ -2468,7 +2517,7 @@
         input.setAttribute("aria-invalid", String(revealed.has(input) && !input.checkValidity()));
       }
       paymentWords(cents, frequency.value).forEach((text, index) => {
-        if (paymentParts[index].textContent !== text) paymentParts[index].textContent = text;
+        if (paymentSaid[index] !== text) paymentParts[index].textContent = paymentSaid[index] = text;
       });
     };
     annual.addEventListener("input", () => {
@@ -2750,7 +2799,7 @@
             // text) stays selectable, never silently dropped, also while
             // another country shows; its check asks the Family to choose
             // from the list.
-            regionList.insertBefore(node("option", listed, null, {value: listed, "data-unlisted": ""}),
+            regionList.insertBefore(node("option", listed, null, {value: listed, "data-unlisted": "", ...AS_WRITTEN}),
               regionList.options[1]);
           }
           regionList.value = code || listed;
@@ -2878,12 +2927,12 @@
       check();
     };
   }
-  function stepText(step, number, total, title) {
+  function stepText(step, number, total, title, named = false) {
     // "Step 3 of 9" on screen, ": Francis Bell" for screen readers only: the
     // h1 below shows the title (#2648). The line's text is the whole phrase.
     if (!step) return;
     step.replaceChildren("Step " + number + " of " + total);
-    node("span", ": " + title, step, {class: "visually-hidden", "data-step-title": ""});
+    asWritten(node("span", ": " + title, step, {class: "visually-hidden", "data-step-title": ""}), named);
   }
   function pageOf(element) {
     return element?.closest("[data-page]")?.dataset.page || null;
@@ -2927,7 +2976,7 @@
     const member = page.key.replace(/^member-/, "");
     cards.get(member)?.paint();
     cards.get(member + "-ministry")?.paint();
-    stepText(root.querySelector("[data-family-step]"), index + 1, pages.length + 1, page.title);
+    stepText(root.querySelector("[data-family-step]"), index + 1, pages.length + 1, page.title, page.named);
     paintTrack(page.key);
     actions.querySelector("[data-page-back]").hidden = index === 0;
     actions.querySelector("[data-page-next]").hidden = index === pages.length - 1;
@@ -2961,25 +3010,27 @@
     cancelButton.hidden = true;
     return button;
   }
-  function drawTitle(heading, title, addition) {
+  function drawTitle(heading, title, addition, named) {
     // A Member's name as the page's heading. What tells two Members with one
     // name apart is a part of its own, so that on a phone the name gets the
     // ellipsis and the addition stays in sight (#4180).
     const apart = Boolean(addition) && title.endsWith(addition);
     heading.classList.toggle("name-apart", apart);
+    asWritten(heading, named && !apart);
     heading.textContent = apart ? "" : title;
     if (!apart) return;
-    node("span", title.slice(0, -addition.length), heading);
+    node("span", title.slice(0, -addition.length), heading, AS_WRITTEN);
     node("span", addition, heading);
   }
-  function retitle(key, title, addition) {
+  function retitle(key, title, addition, named) {
     // Keep a Member page's heading, step link and counter in step with the
     // name being typed, so a new person's page stops saying "Household member".
     const page = pages.find((entry) => entry.key === key);
     if (!page || page.title === title) return;
     const previous = page.title;
     page.title = title;
-    drawTitle(page.element.querySelector("h1"), title, addition);
+    page.named = named;
+    drawTitle(page.element.querySelector("h1"), title, addition, named);
     const link = root.querySelector('[data-step-link="' + key + '"]');
     if (link) {
       // The segment's name and tooltip keep their place and status. A
@@ -2991,7 +3042,7 @@
     }
     if (currentPage === key) {
       const shown = root.querySelector("[data-step-title]");
-      if (shown) shown.textContent = ": " + title;
+      if (shown) { asWritten(shown, named); shown.textContent = ": " + title; }
     }
   }
   function navNote(text, target = null, quiet = false) {
@@ -3061,10 +3112,14 @@
     // error line (#3097), above the sticky button row: the answer may be in view
     // already, so focus alone scrolls nothing, while the row covers the message
     // below it. Where a small window holds only one of the two, the answer is
-    // what shows.
+    // what shows. The field's label, or its group's question, comes into view
+    // too: Safari scrolls only as far as the field's own edge, which left the
+    // label above the screen (#4199).
     if (!target) return;
     target.focus();
+    const label = target.closest(".choice-group")?.querySelector("legend") || target.labels?.[0];
     (target.closest(WHOLE_QUESTION) || errorLineOf(target))?.scrollIntoView({block: "nearest"});
+    label?.scrollIntoView({block: "nearest"});
     target.scrollIntoView({block: "nearest"});
   }
   function pageValid(page) {
@@ -3185,9 +3240,11 @@
       members.forEach((member, index) => {
         const page = addPage(editor, "member-" + member.id, memberName(member, index),
           form.household ? "census" : "ministry", "member");
+        page.named = hasName(member);
+        const title = page.element.querySelector("h1");
         // Nothing types over a name without the census, so a long one may wrap.
-        if (form.household) drawTitle(page.element.querySelector("h1"), page.title, nameAddition(member));
-        else page.element.classList.add("name-wraps");
+        if (form.household) drawTitle(title, page.title, nameAddition(member), page.named);
+        else { page.element.classList.add("name-wraps"); asWritten(title, page.named); }
         // The parish's Ministry text is drawn by ministryEditor, just above
         // the first Ministry card or panel (#292; ministryIntro, #3051).
         if (index === 0 && form.household) block("member_census", page.element);
@@ -3244,6 +3301,16 @@
     editor.addEventListener("input", () => {
       if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
     });
+    // An extension or a script may fill a field and send only "change" (#4207).
+    // The fields keep their value on "input", so one is sent first, unless one
+    // came with this value already, as browsers do: then nothing happens twice.
+    // Both listeners run before the field's own.
+    const heard = new WeakMap();
+    editor.addEventListener("input", ({target}) => heard.set(target, target.value), true);
+    editor.addEventListener("change", ({target}) => {
+      if (["checkbox", "radio"].includes(target.type) || heard.get(target) === target.value) return;
+      target.dispatchEvent(new Event("input", {bubbles: true}));
+    }, true);
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
@@ -3374,7 +3441,7 @@
       focusTop(document.getElementById("member-" + id + "-first_name"));
     });
   }
-  function editControl(parent, label, target) {
+  function editControl(parent, label, target, named = false) {
     // Rebuild from tab memory, then focus the requested section. Never navigate
     // away from or mutate a final submission whose outcome is still pending.
     // A quiet button on the section's heading row (#2681): a pencil and
@@ -3383,7 +3450,7 @@
       "data-review-edit": ""});
     icon("edit", button);
     node("span", "Edit", button);
-    node("span", " " + label, button, {class: "visually-hidden"});
+    asWritten(node("span", " " + label, button, {class: "visually-hidden"}), named);
     button.addEventListener("click", () => {
       if (busy || finished) return;
       edit(target);
@@ -3392,13 +3459,14 @@
   }
   // Review's panels as they are drawn, each by its Edit button's target.
   let reviewed = [];
-  function reviewPanel(title, target, parent = root) {
+  function reviewPanel(title, target, named = false) {
     // One Review section (#2681): a family panel whose heading row holds the
-    // section's name and its Edit button. Returns the panel for its facts.
-    const panel = node("section", null, parent, {class: "panel review-panel"});
+    // section's name (a person's when ``named``) and its Edit button. Returns
+    // the panel for its facts.
+    const panel = node("section", null, root, {class: "panel review-panel"});
     const header = node("div", null, panel, {class: "review-header"});
-    node("h2", title, header);
-    editControl(header, title, target);
+    asWritten(node("h2", title, header), named);
+    editControl(header, title, target, named);
     reviewed.push({key: target, element: panel});
     return panel;
   }
@@ -3409,15 +3477,18 @@
   function reviewRows(list, parent) {
     // Review's one layout for every fact (#3088): a term, its value and,
     // quieter, a note such as the value before. A term is said once for the
-    // rows that share it, except for rows that stand ``apart``.
+    // rows that share it, except for rows that stand ``apart``. ``written`` is
+    // keepsWords' of the value; ``old``, a value before to show as it was
+    // written, ends the note.
     const rows = node("dl", null, parent);
-    list.forEach(({term, text, note, apart}, index) => {
+    list.forEach(({term, text, note, apart, written, old}, index) => {
       if (apart || list[index - 1]?.term !== term) node("dt", term, rows);
       const value = node("dd", null, rows, EMPTY_VALUES.has(text) ? {class: "review-empty"} : {});
-      breakable(text, node("span", null, value));
+      breakable(text, node("span", null, value, written ? AS_WRITTEN : {}));
       if (!note) return;
       value.append(" ");
-      node("span", note, value, {class: "review-note"});
+      const line = node("span", note, value, {class: "review-note"});
+      if (old) node("span", old, line, AS_WRITTEN);
     });
   }
   function reviewBox(title, list, panel, none) {
@@ -3496,6 +3567,12 @@
       (!member.proposed && !definition.available ? NOT_AVAILABLE :
         (definition.choices || []).includes("") ? "Unknown" : MISSING);
   }
+  function keepsWords({name, kind}, value) {
+    // Whether a census value shows as the Family or the parish wrote it, so that
+    // it is AS_WRITTEN; the form's own words for an empty one are not.
+    const text = kind === "address" ? householdDisplay(value) : String(value ?? "").trim();
+    return Boolean(text) && text !== MISSING && (["address", "email", "phone"].includes(kind) || NAMES.includes(name));
+  }
   function requestWords(request) {
     // A move or a death, in the household question's own words.
     return HOUSEHOLD_ANSWERS.find(([key]) => key in request)[1];
@@ -3518,8 +3595,10 @@
       String(original ?? "").trim() !== "";
     const was = known ? words(original) : "", text = words(value);
     const same = canonical(value, definition.name) === canonical(original, definition.name);
-    return {name: definition.name, term, text: text === MISSING ? "Removed" : text,
-      note: was && !EMPTY_VALUES.has(was) ? "Was: " + was : definition.added && same ? "Added by the parish" : ""};
+    const old = was && keepsWords(definition, original) ? was : "";
+    return {name: definition.name, term, text: text === MISSING ? "Removed" : text, written: keepsWords(definition, value), old,
+      note: old ? "Was: " : was && !EMPTY_VALUES.has(was) ? "Was: " + was :
+        definition.added && same ? "Added by the parish" : ""};
   }
   function householdChanges(payload) {
     // What this response changes for the household as a whole.
@@ -3613,7 +3692,8 @@
       ["Contact", groups.contact]].map(([title, all]) => [title, all.filter(shown).map((definition) => (
       // An unchanged "unknown" birth date asks the office for nothing.
       {term: definition.label, text: definition.name === "birth_date" && values.birth_date === "unknown" ? "Unknown" :
-        memberWords(member, definition, values[definition.name])}))])
+        memberWords(member, definition, values[definition.name]),
+      written: keepsWords(definition, values[definition.name])}))])
       .filter(([, rows]) => rows.length);
   }
   function cardAnswers(payload) {
@@ -3724,14 +3804,15 @@
         recordFacts(rows, (list, term, text) => list.push({term, text}));
         form.household.fields.filter((definition) => !listed.includes(definition.name)).forEach((definition) => {
           rows.push({term: REVIEW_LABELS[definition.name] || definition.label,
-            text: familyWords(definition, payload.family[definition.name])});
+            text: familyWords(definition, payload.family[definition.name]),
+            written: keepsWords(definition, payload.family[definition.name])});
         });
         reviewRows(rows, details);
       });
       attending(home === "census");
     }
     (form.household || form.ministries ? allMembers() : []).forEach((member, index) => {
-      const name = memberName(member, index), panel = reviewPanel(name, "member-section-" + member.id);
+      const name = memberName(member, index), panel = reviewPanel(name, "member-section-" + member.id, hasName(member));
       const changes = memberChanges(member, payload);
       reviewBox(YOUR_CHANGES, changes, panel, NO_CHANGES);
       if (member.proposed) node("p", "The parish office will add this person after checking.", panel);
@@ -3797,9 +3878,12 @@
       sectionEdits.forEach((button) => { button.disabled = true; });
       submissionAttempted = true;
       const done = submitBusy(submit);
-      // After ANSWER_MS the Submit is abandoned: the catch below says that it
-      // is uncertain.
-      const limit = timeLimit("a Submit", ANSWER_MS);
+      // After ANSWER_MS, and ten seconds more for a phone that slept (#4217),
+      // the Submit is abandoned: the catch below says that it is uncertain.
+      // After a sleep it is in doubt at once: a refusal such as a 403 may only
+      // mean that the server accepted it, which ends the session.
+      const inDoubt = uncertainSubmission;
+      const limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
@@ -3807,6 +3891,9 @@
           card_answers: cardAnswers(payload)}, limit.signal);
         if (closedForMaintenance) showMessage();
         if (!result) return;
+        // The server gives these only while it holds the session, so this
+        // Submit saved nothing. One before it stays in doubt as it was.
+        if (["validation", "review_required", "reload_required"].includes(result.error)) uncertainSubmission = inDoubt;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
         if (result.accepted) {
           accepted = true;
@@ -3954,6 +4041,8 @@
   }
   start.addEventListener("click", begin);
   begin();
+  // The form got this far: family-support-v1.js says so when it didn't (#4199).
+  root.dataset.started = "";
   // A status for a sign-out's or a Submit's words. On Review they stand under
   // Cancel and sign out, as the reason that the other one is unavailable
   // (#3736); elsewhere only screen readers have them (visually hidden, as

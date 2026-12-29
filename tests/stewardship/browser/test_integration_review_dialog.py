@@ -254,6 +254,7 @@ def test_a_pasted_key_is_confirmed_and_installed_in_place(page, component_origin
     dialog.get_by_role("button", name="Apply").click()
     hidden(dialog)
     visible(page.get_by_text("Installing the new key"))
+    installing = page.evaluate(PLACE, "integration-status")
     assert len(applies) == 1
     body, navigated = applies[0]
     assert not navigated and f"candidate={SECRET}" in body
@@ -263,6 +264,10 @@ def test_a_pasted_key_is_confirmed_and_installed_in_place(page, component_origin
     assert page.locator("input[name=candidate]").input_value() == ""
     assert SECRET not in page.content()
     assert len(polls) >= 2
+    # The form, gone while the key installed, comes back under the line, so
+    # the line the reader waits on stays where it is (UI-R-011, #4219).
+    assert same_place(page.evaluate(PLACE, "integration-status"), installing)
+    assert page.evaluate(PLACE, "integration-form")[1] > installing[1]
     assert page.evaluate("window.scrollY") == reviewed
     assert page.url == component_origin + SLACK
     assert page.evaluate(MARKED) == "kept"

@@ -159,6 +159,15 @@ Application strings ship in English but use a localization framework from the
 start. Admin-authored content may use any language. The application does not
 claim a translated Spanish UI in the first release.
 
+**A browser may translate a Family page.** Some Families let their browser do
+so, and it then changes the words in the page, at any time and again after each
+change ([#4207](https://github.com/epiphany40223/parishkit/issues/4207)). So an
+answer is never read from the words shown, and a search on the page also matches
+the words shown, read at the moment of the search. An element that shows only a
+person's name, an address, an email address or a phone number has
+`translate="no"`, so it stays as it was written. A sentence with such a value in
+it, and a Ministry's name, whose meaning helps the Family, may be translated.
+
 ### ParishSoft organization names
 
 **Rule.** Wherever a page, notice, help text, problem, CLI message or log
@@ -584,7 +593,8 @@ has a phone number, both notices end "Or call the parish office at +1 (202)
 555-0100, and they can fill in the form with you.", with its own number
 ([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Without one,
 or in a session [Open form](../reports/spec.md#open-form) started, whose reader
-is the parish office, that sentence is left out.
+is the parish office, that sentence is left out. The same small check says when
+the form's script [never arrived](../parishioner-portal/spec.md#form-state-and-navigation).
 
 ### Step bars
 
@@ -1076,7 +1086,9 @@ never scrolls to show it (Administrator, pk-local review of
   the settled list's follow-up re-reads the stepper alone. A paused live
   campaign's Send sample test posts in place too: its notices, form and status
   line are one region and Sample tests sent another, whose heading takes focus.
-  Off-site backups' Test access posts in place as well: its status line
+  Off-site backups' Test access posts in place as well: its status line,
+  under the form
+  ([the integration pages](../ui/spec.md#which-pages-this-governs)),
   is swapped in and watched while the check runs, focus stays on Test
   access, and the settled check re-reads that line in place, so a folder
   link typed but not saved is kept. Save in the same form opens the
@@ -1734,8 +1746,15 @@ along the screen's bottom, above the [stepper button row](#stepper-button-row),
 and grows that bar upwards over the page until it closes: about a third of a
 390 px phone's screen, and about half of a 320 px one. It moves no control
 and not the page: the row's buttons, the fields and the scroll position stay
-put, and the page's scroll padding grows with the bar, so a focused field is
-never hidden under it. But the band itself appears, and later closes, under
+put. The page's scroll padding grows with the bar, so a field that takes the
+focus, or is typed in, comes above it and is never hidden under it. Only a
+field that had the focus before the band appeared can lie under it, until its
+next key or tap. Where large text, page zoom or a low window would leave too
+little of the page, the band takes less: its words scroll, its button stays in
+view, and the field being filled in is scrolled above it as it appears, the one
+time that it moves the page
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199)).
+But the band itself appears, and later closes, under
 whatever the pointer rests on. As a [toggletip](#page-help) may cover the
 field while open, this is allowed, because:
 

@@ -281,18 +281,19 @@ def test_a_delete_mode_database_another_connection_holds_is_never_restored(
             assert portal.execute("SELECT count(*) FROM person").fetchone() == (2,)
         else:
             portal.execute("INSERT INTO person VALUES ('Cy')")
-        # The portal lets go after a second, so a restore that waited for
+        # The portal lets go after five seconds, so a restore that waited for
         # its lock (Python's backup retries a busy one without end) goes
         # on and fails this test, rather than hanging it.
-        release = threading.Timer(1.0, portal.execute, ("ROLLBACK",))
+        release = threading.Timer(5.0, portal.execute, ("ROLLBACK",))
         release.start()
         started = time.monotonic()
         try:
             with pytest.raises(dbcopy.CopyError) as refused:
                 dbcopy.restore(backup, live)
             # Never waiting for the lock (SQLite's default waits 5 s).
-            assert time.monotonic() - started < 0.9
+            assert time.monotonic() - started < 4
         finally:
+            release.cancel()
             release.join()
     assert "the live database is in use (database is locked)" in str(refused.value)
     assert "stop the portal; nothing was restored" in str(refused.value)

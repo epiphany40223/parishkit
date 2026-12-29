@@ -1625,7 +1625,8 @@ times alone (see
 [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection)).
 A held daytime full refresh still runs mid-send once the send outlasts the
 [hold](#daytime-refreshes-wait-for-a-bulk-family-send). A full refresh also runs on
-initial setup and manual request. Scheduled refreshes
+initial setup and manual request, and when a draft's data is
+[needed again](#data-needed-again). Scheduled refreshes
 never overlap: the mutation lease serializes execution and a waiting full load
 absorbs later requests. System health's ParishSoft refresh panel, the
 ParishSoft page and the manual refresh page show the last successful full refresh, a newer failed
@@ -1671,8 +1672,8 @@ allowance rather than reported as invalid data. So are two kinds of skew
 between collections read minutes apart, which are not re-read in place: a
 record one collection names but an earlier
 read never returned (a Member's Family, a roster's Member or Ministry, a
-gift's Member or Family), and a gift that changed between two overlapping
-reads. So is a full load whose Member contact list looks cut short, which
+gift's Member or Family), and a gift or pledge that moved to another fund
+between the reads of the two funds. So is a full load whose Member contact list looks cut short, which
 is not re-read in place either. That
 list reports no total to check its pages against, and ParishSoft
 legitimately leaves some Members out of it (mostly inactive ones), so each
@@ -1738,8 +1739,10 @@ on a claim that never began a read keeps counting every claim of the run, so
 a failure that recurs before any read still ends. An explicit retry starts a
 new run with a fresh allowance. It uses shared
 `load_families_and_members` with active/inactive data sufficient for transition
-recognition. Giving detail is limited to the financial and comparison periods
-of the sole current campaign while it is `draft`, `scheduled`, `active`, or
+recognition. Giving detail is limited to the commitment period (pledges only)
+and the comparison period
+([Commitment period](../data/spec.md#commitment-period)) of the sole current
+campaign while it is `draft`, `scheduled`, `active`, or
 `closed`. A closed campaign therefore continues receiving current giving data
 through reconciliation and cannot be displaced by successor preparation;
 single-campaign sequencing prohibits a successor until archive. Archived and
@@ -1828,6 +1831,37 @@ making it current. A smaller loss of Families goes through, and the
 Administrators [are told](#families-lost-in-a-refresh). A load failure preserves the prior truth. Cache entries are
 tenant scoped and cannot substitute for the explicit uncached organization
 guard.
+
+### Data needed again
+
+A refresh reads the data for one scope: the tenant and the campaign's window (its
+giving periods and its Families rule). A change of scope, such as switching
+Financial stewardship off, makes the scheduler request the current full slot for
+the new scope at once, and cancel a waiting refresh for the old one. Nothing else
+cancels a refresh. Each slot is requested once for each scope, so a draft that
+goes back to its earlier scope the same day has no slot left to request
+([#4198](https://github.com/epiphany40223/parishkit/issues/4198)). The scheduler
+then requests that scope once more (`source/superseding.py`,
+`refresh_to_repeat`), only while all of these hold:
+
+- the current campaign is a draft, the only state whose scope can change and
+  change back;
+- the data in use was read for another scope, or there is none;
+- every current slot has had its refresh, and neither a
+  [go-live](#refreshes-wait-for-go-live) nor a
+  [bulk send](#daytime-refreshes-wait-for-a-bulk-family-send) holds refreshes;
+- no refresh for the needed scope waits or runs; and
+- the newest one for it was cancelled, or succeeded and its data was replaced
+  since by a refresh for another scope.
+
+A refresh that failed, or that the drop check refused, is not repeated this way:
+the next slot or a [manual request](#manual-request) reads the data. The request's
+command ID is derived from the newest one's, so each request is repeated at most
+once, whatever the clock says and however many schedulers run in turn. (After the
+clock was set back, an earlier request can look newer than one that failed, and
+gets its one repeat.) Its cause is
+`initial` and it has no tick, so it counts as no scheduled refresh in the data-age
+and hold rules.
 
 ### Manual request
 

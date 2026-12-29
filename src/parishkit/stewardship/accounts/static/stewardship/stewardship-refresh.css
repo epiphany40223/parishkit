@@ -37,25 +37,33 @@
    engine's text metrics, and a change of state moves nothing below it
    (#1618, #1916). The count line keeps two lines on a phone, where the
    Family count with the data's age wraps, so the button slot below never
-   moves down when the load ends. */
+   moves down when the load ends. The lines are paragraphs and the copies
+   are not, so the paragraphs' reading width is lifted: held to it, the
+   longest failure wrapped to more lines than its copy kept (#4192). */
 .refresh-page :is(.campaign-load-summary-slot, .campaign-load-count-slot) { display: grid; }
-.refresh-page :is(.campaign-load-summary-slot, .campaign-load-count-slot) > * { grid-area: 1 / 1; margin: 0; }
+.refresh-page :is(.campaign-load-summary-slot, .campaign-load-count-slot) > * { grid-area: 1 / 1; max-width: none; margin: 0; }
 .refresh-page .campaign-load-summary-slot { margin-bottom: var(--s3); }
 .refresh-page .campaign-load-count-slot { margin-top: var(--s3); }
 .refresh-page .campaign-load-summary-ghost { visibility: hidden; }
 .refresh-page .campaign-load-count { min-height: 1lh; }
 @media (max-width: 40rem) { .refresh-page .campaign-load-count { min-height: 2lh; } }
 /* The button's slot is one grid cell holding the button, when there is
-   one, over invisible copies of both its labels (Load and Try again), so
-   it is as tall as the taller button in every state: when the pressed
-   button goes, the action row below never moves up under the pointer
-   (#1517). A long label wraps inside its button on a phone. */
-.refresh-page .campaign-load-action { display: grid; justify-items: start; }
+   one, over invisible copies of its labels (Load, Try again, and
+   Refresh now with its line, #4192), so it is as tall as the tallest in
+   every state: when the pressed button goes, the action row below never
+   moves up under the pointer (#1517). A long label wraps inside its
+   button on a phone, and Refresh now's line goes under it. */
+.refresh-page .campaign-load-action { display: grid; place-items: start; }
 .refresh-page .campaign-load-action > * { grid-area: 1 / 1; }
 .refresh-page .campaign-load-action > form { display: flex; max-width: 100%; }
+.refresh-page .campaign-load-again { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.refresh-page .campaign-load-again > .help { margin: 0; }
+/* Hidden whole, not only what it holds: it lies over the button, and a box
+   that is drawn, even an empty one, takes the button's clicks. */
+.refresh-page .campaign-load-again[aria-hidden] { visibility: hidden; }
 .refresh-page .campaign-load-action .btn { max-width: 100%; height: auto; white-space: normal; text-align: center; }
 
-/* The invisible copies of a button: the load button's two labels in its
+/* The invisible copies of a button: the load button's labels in its
    slot, and, until Continue comes, Continue's in the action row
    (campaign-step-actions.html), each with a button's box and type so it
    is as tall as the button it stands for. In the action row the copy may

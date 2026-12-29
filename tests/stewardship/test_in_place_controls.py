@@ -547,18 +547,26 @@ def test_a_testing_drafts_tests_settle_in_place():
 
 def test_backup_test_access_is_in_place():
     """Off-site backups' Test access posts in place (#519): only the backup
-    page's settings form is data-in-place, naming the status line region,
-    and Test access is no Review (data-review-skip), while Save opens the
-    review dialog (#750). The settled check's follow-up re-reads the status
-    line in place instead of reloading the page."""
+    page's settings form is data-in-place, naming the region at the top,
+    where a refused one's error summary goes, and Test access is no Review
+    (data-review-skip), while Save opens the review dialog (#750). The
+    check's status line is under the form, with its room kept (#4219), and
+    the settled check's follow-up re-reads it in place instead of reloading
+    the page."""
     text = (TEMPLATES / "integration-settings.html").read_text()
     form = re.search(r'<form method="post"[^>]*id="integration-form"[^>]*>', text)
     assert (
-        "{% if target == 'backup' %} action=\"{{ page_url }}#integration-status\" "
+        "{% if target == 'backup' %} action=\"{{ page_url }}#integration-offsite\" "
         'data-in-place="backup-test"'
     ) in form.group(0)
     assert 'data-review-open="integration-review"' in form.group(0)
-    assert names_region(text, "integration-status")
+    assert names_region(text, "integration-offsite")
+    line = (
+        '<div id="integration-status"{% if probe or workspace_configured and not '
+        'drive_in_local %} class="backup-check"{% endif %} data-in-place-region>'
+    )
+    assert text.index('<div id="integration-offsite"') < form.start()
+    assert form.end() < text.index(line) < text.index('id="integration-remove"')
     test = re.search(
         r'\{% button type="submit" name="action" value="test"[^%]*%\}', text
     ).group(0)
@@ -1125,6 +1133,11 @@ def test_hosted_file_upload_is_in_place():
     assert text.index(region) < form.start()
     assert text[form.start() :].split("</form>", 1)[1].startswith("</div>")
     assert 'id="hosted-file-uploaded" data-table-sync' in text
+    # The notice comes after the panel, so it never moves it (#4215).
+    notice = text.index('<div id="hosted-file-uploaded"')
+    assert notice > form.start()
+    # The page's live region says its words, so it has no role (#3360).
+    assert "role=" not in text[notice:].split("</div>", 1)[0]
     # The emptied form holds Upload, so the file field takes focus instead.
     from parishkit.stewardship.accounts.hosted_file_views import UploadForm
 

@@ -140,13 +140,17 @@ class CampaignWizard(Wizard):
     it (``LOAD_START_WAIT``, #1951; no ``load_task`` yet),
     "failed" when the newest full refresh did not finish, whose button then
     reads Try again, or "empty" when it succeeded yet left no Families
-    (#1587). ``load_task`` is that newest refresh's Background task
+    (#1587), whose button reads so too (#4192). ``load_task`` is that
+    newest refresh's Background task
     while it is loading or failed, and ``load_progress`` its (phase,
     current, total), for Load ParishSoft data's stage boxes.
     ``load_notice`` says that run is waiting to retry, or failed, because
     ParishSoft's data changed while it was downloaded (#2911;
     ``source.failure_notice.ChangedNotice``), else None. ``families``
     is the campaign's Family count, read only on that step once loaded.
+    ``later`` is how a refresh after the load stands (``LATER``, #4192),
+    read there too, with that run's ``load_task``, ``load_progress`` and
+    ``load_notice``; ``load`` stays None, so the step stays done.
     ``creating`` marks step 1 before the campaign exists (``creation``):
     Create the campaign draws its own action row inside its form, so the
     shared row draws nothing. ``direct`` marks a step page whose form the
@@ -169,6 +173,7 @@ class CampaignWizard(Wizard):
     load_progress: tuple | None = None
     load_notice: object = None
     families: int | None = None
+    later: str | None = None
     creating: bool = False
     direct: bool = False
     save_key: object = None
@@ -201,9 +206,10 @@ class CampaignWizard(Wizard):
     def load_view(self):
         """Load ParishSoft data's one state.
 
-        Offer, loading, failed, empty (loaded, no Families) or loaded.
+        Offer, loading, failed, empty (loaded, no Families) or loaded;
+        once loaded, refreshing or kept for a later refresh (``LATER``).
         """
-        return self.load or "loaded"
+        return self.load or self.later or "loaded"
 
     @property
     def load_stages(self):
@@ -297,6 +303,7 @@ def build(
     load_progress=None,
     load_notice=None,
     families=None,
+    later=None,
     suggest=False,
     summary=(),
     resend=False,
@@ -314,7 +321,7 @@ def build(
     prerequisites.
     ``sub``, ``no_schedules``, ``direct``, ``suggest``, ``summary`` and the
     ``load`` facts (``load``, ``load_task``, ``load_progress``,
-    ``load_notice``, ``families``) are carried through
+    ``load_notice``, ``families``, ``later``) are carried through
     (``CampaignWizard``); a ``direct`` (or ``suggest``) stepper draws a
     fresh ``save_key``.
     """
@@ -368,11 +375,12 @@ def build(
         sub=sub,
         no_schedules=no_schedules,
         load=load,
-        refresh_key=uuid4() if load in {"offer", "failed"} else None,
+        refresh_key=uuid4() if load in {"offer", "failed", "empty"} else None,
         load_task=load_task,
         load_progress=load_progress,
         load_notice=load_notice,
         families=families,
+        later=later,
         direct=direct or suggest,
         save_key=uuid4() if direct or suggest else None,
         suggest=suggest,
@@ -717,6 +725,17 @@ def _settings_change(patch, campaign_id):
     )
 
 
+def _drops_share_options(patch, campaign_id):
+    """Whether ``patch`` leaves the campaign without Financial stewardship, and so
+    without the parish's share options (``CampaignForm.values``)."""
+    return any(
+        _settings_change([item], campaign_id)
+        and "modules" in (values := item.get("values") or {})
+        and "financial" not in values["modules"]
+        for item in (patch if isinstance(patch, list) else ())
+    )
+
+
 def progress(campaign, version):
     """How each step of ``campaign`` stands, read from what was applied.
 
@@ -732,6 +751,9 @@ def progress(campaign, version):
     while a Testing draft is being prepared, whose history is a few dozen
     changes, in a constant number of queries. The same read returns the
     Pages and emails items kept as is, for Go live's summary line.
+    A saved change of the share options counts until Financial stewardship is
+    switched off, which removes them (#4191). A Continue that kept the step as
+    it was, with no change saved there before, still counts then.
     """
     from django.db.models import CharField, Q, Value
 
@@ -744,7 +766,10 @@ def progress(campaign, version):
     patches = ConfigurationActivation.objects.filter(
         sequence__gt=_creation_sequence(campaign.pk), request__isnull=False
     ).values_list("request__patch", flat=True)
-    for patch in patches:
+    # In the order they were applied: a later one can end an earlier one's step.
+    for patch in patches.order_by("sequence"):
+        if _drops_share_options(patch, campaign.pk):
+            saved.discard("share_options")
         keys = step_keys(patch, campaign.pk)
         if not keys and _settings_change(patch, campaign.pk):
             keys = {"settings"}
@@ -756,9 +781,11 @@ def progress(campaign, version):
         saved |= keys
     # The steps kept as is, Pages and emails' items kept as is, and "load"
     # once the campaign has a Family (one row is enough), in one UNION
-    # statement: Home's query budget is fixed.
+    # statement: Home's query budget is fixed. A refresh keeps a row for
+    # every ParishSoft Family; the campaign's are the ``portal_eligible``
+    # ones, as on Home (#4192).
     loaded = (
-        FamilyCampaign.objects.filter(campaign_id=campaign.pk)
+        FamilyCampaign.objects.filter(campaign_id=campaign.pk, portal_eligible=True)
         .annotate(
             step=Value("load", output_field=CharField()),
             item=Value("", output_field=CharField()),
@@ -824,8 +851,11 @@ SUBPAGES = {
 _SAME_PAGE = {"artwork_upload": "images"}
 
 
-# A refresh run that ended without loading anything: the load "failed".
-_UNFINISHED = frozenset({"failed", "cancelled"})
+# What a full refresh after the load makes of Load ParishSoft data (#4192),
+# from the state it would give a campaign with no Families yet: refreshing
+# while it is under way, and kept when it did not finish, since the data
+# loaded before stays in use. Either way the step stays done.
+LATER = {"loading": "refreshing", "failed": "kept"}
 
 # How long Load ParishSoft data waits for the load the system starts for a
 # new campaign before it offers its own button (#1951). Creating the
@@ -859,15 +889,16 @@ def load_stages(load, phase):
     then the stages before the run's phase done and its phase in progress
     (``stages.queued_index``). Failed: the stage the run stopped in is
     marked failed, Start the load when it stopped before a worker took it.
+    A later refresh's boxes follow it the same way (``LATER``).
     """
     keys = [key for key, _label in LOAD_STAGES]
     index = stages.queued_index(keys, phase)
     if load in {"loaded", "empty"}:
         # A load that ran and finished is done even with no Families.
         return stages.rows(LOAD_STAGES, len(keys))
-    if load == "loading":
+    if load in {"loading", "refreshing"}:
         return stages.rows(LOAD_STAGES, index)
-    if load == "failed":
+    if load in {"failed", "kept"}:
         return stages.rows(LOAD_STAGES, index, "failed")
     return stages.rows(LOAD_STAGES, -1)
 
@@ -900,23 +931,26 @@ def task_stages(task):
     return stages.rows(LOAD_STAGES, 0)
 
 
-def load_status(task, *, families, notice=None):
+def load_status(task, *, families, notice=None, later=False):
     """Load ParishSoft data's live status for one refresh run's ``task``.
 
     ``task`` is the run as the Background task read names it (``_task_read``).
     The passive status fragment (``?view=load``) draws the step's live region
     from it while the run is watched: loading while it is under way and
-    failed once it failed or was cancelled. A run that succeeded reads as
-    loaded only when ``families`` (``current_campaign_has_families``) says
-    the campaign has its Families, the same test the page's re-read makes
+    failed once it failed. A run that succeeded reads as loaded only when
+    ``families`` (``current_campaign_has_families``) says the campaign has its
+    Families, the same test the page's re-read makes
     (``completed``); otherwise it is "empty" (loaded, but no Families
     matched; #1587), so the region never says and announces "loaded" just
-    before the re-read says it is not (#1517 review, L2). The settled
+    before the re-read says it is not (#1517 review, L2). A cancelled run was
+    for data that the campaign no longer needs (#4198): nothing failed, so it
+    reads as loaded with ``families``, else as "offer". The settled
     answer's follow-up link then re-reads the page in place, which draws
     the step's full state (the Family count, Continue, Try again).
     ``notice`` is the run's changed-data notice (#2911; ``_task_read``'s
     ``changed_notice``), which the region shows while it waits to retry or
-    once it failed.
+    once it failed. ``later`` marks a refresh after the load
+    (``?view=later``, #4192), whose run reads as refreshing or kept.
     """
     from parishkit.stewardship.jobs.models import NONTERMINAL_STATES
 
@@ -925,11 +959,15 @@ def load_status(task, *, families, notice=None):
         "loading"
         if state in NONTERMINAL_STATES
         else "failed"
-        if state in _UNFINISHED
+        if state == "failed"
         else "loaded"
         if families
+        else "offer"
+        if state == "cancelled"
         else "empty"
     )
+    if later:
+        load = LATER.get(load, load)
     progress = task["progress"]
     return {
         "load": load,
@@ -976,7 +1014,7 @@ def awaited_load_status():
 
 
 def current_campaign_has_families():
-    """Whether the current campaign has a Family, in one query.
+    """Whether the current campaign has a Family of its own, in one query.
 
     Load ParishSoft data's status poll asks it once its run has succeeded,
     so the poll calls the data loaded exactly when the page would
@@ -987,7 +1025,9 @@ def current_campaign_has_families():
     from .runtime_models import SystemConfiguration
 
     current = SystemConfiguration.objects.values("current_campaign_id")
-    return FamilyCampaign.objects.filter(campaign_id__in=current).exists()
+    return FamilyCampaign.objects.filter(
+        campaign_id__in=current, portal_eligible=True
+    ).exists()
 
 
 def _load_state(campaign, done):
@@ -1000,9 +1040,11 @@ def _load_state(campaign, done):
     refresh requested since the campaign was created (an earlier one could
     not load it; a quick refresh never counts, #1587; the full requests are
     a subquery, so it is one statement): "loading" while it is under way
-    (requested and not finished), "failed" when it failed or was cancelled,
-    so the step says so and offers Try again rather than looking as if no
-    load was started (#1404 PR 5). With no full refresh yet, a campaign
+    (requested and not finished), "failed" when it failed, so the step says
+    so and offers Try again rather than looking as if no load was started
+    (#1404 PR 5). A cancelled refresh doesn't count: only the
+    system cancels one, when the campaign needs other data (#4198), and the
+    scheduler asks for that by itself. With no full refresh yet, a campaign
     created less than ``LOAD_START_WAIT`` ago is "loading" with no task
     (the system is about to start its load, #1951), else "offer"; that
     check reads the database's clock, one more statement, so a step page
@@ -1033,6 +1075,7 @@ def _load_state(campaign, done):
                 kind="full"
             ).values("pk"),
         )
+        .exclude(state="cancelled")
         .order_by("-created_at", "-pk")
         .values_list(
             "pk",
@@ -1067,7 +1110,7 @@ def _load_state(campaign, done):
     )
     if state in NONTERMINAL_STATES:
         return "loading", task, progress, notice
-    if state in _UNFINISHED:
+    if state == "failed":
         return "failed", task, progress, notice
     return "empty", task, progress, None
 
@@ -1136,13 +1179,21 @@ def for_request(match, campaign, configuration, *, parent=None):
     read = progress(campaign, configuration.active_configuration)
     done = set(read.done)
     load, load_task, load_progress, load_notice = _load_state(campaign, done)
-    families = None
+    families = later = None
     if current == "load" and load is None and not sub:
         # Load ParishSoft data says how many Families the load brought: one
         # count, on that step only, so no other page pays for it.
         from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 
-        families = FamilyCampaign.objects.filter(campaign_id=campaign.pk).count()
+        families = FamilyCampaign.objects.filter(
+            campaign_id=campaign.pk, portal_eligible=True
+        ).count()
+        # How a refresh after the load stands, whoever started it (#4192):
+        # the newest one, read as if nothing were loaded. Only this page
+        # shows it, and ``load`` stays None, so the step stays done.
+        state, *run = _load_state(campaign, ())
+        if run[0] and (later := LATER.get(state)):
+            load_task, load_progress, load_notice = run
     wizard = build(
         financial,
         current,
@@ -1155,6 +1206,7 @@ def for_request(match, campaign, configuration, *, parent=None):
         load_progress=load_progress,
         load_notice=load_notice,
         families=families,
+        later=later,
         direct=name in DIRECT_SUBPAGES if sub else current in DIRECT_STEPS,
         suggest=suggest,
         resend=read.resend,
@@ -1258,11 +1310,14 @@ def record_review(store, actor_id, step, item=""):
     otherwise), then stores one ``CampaignSetupReview`` with its
     ``campaign_setup_step_reviewed`` audit event, which SQL requires
     (schema/migrations/0105_campaign_setup_review.sql). A step or item
-    already kept as is records nothing again. It returns the step Continue
-    opens next, or for an item its own step (Pages and emails), which the
-    editor returns to. An item mark never completes the step: only the
-    list's own Continue does. Raises PermissionError, ValueError or
-    ``stale_item`` when it may not record; nothing is changed then.
+    already kept as is records nothing again, and neither do share options
+    that the parish saved: the row would keep the step completed after
+    Financial stewardship is switched off and takes them away (``progress``,
+    #4191). It returns the step Continue opens next, or for an item its own
+    step (Pages and emails), which the editor returns to. An item mark never
+    completes the step: only the list's own Continue does. Raises
+    PermissionError, ValueError or ``stale_item`` when it may not record;
+    nothing is changed then.
     """
     from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
     from parishkit.stewardship.audit.services import record_action
@@ -1291,7 +1346,11 @@ def record_review(store, actor_id, step, item=""):
         kept = CampaignSetupReview.objects.filter(
             campaign_id=campaign.pk, step=step, item=item
         )
-        if not kept.exists():
+        counted = (
+            step == "share_options"
+            and step in progress(campaign, configuration.active_configuration).saved
+        )
+        if not counted and not kept.exists():
             review = CampaignSetupReview.objects.create(
                 campaign=campaign, step=step, item=item, actor_id=actor_id
             )

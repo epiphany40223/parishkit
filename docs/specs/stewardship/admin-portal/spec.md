@@ -3537,7 +3537,7 @@ Needs attention has, beside its badge, a link to the place that says why:
 | Integration | Reason | Link |
 | --- | --- | --- |
 | ParishSoft, Google Workspace mail, Slack | A new key waits for Finish switching, perhaps before the integration is set up, or a key change that did not finish may have stopped it ([#3795](https://github.com/epiphany40223/parishkit/issues/3795)) | Its own page |
-| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that did not finish, whatever stopped it) or `source_tenant_mismatch` | System health's ParishSoft tile |
+| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that failed; a cancelled one did not, [#4198](https://github.com/epiphany40223/parishkit/issues/4198)) or `source_tenant_mismatch` | System health's ParishSoft tile |
 | Google Workspace mail | System health lists `sender_halted`, `sender_outage`, `mail_provider_unavailable`, or a mail sender in `not_running` or `not_reported` | System health's Mail sender tile |
 | Off-site backups | System health lists `backup_offsite_failed` | System health's Backups tile |
 | Off-site backups | The newest copy to the folder now set failed, and System health does not list it yet | Its own page |
@@ -4076,10 +4076,10 @@ live-status pattern and explains each failure in plain language. A pending check
 until it finishes; a finished result shows for up to ten minutes and
 disappears as soon as the tested folder is saved after it (other
 configuration changes don't hide it). The folder that was tested stays in the
-folder field and is named beside the result, so the Administrator can save it
-without pasting the link again. The Integrations list always links to this
-page: "Set up off-site backups" before it is configured, and "Change" after.
-The page and System health's
+folder field, so the Administrator can save it without pasting the link
+again, and a finished result links to it ("Open the tested folder"). The
+Integrations list always links to this page: "Set up off-site
+backups" before it is configured, and "Change" after. The page and System health's
 [backups panel](#backups-panel) show
 the last successful off-host copy; until the integration is added, System
 health invites the Administrator to set it up, in Production as the
@@ -5756,6 +5756,21 @@ every campaign state. There is no second, read-only copy of the settings.
   Once the change is applied, the form is redrawn in place at the new
   version and the status line under it says "Campaign settings changed."
   and when.
+- **A page's text comes back with its page**
+  ([#4191](https://github.com/epiphany40223/parishkit/issues/4191)). Some pages
+  show a saved text only while the campaign refers to it (`content_versions`).
+  Switching off Census, Ministry or Financial stewardship or Collect additional
+  information takes that reference away and keeps the text. Any save of a
+  draft here refers again to the saved text of every page that is then in the
+  form, the parish's own or the default, and the review says "Families see this
+  page's saved text again: Census." A draft from before this rule can have a
+  page without its text. The page then says so above Save, which is available
+  with nothing else changed, and [Check](#production-transition) names the page.
+  While a test email counts and go-live has not started, Check also says to send
+  a new one after that save, which ends it
+  ([#4198](https://github.com/epiphany40223/parishkit/issues/4198)).
+  A change of the dates alone still leads to Dates and mail schedules and leaves
+  the text for the next save.
 - **What one Review covers.** On a draft, one Review covers every changed
   setting, applied as one change, except that a change of the dates alone,
   while the campaign has schedules, leads to Dates and mail schedules'
@@ -7839,7 +7854,7 @@ Families;
 pressed there, it returns to that step, which then says "ParishSoft data is
 loading; going live waits for it." while the refresh is under way.
 After a failed load (the newest ParishSoft refresh requested since the
-campaign was created failed or was cancelled, and the campaign has no
+campaign was created failed, and the campaign has no
 Families) that notice says "The campaign's ParishSoft data did not load. The
 last ParishSoft refresh did not finish.", links the run's Background task ("See
 what went wrong"; the cause is in System logs, as that page says) and its
@@ -7877,7 +7892,9 @@ completed when the campaign is created. Share options, Pages and emails,
 Dates and mail schedules and Campaign images count as completed once a change
 confirmed on that page has been applied since the campaign was created: a
 change of the share options alone (not the default options Campaign
-settings writes when Financial stewardship is turned on or off); of the
+settings writes when Financial stewardship is turned on or off), until turning
+Financial stewardship off removes them (#4191; a Continue pressed before any
+such change still counts then, and one pressed after it stores nothing); of the
 campaign images alone; of a mail schedule (added, removed or edited, even
 with the new email it sends) or of only the campaign's dates and time zone
 (a change Campaign settings can also make, which counts too); or of the
@@ -7897,9 +7914,11 @@ then says "People or settings changed since the test email: send one again,
 last of all.", and so do Check's problem line and Home's Next steps. A Cancel
 go-live asks for a new test too, but changes neither, so the ordinary words
 stand then. Load ParishSoft
-data counts once the campaign has its Families (a Family campaign record exists,
-the read the load offer already uses), so it needs no stored review and
-no schema change (#1404 PR 5). Defaults
+data counts once the campaign has its Families (a Family campaign record that
+the [Families rule](#families-in-this-campaign) selects exists, the read the
+load offer uses too; a refresh also keeps a record of every other ParishSoft
+Family, [#4192](https://github.com/epiphany40223/parishkit/issues/4192)), so
+it needs no stored review and no schema change (#1404 PR 5). Defaults
 (the default text and share options that Create the campaign adds) never
 complete a step by themselves, and Go live completes only by going
 live.
@@ -7914,9 +7933,11 @@ live.
   schedules have sent nothing.
 - **Load ParishSoft data** (#1404 PR 5). It opens Refresh from
   ParishSoft in wizard mode, which shows exactly one state of the
-  campaign's ParishSoft data, chosen on the server, with no Refresh now and
-  none of the page's queue wording, since the step is the campaign's load,
-  not a refresh to repeat (Administrator, 2026-10-17). Below its summary
+  campaign's ParishSoft data, chosen on the server, with none of the page's
+  queue wording, since the step is the campaign's load. Until the data is
+  loaded there is no Refresh now (Administrator, 2026-10-17); afterwards
+  there is, since the days before a campaign opens are when corrections in
+  ParishSoft need one ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)). Below its summary
   line, the full refresh's major stages are
   [stage boxes](../ui-conventions/spec.md#stage-boxes), left to right:
   the shared **Start the load** box for the time the run waits for a
@@ -7932,7 +7953,12 @@ live.
   was never "the load": it neither showed the step as loading nor hid an
   earlier full load's failure or success
   ([#1587](https://github.com/epiphany40223/parishkit/issues/1587); quick
-  updates were removed in #1147).
+  updates were removed in #1147). Nor does a cancelled refresh count: only the
+  system cancels one, because the campaign needs
+  [other data](../background-processing/spec.md#data-needed-again) since, so
+  nothing failed. The poll of a run that is cancelled settles as *Loaded*, or
+  as *Not loaded* without Families, and the page's re-read follows
+  ([#4198](https://github.com/epiphany40223/parishkit/issues/4198)).
   - *Not loaded* (no full refresh under way or finished since the campaign
     was created, and the campaign was created more than two minutes ago):
     "This campaign's ParishSoft data hasn't been loaded yet.", every stage
@@ -7965,23 +7991,46 @@ live.
     ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)); that line then takes the focus.
   - *Loaded* (the campaign has its Families, the step's completion): "The
     campaign's ParishSoft data is loaded.", every stage done, the line after
-    them giving the campaign's Family count and the data's age ("as of",
+    them giving the campaign's Family count (the Families its rule selects,
+    as on Home) and the data's age ("as of",
     in the browser's time zone), and the action row's primary **Continue
-    to** the next step not done yet, a link.
+    to** the next step not done yet, a link. Below that line, in the
+    button's slot, is the secondary **Refresh now** with "Re-reads
+    everything from ParishSoft; usually a few minutes." It posts the
+    same request as [the ordinary page's](#manual-parishsoft-refresh),
+    and stays in the next two states, so a second press joins a waiting
+    run as there.
+  - *Refreshing* (loaded, and the newest full refresh since the campaign
+    was created is queued, running or waiting to retry, whether from
+    Refresh now, the schedule or Integrations): "Refreshing from
+    ParishSoft… The data loaded before stays in use.", with the boxes,
+    the line after them and the passive polling of *Loading*
+    (`?view=later`). The step stays completed and Continue stays. Once
+    the run ends, the page re-reads itself in place, with the new Family
+    count and data age. A page that was already open does not notice a
+    refresh started elsewhere, as on the ordinary page.
+  - *Refresh failed* (loaded, and that refresh failed):
+    "The last refresh from ParishSoft did not finish. The data loaded
+    before stays in use.", with **See what went wrong**, the stage the
+    run stopped in marked failed, the changed-data words as in *Failed*
+    (which say that the download was not used, in place of the second
+    sentence), and still the Family count, the data's age, Refresh now and Continue.
+    The next refresh that finishes brings back *Loaded*. No refresh after
+    the load undoes the step, and the other Campaign setup pages and Home
+    say nothing of it, with one exception: a refresh that finishes and
+    leaves the campaign no Family gives *Loaded, no Families* ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)).
   - *Loaded, no Families* (the newest full refresh succeeded, yet the
     campaign has no Families, because no ParishSoft Family matched its
     [Families rule](#families-in-this-campaign)): "The campaign's ParishSoft data loaded,
     but no Families matched. Check that ParishSoft has matching Families,
     then load again.", with **See the load** (the run's
-    Background task) and **Refresh from ParishSoft** (which shows what
-    the load found). Every stage is done, since the load ran and finished;
-    the line after the boxes is empty; and there is no button at all, not
-    the plain Load again (a load did run) and not Continue (the later
-    steps need Families). Once ParishSoft has the Families, the next full
-    refresh, scheduled or run from Refresh from ParishSoft outside the
-    stepper, loads them. The other Campaign setup pages show the same
-    sentences, with the same Refresh from ParishSoft link, in place of the
-    load offer.
+    Background task). Every stage is done, since the load ran and finished;
+    the line after the boxes is empty; the primary is **Try again**, for
+    once ParishSoft has the Families; and there is no Continue (the later
+    steps need Families). The next scheduled full refresh loads them too.
+    The other Campaign setup pages show the same sentences and Try again
+    in place of the load offer. The page outside the stepper can't be
+    reached during setup, so nothing sends a person there ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)).
   - *Failed* (as above): "The campaign's ParishSoft data did not load.",
     with **See what went wrong**, which opens the run's Background task,
     the stage the run stopped in marked failed, and the primary **Try
@@ -7999,7 +8048,8 @@ live.
   and the line after the boxes keep room for their longest wording on a
   phone, the changed-data and dangling-reference wordings included, the
   button's slot keeps
-  the height of the taller of its two labels in every state, even with no
+  the height of the tallest of its labels, Refresh now's line included, in
+  every state, even with no
   button, and the region keeps its height (`data-keep-height`), so a change
   of state moves nothing, the action row below included
   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The
@@ -8008,10 +8058,18 @@ live.
   and that the scheduled refreshes keep the data up to date afterwards
   ([page help](../ui-conventions/spec.md#page-help)). The step draws no
   load notice above the page, since the page is the load. The load starts by
-  itself after creation (above); the button is for when it did not, or
-  failed. Outside the stepper Refresh from
+  itself after creation (above); the button is for when it did not,
+  failed or matched no Families. Once loaded, the step shows above its
+  panel the warning that [a refresh left many fewer Families in the
+  campaign](../background-processing/spec.md#families-lost-in-a-refresh),
+  as the ordinary page does, since the alert email and System health send
+  Administrators here. It is drawn when the page is opened; the page's own
+  re-read updates it, or takes it away and keeps its room until the next
+  page load (`data-grow-only`), and never adds
+  one, so it moves nothing ([#4192](https://github.com/epiphany40223/parishkit/issues/4192)). Outside the stepper Refresh from
   ParishSoft is unchanged
-  ([manual ParishSoft refresh](#manual-parishsoft-refresh)).
+  ([manual ParishSoft refresh](#manual-parishsoft-refresh)). Refresh now
+  keeps the focus through its answer, the polls and the re-read.
 - **Share options.** The existing page in wizard mode.
 - **Campaign images** (#1404 PR 4c). The existing page in wizard mode, whose
   slots draw no Upload and review: each keeps its image, its file field and
@@ -8373,8 +8431,10 @@ through the [generic interface](../admin-automation/spec.md#generic-interface).
 Going live is a dedicated workflow, not a toggle. It requires:
 
 - valid, complete campaign configuration, with at least one Ministry while
-  Ministry stewardship is on (`ministry_selection_required`), and no
-  overlapping active campaign;
+  Ministry stewardship is on (`ministry_selection_required`), no page in the
+  form without the text saved for it (`page_text_left_out`, which names the
+  pages and links [Campaign settings](#campaign-settings-page), whose next save
+  puts the texts back), and no overlapping active campaign;
 - a commit instant before the campaign closing instant, with the preview
   explicitly identifying whether the result will be `scheduled` or `active`;
 - a successful full ParishSoft refresh with expected-tenant and scope
@@ -9515,7 +9575,7 @@ These are left out:
 - one being handed to the provider at the backup (submitting, or delivery
   unknown), whose outcome the ordinary
   [delivery resolution](../background-processing/spec.md#family-invitations-and-reminders)
-  settles after release (the Admin-only delivery warning);
+  settles on Sent mail after release;
 - other work that ended before the backup without sending (a reminder that
   failed, an email skipped for any other reason, such as a response, any
   coalesced email), which nothing revives.
@@ -9604,8 +9664,8 @@ Administrator changes, sent emails, ParishSoft refreshes), and the current
 campaign. In Production it finds the held emails on request and lists them by
 send (the invitation and each reminder, by due date) with how many are not
 decided, assumed sent, or to be sent again. It also counts the emails that
-were being handed to the provider at the backup, which the delivery warning
-settles after release. Each send offers "Assume these were sent" and "Send
+were being handed to the provider at the backup, which are settled on Sent
+mail after release. Each send offers "Assume these were sent" and "Send
 these again"; each shows the exact count and asks for a short note before the
 confirm (unavailable until the note is written), and a count that changed in
 the meantime settles nothing. The send-again confirm names the send, **Send
@@ -13349,9 +13409,9 @@ campaign](../background-processing/spec.md#families-lost-in-a-refresh), with
 both counts.
 While the current campaign is a Testing draft being prepared, the page is
 also step 2 of the campaign wizard, Load ParishSoft data, which shows
-the campaign's load in one state instead of this page's panels and
-Refresh now ([Create the campaign](#create-the-campaign), the steps page
-by page).
+the campaign's load in one state instead of this page's panels, and
+Refresh now once the data is loaded
+([Create the campaign](#create-the-campaign), the steps page by page).
 
 The line beside the "Run a full refresh now" button says that a full refresh
 re-reads everything and usually takes a few minutes. The refresh page's help

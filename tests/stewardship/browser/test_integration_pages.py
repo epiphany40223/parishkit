@@ -149,8 +149,10 @@ def test_larger_text_on_a_phone_never_widens_the_page(
     assert (layout["sideways"], layout["past"]) == (False, [])
 
 
-# Each status notice's level and icon, in the order drawn.
-LEVELS = """() => [...document.querySelectorAll('#integration-status :is('
+# Each status notice's level and icon, in the order drawn: Off-site backups'
+# newest copy at the top, then its access check under the form (#4219).
+LEVELS = """() => [...document.querySelectorAll(
+    ':is(#integration-offsite, #integration-status) :is('
     + '.notice-info, .notice-success, .notice-warning, .notice-danger)')]
   .map((n) => [n.className, n.querySelector(':scope > .icon use')
     .getAttribute('href').split('#')[1]])"""
@@ -159,10 +161,8 @@ OUTCOMES = {
     dialog.SLACK_UNSELECTED: [["notice notice-danger", "i-error"]],
     dialog.SLACK_PENDING: [["notice notice-info", "i-info"]],
     dialog.SLACK_KEYED: [["notice notice-success", "i-ok"]],
-    backup.TESTED: [
-        ["notice notice-info", "i-info"],
-        ["notice notice-success", "i-ok"],
-    ],
+    # A check that runs is the running line alone, with no notice (#4219).
+    backup.TESTED: [["notice notice-success", "i-ok"]],
     backup.SETTLED: [
         ["notice notice-success", "i-ok"],
         ["notice notice-success", "i-ok"],
@@ -173,11 +173,10 @@ OUTCOMES = {
     ],
     # A check that got no answer is danger; copies turned off are info.
     pages.BACKUP_UNANSWERED: [
-        ["notice notice-danger", "i-error"],
         ["notice notice-info", "i-info"],
+        ["notice notice-danger", "i-error"],
     ],
-    # A check of the saved folder names no folder, so it is the running
-    # line alone, with no notice; no copy yet is info.
+    # The same for a check of the saved folder; no copy yet is info.
     pages.BACKUP_CHECKING: [["notice notice-info", "i-info"]],
 }
 # The pages whose check still runs, each drawing the shared running line.
@@ -204,7 +203,9 @@ def test_each_outcome_is_a_notice_of_its_level(page, component_origin, path):
     assert page.locator("#integration-status .notice .live-running").count() == 0
     running = page.locator("#integration-status .live-running")
     assert running.count() == (1 if path in RUNNING else 0)
-    status = page.locator("#integration-status").inner_text()
+    status = " ".join(
+        page.locator("#integration-offsite, #integration-status").all_inner_texts()
+    )
     assert all(words in status for words in OUTCOME_WORDS.get(path, ()))
     for action in ("#integration-finish", "#integration-status form[data-in-place]"):
         found = page.locator(action)

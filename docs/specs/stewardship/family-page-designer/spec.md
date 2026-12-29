@@ -351,8 +351,11 @@ every Family has now: Welcome, Family information, Financial, Closing if it has 
 Additional information and own pages. Turning off the module or setting of the page
 that holds it is refused in Campaign settings, at that setting. While the box is off it
 isn't refused. The text of that page is then kept, with the box's place, and the
-campaign refers to it no more. Switching the box on again, on a page that is there,
-takes the place out of that text and leaves the campaign without a reference to it.
+campaign doesn't refer to it while the page is off. Switching the box on again, on a
+page that is there, takes the place out of that text. When the page itself comes back,
+Campaign settings
+[refers to its text again](../admin-portal/spec.md#campaign-settings-page), as that
+text is then.
 
 ## The issue's other questions
 

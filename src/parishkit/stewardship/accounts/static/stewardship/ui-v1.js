@@ -3831,6 +3831,11 @@
     });
     return new Set(keys.map((key) => key.replace(/#\d+$/, "")));
   };
+  // The changed names that somebody edited. The version field a form is gated
+  // by counts as changed where Save has something to do with every setting as
+  // saved (Campaign settings' left out text, #4191); nobody edited it.
+  const editedNames = (form, saved) => [...changedNames(form, saved)]
+    .filter((name) => name !== form.dataset.requireChange);
   // Campaign images' slot upload forms in the campaign wizard
   // (data-wizard-upload) whose enabled file field holds a chosen image.
   const chosenUploads = () => [...document.querySelectorAll("form[data-wizard-upload]")]
@@ -3986,7 +3991,7 @@
   // is saved nowhere (data-check-words) would be lost all the same.
   const holdsChange = (form) => (Boolean(form.dataset.checkWords) || !leftDialogs.has(leftKey(form)))
     && (form.hasAttribute("data-require-change")
-      ? form.hasAttribute("data-holds-change")
+      ? form.hasAttribute("data-holds-change") && editedNames(form, savedState(form)).length > 0
       : changedNames(form, formState(form, true)).size > 0);
   const stepHoldsChange = () => chosenUploads().length > 0
     || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")].some(holdsChange)
@@ -4235,11 +4240,11 @@
   const EXPORT_DOWNLOAD_TRIES = 5;
   const EXPORT_TEXT = {
     waiting: "Still working… If a ParishSoft refresh is finishing, this can take up to two minutes. Keep this page open.",
-    failed: "The file could not be created. Try again; if it fails again, check System logs or ask whoever runs the server.",
+    failed: "The file could not be created. Try again; if it keeps happening, an Administrator can check System logs.",
     gone: "This export ended before it was downloaded. Try again.",
     cancelled: "This export was cancelled. Try again.",
     signedOut: "Couldn't check on the file: your sign-in may have ended. Reload the page or sign in again.",
-    slow: "The file is taking longer than usual. Try again later; if it keeps happening, ask whoever runs the server.",
+    slow: "The file is taking longer than usual. Try again later; if it goes on, an Administrator can check Background work.",
     noAnswer: "No response from the server yet. Your export may still have been started; try again in a few minutes.",
     unreachable: "The server could not be reached. Check your connection, then try again.",
     empty: "No file came back. Reload the page, then try again.",
@@ -5579,10 +5584,10 @@
     const fields = group.map((name) => form.elements.namedItem(name))
       .filter((field) => field instanceof HTMLElement);
     if (!fields.length || !form.id || !form.hasAttribute("data-require-change")) return;
-    const names = changedNames(form, savedState(form));
+    const names = editedNames(form, savedState(form));
     const hint = form.dataset.changeAloneHint || "";
-    const mixed = [...names].some((name) => !group.includes(name));
-    const marked = mixed ? fields.find((field) => names.has(field.name)) : null;
+    const mixed = names.some((name) => !group.includes(name));
+    const marked = mixed ? fields.find((field) => names.includes(field.name)) : null;
     fields.forEach((field) => {
       if (field === marked) field.dataset.clientError = hint;
       else if (field.dataset.clientError === hint) delete field.dataset.clientError;

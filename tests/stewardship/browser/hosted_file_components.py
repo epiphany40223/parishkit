@@ -102,7 +102,6 @@ def components(context, admin):
             "table": paginate(rows, {}, sorting=LIBRARY_SORTING),
             "uploaded": None,
             "uploaded_placeholder": "",
-            "notice": None,
             "count": 3,
             "total": 370368,
             "max_files": 100,

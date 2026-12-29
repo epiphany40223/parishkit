@@ -83,23 +83,18 @@ COUNTS = {
     "leader": None,
 }
 LEADER = {
+    "total": 3,
     "ministries": [
         {
             "duid": 12,
             "name": "Extraordinary Ministers of Holy Communion",
             "in_campaign": True,
-            "join": 2,
-            "leave": 1,
         },
-        {"duid": 9, "name": "Food pantry", "in_campaign": True, "join": 0, "leave": 0},
-    ]
+        {"duid": 9, "name": "Food pantry", "in_campaign": True},
+    ],
 }
 # The same leader with nothing To review.
-LEADER_EMPTY = {
-    "ministries": [
-        ministry | {"join": 0, "leave": 0} for ministry in LEADER["ministries"]
-    ]
-}
+LEADER_EMPTY = LEADER | {"total": 0}
 # A campaign that asks about no Ministry: the menu greys a leader's pages.
 NO_MINISTRIES = SimpleNamespace(
     **vars(CAMPAIGN)
@@ -162,9 +157,7 @@ def bulk_badge(counts):
     if "leader" not in counts:
         return 8
     mine = counts["leader"]
-    if mine is None:
-        return None
-    return sum(item["join"] + item["leave"] for item in mine["ministries"])
+    return None if mine is None else mine["total"]
 
 
 def components(context, admin):

@@ -893,11 +893,11 @@ def test_admin_sets_tests_and_removes_the_drive_folder(workspace):
     assert (probe.folder_id, probe.subject) == (FOLDER, "mail@example.org")
     status = browser.get(URL + "status/")
     assert status.status_code == 200 and b"Checking access" in status.content
-    # After Test access, the tested folder stays in the field for Save and is
-    # named beside the result, whether the check is pending, passed or failed.
+    # After Test access, the tested folder stays in the field for Save, and
+    # once the check has settled its result links to it (#4219).
     tested = browser.get(URL).content
     assert f'value="{LINK}"'.encode() in tested
-    assert b"Folder tested:" in tested
+    assert b"Checking access" in tested and b"Open the tested folder" not in tested
     # Save's change gate compares with the saved (here, no) folder, so the
     # tested one drawn in the field can be saved as it is (#1330).
     (field,) = re.findall(rb'<input[^>]*name="target"[^>]*>', tested)
@@ -907,7 +907,9 @@ def test_admin_sets_tests_and_removes_the_drive_folder(workspace):
         state="failed", failure_kind="permission", completed_at=database_now_sql()
     )
     failed = browser.get(URL).content
-    assert f'value="{LINK}"'.encode() in failed and b"Folder tested:" in failed
+    assert f'value="{LINK}"'.encode() in failed
+    assert f'<a href="{LINK}"'.encode() in failed
+    assert b"Open the tested folder" in failed
     assert b"Test access:" in failed
     # A link that isn't a Drive folder is refused at the field, as Save
     # refuses it (#1330), and nothing is queued.
@@ -1495,15 +1497,16 @@ def page_post(browser, values):
 
 
 def test_test_access_answers_in_place(workspace):
-    """Test access posts in place (#519): the page's form names its status
-    line, Save opens the review dialog (#750) while Test access is no
-    Review, and Test access's redirect is this page, whose status line runs
-    the check. Once it settles, the passive status read's follow-up re-reads
-    that line in place rather than reloading."""
+    """Test access posts in place (#519): the page's form names the region
+    at the top, for a refused one's errors (#4219), Save opens the review
+    dialog (#750) while Test access is no Review, and Test access's redirect
+    is this page, whose status line runs the check. Once it settles, the
+    passive status read's follow-up re-reads that line in place rather than
+    reloading."""
     browser, _ = signed_in()
     page = browser.get(URL).content.decode()
     form = re.search(r'<form [^>]*data-in-place="backup-test"[^>]*>', page).group(0)
-    assert f'action="{URL}#integration-status"' in form
+    assert f'action="{URL}#integration-offsite"' in form
     assert 'data-review-open="integration-review"' in form
     test = re.search(r'<button [^>]*value="test"[^>]*>', page).group(0)
     assert "data-review-skip" in test

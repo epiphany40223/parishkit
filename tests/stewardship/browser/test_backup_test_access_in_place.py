@@ -19,15 +19,20 @@ from .backup_test_components import (
     BAD_LINK,
     DENIED_SIGNED_IN,
     DENIED_SIGNED_OUT,
+    FAILED_STATUS,
+    FAILED_WORDS,
+    FOLDER,
     PAGE,
+    PASSED_WORDS,
     REFUSED,
     REFUSED_LINKED,
     STATUS,
     TESTED,
 )
+from .test_dialog_refusal_levels import LIVE_HOLDING
 from .test_export_resolve_in_place import announced, open_marked, stayed, wheel_to
 from .test_in_place import MARKED, count_requests
-from .waits import focused, hidden, visible
+from .waits import focused, hidden, painted, same_place, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -56,10 +61,10 @@ def test_test_access_runs_and_settles_in_place(page, component_origin):
     stayed(page, offset)
     focused(button)
     visible(page.locator("#integration-status", has_text="Checking access"))
-    assert page.url == component_origin + TESTED + "#integration-status"
+    assert page.url == component_origin + TESTED + "#integration-offsite"
     # live-status-v1.js polls after its first delay (2 s).
     expect(page.locator("#integration-status")).to_contain_text(
-        "Access works.", timeout=10000
+        PASSED_WORDS, timeout=10000
     )
     expect(page.locator("#integration-status [data-live-pending]")).to_have_count(0)
     page.wait_for_timeout(500)
@@ -68,6 +73,94 @@ def test_test_access_runs_and_settles_in_place(page, component_origin):
     assert page.get_by_label("Google Drive folder link").input_value() == TYPED
     assert posts == [component_origin + PAGE]
     assert page.evaluate(MARKED) == "kept"
+
+
+# Where the form, its buttons, the line under it and the removal panel are in
+# the window, and how tall the check's room is.
+PLACES = """() => {
+  const top = (selector) => (
+    document.querySelector(selector).getBoundingClientRect().top
+  );
+  return {
+    scrolled: scrollY,
+    offsite: top('#integration-offsite'),
+    form: top('#integration-form'),
+    button: top('#integration-form button[value=test]'),
+    outcome: top('#integration-outcome'),
+    check: top('#integration-status'),
+    removal: top('#integration-remove'),
+    room: document.querySelector('#integration-status').offsetHeight,
+  };
+}"""
+
+
+@pytest.mark.parametrize(
+    ("width", "height"), [(1280, 1000), (320, 1600)], ids=["desktop", "phone"]
+)
+def test_a_check_at_the_top_of_the_page_moves_nothing(
+    page, component_origin, width, height
+):
+    """With the page at its very top, where no browser keeps the reader's
+    place by itself, the check's line comes under the form, in view, and moves
+    nothing (#4219, UI-R-011): not while it runs, not once it has passed, in
+    the product's own words, nor when a second check replaces it. The newest
+    copy's line stays at the top. The check's words are in one live region,
+    the line's own (#3360). The longest failure may take more room, and then
+    moves only the removal panel."""
+
+    def places():
+        """The held places, once the page has settled."""
+        painted(page)
+        return page.evaluate(PLACES)
+
+    def still(at):
+        """The places above the check's line, which nothing may move."""
+        return {k: v for k, v in at.items() if k not in ("removal", "room")}
+
+    open_marked(page, component_origin, PAGE)
+    page.set_viewport_size({"width": width, "height": height})
+    line = page.locator("#integration-status")
+    before = places()
+    assert before["scrolled"] == 0
+    assert line.locator(".notice").count() == 0
+    visible(page.locator("#integration-offsite", has_text="Last off-site copy saved."))
+    for _ in range(2):
+        page.get_by_role("button", name=NAME, exact=True).click()
+        for words in ("Checking access to the folder…", PASSED_WORDS):
+            visible(line.get_by_text(words))
+            during = places()
+            assert same_place(during, before), (words, before, during)
+            assert len(page.evaluate(LIVE_HOLDING, words)) == 1, words
+            box = line.bounding_box()
+            assert box["y"] + box["height"] <= height, box
+        # The settled line's follow-up has redrawn it, and moved nothing.
+        page.wait_for_timeout(500)
+        after = places()
+        assert same_place(after, before), (before, after)
+    link = line.get_by_role("link", name="Open the tested folder")
+    assert link.get_attribute("href") == FOLDER
+    page.route(
+        component_origin + STATUS,
+        lambda route: route.fulfill(
+            response=route.fetch(url=component_origin + FAILED_STATUS)
+        ),
+    )
+    page.get_by_role("button", name=NAME, exact=True).click()
+    visible(line.get_by_text(FAILED_WORDS))
+    failed = places()
+    assert same_place(still(failed), still(before)), (before, failed)
+    assert failed["removal"] >= before["removal"] - 0.5
+    assert page.evaluate(MARKED) == "kept"
+
+
+def test_no_room_is_kept_where_no_check_can_come(page, component_origin):
+    """Without Google Workspace mail Test access is unavailable, so no check
+    can come and its line keeps no room (#4219)."""
+    page.goto(component_origin + "/backup-no-workspace")
+    styled(page)
+    line = page.locator("#integration-status")
+    assert line.count() == 1
+    assert line.evaluate("node => node.offsetHeight") == 0
 
 
 LOCAL_REFUSAL = (
@@ -214,6 +307,8 @@ def test_a_refused_folder_link_is_shown_at_its_field(page, component_origin, wid
     expect(field).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#id_target_error")).to_contain_text("Google Drive folder")
     expect(page.locator("[data-error-summary]")).to_have_count(1)
+    # At the top, with the newest copy's line, not under the form (#4219).
+    assert page.locator("#integration-offsite > [data-error-summary]").count() == 1
     assert page.locator(".errorlist[data-review-placed]").count() == 0
     # No list is inserted; only the settings pages' shared error border,
     # 1px thicker on each side of the field, remains. Firefox lays the 2px
