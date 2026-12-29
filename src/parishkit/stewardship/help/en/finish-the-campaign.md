@@ -43,6 +43,10 @@ can't be sure: they stay at **Look** and say what to check.
   Families that didn't answer, Ministries
   [added late](help:memberships-to-renew#added) and Members who
   [moved to another Family](help:memberships-to-renew#moved).
+
+  The rows of a Ministry that was removed from the campaign
+  [stay on the list](help:memberships-to-renew#leave), and this row at
+  **Look**: leave them alone.
 - **Accepted, still to enter or handle**: enter these in ParishSoft, or mark
   them handled. While updating is switched on, send the ones at Ready to
   update with [Update ParishSoft](page:update_parishsoft). Changes at Updating
