@@ -925,13 +925,15 @@ class SmtpSession:
 
         Only an answer that names a fault of the key or its permissions
         (``refused_credential``) or a malformed key file is SYSTEMIC. Any other
-        odd answer is Google being away for a moment, so UNAVAILABLE (#4105);
+        odd answer is Google being away for a moment, so UNAVAILABLE (#4105),
+        and so is a TLS fault, even an unverifiable certificate (#4267);
         three in a row raise the outage's alert. No SMTP command has been sent
         yet, so the email is certainly unsent.
         A request refused for its times is UNAVAILABLE too (#4066): this
         server's clock is wrong, not the key, and sending goes on by itself
         once it is right. The statistic ``clock_refused`` says so to the
-        parent, which logs it; the outage's own alert tells the Administrators.
+        parent, which logs it, as ``tls_failed`` says a TLS fault; the outage's
+        own alert tells the Administrators.
         """
         if self.credentials is not None and not _expiring(self.credentials):
             return None
@@ -949,15 +951,14 @@ class SmtpSession:
             with self.session_factory() as session:
                 self.credentials = _credentials(self.value, self.settings, session)
             return None
-        except (ssl.SSLError, requests.exceptions.SSLError) as error:
-            return FamilyDeliveryResult(_tls_failure(error), count)
         except (
-            OSError,
+            OSError,  # Any TLS fault too: see ``_connection_failure``.
             requests.RequestException,
             TransportError,
             CredentialValidationUnavailable,
             OddProviderAnswer,
-        ):
+        ) as error:
+            self._note_tls(error)
             return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
         except RefreshError as error:
             if refused_request_times(error):
@@ -972,6 +973,11 @@ class SmtpSession:
             # A key file that can't be read or a defect here, never an answer:
             # ``require_token_answer`` and ``CheckSession`` name those.
             return FamilyDeliveryResult(FamilyDeliveryStatus.SYSTEMIC, count)
+
+    def _note_tls(self, error):
+        """Say in the statistics that a TLS fault is why there is no connection."""
+        if _tls_fault(error):
+            self.stats["tls_failed"] = True
 
     def _connect(self, count, transport):
         """Open and authenticate one connection, or return why it failed.
@@ -1030,6 +1036,7 @@ class SmtpSession:
         except Exception as error:
             if phase is not None:
                 self._add(phase, elapsed_ms(started))
+            self._note_tls(error)
             kind = _limit_error(error)
             failure = (
                 _limited_result(kind, count)
@@ -1098,10 +1105,31 @@ def _handshake_failure(code):
     )
 
 
+def _tls_fault(error):
+    """Whether ``error`` is a TLS fault or was raised because of one.
+
+    requests, google-auth and smtplib each raise an error of their own for it.
+    """
+    for _ in range(16):
+        if error is None:
+            break
+        if isinstance(error, (ssl.SSLError, requests.exceptions.SSLError)):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
 def _connection_failure(error):
-    """Separate temporary shared outages from deterministic TLS/protocol faults."""
-    if isinstance(error, ssl.SSLError):
-        return _tls_failure(error)
+    """Separate shared outages from faults that waiting cannot fix.
+
+    Every TLS fault is an outage (#4267), an unverifiable certificate too.
+    Something else answers in Google's place, such as a router, the server's
+    clock is far off, or the list of authorities is out of date. A person may
+    have to correct that, and the alert at the third in a row calls one. But
+    clearing a halt would cure none of it, and sending can go on by itself once
+    the cause is gone. Whether the email may have left is not decided here.
+    ``ssl.SSLError`` is an ``OSError``.
+    """
     if isinstance(error, smtplib.SMTPResponseException):
         return (
             _handshake_failure(error.smtp_code)
@@ -1111,33 +1139,3 @@ def _connection_failure(error):
     if isinstance(error, (smtplib.SMTPServerDisconnected, OSError)):
         return FamilyDeliveryStatus.UNAVAILABLE
     return FamilyDeliveryStatus.SYSTEMIC
-
-
-def _tls_failure(error):
-    """Inspect bounded typed exception causes, never provider response text.
-
-    Requests wraps urllib3 errors, whose reason/args retain the original SSL
-    exception. An EOF/closed/syscall interruption is temporary; certificate or
-    unclassified TLS protocol faults remain systemic. Cycles are harmless.
-    """
-    pending, seen, temporary = [error], set(), False
-    for _ in range(32):
-        if not pending:
-            break
-        current = pending.pop()
-        if not isinstance(current, BaseException) or id(current) in seen:
-            continue
-        seen.add(id(current))
-        if isinstance(current, ssl.SSLCertVerificationError):
-            return FamilyDeliveryStatus.SYSTEMIC
-        if isinstance(
-            current, (ssl.SSLEOFError, ssl.SSLZeroReturnError, ssl.SSLSyscallError)
-        ):
-            temporary = True
-        pending.extend(current.args[:8])
-        pending.extend(
-            (current.__cause__, current.__context__, getattr(current, "reason", None))
-        )
-    return (
-        FamilyDeliveryStatus.UNAVAILABLE if temporary else FamilyDeliveryStatus.SYSTEMIC
-    )

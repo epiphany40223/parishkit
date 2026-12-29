@@ -179,6 +179,14 @@ category on a reviewed event, and never opens an incident or sends mail:
   any outage. Google refuses the alert's own email too, so until the time is
   right it reaches people only in Slack and on the Admin pages. If the clock went
   back, see [The server clock was set back](#the-server-clock-was-set-back).
+- `google_tls_failed` (on `mail_provider_failed`,
+  [#4267](https://github.com/epiphany40223/parishkit/issues/4267)): the
+  secure connection to Google's token address or mail relay failed, so the email
+  was not handed over and stays due. Most often something in the network answers
+  in Google's place with its own certificate. The
+  [mail-provider outage runbook](stewardship-launch-runbooks.md#mail-provider-outage)
+  says how to see which one, and what to do. Sending goes on by itself within
+  about 10 minutes once the cause is gone. One line for each email.
 - `sign_in_refused_for_clock` (on `unstructured_log_suppressed`,
   [#4066](https://github.com/epiphany40223/parishkit/issues/4066)): an Admin
   sign-in was refused because the server's date and time differ from Google's

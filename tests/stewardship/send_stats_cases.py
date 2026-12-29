@@ -12,6 +12,7 @@ ADMITTED = [
         "conn_reused": True,
         "token_refreshed": False,
         "clock_refused": True,
+        "tls_failed": True,
         "transport": "per_message",
         "conn_end": "token_failed",
         "prev_helper_end": "key_change",

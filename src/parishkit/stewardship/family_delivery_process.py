@@ -228,16 +228,25 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             decode=decode,
         )
     if isinstance(result, FamilyDeliveryResult):
-        if (result.stats or {}).get("clock_refused"):
-            _log_clock_refusal()
+        for statistic, cause in LOGGED_CAUSES.items():
+            if (result.stats or {}).get(statistic):
+                _log_cause(cause)
         return result
     if result is DeliveryOutcome.NOT_SENT:
         return FamilyDeliveryResult(FamilyDeliveryStatus.UNAVAILABLE, count)
     return unknown
 
 
-def _log_clock_refusal():
-    """Say in the process log that this server's clock stops its email (#4066).
+# The causes of an outage that the helper's statistics name: this server's clock
+# (#4066) and a TLS fault, such as a router's certificate (#4267).
+LOGGED_CAUSES = {
+    "clock_refused": FailureKind.GOOGLE_CLOCK,
+    "tls_failed": FailureKind.GOOGLE_TLS,
+}
+
+
+def _log_cause(cause):
+    """Say in the process log, once for each email, why this outage stops it.
 
     The stored outcome and its alert read as any mail outage, so this line is
     what names the cause. Logging never changes an outcome.
@@ -247,7 +256,7 @@ def _log_clock_refusal():
             LogEvent.MAIL_PROVIDER_FAILED,
             level=logging.WARNING,
             task_id=current_task(),
-            failure_kind=FailureKind.GOOGLE_CLOCK,
+            failure_kind=cause,
         )
 
 

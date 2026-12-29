@@ -76,6 +76,8 @@ in the counts, with `without_stats`, but not in the timings.
      `unknown`, `kill`) for helpers.
    - `clock_refused` (in the stored statistics only): Google refused the token
      request because the server's clock is wrong.
+   - `tls_failed` (in the stored statistics only): the secure connection to
+     Google's token address or the relay failed.
    - `helper_restart`: a helper was gone before starting a message, so a
      fresh one took it.
    - A worker that died cannot record anything; its message is recovered

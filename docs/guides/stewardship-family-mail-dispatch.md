@@ -222,9 +222,11 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   [#4066](https://github.com/epiphany40223/parishkit/issues/4066)), and so is any
   other answer of Google's token address that doesn't name a fault of the key or
   its permissions, such as a web page or a 403 for the rate
-  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). Deterministic shared
-  TLS/configuration/protocol faults (SYSTEMIC) stop the run immediately and
-  stay stopped until the mail worker restarts or an Administrator clears the
+  ([#4105](https://github.com/epiphany40223/parishkit/issues/4105)). So is every
+  TLS fault, an unverifiable certificate too, of the token address or the relay
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+  Deterministic shared configuration/protocol faults (SYSTEMIC) stop the run
+  immediately and stay stopped until the mail worker restarts or an Administrator clears the
   halt, since waiting cannot fix them.
   The pause is process-local; the stop is container-wide, shared through a
   marker file (see [two mail consumers](#two-mail-consumers)). The durable
@@ -245,9 +247,9 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
 - Delivery certainty and provider health are separate closed values in the
   private IPC and SQL evidence. A DATA connection fault can be both uncertain
   delivery and an unhealthy provider; it never becomes a safe resend. Earlier
-  exact RCPT refusals survive a subsequent shared fault. Temporary TLS EOF,
-  closed-connection and syscall failures use cooldown; certificate/protocol
-  faults stop the run. Local helper-launch failures also use shared cooldown.
+  exact RCPT refusals survive a subsequent shared fault. TLS faults of every
+  kind and closed connections use cooldown; SMTP protocol faults stop the
+  run. Local helper-launch failures also use shared cooldown.
 - Without SMTPUTF8, an unsupported Family address fails only that Family's
   message, with no fabricated RCPT refusal. The adapter does not silently remove
   a configured recipient to deliver an ASCII subset. The next Admin resolution
@@ -394,7 +396,7 @@ The processes share what must be shared and keep the rest per process:
   connecting, signing in, or naming the sender and recipients) means the
   message was definitely not sent: it becomes a failed delivery, and an
   Admin retry after the fault is fixed is safe. Once `DATA` has been sent,
-  a fault (for example an unexpected reply to `DATA`, or a protocol or TLS
+  a fault (for example an unexpected reply to `DATA`, or a protocol
   failure while waiting for one) means Gmail may have accepted the message:
   it becomes `delivery_unknown`, is never retried automatically, and is
   settled with evidence as the launch runbooks'

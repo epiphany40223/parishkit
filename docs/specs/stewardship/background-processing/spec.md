@@ -2465,12 +2465,10 @@ tools (see the [intro spec](../../intro/spec.md)).
     `admin_policy_enforced` or `org_internal`, which are all the codes
     [Google documents](https://developers.google.com/identity/protocols/oauth2/service-account)
     for service accounts (`google.auth.refused_credential`). A key file that
-    can't be read halts too, and so does a certificate of Google's address that
-    can't be verified, as any TLS fault; the mailbox check calls that one
-    Unavailable.
-  - Anything else is a shared outage: no answer, a 429 or 5xx whatever it
-    says, another or no code, a 403 or 404 without one of those codes, a
-    redirect, a web page or an empty body, a 200 without a usable token. The
+    can't be read halts too.
+  - Anything else is a shared outage: no answer, a secure connection that
+    fails (next rule), a 429 or 5xx whatever it says, another or no code, a
+    403 or 404 without one of those codes, a redirect, a web page or an empty body, a 200 without a usable token. The
     email stays due and is tried again after the pauses of
     [any outage](../../../guides/stewardship-family-mail-dispatch.md). The third
     in a row, usually within a few minutes while email is due, raises the alert
@@ -2480,6 +2478,22 @@ tools (see the [intro spec](../../intro/spec.md)).
 
   The mailbox check, the check of a new key and the `smoke` command use the same
   rule: Refused for the first kind, Unavailable for the second.
+- **A secure connection that fails**
+  ([#4267](https://github.com/epiphany40223/parishkit/issues/4267)).
+  Any TLS fault, of the token address or the relay, is a shared outage, a
+  certificate that can't be verified too. It never halts sending. The cause is a
+  router, a firewall that inspects traffic or a sign-in page of the network that
+  answers in Google's place, a server clock that is far off, or an outdated list
+  of certificate authorities. A person may have to correct it, and the alert at
+  the third outage in a row calls one. But clearing a halt cures none of them,
+  and sending can go on by itself once the cause is gone. Before `DATA` nothing
+  was sent, so the email stays due; a connection that breaks during `DATA` leaves
+  it "Not sure it arrived". Each email that could not be handed over so logs one
+  WARNING, `google_tls_failed`; a test email of the setup or a campaign's pages
+  only reports its outcome. The
+  [outside monitor](../operations/spec.md#status-for-an-outside-monitor) stays
+  `ok`, as in any outage, even if the fault lasts: the alert and Mail on System
+  health tell of it.
 - **A wrong server clock** ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
   Each token request is signed with the server's own time, and Google refuses
   one whose times are too far off with `invalid_grant`, the code it also gives
@@ -2492,7 +2506,7 @@ tools (see the [intro spec](../../intro/spec.md)).
   emails tried meanwhile and the end of the alert wait until the corrected clock
   reaches the times recorded then. Any other `invalid_grant` halts sending. A
   clock so far off that Google's certificate isn't valid yet, or no longer is,
-  fails the TLS check first and halts sending too. The mailbox check, the check
+  fails the TLS check first, which is an outage too. The mailbox check, the check
   of a new key and the off-site copy to Google Drive use the same rule and
   answer Unavailable, not Refused. Each refused email or Drive request logs one
   WARNING, `google_refused_for_clock`; the two checks and a test email of the

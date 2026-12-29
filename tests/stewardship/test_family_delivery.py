@@ -357,7 +357,8 @@ def test_unicode_reply_to_participates_in_utf8_negotiation(monkeypatch):
     "error,status",
     [
         (TimeoutError("private"), Status.UNAVAILABLE),
-        (ssl.SSLCertVerificationError("private"), Status.SYSTEMIC),
+        (ssl.SSLCertVerificationError("private"), Status.UNAVAILABLE),
+        (ssl.SSLError(1, "WRONG_VERSION_NUMBER"), Status.UNAVAILABLE),
         (smtplib.SMTPConnectError(421, b"private"), Status.UNAVAILABLE),
         (smtplib.SMTPConnectError(554, b"private"), Status.SYSTEMIC),
         (smtplib.SMTPServerDisconnected("private"), Status.UNAVAILABLE),
@@ -367,9 +368,11 @@ def test_unicode_reply_to_participates_in_utf8_negotiation(monkeypatch):
 def test_shared_connection_failures_have_explicit_classification(
     monkeypatch, error, status
 ):
-    """A broken shared TLS/protocol configuration must stop the sending run."""
+    """A broken protocol stops the run; a TLS fault is an outage (#4267)."""
     result, seen = delivery(monkeypatch, smtp_error=error)
     assert result.status is status and not seen
+    # The statistic that lets the parent log the cause.
+    assert result.stats.get("tls_failed", False) is isinstance(error, ssl.SSLError)
 
 
 @pytest.mark.parametrize("stage", ["ehlo", "auth"])
@@ -394,21 +397,45 @@ def test_unicode_shared_header_without_extension_is_systemic(monkeypatch):
     assert result.status is Status.SYSTEMIC and not seen[2:]
 
 
-def test_token_certificate_failure_is_not_a_temporary_outage(monkeypatch):
-    """TLS validation is shared configuration evidence, never Family refusal."""
+def test_token_certificate_failure_is_an_outage(monkeypatch):
+    """A router answering in Google's place is an outage, as its web page is (#4267)."""
     import requests
 
     result, seen = delivery(
         monkeypatch, credential_error=requests.exceptions.SSLError("private")
     )
-    assert result.status is Status.SYSTEMIC and not seen
+    assert result.status is Status.UNAVAILABLE and not seen
+    assert result.health is ProviderHealth.UNAVAILABLE
+    assert result.stats["tls_failed"] is True
+
+
+def test_a_tls_fault_is_named_through_another_librarys_error(monkeypatch):
+    """google-auth and smtplib raise their own error because of it (#4267)."""
+    from google.auth.exceptions import TransportError
+
+    fault = ssl.SSLCertVerificationError("private")
+    token = TransportError("private")
+    token.__cause__ = fault
+    relay = smtplib.SMTPServerDisconnected("private")
+    relay.__context__ = fault
+    for failure in ({"credential_error": token}, {"smtp_error": relay}):
+        result, _ = delivery(monkeypatch, **failure)
+        assert result.status is Status.UNAVAILABLE
+        assert result.stats["tls_failed"] is True
+    # An error that is its own cause's cause ends the search.
+    fault = TransportError("private")
+    fault.__cause__ = other = TransportError("private")
+    other.__context__ = fault
+    result, _ = delivery(monkeypatch, credential_error=fault)
+    assert result.status is Status.UNAVAILABLE and "tls_failed" not in result.stats
 
 
 @pytest.mark.parametrize("stage", ["mail", "rcpt1", "data"])
 @pytest.mark.parametrize(
     "error,fault",
     [
-        (ssl.SSLCertVerificationError("private"), Status.SYSTEMIC),
+        (ssl.SSLCertVerificationError("private"), Status.UNAVAILABLE),
+        (ssl.SSLError(1, "BAD_RECORD_MAC"), Status.UNAVAILABLE),
         (ssl.SSLEOFError("private"), Status.UNAVAILABLE),
         (ssl.SSLZeroReturnError("private"), Status.UNAVAILABLE),
         (ssl.SSLSyscallError("private"), Status.UNAVAILABLE),
@@ -437,10 +464,11 @@ def test_shared_fault_preserves_protocol_certainty_and_earlier_refusals(
         ssl.SSLZeroReturnError("private"),
         ssl.SSLSyscallError("private"),
         ssl.SSLCertVerificationError("private"),
+        ssl.SSLError(1, "WRONG_VERSION_NUMBER"),
     ],
 )
-def test_token_tls_wrappers_preserve_typed_root_fault(monkeypatch, error):
-    """Requests/urllib3 wrapper text is private and irrelevant to classification."""
+def test_every_tls_fault_of_the_token_request_is_an_outage(monkeypatch, error):
+    """However requests and urllib3 wrap it, no TLS fault halts sending (#4267)."""
     import requests
     from urllib3.exceptions import MaxRetryError, SSLError
 
@@ -449,11 +477,7 @@ def test_token_tls_wrappers_preserve_typed_root_fault(monkeypatch, error):
     )
     result, seen = delivery(monkeypatch, credential_error=wrapped)
     assert not seen
-    assert result.status is (
-        Status.SYSTEMIC
-        if isinstance(error, ssl.SSLCertVerificationError)
-        else Status.UNAVAILABLE
-    )
+    assert result.status is Status.UNAVAILABLE
 
 
 def test_unobserved_result_cannot_claim_a_recipient_refusal():
