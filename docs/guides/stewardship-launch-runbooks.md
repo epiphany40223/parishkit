@@ -904,6 +904,72 @@ Avoid replacing the Google Workspace or ParishSoft key while campaign mail is
 sending. The ParishSoft organization is chosen once, in setup, and cannot
 change; a new ParishSoft key must reach it.
 
+## Replacing the Google sign-in client
+
+For when the client or its secret was lost, deleted or seen by others. Only
+signing in to the Admin portal uses it: Families' codes and links and all email
+go on. This is done on the server, by its file; no page does it. *Not tried by
+hand.*
+
+Work in a root shell (`sudo -i`): `docker compose ls --all` shows the project
+and its Compose file, and `docker compose ...` below means
+`docker compose -f COMPOSE_FILE -p PROJECT`.
+
+1. On a server with the updater, see that no update runs:
+   `fuser -v /run/parishkit-server.lock` names no process.
+2. In Google, open the client and add a new secret, which works soonest. If
+   the client is gone, [make a new one](stewardship-google-setup.md#4-create-the-oauth-client):
+   the site takes a new client ID too, but Google may need from five minutes
+   to some hours before it works.
+3. Make the [two-field file](stewardship-google-setup.md#the-file-the-host-needs),
+   copy it to the server, go to its folder there (`cd`), and check it:
+   `jq keys google-oauth.json` must show `client_id` and `client_secret` and
+   nothing else.
+4. Keep the old file, with its owner and mode, and put the new one in place
+   (`RUNTIME_ROOT` is `/opt/parishkit`, unless yours differs, or the deployment
+   YAML names another path for the file):
+
+   ```sh
+   cp -p RUNTIME_ROOT/credentials/google_oauth/credential /root/google-oauth-old
+   install -o 10001 -g 10001 -m 0600 google-oauth.json RUNTIME_ROOT/credentials/google_oauth/credential
+   ```
+
+   Run the `cp` once only: repeated later, it would replace the old file's copy
+   with the new file. If it says that there is no old file, go on.
+5. `web` reads the file only when it starts, so make its container again. The
+   site is away for about a minute:
+
+   ```sh
+   docker compose ... up --detach --wait --no-deps --force-recreate web
+   ```
+
+   If it doesn't become healthy, the site is closed for Families too. Read
+   `docker compose ... logs --tail 50 web`: most likely the new file has another
+   form, owner or mode. Then put the old file back, and give the command above
+   again, which opens the site:
+
+   ```sh
+   cp -p /root/google-oauth-old RUNTIME_ROOT/credentials/google_oauth/credential
+   ```
+
+   Correct the new file, and repeat from the `install` in step 4.
+6. Check it:
+
+   ```sh
+   docker compose ... exec -T web pk-stewardship smoke --config RUNTIME_ROOT/config/services/web.yaml --target google_oauth
+   ```
+
+   It must print `"credential": "valid"`, and a `redirect_uri` that is exactly
+   the one at the client in Google. This does not ask Google, so also sign in,
+   in a private window. If Google refuses the redirect address or doesn't know
+   the client, compare both, and wait if they are new.
+7. Once you can sign in, delete the old secret at Google, and both copies on
+   the server: `rm /root/google-oauth-old google-oauth.json`.
+
+Whoever is signed in stays signed in. The site's HTTPS certificate has nothing
+to do with this file. A restore brings back the backup's file: then do this
+again.
+
 ## Pausing and resuming delivery
 
 Pausing holds all unsent live mail, Family messages, submission receipts and
@@ -1211,8 +1277,8 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      with step 4.
 3. If the site opens, sign in and open **System health**. **Version and
    services** and **Mail** name what is not running, and the first says when
-   the disk is nearly full: then free some space on the server at once, before
-   you restart anything. If Mail says **Halted**,
+   the disk is nearly full: then [free some space](#when-the-servers-disk-is-full)
+   at once, before you restart anything. If Mail says **Halted**,
    do not restart anything: follow
    [mail-provider outage](#mail-provider-outage), where step 5 has an
    Administrator clear the halt. A restart of `mail-dispatch` lifts it
@@ -1231,7 +1297,8 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      you look, read why first, with
      `docker compose -f COMPOSE_FILE -p PROJECT logs --since 1h SERVICE`.
      Starting it again does not help.
-   - `df -h` shows whether a disk is full. Free some space before you restart
+   - `df -h` shows whether a disk is full. If so,
+     [free some space](#when-the-servers-disk-is-full) before you restart
      anything.
    - Unless an update is running or did not finish (step 2), start a container
      that stopped with
@@ -1246,6 +1313,15 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      mail if the site does not open.
 5. Emails and tasks that were due go on by themselves once the services run.
    Check on the campaign's send progress that they do.
+
+### When the server's disk is full
+
+1. Move large files that aren't ParishKit's to another place, or enlarge the
+   disk. Delete nothing under the runtime root (`/opt/parishkit`, unless yours
+   differs), above all no backup set. Never run a `docker ... prune`: it can
+   remove the release you may have to go back to.
+2. `df -h` must show free space again. Only then start what stopped, as step 4
+   above says, or go on with the update that failed.
 
 ## Certificate expiry
 
@@ -1395,9 +1471,14 @@ are still skipped when sent.
 | Situation | Where |
 | --- | --- |
 | Install, upgrade, roll back | [Deployment runbook](stewardship-deployment-runbook.md) ([scripted](stewardship-deployment-runbook.md#scripted-upgrade)) |
-| Nightly backup, off-host copy, restore drill, real restore | [Backup runbook](stewardship-backup-runbook.md) |
+| Update, or an update that failed or stopped, on a server with the updater | [Deployment runbook](stewardship-deployment-runbook.md#on-a-server-with-the-updater) |
+| Change a setting in the deployment YAML | [Deployment runbook](stewardship-deployment-runbook.md#changing-a-setting-without-an-update) |
+| The server's disk is full | [Above](#when-the-servers-disk-is-full) |
+| An Administrator can't sign in to the Admin portal | [Runtime guide](stewardship-runtime.md#when-no-administrator-can-sign-in) |
+| Nightly backup, off-host copy, restore drill, real restore | [Backup runbook](stewardship-backup-runbook.md) ([getting the restore script](stewardship-backup-runbook.md#getting-pk-restore)) |
 | Check a credential against its provider | [Smoke tools guide](stewardship-smoke-tools.md) |
 | Replace a provider credential | [Above](#replacing-a-provider-credential); design in the [credential installer guide](stewardship-credential-installers.md) |
+| Replace the Google sign-in client | [Above](#replacing-the-google-sign-in-client) |
 | Restart the host while a campaign is open | [Above](#restarting-the-host) |
 | Alert routing and windows | [Operational alerts guide](stewardship-operational-alerts.md) |
 | Measure the launch send | [Above](#measuring-the-launch-send), with the [mail send report](stewardship-mail-send-report.md) |

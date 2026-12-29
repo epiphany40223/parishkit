@@ -136,6 +136,12 @@ and `retarget-image` refuses a change of it. A release before this one still
 compares `admin_starts` too: before a rollback, take the line out; before a
 restore to such a release, put back the number that the set's record holds.
 
+An update to the release that already runs does nothing, so an edited setting
+waits for the next release. An update also carries over a send batch or an
+export window that is not the default, and then ignores the YAML's. To change
+one of these three at once, see
+[Changing a setting without an update](../guides/stewardship-deployment-runbook.md#changing-a-setting-without-an-update).
+
 ### Paths
 
 `paths.root` defaults through the shared runtime helper to `/opt/parishkit`;

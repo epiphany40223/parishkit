@@ -64,10 +64,11 @@ which must print `ok`.
 
 No other script reads that setting. `pk-admin`, `pk-inspect` and
 `pk-restore` run on the server itself and call `docker` as whoever runs
-them: start `pk-restore` with `sudo`, as the backup runbook does;
-`pk-inspect` may be started with `sudo` too; `pk-admin` keeps its session
-files under your own login, so that login needs Docker without `sudo`. The
-upgrade script has its own setting,
+them: start `pk-restore` with `sudo`, as the backup runbook does, which also
+says [how to get it](stewardship-backup-runbook.md#getting-pk-restore) without
+a checkout; `pk-inspect` may be started with `sudo` too; `pk-admin` keeps its
+session files under your own login, so that login needs Docker without
+`sudo`. The upgrade script has its own setting,
 [`STEWARDSHIP_HOST_SUDO`](stewardship-deployment-runbook.md#scripted-upgrade),
 since it runs its whole host half through `sudo`, and
 `tools/stewardship-dev-deploy.sh` has none: its login must be able to use
