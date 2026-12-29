@@ -3935,9 +3935,10 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
         assert required[0] == "validate"
         assert {evidence.job_product(job) for job in required[1:]} == {product}
     assert evidence.job_product("sync-tests") == "sync"
-    assert evidence.job_product("stewardship-browser-engine (firefox:1/4)") == (
-        "stewardship"
-    )
+    # One partition to a job, and two side by side (#4235).
+    for runs in ("webkit:1/8", "firefox:1/8 firefox:8/8"):
+        job = f"stewardship-browser-engine ({runs})"
+        assert evidence.job_product(job) == "stewardship"
     # A job CI_JOBS does not know, even one named like a product's, is shared.
     assert evidence.job_product("sync-lint") is None
 

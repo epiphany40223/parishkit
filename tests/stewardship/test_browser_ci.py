@@ -37,6 +37,7 @@ from parishkit.stewardship.quality_sharding import (
     browser_partition,
     parse_browser_partition,
     parse_browser_runs,
+    side_by_side,
 )
 
 from .test_quality_paths import GATES, assert_gate_truth_table
@@ -699,9 +700,7 @@ def test_a_pull_request_tests_chromium_unless_labelled():
     assert browser_jobs("pull_request") == BROWSER_PR_JOBS
     assert browser_job_engines(BROWSER_PR_JOBS) == ("chromium",)
     assert browser_jobs("pull_request", all_engines=True) == BROWSER_JOBS
-    # Fewer jobs than the paired ones a full run spends on Chromium.
-    paired = [job for job in BROWSER_JOBS if "chromium:" in job]
-    assert len(BROWSER_PR_JOBS) < len(paired)
+    assert len(BROWSER_PR_JOBS) < len(BROWSER_JOBS)
 
 
 @pytest.mark.parametrize(
@@ -1251,9 +1250,14 @@ def test_partition_limit_reserves_later_shares(remaining, later, count, expected
 
 @pytest.mark.parametrize("job", BROWSER_JOBS + BROWSER_PR_JOBS)
 def test_webkit_runs_last_in_its_job(job):
-    """WebKit, the slowest engine, inherits what the faster partition leaves."""
-    engines = [engine for engine, _, _ in parse_browser_runs(job)]
-    assert "webkit" not in engines[:-1]
+    """WebKit, the slowest engine, inherits what the faster partition leaves.
+
+    That is so where a job runs its partitions in turn; side by side, none
+    waits for another (#4235).
+    """
+    runs = parse_browser_runs(job)
+    engines = [engine for engine, _, _ in runs]
+    assert side_by_side(runs) or "webkit" not in engines[:-1]
 
 
 def run_job_timed(monkeypatch, seconds):

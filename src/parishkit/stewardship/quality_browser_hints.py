@@ -15,10 +15,10 @@ requests' Chromium-only BROWSER_PR_JOBS (#2788), on the same tests: each
 partition's estimate beside the seconds its tests actually took, and each
 job's total (its longest partition, where they run side by side, #4090) as a
 share of quality_browser.JOB_SECONDS. Jobs of an engine the logs do not hold,
-as in a pull request's run, are left out. Fit the hints to full runs only: a
-pull request's tests share their runner with other partitions. Paste the fit
-first, then rerun to replay it. Hints only place whole files; they never select
-tests.
+as in a pull request's run, are left out. Fit the hints to full runs only: they
+hold every engine, and all of one engine's partitions share a runner in the same
+way, or not at all (#4235). Paste the fit first, then rerun to replay it. Hints
+only place whole files; they never select tests.
 """
 
 import argparse

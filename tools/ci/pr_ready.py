@@ -213,7 +213,8 @@ SHADOW_LINES = (
 )
 # The help-check job's line (#3017): its verdict and the topics it names.
 HELP_LINE = re.compile(r"^\S+ CI_HELP_CHECK (.*?)\s*$")
-# "(firefox:1/4)" in Stewardship's browser job names, "(webkit, 1/3)" in Sync's.
+# "(webkit:1/8)" or "(firefox:1/8 firefox:8/8)" in Stewardship's browser job
+# names, "(webkit, 1/3)" in Sync's.
 ENGINE_IN_NAME = re.compile(r"(\w+)(?::|, )\d+/\d+")
 # Exit statuses (2 is argparse's usage error, and also a gh or git error).
 EXIT = {"READY": 0, "NOT READY": 1, "WAIT": 3}
