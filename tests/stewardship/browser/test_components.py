@@ -1023,7 +1023,7 @@ def test_family_page_without_javascript_explains_it(browser_engine, component_or
         page = context.new_page()
         page.goto(component_origin + "/family")
         visible(page.locator("noscript"))
-        assert "enable JavaScript" in page.locator("noscript").inner_text()
+        assert "needs JavaScript" in page.locator("noscript").inner_text()
     finally:
         context.close()
 

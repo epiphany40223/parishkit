@@ -493,6 +493,21 @@ def test_the_signed_in_portal_unavailable_page(kind, line):
     assert 'action="/admin/logout"' in content
 
 
+def test_a_family_during_a_restore_review_is_promised_nothing():
+    """Plain words, and not that submitted answers are safe: those sent after
+    the backup may be missing (#4293)."""
+    from parishkit.stewardship.accounts.access_gate import status_page
+
+    response = status_page(RequestFactory().get("/", **PAGE), kind="maintenance")
+    body = response.content.decode()
+    assert response.status_code == 503
+    # Not "today": a review can last until the next day.
+    assert (
+        "<p>The parish is working on this site. Please try again later.</p>"
+    ) in body
+    assert "maintenance" not in body and "safe" not in body
+
+
 def test_an_administrators_post_during_a_review_is_told_where_to_go():
     """The gate still refuses it with a 503, but says the Restore review comes
     first and links to it (#3961); Staff, Ministry leaders and Families keep
