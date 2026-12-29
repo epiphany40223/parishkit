@@ -103,28 +103,41 @@
     "--paper": "--surface", "--ink": "--text", "--muted": "--text-muted", "--border": "--border",
     "--control-border": "--border-control", "--accent": "--accent",
   };
-  const probe = (root, name, colourScheme) => {
-    const span = document.createElement("span");
-    span.hidden = true;
-    span.style.colorScheme = colourScheme;
-    span.style.color = `var(${name})`;
-    root.append(span);
+  const hexOf = (span) => {
     const channels = (getComputedStyle(span).color.match(/[\d.]+/g) || []).slice(0, 3);
-    span.remove();
     if (channels.length < 3) return "";
     return `#${channels.map((part) => Math.round(Number(part)).toString(16).padStart(2, "0")).join("")}`;
   };
-  // A portal token's value in the page's scheme and in light, on a
-  // converted page. Its recorded values stand in when it has no family
-  // token, or the family token cannot be read (renamed, say), so a chart
-  // never draws in an empty colour.
-  const familyValues = (root, name) => {
-    const own = FAMILY[name];
-    const [light, dark] = PORTAL[name];
-    return [
-      (own && probe(root, own, "")) || hex6(scheme() === "dark" ? dark : light),
-      (own && probe(root, own, "light")) || hex6(light),
-    ];
+  // Each portal token's value at ``root`` in the page's scheme and in
+  // light, on a converted page. Its recorded values stand in when it has no
+  // family token, or the family token cannot be read (renamed, say), so a
+  // chart never draws in an empty colour. The probes go in and out of the
+  // page together: each change makes the browser work out the page's styles
+  // again, and one for every colour a specification names kept Campaign
+  // comparison busy for seconds (#4256).
+  const familyValues = (root) => {
+    const probes = document.createElement("span");
+    probes.hidden = true;
+    const probe = (own, colourScheme) => {
+      const span = document.createElement("span");
+      span.style.colorScheme = colourScheme;
+      span.style.color = own ? `var(${own})` : "";
+      probes.append(span);
+      return span;
+    };
+    const pairs = Object.keys(PORTAL).map((name) => (
+      [name, probe(FAMILY[name], ""), probe(FAMILY[name], "light")]));
+    root.append(probes);
+    const values = new Map(pairs.map(([name, here, inLight]) => {
+      const [light, dark] = PORTAL[name];
+      const read = (span) => FAMILY[name] && hexOf(span);
+      return [name, [
+        read(here) || hex6(scheme() === "dark" ? dark : light),
+        read(inLight) || hex6(light),
+      ]];
+    }));
+    probes.remove();
+    return values;
   };
   // ``spec`` with each token colour in its value at ``root``, and the
   // Vega-Lite config that draws the chart's own furniture (background,
@@ -137,11 +150,15 @@
     const style = getComputedStyle(root);
     const known = tokenNames();
     const print = { colours: new Map(), paper: lights.get("--paper") };
+    let family = null;
     const token = (name) => {
       let value = style.getPropertyValue(name).trim();
       let light = lights.get(name);
       // Undeclared, or a family light-dark() value: a converted page.
-      if (!HEX.test(value) && PORTAL[name]) [value, light] = familyValues(root, name);
+      if (!HEX.test(value) && PORTAL[name]) {
+        family ||= familyValues(root);
+        [value, light] = family.get(name);
+      }
       if (HEX.test(value) && light) print.colours.set(hex6(value), light);
       return value;
     };

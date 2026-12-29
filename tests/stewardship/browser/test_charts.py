@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from .chart_components import HOSTILE_NAME
+from .comparison_components import PAGE as COMPARISON
 from .waits import eventually, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -137,6 +138,41 @@ def test_charts_render_under_the_csp_without_a_single_violation(
     (violation,) = page.evaluate("window.__cspViolations")
     assert violation.startswith("script-src")
     assert page.evaluate("window.__inlineRan") is None
+
+
+# Counts how often chart-v1.js puts its hidden colour probes into each
+# chart's figure. A record keeps the nodes it added after they are removed.
+PROBES = """(() => {
+  const counts = window.__probes = {};
+  new MutationObserver((records) => records.forEach(({target, addedNodes}) => {
+    if (!target.matches?.("[data-chart]")) return;
+    const probe = (node) => node.localName === "span" && node.hidden;
+    if (![...addedNodes].some(probe)) return;
+    counts[target.dataset.chart] = (counts[target.dataset.chart] || 0) + 1;
+  })).observe(document, {childList: true, subtree: true});
+})()"""
+
+
+@pytest.mark.parametrize(("path", "charts"), [("/charts", 2), (COMPARISON, 9)])
+def test_a_chart_reads_its_colours_in_one_go(page, component_origin, path, charts):
+    """A chart changes the page once to read its colours, however many
+    colours its specification names and however often (#4256).
+
+    Each change makes the browser work out the page's styles again. One for
+    every occurrence of a colour kept Campaign comparison's browser busy for
+    seconds, on load and after Compare on day. Counted, not timed, so a slow
+    machine changes nothing.
+    """
+    from playwright.sync_api import expect
+
+    page.add_init_script(PROBES)
+    page.goto(component_origin + path)
+    expect(page.locator("[data-chart][data-chart-state=rendered]")).to_have_count(
+        charts
+    )
+    probes = page.evaluate("window.__probes")
+    assert len(probes) == charts
+    assert set(probes.values()) == {1}, probes
 
 
 def test_markup_in_a_send_name_stays_text(page, component_origin):
