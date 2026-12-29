@@ -2449,6 +2449,52 @@ def test_the_preview_lists_example_families_under_each_failing_count():
     assert "deleted when the change is accepted" in region
 
 
+@pytest.mark.parametrize(
+    "failed, said",
+    [
+        ({"roster"}, True),
+        *(({"roster", other}, False) for other in ("family", "member", "ministry")),
+        ({"roster", "valid_email_contacts"}, False),
+        ({"family"}, False),
+    ],
+)
+def test_memberships_alone_get_a_sentence_on_what_to_compare(failed, said):
+    """The day after many memberships end, only their count falls too far (#4239).
+    The sentence sends the reader to the end dates first, since a real loss looks
+    the same, and leaves the tick box empty and required."""
+    preview = AcceptPreview(
+        token="signed-binding",
+        attempt_id=uuid4(),
+        refused_at=NOW,
+        counts=tuple(
+            DropCount(
+                measure, 1600, 900 if measure in failed else 1600, 25, measure in failed
+            )
+            for measure in (
+                "family",
+                "member",
+                "ministry",
+                "roster",
+                "valid_email_contacts",
+            )
+        ),
+    )
+    region = section(accept_page(accept={"preview": preview}), 'id="accept-change"')
+    assert ("data-accept-memberships" in region) is said
+    assert ("compare the missing ones with their end dates" in region) is said
+    assert ("the After count is about what should be left" in region) is said
+    unknown = replace(
+        preview, counts=(replace(preview.counts[0], before=None), *preview.counts[1:])
+    )
+    assert not unknown.only_memberships
+    [box] = re.findall(r'<input type="checkbox"[^>]*>', region)
+    attributes = re.sub(r'"[^"]*"', "", box).strip("<>").split()
+    assert "required" in attributes and "checked" not in attributes
+    assert "is expected" not in region
+    # The sentence names the count as the table does.
+    assert "Ministry roster entries</th>" in region
+
+
 def test_the_examples_help_shows_only_when_a_failing_count_gets_examples():
     """A refusal whose only failing count is a ministry count lists no
     examples, so the page does not explain them."""

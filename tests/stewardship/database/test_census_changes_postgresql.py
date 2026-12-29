@@ -18,6 +18,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.census_changes import CensusQuery, census_changes
 from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
+from parishkit.stewardship.web.dates import format_instant, parish_zone
 
 from ..policy_factory import address as rule_address
 from ..spreadsheet_rows import assert_same_rows
@@ -238,6 +239,7 @@ def test_native_page_and_downloads(response_service, google, settings):
             "Report",
             "Parish",
             "Campaign",
+            "ParishSoft data as of",
             "Downloaded at",
             "Display time zone",
             "Changes in this file",
@@ -248,6 +250,12 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert values["Parish"] == parish_name()
         assert values["Campaign"] == harness.campaign.active_configuration.name
         assert isinstance(values["Downloaded at"], datetime)
+        assert isinstance(values["ParishSoft data as of"], datetime)
+        # The request lends the parish's zone to the printed footer (#4239).
+        zone = parish_zone()
+        [stamp] = {sheet.oddFooter.left.text for sheet in book}
+        made = book.properties.created.replace(tzinfo=UTC)
+        assert stamp == f"Downloaded {format_instant(made, zone)}"
         assert values["Display time zone"] == "UTC"
         assert values["Changes in this file"] == str(len(table) - 1)
         # The export row posts the browser's zone unasked (#1679); the file

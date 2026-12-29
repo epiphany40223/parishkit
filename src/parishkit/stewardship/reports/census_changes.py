@@ -88,6 +88,7 @@ from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
 from . import testing_files
+from .file_data_age import data_details, data_lines
 from .response_metrics import answers_read
 
 # Plain labels for "What changed", from the census forms' own field labels.
@@ -1584,11 +1585,14 @@ def census_csv(result, zone, *, testing=False):
     return buffer.getvalue()
 
 
-def report_information(count, zone, *, parish, campaign, as_of, testing=False):
+def report_information(
+    count, zone, *, parish, campaign, as_of, data_as_of=None, testing=False
+):
     """The XLSX "Report information" rows: what the PDF's page frame states.
 
-    The parish and campaign, the download time ``as_of`` in ``zone`` (a
-    native date-time cell), the row count and the privacy line, labeled as
+    The parish and campaign, the time of the ParishSoft data ``data_as_of``
+    and the download time ``as_of`` in ``zone`` (native date-time cells), the
+    row count and the privacy line, labeled as
     the Limitations download labels them (#926). Like the PDF, it does not
     list the filters. The CSV holds only the table (#966).
     """
@@ -1596,6 +1600,7 @@ def report_information(count, zone, *, parish, campaign, as_of, testing=False):
         ("Report", TITLE),
         ("Parish", parish),
         ("Campaign", campaign),
+        *data_details(data_as_of, zone),
         ("Downloaded at", as_of.astimezone(zone)),
         ("Display time zone", zone.key),
         ("Changes in this file", f"{count:,}"),
@@ -1604,7 +1609,9 @@ def report_information(count, zone, *, parish, campaign, as_of, testing=False):
     )
 
 
-def census_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
+def census_xlsx(
+    result, zone, *, parish, campaign, as_of, data_as_of=None, testing=False
+):
     """A sheet of the filtered rows, then report information.
 
     Text is literal and the two times are date cells.
@@ -1627,22 +1634,25 @@ def census_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
             parish=parish,
             campaign=campaign,
             as_of=as_of,
+            data_as_of=data_as_of,
             testing=testing,
         ),
         created=as_of,
     )
 
 
-def census_pdf(result, zone, *, parish, campaign, as_of, testing=False):
+def census_pdf(
+    result, zone, *, parish, campaign, as_of, data_as_of=None, testing=False
+):
     """The filtered rows as one record card for each change (``pdf_design``).
 
     A card holds ``HEADINGS`` over ``export_rows``: the CSV's and XLSX's
     columns and values, so the three files never disagree (#966); only the
     Submitted and Recorded at times read in the parish's compact date format.
     The page frame names the parish and campaign, the download time
-    ``as_of`` in ``zone`` and the row count; values are drawn in full. The
-    caller lends the parish's date format (``dates.using``) for the header's
-    time.
+    ``as_of`` in ``zone``, the row count and the ParishSoft data's time
+    ``data_as_of``; values are drawn in full. The caller lends
+    the parish's date format (``dates.using``) for the header's times.
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
@@ -1651,7 +1661,10 @@ def census_pdf(result, zone, *, parish, campaign, as_of, testing=False):
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(f"{count:,} {'change' if count == 1 else 'changes'} in this file.",),
+        details=(
+            f"{count:,} {'change' if count == 1 else 'changes'} in this file.",
+            *data_lines(data_as_of, zone),
+        ),
         notice=PRIVACY,
         note=testing_files.note(testing),
     )

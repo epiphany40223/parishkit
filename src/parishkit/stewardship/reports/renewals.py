@@ -125,6 +125,7 @@ from parishkit.stewardship.workflows.models import (
 from parishkit.stewardship.workflows.review import placement
 
 from . import testing_files
+from .file_data_age import data_details, data_lines
 from .ministry_worklist import asked_again
 
 TO_RENEW, RENEWED, NO_END_DATE = "to_renew", "renewed", "no_end_date"
@@ -898,8 +899,8 @@ def read_rows(campaign_id, scope):
     Runs inside the caller's campaign read guard. Returns ``(rows,
     ministries, as_of)``: the rows, the campaign's Ministries and any other
     a row has as ``(DUID, name)`` pairs in name order, for the Ministry
-    filter, and when the current ParishSoft data was promoted (None before
-    the first load).
+    filter, and when the refresh behind the current ParishSoft data started,
+    as on Home (None before the first load).
     """
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
@@ -909,7 +910,7 @@ def read_rows(campaign_id, scope):
     current = current_snapshot()
     if current is None:
         return [], [], None
-    as_of, cursor = SourceSnapshot.objects.values_list("promoted_at", "cursor").get(
+    as_of, cursor = SourceSnapshot.objects.values_list("started_at", "cursor").get(
         pk=current
     )
     if not selected:
@@ -1073,8 +1074,13 @@ def summary_line(rows):
     return f"{count:,} {'membership' if count == 1 else 'memberships'} in this file."
 
 
-def renewals_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False):
-    """The rows as one styled sheet, then the "Report information" sheet."""
+def renewals_xlsx(
+    rows, zone, *, parish, campaign, as_of, filters, data_as_of=None, testing=False
+):
+    """The rows as one styled sheet, then the "Report information" sheet.
+
+    ``as_of`` is the download time and ``data_as_of`` the ParishSoft data's.
+    """
     from .xlsx_design import table_workbook
 
     return table_workbook(
@@ -1086,6 +1092,7 @@ def renewals_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False
             ("Report", TITLE),
             ("Parish", parish),
             ("Campaign", campaign),
+            *data_details(data_as_of, zone),
             ("Downloaded at", as_of.astimezone(zone)),
             ("Display time zone", zone.key),
             ("Filters", filters),
@@ -1097,7 +1104,9 @@ def renewals_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False
     )
 
 
-def renewals_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
+def renewals_pdf(
+    rows, zone, *, parish, campaign, as_of, filters, data_as_of=None, testing=False
+):
     """The rows as the shared framed zebra table (``pdf_design``).
 
     The same cells as the CSV and XLSX (#966), the times and dates in the
@@ -1109,7 +1118,7 @@ def renewals_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False)
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(f"{summary_line(rows)} {filters}",),
+        details=(f"{summary_line(rows)} {filters}", *data_lines(data_as_of, zone)),
         notice=PRIVACY,
         note=testing_files.note(testing),
     )

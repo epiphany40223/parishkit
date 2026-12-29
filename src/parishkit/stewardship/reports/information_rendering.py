@@ -228,7 +228,7 @@ def information_xlsx(document, output):
             xlsx_cell(metadata, index, 1, key)
             xlsx_cell(metadata, index, 2, value)
         style_information(metadata, title=document.title)
-        describe(book, document.title, created=document.requested_at)
+        describe(book, document.title, created=document.requested_at, made="Requested")
         book.save(output)
     finally:
         book.close()

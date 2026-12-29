@@ -11,7 +11,8 @@ style what is there:
   header and numbers the pages.
 - ``style_details`` gives label/value blocks (the "Report information" sheet,
   a Ministry's details above its table) one label style.
-- ``describe`` names the report in the workbook's document properties.
+- ``describe`` names the report in the workbook's document properties, and
+  dates every sheet's printed footer.
 
 Colors are the Admin portal's (``design_tokens``), in the current palette
 (#3012); banding is a conditional format, so no cell gains a formula or a
@@ -29,6 +30,7 @@ from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.design_tokens import TEAL, current_palette, hex6
 
 from .information_rendering import visible_text, xlsx_cell
@@ -258,7 +260,7 @@ def _print_setup(sheet, title, *, landscape=True):
     sheet.oddFooter.center.text = "Page &P of &N"
 
 
-def describe(book, title, *, created=None):
+def describe(book, title, *, created=None, made="Downloaded"):
     """Name the report in ``book``'s document properties (#926).
 
     Excel's File > Info and file browsers show these; without them every
@@ -266,6 +268,11 @@ def describe(book, title, *, created=None):
     the report's request or download time, so a retried rendering of one
     request states the same creation time, as a PDF's CreationDate does.
     openpyxl itself stamps Modified with the time the file is saved.
+
+    That time is also in every sheet's printed footer, after ``made`` ("Requested"
+    for a report whose details give its request time): a printed table says
+    how old it is without its "Report information" sheet (#4239). It is in the
+    parish's zone (``dates.lent_zone``), since paper passes from hand to hand.
     """
     properties = book.properties
     # A parish-configured label can hold characters XML cannot store.
@@ -274,6 +281,9 @@ def describe(book, title, *, created=None):
     if created is not None:
         # The file stores a UTC time; openpyxl wants it without a zone.
         properties.created = created.astimezone(UTC).replace(tzinfo=None)
+        stamp = f"{made} {dates.format_instant(created, dates.lent_zone())}"
+        for sheet in book.worksheets:
+            sheet.oddFooter.left.text = stamp
 
 
 def table_workbook(

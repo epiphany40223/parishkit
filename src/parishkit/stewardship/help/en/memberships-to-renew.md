@@ -40,7 +40,9 @@ memberships have no end date, nearly every row says **No end date**.
   later one, so renewing either role counts.
 - A Family that answers after a membership's end date has passed has no row
   for it: the form no longer showed it. Asking to join again is on
-  [Ministry requests](page:ministry_report).
+  [Ministry requests](page:ministry_report). So a new answer after the end date
+  also takes off this list what the Family kept before and nobody has renewed:
+  renew that first.
 - A confirmed leave is the exception: if ParishSoft has the Member in the
   Ministry again, it is at **Leave to review**. It has no row if the Family asked
   to join again, unless you ignored that or edited it into another Ministry.
@@ -49,12 +51,21 @@ memberships have no end date, nearly every row says **No end date**.
 
 1. Leave **Status** on **To renew**. To work one Ministry at a time, choose
    it in **Ministry**, and choose **Apply filters**.
-2. In ParishSoft, set the new end date for each row, or add a new row that
-   starts when the old one ends.
+2. In ParishSoft, change the end date of the membership that is there, for each
+   row.
 3. After the next refresh, those rows move to **Renewed**.
 
-A Family's rows are together, so you can do a Family at a time. To keep a
-copy to work from, download the list as CSV, XLSX or PDF.
+Add a second membership, starting when the old one ends, only if ParishSoft
+doesn't let you change the date. With many second ones, the number of memberships
+falls sharply when the old ones end, and the site may
+[refuse the refresh](help:memberships-to-renew#gone).
+
+If several people renew, give each their own Ministries. A row can't be marked as
+typed: it stays at **To renew** until the next refresh, and somebody else could
+type it again.
+
+A Family's rows are together, so you can do a Family at a time. You can also
+[work from a downloaded list](help:review-lists#paper).
 
 If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
 the filters.
@@ -154,6 +165,15 @@ ParishSoft stops sending a membership once its end date has passed. Its row
 stays at **To renew**, and its end date says **Not in ParishSoft**. Renew it
 in ParishSoft as usual. If you ended it on purpose, the row stays at **To
 renew**: you can leave it.
+
+If many memberships end on one day, the refresh of the next day may be refused.
+This list then keeps the old end dates, and what you type isn't shown as
+**Renewed**, until an Administrator has checked and accepted it.
+
+> **Ask IT:** Each day's refresh, often during the night, gives this list a new
+> time, shown above it. If a refresh was due since and the time is still the old
+> one, ask an Administrator to look at it. They can follow
+> [Many memberships end on one day](help:system-health#memberships-end).
 
 ## In Testing mode {#testing}
 

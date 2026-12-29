@@ -17142,7 +17142,14 @@ that a mistake in ParishSoft should be fixed there, followed by **Refresh
 now**. Under each failing count it lists the example Families (name and
 Family DUID), or says none are available for a failing Family, Member
 or contact count; what they are and when they are deleted is in an "i"
-toggletip. Only Administrators see them, since only they may open the
+toggletip. When the Ministry roster entries alone fell too far, a sentence under
+the counts says to compare the missing ones with their end dates in ParishSoft
+first, and to accept once only if those dates have just passed and the After
+count is about what should be left. A real loss can fall on the day many
+memberships end, and only the After count then shows it, so the sentence
+never says that the fall is expected. When Families, Members, addresses or
+another count fell too far as well, or a count has no Before, it isn't drawn
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Only Administrators see the examples, since only they may open the
 page. The examples are part of the preview, drawn with it, so nothing
 appears or moves after it.
 Example names never appear in a log line, an audit context, the refusal's

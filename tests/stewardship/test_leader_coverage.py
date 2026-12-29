@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from django.db import DatabaseError
+from django.template.loader import render_to_string
 
 from parishkit.stewardship.reports import leader_coverage
 from parishkit.stewardship.reports.leader_coverage import (
@@ -48,6 +49,25 @@ def test_each_count_gives_its_state(counts, state, word, working):
         "state": state,
         "signed_in": (counts or {}).get("signed_in", 0),
     }
+
+
+@pytest.mark.parametrize(
+    "counts, look, icon",
+    [
+        (None, "neutral", "#i-minus"),
+        ({"leaders": 1}, "warning", "level-icon-warning"),
+        ({"leaders": 1, "users": 1}, "warning", "level-icon-warning"),
+        ({"leaders": 1, "users": 1, "signed_in": 1}, "working", "level-icon-ok"),
+    ],
+)
+def test_only_what_somebody_can_act_on_is_a_warning(counts, look, icon):
+    """No leader is a plain fact (#4239); each look has its own icon (UI-R-022)."""
+    status = leader_status(counts)
+    assert status.look == look
+    html = render_to_string("stewardship/leader-status.html", {"status": status})
+    assert f'class="leader-status status-{look}"' in html
+    assert icon in html and html.count("<svg") == html.count('aria-hidden="true"') == 1
+    assert f'<span class="status-word">{status.word}</span>' in html
 
 
 class _Cursor:

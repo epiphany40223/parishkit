@@ -20,6 +20,7 @@ import re
 from codecs import BOM_UTF8
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC
 from functools import partial
 from pathlib import Path
 from uuid import uuid4
@@ -92,6 +93,7 @@ from parishkit.stewardship.reports.testing_files import (
     unfinished_exports,
 )
 from parishkit.stewardship.responses.models import AdditionalInformationItem
+from parishkit.stewardship.web.dates import format_instant, parish_zone
 
 from ..family_pages_cases import asked, tick
 from ..policy_factory import address
@@ -412,6 +414,11 @@ def test_stored_exports_hold_the_rehearsal_and_say_so(
                 for cell in row
             ]
             text = "\n".join(cells)
+            # The worker lends the parish's zone to the printed footer (#4239).
+            created = book.properties.created.replace(tzinfo=UTC)
+            stamp = format_instant(created, parish_zone())
+            assert parish_zone() != "UTC"
+            assert all(sheet.oddFooter.left.text.endswith(stamp) for sheet in book)
             assert NOTE in [
                 row[1].value for row in book["Report information"].iter_rows()
             ]

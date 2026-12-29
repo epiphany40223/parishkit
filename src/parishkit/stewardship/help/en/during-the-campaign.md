@@ -180,6 +180,9 @@ Decide what Families sent, daily or weekly. Start with
 
 ## Help Ministry leaders {#leaders}
 
+If your parish names no Ministry leaders in ParishSoft, skip this: Staff or an
+Administrator decides every request.
+
 Ministry leaders decide the requests for their own Ministries. Staff can
 decide any of them. Leaders can read
 [For Ministry leaders](help:for-ministry-leaders).

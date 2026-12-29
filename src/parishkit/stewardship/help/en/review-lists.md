@@ -104,3 +104,25 @@ difference.
 
 Opening a list and each download are
 [recorded](help:questions#recorded).
+
+## Work from a downloaded list {#paper}
+
+A file, or a printed list, stays as it was when you downloaded it. It doesn't
+show what somebody decided, undid or typed since.
+
+1. Download a new list each day, with only what is still to type. On
+   [Ministry requests](page:ministry_report), set **Stage** to **To enter by
+   hand** first. A PDF and a printed spreadsheet say on each page when they were
+   made.
+2. Give each person a part of their own, such as their own Ministries.
+3. Look each line up on the site before you type it. If it isn't at **To enter by
+   hand** any more, somebody changed it: ask before you type.
+4. Type it into ParishSoft, and choose **Entered by hand** on its row the same
+   day.
+5. Destroy the printed list when the day's work is done. It holds personal
+   details.
+
+[Memberships to renew](page:memberships_to_renew) has no such mark: the next
+refresh shows what was renewed. Its XLSX and PDF files, and those of
+[Census changes](page:census_changes), say “ParishSoft data as of”. What was
+typed after that time isn't in them.

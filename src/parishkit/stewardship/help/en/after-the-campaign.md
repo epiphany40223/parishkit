@@ -15,6 +15,9 @@ The campaign closes by itself when its last day ends. Take these steps in
 order. If your Ministry memberships end each year, renew them before their end
 date, the leaders' own first: don't wait for the reviews, or even the close.
 
+If your parish names no Ministry leaders in ParishSoft, skip what this page says
+about them. Staff or an Administrator decides every request.
+
 ## Renew the Ministry leaders' memberships {#leaders}
 
 Once a membership's end date passes, ParishSoft stops sending it, and a leader
@@ -59,12 +62,19 @@ beside the Family's code on
 and the Family gets its usual receipt unless mail is paused. Enter answers
 before memberships end: the form doesn't show one that has ended.
 
+After the end date, renew that Family's memberships first: a new answer takes
+those nobody has renewed off
+[Memberships to renew](help:memberships-to-renew#which).
+
 ## Renew the other memberships {#renew}
 
 Renew those on [Memberships to renew](page:memberships_to_renew) before their
 end date. After the next full refresh they say **Renewed**. A leader renewed
 before their Family answered stays at **To renew**: leave that row. Decide those
 at **Leave to review** too.
+
+If many memberships end on one day, the refresh of the next day may be
+[refused until an Administrator accepts it](help:memberships-to-renew#gone).
 
 The list leaves out Families that didn't answer, Ministries the campaign
 didn't ask about and [roles that don't count](help:memberships-to-renew#which).
@@ -79,7 +89,8 @@ Decide everything still waiting, as you did
 [during the campaign](help:during-the-campaign#review). Then enter the last
 accepted changes in ParishSoft. While updating is switched on, an Administrator
 sends some census changes with [Update ParishSoft](page:update_parishsoft); the
-rest are typed in by hand.
+rest are typed in by hand. To share this out, or to type from paper, see
+[Work from a downloaded list](help:review-lists#paper).
 
 ## Read the results {#results}
 
