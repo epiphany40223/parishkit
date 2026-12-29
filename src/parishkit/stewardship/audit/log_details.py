@@ -237,7 +237,7 @@ REASON_TEXT = {
     "smtp_systemic": gettext_lazy("a refusal that stopped all sending"),
     "smtp_delivery_unknown": gettext_lazy("no confirmation either way"),
     "preparation_failed": gettext_lazy("the email could not be prepared"),
-    "slack_not_sent": gettext_lazy("Slack did not accept it"),
+    "slack_not_sent": gettext_lazy("Slack was not reached or did not accept it"),
     "slack_delivery_unknown": gettext_lazy("Slack did not confirm it either way"),
 }
 

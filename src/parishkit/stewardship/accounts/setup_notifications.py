@@ -18,7 +18,7 @@ from parishkit.stewardship.storage import StaleRecordError, StorageInvariantErro
 from .credential_database import _identity, admit_installer_database
 from .credential_handoff import PrivateHandoff
 from .cryptography import CryptographicError
-from .delivery_results import settle_result
+from .delivery_results import helper_seconds, settle_result
 from .key_files import file_fingerprint
 from .sessions import authenticated_admin, database_now
 from .setup_notification_models import SetupSlackDelivery
@@ -225,15 +225,15 @@ def run_pending(private, *, check):
     except (CryptographicError, ValueError, KeyError):
         pass  # The helper was never invoked, so local invalid input is unsent.
     else:
-        remaining = (row.deadline_at - database_now()).total_seconds()
+        seconds = helper_seconds((row.deadline_at - database_now()).total_seconds())
         connections.close_all()
         outcome = DeliveryOutcome.UNKNOWN
-        if remaining > 0:
+        if seconds > 0:
             try:
                 outcome = submit_notification(
                     value,
                     notification,
-                    seconds=min(30, remaining),
+                    seconds=seconds,
                     check=lambda: _check(row, check),
                 )
             except Exception:

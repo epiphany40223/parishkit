@@ -1444,7 +1444,9 @@ The Slack step, while Slack is saved on, and Test Slack say, in plain
 language, that Slack is optional and can be turned off. Each offers a **Turn
 off Slack notifications** button above its form, and a Slack test that was
 not sent says first "use a real Slack bot token, or turn Slack notifications
-off" with the same button beside it. The button is no separate action: it
+off" with the same button beside it. It also says, as the email test does,
+that after an outage of the server's internet connection the test only needs
+sending again. The button is no separate action: it
 saves the Slack notifications step with Enable Slack notifications unticked
 and no channel, through that step's own save (exact draft version, CSRF,
 audit), exactly like unticking the box there and choosing Continue without Slack for
@@ -15605,7 +15607,9 @@ in registry order, so the page and Home cannot disagree.
   alert, for the failing Slack to refuse.
   - **It starts** when the newest finished Slack alert, the last to finish
     whenever it was raised, failed: Slack refused it, gave no answer, or it
-    failed before anything was sent. The alert's task is what the web login
+    failed before anything was sent. One that
+    [waits for an outage](../background-processing/spec.md#critical-errors-and-notification)
+    has not finished. The alert's task is what the web login
     reads; it has no grant on Slack's results, so the sentence never says
     why, and links the task instead.
   - **It ends** when a later alert arrives, or once the Slack channel or the

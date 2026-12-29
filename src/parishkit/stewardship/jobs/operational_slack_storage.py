@@ -1,5 +1,6 @@
 """Fenced Slack submission and outcome transactions, independent of email."""
 
+from datetime import timedelta
 from uuid import uuid4
 
 from django.db import connection
@@ -17,6 +18,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .family_mail_dispatch import FamilyDeliveryHeld
 from .models import TaskRun
+from .operational_content import AlertPhase
 from .operational_models import OperationalNotice
 from .operational_routing import notice_alert, site_origin
 from .operational_slack_models import OperationalSlackAttempt, OperationalSlackResult
@@ -24,6 +26,8 @@ from .ownership import database_now, lock_task_claim
 from .storage import _status
 
 TASK_TYPE = "operational_slack"
+# From when the alert was raised. The email has told the same news by then.
+GIVE_UP = timedelta(days=1)
 
 
 def bound_task(status):
@@ -70,6 +74,67 @@ def latest_attempt(status):
         .values("id", "run_id", "fence", "deadline_at", "observed")
         .first()
     )
+
+
+def queue_pause(status):
+    """Seconds to wait behind the oldest unfinished alert; 0 for that one (#4274).
+
+    Alerts go out in the order they were raised, and only the oldest tries. So
+    one connection speaks for all during an outage. The others come back
+    shortly after its next turn, and at least 30 seconds from now.
+    ``produce_slack`` allocates the oldest notices first, so an earlier notice
+    always has its Task by now. The scheduler may not read all of a notice, so
+    only the worker asks this, after its claim.
+
+    Within an incident the version decides: after a clock set back, a RESOLVED
+    can have an earlier time than its alert.
+    """
+    require_work_order()
+    waiting = TaskRun.objects.filter(
+        task_type=TASK_TYPE, state__in=("queued", "running", "retry_wait", "abandoned")
+    )
+    notices = OperationalNotice.objects.filter(
+        pk__in=waiting.values("domain_request_id")
+    )
+    first = notices.order_by("created_at", "incident_version", "pk")
+    oldest = (
+        notices.filter(incident_id=first.values("incident_id")[:1])
+        .order_by("incident_version")
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if oldest == status.domain_request_id:
+        return 0
+    due = waiting.get(domain_request_id=oldest).not_before - database_now()
+    return max(30, int(due.total_seconds()) + 5)
+
+
+def pointless(status):
+    """Whether this is a RESOLVED of which Slack surely never got an alert.
+
+    Nobody there knows of the problem. An alert whose fate is unknown may have
+    arrived. Asked at the head of the queue, when the earlier ones are settled.
+    """
+    require_work_order()
+    notice = OperationalNotice.objects.get(pk=status.domain_request_id)
+    earlier = OperationalNotice.objects.filter(
+        incident_id=notice.incident_id, incident_version__lt=notice.incident_version
+    ).values("pk")
+    return (
+        notice.phase == AlertPhase.RESOLVED
+        and earlier.exists()
+        and not OperationalSlackResult.objects.filter(attempt__notice_id__in=earlier)
+        .exclude(outcome=DeliveryOutcome.NOT_SENT.value)
+        .exists()
+    )
+
+
+def waited_out(status):
+    """Whether the alert was raised too long ago to go on waiting for Slack."""
+    require_work_order()
+    return OperationalNotice.objects.filter(
+        pk=status.domain_request_id, created_at__lt=database_now() - GIVE_UP
+    ).exists()
 
 
 def configured_channel(runtime, *, delivery=False):

@@ -5,7 +5,9 @@ import json
 
 from .family_delivery_process import _submit_mail
 from .operational_delivery import OperationalMail, OperationalSlack
+from .operational_slack_worker import CONNECT
 from .operational_slack_worker import MAX_INPUT as MAX_SLACK_INPUT
+from .readiness_delivery import DeliveryOutcome
 from .readiness_delivery_process import _submit_private
 from .readiness_delivery_worker import MAX_INPUT as MAX_MAIL_INPUT
 from .security_delivery import SecurityMail
@@ -38,6 +40,23 @@ def submit_security_mail(value, settings, mail, *, seconds, check):
         check=check,
         helper="security_mail_worker",
         limit=MAX_MAIL_INPUT,
+    )
+
+
+def slack_answers(*, seconds):
+    """Whether a helper can connect to Slack now; nothing is posted (#4274).
+
+    An alert that waits for an outage asks this before it uses another try.
+    It needs no owner's check: it has no effect, and it ends within ``seconds``.
+    """
+    return (
+        _submit_private(
+            CONNECT,
+            helper="operational_slack_worker",
+            seconds=seconds,
+            check=lambda: None,
+        )
+        is DeliveryOutcome.ACCEPTED
     )
 
 

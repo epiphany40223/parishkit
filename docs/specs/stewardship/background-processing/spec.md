@@ -4416,6 +4416,36 @@ Slack delivery failure is logged and cannot mask the original error. If email
 itself is failing, the system does not recursively create email-failure alerts;
 Slack/logs remain. Sensitive values and full free text never enter Slack.
 
+**A Slack alert waits for an outage and is posted once**
+([#4274](https://github.com/epiphany40223/parishkit/issues/4274)).
+
+- **What counts as not sent.** Only a failure before the request can have left:
+  the name lookup, the connection, TLS or the check of the certificate. Where the
+  attempt stood decides, not the kind of error. The helper that posts reports
+  once the secure connection stands, right before the first byte of the request,
+  and doesn't post if it can't; a helper that ends without a report sent nothing,
+  by the [rule for mail helpers](#sending-through-the-workspace-smtp-relay).
+  After the report, a broken connection or a missing answer is "unknown" and
+  is never posted again. A refusal that Slack documents is not sent either.
+  This holds for alerts, the Slack test of the setup wizard and
+  [the server's own notice](#the-servers-updates).
+- **Tries.** An alert has five, with pauses that double from 30 seconds; the
+  database admits no sixth. After a try that was not sent, the worker first makes
+  a connection that carries no request. If that fails, the turn records and uses no
+  try, and the next pause is longer, up to ten minutes. So an outage normally costs
+  one try. An alert that can't reach Slack and was raised more than a day ago has
+  failed: the email has told the same by then. An alert behind it in the queue
+  still gets one try of its own.
+- **Order.** Alerts are posted in the order they were raised, whatever they are
+  about. Only the oldest unfinished one tries or looks for a connection; the
+  others wait, using no try, and come back shortly after its next turn, or in 30
+  seconds if that is later. So one connection speaks for the whole queue, and the
+  queue empties within minutes once Slack is back. If Slack refuses the bot token,
+  each alert fails in its turn, after its five tries (about eight minutes), and
+  System health shows it from the first one.
+- **RESOLVED** is cancelled if none of the earlier alerts of its incident can have
+  reached Slack. If one may have, it is posted.
+
 An alert or security notice email whose provider answer is lost stays
 `delivery_unknown` and is never sent again, automatically or by an
 Administrator. An Administrator settles it from evidence on its

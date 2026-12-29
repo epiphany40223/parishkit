@@ -18,21 +18,23 @@ from its own installed package (``sys.executable -I -m``), and an update
 replaces the whole container, so the two always come from one image. Only where
 the parent runs from ``PYTHONPATH``, which ``-I`` ignores, can the helper be
 another copy; never send real email so.
+
+The Slack helpers do the same just before the first byte of their request, once
+the connection and its TLS stand (#4274).
 """
 
 import sys
 
-# The programs that report. The Slack helpers send no email and don't.
-HELPERS = frozenset(
-    {
-        "readiness_delivery_worker",
-        "family_delivery_worker",
-        "digest_delivery_worker",
-        "weekly_delivery_worker",
-        "operational_mail_worker",
-        "security_mail_worker",
-    }
-)
+SLACK_HELPERS = frozenset({"readiness_notification_worker", "operational_slack_worker"})
+# The programs that report.
+HELPERS = SLACK_HELPERS | {
+    "readiness_delivery_worker",
+    "family_delivery_worker",
+    "digest_delivery_worker",
+    "weekly_delivery_worker",
+    "operational_mail_worker",
+    "security_mail_worker",
+}
 # What a helper for one email writes; a batched one adds the email's number.
 DATA_LINE = b"data\n"
 
@@ -48,4 +50,4 @@ def report_data(output=None, line=DATA_LINE):
         output.write(line)
         output.flush()
     except Exception:
-        raise DataReportFailed("The mail helper lost its parent.") from None
+        raise DataReportFailed("The helper lost its parent.") from None

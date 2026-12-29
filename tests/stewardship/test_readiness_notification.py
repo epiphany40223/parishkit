@@ -8,7 +8,6 @@ from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
-import requests
 
 from parishkit.config import ConfigError
 from parishkit.stewardship import readiness_delivery_process as transport
@@ -39,38 +38,40 @@ def payload():
 
 @pytest.fixture
 def http(monkeypatch):
-    """Replace the entire HTTP session before any private adapter is invoked."""
-    session, response = Mock(), Mock()
-    session.__enter__ = Mock(return_value=session)
-    session.__exit__ = Mock(return_value=False)
-    response.__enter__ = Mock(return_value=response)
-    response.__exit__ = Mock(return_value=False)
-    session.post.return_value = response
-    response.status_code = 200
-    factory = Mock(return_value=session)
-    monkeypatch.setattr(adapter.requests, "Session", factory)
-    return factory, session, response
+    """Replace the HTTPS connection before any private adapter is invoked."""
+    connection, response = Mock(), Mock(status=200)
+    connection.getresponse.return_value = response
+    factory = Mock(return_value=connection)
+    monkeypatch.setattr(adapter, "HTTPSConnection", factory)
+    return factory, connection, response
 
 
 def test_fixed_message_has_no_arbitrary_text_mentions_or_link_previews(http):
-    """The one explicit POST has no redirects, retries or environment proxies."""
-    factory, session, response = http
-    response.iter_content.return_value = [
-        b'{"ok":true,"channel":"CFIXTURE","ts":"1234.5678"}'
-    ]
+    """One POST on one checked connection straight to Slack, closed afterwards."""
+    factory, connection, response = http
+    response.read.return_value = b'{"ok":true,"channel":"CFIXTURE","ts":"1234.5678"}'
     assert adapter.deliver_notification(b"synthetic-token", notification()) is (
         DeliveryOutcome.ACCEPTED
     )
-    factory.assert_called_once_with()
-    assert session.trust_env is False
-    session.post.assert_called_once_with(
-        "https://slack.com/api/chat.postMessage",
-        headers={"Authorization": "Bearer synthetic-token"},
-        json=notification().message(),
-        timeout=(5, 10),
-        allow_redirects=False,
-        stream=True,
+    factory.assert_called_once_with(
+        "slack.com",
+        443,
+        timeout=5,
+        cert_reqs="CERT_REQUIRED",
+        ca_certs=adapter.where(),
     )
+    connection.request.assert_called_once_with(
+        "POST",
+        "/api/chat.postMessage",
+        body=json.dumps(notification().message()).encode(),
+        headers={
+            "Authorization": "Bearer synthetic-token",
+            "Content-Type": "application/json",
+        },
+        preload_content=False,
+    )
+    assert connection.timeout == 10
+    connection.close.assert_called_once_with()
     message = notification().message()
     assert message["text"].startswith("TEST — ")
     assert not message["mrkdwn"] and not message["unfurl_links"]
@@ -84,14 +85,12 @@ def test_fixed_message_has_no_arbitrary_text_mentions_or_link_previews(http):
 @pytest.mark.parametrize("error", sorted(adapter.REFUSALS))
 def test_documented_refusal_is_definitely_unsent(http, error):
     """Only a closed, explicit provider refusal can permit an unsent outcome."""
-    _, session, response = http
-    response.iter_content.return_value = [
-        json.dumps({"ok": False, "error": error}).encode()
-    ]
+    _, connection, response = http
+    response.read.return_value = json.dumps({"ok": False, "error": error}).encode()
     assert adapter.deliver_notification(b"synthetic-token", notification()) is (
         DeliveryOutcome.NOT_SENT
     )
-    session.post.assert_called_once()
+    connection.request.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -111,33 +110,33 @@ def test_documented_refusal_is_definitely_unsent(http, error):
 )
 def test_malformed_or_ambiguous_provider_response_is_never_retried(http, body):
     """Even a success-looking response needs exact channel and timestamp evidence."""
-    _, session, response = http
-    response.iter_content.return_value = [body]
+    _, connection, response = http
+    response.read.return_value = body
     assert adapter.deliver_notification(b"synthetic-token", notification()) is (
         DeliveryOutcome.UNKNOWN
     )
-    session.post.assert_called_once()
+    connection.request.assert_called_once()
 
 
 @pytest.mark.parametrize("status", [302, 401, 429, 500])
 def test_http_failures_preserve_uncertainty_except_explicit_rate_limit(http, status):
     """No redirect is followed or retry scheduled, including Retry-After responses."""
-    _, session, response = http
-    response.status_code = status
+    _, connection, response = http
+    response.status = status
     assert adapter.deliver_notification(b"synthetic-token", notification()) is (
         DeliveryOutcome.NOT_SENT if status == 429 else DeliveryOutcome.UNKNOWN
     )
-    session.post.assert_called_once()
+    connection.request.assert_called_once()
 
 
 def test_network_exception_does_not_echo_private_text_or_retry(http):
     """Connection loss after POST entry cannot prove no server-side effect."""
-    _, session, _ = http
-    session.post.side_effect = requests.Timeout("private token")
+    _, connection, _ = http
+    connection.request.side_effect = TimeoutError("private token")
     assert adapter.deliver_notification(b"synthetic-token", notification()) is (
         DeliveryOutcome.UNKNOWN
     )
-    session.post.assert_called_once()
+    connection.request.assert_called_once()
 
 
 @pytest.mark.parametrize("value", [b"", b"x\ny", b"x" * 4099, None])

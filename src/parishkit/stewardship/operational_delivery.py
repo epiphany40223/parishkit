@@ -226,12 +226,15 @@ def deliver_operational_mail(
     )
 
 
-def deliver_operational_slack(value, notification):
-    """One fixed-endpoint attempt, with no retries or recursive failure alerts."""
+def deliver_operational_slack(value, notification, before_send=None):
+    """One fixed-endpoint attempt, with no retries or recursive failure alerts.
+
+    ``before_send`` is the helper's report to its parent (``data_report``).
+    """
     try:
         if not isinstance(notification, OperationalSlack):
             raise ValueError("Invalid operational notification.")
         token = slack_candidate(value)
     except (ConfigError, ValueError, TypeError):
         return DeliveryOutcome.NOT_SENT
-    return _post_notification(token, notification)
+    return _post_notification(token, notification, before_send)

@@ -228,6 +228,16 @@ role names to `stewardship_tests`. Pytest creates and drops
 `test_stewardship_tests`; do not put retained data in either database. Do not
 override database settings to target a real deployment.
 
+On a Mac, now and then a test fails while it saves settings, with "Activation
+requires YAML checkpoint", "Invalid configuration checkpoint attribution" or a
+similar refusal, and passes when it is repeated
+([#4275](https://github.com/epiphany40223/parishkit/issues/4275)). The guards
+refuse a step stored earlier than the one before it, and Docker's virtual machine
+sets its clock back: measured on December 29, 2026, 5 times in 7 minutes, by up to
+7.8 ms. The failure then has a section "Database clock". Run the test again; if it
+fails again, or failed in CI, look for a real cause. At a site a refused change
+stays saved, and the installer applies it by itself once the clock has caught up.
+
 After testing, stop and remove only the disposable container you created:
 
 ```sh

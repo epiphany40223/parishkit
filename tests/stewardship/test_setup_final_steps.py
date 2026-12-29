@@ -246,6 +246,8 @@ def test_a_test_that_was_not_sent_links_the_steps_that_fix_it(template, fix, lin
         re.S,
     )
     assert "The latest test was not sent." in notice
+    # After an outage nothing needs correcting, for either test (#4267, #4274).
+    assert "internet connection was down, just send the test again." in notice
     assert str(FAILED[fix[0]]) in notice
     for label, url in links.items():
         assert f'<a href="{url}">Go to “{label}”</a>' in notice
