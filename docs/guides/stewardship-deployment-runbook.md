@@ -62,8 +62,8 @@ Collect, outside the runtime root and outside the repository:
 - The **image digest** of the release to install, copied from the GitHub
   Release's notes as the complete
   `ghcr.io/<owner>/<repository>/stewardship@sha256:<64 hex>` reference. The
-  release workflow writes that line when the human pushes a
-  `stewardship-vX.Y.Z` tag (`vX.Y.Z` up to 1.23.0); a
+  release workflow writes that line when a release is made (its tag is
+  `stewardship-vX.Y.Z`, or `vX.Y.Z` up to 1.23.0); an image
   tag such as `:1.2.3` is never deployed, only the digest. The package has
   been public since 2026-11-29, so a host pulls it anonymously and needs no
   registry login (before that date it was private, and a host needed a
@@ -223,6 +223,24 @@ name:
 ```text
 docker compose -f RUNTIME_ROOT/config/services/compose.json -p PROJECT ARGS
 ```
+
+- **Work in a root shell** (`sudo -i`). The runtime root is closed to every
+  login but root's and the application's, also to one that may use Docker.
+- **`PROJECT`** is `parishkit-stewardship` on a site that the installer made,
+  and usually `stewardship` on one set up by hand.
+- **`COMPOSE_FILE`**, in some commands, is that one Compose file.
+- **To see both:** `docker compose ls --all` lists each project with its file,
+  as long as its containers exist, stopped ones too. Without them, look in the
+  operators' notes, or after `-p` and `-f` in the backup lines that
+  `grep -rn backup-worker /etc/cron.d` shows (on another server, in the old
+  one's backup of `/etc`).
+- **The scripts take `stewardship`** unless they are told another name. The
+  ones that run over ssh read `STEWARDSHIP_PROJECT`, `pk-inspect` reads
+  `PK_INSPECT_PROJECT` and `pk-admin` `PK_ADMIN_PROJECT`; `pk-restore` has
+  `--project`.
+- **Never put `sudo` after a setting.** In `NAME=VALUE docker compose ...`, a
+  `sudo` before `docker` normally drops the setting without a word, and the
+  command runs without it. In a root shell none is needed.
 
 Use `compose.json` from the first command on, before the setup wizard and
 after it, with Slack or without; always exactly one file, never an overlay.
@@ -574,7 +592,8 @@ database itself is not running, it refuses before stopping anything and says
 how to start it. Run it from the checkout:
 
 ```sh
-STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID tools/stewardship-dev-deploy.sh
+STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID STEWARDSHIP_PROJECT=PROJECT \
+tools/stewardship-dev-deploy.sh
 ```
 
 Its `retarget-image` renders the documents with the default
@@ -921,18 +940,21 @@ where the script and this runbook differ, the runbook is right; fix the
 script. One step 1 check stays with you: the script does not verify the
 image's build provenance, because its local mode deploys images no release
 built; take the digest from `release.sh`, which verified it, or run step 1's
-`gh attestation verify` first. Run it from the checkout with the release's
+`gh attestation verify` first. On a server with the updater, use
+[the updater](#on-a-server-with-the-updater) (`--now`) instead, which needs no
+checkout. Run the script from the checkout with the release's
 complete digest reference:
 
 ```sh
-STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID STEWARDSHIP_PROJECT=PROJECT \
 STEWARDSHIP_IMAGE=IMAGE@sha256:DIGEST tools/stewardship-upgrade.sh
 ```
 
 It reads its settings from the environment: `STEWARDSHIP_HOST`,
 `STEWARDSHIP_UUID` and `STEWARDSHIP_IMAGE` are required;
 `STEWARDSHIP_ROOT` (default `/opt/parishkit`), `STEWARDSHIP_PROJECT`
-(`stewardship`), `STEWARDSHIP_YAML`
+(`stewardship`, [not right for every site](#commands-and-generated-paths)),
+`STEWARDSHIP_YAML`
 (`/etc/parishkit/stewardship-deployment.yaml`) and
 `STEWARDSHIP_IMAGE_REPO` (the official repository) override the
 defaults; `STEWARDSHIP_SCHEMA_CHANGE=1` says the release notes announce a
@@ -1153,8 +1175,11 @@ ssh -o KexAlgorithms=sntrup761x25519-sha512@openssh.com -o ControlPath=none \
     HOST bash -s -- --dry-run < tools/stewardship-prune-images.sh
 ```
 
-Its two ssh options require a post-quantum key exchange, as the tools' own
-calls do ([Before you start](#before-you-start)). It refuses beside an update
+If the login may use Docker only through `sudo`, write
+`HOST sudo -n bash -s -- --dry-run`.
+The command's two ssh options require a post-quantum key exchange, as the
+tools' own calls do ([Before you start](#before-you-start)). It refuses beside
+an update
 ([On a server with the updater](#on-a-server-with-the-updater)), which after
 an upgrade is a warning like any other pruning failure.
 
@@ -1342,7 +1367,7 @@ To see the rules in force, ask
 PostgreSQL which file it read:
 
 ```sh
-docker compose -f COMPOSE -p stewardship exec -T postgres \
+docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres \
   psql -U pk_stewardship_operator -d DATABASE -Atc 'SHOW hba_file'
 ```
 
@@ -1358,7 +1383,7 @@ step 1 renders the upgrade check (same isolation, runtime root read-only):
 which the query needs (without it psql reports a syntax error):
 
 ```sh
-docker compose -f COMPOSE -p stewardship exec -T \
+docker compose -f COMPOSE_FILE -p PROJECT exec -T \
   -e PGOPTIONS='-c default_transaction_read_only=on' postgres \
   psql -U pk_stewardship_operator -d DATABASE -At -v ON_ERROR_STOP=1 \
   -v since=-infinity < hba-check.sql
@@ -1546,7 +1571,7 @@ site is up again. If it does not, mend what the line names first (the
 certificate, port 443, `caddy` or `web`). By itself it is no reason to roll
 back. Under the [updater](#on-a-server-with-the-updater), the site stays held with its
 scheduler stopped, so scheduled work waits, until `--resume` has run
-(which then usually needs no downtime, *Proposed, #3664*).
+(which then usually needs no downtime).
 
 ### Service images (#3126)
 
@@ -1754,6 +1779,7 @@ four or none, with `STEWARDSHIP_SCHEMA_CHANGE=1`:
 STEWARDSHIP_USERS_OPERATION=NEW_UUID STEWARDSHIP_USERS_OPERATOR='NAME' \
 STEWARDSHIP_USERS_REASON='REASON' STEWARDSHIP_USERS_ADMINISTRATORS=ADDRESSES \
 STEWARDSHIP_SCHEMA_CHANGE=1 STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+STEWARDSHIP_PROJECT=PROJECT \
 STEWARDSHIP_IMAGE=IMAGE@sha256:DIGEST tools/stewardship-upgrade.sh
 ```
 
@@ -2208,7 +2234,7 @@ migration owner cannot alter another role). Run it *before* this release's
 is checked only at startup:
 
 ```sh
-docker compose -f COMPOSE -p PROJECT exec -T postgres \
+docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres \
   psql -U pk_stewardship_operator -d DATABASE -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 ALTER ROLE pk_stewardship_worker CONNECTION LIMIT 6;
@@ -2269,7 +2295,7 @@ container that restarts for any reason refuses to start (its image expects
 four), so Family mail stops until the new one is up:
 
 ```sh
-docker compose -f COMPOSE -p PROJECT exec -T postgres \
+docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres \
   psql -U pk_stewardship_operator -d DATABASE -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 ALTER ROLE pk_stewardship_mail_dispatch CONNECTION LIMIT 6;
@@ -2362,7 +2388,7 @@ under v1.28.0 or earlier, would stop at its step 7, whose older
 rollback or restore, put the old limits back as the operator superuser:
 
 ```sh
-docker compose -f COMPOSE -p PROJECT exec -T postgres \
+docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres \
   psql -U pk_stewardship_operator -d DATABASE -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 ALTER ROLE pk_stewardship_web CONNECTION LIMIT 44;
@@ -2447,7 +2473,7 @@ it, the migration refuses with `permission denied to create extension
 - A manual upgrade runs this in step 4, before `migration`:
 
 ```sh
-docker compose -f COMPOSE -p PROJECT exec -T postgres \
+docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres \
   psql -U pk_stewardship_operator -d DATABASE -v ON_ERROR_STOP=1 \
   -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public"
 ```
@@ -2491,10 +2517,15 @@ tools/stewardship-ops/pk-inspect -c "SELECT count(*) FROM stewardship_outbox_mes
 tools/stewardship-ops/pk-inspect -At -v ON_ERROR_STOP=1 -f - < query.sql
 ```
 
-Set `PK_INSPECT_PROJECT` when the Compose project is not `stewardship`
-(pk-local's is `parishkit-local`). Every table write, every DDL except
-`ALTER ROLE` on itself, and `SET ROLE` are refused, and so is any read of
-credential material (`permission denied for table ...`). A restore of a backup set from before
+Run it in a root shell, or as a login that may use Docker, and first
+`export PK_INSPECT_PROJECT=PROJECT`, unless the
+[Compose project](#commands-and-generated-paths) is `stewardship`
+(pk-local's is `parishkit-local`). Without a checkout,
+[fetch it](stewardship-operator-scripts.md#settings-and-safety).
+
+Every table write, every DDL except `ALTER ROLE` on itself, and `SET ROLE`
+are refused, and so is any read of credential material
+(`permission denied for table ...`). A restore of a backup set from before
 this release leaves the login without grants until `database-grants` runs
 again.
 
@@ -2700,8 +2731,8 @@ steps above, which take no lock
 what to do about the updater first.) The
 updater starts by itself only while its timer is on, and then does what
 [the update policy](#the-update-policy) says. Putting the updater in place
-by hand does not turn its timer on. (Once Stewardship has an installer, the
-installer does it itself, and a repair turns a timer that was off back on.)
+by hand does not turn its timer on. (The installer turns it on itself, and a
+repair turns a timer that was off back on.)
 
 **To update by hand,** run `sudo parishkit-stewardship-update --now` (with
 `--to stewardship-vX.Y.Z` for a release other than the newest that fits). It
@@ -2808,9 +2839,9 @@ site for a person. It ends in one of these ways:
     the one the change went from or to. It needs the internet: if that is
     bad while the site is down, see
     [A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
-    *(Proposed, #3664)* If only the last checks had failed, and what the
-    upgrade left is still in place, `--resume` makes those checks again and
-    then starts the scheduler, with the site up throughout. It says so
+    If only the last checks had failed, and what the upgrade left is still in
+    place, `--resume` makes those checks again and then starts the scheduler,
+    with the site up throughout. It says so
     ("only those checks are made again"), or why it runs the whole upgrade
     instead ("The last checks alone are not enough"). If the checks fail
     again, nothing was changed: mend what the transcript names, then
@@ -2890,6 +2921,8 @@ site for a person. It ends in one of these ways:
          the update did not finish, then go to step 6.
 2. **Run the [scripted rollback](#scripted-rollback) or
    [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
+   (On a site that the installer made, there is usually no checkout: the
+   rollback then runs [on the server itself](#without-a-checkout).)
    Try the rollback first: it loses no answer, and refuses where only a restore
    will do. `pk-restore run` saves
    [the list of the answers it loses](stewardship-answers-after-backup.md) and
@@ -3439,10 +3472,12 @@ On a server with the updater, start with
 `tools/stewardship-upgrade.sh --rollback` performs the application-only
 rollback above, with the same settings, safety structure, logging and checks
 as the [scripted upgrade](#scripted-upgrade); `STEWARDSHIP_IMAGE` names the
-previous release's digest, as the operators' notes record it:
+previous release's digest, as the operators' notes record it. It runs on a
+computer with a checkout; without one, go back
+[on the server itself](#without-a-checkout).
 
 ```sh
-STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID STEWARDSHIP_PROJECT=PROJECT \
 STEWARDSHIP_IMAGE=IMAGE@sha256:PREVIOUS_DIGEST tools/stewardship-upgrade.sh --rollback
 ```
 
@@ -3490,7 +3525,92 @@ the export download window and the bulk send batch. A rollback by hand keeps
 neither: each comes from the deployment YAML or is the default (60 minutes,
 20 messages), and later upgrades do not bring the old value back. The
 updater's also goes on when its backup's off-site copy fails. A rollback by hand
-does not: if the site is down and the internet is bad, use the next section.
+does not: if the site is down and the internet is bad, use
+[the next section](#a-site-that-is-down-while-the-internet-is-bad).
+
+#### Which release to go back to
+
+Run this on the server, in a root shell (`sudo -i`), with your own runtime
+root:
+
+```sh
+jq -r .services.web.image /opt/parishkit/config/services/compose.json
+grep -sHE '==>.*(Upgrading|Rolling|services healthy)' \
+  /var/log/stewardship-upgrade-*.log /var/log/stewardship-rollback-*.log |
+  sort -s -t - -k 3,3.16
+jq -r .from_image /var/lib/parishkit-stewardship/changing
+```
+
+The first prints the release you leave, `IMAGE@sha256:NEW_DIGEST`. The second
+shows every run, the oldest first: how it began (`Upgrading … from … to …`)
+and, only if it ended well, `… all N online services healthy`.
+
+1. See where the last `Upgrading` line goes to. If that is not `NEW_DIGEST`,
+   that upgrade never changed the release, or was undone since. Do not go back
+   because of it: do what the last lines of its log say. (If a rollback
+   failed, repeat it with the digests it had.)
+2. Find the last `Upgrading` line that goes to `NEW_DIGEST` from another
+   digest. That other one is `PREVIOUS_DIGEST`, but only if an earlier line
+   says that it ended `healthy`. If none does, it may have failed too: find in
+   the same way, further up, which release it came from, and ask the same of
+   that one.
+3. The third command answers only on a server with the updater, after an update
+   that failed. It must name the same release. If the logs gave no answer,
+   since they do not show how the site was installed, take this one, unless it
+   is `NEW_DIGEST`. (`No such file` is no error.)
+4. If there is still no answer, or there are two, do not guess. Go back only to
+   a release that the operators' notes name as the one that ran before.
+   Without that, only a restore helps, or the person who looks after ParishKit.
+
+#### Without a checkout
+
+The rollback itself runs on the server, by a script that the image of the
+release you leave holds. So it can also be started there, with the same checks:
+it refuses, for one, if that release changed the schema or a grant, and then
+only a restore goes back. Only the removal of old images is left out. *Not
+tried by hand.*
+
+Work in a root shell inside `tmux` (`sudo -i`, then `tmux`), so that a lost
+connection stops nothing: `sudo -i` and `tmux attach` bring it back. If there
+is no `tmux`, `apt-get install tmux` gets it.
+[Commands and generated paths](#commands-and-generated-paths) says how to find
+`PROJECT` and your runtime root.
+
+1. On a server with the updater, first do step 1 ("Keep the updater from
+   starting by itself") of [its section](#on-a-server-with-the-updater).
+2. Find `NEW_DIGEST` and `PREVIOUS_DIGEST` as
+   [Which release to go back to](#which-release-to-go-back-to) says, and the
+   deployment's `UUID`:
+
+   ```sh
+   jq -r .deployment /opt/parishkit/config/deployment/bootstrap.json
+   ```
+
+3. Take the script out of the image of the release you leave:
+
+   ```sh
+   docker run --rm --pull never --network none --entrypoint cat \
+     IMAGE@sha256:NEW_DIGEST \
+     /usr/local/share/parishkit-stewardship/host/stewardship-upgrade-host.sh > upgrade-host.sh
+   ```
+
+   It must print nothing. If it prints anything, do not go on: `upgrade-host.sh`
+   is empty, and step 4 would do nothing without a word. `No such file` means
+   that the release is too old for this: use a checkout. If it finds no such
+   image, look at `NEW_DIGEST` again.
+4. Go back, with your own runtime root and deployment YAML if they differ:
+
+   ```sh
+   bash upgrade-host.sh IMAGE IMAGE@sha256:PREVIOUS_DIGEST \
+     /opt/parishkit PROJECT /etc/parishkit/stewardship-deployment.yaml \
+     UUID 0 rollback
+   ```
+
+   It is good when it says `all N online services healthy`. Otherwise do what
+   its last lines say. On a server with the updater they also name
+   `--record-running`: step 5 comes to it.
+5. On a server with the updater, go on with step 4 ("After a rollback") of
+   [its section](#on-a-server-with-the-updater).
 
 ### A site that is down while the internet is bad
 
@@ -3510,14 +3630,10 @@ off-site copy comes later.
    newer, and have this section: an older one ignores the setting without a
    word. With no such computer, see
    [On the server itself](#on-the-server-itself).
-2. Find the two releases, on the server:
-
-   ```sh
-   sudo grep -m1 Upgrading /var/log/stewardship-upgrade-*.log
-   ```
-
-   It shows a line for each run, as `Upgrading … from IMAGE@sha256:… to
-   IMAGE@sha256:…`. Take the last one whose two digests differ.
+2. Find the release to go back to, `PREVIOUS_DIGEST`, as
+   [Which release to go back to](#which-release-to-go-back-to) says. The one
+   that failed (`DIGEST`, and `FAILED_DIGEST` below) is where the last
+   `Upgrading` line there goes to.
 3. On a server with the updater, first read the last lines of
    `/var/log/parishkit/stewardship-update.log`.
    - If they give "The shortest way back", do its steps 1 to 3 (under
@@ -3529,13 +3645,14 @@ off-site copy comes later.
      internet it ends refused, but first it starts again what the update had
      stopped, or marks the change failed. If the site is still down, run the
      script again.
-4. Run one of these, with your usual settings:
+4. Run one of these, with your usual settings
+   ([what `PROJECT` is](#commands-and-generated-paths)):
    - **Go back** to the release before, if the failed one changed neither the
      schema nor a grant (the script checks, and refuses otherwise):
 
      ```sh
      STEWARDSHIP_WITHOUT_INTERNET=1 \
-     STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+     STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID STEWARDSHIP_PROJECT=PROJECT \
      STEWARDSHIP_IMAGE=IMAGE@sha256:PREVIOUS_DIGEST tools/stewardship-upgrade.sh --rollback
      ```
 
@@ -3546,7 +3663,7 @@ off-site copy comes later.
      ```sh
      STEWARDSHIP_WITHOUT_INTERNET=1 STEWARDSHIP_BESIDE_UPDATER=1 \
      STEWARDSHIP_SCHEMA_CHANGE=1 \
-     STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+     STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID STEWARDSHIP_PROJECT=PROJECT \
      STEWARDSHIP_IMAGE=IMAGE@sha256:DIGEST tools/stewardship-upgrade.sh
      ```
 
@@ -3605,12 +3722,13 @@ sudo docker run --rm --pull never --network none --entrypoint cat \
   /usr/local/share/parishkit-stewardship/host/stewardship-upgrade-host.sh > upgrade-host.sh
 ```
 
-Then, in place of the command in step 4, run this to go back. The runtime
-root, the project and the deployment YAML are the defaults here; use yours:
+Then, in place of the command in step 4, run this to go back. The runtime root
+and the deployment YAML are the defaults here; use yours, and your own
+[`PROJECT`](#commands-and-generated-paths):
 
 ```sh
 sudo env STEWARDSHIP_WITHOUT_INTERNET=1 bash upgrade-host.sh \
-  IMAGE IMAGE@sha256:PREVIOUS_DIGEST /opt/parishkit stewardship \
+  IMAGE IMAGE@sha256:PREVIOUS_DIGEST /opt/parishkit PROJECT \
   /etc/parishkit/stewardship-deployment.yaml UUID 0 rollback
 ```
 

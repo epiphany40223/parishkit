@@ -1081,6 +1081,29 @@ def test_the_one_offs_are_the_runbooks_commands(argv):
     assert ours[ours.index(IMAGE) :] == theirs[theirs.index(IMAGE) :]
 
 
+def test_the_runbook_gives_the_host_half_its_arguments_in_order():
+    """Both rollbacks on the server itself, against the script's Usage line and
+    the variables it reads its arguments into (#4254)."""
+    script = (REPOSITORY / "tools/stewardship-upgrade-host.sh").read_text()
+    (usage,) = re.findall(r"^# Usage: \S+ (.*) \[local BUILD\]$", script, re.MULTILINE)
+    given = {
+        "REPO": "IMAGE",
+        "IMAGE": "IMAGE@sha256:PREVIOUS_DIGEST",
+        "ROOT": str(ROOT),
+        "PROJECT": "PROJECT",
+        "YAML": str(YAML),
+        "UUID": "UUID",
+        "SCHEMA_CHANGE": "0",
+        "MODE": "rollback",
+    }
+    assert usage.split() == list(given)
+    text = (REPOSITORY / "docs/guides/stewardship-deployment-runbook.md").read_text()
+    commands = re.findall(r"bash upgrade-host\.sh ((?:.*\\\n)+.*)\n", text)
+    assert len(commands) == 2
+    for command in commands:
+        assert command.replace("\\\n", " ").split() == list(given.values())
+
+
 def test_the_keys_check_is_the_runbooks_command():
     """But that it mounts the one file, and has the other one-offs' user."""
     text = (REPOSITORY / "docs/guides/stewardship-backup-runbook.md").read_text()

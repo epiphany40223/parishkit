@@ -38,8 +38,8 @@ what they hold.
 
 - `RUNTIME_ROOT` is the site's data folder: `/opt/parishkit`, unless your notes
   name another.
-- `PROJECT` is the site's Compose project name: `stewardship`, unless your
-  notes name another.
+- `PROJECT` is the site's Compose project name. `sudo docker compose ls --all`
+  shows it. A site that the installer made has `parishkit-stewardship`.
 - `docker compose ...` is short for
   `sudo docker compose -f RUNTIME_ROOT/config/services/compose.json -p PROJECT`.
   See [Commands and generated paths](stewardship-deployment-runbook.md#commands-and-generated-paths).

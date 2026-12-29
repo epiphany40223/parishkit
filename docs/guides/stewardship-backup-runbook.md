@@ -212,6 +212,11 @@ docker run --rm --network none --user "$(id -u):$(id -g)" --read-only \
   IMAGE backup-key-check --public-key /key/stewardship-backup.pub
 ```
 
+Run it as the login that owns the file, not in a root shell: without its
+capabilities, root can't read a file that only another login may read. If that
+login may not use Docker, put `sudo` before `docker`; the check still runs
+under the login's own number.
+
 It prints `{"recipient_fingerprint": "..."}` and exits 0, or prints why the
 file is not a backup public key and exits 2. Every rendered
 `config/services/backup-worker.yaml` names the file the backup reads
@@ -349,8 +354,8 @@ public_key=PATH` gives the same challenge (in the step's `outputs`) and the
 same four commands, the code goes through `--secret code=-`, and the
 review's Apply needs `--yes`
 ([Admin automation guide](stewardship-admin-automation.md#replacing-the-backup-encryption-key)).
-Run `chmod 600 stewardship-backup.pub` on the copy first: `openssl` writes
-the file readable by everyone (mode 644), and `pk-admin` reads it as it
+First make the copy root's and private, `chown root:root stewardship-backup.pub`
+and `chmod 600 stewardship-backup.pub`: `openssl` writes the file readable by everyone (mode 644), and `pk-admin` reads it as it
 reads a secret, refusing a file that a group or other users can read or
 write.
 
@@ -1687,7 +1692,10 @@ for where its commands differ.
    Then, still before anything changes, check the set against the image
    you will restore it with: normally the set's own, which its manifest's
    `image` names, or the current release if you mean to keep it. The check
-   opens no database and reads no secret:
+   opens no database and reads no secret. `SET_DIRECTORY` is now that new
+   folder on the host. First make the three files root's, with
+   `chown root:root database.pgdump files.tar manifest.json`: this container's
+   root can't read a file that only another login may read.
 
    ```text
    docker run --rm --network none --user "$(id -u):$(id -g)" --read-only \
@@ -1719,8 +1727,7 @@ for where its commands differ.
    ([#3871](https://github.com/epiphany40223/parishkit/issues/3871)). If you
    need that very set, stop here, before anything is moved, and ask for help.
    A set taken before the manifest recorded its migrations
-   needs its decrypted dump as well: also mount the output directory
-   read-only (`target=/out,readonly`) and add `--dump /out/database.pgdump`.
+   needs its decrypted dump as well: add `--dump /set/database.pgdump`.
    Exit 2 is a refusal and says why. The report also lists `not_in_backup`
    (migrations the image has and the set lacks) and `unknown_to_image`
    (migrations the set has and the image lacks). Keep it with the restore
@@ -2391,14 +2398,16 @@ Run it as root, after copying the decrypted files to the host:
 ```text
 sudo tools/stewardship-ops/pk-restore plan --confirm-deployment UUID \
   --set /opt/parishkit/backups/SET_NAME \
-  --database-dump DECRYPTED/database.pgdump --files-tar DECRYPTED/files.tar
+  --database-dump DECRYPTED/database.pgdump --files-tar DECRYPTED/files.tar \
+  --project PROJECT
 ```
 
-`--project` defaults to `stewardship`, the name the deploy tool and
-`pk-admin` use; pass the deployment's own when it differs (pk-local's is
-`parishkit-local`). `plan` needs Docker running and reachable: it runs one
-read-only `docker compose ls` (under the same logged time limit as `run`)
-and refuses, like `run`, a project that does not exist or whose Compose file
+Without `--project` it takes `stewardship`, which a site that the installer
+made does not have:
+[how to find yours](stewardship-deployment-runbook.md#commands-and-generated-paths)
+(pk-local's is `parishkit-local`). `plan` needs Docker running and reachable:
+it runs one read-only `docker compose ls` (under the same logged time limit
+as `run`) and refuses, like `run`, a project that does not exist or whose Compose file
 is missing. Pass `--compose FILE` to skip that lookup.
 
 **Before `run`,** [check the host's clock](#check-the-hosts-clock), which
@@ -2637,9 +2646,7 @@ paths, the database name and the public origin come from the set's own
 `config/services/web.yaml`. Its root must be `--runtime-root`, with every
 path under it; a set with a path elsewhere, or one provisioned with
 `--bind-source-root`, is restored by hand. `--compose` defaults to the
-set's `config/services/compose.json`. `--project` defaults to
-`stewardship`, the name the deploy tool and `pk-admin` use; pass the lost
-host's if it differed.
+set's `config/services/compose.json`.
 
 **No registry login is needed.** The checks always run `docker pull` (even
 with the image already on the host, and also with `--drill`), and since
@@ -2656,9 +2663,11 @@ revoked.
 sudo tools/stewardship-ops/pk-restore plan --replacement \
   --manifest-digest MANIFEST_SHA256 --confirm-deployment UUID \
   --set DECRYPTED/SET_NAME --database-dump DECRYPTED/database.pgdump \
-  --files-tar DECRYPTED/files.tar
+  --files-tar DECRYPTED/files.tar --project PROJECT
 ```
 
+`PROJECT` is the lost server's Compose project
+([how to find it](stewardship-deployment-runbook.md#commands-and-generated-paths)).
 `--set` names a directory called after the set that holds its
 `manifest.json`. Before `run`, make the same two checks as for the
 [same-host restore](#scripted-same-host-restore): the host's clock, and the
@@ -2820,7 +2829,7 @@ keep a copy. Paste all of it in every new shell and after every change:
 
 ```sh
 ROOT=/opt/parishkit
-PROJECT=stewardship
+PROJECT=THE-PROJECT
 DATABASE=stewardship
 YAML=/etc/parishkit/stewardship-deployment.yaml
 UUID=THE-DEPLOYMENT-UUID
@@ -2835,8 +2844,9 @@ FIVE=("$ROOT/config" "$ROOT/credentials" "$ROOT/run/persistent/media" "$STORE" "
 dc=(docker compose -f "$COMPOSE" -p "$PROJECT")
 ```
 
-`docker compose ls --all` shows the project's name and its Compose file. If
-they differ, use what it shows.
+`docker compose ls --all` shows the project's name and its Compose file: use
+what it shows. If it shows nothing, there are
+[other places to look](stewardship-deployment-runbook.md#commands-and-generated-paths).
 
 1. **See whether the database is really gone.** Start nothing yet:
 

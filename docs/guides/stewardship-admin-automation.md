@@ -31,23 +31,37 @@ POSIX shell script; copy it to the host (it needs `docker`, `openssl` and
 standard tools such as `stat`, `base64`, `head`, `mktemp`, `tee`, `wc`,
 `ln` and `pgrep`, and no Python; without `pgrep`, from the `procps`
 package, it refuses every command but `exports clean`, since it stops what
-it starts by walking the process tree). Run it as the operator account that
-runs Docker Compose, never as the application user (10001). Run it in the
-foreground of a shell, or from a service or a cron job, never under
-`nohup` or as a background job (`&`) of a non-interactive script: started
+it starts by walking the process tree;
+[how to get it without a checkout](stewardship-operator-scripts.md#settings-and-safety)).
+Run it in a root shell (`sudo -i`), never as the application user (10001).
+Run it in the foreground of a shell, or from a service or a cron job, never
+under `nohup` or as a background job (`&`) of a non-interactive script: started
 with HUP, INT, QUIT, TERM or CHLD ignored it could not stop what it starts,
 so it refuses with exit 2 and names the signal (only `exports clean` runs
 anyway).
 
 Session files live in `ROOT/run/admin-automation`, where `ROOT` is
-`PARISHKIT_ROOT` or `/opt/parishkit`. `ROOT/run` belongs to the application
-user with mode `0700`, so give each operator account search access to it
-and create the directory, owned by that account with mode `0700`:
+`PARISHKIT_ROOT` or `/opt/parishkit`. `ROOT` belongs to the application user
+with mode `0700`, so no login but root reaches that directory, or the Compose
+file. Create the directory once, as root:
 
 ```sh
-sudo setfacl -m u:OPERATOR:x ROOT/run
-sudo install -d -o OPERATOR -g OPERATOR -m 0700 ROOT/run/admin-automation
+install -d -o root -g root -m 0700 ROOT/run/admin-automation
 ```
+
+**Never change the owner, mode or access list (`setfacl`) of `ROOT`,** to let
+another login in: the next update would stop with the site down. If somebody
+did, or followed an older version of this guide, undo it:
+
+```sh
+setfacl -b ROOT ROOT/run
+chown 10001:10001 ROOT ROOT/run
+chmod 0700 ROOT ROOT/run
+chown -R root:root ROOT/run/admin-automation
+```
+
+The last one keeps the sessions made under another login: `pk-admin` refuses a
+file that is not its own login's.
 
 The directory is in no backup and mounted into no container, so a session
 is never restored from a backup and the web process never sees a session
@@ -55,13 +69,19 @@ file. Nothing cleans `ROOT/run` today; any future cleanup of it must skip
 this directory. A host rebuild that changes `/etc/machine-id` ends every
 session; pair again.
 
-The wrapper reads these settings (all optional):
+On a site that the installer made, first run this in every new root shell:
+
+```sh
+export PK_ADMIN_PROJECT=parishkit-stewardship
+```
+
+The wrapper reads these settings, all optional elsewhere:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PARISHKIT_ROOT` | `/opt/parishkit` | The deployment root |
 | `PK_ADMIN_COMPOSE_FILE` | `ROOT/config/services/compose.json` | The rendered Compose file the deployment runs |
-| `PK_ADMIN_PROJECT` | `stewardship` | The Compose project name |
+| `PK_ADMIN_PROJECT` | `stewardship` | The Compose project name; a site that the installer made needs [another](stewardship-deployment-runbook.md#commands-and-generated-paths) |
 | `PK_ADMIN_WEB_CONFIG` | `ROOT/config/services/web.yaml` | The web configuration, as the web container sees it |
 | `PK_ADMIN_SESSION` | none | The session to use when `--session` is not given |
 | `PK_ADMIN_EXPORT_DIR` | `SESSION_DIR/exports` | Where a plain `--out` name is saved (see [saving an export's file](#saving-an-exports-file)) |
@@ -1072,11 +1092,11 @@ the process list, shell history, the command's output, System logs or the
 audit trail, and never in the wrapper's work directory.
 
 - `--secret candidate=PATH` reads a regular file you own with no group or
-  other permissions (`chmod 600`), at most 128 KiB. A symbolic link, a
-  FIFO, a larger file or a file others may read is refused (exit 2) before
-  anything runs. Delete the file once the change is done, and keep it in a
-  directory only you can write to (your home directory, or one made with
-  `mkdir -m 700`): the shell cannot refuse a symbolic link swapped in at the
+  other permissions (`chmod 600`), at most 128 KiB. In a root shell it must be
+  root's: `chown root:root PATH`. A symbolic link, a FIFO, a larger file or a
+  file others may read is refused (exit 2) before anything runs. Delete
+  the file once the change is done, and keep it in a directory only you can
+  write to (your home directory, or one made with `mkdir -m 700`): the shell cannot refuse a symbolic link swapped in at the
   instant between the wrapper's checks and its open. An empty key, or only
   spaces and line ends, is refused (exit 2) and nothing is sent.
 - `--secret candidate=-` at a terminal turns echo off, so the key is not
@@ -1112,7 +1132,8 @@ public key file, `stewardship-backup.pub`, as it is, to a file you own with
 mode 600 where you run `pk-admin`; never give this server the private key.
 
 ```sh
-chmod 600 ~/stewardship-backup.pub   # openssl writes it as 644
+# LOGIN is the login that copied the file to this server
+install -o root -g root -m 600 /home/LOGIN/stewardship-backup.pub /root/stewardship-backup.pub
 pk-admin post integration_settings --arg target=backup_key \
     --form backup-key-form --secret public_key=$HOME/stewardship-backup.pub \
     --out step.json
