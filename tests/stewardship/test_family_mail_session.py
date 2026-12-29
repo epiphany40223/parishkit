@@ -665,18 +665,22 @@ def test_a_polite_close_logs_nothing(gmail, timeouts):
 def test_rotation_never_spends_the_next_messages_budget(gmail, timeouts, monkeypatch):
     """Replacing a helper does not wait for it; a laggard is reaped and logged."""
     monkeypatch.setattr(family_delivery_process, "REAP_SECONDS", 0.1)
+    # The old helper's time: more than the message's own, so that waiting for
+    # it would cost the message, and starting a helper on a slow machine not.
+    monkeypatch.setattr(family_delivery_process, "RETIRE_SECONDS", 30)
     session = gmail.session()
     assert send(session, mail()).status is Status.ACCEPTED
     old = session.process
     gmail.script(("quit", ["hang"]))
     other = SETTINGS | {"sender_name": "Parish Office"}
-    started = time.monotonic()
     # The new helper starts at once, with the full deadline for its message.
-    assert send(session, mail(), settings=other, seconds=3).status is (Status.ACCEPTED)
-    assert time.monotonic() - started < 2 and old.poll() is None
+    assert send(session, mail(), settings=other, seconds=20).status is Status.ACCEPTED
+    assert old.poll() is None
+    # Its time is up.
+    monkeypatch.setattr(family_delivery_process, "RETIRE_SECONDS", 0)
     wait_until(lambda: old.poll() is not None)
     wait_until(lambda: timeouts)
-    assert timeouts[0][1]["limit_seconds"] == family_delivery_process.RETIRE_SECONDS
+    assert timeouts[0][1]["limit_seconds"] == 30
     session.close()
 
 

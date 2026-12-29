@@ -82,17 +82,26 @@ def wheel_below(page, selector, *, attempts=20):
     raise AssertionError(f"the page did not stay below {selector}")
 
 
+# Whether the page is scrolled no more than a short step from ``offset`` and
+# ``selector`` is in the viewport (sub-pixel layout at its top edge allowed
+# for), read at once; else where they are.
+IN_PLACE = """([selector, offset, height]) => {
+  const y = document.querySelector(selector).getBoundingClientRect().top;
+  const kept = scrollY > 0 && Math.abs(scrollY - offset) < 250
+    && y >= -1 && y < height;
+  return kept || {offset, scrollY, y};
+}"""
+
+
 def kept_place(page, offset, selector):
     """Assert the page kept the reader's place: it was not reloaded or sent
     to its top, ``selector`` (what took focus) is in the viewport, and any
-    scroll to bring it there was a short step, not a jump."""
+    scroll to bring it there was a short step, not a jump. WebKit may still
+    be scrolling when the focus has arrived, so its end is waited for."""
     assert page.evaluate(MARKED) == "kept"
     eventually(page, FOCUSED, arg=selector)
-    now = page.evaluate("scrollY")
-    assert now > 0 and abs(now - offset) < 250, (offset, now)
-    box = page.locator(selector).bounding_box()
-    # Allow for sub-pixel layout at the viewport's top edge.
-    assert -1 <= box["y"] < VIEWPORT["height"], box
+    where = [selector, offset, VIEWPORT["height"]]
+    eventually(page, IN_PLACE, arg=where, timeout=5000)
 
 
 def answer(page, origin, path, fixture, status):

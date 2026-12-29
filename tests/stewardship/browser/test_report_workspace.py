@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from .test_charts import assert_clean, watch
 from .test_response_dashboard import AXE
-from .waits import eventually, visible
+from .waits import eventually, recorded, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -140,7 +140,8 @@ def test_export_status_updates_itself_and_downloads_once(page, component_origin)
     page.goto(component_origin + "/report-export-pending")
     visible(page.get_by_text("Preparing your file"))
     page.locator("[data-export-state=ready]").wait_for()
-    page.wait_for_timeout(500)
+    recorded(page, downloads, 1)
+    page.wait_for_timeout(500)  # no second one follows
     assert downloads == ["POST"]
     visible(page.get_by_role("button", name="Download export"))
     assert set(reads) == {"GET"}

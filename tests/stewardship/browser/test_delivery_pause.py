@@ -3,6 +3,7 @@
 import pytest
 
 from .conftest import NOW
+from .test_signed_out_page import pass_time
 from .waits import has_attribute, hidden, painted, recorded, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -277,7 +278,7 @@ def test_an_edit_while_confirm_is_on_its_way_waits_for_it(page, component_origin
     visible(confirm)
     withdrawn = page.locator(".mail-preview").get_by_text("can no longer be confirmed")
     assert withdrawn.count() == 0
-    page.clock.fast_forward(10_000)
+    pass_time(page, 10_000)
     hidden(confirm)
     visible(withdrawn)
     assert len(sent) == 1 and failures == []

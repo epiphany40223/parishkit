@@ -838,7 +838,28 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             if result.returncode == 0:
                 break
             if time.monotonic() >= deadline:
-                pytest.fail("Recreated synthetic consumer could not acknowledge")
+                from .runtime_health_checks import background_failure
+
+                # All of it is safe to show: web's log and this command's
+                # errors are fixed words and reviewed fields, never a value.
+                status = compose_run(
+                    file,
+                    project,
+                    "ps",
+                    "--all",
+                    "--format",
+                    "{{.Status}}",
+                    "web",
+                    check=False,
+                ).stdout.strip()
+                raise background_failure(
+                    file,
+                    project,
+                    compose_run,
+                    "web",
+                    f"({status}) could not acknowledge after it was recreated; "
+                    f"last answer {result.returncode}: {result.stderr[-500:]}",
+                )
             time.sleep(0.5)
         wait_for_state("applied")
         for live_installer in ("config-installer", installer):
