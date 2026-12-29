@@ -481,6 +481,11 @@
   // Without it no page with a phone field draws, however often the form's
   // data loads: stop, so family-support-v1.js offers to load the page (#4199).
   if (!Phone) throw new Error("phone-v1.js did not load");
+  // Without the session's script nothing keeps the Family signed in or warns
+  // them, and an hour's answers are lost: stop too, before any (#4217). An old
+  // cached one without its mark, beside this script, lasts one load only: the
+  // server has browsers check both files again each time.
+  if (!window.StewardshipFamilySession) throw new Error("family-session-v1.js did not load or finish");
   function canonical(value, name) {
     if (value === undefined) return "missing";
     if (value === null || typeof value === "boolean" || typeof value === "number") return JSON.stringify(value);

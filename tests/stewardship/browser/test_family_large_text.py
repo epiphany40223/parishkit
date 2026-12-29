@@ -33,6 +33,8 @@ SETTINGS = {
     "landscape": (740, 200, "100%"),
 }
 LOST = "The form didn't load"
+# The session script's last line, which the form looks for (#4217).
+MARK = "window.StewardshipFamilySession = true;"
 # The top and foot of what the bar leaves of the window, and of the field
 # with the focus.
 PLACE = """() => { const field = document.activeElement.getBoundingClientRect();
@@ -265,14 +267,17 @@ def lost_script(page, origin, answer, script="family"):
     prepare(page, origin)
 
 
-@pytest.mark.parametrize("cause", ["lost", "stopped", "phone"])
+@pytest.mark.parametrize(
+    "cause", ["lost", "stopped", "phone", "family-session", "old family-session"]
+)
 def test_a_form_whose_script_never_ran_says_so_and_can_be_tried_again(
     page, component_origin, axe_source, cause
 ):
     """The failed load's screen: its title, focused, what to do, whom to call,
-    and one button, which loads the page again; also when the phone number
-    script is the lost one, which loading the form's data can't bring."""
-    failed = []
+    and one button, which loads the page again; also when the phone number or
+    the session script is the lost one, which loading the form's data can't
+    bring, or an old session script came with the new form's (#4217)."""
+    failed, marks = [], []
 
     def answer(route):
         """Lose or break the script once, then let it through."""
@@ -284,11 +289,18 @@ def test_a_form_whose_script_never_ran_says_so_and_can_be_tried_again(
             route.fulfill(
                 body="throw new Error('stopped');", content_type="text/javascript"
             )
+        elif cause == "old family-session":
+            response = route.fetch()
+            script_now = response.text()
+            marks.append(script_now.count(MARK))
+            route.fulfill(response=response, body=script_now.replace(MARK, ""))
         else:
             route.abort()
 
-    script = "phone" if cause == "phone" else "family"
+    script = "family" if cause in ("lost", "stopped") else cause.removeprefix("old ")
     lost_script(page, component_origin, answer, script)
+    # The mark's line is there to be taken away; if it is reworded, say so here.
+    assert marks == ([1] if cause == "old family-session" else [])
     title = page.get_by_role("heading", level=1)
     expect(title).to_have_text(LOST)
     expect(title).to_have_count(1)
@@ -307,6 +319,26 @@ def test_a_form_whose_script_never_ran_says_so_and_can_be_tried_again(
     expect(page.locator(".family-nav")).to_be_visible()
     expect(notice).to_be_hidden()
     expect(title).to_have_text("Welcome")
+
+
+def test_a_page_whose_deadlines_cannot_be_read_still_has_its_form(
+    page, component_origin
+):
+    """The session's script then stops on purpose, which is no failure (#4217)."""
+
+    def serve(route):
+        """The real page without its idle deadline."""
+        response = route.fetch()
+        body, count = re.subn(
+            r'data-idle-deadline="[^"]*"', 'data-idle-deadline=""', response.text()
+        )
+        assert count == 1
+        route.fulfill(response=response, body=body)
+
+    page.route(component_origin + "/family", serve)
+    prepare(page, component_origin)
+    expect(page.locator(".family-nav")).to_be_visible()
+    expect(page.locator("#family-not-loaded")).to_be_hidden()
 
 
 def test_a_session_that_ends_on_the_lost_scripts_screen_takes_its_place(

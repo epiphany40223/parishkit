@@ -63,7 +63,7 @@
   <div id="browser-unsupported" class="notice notice-danger" role="alert" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This browser is too old to use this form. Please update your device’s software, or use another device or browser." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div>
   {% comment %}Revealed by family-support-v1.js, with the h1 above and Try again
   below, when the form's own script never arrived or stopped at its start
-  (#4199).{% endcomment %}
+  (#4199), as it does without the phone or the session script (#4217).{% endcomment %}
   <div id="family-not-loaded" class="notice notice-warning" role="status" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Check your internet connection, then try again." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div>
   {% comment %}The session-ended screen (#3086): under the h1 above, a notice
   with the reason family-session-v1.js found (one data-session-ended

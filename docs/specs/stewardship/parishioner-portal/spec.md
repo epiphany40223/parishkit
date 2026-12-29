@@ -250,9 +250,10 @@ has the heading of the
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.
 
-The same screen shows when the form's own script, or the phone number script it
-needs, never arrived, or stopped before it could load the form
-([#4199](https://github.com/epiphany40223/parishkit/issues/4199)):
+The same screen shows when the form's own script, or the phone number or session
+script it needs, never arrived, or stopped before it could load the form
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199),
+[#4217](https://github.com/epiphany40223/parishkit/issues/4217)):
 "Check your internet connection, then try again.", with the
 [parish's phone number](../ui-conventions/spec.md#accessibility-and-client-behavior)
 where the other notices have it. Its **Try again** loads the whole page again. It
@@ -260,7 +261,8 @@ comes only once the browser has given the script up, so a slow connection never
 flashes it, and never beside the notice that the browser is too old. It doesn't
 say that nothing was lost: a phone may have reloaded the page by itself, and
 answers not yet submitted are then gone. If the session ends while it shows, the
-session-ended screen takes its place.
+session-ended screen takes its place, unless the session script is the lost one:
+**Try again** then leads to sign-in.
 
 While the form loads the page says so
 ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
