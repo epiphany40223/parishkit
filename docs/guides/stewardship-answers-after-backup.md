@@ -2,16 +2,69 @@
 
 A restore puts the site back to the start of a backup. What Families
 submitted after that is gone, although they saw "Your response was
-submitted". Afterwards nothing on the site says which Families those were. So
-make this list **before** `pk-restore run`, or before step 4 of the
-[restore by hand](stewardship-backup-runbook.md#restore-for-real).
+submitted". Afterwards nothing on the site says which Families those were. So a
+list of them is made before the restore:
+
+- **`pk-restore run` on the site's own server makes it by itself.** Read
+  [the next part](#the-list-that-pk-restore-makes), then go on with
+  [After the restore](#after-the-restore).
+- **Make it [by hand](#make-the-list-by-hand)** before step 4 of the
+  [restore by hand](stewardship-backup-runbook.md#restore-for-real), and on the
+  old server, if its database still works, before a restore onto a new one.
+- **A restore drill** loses no answer and needs no list.
 
 **After a failed update, first try to go on with it.** That loses no answer: on
 a server with the updater `sudo parishkit-stewardship-update --resume`
 ([Go on with the change](stewardship-deployment-runbook.md#on-a-server-with-the-updater)),
 elsewhere the same upgrade command again. A restore is the last way out.
 
-## Make the list
+## The list that `pk-restore` makes
+
+Before it asks for the UUID, `pk-restore run` says how many Families submitted
+since the backup began. Nothing has changed yet: to stop there, press Enter
+without the UUID. Once the site is stopped, it saves the list, and its last
+lines name the file:
+
+```text
+/root/answers-after-SET_NAME-START_OF_THE_RUN-XXXXXX.txt
+```
+
+- **What is in it:** a line per Family, with its Family DUID and the time of its
+  newest answer, in UTC. No names. Answers given in Testing are left out. The
+  end of [the next part](#make-the-list-by-hand) says what else is lost.
+- **Who can read it:** only root. It is in no backup, and the run's log holds
+  only its name and the number of Families. `sudo cat FILE` shows it: copy the
+  lines from the terminal to where the office can have them.
+- **No file:** no Family submitted since the backup, or the run said `no list
+  can be made`, and why. To mend the cause first, stop at the question. If you
+  type the UUID, it tries once more when the site is stopped, then goes on
+  without the list, and nobody can make it any more. Its last lines say so, and
+  "If the database can't be asked any more" [below](#make-the-list-by-hand)
+  says what the office can still do.
+- **`The set is loaded already`:** a run with `--from 7` goes on after the
+  database was replaced. It names the earlier list, if there is one. **Do not
+  make one by hand now:** the restored database would say that no answer is
+  lost, which is wrong. The log of the run that loaded the set
+  (`logs/restore-STAMP.log`) says whether answers were lost.
+- **It says nothing about Families before the question,** and you gave no
+  `--from 7` and no `--drill`: this `pk-restore` is older and makes no list.
+  Stop there, and make it [by hand](#make-the-list-by-hand).
+- **`could not look for lost answers again`:** the list is from just before the
+  question, or there is no file if no Family had submitted then. Answers that
+  came in after the time it names may be missing.
+- **More than one file:** a repeated run never changes an earlier list. It names
+  every list for the same backup, also one made by hand. If several hold a
+  Family, it needs to submit only once.
+- **If you give up the restore before its step 6 has loaded the set,** delete the
+  file: the answers are still there. Once the set is loaded they are gone, so
+  keep the file, whatever happens in steps 7 and 8. If a run stops in step 6,
+  its last lines say whether the load committed. A run that is refused before
+  the site is stopped deletes its own file.
+
+## Make the list by hand
+
+Only while the database is still the old one. Once a restore has loaded the set,
+the same query says that no answer is lost, which is wrong.
 
 You need the name of the set you will restore, such as `20270105T093312Z`. It is
 the time that backup began, in UTC.
