@@ -26,6 +26,8 @@ ON_SCREEN = """() => {
     const box = document.activeElement.getBoundingClientRect();
     return box.top >= 0 && box.bottom <= window.innerHeight;
 }"""
+# How far below the viewport's top the element with an id sits.
+TOP = "(id) => document.getElementById(id).getBoundingClientRect().top"
 # What each filtered answer's navigator says, read after the message.
 COUNT = "Showing 1–1 of 1"
 DEBUG = UUID(int=100)
@@ -94,15 +96,14 @@ def test_cross_link_filters_in_place(
     in place: no reload, the reader's place kept, the address showing only
     the filters a link may carry (#536, never the identifier), focus on the
     same entry's button in the filtered list, the message and the new count
-    announced. The list is shorter, so the
-    page can scroll up a little, but never to the top. The filter form then shows the
-    filters applied, "Filter by identifier" opened, so the next Apply keeps
-    them."""
+    announced. The filter form then shows the filters applied, "Filter by
+    identifier" opened, so the next Apply keeps them."""
     page.set_viewport_size(VIEWPORT)
     page.goto(component_origin + LIVE)
     page.evaluate(MARK)
     button = f"#log-audit-{AUDIT}-{name}"
-    offset = scroll_below(page, button)
+    scroll_below(page, button)
+    before = page.evaluate(TOP, button[1:])
     answer_with(page, component_origin, fixture)
     posts = count_requests(page, "POST", LIVE)
     with page.expect_request(lambda request: request.method == "POST") as request:
@@ -110,9 +111,15 @@ def test_cross_link_filters_in_place(
     assert posted(request.value) == sent
     visible(page.locator("#table").get_by_text(COUNT).first)
     assert page.evaluate(MARKED) == "kept"
-    # The list is shorter now, so the page may have to scroll up a little,
-    # but never back to the top, and the focused button is on screen.
-    assert 0 < page.evaluate("window.scrollY") <= offset
+    # The opened "Filter by identifier" adds about 242 px above the list, and
+    # the entry that stood above this one (about 189 px) is filtered away, so
+    # on this page the button ends about 54 px lower. The 80 px allow for what
+    # the page does today; they are no design. The focused button is on screen.
+    # Not the scroll offset: about 50 ms after the swap WebKit scrolls down by
+    # itself (scroll anchoring) to bring the button back towards its place,
+    # and a check of the offset passed or failed by when it was read (#4235).
+    assert page.evaluate("window.scrollY") > 0
+    assert -1 <= page.evaluate(TOP, button[1:]) - before <= 80
     assert page.evaluate(ON_SCREEN)
     assert page.evaluate("document.activeElement.id") == button[1:]
     has_text(page.get_by_role("status").filter(has_text=message), f"{message} {COUNT}")
