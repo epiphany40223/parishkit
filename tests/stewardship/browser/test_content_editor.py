@@ -10,7 +10,7 @@ from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.web.content import sanitize_html
 from parishkit.stewardship.web.security import CSP
 
-from .waits import visible
+from .waits import recorded, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -431,24 +431,24 @@ def test_a_late_answer_for_older_source_never_unlocks_the_pane(page, component_o
     """Typing after a request was sent invalidates it; only current answers apply."""
     from playwright.sync_api import expect
 
-    held = []
+    held, typed = [], ["<p>First</p>", "<p>Second</p>"]
 
-    def hold_first(route):
-        """Keep the first source request unanswered; answer the rest normally."""
+    def hold_typed(route):
+        """Keep each typed source's first request unanswered; answer the rest."""
         html = parse_qs(route.request.post_data, keep_blank_values=True)["html"][0]
-        if html == "<p>First</p>" and not held:
+        if html in typed:
+            typed.remove(html)
             held.append(route)
         else:
             serve_preview(route)
 
-    page.route("**/admin/content/plain-text", hold_first)
+    page.route("**/admin/content/plain-text", hold_typed)
     page.goto(component_origin + "/content-settings")
     expect(page.locator('textarea[name="text"]')).not_to_have_value("")
     page.locator("[data-html-source] > summary").click()
     source = page.locator('textarea[name="html"]')
     source.fill("<p>First</p>")
-    page.wait_for_timeout(1000)  # let the 800 ms debounce send the request
-    assert held, "the first source request should be pending"
+    recorded(page, held, 1)  # sent 800 ms after the last key
     # Newer source arrives while the first request is still unanswered.
     source.fill("<p>Second</p>")
     editor = page.locator("[data-content-editor]")
@@ -462,6 +462,8 @@ def test_a_late_answer_for_older_source_never_unlocks_the_pane(page, component_o
     # The stale answer was ignored: the pane stayed locked and unchanged.
     assert editor.get_attribute("contenteditable") == "false"
     assert "First" not in editor.inner_text()
+    recorded(page, held, 2)
+    serve_preview(held[1])
     expect(page.locator("[data-content-editor]")).to_have_js_property(
         "textContent", "Second"
     )

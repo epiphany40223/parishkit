@@ -212,6 +212,8 @@ def test_a_queued_export_is_busy_and_says_its_status(page, component_origin):
     """While the file is prepared the button shows its spinner, the row's
     other buttons wait, and after five seconds the reserved line says the
     server's status, without moving what follows it."""
+    from playwright.sync_api import expect
+
     page.goto(component_origin + "/financial-report")
     button = _button(page, "Export complete results", "Export CSV")
     visible(button)
@@ -220,7 +222,8 @@ def test_a_queued_export_is_busy_and_says_its_status(page, component_origin):
     line = page.locator("#financial-export-status")
     after = line.evaluate("node => node.getBoundingClientRect().height")
     button.click()
-    page.wait_for_timeout(6000)
+    # The page's five seconds, and time for the export's first two answers.
+    expect(line).to_contain_text("Preparing your file", timeout=15_000)
     assert "is-busy" in button.get_attribute("class")
     assert button.get_attribute("aria-disabled") == "true"
     for other in ("Export XLSX", "Export PDF"):
@@ -230,7 +233,6 @@ def test_a_queued_export_is_busy_and_says_its_status(page, component_origin):
             )
             == "true"
         )
-    assert "Preparing your file" in line.inner_text()
     assert line.evaluate("node => node.getBoundingClientRect().height") == after
 
 

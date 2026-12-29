@@ -5,6 +5,8 @@ from datetime import timedelta
 import pytest
 
 from .conftest import NOW
+from .test_signed_out_page import pass_time
+from .waits import recorded
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -53,7 +55,8 @@ def test_double_click_submits_once_and_keeps_the_submitter_value(
     # could still make, which the page must ignore.
     page.get_by_role("button", name="First").click(force=True)
     page.keyboard.press("Enter")
-    page.wait_for_timeout(300)
+    recorded(page, requests, 1)
+    page.wait_for_timeout(300)  # no second one follows
     assert len(requests) == 1
     assert requests[0].post_data == "note=kept&action=second"
     second = page.get_by_role("button", name="Second")
@@ -77,7 +80,7 @@ def test_a_response_that_does_not_navigate_releases_the_form(page, component_ori
     for a routed attachment response, which a real browser download does not.
     """
     page.clock.install(time=NOW)
-    # Held, since the click returns only with the answer: a slow one would
+    # Held, since the click may return only with the answer: a slow one would
     # otherwise use up the second that is left after the nine.
     page.clock.pause_at(NOW + timedelta(minutes=1))
     page.goto(component_origin + "/setup-parish")
@@ -85,17 +88,15 @@ def test_a_response_that_does_not_navigate_releases_the_form(page, component_ori
     served = answered(page, "**/download-probe")
     first = page.get_by_role("button", name="First")
     first.click()
-    page.wait_for_timeout(300)
-    assert len(served) == 1
+    recorded(page, served, 1)
     assert "is-busy" in first.get_attribute("class")
-    page.clock.fast_forward(9_000)
+    pass_time(page, 9_000)
     assert first.get_attribute("aria-disabled") == "true"
-    page.clock.fast_forward(1_000)
+    pass_time(page, 1_000)
     assert "is-busy" not in (first.get_attribute("class") or "")
     assert first.get_attribute("aria-disabled") is None
     first.click()
-    page.wait_for_timeout(300)
-    assert len(served) == 2
+    recorded(page, served, 2)
 
 
 def test_back_forward_cache_restore_and_script_owned_forms(page, component_origin):
@@ -104,7 +105,7 @@ def test_back_forward_cache_restore_and_script_owned_forms(page, component_origi
     page.evaluate(PROBE, "/submit-probe")
     requests = answered(page, "**/submit-probe")
     page.get_by_role("button", name="First").click()
-    page.wait_for_timeout(200)
+    recorded(page, requests, 1)
     page.evaluate(
         "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
     )
@@ -149,9 +150,8 @@ def test_waiting_forms_stay_busy_and_explain_a_slow_server(page, component_origi
     served = answered(page, "**/export-probe")
     first = page.get_by_role("button", name="First")
     first.click()
-    page.wait_for_timeout(300)
-    assert len(served) == 1
-    page.clock.fast_forward(6_000)
+    recorded(page, served, 1)
+    pass_time(page, 6_000)
     assert page.get_by_text("Still working").count() == 1
     page.clock.fast_forward(60_000)
     assert first.get_attribute("aria-disabled") == "true"
@@ -180,5 +180,5 @@ def test_restored_waiting_form_shows_no_stale_wait_note(page, component_origin):
     page.evaluate(
         "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
     )
-    page.clock.fast_forward(10_000)
+    pass_time(page, 10_000)
     assert page.get_by_text("Still working").count() == 0

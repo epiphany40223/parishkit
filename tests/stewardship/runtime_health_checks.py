@@ -71,7 +71,8 @@ def check_background(file, project, run, service):
 
 def background_failure(file, project, run, service, problem):
     """An error that names SERVICE and its PROBLEM, with the end of its log."""
-    logs = run(file, project, "logs", "--tail", "50", service)
+    # Unchecked: when Docker itself is unwell, the problem must still be told.
+    logs = run(file, project, "logs", "--tail", "50", service, check=False)
     return AssertionError(
         f"Synthetic {service} {problem}: " + logs.stdout + logs.stderr
     )

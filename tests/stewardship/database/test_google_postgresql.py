@@ -470,17 +470,28 @@ def test_refusal_lock_wait_is_a_bounded_retryable_outage(auth_service, google):
         password=settings["PASSWORD"],
         autocommit=True,
     )
+    waits = []
+
+    def timed(execute, sql, params, many, context):
+        """Time the wait for the lock alone: the rest of a sign-in takes more
+        than a second by itself on a slow machine."""
+        started = time.monotonic()
+        try:
+            return execute(sql, params, many, context)
+        finally:
+            if "pg_advisory_xact_lock" in sql and params == [736228, 4]:
+                waits.append(time.monotonic() - started)
+
     try:
         holder.execute("SELECT pg_advisory_lock(736228, 4)")
         google[0].update(email="outsider@example.net", sub="outsider-subject")
-        started = time.monotonic()
-        _, response = signed_in()
-        elapsed = time.monotonic() - started
+        with connections["default"].execute_wrapper(timed):
+            _, response = signed_in()
     finally:
         holder.execute("SELECT pg_advisory_unlock(736228, 4)")
         holder.close()
     assert response.status_code == 503
-    assert elapsed < 2.5
+    assert len(waits) == 1 and waits[0] < 2.5
     assert not refusals()
     assert not PortalSession.objects.exists()
 
