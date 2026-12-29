@@ -205,8 +205,8 @@ def test_the_closing_notice_is_in_a_page_that_can_live_into_the_close(closes_at)
     [("+12025550100", False, True), ("", False, False), ("+12025550100", True, False)],
 )
 def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted, shown):
-    """#4048, #4199: plain words in the three notices, with a number only, and
-    not for Staff, who are the parish office. No empty paragraph is left."""
+    """#4048: plain words in the two notices, with a number only, and not for
+    Staff, who are the parish office. No empty paragraph is left."""
     html = page(parish_phone=phone, assisted=assisted)
     call = (
         "<p>Or call the parish office at +1 (202) 555-0100, and they can fill in "
@@ -217,10 +217,32 @@ def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted,
     for notice, words in (
         (script, "reload this page."),
         (old, "device or browser."),
-        (html, "Check your internet connection, then try again."),
     ):
         assert words + "</p>" + (call if shown else "") + "</div>" in notice
-    assert html.count("fill in the form with you") == (3 if shown else 0)
+    assert html.count("fill in the form with you") == (2 if shown else 0)
+
+
+@pytest.mark.parametrize(
+    ("phone", "assisted", "whom"),
+    [
+        ("+12025550100", False, "call the parish office at +1 (202) 555-0100."),
+        ("", False, "contact the parish office."),
+        ("+12025550100", True, "tell an Administrator."),
+        ("", True, "tell an Administrator."),
+    ],
+)
+def test_a_form_whose_script_is_missing_says_what_its_own_message_would(
+    phone, assisted, whom
+):
+    """#4295: family-v1.js can't say it, so the server's page does. The words
+    after the first sentence, which the heading says, are the script's."""
+    html = page(parish_phone=phone, assisted=assisted)
+    notice = html[html.index('id="family-not-loaded"') :]
+    body = notice[notice.index("<p>") : notice.index("</div>")]
+    advice = "Check that you are online, then try again in a few minutes."
+    assert body == f"<p>{advice} If it keeps happening, {whom}</p>"
+    script = read(STATIC / "family-v1.js")
+    assert advice in script and "If it keeps happening, ${tellWhom}." in script
 
 
 @pytest.mark.parametrize("assisted", [False, True])

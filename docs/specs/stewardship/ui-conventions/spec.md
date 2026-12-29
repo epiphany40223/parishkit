@@ -594,7 +594,9 @@ has a phone number, both notices end "Or call the parish office at +1 (202)
 ([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Without one,
 or in a session [Open form](../reports/spec.md#open-form) started, whose reader
 is the parish office, that sentence is left out. The same small check says when
-the form's script [never arrived](../parishioner-portal/spec.md#form-state-and-navigation).
+the form's script [never arrived](../parishioner-portal/spec.md#form-state-and-navigation),
+in a third notice with its own words on whom to call
+([#4295](https://github.com/epiphany40223/parishkit/issues/4295)).
 
 ### Step bars
 

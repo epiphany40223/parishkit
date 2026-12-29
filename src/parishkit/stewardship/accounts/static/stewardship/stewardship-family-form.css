@@ -637,9 +637,6 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 #family-loading { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; color: var(--text-muted); }
 #family-loading::before { content: attr(data-text); grid-area: 1 / 1; padding-inline-start: calc(1rem + var(--s2)); visibility: hidden; }
 #family-loading > span { display: flex; grid-area: 1 / 1; align-items: center; gap: var(--s2); }
-/* The form's script never ran (#4199, family-support-v1.js): as a failed
-   load, with the parish's number for one that keeps failing. */
-#family-not-loaded p + p { margin-top: var(--s2); }
 #family-cancel.family-cancel-quiet { margin-bottom: 1.5rem; text-align: center; }
 /* Why Cancel and sign out, or Submit, is unavailable (#3736), under Cancel and
    sign out in the space that ends the page's content, so it takes no room and
