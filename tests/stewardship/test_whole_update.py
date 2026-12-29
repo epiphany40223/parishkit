@@ -243,6 +243,10 @@ esac
 exit 0
 """
 
+# What a release's upgrade check says of a changed deployment YAML (#4181), here
+# in the stand-ins' words: test_upgrade_check.py has the real command's.
+YAML_CHANGED = "ERROR: deployment YAML changed: mail_consumers. Put it back."
+
 # The updater's own calls (``docker.CALLS``), over the files the other two
 # stand-ins keep: which services are stopped, the Compose file, the images. The
 # calls of an updater that took the run over have a log of their own, named by
@@ -326,8 +330,9 @@ match args:
         scheduler.write_text(web_image)
         stopped.write_text("".join(f"{{n}}\\n" for n in down if n != "scheduler"))
     case ["compose", "-f", _, "-p", _, "up", *given]:
-        # As it is kept: after going back, it runs already.
-        assert given[-1] == "scheduler" and "scheduler" not in down
+        # As it is kept: the container it had, once the run was put off.
+        assert given[-1] == "scheduler"
+        stopped.write_text("".join(f"{{n}}\\n" for n in down if n != "scheduler"))
     case ["rm", "--force", _]:
         pass
     case ["create", *_, image]:  # whose files a copy then takes
@@ -336,6 +341,8 @@ match args:
         image = Path(in_image[(here / "created").read_text()])
         shutil.copyfile(image / Path(source).name, to)
     case ["run", *given] if "upgrade-check" in given:
+        if (here / "yaml-changed").exists():
+            refuse("{YAML_CHANGED}", 2)
         print(CHECK)
     case ["exec", "--interactive", *_]:
         asked = sys.stdin.read()
@@ -955,6 +962,45 @@ def test_an_update_that_fails_before_it_began_goes_back_by_itself(short_waits):
     assert (status["running"], status["held_for_person"]) == (old, False), said()
     said_of_it = ("goes back to", f"runs {old} again", "Rolled back", "Nothing needs")
     in_order(SITE / "terminal.log", *said_of_it)
+
+
+@pytest.mark.parametrize("whose", ["running", "target"])
+def test_a_changed_deployment_yaml_never_takes_the_site_down(server, whose):
+    """#4181. The running release's check refuses it before anything stops. One
+    too old to compare lets the target's do it in the host half, before web stops:
+    the scheduler, stopped by then, runs again in the container it had.
+
+    The refusal is the stand-in's own text, so this proves what the updater and
+    the host half do with any refusal of that check, not that a changed YAML is
+    one: test_runtime_retarget.py proves the rule, test_upgrade_check.py the
+    command, and host/test_before.py what the log keeps of it."""
+    if whose == "running":
+        (SITE / "yaml-changed").touch()
+    else:
+        with (SITE / "host-half.env").open("a") as env:
+            env.write(f"export FAKE_RENDER_FAIL={shlex.quote(YAML_CHANGED)}\n")
+    with update() as process:
+        assert ended(process) == 1, said()
+    assert YAML_CHANGED in said()
+    calls = (SITE / "docker.log").read_text()
+    assert " stop " not in calls and " retarget-image " not in calls, said()
+    outcome, progress = "refused", STATE_DIR / "change-progress"
+    if whose == "running":
+        assert calls == "" and not (STATE / "stopped").exists(), said()
+        assert not progress.exists(), said()
+    else:
+        outcome = "abandoned"
+        assert progress.read_text() == (
+            "contract=1\nphase=prepare\noutcome=abandoned\n"
+        ), said()
+        assert (STATE / "stopped").read_text().split() == [], said()
+    # The old release runs, whole, and nothing is held for a person.
+    assert (SITE / "scheduler-image").read_text() == OWN, said()
+    status, old = status_json(), f"{release.TAG}{RUNNING}"
+    assert (status["running"], status["held_for_person"]) == (old, False), said()
+    assert status["last_check"]["result"] == outcome, said()
+    assert state_json()["release"] == old and "failed" not in state_json(), said()
+    assert left_behind() == [], said()
 
 
 def reach_the_clean_up(process):

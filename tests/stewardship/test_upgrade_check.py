@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from parishkit.stewardship import upgrade_check
 from parishkit.stewardship.backup_sealing import parse_public_key
 from parishkit.stewardship.cli import main
+from parishkit.stewardship.deployment import load_deployment
 from parishkit.stewardship.deployment_documents import deployment_document
 from parishkit.stewardship.runtime_identities import database_identities
 from parishkit.stewardship.runtime_paths import RuntimeLayout
@@ -283,10 +284,54 @@ def test_an_upgrade_requires_an_admitted_key_installed(tmp_path, capsys):
     for installed in refused:
         code, out, err = run_check(tmp_path, capsys, installed=installed)
         assert code == 2 and out == ""
+        # Nothing is provisioned here, which is told after the error, since the
+        # updater's reason keeps only the start, and refuses nothing.
+        err, note = err.splitlines()
+        assert note == upgrade_check.NOT_COMPARED and "paths.root" in note
         assert err.startswith("ERROR: upgrade refused: the installed backup_data")
         assert 'under "Installing the public key"' in err
     code, out, _ = run_check(tmp_path, capsys, installed=public_pem(private_key()))
     assert code == 0 and out.startswith("SELECT coalesce(")
+
+
+def test_a_changed_deployment_yaml_is_refused_first_and_named(tmp_path, capsys):
+    """#4181: the command names the changed fields and what to do, never a value,
+    and before the backup key, which here is missing too. A record that isn't
+    there (every other test here) is told and refuses nothing. Which changes
+    refuse is test_runtime_retarget's table."""
+    from parishkit.stewardship.runtime_provisioning import provision_runtime
+
+    configuration = load_deployment(environ={"PARISHKIT_ROOT": str(tmp_path / "rt")})
+    provision_runtime(configuration, image="parishkit-stewardship:development")
+    path = tmp_path / "deployment.json"
+    argv = ["upgrade-check", "--config", str(path), "--confirm-deployment"]
+    argv.append(str(uuid4()))
+    document = deployment_document(configuration)
+    document["deployment"]["operational_alerts"]["suppression_seconds"] = 54321
+    document["deployment"]["mail_consumers"] = 1
+    path.write_text(json.dumps(document))
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(
+        "ERROR: deployment YAML changed: mail_consumers, "
+        "operational_alerts.suppression_seconds. "
+    )
+    assert ".stewardship-provisioned.json" in captured.err
+    assert "54321" not in captured.err and captured.err.count("\n") == 1
+    # The site's own YAML goes on to the key, and says nothing of the record.
+    path.write_text(json.dumps(deployment_document(configuration)))
+    assert main(argv) == 2
+    assert capsys.readouterr().err.startswith("ERROR: upgrade refused: ")
+    install_key(configuration, public_pem(private_key()))
+    assert main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == "" and captured.out.startswith("SELECT coalesce(")
+    (configuration.paths.root / ".stewardship-provisioned.json").unlink()
+    assert main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == upgrade_check.NOT_COMPARED + "\n"
+    assert captured.out.startswith("SELECT coalesce(")
 
 
 def test_an_installed_file_that_cannot_be_read_is_refused(tmp_path):

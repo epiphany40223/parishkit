@@ -81,6 +81,8 @@ NO_UPLOADER = (
     "ones an update reads: put it there as the backup runbook says (The "
     "uploader's cron line)"
 )
+# The most that is noted of what rendering an upgrade check says, in characters.
+RENDER_SAID = 2000
 # What a running release without them is told.
 TOO_OLD = (
     ": this release is too old for the updater. Upgrade it once with the "
@@ -437,15 +439,21 @@ class Before:
         """Whether the database is as ``release_of``'s own upgrade check
         expects (its ``upgrade-check``, rendered with its image, then run
         read-only): only the answer ``t`` will do. A list of reasons, empty
-        when it is."""
+        when it is. What the rendering says is noted whole: a deployment YAML
+        that was changed refuses there (#4181), and the reason raised here
+        is cut before it says what to do."""
         root, yaml, uuid = site(context, "root", "yaml", "install_id")
         what = f"rendering {whose}'s check"
         with one_off(context.run):
-            docker.answer(
+            ended = docker.result(
                 *(context.run, "render", what),
                 **{"root": root, "yaml": yaml, "uuid": uuid},
                 image=release_of.image,
             )
+            if wrote := docker.output(ended).strip():
+                context.note(f"{what.capitalize()} said: {shown(wrote, RENDER_SAID)}")
+            if failed := docker.why(ended):
+                raise HookFailed(f"{what} failed: {failed}")
         what = f"{whose}'s upgrade check"
         found = self.query(context, docker.UPGRADE_CHECK, what)
         if found == ["t"]:

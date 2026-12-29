@@ -38,7 +38,9 @@ the schema, excess grants and its role's connection limit independently.
 Before it renders anything, the command also checks the backup encryption
 key (``require_backup_key``, #2548): the guard travels with the image, so an
 upgrade from any host half refuses before anything stops unless the
-installed key is one this release reads.
+installed key is one this release reads. Before that it compares the
+deployment YAML with the provisioning record, by ``retarget-image``'s own rule
+(``require_recorded_yaml``, #4181), since that command runs with the site down.
 """
 
 import secrets
@@ -401,6 +403,47 @@ def require_backup_key(configuration):
             "encryption key; install one as the backup runbook describes "
             'under "Installing the public key"'
         ) from None
+
+
+# What the operator reads when the deployment YAML was changed (#4181). The
+# updater shows only the first words of a failed call, so the fields come
+# first. Not "upgrade refused", which tools/stewardship-dev-deploy.sh takes
+# for the backup key's refusal.
+YAML_CHANGED = (
+    "deployment YAML changed: {fields}. An update cannot apply such a change. "
+    "Put the values back that .stewardship-provisioned.json in the runtime root "
+    'holds under "deployment", then run the same command again.'
+)
+NOT_COMPARED = (
+    "NOTE: the deployment YAML could not be compared with the installation's "
+    "record (.stewardship-provisioned.json in the runtime root), which may be "
+    "missing. If paths.root was changed in the YAML, put it back: the record is "
+    "looked for there. An update makes the same comparison once the site is down."
+)
+
+
+class YamlChanged(ConfigError):
+    """``retarget-image`` would refuse the deployment YAML, with the site down."""
+
+
+def require_recorded_yaml(configuration):
+    """Refuse a deployment YAML that ``retarget-image`` would refuse (#4181).
+
+    By its own rule (``runtime_retarget.recorded_inputs``), while the site is
+    still up. Only a difference refuses: a record that is missing or cannot
+    be used is the retarget's to judge, as before, so for that this returns
+    what to tell the operator (else None).
+    """
+    from .runtime_retarget import InputsChanged, recorded_inputs
+
+    try:
+        recorded_inputs(configuration)
+    except InputsChanged as changed:
+        fields = ", ".join(changed.fields)
+        raise YamlChanged(YAML_CHANGED.format(fields=fields)) from None
+    except Exception:
+        return NOT_COMPARED
+    return None
 
 
 def upgrade_noop_query(configuration, deployment_id):

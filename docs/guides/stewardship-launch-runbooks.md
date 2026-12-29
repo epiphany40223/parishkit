@@ -32,8 +32,8 @@ after six hours without a new failure, so look for the cause even when nothing
 more arrives. Warnings
 escalate to critical, and the first repeat goes out, after the windows set in
 the deployment YAML's `operational_alerts` (900 seconds each by default, 30
-minutes for source staleness; set before provisioning, since a later change
-needs a reinstall), as the
+minutes for source staleness; set before provisioning, and
+[not changed later](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)), as the
 [operational alerts guide](stewardship-operational-alerts.md#operational-policy-configuration)
 describes. Notices name the deployment mode and the incident kind only, never
 a Family, a credential or a message.

@@ -132,6 +132,20 @@ def _password(path):
     return value
 
 
+def provisioning_intent(configuration, *, image, checkout=None, bind_source_root=None):
+    """What the provisioning record keeps of these inputs, rendering nothing."""
+    configuration = resolve_database_files(resolve_valkey_files(configuration))
+    return {
+        "version": 1,
+        "deployment": deployment_document(configuration, switches=False),
+        "image": image,
+        "checkout": str(checkout) if checkout is not None else None,
+        "bind_source_root": str(bind_source_root)
+        if bind_source_root is not None
+        else None,
+    }
+
+
 def provisioning_plan(configuration, *, image, checkout=None, bind_source_root=None):
     """Resolve every target before creating any filesystem or runtime authority."""
     if configuration.runtime_budget.replicas != 1:
@@ -195,16 +209,14 @@ def provisioning_plan(configuration, *, image, checkout=None, bind_source_root=N
         for path, document in documents.items()
     }
     documents.update(topologies)
+    # The files are resolved already; doing it again changes nothing.
     intent = _json(
-        {
-            "version": 1,
-            "deployment": deployment_document(configuration, switches=False),
-            "image": image,
-            "checkout": str(checkout) if checkout is not None else None,
-            "bind_source_root": str(bind_source_root)
-            if bind_source_root is not None
-            else None,
-        }
+        provisioning_intent(
+            configuration,
+            image=image,
+            checkout=checkout,
+            bind_source_root=bind_source_root,
+        )
     )
     if len(intent) > MAX_DOCUMENT or any(
         len(value) > MAX_DOCUMENT for value in documents.values()

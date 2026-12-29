@@ -303,9 +303,10 @@ deployment's rendered documents for good.
 
 The deployment YAML has the same setting, `family_mail_transport` (see the
 [deployment settings](../development/stewardship-deployment.md#schema-version-1)).
-It is rendered into each service's document, so changing it there takes
-effect only with a reinstall, as the
-[runbook](stewardship-deployment-runbook.md) says for `operational_alerts`.
+It is set before provisioning. Don't change it there on an installed site:
+that has no effect, and every update is then refused until the old value is
+back
+([Changing the YAML](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)).
 
 ## Two mail consumers
 
