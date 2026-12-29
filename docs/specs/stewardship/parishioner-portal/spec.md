@@ -597,6 +597,11 @@ maintenance, is a warning
 as a refused field's does, so it is in view at the top of the page however far
 down Submit was pressed
 ([#3317](https://github.com/epiphany40223/parishkit/issues/3317)).
+The one for the closed portal starts with "Your response was not sent yet: this site
+is temporarily closed for maintenance.", or with "This try was not sent" when an
+earlier Submit may have arrived or the phone slept during this one, and then says
+that the answers are still on the page and how to keep them
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).
 The message for refused fields is a warning too: "Your response was not sent yet.
 Please correct what is listed here, then submit again."
 ([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).

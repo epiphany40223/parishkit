@@ -672,11 +672,13 @@
         // Idle sessions end after 60 minutes and take unsubmitted answers
         // with them, so a Family with a form open is asked to stay active.
         const note = typeof body.message === "string" && body.message ? " " + body.message : "";
+        // It says first that this Submit was not sent, and of an earlier one
+        // in doubt nothing (#4292).
         say(form ?
-          "This site is temporarily closed for maintenance. Nothing was lost: your " +
-          "answers on this page are still here. Please keep this page open, click or " +
-          "type on it now and then so your session stays active, and try again " +
-          "later." + note :
+          (uncertainSubmission ? "This try was not sent" : "Your response was not sent yet") +
+          ": this site is temporarily closed for maintenance. Your answers are still on " +
+          "this page. Keep it open, tap or type on it now and then so that you stay " +
+          "signed in, and submit again later." + note :
           "This site is temporarily closed for maintenance. Please try again later." + note,
           form ? "warning" : null);
         return null;

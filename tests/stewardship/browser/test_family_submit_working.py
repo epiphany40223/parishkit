@@ -548,7 +548,7 @@ def test_a_refusal_after_a_sleep_claims_only_what_it_proves(
             unconfirmed(page)
             ready(page)
         else:
-            words = {"validation": "Please correct", "maintenance": "Nothing was lost"}
+            words = {"validation": "Please correct", "maintenance": "was not sent"}
             expect(message(page)).to_contain_text(words.get(error, "was not saved"))
         # What the ended screen says later shows what the page took it for.
         page.clock.fast_forward(3_700_000)
@@ -565,7 +565,7 @@ def test_a_refusal_after_a_sleep_claims_only_what_it_proves(
 def test_maintenance_after_a_sleep_settles_only_its_own_try(
     page, component_origin, earlier
 ):
-    """The page says that nothing was lost, so signing out doesn't call the
+    """The page says that this try was not sent, so signing out doesn't call the
     Submit unconfirmed (#4229). An earlier one without an answer still is."""
     held, _ = slept(page, component_origin)
     if earlier:
@@ -576,7 +576,7 @@ def test_maintenance_after_a_sleep_settles_only_its_own_try(
         page.clock.fast_forward(600_000)
         page.clock.run_for(1_000)
     answer_late(page, held, 503, MAINTENANCE)
-    expect(message(page)).to_contain_text("Nothing was lost")
+    expect(message(page)).to_contain_text("This try was not sent: this site is")
     expect(message(page)).to_be_focused()
     sign_out(page)
     question = (UNCONFIRMED if earlier else QUESTION)[0]
@@ -610,7 +610,7 @@ def test_a_sleep_while_the_current_form_loads_puts_nothing_in_doubt(
         expect(screen.get_by_text(UNCERTAIN)).to_be_hidden()
         expect(message(page)).to_be_hidden()
         return
-    words = "Nothing was lost" if closed else "could not be submitted"
+    words = "Your response was not sent yet" if closed else "could not be submitted"
     expect(message(page)).to_contain_text(words)
     sign_out(page)
     expect(page.get_by_role("dialog", name=QUESTION[0])).to_be_visible()
