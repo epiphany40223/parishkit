@@ -1874,7 +1874,12 @@ function therefore reads the current snapshot first and then parses only
 that snapshot's roster rows, never the other retained snapshots'. With 3,000
 Members, 72 Ministries, 300 leaders and three retained snapshots, the first
 read on a fresh connection takes a few tens of milliseconds, and a test
-bounds it.
+bounds it. The guard of a Ministry decision therefore reads its actor's scope
+once for each row it checks, and not at all for Staff and Administrators, whose
+role alone decides
+([#4243](https://github.com/epiphany40223/parishkit/issues/4243), frozen
+migration 0298). It keeps nothing from one row to the next, so a role taken
+away between two decisions of one action refuses the second.
 
 `stewardship_ministry_leader_coverage_v1(session, correlation)` (migration
 0169, [#1594](https://github.com/epiphany40223/parishkit/issues/1594)) is a

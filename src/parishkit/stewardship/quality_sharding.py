@@ -584,6 +584,7 @@ MODULE_SECONDS = {
     "test_go_live_confirm_postgresql.py": 5,
     "test_go_live_prepare_postgresql.py": 5,
     "test_google_postgresql.py": 1,
+    "test_guard_speed_postgresql.py": 4,
     "test_home_address_prefill_postgresql.py": 3,
     "test_home_stopped_send_postgresql.py": 10,
     "test_hosted_files_postgresql.py": 1,

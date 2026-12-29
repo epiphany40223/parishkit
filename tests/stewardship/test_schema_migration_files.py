@@ -926,6 +926,9 @@ FROZEN = {
     "0297_alert_words.sql": (
         "1be9fad303b2f216d74ff4d331591a4d97fdcb2d0c3b303dd38b813061b9c0b3"
     ),
+    "0298_guard_speed.sql": (
+        "5d6263de4099ca0831662ee3b3558e58643db671a76408d7806aea5739afa801"
+    ),
 }
 
 

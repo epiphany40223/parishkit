@@ -888,6 +888,9 @@ FAMILY_SEARCH = (
 # knows only the sample test, so it runs again last.
 # 0297 (#4195) creates nothing: it replaces 0295's alert words and 0043's comparison of
 # an alert with them, whose reruns bring both back older, so it runs again last.
+# 0298 (#4243) creates nothing: it replaces 0251's guard of a Ministry decision and
+# 0286's directory selection, whose reruns bring both back older, so it runs again
+# last.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3712,6 +3715,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_jobs", "0062_alert_words")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0298 (#4243): 0251's and 0286's reruns know the older bodies alone.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0074_guard_speed")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
