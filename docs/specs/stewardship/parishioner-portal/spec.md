@@ -587,7 +587,10 @@ maintenance, is a warning
 as a refused field's does, so it is in view at the top of the page however far
 down Submit was pressed
 ([#3317](https://github.com/epiphany40223/parishkit/issues/3317)).
-The message for refused fields links to each, named by its label and, for a
+The message for refused fields is a warning too: "Your response was not sent yet.
+Please correct what is listed here, then submit again."
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).
+It links to each field, named by its label and, for a
 Member's, first by the person ("Alex Sample: Email address (optional): …"), since
 two Members can have the same field refused
 ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
@@ -846,7 +849,12 @@ Member, count as one field. The same holds for what Staff type in the Census
 changes list's **Edit** and **Add**: a value left as Edit drew it is stored as
 it was. Stored answers are never rewritten, and notes and
 additional information keep their spaces. Emails
-use syntax validation and case-insensitive normalized comparison. Phone input
+use syntax validation and case-insensitive normalized comparison. The page checks
+an address by nearly the server's rule, never a stricter one, so Next stops at one
+without an ending (`bob@gmail`) or with a misplaced dot, not Submit. One the form
+came with, left alone, still passes Next wherever the browser's own rule takes it,
+and Submit checks it
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). Phone input
 accepts international formats and stores a normalized value plus display form.
 A number is read as it looks: direction marks and other characters that nobody
 sees, which a phone's contacts put round a copied number, are dropped, and

@@ -805,7 +805,9 @@
   function fieldErrors(errors) {
     edit();
     let first = null;
-    say("Please correct the indicated fields, then review your response again.");
+    // True after an unanswered Submit too: one that had arrived would have
+    // ended the session, and the server would not have checked the fields.
+    say("Your response was not sent yet. Please correct what is listed here, then submit again.", "warning");
     const list = node("ul", null, message.querySelector(".notice-body"));
     inOrder(Object.entries(errors).map(([key, text]) => ({key, text}))).forEach(({key: path, text}) => {
       const match = /^(?:members|proposed_members)\.([0-9a-f-]+)\.([a-z_]+)$/.exec(path);
@@ -1047,6 +1049,13 @@
   // earlier one: a computer's date field reads a year typed with two digits
   // as that year (85, not 1985) (#4010). member_census.py has both too.
   const FIRST_DATE = "1900-01-01", FULL_YEAR = "Type all four digits of the year (1900 or later).";
+  // One email address, as the server reads one (policy_schema.py): dots only
+  // between characters, and an ending after the @ (#4292). It may take a
+  // little more than the server, never less: test_family_email_check.py puts
+  // one list through both. Not the browser's own rule, which takes bob@gmail
+  // and need not take a name such as münchen.de.
+  // The lookahead after the @: no part of the name starts or ends with "-".
+  const EMAIL = /^(?:[!#-'*+\/-9=?^-~-]+(?:\.[!#-'*+\/-9=?^-~-]+)*|".*")@(?!-|.*(?:-\.|\.-|-$))(?:(?:[a-z0-9\u00a1-\uffff-]{1,63}\.)+(?:[a-z\u00a1-\uffff-]{2,63}|xn--[a-z0-9]+)|\[.+\]|localhost)$/i;
   function fieldMessages(definition) {
     // What each check of this field says, naming the field (#2598). They only
     // word a refusal: validateField alone decides what is refused. A blank
@@ -1082,13 +1091,15 @@
       input.setCustomValidity(messages.plain || messages.invalid);
     }
     if (definition.name === "email" && value) {
-      const probe = document.createElement("input");
-      probe.type = "email";
-      if (value.split(/[,;]/).some((address) => {
-        probe.value = address.trim();
-        return !probe.value || !probe.checkValidity();
-      })) input.setCustomValidity(messages.addresses);
-      const normalized = [...new Set(value.split(/[,;]/).map((address) => address.trim().toLowerCase()))].sort().join(", ");
+      // An address the form came with, left alone, keeps to the browser's
+      // looser rule, so Next stops on none that it let by before (#4292).
+      // A stray separator leaves a blank, which counts for nothing, as on the
+      // server; separators alone are no address.
+      const addresses = value.split(/[,;]/).map((address) => address.trim()).filter(Boolean);
+      if (!addresses.length || !addresses.every((address) => EMAIL.test(address) || (input.value === definition.value &&
+        node("input", null, null, {type: "email", value: address}).checkValidity()
+      ))) input.setCustomValidity(messages.addresses);
+      const normalized = [...new Set(addresses.map((address) => address.toLowerCase()))].sort().join(", ");
       if ([...normalized].length > definition.max_length) input.setCustomValidity(messages.fewer);
     }
     if (definition.kind === "date" && !input.readOnly && value && value > form.today) {
