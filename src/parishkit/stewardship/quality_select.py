@@ -182,7 +182,13 @@ from .quality_paths import (
     needs,
     pytest_path,
 )
-from .quality_sharding import carriers, estimated_seconds, job_count, selected_count
+from .quality_sharding import (
+    carriers,
+    database_plan,
+    estimated_seconds,
+    job_count,
+    selected_count,
+)
 
 MAP_ARTIFACT = "stewardship-test-map"
 MAP_SCHEMA = 1
@@ -4714,6 +4720,10 @@ def main(argv=None):
     (``carriers_only``), writing that selection,
     ``database_selection=subset`` and ``database_skip_jobs``, and the
     ``CI_DATABASE_APPLY`` line says whether it applied and why.
+
+    ``--plan EVENT`` only writes what a whole run of that GitHub event runs
+    (``quality_sharding.database_plan``): ``database_partitions``, and
+    ``database_jobs``, the shard matrix's jobs as JSON.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -4765,7 +4775,16 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path)
+    parser.add_argument("--plan", metavar="EVENT", help="write the run's plan only")
     args = parser.parse_args(argv)
+    if args.plan is not None:
+        if args.output is None:
+            parser.error("--plan needs --output")
+        count, jobs = database_plan(args.plan)
+        lines = [f"database_partitions={count}", f"database_jobs={json.dumps(jobs)}"]
+        _append(args.output, lines)
+        print(f"CI_DATABASE_PLAN {args.plan}: {count} partitions in {len(jobs)} jobs")
+        return 0
     if args.misses is not None:
         if args.shadow_selection is None:
             parser.error("--misses needs --shadow-selection")

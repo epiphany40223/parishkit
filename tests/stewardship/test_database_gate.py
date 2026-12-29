@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from parishkit.stewardship import quality_ci
-from parishkit.stewardship.quality_sharding import DATABASE_PARTITIONS
+from parishkit.stewardship.quality_sharding import database_plan
 from parishkit.stewardship.runtime_network import RuntimeNetwork
 
 from .test_operational_compose import NETWORKS_VARIABLE
@@ -90,15 +90,16 @@ def test_ci_explicitly_requires_postgresql_verification():
     )
     shards = workflow["jobs"]["stewardship-postgresql-shard"]
     gate = workflow["jobs"]["stewardship-postgresql"]
-    # Packed jobs together run every partition exactly once (#625, #2065, #2707).
-    indexes = [
-        index
-        for job in shards["strategy"]["matrix"]["job"]
-        for index in quality_ci.job_partitions(job, DATABASE_PARTITIONS)
-    ]
-    count = len(indexes)
-    assert count == DATABASE_PARTITIONS and indexes == list(range(1, count + 1))
-    assert f"parishkit.stewardship.quality_ci combine --count {count} " in commands
+    # Packed jobs together run every partition exactly once (#625, #2065, #2707),
+    # each kind of run in its own number, which its gate requires (#4209).
+    for event, check in (("workflow_dispatch", "combine"), ("pull_request", "account")):
+        count, planned = database_plan(event)
+        indexes = [i for job in planned for i in quality_ci.job_partitions(job, count)]
+        assert indexes == list(range(1, count + 1))
+        assert f"parishkit.stewardship.quality_ci {check} --count {count} " in commands
+    assert shards["strategy"]["matrix"]["job"] == (
+        "${{ fromJSON(needs.decide.outputs.database_jobs) }}"
+    )
     assert shards["strategy"]["fail-fast"] is False
     # A push to main skips decide, so no shard runs there; main's tree is
     # covered by a full run's evidence instead (main-tree-evidence, #158).
@@ -128,6 +129,9 @@ def test_ci_explicitly_requires_postgresql_verification():
         "SKIP_JOBS": "${{ needs.decide.outputs.database_skip_jobs }}",
         "SELECTION": "${{ needs.decide.outputs.database_selection }}",
         "COUNT": "${{ needs.decide.outputs.database_count }}",
+        # What decide planned, which must be this kind of run's plan (#4209).
+        "PARTITIONS": "${{ needs.decide.outputs.database_partitions }}",
+        "SHARD_JOBS": "${{ needs.decide.outputs.database_jobs }}",
     }
     # The behavioral gate test also executes failure/cancelled/skipped results;
     # explanatory output is not part of the protection contract.
@@ -136,7 +140,7 @@ def test_ci_explicitly_requires_postgresql_verification():
     assert shards["timeout-minutes"] == 45
     assert shards["timeout-minutes"] >= quality_ci.JOB_WAIT_SECONDS // 60 + 5
     assert gate["timeout-minutes"] == 10
-    # The full count, unless a pull request's applied selection planned
+    # The run's own count, unless a pull request's applied selection planned
     # fewer partitions (#2844), which its shard jobs then run.
     measure = next(
         step
@@ -144,7 +148,8 @@ def test_ci_explicitly_requires_postgresql_verification():
         if "quality_ci job --index ${{ matrix.job }} " in step.get("run", "")
     )
     assert measure["env"]["COUNT"] == (
-        "${{ needs.decide.outputs.database_count || '" + str(count) + "' }}"
+        "${{ needs.decide.outputs.database_count || "
+        "needs.decide.outputs.database_partitions }}"
     )
     assert '--count "$COUNT" ' in measure["run"]
     download = next(

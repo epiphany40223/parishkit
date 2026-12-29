@@ -34,14 +34,18 @@ from coverage import CoverageData
 
 from parishkit.stewardship import quality_select as qs
 from parishkit.stewardship.quality_pytest import Progress, failures_path
-from parishkit.stewardship.quality_sharding import DATABASE_PARTITIONS as FULL
-from parishkit.stewardship.quality_sharding import SELECTED_PARTITION_SECONDS
+from parishkit.stewardship.quality_sharding import PULL_REQUEST_PARTITIONS as FULL
+from parishkit.stewardship.quality_sharding import (
+    SELECTED_PARTITION_SECONDS,
+    database_plan,
+)
 
 pytestmark = pytest.mark.container_only
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = "tests/stewardship/database"
-# The shard jobs of a full run's FULL partitions; the first are the carriers.
+# The shard jobs of a pull request's FULL partitions, all it can have (a full
+# run has more, #4209); the first are the carriers.
 FULL_JOBS = qs.job_count(FULL)
 CARRIERS = qs.carriers(FULL)
 NOT_CARRIERS = list(range(CARRIERS + 1, FULL_JOBS + 1))
@@ -1014,15 +1018,10 @@ def test_workflow_selects_only_on_affected_dispatches():
     assert retain["with"]["name"] == "stewardship-database-selection"
     assert retain["with"]["overwrite"] is True
     assert retain["with"]["if-no-files-found"] == "error"
-    # A map records its partition count; selecting with another count would
-    # never find a usable map (quality_select.load_map).
-    combine = next(
-        step["run"]
-        for step in jobs["stewardship-postgresql"]["steps"]
-        if "quality_ci combine " in step.get("run", "")
-    )
-    count = combine.split("--count ", 1)[1].split()[0]
-    assert f"--count {count} " in step["run"]
+    # Planned for the partitions of this kind of run (#4209); a map of a run
+    # with another count serves as well (quality_select.load_map).
+    assert step["env"]["COUNT"] == "${{ steps.plan.outputs.database_partitions }}"
+    assert '--count "$COUNT" ' in step["run"]
     assert jobs["decide"]["permissions"] == {"contents": "read", "actions": "read"}
     shard = {
         step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
@@ -2935,14 +2934,10 @@ def test_every_other_case_runs_every_shard_job(event, own, why):
 
 
 def test_the_carriers_and_the_skipped_jobs_make_the_workflow_matrix():
-    """The jobs carriers_only leaves out, at the workflow's partition count,
+    """The jobs carriers_only leaves out, at a pull request's partition count,
     and the carriers it keeps are exactly the shard matrix's jobs, so the
     carriers, which run the non-database baseline, are never left out."""
-    jobs = workflow()
-    select = {step.get("name"): step for step in jobs["decide"]["steps"]}
-    run = select["Select database tests"]["run"]
-    count = int(run.split("--count ", 1)[1].split()[0])
-    matrix = jobs["stewardship-postgresql-shard"]["strategy"]["matrix"]["job"]
+    count, matrix = database_plan("pull_request")
     skipped, _ = qs.carriers_only(own_with(EMPTY), "pull_request", count)
     kept = list(range(1, qs.carriers(count) + 1))
     assert sorted(kept + skipped) == matrix
@@ -3156,18 +3151,18 @@ def test_refused_src_paths_still_narrow(selection):
     [
         # A small selection: the carriers (three quarters of a partition
         # each) and one job of three partitions, five and a quarter
-        # partitions' estimated seconds in all (a quarter is 187.5 s).
+        # partitions' estimated seconds in all (a quarter is 207.5 s).
         (0, 3, 6, 4),
-        (5, 187, 6, 4),
+        (5, 207, 6, 4),
         # Each further three partitions' seconds needs one more job ...
-        (5, 188, 9, 5),
-        (8, 187, 9, 5),
-        (8, 188, 12, 6),
+        (5, 208, 9, 5),
+        (8, 207, 9, 5),
+        (8, 208, 12, 6),
         (14, 300, 18, 8),
-        # ... up to a full run's partitions in all its jobs, which leaves
+        # ... up to all of a pull request's partitions and jobs, which leaves
         # out none.
-        (29, 187, 30, 12),
-        (29, 188, FULL, FULL_JOBS),
+        (29, 207, 30, 12),
+        (29, 208, FULL, FULL_JOBS),
         (1000, 0, FULL, FULL_JOBS),
     ],
 )
@@ -3177,7 +3172,7 @@ def test_an_applied_selection_runs_in_the_jobs_it_needs(
     """A ready pull request's own-diff template-aware selection runs in as
     few shard jobs as its known tests' estimated seconds need, never
     leaving out the carriers (#2844). The seconds are PARTITIONS planned
-    partitions' worth (SELECTED_PARTITION_SECONDS each, which #3334 rescaled
+    partitions' worth (SELECTED_PARTITION_SECONDS each, which #4209 rescaled
     with the hints) plus EXTRA."""
     seconds = partitions * SELECTED_PARTITION_SECONDS + extra
     monkeypatch.setattr(qs, "estimated_seconds", lambda node: seconds)
@@ -3492,6 +3487,8 @@ def database_gate(outputs):
         "SKIP_JOBS": outputs.get("database_skip_jobs", ""),
         "SELECTION": outputs.get("database_selection", ""),
         "COUNT": outputs.get("database_count", ""),
+        "PARTITIONS": str(FULL),
+        "SHARD_JOBS": json.dumps(database_plan("pull_request")[1]),
     }
     return subprocess.run(
         ["bash", "-e", "-c", step["run"]],

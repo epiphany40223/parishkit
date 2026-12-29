@@ -343,6 +343,7 @@ STATEMENTS_SHARED_TESTS = (
     "tests/test_import_boundary.py",
     "tests/test_child_start.py",
     "tests/test_container_only.py",
+    "tests/test_ci_fetch_again.py",
     "tests/test_release_please.py",
 )
 
@@ -1861,15 +1862,21 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     steps = {step["name"]: step for step in job["steps"]}
     install = steps["Install Ubuntu's Python"]["run"]
     assert "3.12.3" in install
-    for apt in (line for line in install.splitlines() if "apt-get" in line):
-        assert "-o Acquire::Retries=3 -o Acquire::http::Timeout=30" in apt
+    # By the script that retries a stale mirror (#4209), which the checkout
+    # before it fetches without git (tests/test_ci_fetch_again.py).
+    packages = install.splitlines()[0].split()
+    assert packages[:2] == ["tools/ci-apt-install.sh", "--no-install-recommends"]
+    names = [step["name"] for step in job["steps"]]
+    assert names[:3] == [
+        "Fetch the package script",
+        "Install Ubuntu's Python",
+        "Check out repository",
+    ]
+    # With git by then, so that the second is a repository.
+    assert "git" in packages
     # The installer downloads with /usr/bin/curl (#2225 7.2c), so tier P's
     # download tests need it in the container.
-    assert any(
-        "curl" in line.split(" install ", 1)[-1].split()
-        for line in install.splitlines()
-        if "apt-get" in line and " install " in line
-    )
+    assert "curl" in packages
     step = steps["Sync host tests, process tests included"]
     run = step["run"]
     # $SECONDS is bash's: under another shell elapsed would be 0 and the

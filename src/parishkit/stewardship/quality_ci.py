@@ -69,11 +69,13 @@ BASELINE_SPLIT = "baseline-split.json"
 # Each pytest child's deadline: a partition's database run, and each
 # baseline part beside a carrier's. It absorbs slow runners, not a slower
 # suite: when report_margins' warnings become regular, add partitions
-# (quality_sharding.DATABASE_PARTITIONS), as #1529, #2065 and #3365 did; for
-# a baseline part see BASELINE_PARTS. Since #3856 took an ordinary job for a
-# third carrier, the slowest ordinary partition takes about 1,050 s on a
-# median runner, so one about 1.7 times slower reaches this. The next step is
-# a fourteenth job.
+# (quality_sharding.DATABASE_PARTITIONS), as #1529, #2065, #3365 and #4209
+# did; for a baseline part see BASELINE_PARTS. With #4209's sixteen jobs the
+# slowest ordinary partition of a full run takes about 1,000 s on a median
+# runner, so one about 1.7 times slower reaches this; under 1% of runners
+# took over 1.6 times as long. Sixteen of the twenty runners is as far as the
+# count goes: next, make tests cheaper. Pull requests have more room
+# (PULL_REQUEST_PARTITIONS).
 SHARD_TIMEOUT = 30 * 60
 # The CI jobs that share the baseline when no shard runs it (alone_parts,
 # #3573): stewardship-baseline and validate.

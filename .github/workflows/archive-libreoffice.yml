@@ -25,6 +25,8 @@ on:
       - "src/parishkit/stewardship/web/hosted_file_types.py"
       - "tests/stewardship/archive_factory.py"
       - "tests/stewardship/test_archive_package.py"
+      # Installs LibreOffice.
+      - "tools/ci-apt-install.sh"
   workflow_dispatch:
 
 permissions:
@@ -67,9 +69,7 @@ jobs:
       # crawls, which the log then names.
       - name: Install LibreOffice's Calc
         timeout-minutes: 10
-        run: |
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -q
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -q --no-install-recommends libreoffice-calc
+        run: tools/ci-apt-install.sh -q --no-install-recommends libreoffice-calc
 
       - name: Save an archive again and check it
         run: |
