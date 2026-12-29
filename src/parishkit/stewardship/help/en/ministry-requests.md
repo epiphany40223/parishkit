@@ -117,6 +117,11 @@ date, its end date, and whether its role
 the commitment period begins is confirmed by itself, by the first refresh once
 that day has come. So is a leave whose membership ends on a later day.
 
+A leave also stays here if the Member is in the Ministry twice in ParishSoft, for
+example with two roles, and only one was ended. End both, on the date given for
+a leave [above](help:ministry-requests#enter), or delete the extra one and end
+the other.
+
 ## Add a request {#add roles=administrator,staff}
 
 Choose **Add**, above the table, for a request no Family sent, such as one made
