@@ -2196,19 +2196,29 @@
       node("label", "Search ministries", details, {for: searchId});
       const search = node("input", null, details, {id: searchId, type: "search", autocomplete: "off"});
       const list = node("div", null, details, {role: "group", "aria-label": "Ministries you can join"});
+      const rows = form.ministries.options.filter((option) => !current.has(option.id)).map(({id, name}) => {
+        const label = node("label", null, list);
+        const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + id});
+        label.append(" " + name);
+        input.addEventListener("change", () => { toggle("join", id, input.checked); showJoining(); });
+        return {id, name, label, input};
+      });
+      const none = node("p", "No matching ministries.", list);
+      // Words as the search compares them: without capitals or accents, and with
+      // the plain apostrophe for the curly ones that an iPhone types.
+      const plain = (text) => text.toLocaleLowerCase("en-US").normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "").replace(/[\u2018\u2019]/g, "'");
       render = () => {
-        list.replaceChildren();
-        const query = search.value.normalize("NFC").trim().toLocaleLowerCase("en-US");
-        const options = form.ministries.options.filter((option) => !current.has(option.id) &&
-          option.name.toLocaleLowerCase("en-US").includes(query));
-        options.forEach((option) => {
-          const label = node("label", null, list);
-          const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + option.id});
-          input.checked = choices.join.includes(option.id);
-          label.append(" " + option.name);
-          input.addEventListener("change", () => { toggle("join", option.id, input.checked); showJoining(); });
+        // Hides the rows the search doesn't match, and never draws them again: a
+        // browser that translates the page changes their words in place, and the
+        // Family searches in the language they see (#4207). A translation can
+        // arrive at any time, so the words shown are read at each search.
+        const query = plain(search.value).trim();
+        rows.forEach(({id, name, label, input}) => {
+          input.checked = choices.join.includes(id);
+          label.hidden = ![name, label.textContent].some((words) => plain(words).includes(query));
         });
-        if (!options.length) node("p", "No matching ministries.", list);
+        none.hidden = rows.some(({label}) => !label.hidden);
       };
       search.addEventListener("input", render);
       render();

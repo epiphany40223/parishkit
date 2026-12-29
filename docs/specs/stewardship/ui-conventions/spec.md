@@ -159,6 +159,12 @@ Application strings ship in English but use a localization framework from the
 start. Admin-authored content may use any language. The application does not
 claim a translated Spanish UI in the first release.
 
+**A browser may translate a Family page.** Some Families let their browser do
+so, and it then changes the words in the page, at any time and again after each
+change ([#4207](https://github.com/epiphany40223/parishkit/issues/4207)). So an
+answer is never read from the words shown, and a search on the page also matches
+the words shown, read at the moment of the search.
+
 ### ParishSoft organization names
 
 **Rule.** Wherever a page, notice, help text, problem, CLI message or log

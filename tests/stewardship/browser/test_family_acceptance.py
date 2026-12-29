@@ -261,7 +261,7 @@ def test_large_household_and_on_demand_ministry_list(page, component_origin):
             "checkbox", name="Ministry 500", exact=True, include_hidden=True
         ),
     ).check()
-    assert page.locator('[id*="-join-"]').count() == 1
+    assert page.locator('[id*="-join-"]:visible').count() == 1
     waits = page.evaluate(TIMED_WALK, "financial")
     page.get_by_label("Annual pledge in dollars").fill("0")
     waits += page.evaluate(TIMED_WALK, None)

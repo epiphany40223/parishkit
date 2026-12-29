@@ -1473,7 +1473,12 @@ declined. Existing memberships are excluded from join choices.
 "Join more ministries" ("Join a ministry" for a Member in none), on every
 device, expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
-"Joining:", one per line, while it is collapsed. Selecting and then
+"Joining:", one per line, while it is collapsed. The search ignores capitals
+and accents, takes a curly apostrophe for a straight one, and finds a Ministry
+by its name or by the words the page shows for it, which a browser may have
+[translated](../ui-conventions/spec.md#language-and-localization). While the
+Family types, rows are hidden or shown, never drawn again, so their order, ticks
+and words stay. Selecting and then
 deselecting returns to no requested change. Review lists
 each ministry stopped or joined on its own line, and the ones a Member
 continues in among their unchanged details
