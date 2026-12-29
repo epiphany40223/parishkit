@@ -287,8 +287,11 @@ R59 on [#2324](https://github.com/epiphany40223/parishkit/issues/2324)):
   below the title's capture-time line where the report has one.
 - **CSV and XLSX:** the CSV, and each XLSX table sheet, opens with three
   label/value rows: Report (the report's title), Families counted (the
-  population) and Source as of (the source data's time, in the display time
-  zone; ISO 8601 with its offset in the CSV). A blank row follows, then the
+  population) and Source as of (the
+  [start of the refresh](../operations/spec.md#parishsoft-data-age-and-connection)
+  that read the source data, as on every page, in the display time
+  zone; ISO 8601 with its offset in the CSV). The daily table's Source as of
+  column says the same for each day's own data. A blank row follows, then the
   table, whose heading row stays the frozen and printed one, as on a sheet
   with title rows.
 
@@ -2728,8 +2731,8 @@ ParishSoft data is refreshed often (every 15 minutes under the default
 [refresh schedule](../background-processing/spec.md#refresh-schedule)) and
 superseded data is soon compacted, so a render that comes later (a retry)
 reads the same heads' emails from the current ParishSoft data instead,
-and the file's report details add "Head emails as of" that data's refresh
-time. CSV files carry no report details, so that note appears only in XLSX
+and the file's report details add "Head emails as of" the start of that
+data's refresh. CSV files carry no report details, so that note appears only in XLSX
 and PDF files. A head the current data no longer has as a Member at all
 reads "(Not in ParishSoft)" rather than "(no email)". A retried file
 therefore has the same Families, names,

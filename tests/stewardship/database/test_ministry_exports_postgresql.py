@@ -32,6 +32,7 @@ from parishkit.stewardship.reports.export_services import (
 from parishkit.stewardship.reports.export_tasks import export_handler, load_document
 from parishkit.stewardship.reports.information_rendering import render_information
 from parishkit.stewardship.reports.ministries import MinistryQuery
+from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
 from ..export_urls import export_action
 from ..policy_factory import address
@@ -146,6 +147,10 @@ def test_capture_scope_and_revocation(response_service, google):
         # alone (#1123).
         assert dict(document.metadata)["Ministry"] == capture["summaries"][0]["name"]
         assert "Ministry DUID" not in dict(document.metadata)
+        # The start of the refresh, not its end, which the capture holds (#4248).
+        source = SourceCurrent.objects.select_related("snapshot").get().snapshot
+        assert dict(document.metadata)["Source as of"] == source.started_at
+        assert source.started_at < source.promoted_at
         # No Assignee column since follow-up assignment was removed (#552).
         assert len(document.headings) == 6 and "Assignee" not in document.headings
         assert "Email" not in document.headings and "Phones" not in document.headings

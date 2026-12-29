@@ -22,6 +22,7 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports import source_form
+from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
 from ..policy_factory import address as rule_address
 from .admin_cli_helpers.export import read_only_session
@@ -117,6 +118,10 @@ def test_an_administrator_sees_every_section_counted(scenario, google):
     assert sections(body) == tuple(key.encode() for key in ORDER)
     text = body.decode()
     assert "<title>Data to fix in ParishSoft" in text
+    # When the data's refresh started, not when it ended (#4248).
+    source = SourceCurrent.objects.select_related("snapshot").get().snapshot
+    assert source.started_at.isoformat() in text
+    assert source.promoted_at.isoformat() not in text
     assert "None: every campaign Family can open the form." in text
     assert "1 refused email address is not cleared yet, from 1 Family." in text
     # The rename and the move, both To review.

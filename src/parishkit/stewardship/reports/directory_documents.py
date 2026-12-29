@@ -293,9 +293,10 @@ def directory_document(
 
     ``testing`` adds the note about using codes before go-live; it is a
     report detail (PDF footer, XLSX information sheet), never a CSV row.
-    ``head_emails_as_of`` is the promotion time of the current ParishSoft data
-    the head emails were read from when the capture's own source had been
-    compacted; it becomes the "Head emails as of" report detail.
+    ``head_emails_as_of`` is when the refresh behind the current ParishSoft
+    data started (#4248), when the head emails were read from that data because
+    the capture's own source had been compacted; it becomes the "Head emails as
+    of" report detail.
     """
     if payload["total"] != len(payload["rows"]):
         raise ValueError("Directory export requires the complete matching result.")

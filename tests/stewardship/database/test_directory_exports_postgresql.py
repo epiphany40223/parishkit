@@ -827,8 +827,9 @@ def test_retried_exports_read_current_head_emails_after_compaction(
     # The corpus Family has no envelope number: an empty XLSX cell.
     assert rows[1][:5] == ["Example, Member", None, "1", None, harness.code]
     assert rows[1][-1] == "Member Example: changed@example.org"
-    # The refresh that promoted the current data (XLSX keeps milliseconds).
-    as_of = current.promoted_at.replace(tzinfo=None)
+    # When the current data's refresh started (XLSX keeps milliseconds).
+    assert current.started_at < current.promoted_at
+    as_of = current.started_at.replace(tzinfo=None)
     assert abs(details[HEAD_EMAILS_DETAIL] - as_of) < timedelta(milliseconds=1)
 
 

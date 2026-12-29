@@ -400,6 +400,7 @@ def test_only_a_leader_only_reader_gets_the_lean_file(monkeypatch, roles, lean):
     patch(ministry_followup_exports, "family_keys", lambda rows: None)
     patch(ministry_followup_exports, "SystemConfiguration", Mock())
     patch(ministry_followup_exports, "database_now", lambda: SUBMITTED)
+    patch(ministry_followup_exports, "with_data_time", lambda metadata: metadata)
     patch(ministry_followup_exports, "queue_document", capture)
     principal = Principal(uuid4(), frozenset(roles), frozenset({9}))
     for fmt in ("csv", "xlsx", "pdf"):

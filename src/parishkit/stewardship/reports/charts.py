@@ -548,7 +548,9 @@ def daily_pdf_rows(document):
     for day, row in zip(document.days, participation_table(document), strict=True):
         values = row | {"date": day.local_date}
         if row["source_as_of"] is not None:
-            values["source_as_of"] = day.source_as_of.astimezone(zone)
+            values["source_as_of"] = datetime.fromisoformat(
+                row["source_as_of"]
+            ).astimezone(zone)
         if "pledge_usd" in row and day.pledge_available:
             values["pledge_usd"] = MoneyAmount(source_cents(row["pledge_usd"]))
         rows.append([pdf_cell(values[key]) for key in keys])

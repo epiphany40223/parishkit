@@ -36,6 +36,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent, OperationalLog
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.source.version_models import SourceContact, SourceRoster
 
 from ..policy_factory import user
@@ -553,6 +554,10 @@ def test_the_review_says_it_and_records_nothing(auth_service, google):
     text = unescape(response.content.decode())
     assert "1 person will no longer lead any Ministry. 1 of this campaign's" in text
     assert "Ministries will have no leader (now 0). ParishSoft data as of" in text
+    # When the data's refresh started, not when it ended (#4248).
+    source = SourceCurrent.objects.select_related("snapshot").get().snapshot
+    assert source.started_at.isoformat() in text
+    assert source.promoted_at.isoformat() not in text
     assert "notice-warning" not in text
     assert ANN not in text and "Leader Example" not in text
     assert ConfigurationChangeRequest.objects.count() == requests

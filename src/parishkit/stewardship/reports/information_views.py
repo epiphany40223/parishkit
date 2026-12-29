@@ -51,6 +51,7 @@ from parishkit.stewardship.responses.information import (
     information_stage,
     latest_revision,
 )
+from parishkit.stewardship.source.snapshot_names import with_data_time
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
@@ -266,7 +267,7 @@ def _list_context(campaign_id, query, paging, principal, scope, live=None):
         worklist, table, count = review_live.narrow(worklist, table, live)
     return {
         "live_count": count,
-        "metadata": metadata,
+        "metadata": with_data_time(metadata),
         "worklist": worklist,
         "table": table,
         "query": query,
@@ -316,7 +317,7 @@ def _item_context(campaign_id, item_id, history_page, principal, history_only, s
         row.completer_label = actor_of(labels, row.followed_up_by_id)
         row.decision_label = decision_label(row)
     return {
-        "metadata": result["metadata"],
+        "metadata": with_data_time(result["metadata"]),
         "item": item,
         "unstored": UNSTORED if item.get("unstored") else "",
         "contacts": contacts,
