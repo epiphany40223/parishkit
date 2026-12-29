@@ -100,13 +100,14 @@ ADDRESS_NOTE = (
 )
 PRIVACY = "Sensitive: Family codes. Authorized recipients only."
 # In Testing mode a code opens a Testing session, whose answers go-live deletes,
-# so a file of codes made then says so in its details.
+# so a file of codes made then says so in its details. Staff download it too,
+# and it can be passed on, so it says who can send a test invitation (#4195).
 HEAD_EMAILS_DETAIL = "Head emails as of"
 TESTING_NOTE = (
     "These codes work now, in Testing, and keep working after go-live. Answers "
     "entered in Testing are deleted at go-live, so don't give codes to Families "
-    "before go-live. To try the Family form now, send yourself a test invitation "
-    "(Campaign settings: Try the Family form as a chosen Family)."
+    "before go-live. To try the Family form now, an Administrator can send a test "
+    "invitation (Campaign settings: Try the Family form as a chosen Family)."
 )
 FILTER_LABELS = {
     "phone": ("Phone available", {"yes": "Yes", "no": "No"}),

@@ -31,6 +31,10 @@ and locks it (``campaign_views.lock_settings``):
 - ``DRAFT_SCHEDULED``: the same draft with mail schedules, whose dates and
   time zone change on their own (#1330): Save waits while one of them and
   another setting both changed.
+- ``DRAFT_LEFT_OUT``: the same draft whose Family form leaves out a page's saved
+  text (#4191), which its Save puts back with nothing else changed; its Review
+  is answered with ``DRAFT_LEFT_OUT_REVIEW``. ``DRAFT_LEFT_OUT_SCHEDULED`` is
+  that draft with mail schedules.
 - ``LOCKED``: an archived campaign: nothing can change, so Save
   stays unavailable with its reason. It also asked about Financial
   stewardship (``CLOSED_VALUES``), so its locked list boxes show chosen
@@ -69,6 +73,11 @@ from parishkit.stewardship.accounts.campaign_views import (
     MINISTRIES_ALONE_FIX,
     end_check_words,
     lock_settings,
+    offer_mending,
+)
+from parishkit.stewardship.accounts.left_out_texts import (
+    left_out_words,
+    shown_again_words,
 )
 from parishkit.stewardship.campaigns.active_roles import OPEN_ANSWERS, RosterRole
 from parishkit.stewardship.campaigns.leader_roles import role_choices
@@ -80,6 +89,9 @@ DRAFT_REFUSED = "/campaign-settings-editor-refused"
 DRAFT_SETTLED = "/campaign-settings-editor-settled"
 DRAFT_SCHEDULED = "/campaign-settings-editor-scheduled"
 DRAFT_MODULES_REFUSED = "/campaign-settings-editor-modules-refused"
+DRAFT_LEFT_OUT = "/campaign-settings-editor-left-out"
+DRAFT_LEFT_OUT_REVIEW = "/campaign-settings-editor-left-out-review"
+DRAFT_LEFT_OUT_SCHEDULED = "/campaign-settings-editor-left-out-scheduled"
 LIVE = "/campaign-settings-live"
 LIVE_REVIEW = "/campaign-settings-live-review"
 LIVE_MINISTRIES_REVIEW = "/campaign-settings-live-ministries-review"
@@ -181,9 +193,13 @@ def components(context, admin):
         opened=True,
         scheduled=False,
         chrome=admin,
+        left_out=(),
     ):
         """Campaign settings around ``form``, posting to ``path``, in the
-        Admin ``chrome``; ``scheduled`` is a draft with mail schedules."""
+        Admin ``chrome``; ``scheduled`` is a draft with mail schedules, and
+        ``left_out`` the pages whose saved text the form leaves out."""
+        if left_out:
+            offer_mending(form)
         return (
             "text/html",
             render_to_string(
@@ -198,6 +214,7 @@ def components(context, admin):
                         "active_configuration": {"name": "Sample campaign"},
                     },
                     "form": form,
+                    "left_out": left_out_words(left_out) if left_out else None,
                     "editable": not live and opened,
                     "open": opened,
                     "end_saved": "2054-10-31" if live else None,
@@ -282,6 +299,7 @@ def components(context, admin):
     POSTS.update(
         {
             DRAFT: (303, APPLIED, ""),
+            DRAFT_LEFT_OUT: (303, APPLIED, ""),
             LIVE: (303, APPLIED, ""),
             LIVE_REFUSING: (303, NOT_APPLIED, ""),
             # A draft Review the server answers with another page (a change
@@ -295,6 +313,31 @@ def components(context, admin):
         HELP_PAGE: page(_form(VALUES), state="draft", path=DRAFT, chrome=helped),
         DRAFT_SCHEDULED: page(
             _form(VALUES), state="draft", path=DRAFT_SCHEDULED, scheduled=True
+        ),
+        DRAFT_LEFT_OUT: page(
+            _form(VALUES),
+            state="draft",
+            path=DRAFT_LEFT_OUT,
+            refresh=DRAFT_SETTLED,
+            left_out=("additional",),
+        ),
+        DRAFT_LEFT_OUT_SCHEDULED: page(
+            _form(VALUES),
+            state="draft",
+            path=DRAFT_LEFT_OUT_SCHEDULED,
+            scheduled=True,
+            left_out=("additional",),
+        ),
+        DRAFT_LEFT_OUT_REVIEW: review(
+            [
+                {
+                    "label": "Included content blocks",
+                    "before": "Welcome",
+                    "after": "Welcome, Additional information",
+                }
+            ],
+            [shown_again_words(("additional",))],
+            compact=True,
         ),
         DRAFT_SETTLED: page(
             _form(VALUES | {"name": "Renamed campaign", "base_digest": "b" * 64}),

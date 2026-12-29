@@ -27,7 +27,9 @@ the wizard, #2976), saving to itself (answered with
 ``APPLIED``) and going on to ``CONTENT``; ``DIRECT_SETTINGS_REFUSED`` is that
 page drawn again with the campaign name's error, which a test answers a save
 with (status 400). ``DIRECT_SETTINGS_EMPTY`` is that page for a draft saved
-with Ministry stewardship on and no Ministry (#3787).
+with Ministry stewardship on and no Ministry (#3787), and
+``DIRECT_SETTINGS_LEFT_OUT`` for one whose Family form leaves out a page's
+saved text (#4191).
 ``DIRECT_MINISTRIES`` is that page whose save changed the Included Ministries:
 ``APPLIED_MINISTRIES`` names them (``MINISTRIES_LINE``, #4054).
 
@@ -46,6 +48,13 @@ ParishSoft with the stepper current on it and no load started yet;
 is either one's in-place answer once a load is requested (no button, no
 Continue), and ``LOADED`` the page once the load has brought the
 campaign's Families, whose action row offers Continue to Share options.
+Its Refresh now (#4192) is answered with ``REFRESHING``; ``REFRESHED`` is
+the page once that run ended well (newer data, more Families) and
+``REFRESH_FAILED`` once it did not, polled as ``LATER_RUNNING``,
+``LATER_DONE`` and ``LATER_FAILED``; ``REFRESH_FAILED_CHANGED`` failed
+with the longest cause and advice. ``LOADED_LOSS`` warns of many fewer
+Families, and ``REREAD`` is ``REFRESHED`` as the page's own re-read
+gets it, with that warning's region empty.
 While loading, the step polls ``LOAD_RUN``'s passive status
 (``LOAD_STATUS`` with ?view=load), answered by ``LOAD_STATUS_RUNNING`` and
 then ``LOAD_STATUS_DONE``; ``LOAD_STATUS_QUEUED`` is that status while the
@@ -114,8 +123,10 @@ from parishkit.stewardship.accounts import (
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.campaign_preview import ministries_words
 from parishkit.stewardship.accounts.campaign_setup_reader import mailings
+from parishkit.stewardship.accounts.campaign_views import offer_mending
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
+from parishkit.stewardship.accounts.left_out_texts import left_out_words
 from parishkit.stewardship.accounts.option_editing import option_changes
 from parishkit.stewardship.accounts.page_order import page_list
 from parishkit.stewardship.accounts.schedule_forms import email_names
@@ -126,6 +137,7 @@ from parishkit.stewardship.accounts.share_forms import (
 )
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.failure_notice import ChangedNotice
+from parishkit.stewardship.source.families_lost import FamiliesLost
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.web.tables import whole_table
 
@@ -153,6 +165,7 @@ DIRECT_RETRY = "/campaign-stepper-direct-retry"
 DIRECT_SETTINGS = "/campaign-stepper-direct-settings"
 DIRECT_SETTINGS_REFUSED = "/campaign-stepper-direct-settings-refused"
 DIRECT_SETTINGS_EMPTY = "/campaign-stepper-direct-settings-empty"
+DIRECT_SETTINGS_LEFT_OUT = "/campaign-stepper-direct-settings-left-out"
 DIRECT_MINISTRIES = "/campaign-stepper-direct-ministries"
 APPLIED_MINISTRIES = "/campaign-stepper-applied-ministries"
 # Seven names left and one came: the longest usual line, with a name to escape.
@@ -202,6 +215,15 @@ LOAD_FAILED = "/campaign-stepper-load-failed"
 LOADING = "/campaign-stepper-loading"
 LOADED = "/campaign-stepper-loaded"
 LOAD_EMPTY = "/campaign-stepper-load-empty"
+REFRESHING = "/campaign-stepper-refreshing"
+REFRESHED = "/campaign-stepper-refreshed"
+LOADED_LOSS = "/campaign-stepper-loaded-loss"
+REREAD = "/campaign-stepper-reread"
+REFRESH_FAILED = "/campaign-stepper-refresh-failed"
+REFRESH_FAILED_CHANGED = "/campaign-stepper-refresh-failed-changed"
+LATER_RUNNING = "/campaign-stepper-later-running"
+LATER_DONE = "/campaign-stepper-later-done"
+LATER_FAILED = "/campaign-stepper-later-failed"
 LOAD_RUN = UUID(int=1405)
 LOAD_STATUS = reverse("admin:background_task_status", args=[LOAD_RUN])
 LOAD_STATUS_QUEUED = "/campaign-stepper-load-status-queued"
@@ -345,9 +367,12 @@ def components(context, admin):
             ),
         )
 
-    def settings(form, wizard=True, page=DIRECT_SETTINGS):
+    def settings(form, wizard=True, page=DIRECT_SETTINGS, left_out=()):
         """Campaign settings as the wizard draws it, saving to itself (or,
-        without ``wizard``, drawn outside it)."""
+        without ``wizard``, drawn outside it); ``left_out`` as in
+        ``campaign_settings_components``."""
+        if left_out:
+            offer_mending(form)
         return (
             "text/html",
             render_to_string(
@@ -367,6 +392,7 @@ def components(context, admin):
                         "active_configuration": {"name": "Sample campaign"},
                     },
                     "form": form,
+                    "left_out": left_out_words(left_out) if left_out else None,
                     "editable": True,
                     "open": True,
                     "page_url": page,
@@ -570,17 +596,22 @@ def components(context, admin):
     refused.is_valid()
     now = context["server_now"]
 
-    def load(state, notice=None):
+    def load(state, notice=None, *, later=None, families=1234, age=1, **values):
         """Load ParishSoft data with the campaign's data ``state`` (PR 5):
         offer, loading (the run just queued), awaited (loading, before the
         system's own load is requested, #1951), failed (in Save the
         downloaded records), empty (loaded, no Families matched) or None,
-        loaded with 1,234 Families; ``notice`` the run's changed-data notice
-        (#2911)."""
+        loaded with ``families`` Families, its data ``age`` minutes old;
+        ``notice`` the run's changed-data notice (#2911); ``later`` how a
+        refresh after the load stands (#4192); ``values`` more of the
+        page's own values."""
         task = {"failed": UUID(int=1404), "loading": LOAD_RUN, "empty": LOAD_RUN}.get(
             state
         )
+        if later:
+            task = LOAD_RUN
         progress = {"failed": ("staging", 10, 40), "loading": ("unspecified", 0, 0)}
+        progress |= {"kept": progress["failed"], "refreshing": progress["loading"]}
         if state == "awaited":
             state = "loading"
         chrome = admin | {
@@ -591,9 +622,10 @@ def components(context, admin):
                 mail_test_url=TEST_URL,
                 load=state,
                 load_task=task,
-                load_progress=progress.get(state),
+                load_progress=progress.get(state or later),
                 load_notice=notice,
-                families=None if state else 1234,
+                families=None if state else families,
+                later=later,
             )
         }
         return (
@@ -609,15 +641,16 @@ def components(context, admin):
                         now,
                         None,
                         False,
-                        full_started_at=now - timedelta(minutes=1),
-                        data_as_of=now - timedelta(minutes=1),
+                        full_started_at=now - timedelta(minutes=age),
+                        data_as_of=now - timedelta(minutes=age),
                         connection=Connection("working", now),
                     ),
-                },
+                }
+                | values,
             ),
         )
 
-    def load_status(state, phase, families=True, notice=None):
+    def load_status(state, phase, families=True, notice=None, later=False):
         """The step's polled status for its run in ``state`` at ``phase``,
         with its changed-data ``notice`` (#2911)."""
         task = {
@@ -629,7 +662,9 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/campaign-load-status.html",
-                campaign_wizard.load_status(task, families=families, notice=notice),
+                campaign_wizard.load_status(
+                    task, families=families, notice=notice, later=later
+                ),
             ),
         )
 
@@ -654,6 +689,21 @@ def components(context, admin):
         LOADING: load("loading"),
         LOADED: load(None),
         LOAD_EMPTY: load("empty"),
+        REFRESHING: load(None, later="refreshing"),
+        REFRESHED: load(None, families=1240, age=0),
+        REREAD: load(None, families=1240, age=0, reread=True),
+        LOADED_LOSS: load(
+            None, families=1240, families_lost=FamiliesLost(1360, 1240, now)
+        ),
+        REFRESH_FAILED: load(None, later="kept"),
+        REFRESH_FAILED_CHANGED: load(
+            None,
+            ChangedNotice(False, attempts=5, reference=True),
+            later="kept",
+        ),
+        LATER_RUNNING: load_status("running", "staging", later=True),
+        LATER_DONE: load_status("succeeded", "promoting", later=True),
+        LATER_FAILED: load_status("failed", "staging", later=True),
         LOAD_AWAITED: load("awaited"),
         LOAD_AWAITED_STATUS: awaited_status("loading"),
         LOAD_OFFER_STATUS: awaited_status("offer"),
@@ -690,6 +740,11 @@ def components(context, admin):
         ),
         DIRECT_SETTINGS_REFUSED: settings(refused),
         DIRECT_SETTINGS_EMPTY: settings(_form(FINANCIAL_VALUES | {"ministry": True})),
+        DIRECT_SETTINGS_LEFT_OUT: settings(
+            _form(FINANCIAL_VALUES),
+            page=DIRECT_SETTINGS_LEFT_OUT,
+            left_out=("additional",),
+        ),
         CONTENT: catalog(),
         CONTENT_FROM_FILE: catalog(from_file=True),
         EDITOR: content(

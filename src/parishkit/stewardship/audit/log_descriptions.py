@@ -791,14 +791,18 @@ DESCRIPTIONS = {
     ),
     "source_tenant_mismatch": _(
         "ParishSoft answered for a different parish than the one configured, "
-        "so its data was not used. Check the ParishSoft organization in the "
-        "ParishSoft settings."
+        "so its data was not used. Stop and check with the parish before "
+        "changing anything, as “ParishSoft outage” in the launch runbooks "
+        "describes."
     ),
+    # Old entries read this too, and System health draws the button only in
+    # one state (``accept_state``), so it isn't promised (#4195).
     "source_destructive_change": _(
         "A ParishSoft refresh would have removed an unusually large share of "
-        "the data, so it was held for review. If the change in ParishSoft is "
-        "real, the server operator follows the launch runbook's “Accepting "
-        "a large ParishSoft change”; otherwise correct ParishSoft."
+        "the data, so it was refused. If the change in ParishSoft is wrong, "
+        "correct it there. If it is real, System health offers Accept this "
+        "change once while the refusal stands, or says why it can't be "
+        "accepted."
     ),
     "source_member_unusable": _(
         "A ParishSoft Member record could not be used and was left out. The "

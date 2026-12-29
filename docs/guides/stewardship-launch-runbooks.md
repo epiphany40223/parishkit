@@ -132,7 +132,8 @@ refresh only adds a link for a Family that has none.
    full ParishSoft refresh must have completed since the campaign's dates
    and financial periods were last changed; if Check says one is needed, use
    **Refresh now** on the **Refresh from ParishSoft** page
-   (`/admin/parish/parishsoft-refresh/`) and wait for it to finish. An older
+   (`/admin/parish/parishsoft-refresh/`, while the campaign is set up the
+   wizard's **Load ParishSoft data** step) and wait for it to finish. An older
    full refresh needs nothing: Start go-live refreshes again. One line says
    what going live now would do: make the campaign active at once (its
    initial mail is then prepared and sent) or schedule it for its start.
@@ -821,10 +822,17 @@ PARISHKIT_SOURCE_MAX_DROP_PERCENT=100 docker compose ... up --detach --force-rec
 ```
 
 Wait until the full refresh that **Refresh now** started has completed.
-Its progress page (where **Refresh now** takes you) shows it finished, and
+Its status under **Refresh now** shows it finished, and
 on `/admin/parish/parishsoft-refresh/` the "ParishSoft data as of" time
 (the last full refresh's start) moves past the moment you clicked, with no
-"A full refresh is running now". Later refreshes also compare with the
+"A full refresh is running now". While a campaign is set up, that page is
+the wizard's **Load ParishSoft data** step: it says "Refreshing from
+ParishSoft…" until the refresh ends, then "The campaign's ParishSoft data
+is loaded.", and the time stands after the number of Families ("as of").
+If the refresh is refused again, the step says "The last refresh from
+ParishSoft did not finish."; **See what went wrong** opens its Background
+task.
+Later refreshes also compare with the
 recent full refreshes, and only the accepted full refresh starts that
 comparison again, so removing the override before it completes gets the
 next refresh refused again. Only then recreate the

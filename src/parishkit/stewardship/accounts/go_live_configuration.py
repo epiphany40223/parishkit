@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from .content_forms import stale_markup
 from .integration_selection import integration_records
+from .left_out_texts import left_out_texts
 from .users_schema import record_roles
 
 
@@ -24,6 +25,8 @@ class ConfigurationReadiness:
     # ones behind ``family_email_unsendable``, which Check lists as "Scheduled
     # emails that can't be sent" (go_live_check.resave_groups, #3416).
     unsendable_emails: tuple[str, ...] = ()
+    # The slots behind ``page_text_left_out``, in the pages' order.
+    left_out_pages: tuple[str, ...] = ()
 
     @property
     def ready(self):
@@ -63,6 +66,11 @@ def configuration_readiness(document, campaign_id, *, ministries, funds):
         for slot, reference in campaign["content_versions"].items()
     ):
         problems.append("page_reference_unavailable")
+    # A page in the form without the text saved for it (#4191). One without any
+    # saved text is no problem.
+    left_out = tuple(left_out_texts(document, owner, campaign))
+    if left_out:
+        problems.append("page_text_left_out")
     # A report email (#1786) compiles its own body and selects no template.
     if any(
         not _template_matches(row, content)
@@ -120,7 +128,9 @@ def configuration_readiness(document, campaign_id, *, ministries, funds):
     )
     if unsendable:
         problems.append("family_email_unsendable")
-    return ConfigurationReadiness(tuple(problems), templates, admins, unsendable)
+    return ConfigurationReadiness(
+        tuple(problems), templates, admins, unsendable, left_out
+    )
 
 
 def scheduled_family_emails(schedules, content):

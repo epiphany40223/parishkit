@@ -21,7 +21,8 @@ months or weeks. **Every email by date** below lists the same emails. Choose
 ## Change a send {#change}
 
 - Choose an email that has not run yet to open its Edit page, where Delete
-  also is.
+  also is. While the campaign is set up, delete it on
+  [Dates and mail schedules](page:schedule_settings) instead.
 - Choose + on a day of the campaign to add a scheduled email on that date.
   You come back here once it is added.
 - Use the move button beside an Initial invitation or reminder, or drag it with

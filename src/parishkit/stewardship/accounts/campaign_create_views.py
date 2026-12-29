@@ -160,7 +160,9 @@ def created_campaign_refresh(receipt):
     # left to load from here; scheduled refreshes keep it current.
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 
-    if FamilyCampaign.objects.filter(campaign_id=current).exists():
+    if FamilyCampaign.objects.filter(
+        campaign_id=current, portal_eligible=True
+    ).exists():
         return None
     return uuid4()
 
