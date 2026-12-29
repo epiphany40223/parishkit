@@ -91,9 +91,9 @@ def impact(campaign, duids):
 def renewals_missed(campaign, added, source):
     """Whether Memberships to renew leaves out answers for an ``added`` Ministry.
 
-    That report reads a Family's latest response under the configuration it
-    was submitted with, so a Family whose form didn't have the Ministry gets no
-    row for it (#4079). True when some Family's latest live response lacks one
+    That report reads a Family's responses under the configuration each was
+    submitted with, so a Family none of whose forms had the Ministry gets no row
+    for it (#4079, #4263). True when some Family's live responses all lack one
     that has a membership with an end date in the current ParishSoft data
     (``source``): a parish whose memberships never end has none to renew.
     """
@@ -101,15 +101,22 @@ def renewals_missed(campaign, added, source):
 
     if not added or source is None or source.snapshot_id is None:
         return False
-    latest = (
+    families = {}
+    for family, configuration in (
         Submission.objects.filter(campaign_id=campaign.pk, mode="live")
-        .order_by("family_id", "-family_version")
-        .distinct("family_id")
-        .values_list("configuration_id", flat=True)
-    )
-    forms = form_settings(campaign.pk, set(latest)).values()
+        .order_by()
+        .values_list("family_id", "configuration_id")
+        .distinct()
+    ):
+        families.setdefault(family, set()).add(configuration)
+    forms = form_settings(campaign.pk, set().union(*families.values()))
+    # What each Family was asked about. Most have the same forms: look once.
+    asked = [
+        frozenset().union(*(forms[form][0] for form in used if form in forms))
+        for used in {frozenset(used) for used in families.values()}
+    ]
     lacking = [
-        str(duid) for duid in added if any(str(duid) not in shown for shown, _ in forms)
+        str(duid) for duid in added if any(str(duid) not in shown for shown in asked)
     ]
     if not lacking:
         return False

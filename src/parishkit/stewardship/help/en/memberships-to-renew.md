@@ -22,14 +22,18 @@ memberships have no end date, nearly every row says **No end date**.
 
 - Only the Ministries on the form. A membership in a Ministry the campaign
   does not ask about is not listed, though it may lapse too. Nor is one in a
-  Ministry that was removed from the campaign when the Family last submitted,
-  even if it was added back, or that
+  Ministry that was on none of the Family's forms, such as one that
   [was added later](help:memberships-to-renew#added).
 - Only the roles that count as active in
   [Campaign settings](help:campaign-settings#active-roles). A membership the
   form did not show, because its role doesn't count, is not listed.
-- A Family's latest answer decides what it kept. If it answers again, or
-  you enter its paper card, its rows follow the new answer.
+- The last answer whose form showed a membership decides. If the Family answers
+  again, or you enter its paper card, the memberships that the new form shows
+  follow the new answer.
+- What a Family kept stays on this list until somebody renews it or the Family
+  says otherwise. If the Family answers again after the end date, its form no
+  longer shows the membership, so the row stays. **Answered** is then the time of
+  the earlier answer.
 - Your decision on a request to leave counts too. An accepted one, or one you
   added, has no row. If you edited it into another Ministry, the first Ministry
   is listed and the other is not. An ignored one is listed as **To renew**.
@@ -38,14 +42,15 @@ memberships have no end date, nearly every row says **No end date**.
   review** until you decide, and **To renew** once you ignore it.
 - A Member with two roles in one Ministry has one row. Its end date is the
   later one, so renewing either role counts.
-- A Family that answers after a membership's end date has passed has no row
-  for it: the form no longer showed it. Asking to join again is on
-  [Ministry requests](page:ministry_report). So a new answer after the end date
-  also takes off this list what the Family kept before and nobody has renewed:
-  renew that first.
-- A confirmed leave is the exception: if ParishSoft has the Member in the
-  Ministry again, it is at **Leave to review**. It has no row if the Family asked
-  to join again, unless you ignored that or edited it into another Ministry.
+- A Family that first answers after a membership's end date has passed has no
+  row for it.
+- If the Family asks to join again, that is on
+  [Ministry requests](page:ministry_report) and has no row here, also once you
+  ignore it, unless you edit it into another Ministry. If the Family takes that
+  back, or now says
+  that the Member can't participate, the row is at **Leave to review**.
+- A confirmed leave has no row, unless ParishSoft has the Member in the Ministry
+  again: then it is at **Leave to review**.
 
 ## Renew the memberships {#renew}
 
@@ -122,6 +127,10 @@ If there is no request, ask the Family. Then add the leave on
 [Ministry requests](page:ministry_report): the row goes away. If the Member
 stays, send that leave back to To review and ignore it.
 
+You can't add a leave for a Ministry that was removed from the campaign. Its rows
+stay here: leave them alone. To keep them out of the way, choose one of the other
+Ministries in **Ministry** and work one at a time.
+
 ## A Ministry added while the campaign was open {#added}
 
 A Family that submitted before the Ministry was on the form wasn't asked about
@@ -163,8 +172,12 @@ stay there even once renewed. Finish the campaign doesn't count them.
 
 ParishSoft stops sending a membership once its end date has passed. Its row
 stays at **To renew**, and its end date says **Not in ParishSoft**. Renew it
-in ParishSoft as usual. If you ended it on purpose, the row stays at **To
-renew**: you can leave it.
+in ParishSoft as usual.
+
+If you ended it on purpose, choose **Add** on
+[Ministry requests](page:ministry_report), add a leave for that Member and
+Ministry, and mark it **Entered by hand**. The row goes away, so nobody renews it
+by mistake.
 
 If many memberships end on one day, the refresh of the next day may be refused.
 This list then keeps the old end dates, and what you type isn't shown as

@@ -183,7 +183,7 @@ lists it again.
 
 A Family whose form is open when you remove a Ministry can still submit it. The
 Ministry is left out of its response, and the Thank You page tells the Family.
-A Family that submits while a Ministry is removed is left out of
+A Family that first submits while a Ministry is removed is left out of
 [Memberships to renew](help:memberships-to-renew) for it, even if you add it
 back, until it submits again.
 

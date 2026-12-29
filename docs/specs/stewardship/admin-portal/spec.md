@@ -5258,15 +5258,15 @@ is named, never shown by its DUID), and the number of Families with a form open 
 Those forms still list the old Ministries and can be submitted: a join or a stop
 of a removed Ministry is left out, and the Family is told on the Thank You page
 ([last Submit wins](../data/spec.md#last-submit-wins)). No mail is
-sent. With a Ministry to remove, the review also says "A Family that submits
+sent. With a Ministry to remove, the review also says "A Family that first submits
 while a Ministry is removed is left out of Memberships to renew for it, even if
 you add it back.": [that report](../reports/spec.md#memberships-to-renew) reads
-a Family's latest response under the configuration it was submitted with. For the
-same reason, the review of a Ministry to add says "A Family that submitted while a
-Ministry was not on the form is left out of Memberships to renew for it, until it
-submits again. Look up those memberships in ParishSoft, and decide which to renew."
-([#4079](https://github.com/epiphany40223/parishkit/issues/4079)). It says so only
-when some Family's latest response came without an added Ministry in which the
+a Family's responses under the configuration each was submitted with. For the
+same reason, the review of a Ministry to add says "A Family that has only submitted
+while a Ministry was not on the form is left out of Memberships to renew for it,
+until it submits again. Look up those memberships in ParishSoft, and decide which to
+renew." ([#4079](https://github.com/epiphany40223/parishkit/issues/4079)). It says so
+only when all of some Family's responses came without an added Ministry in which the
 current ParishSoft data has a membership with an end date, by the roles that
 count: otherwise there is nothing to renew.
 
