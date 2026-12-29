@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import campaign_views
 from parishkit.stewardship.accounts.campaign_forms import (
     FINANCIAL_REQUIRED,
     initial_fields,
@@ -18,7 +19,7 @@ from parishkit.stewardship.campaigns.family_pages import BOXES, BUILT_IN, KEY
 
 from ..test_campaign_forms import form_for
 from .campaign_builders import change
-from .test_campaign_views_postgresql import apply
+from .test_campaign_views_postgresql import apply, fields, post, url
 from .test_page_order_postgresql import (
     ADD,
     OWN,
@@ -32,6 +33,7 @@ from .test_page_order_postgresql import (
     review,
     values_of,
 )
+from .test_parish_views_postgresql import token
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -158,6 +160,7 @@ def settings_with(store, row, **fields):
     assert change(store, store.active(), uuid4(), [patch]).state == "applied"
 
 
+@pytest.mark.parametrize("moved", [True, False])
 @pytest.mark.parametrize(
     ("slot", "setting", "name"),
     [
@@ -167,11 +170,12 @@ def settings_with(store, row, **fields):
     ],
 )
 def test_a_box_comes_back_after_its_page_was_switched_off(
-    auth_service, google, slot, setting, name
+    auth_service, google, monkeypatch, slot, setting, name, moved
 ):
     """Its text, with the place of the box, stays when Campaign settings takes the page
-    out. The box can still be switched on, on another page: the place then goes out of
-    that text, which the campaign doesn't refer to, also when the page comes back."""
+    out. The box can still be switched on, on another page (``moved``): the place then
+    goes out of that text. When the page comes back, the campaign refers to its text
+    again, as it is then, and the box stays as it was (#4191)."""
     store = auth_service.store
     row, browser = every_page(store)
     first, key = values_of(row), {"census": "people"}.get(slot, slot)
@@ -199,19 +203,34 @@ def test_a_box_comes_back_after_its_page_was_switched_off(
     settings_with(store, row, **{setting: False})
     assert slot not in values_of(row)["content_versions"]
     assert text_of(store, slot)[0] == html
-    asked = ["cannot_attend"] if slot == "financial" else ASKED
-    left = [page for page in BUILT_IN if page != key]
-    preview = review(
-        browser, store, left, box_offered=asked, box=asked, attend_page="welcome"
+    if moved:
+        asked = ["cannot_attend"] if slot == "financial" else ASKED
+        left = [page for page in BUILT_IN if page != key]
+        preview = review(
+            browser, store, left, box_offered=asked, box=asked, attend_page="welcome"
+        )
+        answer = preview.content.decode()
+        assert f"“{name}”, a page that is not in the form now" in answer
+        saved(browser, store, preview)
+        assert BOXES not in values_of(row)
+        assert slot not in values_of(row)["content_versions"]
+        html = "<p>Hello</p><p>there</p>"
+    assert text_of(store, slot)[0] == html
+    kept = values_of(row).get(BOXES)
+    # The site has no ParishSoft data here, which would name the funds.
+    monkeypatch.setattr(
+        campaign_views, "_catalog", lambda *_: ([], [("1", "One"), ("2", "Two")])
     )
-    answer = preview.content.decode()
-    assert f"“{name}”, a page that is not in the form now" in answer
-    saved(browser, store, preview)
-    assert BOXES not in values_of(row)
-    assert slot not in values_of(row)["content_versions"]
-    assert text_of(store, slot)[0] == "<p>Hello</p><p>there</p>"
-    settings_with(store, row, **initial_fields(first, digest="a" * 64))
+    data = fields(store, row) | fields(store, row, **initial_fields(first, digest=""))
+    data["base_digest"] = store.active().digest
+    back = post(browser, url(row), data)
+    assert b"saved text again" in back.content, back.content
+    apply(store, post(browser, url(row), {"action": "confirm", "preview": token(back)}))
     assert key in listed(browser)[0]
+    assert values_of(row).get(BOXES) == kept and text_of(store, slot)[0] == html
+    assert values_of(row)["content_versions"][slot] in {
+        each["id"] for each in store.active().document()["sections"]["content"]
+    }
 
 
 def test_the_page_of_the_box_cannot_be_deleted(auth_service, google):

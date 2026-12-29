@@ -1269,6 +1269,23 @@ def test_settings_change_is_an_update_of_the_campaigns_own_row():
     assert not wizard._settings_change(["junk"], CAMPAIGN)
 
 
+def test_only_a_change_without_financial_stewardship_drops_the_share_options():
+    """It ends an earlier save's Completed on Share options (#4191)."""
+
+    def drops(values, owner=CAMPAIGN):
+        """Whether an update of a campaign's row with these values does."""
+        item = {"operation": "update", "section": "campaigns", "id": owner}
+        return wizard._drops_share_options([item | {"values": values}], CAMPAIGN)
+
+    assert drops({"modules": ["census"], "share_options": []})
+    assert not drops({"modules": ["census", "financial"]})
+    assert not drops({"name": "Renamed"})
+    assert not drops({"modules": ["census"]}, owner="other")
+    assert not drops(None)
+    assert not wizard._drops_share_options(None, CAMPAIGN)
+    assert not wizard._drops_share_options(["junk"], CAMPAIGN)
+
+
 def test_window_change_is_a_dates_or_time_zone_only_update():
     """Such a change counts for Campaign settings too (#1942 review)."""
 

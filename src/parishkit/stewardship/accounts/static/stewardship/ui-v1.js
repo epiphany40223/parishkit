@@ -3831,6 +3831,11 @@
     });
     return new Set(keys.map((key) => key.replace(/#\d+$/, "")));
   };
+  // The changed names that somebody edited. The version field a form is gated
+  // by counts as changed where Save has something to do with every setting as
+  // saved (Campaign settings' left out text, #4191); nobody edited it.
+  const editedNames = (form, saved) => [...changedNames(form, saved)]
+    .filter((name) => name !== form.dataset.requireChange);
   // Campaign images' slot upload forms in the campaign wizard
   // (data-wizard-upload) whose enabled file field holds a chosen image.
   const chosenUploads = () => [...document.querySelectorAll("form[data-wizard-upload]")]
@@ -3986,7 +3991,7 @@
   // is saved nowhere (data-check-words) would be lost all the same.
   const holdsChange = (form) => (Boolean(form.dataset.checkWords) || !leftDialogs.has(leftKey(form)))
     && (form.hasAttribute("data-require-change")
-      ? form.hasAttribute("data-holds-change")
+      ? form.hasAttribute("data-holds-change") && editedNames(form, savedState(form)).length > 0
       : changedNames(form, formState(form, true)).size > 0);
   const stepHoldsChange = () => chosenUploads().length > 0
     || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")].some(holdsChange)
@@ -5579,10 +5584,10 @@
     const fields = group.map((name) => form.elements.namedItem(name))
       .filter((field) => field instanceof HTMLElement);
     if (!fields.length || !form.id || !form.hasAttribute("data-require-change")) return;
-    const names = changedNames(form, savedState(form));
+    const names = editedNames(form, savedState(form));
     const hint = form.dataset.changeAloneHint || "";
-    const mixed = [...names].some((name) => !group.includes(name));
-    const marked = mixed ? fields.find((field) => names.has(field.name)) : null;
+    const mixed = names.some((name) => !group.includes(name));
+    const marked = mixed ? fields.find((field) => names.includes(field.name)) : null;
     fields.forEach((field) => {
       if (field === marked) field.dataset.clientError = hint;
       else if (field.dataset.clientError === hint) delete field.dataset.clientError;

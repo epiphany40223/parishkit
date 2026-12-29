@@ -109,6 +109,43 @@ def test_opaque_template_and_page_ids_remain_blockers_not_empty_content():
     assert not result.family_templates
 
 
+def test_a_page_in_the_form_without_its_saved_text_is_named():
+    """A draft whose module was switched off and on again before #4191 has such a
+    page. Check names it and links Campaign settings, whose next save mends it; while
+    going live that page refuses every change, so the line says to stop first."""
+    document, owner = configured()
+    sections = document["sections"]
+    values = sections["campaigns"][0]["values"]
+    texts = {
+        slot: content(owner, slot=slot)
+        for slot in ("additional", "census", "ministry", "member_census", "welcome")
+    }
+    sections["content"] += texts.values()
+    values["content_versions"] = {"welcome": texts["welcome"]["id"]}
+    result = check(document, owner)
+    # Ministry stewardship is off, and a Member's page needs no name.
+    assert result.problems == ("page_text_left_out",)
+    assert result.left_out_pages == ("census", "additional")
+    preview = SimpleNamespace(problems=result.problems, configuration=result)
+    (line,) = go_live_views._problems(preview)
+    assert line["text"] == (
+        "The Family form shows these pages without their saved text: Census, "
+        "Additional information. Save Campaign settings to put the texts back, even "
+        "if you change nothing there."
+    )
+    assert line["links"] == [(reverse("admin:campaign_settings"), "Campaign settings")]
+    (line,) = go_live_views._problems(preview, going_live=True)
+    assert "Stop go-live first" in line["text"] and line["links"] == []
+    values["content_versions"]["census"] = texts["census"]["id"]
+    assert check(document, owner).left_out_pages == ("additional",)
+    # Switched off, or without any saved text, the page is as somebody chose.
+    values["additional_information"] = False
+    assert check(document, owner).ready
+    values["additional_information"] = True
+    sections["content"].remove(texts["additional"])
+    assert check(document, owner).ready
+
+
 def test_other_campaign_content_cannot_satisfy_an_unresolved_revision():
     document, owner = configured()
     document["sections"]["content"][0]["values"]["campaign_id"] = str(uuid4())
@@ -401,6 +438,7 @@ def test_the_conditions_that_can_block_going_live_are_unchanged():
     assert named("go_live_configuration.py") == {
         "initial_schedule_required",
         "page_reference_unavailable",
+        "page_text_left_out",
         "mail_template_unavailable",
         "ministry_selection_required",
         "ministry_mapping_unavailable",

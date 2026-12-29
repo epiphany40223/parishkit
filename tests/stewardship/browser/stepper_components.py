@@ -27,7 +27,9 @@ the wizard, #2976), saving to itself (answered with
 ``APPLIED``) and going on to ``CONTENT``; ``DIRECT_SETTINGS_REFUSED`` is that
 page drawn again with the campaign name's error, which a test answers a save
 with (status 400). ``DIRECT_SETTINGS_EMPTY`` is that page for a draft saved
-with Ministry stewardship on and no Ministry (#3787).
+with Ministry stewardship on and no Ministry (#3787), and
+``DIRECT_SETTINGS_LEFT_OUT`` for one whose Family form leaves out a page's
+saved text (#4191).
 ``DIRECT_MINISTRIES`` is that page whose save changed the Included Ministries:
 ``APPLIED_MINISTRIES`` names them (``MINISTRIES_LINE``, #4054).
 
@@ -114,8 +116,10 @@ from parishkit.stewardship.accounts import (
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.campaign_preview import ministries_words
 from parishkit.stewardship.accounts.campaign_setup_reader import mailings
+from parishkit.stewardship.accounts.campaign_views import offer_mending
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
+from parishkit.stewardship.accounts.left_out_texts import left_out_words
 from parishkit.stewardship.accounts.option_editing import option_changes
 from parishkit.stewardship.accounts.page_order import page_list
 from parishkit.stewardship.accounts.schedule_forms import email_names
@@ -153,6 +157,7 @@ DIRECT_RETRY = "/campaign-stepper-direct-retry"
 DIRECT_SETTINGS = "/campaign-stepper-direct-settings"
 DIRECT_SETTINGS_REFUSED = "/campaign-stepper-direct-settings-refused"
 DIRECT_SETTINGS_EMPTY = "/campaign-stepper-direct-settings-empty"
+DIRECT_SETTINGS_LEFT_OUT = "/campaign-stepper-direct-settings-left-out"
 DIRECT_MINISTRIES = "/campaign-stepper-direct-ministries"
 APPLIED_MINISTRIES = "/campaign-stepper-applied-ministries"
 # Seven names left and one came: the longest usual line, with a name to escape.
@@ -345,9 +350,12 @@ def components(context, admin):
             ),
         )
 
-    def settings(form, wizard=True, page=DIRECT_SETTINGS):
+    def settings(form, wizard=True, page=DIRECT_SETTINGS, left_out=()):
         """Campaign settings as the wizard draws it, saving to itself (or,
-        without ``wizard``, drawn outside it)."""
+        without ``wizard``, drawn outside it); ``left_out`` as in
+        ``campaign_settings_components``."""
+        if left_out:
+            offer_mending(form)
         return (
             "text/html",
             render_to_string(
@@ -367,6 +375,7 @@ def components(context, admin):
                         "active_configuration": {"name": "Sample campaign"},
                     },
                     "form": form,
+                    "left_out": left_out_words(left_out) if left_out else None,
                     "editable": True,
                     "open": True,
                     "page_url": page,
@@ -690,6 +699,11 @@ def components(context, admin):
         ),
         DIRECT_SETTINGS_REFUSED: settings(refused),
         DIRECT_SETTINGS_EMPTY: settings(_form(FINANCIAL_VALUES | {"ministry": True})),
+        DIRECT_SETTINGS_LEFT_OUT: settings(
+            _form(FINANCIAL_VALUES),
+            page=DIRECT_SETTINGS_LEFT_OUT,
+            left_out=("additional",),
+        ),
         CONTENT: catalog(),
         CONTENT_FROM_FILE: catalog(from_file=True),
         EDITOR: content(
