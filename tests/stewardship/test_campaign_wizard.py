@@ -17,7 +17,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import campaign_wizard as wizard
-from parishkit.stewardship.accounts import stages
+from parishkit.stewardship.accounts import email_order, stages
 from parishkit.stewardship.accounts.admin_navigation import PAGES as NAMES
 
 CAMPAIGN = str(uuid4())
@@ -42,13 +42,26 @@ FIRST, LAST = (str(UUID(int=number)) for number in (1, 2))
     [
         (FIRST, FIRST),
         (LAST, LAST),
-        # No schedule, or one naming an email that isn't there: the lowest id.
-        (None, FIRST),
-        (str(UUID(int=9)), FIRST),
+        # No schedule, or one naming an email that isn't there: the one written
+        # last (#4189).
+        (None, LAST),
+        (str(UUID(int=9)), LAST),
     ],
 )
-def test_the_invitation_to_test_is_the_one_its_schedule_sends(scheduled, expected):
-    """Another campaign's, a reminder's and a report's rows never decide (#4185)."""
+def test_the_invitation_to_test_is_the_one_its_schedule_sends(
+    monkeypatch, scheduled, expected
+):
+    """Another campaign's, a reminder's and a report's rows never decide (#4185).
+
+    The history is read only when no schedule names a saved invitation."""
+    reads = []
+
+    def first_written(*_):
+        """The places that the history would give; each read is noted."""
+        reads.append(1)
+        return {FIRST: (3, FIRST), LAST: (5, LAST)}
+
+    monkeypatch.setattr(email_order, "first_written", first_written)
 
     def email(identity, slot="initial", owner=CAMPAIGN):
         values = {"campaign_id": owner, "kind": "email", "slot": slot}
@@ -73,11 +86,17 @@ def test_the_invitation_to_test_is_the_one_its_schedule_sends(scheduled, expecte
             *([sends("initial", scheduled)] if scheduled else []),
         ],
     }
-    version = SimpleNamespace(canonical_document={"sections": sections})
+    version = SimpleNamespace(pk=uuid4(), canonical_document={"sections": sections})
     configuration = SimpleNamespace(active_configuration=version)
-    assert wizard.invitation_revision(configuration, CAMPAIGN) == UUID(expected)
+    assert wizard.invitation_to_test(configuration, CAMPAIGN) == UUID(expected)
+    assert len(reads) == (scheduled not in (FIRST, LAST))
+    # One invitation alone, whatever the schedules say, needs no history either.
+    reads.clear()
+    sections["content"] = [email(FIRST)]
+    assert wizard.invitation_to_test(configuration, CAMPAIGN) == UUID(FIRST)
     sections["content"] = []
-    assert wizard.invitation_revision(configuration, CAMPAIGN) is None
+    assert wizard.invitation_to_test(configuration, CAMPAIGN) is None
+    assert not reads
 
 
 def test_steps_are_the_campaign_pages_under_their_own_names():
@@ -679,7 +698,7 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
     images' refused upload, drawing Campaign images again, saves directly
     with that page's own save form (PR 4c).
     """
-    monkeypatch.setattr(wizard, "invitation_revision", lambda *_: None)
+    monkeypatch.setattr(wizard, "invitation_to_test", lambda *_: None)
     monkeypatch.setattr(
         wizard, "progress", lambda *_: wizard.Progress(done=frozenset({"settings"}))
     )

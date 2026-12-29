@@ -18,15 +18,19 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
     campaign_wizard,
+    family_maintenance,
     schedule_email,
     schedule_entry_views,
     schedule_views,
 )
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.models import Campaign, ScheduleDefinition
 
 from ..campaign_factory import campaign as campaign_record
@@ -920,6 +924,24 @@ def test_an_edited_email_is_a_new_email_only_that_schedule_sends(auth_service, g
     assert stays.state == "pending"
 
 
+def correct(store, browser, monkeypatch, kind, new):
+    """Correct ``kind``'s email on its schedule; the new email gets the id ``new``."""
+    monkeypatch.setattr(schedule_email, "uuid4", lambda: UUID(new))
+    row = definition(kind)
+    values = row.current_revision.values
+    fields = entry(
+        store,
+        date=values["date"],
+        time=values["time"][:5],
+        template_version=values["template_version"],
+    ) | email_fields(
+        subject=f"Corrected {kind}", html="<p>{{ family_code }} {{ family_url }}</p>"
+    )
+    review = post(browser, f"{LIST}{row.pk}/", fields)
+    apply(store, post(browser, LIST, {"action": "confirm", "preview": token(review)}))
+    assert definition(kind).current_revision.values["template_version"] == new
+
+
 @pytest.mark.parametrize(
     "new",
     ["00000000-0000-4000-8000-000000000001", "ffffffff-ffff-4fff-bfff-ffffffffffff"],
@@ -935,19 +957,8 @@ def test_the_setup_tests_the_invitation_that_its_schedule_sends(
     store = auth_service.store
     _, emails = setup(store)
     old = emails["initial"]["id"]
-    monkeypatch.setattr(schedule_email, "uuid4", lambda: UUID(new))
     browser, _ = signed_in()
-    invitation = definition("initial")
-    values = invitation.current_revision.values
-    fields = entry(
-        store, date=values["date"], time=values["time"][:5], template_version=old
-    ) | email_fields(
-        subject="Corrected", html="<p>{{ family_code }} {{ family_url }}</p>"
-    )
-    review = post(browser, f"{LIST}{invitation.pk}/", fields)
-    apply(store, post(browser, LIST, {"action": "confirm", "preview": token(review)}))
-    invitation.refresh_from_db()
-    assert invitation.current_revision.values["template_version"] == new
+    correct(store, browser, monkeypatch, "initial", new)
     saved = {row["id"] for row in store.active().document()["sections"]["content"]}
     assert {old, new} <= saved
     right = reverse("admin:campaign_mail", args=[new])
@@ -957,6 +968,79 @@ def test_the_setup_tests_the_invitation_that_its_schedule_sends(
     assert stepper.step("mail_test").url == right
     paused = browser.get(reverse("admin:delivery_control"))
     assert str(paused.context["test_template"]) == new
+
+
+@pytest.mark.parametrize("digit", ["0", "f"])
+def test_corrected_emails_are_suggested_once_every_schedule_is_deleted(
+    auth_service, google, monkeypatch, digit
+):
+    """Not the texts they correct, wherever their ids sort (#4189).
+
+    The page, its save and Home agree. Only here, with several invitations and
+    no schedule, does finding the one to test read the history: two queries.
+    """
+    store = auth_service.store
+    old = setup(store)[1]["initial"]["id"]
+    browser, _ = signed_in()
+    new = {
+        kind: f"{digit * 8}-{digit * 4}-4{digit * 3}-8{digit * 3}-{digit * 11}{last}"
+        for kind, last in (("initial", "1"), ("reminder", "2"))
+    }
+
+    def asked():
+        """The invitation to test, and how many queries finding it took."""
+        system = SystemConfiguration.objects.select_related(
+            "active_configuration"
+        ).get()
+        with CaptureQueriesContext(connection) as queries:
+            found = campaign_wizard.invitation_to_test(
+                system, system.current_campaign_id
+            )
+        return str(found), len(queries)
+
+    for kind, identity in new.items():
+        correct(store, browser, monkeypatch, kind, identity)
+    assert asked() == (new["initial"], 0)
+    # The reminder first: none may be left without an invitation.
+    for kind in ("reminder", "initial"):
+        gone = {
+            "base_digest": store.active().digest,
+            "schedule_id": str(definition(kind).pk),
+        }
+        apply(store, post(browser, DELETE, gone))
+    assert asked() == (new["initial"], 2)
+    page = browser.get(LIST)
+    suggested = [str(row.email) for row in page.context["suggested"]]
+    assert len(suggested) == 2
+    assert "Corrected initial" in suggested[0]
+    assert "Corrected reminder" in suggested[1]
+    right = reverse("admin:campaign_mail", args=[new["initial"]])
+
+    def home():
+        """How many queries Home takes; it opens the corrected invitation."""
+        with CaptureQueriesContext(connection) as queries:
+            body = browser.get("/admin/").content.decode()
+        assert f'href="{right}"' in body
+        return len(queries)
+
+    # Cached for seconds per process: its expiry would add an unrelated read.
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 3600)
+    home()  # Fill per-process caches first.
+    several = home()
+    # With the old invitation gone, only one is saved and no history is read.
+    alone = [{"operation": "remove", "section": "content", "id": old}]
+    assert change(store, store.active(), uuid4(), alone).state == "applied"
+    home()
+    single = home()
+    print(f"Home: {several} queries with several invitations, {single} with one")
+    # Home's own limit is test_identity_performance_postgresql's, on its campaign.
+    assert several == single + 2
+    data = {"base_digest": store.active().digest, "request_key": str(uuid4())}
+    apply(store, post(browser, f"{LIST}suggestion/", data))
+    assert new == {
+        kind: definition(kind).current_revision.values["template_version"]
+        for kind in new
+    }
 
 
 def test_a_review_names_each_same_subject_email(auth_service, google):

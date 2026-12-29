@@ -36,11 +36,11 @@ REMINDER_LEAD = timedelta(days=7)
 
 
 def _first_email(records, kind):
-    """The first saved email of mail type ``kind``, or None.
+    """The first email of mail type ``kind`` in ``records``, or None.
 
-    ``records`` are the campaign's content records in the applied
-    document's order (``content_views._records``), the order Create the
-    campaign added the default text in.
+    ``records`` are the campaign's content records with the email written
+    last first (``email_order.latest_first``), so an email corrected on a
+    deleted schedule is suggested, not its old text (#4189).
     """
     return next(
         (
@@ -61,7 +61,9 @@ def entries(campaign, records, now, last=None):
     """The suggested schedules, as New scheduled email's entries, or [].
 
     ``campaign`` is the campaign's applied values, ``records`` its
-    content records and ``now`` the current instant. Each entry names its
+    content records, the email written last first (``email_order.latest_first``;
+    the order decides only which email is sent, not whether anything is
+    suggested), and ``now`` the current instant. Each entry names its
     mail type, campaign-local send date (or weekday) and time, and the
     email it sends. A mail type with no saved email is left out; without an
     Initial invitation email nothing is suggested, since a Reminder needs
