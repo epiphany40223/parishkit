@@ -42,7 +42,7 @@ PAGES = {
     "/family-ended": "Sorry, the campaign is over",
     "/family-maintenance": "Sorry, the site is temporarily unavailable",
     "/family-assist-refused": "Open form not available",
-    "/hosted-file-unavailable": "This file is no longer available",
+    "/hosted-file-unavailable": "This file isn't available",
     "/about/": "About this site",
     "/privacy/": "Privacy policy",
     "/terms/": "Terms of use",

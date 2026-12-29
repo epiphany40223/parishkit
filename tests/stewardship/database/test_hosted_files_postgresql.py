@@ -260,7 +260,8 @@ def test_unknown_deleted_and_missing_files_share_one_friendly_page(
     ]
     for response in pages:
         assert response.status_code == 404
-        assert b"This file is no longer available" in response.content
+        assert b"<h1>This file isn't available</h1>" in response.content
+        assert b"or call the parish office at +1 (" in response.content
         assert response["Cache-Control"] == "no-store"
         assert response["Referrer-Policy"] == "no-referrer"
     assert pages[0].content == pages[1].content

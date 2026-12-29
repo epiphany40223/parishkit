@@ -344,7 +344,7 @@ Parish content may link to [hosted files](../hosted-files/spec.md). A hosted
 document is served as a download (`Content-Disposition: attachment`), so
 following its link saves or opens the file without unloading the form page
 and its in-memory answers; hosted images appear inline in the content.
-A deleted file's link shows a friendly "no longer available" page.
+A deleted file's link shows a friendly "This file isn't available" page.
 
 Active form interaction keeps the authenticated session alive without saving
 answers, using the rate-limited

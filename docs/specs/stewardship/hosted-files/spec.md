@@ -270,9 +270,14 @@ paths. No download counts are kept.
 An unknown token, a deleted file, or a row whose file is missing or fails its
 size check returns the same self-contained page: HTTP 404, marked as a safe
 application error so the middleware keeps it, with `Cache-Control: no-store`
-and `Referrer-Policy: no-referrer`. It says "This file is no longer
-available", suggests contacting the parish, and names the parish and links its
-website when the deployment is configured. It uses the application stylesheet
+and `Referrer-Policy: no-referrer`. A file that can't be read at the moment,
+as while the database is away, gets the same page, so its words don't say that
+the file is gone ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)).
+Under the heading "This file isn't available" it says "The parish may have
+removed or replaced it. Try again in a few minutes, or call the parish office
+at +1 (202) 555-0100 if you need it.", with the parish's own number. It names
+the parish and links its website. When the parish isn't configured or can't be
+read, the name, number and website are left out. It uses the application stylesheet
 only, with no scripts. An `<img>` whose file is gone simply shows its `alt`
 text. The page gives no hint about whether a token ever existed, and there is
 no tombstone table.
