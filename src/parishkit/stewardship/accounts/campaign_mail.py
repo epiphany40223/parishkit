@@ -527,9 +527,12 @@ def mail_test_standing(version, campaign_id):
     "changed" name both (``campaign_wizard.TEST_CHANGED``, #4186). One sent under
     this very configuration for an email no schedule sends leaves it at "never":
     nothing changed. So does one sent before the last Cancel go-live, whatever its
-    configuration: the cancellation is why it counts no more. One query, since
-    Home's query budget is fixed.
+    configuration: the cancellation is why it counts no more. While no schedule sends
+    an invitation or reminder it is "never" too: no page may ask for a test that
+    can't be sent. At most one query, since Home's query budget is fixed.
     """
+    if not family_templates(version.canonical_document, campaign_id):
+        return "never"
     earlier = [
         tests.filter(template__slot__in=("initial", "reminder")).exclude(
             configuration_id=version.pk

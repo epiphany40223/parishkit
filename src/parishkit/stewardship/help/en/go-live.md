@@ -20,7 +20,9 @@ choose **Review campaign dates**.
 
 Going live needs a [test email](help:pages-and-emails#test) of an invitation
 or reminder, sent after your last change. Adding or changing a user is a change
-too, so send the test last of all, once the Ministry leaders are added.
+too, so send the test last of all, once the Ministry leaders are added. While no
+invitation or reminder is scheduled, no test can be sent, so Check asks only for
+the schedule.
 
 After Stop go-live, Check says whether you need a new test: you do if the test
 email was already deleted. After Cancel go-live, you always need a new one.

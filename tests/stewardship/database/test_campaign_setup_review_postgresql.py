@@ -22,10 +22,14 @@ from parishkit.stewardship.audit.schemas import Action as AuditAction
 from parishkit.stewardship.audit.schemas import ActorKind
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.lifecycle import Action
+from parishkit.stewardship.campaigns.models import ScheduleDefinition
+from parishkit.stewardship.campaigns.report_presets import DAILY, starting_point
 from parishkit.stewardship.deployment import ServiceRole
 
+from ..campaign_factory import schedule
 from .auth_builders import signed_in, unguarded
-from .campaign_builders import command
+from .campaign_builders import change, command
+from .report_builders import users_form
 from .task_logins import task_login
 from .test_campaign_stepper_postgresql import status_of, stepper
 from .test_campaign_views_postgresql import post
@@ -97,6 +101,57 @@ def test_continue_keeps_an_unchanged_step_and_opens_the_next(auth_service, googl
     command(row, uuid4(), Action.ACTIVATE)
     assert keep(browser, "images").status_code >= 400
     assert CampaignSetupReview.objects.count() == 2
+
+
+def test_deleted_schedules_leave_their_step_to_do(auth_service, google):
+    """Dates and mail schedules is to do again once no invitation is scheduled,
+    unless somebody went on without one, and its Continue always ends that (#4186)."""
+    store = auth_service.store
+    row, _, _ = setup(store)
+    users_form(store)
+    browser, _ = signed_in()
+
+    def applied(operation, identity, values=None):
+        """Apply one change of a schedule."""
+        item = {"operation": operation, "section": "schedules", "id": identity}
+        item |= {} if values is None else {"values": values}
+        assert change(store, store.active(), uuid4(), [item]).state == "applied"
+
+    def told():
+        """The step's status on its own page, and how many reviews are stored."""
+        with web():
+            page = browser.get(reverse("admin:schedule_settings")).content
+        status = status_of(stepper(page), "Dates and mail schedules")
+        return (
+            status.removeprefix("Current step. "),
+            CampaignSetupReview.objects.filter(step="schedules").count(),
+        )
+
+    first = str(ScheduleDefinition.objects.get().pk)
+    applied("update", first, {"time": "10:00:00"})
+    # A report email, which the page doesn't list, stays through all of it.
+    report = starting_point(DAILY, str(row.pk))
+    report["schedule"]["time"] = "07:00:00"
+    applied("add", str(uuid4()), report)
+    assert told() == ("Completed", 0)
+    # Continue with the invitation scheduled is no choice to go on without one.
+    response = keep(browser, "schedules")
+    assert response["Location"] == reverse("admin:artwork_settings")
+    assert told() == ("Completed", 0)
+    applied("remove", first)
+    assert told() == ("Not done yet", 0)
+    # Continue without schedules completes it for good, and is stored once.
+    for _ in range(2):
+        response = keep(browser, "schedules")
+        assert response["Location"] == reverse("admin:artwork_settings")
+        assert told() == ("Completed", 1)
+    again = schedule(str(row.pk))
+    applied("add", again["id"], again["values"])
+    applied("remove", again["id"])
+    assert told() == ("Completed", 1)
+    assert ScheduleDefinition.objects.get(current_revision__isnull=False).kind == (
+        "report"
+    )
 
 
 def test_home_and_sub_pages_lead_back_into_the_stepper(auth_service, google):

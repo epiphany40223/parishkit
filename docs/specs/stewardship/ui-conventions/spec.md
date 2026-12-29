@@ -4287,8 +4287,10 @@ Status: how the wizards meet these rules (#1404).
   is the change (rule 3). Dates and mail schedules meets rule 9's empty
   step with its suggested schedules: Add these schedules and continue saves
   them directly, and Continue without schedules for now keeps the step as
-  is. Pages and emails' editor marks an item Kept as is (rule 10). For rule
-  6, a page holds a change while a change-gated form differs from its saved
+  is. Deleting them on that step
+  [leaves it to do again](../admin-portal/spec.md#create-the-campaign), even if
+  report emails stay. Pages and emails' editor marks an item Kept as is
+  (rule 10). For rule 6, a page holds a change while a change-gated form differs from its saved
   values, an image is chosen on Campaign images, or a directly saved form
   differs from what it was drawn with
   ([#1942](https://github.com/epiphany40223/parishkit/issues/1942)).

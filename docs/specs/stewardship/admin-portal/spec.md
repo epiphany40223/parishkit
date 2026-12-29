@@ -7887,7 +7887,14 @@ completed once the Administrator pressed the step's Continue while its form
 held no change, keeping it as is
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)): that is
 stored ([`CampaignSetupReview`](../data/spec.md#campaign)), and a later change
-elsewhere never undoes it. Preview and test email counts as completed while a
+elsewhere never undoes it. A change counts for Dates and mail schedules only
+while an invitation is scheduled: once the schedules are deleted, the step is to
+do again, even if report emails stay, and Home leads there before the test. Its
+Continue then keeps it without them, for good; a Continue pressed after a change
+of its own, with an invitation scheduled, is not stored, since that is no choice
+to go on without one
+([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). Preview and
+test email counts as completed while a
 test email counts for go-live, by the one rule Go live's Check step uses
 ([which test counts](#production-transition),
 [#4020](https://github.com/epiphany40223/parishkit/issues/4020)). It is the
@@ -7899,7 +7906,8 @@ Next steps. Both causes are named because a Stop go-live can leave an older test
 as the newest one kept, though nothing changed
 ([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). A Cancel
 go-live asks for a new test too, but changes neither, so the ordinary words
-stand then. Load ParishSoft
+stand then. They also stand while no schedule sends an invitation or reminder,
+because no test can be sent then. Load ParishSoft
 data counts once the campaign has its Families (a Family campaign record exists,
 the read the load offer already uses), so it needs no stored review and
 no schema change (#1404 PR 5). Defaults
@@ -8603,7 +8611,9 @@ Check step says so beside the check: "Send yourself a test email of an
 invitation or reminder, after your last change: choose a real Family, and its
 email comes to the Testing recipient, never to the Family. One sent before Stop
 go-live or Cancel go-live no longer counts. A test sent from a scheduled email's
-page counts too." It shows only while no test counts. When a test counted until something
+page counts too." It shows only while no test counts and a schedule sends an
+invitation or reminder; without one no test can be sent, so Check asks for the
+schedule alone (#4186). When a test counted until something
 changed, the line says "People or settings changed, or go-live was stopped, since
 the test email: send one again, last of all." instead (#4020, #4186). Its links to each invitation's and
 reminder's test page read **Test “_subject_”**, separated by commas
