@@ -158,7 +158,7 @@ def test_main_prints_the_fit_and_each_jobs_share_of_the_budget(
     pr_start = 2 + len(hints.BROWSER_JOBS)
     assert out[pr_start].startswith(f"{hints.BROWSER_PR_JOBS[0]}: ")
     assert len(out) == pr_start + len(hints.BROWSER_PR_JOBS)
-    # Its two partitions run side by side, so the longer one is its time.
+    # Its partitions run side by side, so the longest one is its time.
     total = int(out[pr_start].split(": ")[1].split(" s (")[0].replace(",", ""))
     parts = re.findall(r"actual ([\d,]+) s", out[pr_start])
     assert total == max(int(part.replace(",", "")) for part in parts)

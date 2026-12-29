@@ -29,9 +29,9 @@ from .quality_sharding import (
 
 # 50 minutes for all of one job's partitions together; a job's tests should
 # take about 22 to 25 on an ordinary runner (a Firefox quarter, or a
-# Chromium and WebKit ninth, #3334, #3359). A pull request's two Chromium
-# sixths run side by side, so each may use all of it (#4090): 12 to 15
-# minutes alone, so at most 22 if sharing the runner costs 1.4 times that.
+# Chromium and WebKit ninth, #3334, #3359). A pull request's Chromium sixths
+# run three side by side, so each may use all of it (#4090, #4231): 13 to 19
+# minutes alone, so at most 27 if sharing the runner costs 1.4 times that.
 # When a job's tests near 30, split the engines further
 # (quality_sharding.BROWSER_JOBS or BROWSER_PR_JOBS) rather than raising
 # this. Setup usually takes 1 to 2 minutes, so this leaves 10 minutes of the 60-minute
@@ -298,7 +298,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS, cancel=None)
     (``run_beside``): setting it stops this one. Its output is then relayed
     line by line, each tagged ``[ENGINE INDEX/COUNT] `` as quality_ci does
     for database partitions, and it gets a pytest temporary root of its own
-    and no pytest cache, so that the two share no files.
+    and no pytest cache, so that they share no files.
     """
     if engine not in BROWSER_ENGINES:
         raise ValueError("Unsupported browser engine")
@@ -584,7 +584,7 @@ def main():
     mode.add_argument(
         "--runs",
         help='Partitions to run: of several engines in turn ("chromium:1/9 '
-        'webkit:1/9"), or of one engine side by side ("chromium:1/6 chromium:2/6")',
+        'webkit:1/9"), or of one engine side by side ("chromium:1/2 chromium:2/2")',
     )
     mode.add_argument(
         "--plan",
