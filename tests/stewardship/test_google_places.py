@@ -226,8 +226,7 @@ def test_a_wait_that_is_broken_off_loses_no_place(monkeypatch, handed_over):
 
 
 def test_the_line_comes_back_after_a_minute(monkeypatch):
-    # Start at a fixed whole number so adding LOG_SECONDS stays exact in float.
-    now = 100.0
+    now = 1000  # whole: with decimals, 60 more can come out as less
     monkeypatch.setattr(google_places, "monotonic", lambda: now)
     assert [google_places.busy_line_due() for _ in range(3)] == [True, False, False]
     now += google_places.LOG_SECONDS
