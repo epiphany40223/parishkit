@@ -172,6 +172,7 @@ def load_web_application(configuration, lease):
         from django.core.wsgi import get_wsgi_application
 
         from .runtime_web import configure_web
+        from .web.head_answers import without_head_bodies
 
         lease.check()
         # Emailed links and signed-in Families go on without Valkey (#3758).
@@ -184,6 +185,8 @@ def load_web_application(configuration, lease):
             from django.contrib.staticfiles.handlers import StaticFilesHandler
 
             application = StaticFilesHandler(application)
+        # Outermost, so that it holds for every answer (#4266).
+        application = without_head_bodies(application)
         emit_started()
         return application
     except Exception as error:

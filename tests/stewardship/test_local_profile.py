@@ -593,9 +593,15 @@ def test_only_development_reloads_the_web_process(profile, monkeypatch, settings
         lambda configuration, *, allow_outage: None,
     )
     monkeypatch.setattr("django.core.wsgi.get_wsgi_application", lambda: application)
-    loaded = runtime_process.load_web_application(
+    monkeypatch.setattr(
+        "parishkit.stewardship.web.head_answers.without_head_bodies",
+        lambda inner: ("without HEAD bodies", inner),
+    )
+    # Around everything else, the static files of development included (#4266).
+    outermost, loaded = runtime_process.load_web_application(
         configuration, SimpleNamespace(check=lambda: None)
     )
+    assert outermost == "without HEAD bodies"
     if reload:
         assert isinstance(loaded, StaticFilesHandler)
         assert loaded.application is application
