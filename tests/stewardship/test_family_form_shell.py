@@ -104,13 +104,14 @@ def test_the_testing_banner_and_session_notices_are_family_notices():
     for notice in (
         'class="notice notice-warning family-testing" role="status"',
         'id="browser-unsupported" class="notice notice-danger" role="alert" hidden',
+        'id="family-not-loaded" class="notice notice-warning" role="status" hidden',
         'id="session-warning" class="family-warning" hidden>\n'
         '    <div class="notice notice-warning">',
         'id="session-expired" class="family-ended" hidden>\n'
         '    <div class="notice notice-danger" role="alert">',
     ):
         assert notice in html, notice
-    assert html.count('<svg class="icon icon-lg" aria-hidden="true">') == 6
+    assert html.count('<svg class="icon icon-lg" aria-hidden="true">') == 7
 
 
 def test_the_status_screens_words_and_actions():
@@ -202,8 +203,8 @@ def test_the_closing_notice_is_in_a_page_that_can_live_into_the_close(closes_at)
     [("+12025550100", False, True), ("", False, False), ("+12025550100", True, False)],
 )
 def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted, shown):
-    """#4048: plain words in both notices, with a number only, and not for
-    Staff, who are the parish office. No empty paragraph is left."""
+    """#4048, #4199: plain words in the three notices, with a number only, and
+    not for Staff, who are the parish office. No empty paragraph is left."""
     html = page(parish_phone=phone, assisted=assisted)
     call = (
         "<p>Or call the parish office at +1 (202) 555-0100, and they can fill in "
@@ -211,9 +212,13 @@ def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted,
     )
     script = html[html.index("<noscript>") : html.index("</noscript>")]
     old = html[html.index('id="browser-unsupported"') : html.index("session-expired")]
-    for notice, words in ((script, "reload this page."), (old, "device or browser.")):
+    for notice, words in (
+        (script, "reload this page."),
+        (old, "device or browser."),
+        (html, "Check your internet connection, then try again."),
+    ):
         assert words + "</p>" + (call if shown else "") + "</div>" in notice
-    assert html.count("fill in the form with you") == (2 if shown else 0)
+    assert html.count("fill in the form with you") == (3 if shown else 0)
 
 
 @pytest.mark.parametrize("assisted", [False, True])

@@ -584,7 +584,8 @@ has a phone number, both notices end "Or call the parish office at +1 (202)
 555-0100, and they can fill in the form with you.", with its own number
 ([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Without one,
 or in a session [Open form](../reports/spec.md#open-form) started, whose reader
-is the parish office, that sentence is left out.
+is the parish office, that sentence is left out. The same small check says when
+the form's script [never arrived](../parishioner-portal/spec.md#form-state-and-navigation).
 
 ### Step bars
 
@@ -1733,8 +1734,15 @@ along the screen's bottom, above the [stepper button row](#stepper-button-row),
 and grows that bar upwards over the page until it closes: about a third of a
 390 px phone's screen, and about half of a 320 px one. It moves no control
 and not the page: the row's buttons, the fields and the scroll position stay
-put, and the page's scroll padding grows with the bar, so a focused field is
-never hidden under it. But the band itself appears, and later closes, under
+put. The page's scroll padding grows with the bar, so a field that takes the
+focus, or is typed in, comes above it and is never hidden under it. Only a
+field that had the focus before the band appeared can lie under it, until its
+next key or tap. Where large text, page zoom or a low window would leave too
+little of the page, the band takes less: its words scroll, its button stays in
+view, and the field being filled in is scrolled above it as it appears, the one
+time that it moves the page
+([#4199](https://github.com/epiphany40223/parishkit/issues/4199)).
+But the band itself appears, and later closes, under
 whatever the pointer rests on. As a [toggletip](#page-help) may cover the
 field while open, this is allowed, because:
 

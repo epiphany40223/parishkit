@@ -278,18 +278,19 @@
     // A question before a change the Family may not mean (#2648): the
     // family's native <dialog>, in place of window.confirm, which the
     // Stewardship UI spec drops. Resolves true only for the yes button.
-    // Escape, and the safe "no" button (focused first), answer no; focus
+    // Escape, and the safe "no" button (focused first where the whole
+    // question fits the window), answer no; focus
     // then returns to the control that asked (``from``: Safari does not
     // focus a clicked button, so the focused element may not be it). One
     // dialog serves every question, outside the form the flow rebuilds.
     if (!dialog) {
       dialog = node("dialog", null, document.body, {class: "dialog family-dialog",
         id: "family-dialog", "aria-labelledby": "family-dialog-title"});
-      node("h2", "", node("div", null, dialog, {class: "dialog-header"}), {id: "family-dialog-title"});
+      node("h2", "", node("div", null, dialog, {class: "dialog-header"}), {id: "family-dialog-title", tabindex: "-1", autofocus: ""});
       node("p", "", node("div", null, dialog, {class: "dialog-body"}), {id: "family-dialog-body"});
       const footer = node("div", null, dialog, {class: "dialog-footer"});
-      node("button", "", footer, {type: "button", autofocus: "", "data-dialog-no": ""});
-      node("button", "", footer, {type: "button", class: "btn", "data-dialog-yes": ""});
+      node("button", "", footer, {type: "button", class: "btn btn-wrap", "data-dialog-no": ""});
+      node("button", "", footer, {type: "button", class: "btn btn-wrap", "data-dialog-yes": ""});
     }
     const returnTo = from || document.activeElement;
     dialog.querySelector("#family-dialog-title").textContent = title;
@@ -321,6 +322,10 @@
       dialog.addEventListener("cancel", () => answer(false), {signal});
       dialog.addEventListener("close", () => answer(false), {signal});
       dialog.showModal();
+      // It opens on its question (autofocus). With large text it is taller than
+      // the window, and focus on the button would scroll the question away, in
+      // Safari a moment later even with preventScroll (#4199): focus stays.
+      if (dialog.scrollHeight <= dialog.clientHeight + 1) keep.focus();
     });
   }
   function block(slot, parent, parts = {}) {
@@ -463,6 +468,9 @@
   // Phone display, cleaning and comparison come from the shared helper
   // (phone-v1.js, loaded first by family.html).
   const Phone = window.StewardshipPhone;
+  // Without it no page with a phone field draws, however often the form's
+  // data loads: stop, so family-support-v1.js offers to load the page (#4199).
+  if (!Phone) throw new Error("phone-v1.js did not load");
   function canonical(value, name) {
     if (value === undefined) return "missing";
     if (value === null || typeof value === "boolean" || typeof value === "number") return JSON.stringify(value);
@@ -3061,10 +3069,14 @@
     // error line (#3097), above the sticky button row: the answer may be in view
     // already, so focus alone scrolls nothing, while the row covers the message
     // below it. Where a small window holds only one of the two, the answer is
-    // what shows.
+    // what shows. The field's label, or its group's question, comes into view
+    // too: Safari scrolls only as far as the field's own edge, which left the
+    // label above the screen (#4199).
     if (!target) return;
     target.focus();
+    const label = target.closest(".choice-group")?.querySelector("legend") || target.labels?.[0];
     (target.closest(WHOLE_QUESTION) || errorLineOf(target))?.scrollIntoView({block: "nearest"});
+    label?.scrollIntoView({block: "nearest"});
     target.scrollIntoView({block: "nearest"});
   }
   function pageValid(page) {
@@ -3954,6 +3966,8 @@
   }
   start.addEventListener("click", begin);
   begin();
+  // The form got this far: family-support-v1.js says so when it didn't (#4199).
+  root.dataset.started = "";
   // A status for a sign-out's or a Submit's words. On Review they stand under
   // Cancel and sign out, as the reason that the other one is unavailable
   // (#3736); elsewhere only screen readers have them (visually hidden, as

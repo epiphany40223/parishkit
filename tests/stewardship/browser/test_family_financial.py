@@ -506,12 +506,14 @@ def test_the_full_year_sentence_moves_nothing_and_is_said_once(
     pledge.fill("1200")
 
     def room():
-        """How far the share methods are below the frequency; both are drawn."""
-        boxes = [
-            page.locator(name).bounding_box()
-            for name in ("#financial-frequency", ".share-group")
-        ]
-        return boxes[1]["y"] - boxes[0]["y"]
+        """How far the share methods are below the frequency; both are drawn.
+        Read at once: Firefox scrolls the page a little after a field is filled,
+        and two readings around that would differ by it (#4199)."""
+        return page.evaluate(
+            """() => { const [one, two] = ["#financial-frequency", ".share-group"]
+                .map((name) => document.querySelector(name).getBoundingClientRect());
+              return one.height && two.height ? two.top - one.top : null; }"""
+        )
 
     place = room()
     payment.evaluate(HEAR)

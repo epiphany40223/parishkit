@@ -40,6 +40,8 @@
   const warning = document.getElementById("session-warning");
   const expired = document.getElementById("session-expired");
   const text = warning.querySelector("[data-session-warning-text]");
+  // The part of the warning that scrolls where there is little room (#4199).
+  const scroller = text.parentElement;
   const stay = warning.querySelector("[data-session-stay]");
   const stayWorking = warning.querySelector("[data-session-stay-working]");
   const stayError = warning.querySelector("[data-session-stay-error]");
@@ -59,7 +61,7 @@
   let expiryAnnounced = false, familyFinished = false;
   // What the polite status last said: the warning's kind and minutes.
   let spokenKind = null, spokenCount = null;
-  // Where focus was before Stay signed in, to return it there.
+  // Where focus was before the warning took it, to return it there.
   let focusBefore = null;
   // The press guard's box and end, and whether this press is swallowed.
   let guardBox = null, guardUntil = 0, swallowing = false;
@@ -75,11 +77,27 @@
     // only a text field's caret, at its middle, into view, not its foot.
     // Never less than the sheet's 6rem. Set in pixels, from the root's text
     // size as it is now: in Safari a rem in the root's own padding did not
-    // follow larger text, which left a field under a two-line row.
+    // follow larger text, which left a field under a two-line row. Where the
+    // bar leaves less than all that (#4199), a field's own height stays free.
     const root = document.documentElement;
     const rem = parseFloat(getComputedStyle(root).fontSize);
-    root.style.scrollPaddingBottom =
-      Math.max(6 * rem, warning.parentElement.offsetHeight + 2.875 * rem) + "px";
+    // The bar's real top: a warning taller than the bar's limit is above it.
+    const bar = warning.parentElement.getBoundingClientRect();
+    const height = Math.round(bar.bottom - (warning.hidden ? bar : warning.getBoundingClientRect()).top);
+    const room = root.clientHeight - height;
+    root.style.scrollPaddingBottom = Math.min(Math.max(6 * rem, height + 2.875 * rem),
+      Math.max(height, root.clientHeight - 2.75 * rem)) + "px";
+    // Only while large text or a low window makes the warning's words scroll
+    // are they a tab stop, with a name, so that a keyboard can scroll them.
+    const scrolls = scroller.scrollHeight > scroller.clientHeight + 1;
+    if (scrolls) {
+      scroller.tabIndex = 0;
+      scroller.setAttribute("role", "group");
+      scroller.setAttribute("aria-label", scroller.dataset.scrollName);
+    } else if (document.activeElement !== scroller) {
+      ["tabindex", "role", "aria-label"].forEach((name) => scroller.removeAttribute(name));
+    }
+    return room < 10 * rem;
   }
   function guard() {
     guardBox = warning.getBoundingClientRect();
@@ -96,7 +114,17 @@
       spokenKind = spokenCount = null;
       speak("");
     }
-    pad();
+    // The warning moves nothing on the page, except where it leaves so little
+    // of it (large text, a low window, #4199) that the field being filled in
+    // would often be under it: that one comes above it. A field that was
+    // already out of view stays there; its reader is somewhere else.
+    const low = pad();
+    const field = document.activeElement;
+    if (!shown || !low || !session.contains(field) || !field.matches("input, select, textarea")) return;
+    const box = field.getBoundingClientRect();
+    if (box.bottom > 0 && box.top < document.documentElement.clientHeight) {
+      field.scrollIntoView({block: "nearest"});
+    }
   }
   function swallow(event) {
     // A pointer press starting in the guarded box while the guard runs is
@@ -327,13 +355,13 @@
   function renewed() {
     // An answer, perhaps a late one, moved the deadline: end the wait and
     // close the warning, or take its button away once the limit binds.
-    // Focus, if it was on the button, goes back.
+    // Focus, if it was on the button or on the words, goes back.
     endWait(true);
     if (familyFinished || expired.hasAttribute("data-expired")) return;
     stayError.hidden = true;
-    const focused = document.activeElement === stay;
+    const focused = document.activeElement;
     tick();
-    if (focused && (warning.hidden || stay.hidden)) focusBack();
+    if (warning.contains(focused) && (warning.hidden || focused.hidden)) focusBack();
   }
 
   function render(remaining) {
@@ -382,18 +410,22 @@
     keepalive();
   }
 
-  stay.addEventListener("focus", (event) => {
+  warning.addEventListener("focusin", (event) => {
     // Null included, so focus never returns to a stale field (#3086).
     if (!event.relatedTarget || !warning.contains(event.relatedTarget)) {
       focusBefore = event.relatedTarget;
     }
   });
   function focusBack() {
-    // Focus back to where it was before Stay signed in, or the heading.
+    // Focus back to where it was before the warning, or the heading.
     const back = focusBefore?.isConnected && !focusBefore.closest("[hidden]") ? focusBefore :
       document.querySelector("#family-flow [data-page]:not([hidden]) h1") ||
       document.querySelector("#family-flow h1");
     back?.focus({preventScroll: true});
+  }
+  function showLast() {
+    // The working or error line, the last of the words, where they scroll.
+    scroller.scrollTop = scroller.scrollHeight;
   }
   stay.addEventListener("click", async () => {
     // Stay signed in: the keepalive at once (the server still paces it).
@@ -406,6 +438,7 @@
     stayError.hidden = true;
     stayWorking.hidden = false;
     speak(stayWorking.textContent.trim());
+    showLast();
     const ok = await keepalive();
     stay.removeAttribute("aria-disabled");
     stay.removeAttribute("aria-busy");
@@ -413,6 +446,7 @@
     if (ok || familyFinished || expired.hasAttribute("data-expired")) return;
     stayError.hidden = false;
     speak(stayError.textContent);
+    showLast();
   });
   tick();
   window.setInterval(tick, 15000);
