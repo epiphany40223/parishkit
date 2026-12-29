@@ -21,7 +21,8 @@ Each row is one option, in the order Families see them.
 - **Asks for details** gives the Family a box to type a note in.
 - **Add an option** adds a row at the end.
 
-Choose **Save** to review the changes, then choose Apply.
+Choose **Save** to review the changes, then choose Apply. In the campaign
+setup wizard, Save and continue saves at once and opens the next step.
 
 Once the campaign goes live or is scheduled to, only the short labels can
 change.

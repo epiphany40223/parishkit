@@ -5,8 +5,10 @@ while the current campaign is a Testing draft, Refresh from ParishSoft is
 the stepper's Load ParishSoft data, which shows exactly one state: not
 loaded (the load button), loading (the refresh's stage boxes following the
 run, no button and no Continue), loaded (the Family count and Continue) or
-failed (See what went wrong and Try again), with no Refresh now and no
-queue wording; a failed load says so on every other step too; the
+failed (See what went wrong and Try again), with no
+queue wording; a failed load says so on every other step too; once
+loaded, Refresh now follows a later refresh and never undoes the step
+(#4192); the
 campaign's Families complete the step; outside the stepper the page is
 unchanged. A campaign just created already shows the load the system starts
 for it, before that refresh is requested (#1951).
@@ -18,29 +20,36 @@ from uuid import uuid4
 
 import pytest
 from django.test import Client
-from django.urls import reverse
+from django.urls import resolve, reverse
 from django.utils import timezone
 
+from parishkit.stewardship.accounts import campaign_wizard, refresh_views
 from parishkit.stewardship.accounts.campaign_wizard import LOAD_START_WAIT
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.stages import QUEUED
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.family_identity import FamilyStatus
 from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.source.canonical import canonical_payload
+from parishkit.stewardship.source.families_lost import FamiliesLost
 from parishkit.stewardship.source.refresh_models import SourceRefreshRequest
 from parishkit.stewardship.source.requests import TASK_TYPE
 
+from ..source_samples import family
+from . import refresh_harness
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import command
 from .credential_builders import keys, populate
 from .leader_builders import grant_role
+from .source_builders import pages
 from .task_logins import task_login
 from .test_campaign_stepper_postgresql import status_of, stepper
 from .test_share_views_postgresql import setup
+from .test_source_snapshots_postgresql import source_singletons  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 URL = reverse("admin:source_refresh")
@@ -152,7 +161,7 @@ def test_load_step_shows_one_state_at_a_time(auth_service, google):
     assert html.count('data-stage-state="waiting"') == 5
     assert OFFER in html
     assert 'data-in-place-only="campaign-step-actions"' in html
-    assert "Refresh now" not in html and QUEUE not in html
+    assert ">Refresh now<" not in html and QUEUE not in html
     # The step draws no load notice of its own above the page.
     assert "data-campaign-load " not in html and "data-campaign-load>" not in html
     row_html = actions(html)
@@ -196,7 +205,7 @@ def test_load_step_shows_one_state_at_a_time(auth_service, google):
             ]
         )
     )
-    assert "Refresh now" not in html and QUEUE not in html
+    assert ">Refresh now<" not in html and QUEUE not in html
     assert "data-campaign-continue" not in actions(html)
     # The poll draws the same region from the run alone, and is passive:
     # polling never renews the session's idle time (#1517 review, L4).
@@ -229,7 +238,7 @@ def test_failed_load_says_so_and_offers_try_again(auth_service, google):
     assert task_link in html
     assert state(html) == "failed" and ">See what went wrong<" in html
     assert f"{START}Try again</button>" in html
-    assert 'data-stage-state="failed"' in html and "Refresh now" not in html
+    assert 'data-stage-state="failed"' in html and ">Refresh now<" not in html
     assert "data-campaign-continue" not in actions(html)
     content = page(browser, reverse("admin:content_catalog"))
     assert "The campaign's ParishSoft data did not load." in content
@@ -250,8 +259,7 @@ def test_families_complete_the_load_step(auth_service, google):
     """The campaign's Families complete the step, with no stored review."""
     row, _, _ = setup(auth_service.store)
     browser, _ = signed_in()
-    # Even after a failed run, Families mean the data is loaded.
-    refresh_run("failed")
+    refresh_run("succeeded")
     populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
     html = page(browser)
     region = stepper(html.encode())
@@ -263,19 +271,195 @@ def test_families_complete_the_load_step(auth_service, google):
     assert state(html) == "loaded" and html.count('data-stage-state="done"') == 5
     assert "The campaign's ParishSoft data is loaded." in summary(html)
     assert re.search(r"data-campaign-load-count>1 Family[,.]", html)
-    assert (
-        "Refresh now" not in html
-        and "<button"
-        not in (
-            html[html.index('id="refresh-run"') :].split('id="campaign-step-actions"')[
-                0
-            ]
-        )
-    )
+    # The one button there is Refresh now, secondary to Continue (#4192).
+    region = html[html.index('id="refresh-run"') :]
+    region = region.split('id="campaign-step-actions"')[0]
+    assert region.count("<button") == 1
+    assert re.search(r"<button[^>]*button-secondary[^>]*>Refresh now</button>", region)
     assert "Continue to Share options</a>" in actions(html)
     # Every other step drops the load notice, and Home goes on past it.
     assert "data-campaign-load" not in page(browser, reverse("admin:content_catalog"))
     assert "Continue campaign setup: Share options" in page(browser, "/admin/")
+
+
+def finished_step(html):
+    """Assert that the step is done, with Continue, and the refresh button."""
+    region = stepper(html.encode())
+    assert status_of(region, "Load ParishSoft data") == "Current step. Completed"
+    assert "2 of 8 steps completed" in region
+    assert "Continue to Share options</a>" in actions(html)
+    assert ">Refresh now</button>" in html and "data-campaign-load-start" not in html
+
+
+def test_refresh_now_follows_its_run_and_the_step_stays_done(auth_service, google):
+    """Refresh now on the loaded step asks for one refresh and follows it (#4192).
+
+    A second press joins the waiting run; no other step and not Home say
+    that the data is loading or did not load, whatever the refresh does.
+    """
+    row, _, _ = setup(auth_service.store)
+    populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
+    browser, _ = signed_in()
+    assert state(page(browser)) == "loaded"
+
+    def press():
+        """Post the page's own form, as the button does; return its run."""
+        key = re.search(r'name="request_key" value="([^"]+)"', page(browser)).group(1)
+        token = browser.cookies["pk_admin_csrf"].value
+        with web():
+            answer = browser.post(
+                URL, {"request_key": key, "csrfmiddlewaretoken": token}
+            )
+        assert answer.status_code == 302, answer.content
+        assert answer["Location"] == URL + "#refresh-run"
+        return SourceRefreshRequest.objects.get().task_root_id
+
+    root = press()
+    html = page(browser)
+    assert state(html) == "refreshing"
+    assert "The data loaded before stays in use." in summary(html)
+    assert f"data-campaign-load-count>{QUEUED}</p>" in html
+    status = reverse("admin:background_task_status", args=[root]) + "?view=later"
+    assert f'data-live-url="{status}"' in html and "data-live-pending" in html
+    finished_step(html)
+    assert press() == root
+    assert TaskRun.objects.filter(task_type=TASK_TYPE).count() == 1
+    before = PortalSession.objects.get().last_activity_at
+    polled = page(browser, status)
+    assert state(polled) == "refreshing" and "data-live-pending" in polled
+    assert PortalSession.objects.get().last_activity_at == before
+    assert "data-campaign-load" not in page(browser, reverse("admin:content_catalog"))
+    assert "Continue campaign setup: Share options" in page(browser, "/admin/")
+
+
+@pytest.mark.parametrize("ending", ["failed", "cancelled"])
+def test_a_later_refresh_that_fails_keeps_the_step_and_its_data(
+    auth_service, google, ending
+):
+    """Whoever started it, a refresh that did not finish says so (#4192).
+
+    The runs seeded here name no requester, as the nightly schedule's do.
+    The way to the reason, the Family count and the button are on the page,
+    the step stays done, and the next refresh that finishes clears it.
+    """
+    row, _, _ = setup(auth_service.store)
+    refresh_run("succeeded")
+    populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
+    browser, _ = signed_in()
+    task = refresh_run(ending)
+    html = page(browser)
+    assert state(html) == "kept"
+    assert "The last refresh from ParishSoft did not finish." in summary(html)
+    assert "The data loaded before stays in use." in summary(html)
+    assert f'href="{reverse("admin:background_task_page", args=[task])}"' in html
+    assert re.search(r"data-campaign-load-count>1 Family[,.]", html)
+    finished_step(html)
+    status = reverse("admin:background_task_status", args=[task]) + "?view=later"
+    polled = page(browser, status)
+    assert state(polled) == "kept" and "data-live-follow" in polled
+    # No other step, nor Home, goes back to a load that failed.
+    assert "data-campaign-load" not in page(browser, reverse("admin:content_catalog"))
+    assert "Continue campaign setup: Share options" in page(browser, "/admin/")
+    refresh_run("succeeded")
+    html = page(browser)
+    assert state(html) == "loaded"
+    finished_step(html)
+
+
+def test_no_families_matched_can_be_loaded_again(auth_service, google):
+    """Try again on that state, on another step too, starts a load (#4192)."""
+    setup(auth_service.store)
+    browser, _ = signed_in()
+    refresh_run("succeeded")
+    content_url = reverse("admin:content_catalog")
+    content = page(browser, content_url)
+    told = content[content.index("no Families matched") :]
+    key = re.search(r'name="request_key" value="([^"]+)"', told).group(1)
+    with web():
+        answer = browser.post(
+            URL,
+            {
+                "request_key": key,
+                "return_step": "content",
+                "csrfmiddlewaretoken": browser.cookies["pk_admin_csrf"].value,
+            },
+        )
+    assert answer.status_code == 302 and answer["Location"] == content_url
+    assert SourceRefreshRequest.objects.count() == 2
+    assert state(page(browser)) == "loading"
+
+
+def test_the_loaded_step_warns_of_many_fewer_families(
+    auth_service, google, monkeypatch
+):
+    """The alert email sends people here to read it (#4192).
+
+    It stands above the step's panel. The page's own re-read always draws its
+    region, empty once the loss is over, so the warning can go in place; an
+    ordinary load without a loss draws none, so a new one never pushes in.
+    """
+    row, _, _ = setup(auth_service.store)
+    loss = FamiliesLost(1500, 1380, timezone.now())
+    monkeypatch.setattr(refresh_views, "shown_loss", lambda now: loss)
+    browser, _ = signed_in()
+    assert "refresh-loss" not in page(browser)
+    populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
+    html = page(browser)
+    warning = html.index("120 fewer Families")
+    assert html.index('id="refresh-loss"') < warning < html.index('id="refresh-run"')
+    assert "1,380 now, 1,500 before" in html
+    monkeypatch.setattr(refresh_views, "shown_loss", lambda now: None)
+    assert "refresh-loss" not in page(browser)
+    with web():
+        reread = browser.get(URL, HTTP_X_PARISHKIT_READ="passive").content.decode()
+    assert re.search(
+        r'id="refresh-loss"[^>]*><div id="refresh-loss-room" data-grow-only></div>',
+        reread,
+    )
+
+
+@pytest.mark.usefixtures("source_singletons")
+def test_a_real_refresh_loads_only_the_campaigns_families(tmp_path, monkeypatch):
+    """Families that the campaign's rule leaves out are no load (#4192).
+
+    The worker's real refresh keeps a row for every ParishSoft Family. While
+    none is the campaign's, the step is "empty"; once one is, it counts that
+    one alone.
+    """
+
+    def none_match(**options):
+        """The one Family, whose only Member is inactive."""
+        return pages(member_change={"memberStatus": "Inactive"}, **options)
+
+    def one_matches():
+        """That Family with an active Member, and one with no Member at all."""
+        values = pages()
+        values[1][0] |= {"totalResults": 2}
+        values[1].append(
+            family(2, total=2, row=2)
+            | {"familyID": 12, "registeredOrganizationID": 12345}
+        )
+        return values
+
+    def step():
+        """The step's state, its Family count and whether it is done."""
+        system = campaign_wizard._system()
+        campaign = system.current_campaign
+        wizard = campaign_wizard.for_request(resolve(URL), campaign, system)
+        done = "load" in campaign_wizard.completed(
+            campaign, system.active_configuration
+        )
+        assert campaign_wizard.current_campaign_has_families() is done
+        return wizard.load_view, wizard.families, done
+
+    monkeypatch.setattr(refresh_harness, "pages", none_match)
+    refreshes = refresh_harness.Refreshes(tmp_path, monkeypatch)
+    assert FamilyCampaign.objects.count() == 1
+    assert step() == ("empty", None, False)
+    monkeypatch.setattr(refresh_harness, "pages", one_matches)
+    refreshes.again()
+    assert FamilyCampaign.objects.count() == 2
+    assert step() == ("loaded", 1, True)
 
 
 def test_only_refreshes_since_creation_and_families_count(auth_service, google):
@@ -300,31 +484,38 @@ def test_only_refreshes_since_creation_and_families_count(auth_service, google):
     assert status_of(region, "Load ParishSoft data") == "Current step. Not done yet"
     assert state(html) == "empty" and NO_FAMILIES in summary(html)
     assert OFFER not in html and NOT_LOADED not in summary(html)
-    # No button at all: not the plain Load again, and no Continue.
-    assert (
-        "<button"
-        not in html[html.index('id="refresh-run"') :].split(
-            'id="campaign-step-actions"'
-        )[0]
-    )
+    # Try again (#4192), not the plain Load again, and no Continue.
+    assert f"{START}Try again</button>" in html
     assert "data-campaign-continue" not in actions(html)
-    # Every stage is done; the run and Refresh from ParishSoft are linked.
+    # Every stage is done; the run is linked, never this page itself.
     assert html.count('data-stage-state="done"') == 5
     assert f'href="{reverse("admin:background_task_page", args=[succeeded])}"' in html
-    assert ">See the load<" in html and ">Refresh from ParishSoft<" in html
+    assert ">See the load<" in html and f'href="{URL}"' not in summary(html)
     assert "Check that ParishSoft has matching Families" in summary(html)
-    # Every other step says the same instead of offering the load.
+    # Every other step says the same, with Try again, which returns to it.
     content = page(browser, reverse("admin:content_catalog"))
     assert NO_FAMILIES in content and "data-campaign-load-start" not in content
+    told = content[content.index("no Families matched") :]
+    form = told[told.index("<form") : told.index("</form>")]
+    assert f'action="{URL}"' in form and ">Try again</button>" in form
+    assert 'name="return_step" value="content"' in form
+    key = re.search(r'name="request_key" value="([0-9a-f-]{36})"', form)
+    assert key
     # Its poll says the same, never "loaded" just before the re-read says
     # it is not (#1517 review, L2); once the Families exist, it is loaded.
     status = reverse("admin:background_task_status", args=[succeeded]) + "?view=load"
+    # A Family that the campaign leaves out changes nothing (#4192).
+    left_out = FamilyStatus(2, False, False, False, False, "inactive", "ineligible")
+    populate(row, keys(), [left_out])
+    assert state(page(browser)) == "empty"
     polled = page(browser, status)
     assert state(polled) == "empty" and NO_FAMILIES in summary(polled)
     assert "is loaded." not in summary(polled) and "data-live-follow" in polled
-    populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
+    matching = FamilyStatus(1, True, True, True, True)
+    populate(row, keys(), [matching, left_out], generation=2)
     polled = page(browser, status)
     assert state(polled) == "loaded" and "is loaded." in summary(polled)
+    assert re.search(r"data-campaign-load-count>1 Family[,.]", page(browser))
 
 
 def test_quick_refreshes_never_count_as_the_load(auth_service, google):
