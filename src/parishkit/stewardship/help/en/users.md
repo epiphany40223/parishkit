@@ -69,6 +69,10 @@ Adding a user sends them no email. Tell them yourself:
 A user's Delete icon asks first. The person can no longer sign in, and their
 open sessions end on their next request. You can't delete your own user.
 
+If a Ministry leader stops leading, end their role in ParishSoft too.
+Otherwise Leaders to add lists them again after you delete them, and
+**Import all** makes them a user again.
+
 ## Name many leaders {#many-leaders}
 
 The quickest way, without New user:
@@ -165,8 +169,8 @@ Testing recipient.
 An email that says Failed is never sent again. To send a new one, tick the
 leader and choose **Email selected**.
 
-The line under the table on the Users tab counts the Ministry leaders who
-have never signed in; their **Last successful sign-in** reads Never.
+The line under the table on the Users tab counts the Ministry leaders and
+Staff who have never signed in; their **Last successful sign-in** reads Never.
 
 ## A user's timeline {#timeline}
 

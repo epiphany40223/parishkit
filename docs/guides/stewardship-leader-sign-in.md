@@ -5,7 +5,7 @@ This guide is for Administrators to pass on to Ministry leaders (and Staff) who 
 ## For the Administrator
 
 - A leader can sign in only after an Administrator adds them as a user, by hand (New user) or with Import on the Users page. Import sends nothing to the leader, so tell each new leader yourself: the portal's address (the Admin sign-in page), which email address you added for them, and the steps below.
-- The line under the Users table counts Ministry leaders who have never signed in. Their Last successful sign-in reads Never. A leader who stays there is often stuck at the Google Account step.
+- The line under the Users table counts Ministry leaders and Staff who have never signed in. Their Last successful sign-in reads Never. Someone who stays there is often stuck at the Google Account step.
 - When many leaders sign in together on one network, let about 20 start each minute, and at most about 80 in ten minutes: one network may start 100 sign-ins in that time, second tries included. If the page says that sign-in is busy, they wait ten seconds and select **Try signing in again**. If it says there were too many attempts, that network has to wait ten minutes; a phone on mobile data can sign in meanwhile.
 - The portal asks Google only for basic sign-in, so Google never shows its "Google hasn't verified this app" page ([the deployment runbook](stewardship-deployment-runbook.md#the-google-hasnt-verified-this-app-page)).
 - The portal signs in with Google only. There is no password or emailed sign-in link, and adding one is not planned for v1 (the Administrator can reopen that decision on #1593).

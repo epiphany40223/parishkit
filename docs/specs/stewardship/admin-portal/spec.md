@@ -12422,13 +12422,16 @@ refreshes in place like every other Admin table.
 
 Each row's Email links that user's [Timeline](#user-timeline).
 
-A muted line under the table counts the Ministry leader users who have
-never signed in (their Last successful sign-in reads Never), across every
-page of the table, such as "3 Ministry leaders have never signed in."
-([#1593](https://github.com/epiphany40223/parishkit/issues/1593)), so an
+A muted line under the table counts the Ministry leader and Staff users who
+have never signed in (their Last successful sign-in reads Never), across every
+page of the table, such as "3 Ministry leaders and 1 Staff user have never
+signed in.", or only the role that has some
+([#1593](https://github.com/epiphany40223/parishkit/issues/1593),
+[#4227](https://github.com/epiphany40223/parishkit/issues/4227)), so an
 Administrator sees who may be stuck, often for want of a Google Account
-for their address. With none it says "Every Ministry leader has signed
-in.", so the line is always there, keeps one height in every form (a narrow
+for their address. With none it says "Every Ministry leader and Staff user
+has signed in."; only a site whose users are all Administrators has no line.
+So the line stays while there is anybody to count, keeps one height in every form (a narrow
 screen reserves two lines for the count that may wrap), and a redraw
 moves nothing below it. It is counted from the rows the
 page already reads, adding no query. The `users` help topic, which the
@@ -12617,7 +12620,14 @@ the user to a Member afterwards.
 A row's Delete opens the shared confirmation dialog. It names the user's
 email, Name and role, and says that they can no longer sign in, that their
 open Admin sessions end on their next request, and that the address can be
-added again later as a new user. Confirming records one configuration change
+added again later as a new user. For a Ministry leader it says in place of
+the last "If they no longer lead a Ministry, end their role in ParishSoft
+too: otherwise Import all adds them again.", since the
+[import](#parishsoft-ministry-leaders-without-a-user) adds whoever leads
+there and isn't a user
+([#4227](https://github.com/epiphany40223/parishkit/issues/4227)). It is said
+only of one who stops leading: a deletion is also how a leader's address is
+changed, and then they keep their role. Confirming records one configuration change
 and follows it until it is applied, as
 [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) describe.
 Because the dialog names the Name and role, a user changed since the page was

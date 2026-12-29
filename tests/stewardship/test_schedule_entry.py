@@ -697,6 +697,13 @@ def test_table_actions_post_gives_the_row_a_form_of_its_own():
         'field="user_id" %}'
     )
     assert "<form" not in plain and "data-pk-confirm" not in plain
+    # The dialog's own words, unless the row brings some (#4227).
+    assert "data-confirm-body" not in plain
+    own = render_actions(
+        '{% table_actions name="x" delete="abc" confirm="user-delete" '
+        'field="user_id" confirm_body="Also there." %}'
+    )
+    assert 'data-confirm-body="Also there."' in own
 
 
 def test_table_actions_revoke_has_its_own_words_and_icon():
