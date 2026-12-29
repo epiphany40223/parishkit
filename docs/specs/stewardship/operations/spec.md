@@ -4392,7 +4392,11 @@ the HTTP metrics; Caddy's access log has its usual line without the address.
 
 **Asking.** GET and HEAD get the same status; any other method gets 405. The
 site's ordinary rules hold: Caddy redirects plain HTTP to HTTPS, and only the
-canonical host is served.
+canonical host is served. The site takes the body off every answer to HEAD, on
+this and any other address, before the web server sees it, and leaves the
+headers as they are
+([#4266](https://github.com/epiphany40223/parishkit/issues/4266)). Otherwise
+the server would log an empty warning for each of them.
 
 **Many asks at once,** a flood included, cost no more than one check. Each web
 process checks at most every 15 seconds, with one check at a time on a

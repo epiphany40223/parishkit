@@ -13,6 +13,7 @@ from parishkit.stewardship.campaigns.read_guards import (
     ReadLimits,
     ReadUnavailable,
 )
+from parishkit.stewardship.web.head_answers import without_head_bodies
 from parishkit.stewardship.web.responses import campaign_response
 
 from .campaign_builders import draft_campaign
@@ -120,6 +121,26 @@ def test_disconnect_closes_without_consuming_content(tmp_path, channel):
     assert not connection.in_atomic_block
     assert list(response.streaming_content) == []
     assert terminal == [False]
+
+
+def test_a_guarded_page_asked_with_head_ends_as_with_get(tmp_path, channel):
+    """No bytes leave, yet the page was produced whole and the guard is released,
+    so its audit entry is not that of an interrupted read (#4266)."""
+    _, campaign, _ = draft_campaign(tmp_path)
+    terminal = []
+    response = campaign_response(
+        channel[0],
+        [campaign.pk],
+        authorize=lambda _: None,
+        open_content=lambda: iter([b"private ", b"page"]),
+        on_close=terminal.append,
+    )
+    application = without_head_bodies(lambda environ, start_response: response)
+    body = application({"REQUEST_METHOD": "HEAD"}, None)
+    assert connection.in_atomic_block
+    assert b"".join(body) == b""
+    body.close()
+    assert terminal == [True] and not connection.in_atomic_block
 
 
 def test_timeout_interrupts_real_socket_before_releasing_download(tmp_path, channel):
