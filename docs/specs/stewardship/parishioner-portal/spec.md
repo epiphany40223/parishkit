@@ -326,7 +326,10 @@ just above the sticky button row, part of the same bar (at the screen's
 foot on a screen without the row), so it is in view wherever the Family has
 scrolled; it takes no focus. A polite status says its words whole when it
 appears or changes kind, then only the minutes left ("4 minutes left.") as
-each minute passes. It grows the bar upwards over the page: the page, the
+each minute passes. While **Stay signed in** shows, it adds "To stay signed in,
+choose “Stay signed in” near the end of the page.", since who only listens doesn't
+see the button ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
+It grows the bar upwards over the page: the page, the
 scroll position and the bar's buttons do not move, and the page's scroll
 padding grows with it, so a field that takes the focus or is typed in is
 never hidden under it

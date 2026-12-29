@@ -35,6 +35,10 @@ IDLE_WORDS = (
     "You'll be signed out in 4 minutes unless you keep working. "
     "Your answers aren't sent until you submit."
 )
+# What the polite status says: also how to stay signed in (#4229).
+SPOKEN_WORDS = (
+    f"{IDLE_WORDS} To stay signed in, choose “Stay signed in” near the end of the page."
+)
 STAY_ERROR = "Your session couldn't be extended. Check your connection, then try again."
 WORKING = "Keeping you signed in…"
 LIMIT_WORDS = (
@@ -151,10 +155,10 @@ def test_the_warning_shows_above_the_buttons_wherever_the_family_is(
     assert shown["x"] >= 0 and shown["x"] + shown["width"] <= width
     assert box(stay)["height"] >= 44
     assert fits(page)
-    # The polite status speaks the same words; the warning takes no focus.
+    # The polite status speaks them too; the warning takes no focus.
     announce = page.locator("[data-session-announce]")
     expect(announce).to_have_attribute("role", "status")
-    expect(announce).to_have_text(IDLE_WORDS)
+    expect(announce).to_have_text(SPOKEN_WORDS)
     expect(stay).not_to_be_focused()
     # The page's scroll padding grows with the bar, so focus clears it.
     padding = page.evaluate(
@@ -509,7 +513,7 @@ def test_the_warning_speaks_whole_once_then_the_minutes_left(page, component_ori
     first_name(page)
     warning = warned(page)
     announce = page.locator("[data-session-announce]")
-    expect(announce).to_have_text(IDLE_WORDS)
+    expect(announce).to_have_text(SPOKEN_WORDS)
     for count in (3, 2, 1):
         page.clock.fast_forward(60_000)
         expect(announce).to_have_text(f"{count} minute{'s' if count > 1 else ''} left.")

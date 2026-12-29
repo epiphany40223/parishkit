@@ -4092,6 +4092,7 @@
     // shows the spinner, and the status says "Signing out…", which is also
     // why Submit is unavailable (#3736). The page then leaves for sign-in.
     signingOut = true;
+    document.dispatchEvent(new Event("stewardship:family-signing-out"));
     cancel.setAttribute("aria-busy", "true");
     [...cancel.elements].forEach((control) => {
       if (control.type === "submit") control.setAttribute("aria-disabled", "true");

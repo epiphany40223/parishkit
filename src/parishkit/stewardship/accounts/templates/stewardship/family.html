@@ -135,12 +135,13 @@ the Stewardship UI conventions spec (Stepper button row), which
 family-session-v1.js makes safe by ignoring presses on the band just after
 it appears or closes. Its words are said whole once by the polite status
 below it, which is always in the page, so a screen reader hears it
-although the warning itself was hidden, then only the minutes left. The
+although the warning itself was hidden, then only the minutes left. While
+Stay signed in shows, the words said also name it (data-stay-text, #4229). The
 working and error lines sit above Stay signed in, so neither moves it.{% endcomment %}
 <div class="family-dock">
   <div id="session-warning" class="family-warning" hidden>
     <div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body" data-scroll-name="{% translate "Signing out soon" %}">
-      <p data-session-warning-text data-idle-text="{% translate "You'll be signed out in {time} unless you keep working. Your answers aren't sent until you submit." %}" data-absolute-text="{% translate "You'll be signed out in {time}, when your session reaches its four-hour limit. Your answers aren't sent until you submit." %}" data-left-text="{% translate "{time} left." %}"></p>
+      <p data-session-warning-text data-idle-text="{% translate "You'll be signed out in {time} unless you keep working. Your answers aren't sent until you submit." %}" data-absolute-text="{% translate "You'll be signed out in {time}, when your session reaches its four-hour limit. Your answers aren't sent until you submit." %}" data-stay-text="{% translate "To stay signed in, choose “{button}” near the end of the page." %}" data-left-text="{% translate "{time} left." %}"></p>
       <p class="family-warning-working" data-session-stay-working hidden>{% include 'stewardship/components/spinner.html' %}{% translate "Keeping you signed in…" %}</p>
       <p class="family-warning-error" data-session-stay-error hidden>{% translate "Your session couldn't be extended. Check your connection, then try again." %}</p>
     </div>{% button type="button" variant="secondary" class="notice-action" data-session-stay %}{% translate "Stay signed in" %}{% endbutton %}</div>
