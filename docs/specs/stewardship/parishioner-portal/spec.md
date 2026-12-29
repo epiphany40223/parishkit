@@ -252,8 +252,15 @@ A failed load is a failure
 [#3086](https://github.com/epiphany40223/parishkit/issues/3086)): its first-level
 heading is "The form didn't load", a warning notice says what happened, the
 full-width **Try again** button follows it, and **Cancel and sign out** is a
-quiet link under it, so only one action is emphasized. Closed for maintenance
-has the heading of the
+quiet link under it, so only one action is emphasized. Without a usable answer the
+notice says "Your form couldn't be loaded. Check that you are online, then try
+again in a few minutes.", since the page can't tell a lost connection from a fault or
+an update of the site. When the server refuses, because it is busy or because a value
+in the parish's records can't be used, it says "Your form can't be opened right now.
+Please try again in a few minutes." Both end with whom to call, as the
+[messages at Submit](#form-state-and-navigation) do
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).
+Closed for maintenance has the heading of the
 [maintenance page](../admin-portal/spec.md#family-portal-maintenance),
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.

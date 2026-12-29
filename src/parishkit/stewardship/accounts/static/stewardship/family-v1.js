@@ -29,10 +29,13 @@
   // page empty, without Try again (#466).
   const parishPhone = (root.dataset.parishPhone || "").replace(/ /g, "\u00a0");
   const callOffice = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
-  function submitFailed(text) {
-    // A Submit that did not go through: what happened, then whom to tell
-    // when trying again does not help (UI-R-025: a warning).
+  function sayFailed(text) {
+    // The form did not load, or a Submit did not go through: what happened,
+    // then whom to tell when trying again does not help (UI-R-025: a warning).
     say(text + " If it keeps happening, " + (assisted ? "tell an Administrator" : callOffice) + ".", "warning");
+  }
+  function submitFailed(text) {
+    sayFailed(text);
     showMessage();
   }
   function submitUnconfirmed() {
@@ -4104,7 +4107,7 @@
       quietCancel(true);
       showTitle(true, kind);
     };
-    const failed = (text) => { say(text, "warning"); retry("failed"); };
+    const failed = (text) => { sayFailed(text); retry("failed"); };
     try {
       const result = await send("/family/form", {}, limit.signal);
       // The session ended, or the Family is signing out: its screen stays.
@@ -4115,10 +4118,13 @@
         return;
       }
       if (result.form) { say(""); accept(result.form); }
-      else failed("Your form isn't available right now. Please try again later.");
+      // The site is busy, or the parish's records hold a value that the form
+      // can't take: trying again never cures that, but the office can (#4292).
+      else failed("Your form can't be opened right now. Please try again in a few minutes.");
     } catch {
       if (finished || signingOut) return;
-      failed("Your form couldn't be loaded. Check your internet connection, then try again.");
+      // No answer, or a fault or an update of the site: the page can't tell.
+      failed("Your form couldn't be loaded. Check that you are online, then try again in a few minutes.");
     } finally {
       limit.end();
       clearTimeout(words);
