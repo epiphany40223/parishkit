@@ -1535,7 +1535,22 @@ container never counts as its service in the states.
 The image of a provisioned deployment
 changes only through the image-retargeting command, which rewrites the rendered
 topologies and the provisioning record under the offline startup exclusion and
-refuses any other change; the operator then runs the migration profile and the
+refuses any other change of the inputs that record keeps, except the
+`admin_starts` limit ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)).
+The `upgrade-check` command, which renders the upgrade check while the site
+is up, first compares the deployment YAML with the record by the same rule
+([#4181](https://github.com/epiphany40223/parishkit/issues/4181)), and
+refuses with "ERROR: deployment YAML changed: FIELDS. …": the names of the
+fields, never a value, and how to go on. So neither the scripted upgrade nor
+the updater stops web for a YAML that the retarget would refuse, unless it is
+edited while they run; `tools/stewardship-dev-deploy.sh` ends there too. A
+scripted rollback asks the older image, so one to a release from before this
+check still meets the refusal with web down. A record that
+is missing or cannot be compared refuses nothing there: the command goes on
+and leaves it to the retarget, and says so last, after any other refusal
+("NOTE: the deployment YAML could not be compared …"). Each release judges by
+its own rule, and the updater asks the running release first, so a release that lets one more field change says to
+change it after the update. The operator then runs the migration profile and the
 grants command, or skips both when the new image's upgrade check proves from
 the live database that neither would change anything, and starts the
 services, as the

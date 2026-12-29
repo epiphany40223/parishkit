@@ -540,7 +540,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .operator_commands import _uuid
         from .upgrade_check import (
             BackupKeyRefused,
+            YamlChanged,
             require_backup_key,
+            require_recorded_yaml,
             upgrade_noop_query,
         )
 
@@ -548,15 +550,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         # superuser, once the online services are stopped, to learn whether
         # this image's migration and grants would change nothing. Rendering
         # it opens no database, so it runs before anything stops. It first
-        # refuses an upgrade that would leave no backup key this release
-        # reads (#2548), with its own line, so the run stops unchanged.
+        # refuses a deployment YAML that retarget-image would refuse later,
+        # with the site down (#4181; first of all, since a changed path would
+        # also hide the key), then an upgrade that would leave no backup key
+        # this release reads (#2548), each with its own line, so the run
+        # stops unchanged. A note that the YAML could not be compared comes
+        # last: the updater's reason keeps only the start of what is said,
+        # which must be the error.
+        note = None
         try:
             if args.config is None:
                 raise ConfigError("Explicit deployment configuration required.")
             configuration = load_deployment(args.config)
             deployment = _uuid(args.confirm_deployment)
+            note = require_recorded_yaml(configuration)
             require_backup_key(configuration)
             query = upgrade_noop_query(configuration, deployment)
+        except YamlChanged as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 2
         except BackupKeyRefused as error:
             print(f"ERROR: upgrade refused: {error}", file=sys.stderr)
             return 2
@@ -566,6 +578,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
+        finally:
+            if note:
+                print(note, file=sys.stderr)
         print(query, end="")
         return 0
     if args.command in {"database-sources", "hba-check"}:

@@ -479,7 +479,7 @@ def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
 # FAKE_STATE so `ps --services --status running` answers truthfully after a
 # `stop` or an `up`. Switches: FAKE_NOOP is what the upgrade check answers
 # (FAKE_NOOP_LATER, when set, is what every run after the first answers);
-# FAKE_RENDER_FAIL makes rendering it fail; FAKE_BACKUP_FAIL makes the
+# FAKE_RENDER_FAIL makes rendering it fail, saying that; FAKE_BACKUP_FAIL makes the
 # backup report no off-host copy; FAKE_STOP_FAIL makes `stop web` fail;
 # FAKE_WEB_FAIL makes web never turn healthy; FAKE_DEBUG_ON gives one
 # container debug logging; FAKE_DIGESTS is what a RepoDigests inspect
@@ -962,7 +962,7 @@ case "$*" in
         echo "collected" >"$last/new.js"
         echo "collected 1 file" ;;
     *" upgrade-check "*)
-        [ -z "$FAKE_RENDER_FAIL" ] || exit 2
+        [ -z "$FAKE_RENDER_FAIL" ] || { echo "$FAKE_RENDER_FAIL" >&2; exit 2; }
         echo "SELECT true;" ;;
     *" hba-check --config "*)
         [ -z "$FAKE_HBA_RENDER_FAIL" ] || exit 2
@@ -2276,11 +2276,16 @@ def test_a_refused_retirement_migration_names_the_restore(tmp_path):
     assert "do not run the" in output
 
 
-def test_an_unreadable_render_refuses_before_anything_stops(tmp_path):
-    """Without a rendered check there is no proof, so nothing is touched."""
-    calls, output, _ = run_host(tmp_path, "upgrade", status=1, render_fail=True)
-    assert "Could not render the upgrade check" in output
-    assert not any(" stop " in call for call in calls)
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_an_unreadable_render_refuses_before_anything_stops(tmp_path, mode):
+    """Without a rendered check there is no proof, so nothing is touched. What the
+    image says of it is shown, such as a changed deployment YAML (#4181); that such
+    a YAML is refused is test_runtime_retarget.py's to prove."""
+    said = "ERROR: deployment YAML changed: mail_consumers. Put it back."
+    calls, output, _ = run_host(tmp_path, mode, status=1, render_fail=said)
+    assert output.index(said) < output.index("Could not render the upgrade check")
+    assert "Failed before anything stopped; nothing changed." in output
+    assert not any(" stop " in call or " retarget-image " in call for call in calls)
 
 
 def test_a_rollback_collects_the_static_files_and_never_migrates(tmp_path):

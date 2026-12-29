@@ -32,8 +32,8 @@ after six hours without a new failure, so look for the cause even when nothing
 more arrives. Warnings
 escalate to critical, and the first repeat goes out, after the windows set in
 the deployment YAML's `operational_alerts` (900 seconds each by default, 30
-minutes for source staleness; set before provisioning, since a later change
-needs a reinstall), as the
+minutes for source staleness; set before provisioning, and
+[not changed later](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)), as the
 [operational alerts guide](stewardship-operational-alerts.md#operational-policy-configuration)
 describes. Notices name the deployment mode and the incident kind only, never
 a Family, a credential or a message.
@@ -1472,7 +1472,8 @@ are still skipped when sent.
 | --- | --- |
 | Install, upgrade, roll back | [Deployment runbook](stewardship-deployment-runbook.md) ([scripted](stewardship-deployment-runbook.md#scripted-upgrade)) |
 | Update, or an update that failed or stopped, on a server with the updater | [Deployment runbook](stewardship-deployment-runbook.md#on-a-server-with-the-updater) |
-| Change a setting in the deployment YAML | [Deployment runbook](stewardship-deployment-runbook.md#changing-a-setting-without-an-update) |
+| Change a setting in the deployment YAML | [Which can be changed](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site), then the [deployment runbook](stewardship-deployment-runbook.md#changing-a-setting-without-an-update) |
+| An update says `deployment YAML changed` | [Settings reference](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site) |
 | The server's disk is full | [Above](#when-the-servers-disk-is-full) |
 | An Administrator can't sign in to the Admin portal | [Runtime guide](stewardship-runtime.md#when-no-administrator-can-sign-in) |
 | Nightly backup, off-host copy, restore drill, real restore | [Backup runbook](stewardship-backup-runbook.md) ([getting the restore script](stewardship-backup-runbook.md#getting-pk-restore)) |
