@@ -1792,15 +1792,12 @@ jobs:
     # leaving 10 minutes for setup and post-job steps.
     timeout-minutes: 60
     # One job per entry of decide's browser_jobs (#2788). Outside a pull
-    # request that is quality_sharding.BROWSER_JOBS (#627): Firefox in
-    # quarters by test file, one quarter per job, and WebKit (the slowest
-    # engine) and Chromium each in ninths, one ninth of each per job,
-    # every job about half the test budget (#3359; halves, fifths,
-    # sevenths and eighths had outgrown it). WebKit runs last so it
-    # inherits Chromium's unused budget (#1112). A pull request's run is
-    # BROWSER_PR_JOBS, Chromium alone in sixths, three side by side in each
-    # job (#4090, #4231), unless it asks for every engine. Each job must prove
-    # every partition ran all of its cases.
+    # request that is quality_sharding.BROWSER_JOBS (#627): by test
+    # file, Firefox in eighths and Chromium in sixths, two of one engine side
+    # by side in each job, and WebKit in eighths, one to a job (#4235). A pull
+    # request's run is BROWSER_PR_JOBS, Chromium alone in sixths, three side
+    # by side in each job (#4090, #4231), unless it asks for every engine.
+    # Each job must prove every partition ran all of its cases.
     strategy:
       fail-fast: false
       matrix:

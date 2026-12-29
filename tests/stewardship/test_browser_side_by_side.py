@@ -22,14 +22,17 @@ from parishkit.stewardship.quality_pytest import (
     running_path,
 )
 from parishkit.stewardship.quality_sharding import (
+    BROWSER_ENGINES,
     BROWSER_JOBS,
     BROWSER_PR_JOBS,
     parse_browser_runs,
     side_by_side,
 )
 
-# At least as many as any job of a pull request has (BROWSER_PR_JOBS, #4231).
+# At least as many as any browser job of CI has (#4231).
 RUNS = [("chromium", 1, 3), ("chromium", 2, 3), ("chromium", 3, 3)]
+# The engines whose partitions share a job in CI (#4235).
+PAIRED = ("chromium", "firefox")
 # Longer than any wait here needs; reaching it is a failure.
 LIMIT = 20
 # A child pytest's stand-in: it runs the case in CASES for its partition,
@@ -39,8 +42,9 @@ import json, os, sys, time
 from pathlib import Path
 options = dict(a.split("=", 1) for a in sys.argv[2:] if "=" in a)
 part = options["--ci-browser-partition"]
+engine = options["--ci-browser-engine"]
 receipt = Path(options["--ci-browser-evidence"])
-print("CI_BROWSER_PARTITION chromium " + part + ": 1 out of 3")
+print("CI_BROWSER_PARTITION", engine, part + ": 1 out of 3")
 print("to standard error", part, file=sys.stderr)
 print("base", part, options["--basetemp"])
 index, count = map(int, part.split("/"))
@@ -50,7 +54,7 @@ if mode == "fail":
     Path(str(receipt) + ".failed").write_text(node + "\\n")
     sys.exit(1)
 if mode != "empty":
-    receipt.write_text(json.dumps({"engine": "chromium", "partition": [index, count],
+    receipt.write_text(json.dumps({"engine": engine, "partition": [index, count],
         "selected": [node], "executed": [node]}))
 """
 
@@ -71,6 +75,11 @@ def isolated(monkeypatch):
             process.stopped()
 
     monkeypatch.setattr(quality_browser.quality_process, "stop_groups", stop_groups)
+
+
+def runs_of(engine):
+    """RUNS, of ENGINE."""
+    return [(engine, index, count) for _, index, count in RUNS]
 
 
 def scripted(monkeypatch, modes):
@@ -116,16 +125,16 @@ class Hung:
 
 
 def test_only_one_engines_partitions_run_side_by_side():
-    """Not one partition alone; and every job of a full run still runs in turn.
+    """Not one partition alone, nor those of two engines, which run in turn.
 
-    A pull request's jobs all do, with no more to each than RUNS has here.
+    No job of CI has more to it than RUNS has here. Which of them run side by
+    side is the choice of the two lists alone (#4235).
     """
-    assert side_by_side(parse_browser_runs("chromium:1/6 chromium:2/6"))
+    assert side_by_side(parse_browser_runs("firefox:1/8 firefox:8/8"))
     assert not side_by_side(parse_browser_runs("chromium:1/5"))
     assert not side_by_side(parse_browser_runs("chromium:1/9 webkit:1/9"))
-    assert not any(side_by_side(parse_browser_runs(job)) for job in BROWSER_JOBS)
-    for job in map(parse_browser_runs, BROWSER_PR_JOBS):
-        assert side_by_side(job) and len(job) <= len(RUNS)
+    for job in map(parse_browser_runs, BROWSER_JOBS + BROWSER_PR_JOBS):
+        assert len(job) <= len(RUNS)
 
 
 def test_all_partitions_run_at_once_with_the_whole_budget(monkeypatch, capfd):
@@ -147,21 +156,23 @@ def test_all_partitions_run_at_once_with_the_whole_budget(monkeypatch, capfd):
     ) in capfd.readouterr().out
 
 
+@pytest.mark.parametrize("engine", BROWSER_ENGINES)
 def test_each_partition_has_its_own_prefix_receipt_and_folder(
-    monkeypatch, capfd, tmp_path
+    monkeypatch, capfd, tmp_path, engine
 ):
     """Real children: every line is tagged, standard error too, and all prove
-    their own cases; their temporary roots differ and are gone afterwards."""
+    their own cases; their temporary roots differ and are gone afterwards.
+    Each engine's partitions may share a job (#4235)."""
     scripted(monkeypatch, "pass,pass,pass")
-    assert quality_browser.run_job(tmp_path, RUNS) == []
+    assert quality_browser.run_job(tmp_path, runs_of(engine)) == []
     captured = capfd.readouterr()
     lines = captured.out.splitlines()
     bases = set()
     for index in (1, 2, 3):
-        tag = f"[chromium {index}/3] "
-        assert f"{tag}CI_BROWSER_PARTITION chromium {index}/3: 1 out of 3" in lines
+        tag = f"[{engine} {index}/3] "
+        assert f"{tag}CI_BROWSER_PARTITION {engine} {index}/3: 1 out of 3" in lines
         assert f"{tag}to standard error {index}/3" in lines
-        assert f"CI_BROWSER_COMPLETE chromium {index}/3: 1 executed cases" in lines
+        assert f"CI_BROWSER_COMPLETE {engine} {index}/3: 1 executed cases" in lines
         (base,) = [x for x in lines if x.startswith(f"{tag}base {index}/3 ")]
         bases.add(base.rsplit(" ", 1)[1])
     assert len(bases) == 3
@@ -169,31 +180,37 @@ def test_each_partition_has_its_own_prefix_receipt_and_folder(
     assert captured.err == ""
 
 
+@pytest.mark.parametrize("engine", PAIRED)
 @pytest.mark.parametrize(
     ("mode", "reason"),
     [("fail", "returned non-zero exit status 1"), ("empty", "valid completion")],
 )
 def test_a_failed_partition_leaves_the_others_running(
-    monkeypatch, capfd, tmp_path, mode, reason
+    monkeypatch, capfd, tmp_path, mode, reason, engine
 ):
     """A failure, or an exit without a receipt, fails the job by name; the
     other partitions still prove their cases."""
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     scripted(monkeypatch, f"{mode},pass,pass")
-    assert quality_browser.run_job(tmp_path, RUNS) == ["chromium 1/3"]
+    assert quality_browser.run_job(tmp_path, runs_of(engine)) == [f"{engine} 1/3"]
     out = capfd.readouterr().out
-    assert re.search(rf"^CI_BROWSER_FAILED chromium 1/3: .*{reason}", out, re.M)
+    assert re.search(rf"^CI_BROWSER_FAILED {engine} 1/3: .*{reason}", out, re.M)
     for index in (2, 3):
-        assert f"CI_BROWSER_COMPLETE chromium {index}/3: 1 executed cases\n" in out
-    assert ("- `t.py::case1` (chromium 1/3)" in summary.read_text()) is (mode == "fail")
+        assert f"CI_BROWSER_COMPLETE {engine} {index}/3: 1 executed cases\n" in out
+    assert (f"- `t.py::case1` ({engine} 1/3)" in summary.read_text()) is (
+        mode == "fail"
+    )
     # The failed test is named again after all have finished.
     last = out.rstrip().splitlines()[-1]
-    named = last == "CI_BROWSER_FAILED_TEST chromium 1/3: t.py::case1"
+    named = last == f"CI_BROWSER_FAILED_TEST {engine} 1/3: t.py::case1"
     assert named is (mode == "fail")
 
 
-def test_a_hung_partition_is_named_and_the_others_finish(monkeypatch, capfd, tmp_path):
+@pytest.mark.parametrize("engine", PAIRED)
+def test_a_hung_partition_is_named_and_the_others_finish(
+    monkeypatch, capfd, tmp_path, engine
+):
     """The budget kill stops only the hung child and names its last test."""
     stopped = []
     scripted(monkeypatch, "pass,pass,pass")
@@ -209,14 +226,14 @@ def test_a_hung_partition_is_named_and_the_others_finish(monkeypatch, capfd, tmp
     # The hung child's waits return at once, so its budget is spent by calls;
     # the real children end well inside it.
     monkeypatch.setattr(quality_browser, "JOB_SECONDS", 3)
-    assert quality_browser.run_job(tmp_path, RUNS) == ["chromium 1/3"]
+    assert quality_browser.run_job(tmp_path, runs_of(engine)) == [f"{engine} 1/3"]
     assert [name for name, _ in stopped] == ["1/3"]
     out = capfd.readouterr().out
-    assert "CI_BROWSER_KILL_REPORT chromium 1/3: partition budget ran out" in out
+    assert f"CI_BROWSER_KILL_REPORT {engine} 1/3: partition budget ran out" in out
     assert "  running: t.py::hung1/3\n" in out
-    assert "CI_BROWSER_BUDGET_KILLED chromium 1/3: running t.py::hung1/3 after" in out
+    assert f"CI_BROWSER_BUDGET_KILLED {engine} 1/3: running t.py::hung1/3 after" in out
     for index in (2, 3):
-        assert f"CI_BROWSER_COMPLETE chromium {index}/3: 1 executed cases\n" in out
+        assert f"CI_BROWSER_COMPLETE {engine} {index}/3: 1 executed cases\n" in out
 
 
 @pytest.mark.parametrize("raised", [KeyboardInterrupt, SystemExit])

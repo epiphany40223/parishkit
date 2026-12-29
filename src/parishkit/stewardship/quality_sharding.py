@@ -11,44 +11,56 @@ BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 # INDEX/COUNT input (parse_browser_partition and browser_partition) against
 # a typo such as "1/90"; nothing in ci.yml caps the matrix. It sits a few
 # splits above BROWSER_JOBS's largest COUNT, so the next split or two is a
-# BROWSER_JOBS edit alone. At twelve, paired twelfths and the Firefox
-# quarters would take 16 of the 20 shared runners; past that, look at the
-# runner pool before raising this. test_browser_ci.py's rejection cases and
-# its split test's collection follow this constant.
+# BROWSER_JOBS edit alone. WebKit runs one partition to a job, the others two
+# (#4235), so every engine in twelfths would take 24 jobs, more than the 20
+# shared runners: look at the runner pool before splitting that far, or
+# raising this. test_browser_ci.py's rejection cases and its split test's
+# collection follow this constant.
 MAX_BROWSER_PARTITIONS = 12
 
 # The browser CI jobs (#627), one workflow matrix entry each, in every run
-# but a pull request's (BROWSER_PR_JOBS below, #2788); every entry runs its
-# ENGINE:INDEX/COUNT partitions in turn (side_by_side). ci.yml's decide job writes the
-# matrix (quality_browser --plan), and test_browser_ci.py requires every
-# engine's partitions to appear exactly once. Firefox runs in quarters,
-# alone in each of its four jobs (#2051), and WebKit and Chromium in ninths,
-# paired one ninth of each per job (#3359; eighths since #3334, sevenths
-# since #2051). Replayed on full run 52487862713, the paired ninths take
-# 1,740 to 2,010 s of tests, 58 to 67% of the budget
-# (quality_browser.JOB_SECONDS), and the Firefox quarters 2,140 to 2,330 s
-# (71 to 78%).
-# WebKit, the slowest engine, runs last in its job so it inherits whatever
-# time Chromium leaves of its reserved share (quality_browser.partition_limit,
-# #1112). When a job's tests near 60% of the budget again, refit the hints
-# below and split further rather than raising the budget, up to
+# but a pull request's (BROWSER_PR_JOBS below, #2788). ci.yml's decide job
+# writes the matrix (quality_browser --plan), and test_browser_ci.py requires
+# every engine's partitions to appear exactly once. Firefox in eighths and
+# Chromium in sixths run two partitions of one engine side by side in each job
+# (side_by_side, #4235): measured so in two full runs of December 29, 2026, a
+# Firefox eighth took 1,020 to 1,740 s and a Chromium sixth 790 to 1,310 s.
+# The slowest Firefox eighth is thus at 58% of the budget, so Firefox is the
+# next to split (tenths, one job more). WebKit runs one eighth to a job, to be
+# safe: on the tests that all the compared runs have, a pair took 1.40 times
+# as long as alone, right at the limit at which an engine leaves the pairs;
+# one of the two runs was over it, and its longest pair took 32 minutes.
+# Alone, by estimate from four full runs of December 27 to 29, an eighth takes
+# 1,140 to 1,520 s. Each partition may use the whole budget
+# (quality_browser.JOB_SECONDS). The longer
+# partitions are paired with the shorter ones, so that a long one has the
+# runner to itself at its end; new tests move files, so this is only roughly
+# right. docs/guides/stewardship-browser-ci.md ("The full run") says how to
+# measure it, and when an engine goes back to one partition a job. That, or
+# the former plan (Firefox in quarters, alone, and a Chromium and a WebKit
+# ninth in turn), is an edit of this list alone. In a job of several engines
+# WebKit, the slowest, runs last, so it inherits whatever time the others
+# leave (quality_browser.partition_limit, #1112). When a partition's tests, as
+# its job runs them (beside another or alone), near 60% of the budget, refit the
+# hints below and split further rather than raising the budget, up to
 # MAX_BROWSER_PARTITIONS per engine (raise it, and see its comment, beyond
-# that). Since #3380 no file takes more than about 110 s on Chromium or 220 s
-# on WebKit, so no single file stands in the way of a finer split.
+# that).
 BROWSER_JOBS = (
-    "firefox:1/4",
-    "firefox:2/4",
-    "firefox:3/4",
-    "firefox:4/4",
-    "chromium:1/9 webkit:1/9",
-    "chromium:2/9 webkit:2/9",
-    "chromium:3/9 webkit:3/9",
-    "chromium:4/9 webkit:4/9",
-    "chromium:5/9 webkit:5/9",
-    "chromium:6/9 webkit:6/9",
-    "chromium:7/9 webkit:7/9",
-    "chromium:8/9 webkit:8/9",
-    "chromium:9/9 webkit:9/9",
+    "firefox:1/8 firefox:8/8",
+    "firefox:5/8 firefox:7/8",
+    "firefox:2/8 firefox:4/8",
+    "firefox:3/8 firefox:6/8",
+    "webkit:1/8",
+    "webkit:2/8",
+    "webkit:3/8",
+    "webkit:4/8",
+    "webkit:5/8",
+    "webkit:6/8",
+    "webkit:7/8",
+    "webkit:8/8",
+    "chromium:4/6 chromium:6/6",
+    "chromium:1/6 chromium:2/6",
+    "chromium:3/6 chromium:5/6",
 )
 
 # A pull request's run tests Chromium alone (#2788): engine-specific breaks
@@ -215,8 +227,8 @@ def parse_browser_runs(value):
 def side_by_side(runs):
     """Whether a job runs RUNS, its parsed partitions, at once, not in turn.
 
-    Only partitions of one engine do (#4090). A full run's Chromium and
-    WebKit pairs still run in turn.
+    Only partitions of one engine do (#4090); those of several engines run in
+    turn. Today every job of more than one partition does (#4235).
     """
     return len(runs) > 1 and len({engine for engine, _, _ in runs}) == 1
 

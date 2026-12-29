@@ -27,12 +27,11 @@ from .quality_sharding import (
     side_by_side,
 )
 
-# 50 minutes for all of one job's partitions together; a job's tests should
-# take about 22 to 25 on an ordinary runner (a Firefox quarter, or a
-# Chromium and WebKit ninth, #3334, #3359). A pull request's Chromium sixths
-# run three side by side, so each may use all of it (#4090, #4231): 14 to 17
-# minutes alone, so at most 24 if sharing the runner costs 1.4 times that.
-# When a job's tests near 30, split the engines further
+# 50 minutes for a job's partitions, together if they run in turn. Side by
+# side, as today in every job of more than one (#4090, #4231, #4235), each may
+# use all of it. The longest took 29 minutes in two full runs, a Firefox eighth
+# beside another; a WebKit eighth, alone in its job, takes 19 to 25. When a
+# partition's tests near 30, as its job runs them, split the engines further
 # (quality_sharding.BROWSER_JOBS or BROWSER_PR_JOBS) rather than raising
 # this. Setup usually takes 1 to 2 minutes, so this leaves 10 minutes of the 60-minute
 # job limit for setup and post-job steps, and this bounded timeout, not the job cancel,
@@ -119,9 +118,10 @@ def partition_limit(remaining, later, count, budget=JOB_SECONDS):
     starve the ones after it; time an earlier partition left unused rolls
     forward to the next. Shares are equal, not proportional to need: a
     Chromium partition needs well under its share and its WebKit partner
-    about twice as long (#3334; 1.6 times in #1151). So BROWSER_JOBS
+    about twice as long (#3334; 1.6 times in #1151). So a job of both
     runs WebKit last, where it gets its own share plus whatever Chromium
-    left unused. A one-partition job gets the whole budget.
+    left unused. A one-partition job gets the whole budget, and so does each
+    partition of a job that runs them side by side (``run_job``).
     """
     return max(1, remaining - later * budget / count)
 
