@@ -413,7 +413,7 @@ checks are those of any new campaign.
 
 | Setting | First value |
 | --- | --- |
-| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. None if the start would be past, and then no year label or periods either: such a file is older than a year |
+| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. A start that would be past is empty, and the panel says so; the rest still moves on. Once the end would be past too, no date, year label or period is filled in: such a file is older than a year |
 | Stewardship year label, name | If the label is a plain year, the next one, also where the name holds it. Otherwise the label is empty, the name is last year's, and the panel says so |
 | Time zone | Last year's, instead of the browser's |
 | Commitment and comparison period | The year that follows last year's, day for day, so none is left out |

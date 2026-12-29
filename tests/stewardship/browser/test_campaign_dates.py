@@ -107,6 +107,67 @@ def test_a_new_campaign_is_offered_the_next_calendar_year(page, component_origin
     assert value(page, "financial_start") == "2027-07-01"
 
 
+PERIODS = ("financial_start", "financial_end", "comparison_start", "comparison_end")
+
+
+def years(page):
+    """The calendar years that the two periods hold, commitment first."""
+    dates = [value(page, name) for name in PERIODS]
+    assert [day[4:] for day in dates] == ["-01-01", "-12-31"] * 2
+    assert dates[0][:4] == dates[1][:4] and dates[2][:4] == dates[3][:4]
+    return int(dates[0][:4]), int(dates[2][:4])
+
+
+@pytest.mark.parametrize(
+    ("path", "today", "start", "year"),
+    [
+        pytest.param("-autumn", 2028, "2027-01-05", 2027, id="winter"),
+        pytest.param("-autumn", 2028, "2027-03-31", 2027, id="last-day-of-march"),
+        pytest.param("", 2027, "2027-04-01", 2028, id="first-day-of-april"),
+        pytest.param("", 2027, "2027-10-03", 2028, id="autumn"),
+    ],
+)
+def test_the_start_date_decides_the_suggested_year(
+    page, component_origin, path, today, start, year
+):
+    """A campaign gets the periods of its start date (#4171), not those that
+    the day it is set up suggests (``today``, always the other year here),
+    whether the date is filled in before Financial stewardship is ticked or
+    after it."""
+    for first in (True, False):
+        page.goto(component_origin + "/campaign-create-suggested" + path)
+        if first:
+            page.locator('[name="start_date"]').fill(start)
+        page.get_by_label("Financial stewardship").check()
+        if not first:
+            assert years(page) == (today, today - 1)
+            page.locator('[name="start_date"]').fill(start)
+        assert years(page) == (year, year - 1)
+
+
+def test_a_changed_period_no_longer_follows_the_start_date(page, component_origin):
+    """What the person entered or cleared stays, also when it equals the
+    suggestion; the other period still follows. A start date that is cleared
+    or whose year is half typed changes nothing (#4171)."""
+    page.goto(component_origin + "/campaign-create-suggested")
+    page.get_by_label("Financial stewardship").check()
+    start = page.locator('[name="start_date"]')
+    start.fill("2027-10-03")
+    assert years(page) == (2028, 2027)
+    for unread in ("0002-01-05", ""):
+        start.fill(unread)
+        assert years(page) == (2028, 2027)
+    commitment = page.locator('[name="financial_start"]')
+    for entered in ("2027-07-01", "2028-01-01", ""):
+        commitment.fill(entered)
+        start.fill("2027-01-05")
+        assert value(page, "financial_start") == entered
+        assert value(page, "comparison_start") == "2026-01-01"
+        start.fill("2027-10-03")
+        assert value(page, "financial_start") == entered
+        assert value(page, "comparison_start") == "2027-01-01"
+
+
 def test_schedule_window_may_end_in_the_commitment_period(page, component_origin):
     """The schedules page bounds the campaign's end date by nothing: an end
     on or after its commitment period's start (2055-01-01) is not marked, and

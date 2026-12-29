@@ -324,8 +324,8 @@ period still exists only while Financial stewardship is enabled.
   stays and is read by nothing: a saved value is kept and new saves store
   `false`; the deprecated commands' documents that still carry the retired
   member are accepted and it is ignored.
-- **Suggested dates.** Create the campaign suggests the next calendar year,
-  with this one as the comparison period
+- **Suggested dates.** Create the campaign suggests a calendar year by the
+  campaign's start date, with the year before as the comparison period
   ([first page](../admin-portal/spec.md#create-the-campaign)).
 - **Pledges** are matched by `pledgeStartDate` inside the commitment
   period, as before ([Financial stream](../review-pipeline/spec.md#financial-stream)).
@@ -1210,9 +1210,10 @@ ParishSoft key reaches
 - **A key that reaches several organizations.** The record fails the load
   as a dangling reference, as before: it could be another parish's
   ([ParishSoft organization scope](#parishsoft-organization-scope)).
-- **Unchanged either way.** A record whose Family and Member are both
-  loaded but name different Families still fails the load as invalid data,
-  and so do malformed references.
+- **Either way.** A record whose Family and Member are both loaded, but the
+  Member in another Family, is the named Family's
+  ([Odd gifts and pledges](#odd-gifts-and-pledges)). Malformed references
+  still fail the load as invalid data.
 
 **Evidence.** The load's evidence records these records under
 `unlisted_giving`, only when there is at least one (a load with none
@@ -1235,6 +1236,64 @@ name or an amount. No System log entry is written.
 names each described record in staff terms (a gift's amount, fund and
 date, a pledge's fund and start date, and the Family or Member DUID it
 names), read from the current snapshot's evidence.
+
+#### Odd gifts and pledges
+
+One in-period gift or pledge that ParishSoft holds in an odd form must not
+stop every refresh
+([#4166](https://github.com/epiphany40223/parishkit/issues/4166)). Two forms
+are kept:
+
+- **The Member is in another Family now.** A record that names a loaded
+  Family and a loaded Member of another Family belongs to the Family it
+  names. The Member may have moved since, for example to a record of their
+  own. Giving the record to the Member's present Family would move money
+  between households in a past year, and leaving it out would lose income
+  with a known Family. This holds for a key that reaches several
+  organizations too: each gift and pledge carries its own organization, and
+  one of any other than the configured organization fails the load.
+- **A pledge with fractions of a cent.** A pledge's amount is rounded to the
+  cent, half up: an annual amount can be an installment times a number
+  (12 × 83.333 = 999.996, stored as 1000.00). Every later comparison, such as
+  the confirmation of an entered pledge, reads the stored amount. A Family's
+  total adds the rounded pledges. A contribution's amount is money received:
+  it stays exact, and one with fractions of a cent is refused. The checks of
+  an amount's type and range are the same for both.
+
+**Evidence and log.** The load's evidence records them under
+`adjusted_giving`, only when there is at least one: per form
+(`member_elsewhere_pledge`, `member_elsewhere_contribution`,
+`rounded_pledge`) how many, and the first 20 ParishSoft record ids. The
+worker logs the same on one WARNING `task_started` line per load carrying
+`source_adjusted_giving`: numbers only, never a name or an amount. No System
+log entry is written and no page shows them, since they normally need no
+correction. No schema change: the evidence is part of the existing cursor.
+
+**Too many Members in another Family.** A moved Member is an exception. If
+many records disagree, ParishSoft has most likely filled their Family field
+with the parish-local Family number, which can equal another Family's DUID,
+and money would go to the wrong Families. So the load fails as invalid data
+when more than 20 in-period records, and more than a quarter of those that
+name both a loaded Family and a loaded Member, name a Member of another
+Family. This is decided at the end of the load, over all funds and over gifts
+and pledges together; a record that two queries return counts once. The
+worker's CRITICAL `source_refresh_invalid` line then carries
+`source_giving_disagreement`: `records`, how many disagree, and `of`, how many
+name both.
+
+**Still refused.** Any other malformed in-scope record (a wrong type, an
+amount out of range, a contribution with fractions of a cent, a date that
+can't be read) fails the load as invalid data. The worker's log then names it
+on a CRITICAL `source_refresh_invalid` line carrying `source_refused_record`:
+`record_kind` (`pledge` or `contribution`), `record` (its ParishSoft record
+id), `fund` (the fund's ParishSoft ID) and `date` (a pledge's start date, a
+contribution's date; null if it can't be read). Staff can't see record ids in
+ParishSoft, so they find the record by fund and date. A record without a
+usable id isn't named. Neither is one that shows that ParishSoft's answer
+doesn't fit the query (another organization or fund, or a contribution outside
+the dates asked for): correcting that record would not help. The System log
+entry doesn't name the record: its stored form admits one only for a dangling
+reference.
 
 #### Giving attached to no current Family
 
@@ -1260,8 +1319,9 @@ Family or Member DUID; it holds:
 - `kind`: `pledge` or `contribution`;
 - `fund_key`: its fund, which must be one of the snapshot's funds (the
   snapshot's relationship check refuses it otherwise);
-- `amount`: a pledge's current pledge amount or a contribution's amount,
-  exact to the cent and possibly negative, as for Family giving;
+- `amount`: a pledge's current pledge amount
+  ([rounded to the cent](#odd-gifts-and-pledges)) or a contribution's exact
+  amount, possibly negative, as for Family giving;
 - `effective_date`: a pledge's start date or a contribution's date;
 - `reason`: `anonymous` (it names no Family or Member) or `unlisted` (it
   names a Family or Member the load does not hold: one removed from

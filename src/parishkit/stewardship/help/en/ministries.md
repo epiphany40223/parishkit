@@ -67,17 +67,18 @@ at the end of a year. If that was a mistake, correct the role in ParishSoft.
 If the Ministry has no leader on purpose, there is nothing to do. The count on
 Home stays.
 
-## Memberships that end during the campaign {#ending}
+## Memberships that end too early {#ending}
 
 Home says that memberships end “too early” when their end date is on or before
-the campaign's last day, while Families can still answer.
+the campaign's last day, even if that is before the campaign starts.
 
 A membership no longer counts from its end date on. After the next refresh the
 Family form doesn't show that the Member serves in that Ministry, so the Family
 can't keep it there, only ask to join again.
 
-While the campaign is scheduled or live, Home says how many there are, and the
-first end date. To keep them on the form:
+From 30 days before the campaign starts, or from when you go live if that is
+earlier, Home says how many there are, and the first end date. To keep them on
+the form:
 
 1. In ParishSoft, give each one an end date after the campaign's last day.
    Do it before the date Home names: the day before is the last day.
@@ -85,9 +86,18 @@ first end date. To keep them on the form:
    [Refresh from ParishSoft](page:source_refresh), or wait for the next refresh.
    Don't refresh first: from that date on, a refresh takes them off the form.
 
+If memberships end each year in your parish, do this before the campaign opens.
+
+Once a Family has answered, any later end date makes that membership's row
+[Renewed](help:memberships-to-renew#status), even a date that is only meant to
+last through the campaign. For such a Family, set the final date at once, or
+keep your own note to renew the membership later: the list won't remind you.
+
 Home counts Members of the campaign's Families, in its Ministries, with a
 [role that counts as active](help:campaign-settings#active-roles). It doesn't
-count memberships that have already ended: ParishSoft no longer sends those.
+count memberships that have already ended: ParishSoft no longer sends those. Nor
+does it count one that a new membership in the same Ministry replaces by the
+campaign's first day, if the new one ends after the campaign's last day.
 
 If the line goes, or its number drops, on or after the date it named and nobody
 extended them, those memberships have ended. Extend them in ParishSoft all the

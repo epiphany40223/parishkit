@@ -66,7 +66,8 @@ the Family first answered.
 
 - **To renew**: ParishSoft's end date is not later yet. Renew these. If you
   entered a membership during the campaign and its end date is already right,
-  leave it.
+  leave it. One that already lasted to the end of the commitment period when the
+  Family first answered needs nothing either.
 - **Leave to review**: don't renew it yet: somebody must decide whether the
   Member leaves. A confirmed leave is here too if ParishSoft has the Member in
   the Ministry again, whatever the end date. See [Decide a leave](help:memberships-to-renew#leave).
@@ -84,9 +85,10 @@ the Family first answered.
   or the Family is no longer in ParishSoft. Nothing to renew, unless they
   [moved to another Family](help:memberships-to-renew#moved).
 
-Any later date counts as renewed. A date set before the Family first
-answered does not: it was already there when they answered. Each **Status**
-choice shows how many rows it has.
+Any later date counts as renewed, even one before the end of the commitment
+period. So set the final date, not one you will have to change again. A date set
+before the Family first answered does not count: it was already there when they
+answered. Each **Status** choice shows how many rows it has.
 
 ## Decide a leave {#leave}
 

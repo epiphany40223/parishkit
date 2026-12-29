@@ -20,6 +20,9 @@ from .campaign_work_components import HOME_HELD
 from .conftest import NOW
 from .home_overview_components import (
     CLOSED_OVERVIEW_PATH,
+    DRAFT_ENDING_PATH,
+    DRAFT_LATE_PATH,
+    DRAFT_PATH,
     LAST_WEEK_PATH,
     LEADERLESS_PATH,
     MEMBERSHIPS_ENDING_PATH,
@@ -78,6 +81,9 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
         (MEMBERSHIPS_ENDING_PATH, 4),
         (LAST_WEEK_PATH, 4),
         (CLOSED_OVERVIEW_PATH, 3),
+        (DRAFT_PATH, 3),
+        (DRAFT_ENDING_PATH, 4),
+        (DRAFT_LATE_PATH, 4),
     ],
 )
 def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path, lines):
@@ -88,8 +94,9 @@ def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path,
     fourth line of Needs attention, campaign Ministries gone from ParishSoft
     (#3885), a stopped send (#4051), new leaders (#4064) or memberships that
     end too early (#4152); in the campaign's
-    last week, with the fact, the missing Ministries and its own line; and
-    after the close, with its eight cards (#527)."""
+    last week, with the fact, the missing Ministries and its own line;
+    after the close, with its eight cards (#527); and in a Testing draft, with
+    the memberships that end too early (#4170)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + path)
     assert page.locator(".admin-nav, nav").first.is_visible()

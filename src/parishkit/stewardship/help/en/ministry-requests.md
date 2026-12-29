@@ -80,7 +80,9 @@ so change the role of a Member whom ParishSoft already lists with one that
 doesn't. A leave is done once the Member has no such role there.
 
 Refreshes check the roster as of the commitment period's first day, or as of
-their own date once the period is under way.
+their own date once the period is under way. From then on, date a join or a
+leave on or before the day you enter it: a later date isn't confirmed until that
+day.
 
 If a [ParishSoft refresh](help:glossary#parishsoft-refresh) already shows a
 requested change, the request keeps its stage, and its row says ParishSoft
@@ -107,13 +109,18 @@ A Ministry a Family keeps makes no request. If your parish renews
 memberships each year, renew those from
 [Memberships to renew](page:memberships_to_renew).
 
-## A join stays at Not seen in ParishSoft {#not-seen roles=administrator,staff}
+## A request stays at Not seen in ParishSoft {#not-seen roles=administrator,staff}
 
-Before you type the join again, look at the membership in ParishSoft: its start
+Before you type the change again, look at the membership in ParishSoft: its start
 date, its end date, and whether its role
 [counts as active](help:campaign-settings#active-roles). A join that starts after
 the commitment period begins is confirmed by itself, by the first refresh once
-that day has come.
+that day has come. So is a leave whose membership ends on a later day.
+
+A leave also stays here if the Member is in the Ministry twice in ParishSoft, for
+example with two roles, and only one was ended. End both, on the date given for
+a leave [above](help:ministry-requests#enter), or delete the extra one and end
+the other.
 
 ## Add a request {#add roles=administrator,staff}
 

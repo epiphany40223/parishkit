@@ -341,7 +341,13 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    "inset 1px 0 0" is the left edge: it assumes left-to-right (no Family
    page is right-to-left today). */
 .money-input:has(> .input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); box-shadow: inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger), inset 1px 0 0 var(--danger); }
-#financial-installment { margin-block: var(--s3) var(--s4); }
+#financial-installment, .payment-line { margin-block: var(--s3) var(--s4); }
+/* Each payment's words once the period has begun (#4173): an invisible copy
+   of the longest ones in the same grid cell keeps their room (UI-R-011). */
+.payment-line { display: grid; }
+.payment-line > p { grid-area: 1 / 1; margin: 0; }
+.payment-line > #financial-installment { margin: 0; }
+.payment-line > [aria-hidden] { visibility: hidden; }
 .financial-pledge, .financial-conditional { margin: 0; }
 
 /* A value the Family changed, or a request: an accent tint with a full

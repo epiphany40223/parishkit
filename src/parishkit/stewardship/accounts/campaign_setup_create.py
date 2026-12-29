@@ -146,20 +146,23 @@ def initial(setup, source, today):
 
     ``source`` is this site's ``ParishSoft`` data, or None: a Ministry, fund or Family
     group is ticked only where its number and name are still the same. ``today`` is the
-    parish's own day. The dates are last year's, a year later. A campaign that would
-    begin in the past gets none, and no year label or periods either: the file is older
-    than a year then. Nothing here is applied without the person.
+    parish's own day. The dates are last year's, a year later. A start that would be in
+    the past is left empty, and everything else still moves on. Once the end would be
+    past too, there is no date, year label or period: the file is older than a year
+    then (#4171). Nothing here is applied without the person.
     """
     campaign = setup["campaign"]
     same = compare(setup, source or ParishSoft()).numbers
     modules, financial = campaign["modules"], campaign["financial"]
     label, name = campaign["year_label"], campaign["name"]
-    start_date = _moved(campaign["start_date"], today)
-    old = bool(campaign["start_date"]) and start_date is None
+    start_date, end_date = (
+        _moved(campaign[key], today) if campaign["start_date"] else None
+        for key in ("start_date", "end_date")
+    )
+    old = bool(campaign["start_date"]) and start_date is None and end_date is None
     following = str(int(label) + 1) if _is_year(label) and not old else None
     if name and following:
         name = name.replace(label, following)
-    end_date = _moved(campaign["end_date"], today) if start_date else None
     values = {
         "name": name,
         "year_label": following,

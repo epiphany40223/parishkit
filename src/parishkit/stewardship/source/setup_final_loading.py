@@ -23,6 +23,7 @@ from .errors import SourceCredentialChanged, SourceScopeChanged, local_read_admi
 from .leases import reserve_source_request, verify_source
 from .loading import (
     load_full_source,
+    log_adjusted_giving,
     log_doubled_memberships,
     log_organizations,
     log_unlisted_giving,
@@ -136,6 +137,8 @@ def load_final_setup_source(execution, claim, *, store, credential_path):
     log_organizations(loaded.evidence, task_id=execution.claim.run_id)
     # Giving left out for a Member or Family ParishSoft does not list (#2921).
     log_unlisted_giving(loaded.evidence, task_id=execution.claim.run_id)
+    # Gifts and pledges kept although ParishSoft holds them oddly (#4166).
+    log_adjusted_giving(loaded.evidence, task_id=execution.claim.run_id)
     # Memberships ParishSoft holds more than once, joined into one (#4157).
     log_doubled_memberships(loaded.evidence, task_id=execution.claim.run_id)
     total, done = sum(loaded.counts.values()), 0

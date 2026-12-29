@@ -6,6 +6,7 @@ the browser's fixtures draw them; the table, the views and their audit entries a
 """
 
 import re
+from datetime import date
 from html import unescape
 
 import pytest
@@ -25,6 +26,7 @@ from parishkit.stewardship.audit.schemas import (
     sanitize,
 )
 
+from .browser import campaign_setup_upload_components
 from .browser.campaign_create_components import _form
 from .browser.campaign_setup_upload_components import (
     CHANGED,
@@ -87,6 +89,24 @@ def test_a_kept_file_takes_the_place_of_the_choice():
     reading = render_to_string(template, {"reading": True})
     assert "Open this page again in a moment." in words(reading)
     assert 'id="settings-form"' not in reading
+
+
+@pytest.mark.parametrize(
+    ("today", "said"),
+    [
+        (date(2055, 9, 30), "a year later. Check them"),
+        (date(2055, 10, 1), "the start date is empty because that day has passed."),
+        (date(2055, 10, 30), "the start date is empty because that day has passed."),
+        (date(2055, 10, 31), "Last year's dates are too long ago"),
+    ],
+)
+def test_the_panel_says_which_dates_are_empty(monkeypatch, today, said):
+    """All filled in, only the start left out, or none (#4171)."""
+    monkeypatch.setattr(campaign_setup_upload_components, "TODAY", today)
+    drawn = render_to_string(
+        "stewardship/campaign-create.html", started_from(clean(), SAME)
+    )
+    assert said in words(drawn)
 
 
 def test_this_sites_own_look_is_chosen():
