@@ -69,6 +69,10 @@ parish.example {
         request_body @ordinary_body {
             max_size 6MB
         }
+        @only_reads method GET HEAD
+        request_body @only_reads {
+            max_size 8KB
+        }
         handle_path /static/* {
             header Cache-Control "no-cache"
             root * /srv/static

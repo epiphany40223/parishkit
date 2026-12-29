@@ -21,6 +21,7 @@ from parishkit.stewardship.runtime_ingress import (
     HOSTED_FILE_UPLOAD,
     HOSTED_FILE_UPLOAD_LIMIT,
     ORDINARY_BODY_LIMIT,
+    READ_BODY_LIMIT,
     REQUEST_BUFFER,
     SETUP_FILE_UPLOAD,
     SETUP_FILE_UPLOAD_LIMIT,
@@ -107,8 +108,9 @@ def test_stock_caddy_accepts_real_generated_configuration(tmp_path):
     assert "too large to send" in json.dumps(too_large)
 
 
-def post_headers(port, path, length, *, passes=False):
-    """Send a POST's headers, claiming ``length`` bytes, and read the answer.
+def post_headers(port, path, length, *, passes=False, method="POST"):
+    """Send the headers of a ``method`` request, claiming ``length`` bytes of body,
+    and read the answer.
 
     No body follows: since Caddy 2.11.8 ``request_body`` refuses an
     over-limit ``Content-Length`` before reading anything. A request that
@@ -123,14 +125,14 @@ def post_headers(port, path, length, *, passes=False):
     with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
         connection.sendall(
             (
-                f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+                f"{method} {path} HTTP/1.1\r\nHost: localhost\r\n"
                 "Content-Type: multipart/form-data; boundary=pk2435\r\n"
                 f"Content-Length: {length}\r\nConnection: close\r\n\r\n"
             ).encode()
         )
         if passes:
             connection.sendall(b"x" * min(length, caddy_bytes(REQUEST_BUFFER)))
-        response = http.client.HTTPResponse(connection)
+        response = http.client.HTTPResponse(connection, method=method)
         response.begin()
         headers = {name.lower(): value for name, value in response.getheaders()}
         return response.status, headers, response.read(8192).decode()
@@ -240,7 +242,7 @@ import http.server as h
 import sys
 import time
 class R(h.BaseHTTPRequestHandler):
-    def do_GET(self):
+    def answer(self):
         wait = {SILENCE} if 'silent' in self.path else 0
         half = {LATE_ANSWER // 2} if wait else 0
         if 'big' in self.path:
@@ -252,7 +254,8 @@ class R(h.BaseHTTPRequestHandler):
         time.sleep(wait)
         self.wfile.write(bytes(half))
     def do_POST(self):
-        length = self.headers['Content-Length']
+        chunked = 'Transfer-Encoding' in self.headers
+        length = None if chunked else self.headers.get('Content-Length', 0)
         if length is not None:
             self.rfile.read(int(length))
         while length is None:
@@ -260,7 +263,8 @@ class R(h.BaseHTTPRequestHandler):
             self.rfile.read(size + 2)
             if not size:
                 break
-        self.do_GET()
+        self.answer()
+    do_GET = do_HEAD = do_POST
 class S(h.ThreadingHTTPServer):
     pool = c.ThreadPoolExecutor(int(sys.argv[1]))
     request_queue_size = 64
@@ -326,8 +330,8 @@ def local_caddy_with_upstream(tmp_path_factory, web_network):
         docker("rm", "-fv", caddy, upstream, check=False)
 
 
-def post_chunked(port, path, total):
-    """POST ``total`` bytes with ``Transfer-Encoding: chunked`` (no length).
+def post_chunked(port, path, total, method="POST"):
+    """Send ``total`` bytes with ``Transfer-Encoding: chunked`` (no length).
 
     Sends 1 MiB chunks. Caddy may answer 413 and close while chunks are
     still going out, so a send failure just stops sending and the answer is
@@ -338,7 +342,7 @@ def post_chunked(port, path, total):
     with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
         connection.sendall(
             (
-                f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+                f"{method} {path} HTTP/1.1\r\nHost: localhost\r\n"
                 "Content-Type: multipart/form-data; boundary=pk2435\r\n"
                 "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
             ).encode()
@@ -425,6 +429,28 @@ def test_stock_caddy_refuses_a_chunked_body_over_its_limit(local_caddy_with_upst
     under = (caddy_bytes(ORDINARY_BODY_LIMIT) >> 20) - 1
     status, _, _ = post_chunked(port, "/admin/parish/logos/", under << 20)
     assert status == 200
+
+
+def test_a_request_that_only_reads_has_a_small_body_limit(local_caddy_with_upstream):
+    """A GET or HEAD with a larger body gets the usual too-large page, whether it says
+    its length or not, also on the route of the largest upload. One without a body, or
+    with one up to the limit, is answered."""
+    port, limit = local_caddy_with_upstream, caddy_bytes(READ_BODY_LIMIT)
+    refused = [
+        post_headers(port, "/", limit + 1, method="GET"),
+        post_headers(port, SETUP_FILE_UPLOAD, limit + 1, method="GET"),
+        post_chunked(port, "/", 1 << 20, method="GET"),
+    ]
+    for status, headers, body in refused:
+        assert status == 413
+        assert headers["cache-control"] == "no-store"
+        assert "That is too large to send" in body
+    status, _, body = post_headers(port, "/", limit + 1, method="HEAD")
+    assert (status, body) == (413, "")
+    for method in ("GET", "HEAD"):
+        for length in (0, limit):
+            status, _, _ = post_headers(port, "/", length, passes=True, method=method)
+            assert status == 200, (method, length)
 
 
 def post_slowly(port, path, chunk, *, seconds=40, chunked=True):

@@ -34,10 +34,13 @@ uses `/tmp`/declared volumes for writes, includes health checks, and handles
 termination signals. Third-party database/proxy/broker images are official,
 pinned major/minor lines, and updated to supported security patch releases.
 Every rendered service that runs the application image, one-shot profiles
-included, sets `oom_score_adj: 500`, while PostgreSQL, Valkey and Caddy keep
+included, sets `oom_score_adj: 500`, while PostgreSQL and Valkey keep
 the default, so under host memory exhaustion the kernel kills an application
 process (an online service restarts; a one-shot run fails and is re-run)
-before the database (#392). No service has a hard memory or CPU limit until
+before the database (#392). Caddy has 600: if memory runs out, the proxy is ended
+before an application process of ordinary size, because it comes back by itself
+within seconds and holds nothing. Until then a browser gets no answer, and what was
+being sent has to be sent again. No service has a hard memory or CPU limit until
 peak use per service is measured: a limit set too low would kill web or a
 large export mid-campaign.
 
@@ -341,7 +344,8 @@ in `/access/[redacted]`. Within a request it also scrubs that request's link
 token and its `code`, `state` and `token` query values wherever they appear in
 free text, including exception text.
 Upload/body/time limits protect the app without blocking configured logo/export
-workflows. Every route admits a request body of up to 6 MB. Three routes admit
+workflows. Every route admits a request body of up to 6 MB, or 8 KB with a GET or
+HEAD, which none of our pages or tools sends with a body. Three routes admit
 more: hosted-file uploads, defined with the buffering of `/files/` responses
 by [hosted files](../hosted-files/spec.md#operations); the past-campaign
 archive Review (one file per request), defined by

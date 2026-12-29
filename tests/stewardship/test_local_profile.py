@@ -97,23 +97,24 @@ GOLDEN_ROOT = Path("/opt/parishkit")
 # the service documents (the document digests only).
 # #3214 mounts the update policy's directory writable into web, the second such
 # source (the Compose digests and fixtures only).
+# Caddy gets an oom_score_adj of its own (the Compose digests and fixtures only).
 # The "configured" Compose document and the Caddyfile are also committed in
 # full under fixtures/ so a difference can be read, not just detected.
 GOLDEN_DIGESTS = {
     ("initial", "compose"): (
-        "533898f55252d432edad5ef54d2757b3264d84238fec8b35e23fecd31ee01836"
+        "34c375ac29122e80424c368c37848e87dd2198c5f0ea1c8aeac8461e68365701"
     ),
     ("initial", "documents"): (
         "442e7c429caf94ef0ceb675711da7bffa93ea217cdb294aa163d396abed2074b"
     ),
     ("configured", "compose"): (
-        "533898f55252d432edad5ef54d2757b3264d84238fec8b35e23fecd31ee01836"
+        "34c375ac29122e80424c368c37848e87dd2198c5f0ea1c8aeac8461e68365701"
     ),
     ("configured", "documents"): (
         "442e7c429caf94ef0ceb675711da7bffa93ea217cdb294aa163d396abed2074b"
     ),
     ("configured-slack", "compose"): (
-        "de9d9361c4cbd53654c67774593abb2b013108a6d7ba9de9582418cf9d69091d"
+        "a2c38eb8f7416371bc69fcfd6d5da6217b05ba2721bfde2fdddc142027c9dbce"
     ),
     ("configured-slack", "documents"): (
         "77aca6eed6f6ee1a468c8182cd0a1fc1a51b825baccf27b3dba169c0fe0e305b"
