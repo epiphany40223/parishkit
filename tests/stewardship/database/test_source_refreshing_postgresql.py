@@ -728,7 +728,7 @@ def test_an_odd_gift_and_pledge_are_staged_and_the_refresh_promotes(
         start = as_of.replace(month=1, day=1)
         selected = RefreshWindow(
             window.campaign_id or uuid4(),
-            (GivingPeriod(start, start.replace(month=12, day=31), (9,)),),
+            (GivingPeriod(start, start.replace(month=12, day=31), (9,)),) * 2,
         )
         uneven = pledge(
             4711,
@@ -773,6 +773,124 @@ def test_an_odd_gift_and_pledge_are_staged_and_the_refresh_promotes(
     }
 
 
+def test_gifts_of_a_commitment_period_that_begins_today_are_not_read(
+    tmp_path, monkeypatch
+):
+    """#4211: the commitment period begins on the day of the refresh, as on
+    January 1. The worker's real refreshes, admitted for the campaign's own
+    window and promoted, ask for gifts of the comparison period only.
+
+    The first snapshot is given what a release before #4211 stored as well: a
+    Family's gift and an anonymous one of the commitment period. The next
+    refresh leaves both out and is promoted all the same: no check calls that
+    a loss, its window is the same, go live accepts it, and every figure of
+    the comparison period stays as it was.
+    """
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    from parishsoft_samples import page
+
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.campaigns.configuration import financial_period_end
+    from parishkit.stewardship.campaigns.work_locks import work_transaction
+    from parishkit.stewardship.jobs.admission import require_source_refresh
+    from parishkit.stewardship.reports.unattributed_giving import (
+        read_unattributed_giving,
+    )
+    from parishkit.stewardship.responses.source_inputs import load_financial_inputs
+    from parishkit.stewardship.source.readiness import source_readiness
+    from parishkit.stewardship.source.requests import _window
+
+    from ..campaign_factory import campaign, financial
+    from ..configuration_factory import PARISH_TIMEZONE
+    from ..source_samples import contribution, pledge
+    from .refresh_harness import Refreshes
+
+    today = datetime.now(ZoneInfo(PARISH_TIMEZONE)).date()
+    # A year and a day back, so that the period ends before today in any year.
+    before = today - timedelta(days=366)
+    last = financial_period_end(before)
+    row = campaign(
+        modules=["financial"],
+        financial=financial(
+            start=today.isoformat(),
+            end=financial_period_end(today).isoformat(),
+            comparison_start=before.isoformat(),
+            comparison_end=last.isoformat(),
+            fund_duids=[9],
+            comparison_fund_duids=[9],
+        ),
+    )
+    ours = {"organizationId": 12345, "contributionDate": last.isoformat()}
+    giving = [
+        page(
+            [
+                pledge(1, organizationID=12345, pledgeStartDate=before.isoformat()),
+                pledge(2, organizationID=12345, pledgeStartDate=today.isoformat()),
+            ]
+        ),
+        page(
+            [
+                contribution(1, memberId=1, **ours),
+                contribution(2, familyId=None, memberId=None, **ours),
+            ]
+        ),
+    ]
+    real = loading.load_giving
+
+    def as_before(client, **options):
+        """The real read, and a copy of each gift dated in the new period."""
+        result = real(client, **options)
+        new = {"effective_date": today.isoformat(), "amount": "40.00"}
+        result.contributions["3"] = result.contributions["1"] | new
+        result.unattributed["contribution:4"] = (
+            result.unattributed["contribution:2"] | new
+        )
+        return result
+
+    with monkeypatch.context() as patched:
+        patched.setattr(loading, "load_giving", as_before)
+        refreshes = Refreshes(tmp_path, monkeypatch, row=row, giving=giving)
+    first = refreshes.full
+    second = refreshes.again()
+    # One question for gifts, and it was the comparison period's: the answer's
+    # gifts are dated in it, and a load refuses a gift outside its question.
+    assert sum("/contributiondetail/" in url for url in refreshes.calls) == 1
+    assert second.state == "promoted" and second.pk != first.pk
+    assert SourceCurrent.objects.get().snapshot_id == second.pk
+    assert [
+        (snapshot.counts["contribution"], snapshot.counts["unattributed"])
+        for snapshot in (first, second)
+    ] == [(2, 2), (1, 1)]
+    assert first.counts["pledge"] == second.counts["pledge"] == 2
+    assert first.cursor["window_digest"] == second.cursor["window_digest"]
+
+    with work_transaction():
+        campaign_id = SystemConfiguration.objects.get().current_campaign_id
+        scope = require_source_refresh(campaign_id=campaign_id)
+        assert source_readiness(scope).ready
+        values = scope.campaign.active_configuration.values
+        comparison = _window(scope).comparison
+    shown = [
+        (
+            load_financial_inputs(
+                snapshot.pk, 1, configuration=values, campaign_id=campaign_id
+            ),
+            read_unattributed_giving(
+                comparison, through=today, snapshot_id=snapshot.pk
+            ).contribution,
+        )
+        for snapshot in (first, second)
+    ]
+    for inputs, line in shown:
+        assert inputs.pledge.canonical == "1200.00"
+        assert inputs.contributions.canonical == "100.25"
+        assert line.overall.total.canonical == "100.25"
+    assert shown[0][0].comparison() == shown[1][0].comparison()
+    assert shown[0][1] == shown[1][1]
+
+
 def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
     tmp_path, monkeypatch, caplog
 ):
@@ -809,7 +927,7 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
         start = as_of.replace(month=1, day=1)
         selected = RefreshWindow(
             window.campaign_id or uuid4(),
-            (GivingPeriod(start, start.replace(month=12, day=31), (9,)),),
+            (GivingPeriod(start, start.replace(month=12, day=31), (9,)),) * 2,
         )
         orphan = contribution(
             4711,

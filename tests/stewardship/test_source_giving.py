@@ -1,5 +1,6 @@
 """Financial imports retain only configured periods and never guess ownership."""
 
+import json
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
@@ -90,47 +91,157 @@ def test_future_period_reads_pledges_but_no_future_contributions(tmp_path):
     assert len(client.session.calls) == 2
 
 
-def test_a_period_already_begun_adds_its_own_giving_only(tmp_path):
-    """A commitment period that began before the campaign (#3256) has gifts of
-    its own by then: both periods are read, each gift is kept once with its
-    date, and the form's totals count the comparison period's alone."""
-    from parishkit.stewardship.responses.financial_inputs import family_total
+def answering(tmp_path, *, pledges=(), contributions=()):
+    """A client that answers each giving question by its fund and dates, as
+    ParishSoft does, and the list of the contribution questions it was asked,
+    each as its fund, first and last day."""
+    client, asked = initialized(tmp_path), []
+    # Fractions arrive as decimals, as the client reads them.
+    pledges, contributions = (
+        json.loads(json.dumps(rows), parse_float=Decimal)
+        for rows in (pledges, contributions)
+    )
 
-    commitment = GivingPeriod(date(2026, 8, 1), date(2027, 7, 31), (9,))
-    comparison = GivingPeriod(date(2025, 8, 1), date(2026, 7, 31), (9,))
-    client = initialized(
+    def answer(endpoint, parameters):
+        """The records of the question's fund, and of its dates when it has any."""
+        if endpoint == "offering/pledge/list":
+            return [row for row in pledges if row["fundID"] == parameters["FundID"]]
+        fund, start, end = (
+            parameters[name] for name in ("FundId", "StartDate", "EndDate")
+        )
+        asked.append((fund, start, end))
+        return [
+            row
+            for row in contributions
+            if row["fundId"] == fund and start <= row["contributionDate"] <= end
+        ]
+
+    client.get_paginated = answer
+    return client, asked
+
+
+def two_funds():
+    """The shared source with a second fund, 10."""
+    data = source()
+    data.funds[10] = data.funds[9] | {"fundId": 10, "name": "Building"}
+    return data
+
+
+def load_on(client, day, selected, data=None):
+    """Read the giving of ``selected`` as a refresh of ``day`` does."""
+    return load_giving(
+        client,
+        corpus=normalize_core(source() if data is None else data, as_of=day),
+        window=selected,
+        as_of=day,
+    )
+
+
+@pytest.mark.parametrize(
+    "day", [date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 2)], ids=str
+)
+def test_gifts_are_asked_for_the_comparison_period_alone(tmp_path, day):
+    """#4211: a commitment period that begins on January 1 adds no question,
+    neither on that day (whose two dates would be equal) nor later. Its
+    pledges are read as before."""
+    client, asked = answering(
         tmp_path,
-        [
-            page(
-                [
-                    pledge(1, pledgeStartDate="2025-08-01"),
-                    pledge(2, pledgeStartDate="2026-08-01", currentPledgeAmount=1500),
-                ]
-            ),
-            page(
-                [contribution(1, contributionDate="2026-08-20", contributionAmount=40)]
-            ),
-            page([contribution(2, contributionDate="2026-07-15")]),
+        pledges=[pledge(1), pledge(2, pledgeStartDate="2027-01-01")],
+        contributions=[contribution(1), contribution(2, contributionDate="2027-01-01")],
+    )
+    result = load_on(client, day, window())
+    assert asked == [(9, "2026-01-01", "2026-12-31")]
+    assert set(result.pledges) == {"1", "2"}
+    assert set(result.contributions) == {"1"}
+
+
+ODD = [{"contributionAmount": 1.001}, {"contributionAmount": 10**20}, {"familyId": -1}]
+
+
+@pytest.mark.parametrize("changes", ODD)
+def test_an_odd_gift_of_the_commitment_period_stops_no_refresh(tmp_path, changes):
+    """#4211: nothing counts such a gift, so it is never asked for."""
+    odd = contribution(8, contributionDate="2027-01-01", **changes)
+    client, _ = answering(tmp_path, contributions=[contribution(1), odd])
+    result = load_on(client, date(2027, 1, 2), window())
+    assert set(result.contributions) == {"1"}
+    assert not result.unattributed and not result.adjusted
+
+
+@pytest.mark.parametrize("changes", ODD)
+def test_an_odd_gift_of_the_comparison_period_still_does(tmp_path, changes):
+    """A gift that figures count is refused and named, also in the new year."""
+    odd = contribution(8, contributionDate="2026-12-31", **changes)
+    client, _ = answering(tmp_path, contributions=[contribution(1), odd])
+    with pytest.raises(InvalidSourceRecord) as raised:
+        load_on(client, date(2027, 1, 2), window())
+    assert raised.value.record == ("contribution", 8, 9, "2026-12-31")
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        pytest.param(date(2026, 7, 1), date(2027, 6, 30), id="overlapping"),
+        pytest.param(date(2026, 1, 1), date(2026, 12, 31), id="equal"),
+        pytest.param(date(2025, 7, 1), date(2026, 6, 30), id="begun-before"),
+    ],
+)
+def test_a_period_that_overlaps_the_comparison_hides_none_of_its_gifts(
+    tmp_path, start, end
+):
+    """Every gift of the comparison period is read, once, whatever the
+    commitment period covers, and none outside it (#4211)."""
+    comparison = window().comparison
+    client, asked = answering(
+        tmp_path,
+        contributions=[
+            contribution(identifier, contributionDate=day)
+            for identifier, day in enumerate(
+                ("2025-12-31", "2026-01-01", "2026-08-01", "2026-12-31", "2027-01-01"),
+                start=1,
+            )
         ],
     )
-    result = load_giving(
-        client,
-        corpus=normalize_core(source(), as_of=TODAY),
-        window=RefreshWindow(uuid4(), (commitment, comparison)),
-        as_of=TODAY,
+    selected = RefreshWindow(uuid4(), (GivingPeriod(start, end, (9,)), comparison))
+    result = load_on(client, date(2027, 1, 2), selected)
+    assert asked == [(9, "2026-01-01", "2026-12-31")]
+    assert set(result.contributions) == {"2", "3", "4"}
+
+
+def test_a_fund_of_the_commitment_period_alone_is_asked_for_pledges_only(tmp_path):
+    """The two periods can name different funds: each fund's gifts are asked
+    for only when it is one of the comparison period's (#4211)."""
+    commitment, comparison = window().periods
+    client, asked = answering(
+        tmp_path,
+        pledges=[pledge(1), pledge(2, fundID=10, pledgeStartDate="2027-01-01")],
+        contributions=[contribution(1), contribution(2, fundId=10)],
     )
-    asked = [call[2]["params"] for call in client.session.calls[2:]]
-    assert [(row["StartDate"], row["EndDate"]) for row in asked] == [
-        ("2026-08-01", TODAY.isoformat()),
-        ("2025-08-01", "2026-07-31"),
-    ]
-    assert len(result.pledges) == len(result.contributions) == 2
-    totals = [
-        family_total(rows.values(), period, family_duid=1, through_date=TODAY).canonical
-        for rows in (result.pledges, result.contributions)
-        for period in (comparison, commitment)
-    ]
-    assert totals == ["1200.00", "1500.00", "100.25", "40.00"]
+    selected = RefreshWindow(
+        uuid4(), (GivingPeriod(commitment.start, commitment.end, (10,)), comparison)
+    )
+    result = load_on(client, date(2027, 1, 2), selected, two_funds())
+    assert asked == [(9, "2026-01-01", "2026-12-31")]
+    assert set(result.pledges) == {"1", "2"}
+    assert set(result.contributions) == {"1"}
+
+
+@pytest.mark.parametrize("kind", ["pledge", "contribution"])
+def test_a_record_that_changes_funds_during_the_load_is_a_shifted_read(tmp_path, kind):
+    """One record in two funds' answers was moved in between: the whole load
+    is retried, and neither answer is chosen silently (#387)."""
+    field, record = {
+        "pledge": ("fundID", pledge),
+        "contribution": ("fundId", contribution),
+    }[kind]
+    rows = [record(1), record(1, **{field: 10})]
+    client, _ = answering(tmp_path, **{f"{kind}s": rows})
+    with pytest.raises(ShiftedSourceScan, match="changed during") as raised:
+        load_on(client, TODAY, window(funds=(9, 10)), two_funds())
+    assert (raised.value.check, raised.value.collection) == (
+        "giving_changed",
+        f"{kind}s",
+    )
 
 
 @pytest.mark.parametrize("amount", [1200, None, "legacy", 1.001])
@@ -399,22 +510,6 @@ def test_unattributed_giving_is_not_capped_like_the_evidence(tmp_path):
     assert {value["reason"] for value in result.unattributed.values()} == {"unlisted"}
 
 
-def test_overlapping_periods_keep_one_unattributed_record(tmp_path):
-    """An overlap that repeats an anonymous gift stores it once."""
-    selected = window()
-    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
-    anonymous = contribution(familyId=None, memberId=None)
-    client = initialized(tmp_path, [page([]), page([anonymous]), page([anonymous])])
-    result = load_giving(
-        client,
-        corpus=normalize_core(source(), as_of=TODAY),
-        window=selected,
-        as_of=TODAY,
-    )
-    assert list(result.unattributed) == ["contribution:1"]
-    assert result.anonymous_contributions == 1
-
-
 @pytest.mark.parametrize("reached", [1, 2])
 def test_a_record_stays_with_the_family_it_names_when_its_member_moved(
     tmp_path, reached
@@ -469,8 +564,7 @@ def test_a_pledge_with_fractions_of_a_cent_is_rounded_and_confirms(tmp_path):
     result, _ = read(tmp_path, [pledge(7, currentPledgeAmount=999.996), pledge(8)])
     assert result.pledges["7"]["amount"] == "1000.00"
     assert result.adjusted == {"rounded_pledge": (7,)}
-    (period,) = window().periods
-    total = family_total([result.pledges["7"]], period, family_duid=1)
+    total = family_total([result.pledges["7"]], window().comparison, family_duid=1)
     assert total.canonical == "1000.00"
     outcome = refresh_outcome(
         Stage.ENTERED_BY_HAND,
@@ -484,29 +578,10 @@ def test_a_pledge_with_fractions_of_a_cent_is_rounded_and_confirms(tmp_path):
     assert outcome is RefreshOutcome.CONFIRMED
 
 
-def test_an_overlap_lists_an_odd_record_once(tmp_path):
-    """A gift that two period queries return is one odd record (#4166)."""
-    selected = window()
-    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
-    data = source()
-    data.members[3]["familyDUID"] = 2
-    client = initialized(
-        tmp_path, [page([]), page([contribution()]), page([contribution()])]
-    )
-    result = load_giving(
-        client,
-        corpus=normalize_core(data, as_of=TODAY),
-        window=selected,
-        as_of=TODAY,
-    )
-    assert result.adjusted == {"member_elsewhere_contribution": (1,)}
-
-
 def moved():
     """The shared source with its one Member, 3, in Family 2, and a second fund."""
-    data = source()
+    data = two_funds()
     data.members[3]["familyDUID"] = 2
-    data.funds[10] = data.funds[9] | {"fundId": 10, "name": "Building"}
     return data
 
 
@@ -593,31 +668,6 @@ def test_disagreeing_owners_are_counted_over_funds_and_kinds(tmp_path, wrong, re
             "member_elsewhere_pledge": 10,
             "member_elsewhere_contribution": 10,
         }
-        return
-    with pytest.raises(GivingOwnersDisagree) as raised:
-        load()
-    assert raised.value.disagreement == refused
-
-
-@pytest.mark.parametrize("wrong,refused", [(20, None), (21, (21, 22))])
-def test_an_overlap_counts_a_disagreeing_record_once(tmp_path, wrong, refused):
-    """Two period queries that return the same gifts don't double them (#4166)."""
-    selected = window()
-    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
-    rows = owners(contribution, "familyId", wrong=wrong, right=1)
-    client = initialized(tmp_path, [page([]), page(rows), page(rows)])
-
-    def load():
-        """The same period, asked for twice."""
-        return load_giving(
-            client,
-            corpus=normalize_core(moved(), as_of=TODAY),
-            window=selected,
-            as_of=TODAY,
-        )
-
-    if refused is None:
-        assert len(load().adjusted["member_elsewhere_contribution"]) == wrong
         return
     with pytest.raises(GivingOwnersDisagree) as raised:
         load()
@@ -737,65 +787,18 @@ def test_missing_selected_fund_fails_before_any_detail_read(tmp_path):
         read(tmp_path, selected=window(funds=(10,)))
 
 
-def test_overlapping_periods_deduplicate_unchanged_contributions(tmp_path):
-    """An explicitly configured overlap does not double the same provider record."""
-    selected = window()
-    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
-    client = initialized(
-        tmp_path, [page([pledge()]), page([contribution()]), page([contribution()])]
-    )
-    result = load_giving(
-        client,
-        corpus=normalize_core(source(), as_of=TODAY),
-        window=selected,
-        as_of=TODAY,
-    )
-    assert len(result.pledges) == len(result.contributions) == 1
-
-
-def test_changed_duplicate_across_period_queries_invalidates_load(tmp_path):
-    """A second observation cannot replace the first silently."""
-    selected = window()
-    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
-    client = initialized(
-        tmp_path,
-        [
-            page([]),
-            page([contribution()]),
-            page([contribution(contributionAmount=200)]),
-        ],
-    )
-    with pytest.raises(ShiftedSourceScan, match="changed during") as raised:
-        load_giving(
-            client,
-            corpus=normalize_core(source(), as_of=TODAY),
-            window=selected,
-            as_of=TODAY,
-        )
-    assert (raised.value.check, raised.value.collection) == (
-        "giving_changed",
-        "contributions",
-    )
-
-
 @pytest.mark.parametrize(
     "selected",
     [
+        RefreshWindow(None, window().periods),
+        # One period alone doesn't say which of the two it is (#4211).
+        RefreshWindow(uuid4(), window().periods[:1]),
         RefreshWindow(
-            None, (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), (9,)),)
+            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 30), (9,)),) * 2
         ),
-        RefreshWindow(
-            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 30), (9,)),)
-        ),
-        RefreshWindow(
-            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), (True,)),)
-        ),
-        RefreshWindow(
-            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), (9, 9)),)
-        ),
-        RefreshWindow(
-            uuid4(), (GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), ()),)
-        ),
+        window(funds=(True,)),
+        window(funds=(9, 9)),
+        window(funds=()),
     ],
 )
 def test_invalid_internal_window_cannot_issue_financial_queries(tmp_path, selected):

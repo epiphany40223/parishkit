@@ -1672,8 +1672,8 @@ allowance rather than reported as invalid data. So are two kinds of skew
 between collections read minutes apart, which are not re-read in place: a
 record one collection names but an earlier
 read never returned (a Member's Family, a roster's Member or Ministry, a
-gift's Member or Family), and a gift that changed between two overlapping
-reads. So is a full load whose Member contact list looks cut short, which
+gift's Member or Family), and a gift or pledge that moved to another fund
+between the reads of the two funds. So is a full load whose Member contact list looks cut short, which
 is not re-read in place either. That
 list reports no total to check its pages against, and ParishSoft
 legitimately leaves some Members out of it (mostly inactive ones), so each
@@ -1739,8 +1739,10 @@ on a claim that never began a read keeps counting every claim of the run, so
 a failure that recurs before any read still ends. An explicit retry starts a
 new run with a fresh allowance. It uses shared
 `load_families_and_members` with active/inactive data sufficient for transition
-recognition. Giving detail is limited to the financial and comparison periods
-of the sole current campaign while it is `draft`, `scheduled`, `active`, or
+recognition. Giving detail is limited to the commitment period (pledges only)
+and the comparison period
+([Commitment period](../data/spec.md#commitment-period)) of the sole current
+campaign while it is `draft`, `scheduled`, `active`, or
 `closed`. A closed campaign therefore continues receiving current giving data
 through reconciliation and cannot be displaced by successor preparation;
 single-campaign sequencing prohibits a successor until archive. Archived and
