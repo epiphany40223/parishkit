@@ -109,6 +109,8 @@ class Run:
         self.outputs |= context.get("outputs", {})
         # What stewardship-operational says it ran (#4127).
         self.scenarios = context.get("scenarios", "all")
+        # How compose-core says its two long steps ended (#4271).
+        self.long_steps = context.get("long_steps", "success success")
         self.forced = forced or {}
         self.stopped = stopped
         self.results = {}
@@ -161,6 +163,8 @@ class Run:
                 return self.results[job]
             if (job, output) == ("stewardship-operational", "scenarios"):
                 return self.scenarios if self.results[job] == "success" else ""
+            if (job, output) == ("stewardship-compose-core", "long_steps"):
+                return self.long_steps if self.results[job] == "success" else ""
             assert job == "decide", f"{reference}: no such output is known here"
             return self.outputs.get(output, "") if self.results[job] else ""
         return self.context[reference]
@@ -288,6 +292,27 @@ def test_two_scenarios_pass_only_a_pull_requests_gate(event, red):
     """Every other run needs all eight operational scenarios (#4127)."""
     assert Run(**event, scenarios="two").red() == red
     assert Run(**event).red() == set()
+
+
+@pytest.mark.parametrize(
+    ("event", "red"),
+    [
+        (READY, set()),
+        (dispatch(), {"stewardship-compose"}),
+        (dispatch(product="stewardship"), {"stewardship-compose"}),
+        (dispatch("affected", ref="refs/heads/x"), {"stewardship-compose"}),
+    ],
+)
+def test_the_long_steps_may_be_missing_only_where_decide_said_two(event, red):
+    """compose-core without them passes a ready pull request's gate, and
+    that only with the decision (#4271)."""
+    short = {"long_steps": "skipped skipped"}
+    two = {"outputs": {"operational_scenarios": "two"}}
+    assert Run(**event, **short, **two).red() == red
+    for outputs in ({}, {"operational_scenarios": "all"}):
+        assert Run(**event, **short, outputs=outputs).red() == {"stewardship-compose"}
+    # The decision alone takes nothing from a run that had both.
+    assert Run(**event, **two).red() == set()
 
 
 def test_a_push_runs_only_the_evidence_check():

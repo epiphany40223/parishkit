@@ -64,7 +64,9 @@ coverage ([#4088](https://github.com/epiphany40223/parishkit/issues/4088)), so
 a change meets the coverage floor first at the next full run. A pull request
 that changes only pages, help, documents and tests runs
 [two of the eight operational scenarios](stewardship-test-efficiency.md#two-operational-scenarios-on-pull-requests)
-([#4127](https://github.com/epiphany40223/parishkit/issues/4127)). See
+([#4127](https://github.com/epiphany40223/parishkit/issues/4127)) and leaves out
+[compose-core's two long steps](stewardship-test-efficiency.md#compose-cores-two-long-steps-on-pull-requests)
+([#4271](https://github.com/epiphany40223/parishkit/issues/4271)). See
 [database test selection](stewardship-test-efficiency.md#database-test-selection)
 ([#858](https://github.com/epiphany40223/parishkit/issues/858)). An
 `affected` run is never release evidence.

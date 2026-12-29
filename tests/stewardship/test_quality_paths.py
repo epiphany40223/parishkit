@@ -88,7 +88,13 @@ EXTRA = {
     # The operational scenarios that ran (#4127). A missing value is in
     # test_only_a_ready_pull_request_passes_with_two_scenarios: a third one
     # here would double this table's time.
-    "stewardship-compose": {"OPERATIONAL_RAN": ("all", "two")},
+    # So is compose-core without its two long steps (#4271), in
+    # test_only_a_pull_request_decided_two_passes_without_the_long_steps.
+    "stewardship-compose": {
+        "OPERATIONAL_RAN": ("all", "two"),
+        "CORE_STEPS": ("success success",),
+        "SCENARIOS": ("all",),
+    },
 }
 # Where each extra input comes from.
 EXTRA_SOURCES = {
@@ -98,6 +104,8 @@ EXTRA_SOURCES = {
     "PARTITIONS": "${{ needs.decide.outputs.database_partitions }}",
     "SHARD_JOBS": "${{ needs.decide.outputs.database_jobs }}",
     "OPERATIONAL_RAN": "${{ needs.stewardship-operational.outputs.scenarios }}",
+    "CORE_STEPS": "${{ needs.stewardship-compose-core.outputs.long_steps }}",
+    "SCENARIOS": "${{ needs.decide.outputs.operational_scenarios }}",
 }
 HEAVY = {
     "stewardship-postgresql-shard": "postgresql",
@@ -292,6 +300,8 @@ def run_gate(name, **env):
         "REF": "refs/pull/1/merge",
         **dict.fromkeys(EXTRA.get(name, {}), ""),
         "OPERATIONAL_RAN": "all",
+        "CORE_STEPS": "success success",
+        "SCENARIOS": "all",
         **planned(env.get("EVENT", "pull_request")),
     }
     for result, (run, _group) in GATES[name].items():
@@ -344,6 +354,55 @@ def test_only_a_ready_pull_request_passes_with_two_scenarios():
         done = run_gate("stewardship-compose", **context, OPERATIONAL_RAN=ran)
         assert (done.returncode == 0) is passes, (context, ran)
         assert ("every other run needs all eight" in done.stdout) is not passes
+
+
+@pytest.mark.parametrize("scenarios", ["two", "all", "", "Two"])
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "success success",
+        "skipped skipped",
+        "skipped success",
+        "success skipped",
+        "failure skipped",
+        " ",
+        "",
+    ],
+)
+def test_only_a_pull_request_decided_two_passes_without_the_long_steps(
+    steps, scenarios
+):
+    """The compose gate refuses compose-core without its whole update and its
+    runtime and provisioning tests in every other run, a ready pull request
+    without that decision included, so none is evidence (#4271)."""
+    for event, draft, jobs, product in CONTEXTS:
+        done = run_gate(
+            "stewardship-compose",
+            EVENT=event,
+            DRAFT=draft,
+            JOBS=jobs,
+            PRODUCT=product,
+            CORE_STEPS=steps,
+            SCENARIOS=scenarios,
+        )
+        short = steps == "skipped skipped" and scenarios == "two"
+        ready = event == "pull_request" and draft == "false"
+        passes = steps == "success success" or (short and ready)
+        assert (done.returncode == 0) is passes, (event, draft, jobs, product)
+        assert ("every other run needs both" in done.stdout) is not passes
+        left_out = "compose-core left out its whole update" in done.stdout
+        assert left_out is (passes and short)
+
+
+@pytest.mark.parametrize("result", [item for item in RESULTS if item != "success"])
+def test_a_failed_compose_core_does_not_pass_for_a_short_one(result):
+    """A failed image build skips both long steps too, but the job did not
+    succeed, so the gate fails although they might be left out (#4271)."""
+    short = {"CORE_STEPS": "skipped skipped", "SCENARIOS": "two"}
+    assert run_gate("stewardship-compose", **short).returncode == 0
+    done = run_gate("stewardship-compose", **short, CORE_RESULT=result)
+    assert done.returncode == 1
+    assert "compose-core left out" not in done.stdout
 
 
 @pytest.mark.parametrize("name", GATES)
@@ -2225,7 +2284,8 @@ def test_real_git_affected_dispatch(tmp_path):
 
 
 # A page, a style sheet, a script, an icon, a help topic, documents and test
-# files: a pull request of these alone runs two operational scenarios (#4127).
+# files: a pull request of these alone runs two operational scenarios (#4127)
+# and leaves out compose-core's two long steps (#4271).
 FEWER = (
     "src/parishkit/stewardship/accounts/templates/stewardship/x.html",
     "src/parishkit/ui/static/ui/x.css",
@@ -2284,6 +2344,16 @@ def test_pages_help_documents_and_tests_run_two_scenarios():
         "tests/stewardship/runtime_backup_restore.py",
         "tests/parishsoft_samples.py",
         "tests/stewardship/runtime_setup_probe.py",
+        # What compose-core's two long steps load (#4271): their tests, a
+        # helper one imports, a probe and a test module one reads by name, and
+        # a guide.
+        "tests/stewardship/test_whole_update.py",
+        "tests/stewardship/test_database_layout.py",
+        "tests/stewardship/test_release_fingerprint_container.py",
+        "tests/stewardship/bootstrap_factory.py",
+        "tests/stewardship/runtime_broker_probe.py",
+        "tests/stewardship/test_upgrade_script.py",
+        "docs/guides/stewardship-backup-runbook.md",
     ],
 )
 def test_any_other_path_runs_all_eight_scenarios(path):
@@ -2297,8 +2367,11 @@ def test_no_known_change_runs_all_eight_scenarios(monkeypatch):
     """An empty or unreadable list, and an unknown set of loaded files."""
     for changed in (None, [], [""]):
         assert paths.scenario_choice(changed, ROOT)[0] == "all"
-    monkeypatch.setattr(paths, "scenario_files", lambda root: None)
-    assert paths.scenario_choice(FEWER, ROOT)[0] == "all"
+    for loaded in ("scenario_files", "long_step_files"):
+        with monkeypatch.context() as patch:
+            patch.setattr(paths, loaded, lambda root: None)
+            assert paths.scenario_choice(FEWER, ROOT)[0] == "all"
+    assert paths.scenario_choice(FEWER, ROOT)[0] == "two"
 
 
 def test_only_a_pull_request_may_run_two_scenarios(monkeypatch):
@@ -2400,24 +2473,106 @@ def test_unseen_loads_finds_each_form(source, seen):
     assert unseen_loads(source) == ([] if seen else [1])
 
 
+# The one load by a computed name (#4271): the names stand beside it as
+# "test_upgrade_script.py" and "test_prune_images_script.py", which the
+# closure finds as files.
+COMPUTED = {
+    "tests/stewardship/test_whole_update.py": [
+        'importlib.import_module(f".{Path(name).stem}", __package__)'
+    ]
+}
+
+
 def test_scenario_helpers_load_nothing_the_closure_misses():
-    """Else a later change of the loaded file would run two (#4127)."""
-    files = paths.scenario_files(ROOT)
-    assert "tests/stewardship/runtime_setup_probe.py" in files
-    # A named script or document (pk-restore, #4246) loads no Python.
-    for name in (item for item in files if item.endswith(".py")):
-        assert unseen_loads((ROOT / name).read_text()) == [], name
+    """Else a later change of the loaded file would run two scenarios (#4127)
+    and leave out compose-core's two long steps (#4271)."""
+    scenarios, long_steps = paths.scenario_files(ROOT), paths.long_step_files(ROOT)
+    assert "tests/stewardship/runtime_setup_probe.py" in scenarios
+    for name in ("test_upgrade_script", "test_prune_images_script"):
+        assert f"tests/stewardship/{name}.py" in long_steps
+    # A named script or document (pk-restore, #4246) loads no Python, and a
+    # change to Python outside tests/ runs everything.
+    for name in scenarios | long_steps:
+        if name.startswith("tests/") and name.endswith(".py"):
+            text = (ROOT / name).read_text()
+            lines = [text.splitlines()[n - 1].strip() for n in unseen_loads(text)]
+            assert lines == COMPUTED.get(name, []), name
+
+
+LONG_TEST = "tests/stewardship/test_long.py"
+
+
+def write_long_step(root, text="", condition=paths.LONG_STEP):
+    """Give ``root`` a compose-core job whose one long step runs a test."""
+    workflow = root / paths.WORKFLOW
+    workflow.parent.mkdir(parents=True, exist_ok=True)
+    step = {"if": f"needs.decide.{condition} != 'two'", "run": f"pytest {LONG_TEST}"}
+    jobs = {paths.COMPOSE_JOB: {"steps": [step]}}
+    workflow.write_text(yaml.safe_dump({"jobs": jobs}))
+    test = root / LONG_TEST
+    test.parent.mkdir(parents=True, exist_ok=True)
+    test.write_text(text)
+
+
+def test_long_step_files_are_what_the_two_steps_load():
+    """The two steps' own files, and the helpers of their tests (#4271)."""
+    files = paths.long_step_files(ROOT)
+    named = paths.compose_job_files(ROOT, paths.LONG_STEP)
+    assert named == {
+        "tools/ci/whole-update-test.sh",
+        *(
+            f"tests/stewardship/test_{name}.py"
+            for name in (
+                "whole_update",
+                "database_provisioning_container",
+                "database_layout",
+                "runtime_provisioning_container",
+                "runtime_ingress_container",
+                "broker_valkey_container",
+                "release_fingerprint_container",
+            )
+        ),
+    }
+    assert named <= files
+    # A test of another step, which one of these takes a fixture from.
+    assert "tests/stewardship/test_container_isolation.py" in files - named
+    # Nothing that holds every page.
+    assert "src/parishkit" not in files
+
+
+def test_long_step_files_follow_the_steps(tmp_path):
+    """A helper joins by being used; the whole package does not. No step
+    that names the decision, or an unreadable test, is a doubt."""
+    page = "src/parishkit/templates/x.html"
+    for name in (page, "tests/stewardship/helper.py", "tests/stewardship/other.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("")
+    (tmp_path / paths.SCENARIO_TEST).write_text("")
+    write_long_step(tmp_path, "from .helper import x\nSOURCE = 'src/parishkit'\n")
+    helper = "tests/stewardship/helper.py"
+    assert paths.long_step_files(tmp_path) == {LONG_TEST, helper}
+    assert paths.scenario_choice([page], tmp_path)[0] == "two"
+    assert paths.scenario_choice(["tests/stewardship/other.py"], tmp_path)[0] == "two"
+    assert paths.scenario_choice([helper], tmp_path) == (
+        "all",
+        f"the container tests load {helper}",
+    )
+    write_long_step(tmp_path, "def (\n")
+    assert paths.long_step_files(tmp_path) is None
+    write_long_step(tmp_path, condition="outputs.compose")
+    assert paths.long_step_files(tmp_path) is None
+    assert paths.scenario_choice([page], tmp_path)[0] == "all"
 
 
 def test_a_deleted_page_a_scenario_file_names_runs_all_eight(tmp_path):
     """Another deleted page or document does not (#4127)."""
+    write_long_step(tmp_path)
     test = tmp_path / paths.SCENARIO_TEST
-    test.parent.mkdir(parents=True)
     test.write_text('A = ROOT / "docs" / "a.md"\nB = "src/p/templates/b.html"\n')
     for path in ("docs/a.md", "src/p/templates/b.html"):
         assert paths.scenario_choice([path], tmp_path) == (
             "all",
-            f"the scenarios load {path}",
+            f"the container tests load {path}",
         )
     gone = ["docs/c.md", "src/p/templates/c.html"]
     assert paths.scenario_choice(gone, tmp_path)[0] == "two"
@@ -2427,8 +2582,8 @@ def test_a_new_scenario_helper_joins_by_being_used(tmp_path):
     """Imports in functions, scripts read by name and what those import are
     followed; a conftest's path lists are not, unless it loads by path. A
     file that cannot be parsed or placed leaves the set unknown."""
+    write_long_step(tmp_path)
     folder = tmp_path / "tests" / "stewardship"
-    folder.mkdir(parents=True)
     (folder / "__init__.py").write_text("")
     (folder / "other.py").write_text("")
     (folder / "deep.py").write_text("")

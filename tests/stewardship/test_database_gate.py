@@ -494,6 +494,8 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
         "CORE_RUN": "${{ needs.decide.outputs.compose }}",
         "OPERATIONAL_RUN": "${{ needs.decide.outputs.operational }}",
         "OPERATIONAL_RAN": "${{ needs.stewardship-operational.outputs.scenarios }}",
+        "CORE_STEPS": "${{ needs.stewardship-compose-core.outputs.long_steps }}",
+        "SCENARIOS": "${{ needs.decide.outputs.operational_scenarios }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
@@ -690,6 +692,33 @@ def core_step():
         if item.get("name") == CORE_STEP
     )
     return step
+
+
+def test_only_the_two_long_steps_follow_the_decision():
+    """compose-core leaves out its whole update and its runtime and
+    provisioning tests for a pull request decided "two" alone (#4271).
+
+    Every other step always runs. The job reports how the two really ended,
+    from which the gate judges them, not what decide wanted.
+    """
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    job = jobs["stewardship-compose-core"]
+    conditions = {step["name"]: step.get("if") for step in job["steps"]}
+    left_out = (
+        "${{ github.event_name != 'pull_request' || "
+        "needs.decide.outputs.operational_scenarios != 'two' }}"
+    )
+    names = ("Run one whole update with the real updater", CORE_STEP)
+    assert {name: text for name, text in conditions.items() if text} == dict.fromkeys(
+        names, left_out
+    )
+    ids = {step["name"]: step["id"] for step in job["steps"] if "id" in step}
+    assert tuple(ids) == names
+    assert job["outputs"] == {
+        "long_steps": " ".join(
+            f"${{{{ steps.{ids[name]}.outcome }}}}" for name in names
+        )
+    }
 
 
 def core_lanes(step):
