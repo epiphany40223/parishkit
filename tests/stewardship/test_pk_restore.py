@@ -2434,6 +2434,8 @@ def new(host, *extra, mode="run", typed=UUID, **fake):
     return restore(
         host,
         "--replacement",
+        "--project",
+        "stewardship",
         "--manifest-digest",
         sha256(host["manifest"]),
         *extra,
@@ -2452,19 +2454,48 @@ def changed(host, calls):
 
 
 @pytest.mark.parametrize(
-    "extra",
+    ("extra", "message"),
     [
-        ("--replacement",),
-        ("--drill",),
-        ("--manifest-digest", "0" * 64),
-        ("--replacement", "--manifest-digest", "not-hex"),
+        (("--replacement",), "needs --manifest-digest"),
+        (("--drill",), "needs --manifest-digest"),
+        (("--manifest-digest", "0" * 64), "only for --replacement"),
+        (
+            ("--replacement", "--manifest-digest", "not-hex"),
+            "needs --manifest-digest",
+        ),
     ],
 )
-def test_replacement_usage_errors_run_nothing(host, extra):
+def test_replacement_usage_errors_run_nothing(host, extra, message):
     """--replacement needs a digest; the digest is only for --replacement."""
-    result, calls = restore(host, *extra)
+    result, calls = restore(host, "--project", "stewardship", *extra)
     assert result.returncode == 2, output(result)
+    assert message in output(result)
     assert calls == []
+
+
+@pytest.mark.parametrize("mode", ["plan", "run"])
+@pytest.mark.parametrize("option", ["--replacement", "--drill"])
+def test_a_new_host_must_be_told_the_project(new_host, mode, option):
+    """Without --project it refuses before it reads or changes anything (#4254).
+
+    The set's files are gone, so a refusal that names the project proves that
+    none of them was looked at first.
+    """
+    digest = sha256(new_host["manifest"])
+    for name in ("manifest", "files"):
+        new_host[name].unlink()
+    result, calls = restore(new_host, option, "--manifest-digest", digest, mode=mode)
+    assert result.returncode == 2, output(result)
+    for text in (
+        "need --project",
+        "parishkit-stewardship if the installer made the site",
+        "stewardship if it was set up by hand",
+        "the operators' notes",
+        "/etc/cron.d",
+    ):
+        assert text in output(result)
+    assert calls == []
+    assert not new_host["root"].exists()
 
 
 def test_the_local_environment_has_no_replacement(host):
@@ -2547,9 +2578,7 @@ def test_a_replacement_prepares_the_host_and_creates_the_roles(new_host):
 
 def test_an_unrecorded_digest_goes_ahead_and_says_so(new_host):
     """Without the printed digest nothing proves the set's origin."""
-    result, _ = restore(
-        new_host, "--replacement", "--manifest-digest", "unrecorded", mode="run"
-    )
+    result, _ = new(new_host, "--manifest-digest", "unrecorded")
     assert result.returncode == 0, output(result)
     assert "nothing proves where set" in output(result)
 
@@ -2604,9 +2633,7 @@ def test_every_replacement_guard_refuses_before_anything_changes(
 
 def test_a_wrong_manifest_digest_refuses(new_host):
     """The manifest must be the one the backup printed."""
-    result, calls = restore(
-        new_host, "--replacement", "--manifest-digest", "0" * 64, mode="run"
-    )
+    result, calls = new(new_host, "--manifest-digest", "0" * 64)
     assert result.returncode == 1, output(result)
     assert "not the manifest the backup recorded" in output(result)
     assert not changed(new_host, calls)
@@ -2775,6 +2802,8 @@ def test_a_drill_against_a_live_deployment_refuses(host):
     result, calls = restore(
         host,
         "--drill",
+        "--project",
+        "stewardship",
         "--manifest-digest",
         sha256(host["manifest"]),
         PK_RESTORE_DRILL_MARKER=str(marker),
@@ -3753,6 +3782,7 @@ def dump_run(request, kind):
         return host, before_608(host) if kind == "old set" else ()
     host = request.getfixturevalue("new_host")
     options = ["--manifest-digest", sha256(host["manifest"])]
+    options += ["--project", "stewardship"]
     return host, ("--drill" if kind == "drill" else "--replacement", *options)
 
 
@@ -4002,7 +4032,8 @@ def test_the_dump_is_never_written_through_a_swapped_folder(request, kind):
 
 def test_a_new_hosts_question_comes_after_the_dump_copy_is_gone(new_host):
     """A person may take any time to answer, and the copy must not wait."""
-    options = ("--replacement", "--manifest-digest", sha256(new_host["manifest"]))
+    options = ("--replacement", "--project", "stewardship")
+    options += ("--manifest-digest", sha256(new_host["manifest"]))
     process = subprocess.Popen(
         ["bash", str(SCRIPT), "run", *arguments(new_host, *options)],
         stdin=subprocess.PIPE,

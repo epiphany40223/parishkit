@@ -21,9 +21,15 @@ script, for example:
 # ~/.config/parishkit/stewardship-ops.env (not in git)
 export STEWARDSHIP_HOST=HOST          # ssh destination
 export STEWARDSHIP_UUID=UUID          # deployment UUID (the upgrade script)
+export STEWARDSHIP_PROJECT=PROJECT    # the Compose project
 export STEWARDSHIP_TIMEZONE=ZONE      # optional: times in the parish's zone
 export STEWARDSHIP_DOCKER='sudo -n docker'  # only where Docker needs sudo
 ```
+
+The deployment runbook says
+[how to find `PROJECT`](stewardship-deployment-runbook.md#commands-and-generated-paths):
+without the setting the scripts take `stewardship`, which a site that the
+installer made does not have.
 
 `predeploy-check.sh`, `send-monitor.sh` and `send-report.sh` run psql in
 the deployment's database container over ssh, as the backup runbook's
@@ -64,11 +70,15 @@ which must print `ok`.
 
 No other script reads that setting. `pk-admin`, `pk-inspect` and
 `pk-restore` run on the server itself and call `docker` as whoever runs
-them: start `pk-restore` with `sudo`, as the backup runbook does, which also
-says [how to get it](stewardship-backup-runbook.md#getting-pk-restore) without
-a checkout; `pk-inspect` may be started with `sudo` too; `pk-admin` keeps its
-session files under your own login, so that login needs Docker without
-`sudo`. The upgrade script has its own setting,
+them. Start all three as root, `pk-inspect` and `pk-admin` in a root shell
+(`sudo -i`), since `sudo` drops their settings. Without a checkout,
+[get `pk-restore`](stewardship-backup-runbook.md#getting-pk-restore) as the
+backup runbook says. The same commands fetch `pk-inspect` and `pk-admin`, with
+that name in place of `pk-restore`: each is one file that needs no other. Run
+them in the root shell, so that the file lies in root's home, and leave out the
+last command, which is `pk-restore`'s own.
+
+The upgrade script has its own setting,
 [`STEWARDSHIP_HOST_SUDO`](stewardship-deployment-runbook.md#scripted-upgrade),
 since it runs its whole host half through `sudo`, and
 `tools/stewardship-dev-deploy.sh` has none: its login must be able to use
@@ -334,9 +344,7 @@ by itself.
   generic `pages`, `get`, `post` and `help`, which read any Admin page
   automation does not exclude or submit a form it offers. It sends every
   host file a command names (`--from`, uploads, `--secret`) itself and
-  writes `--out` files owner-only. The per-page commands it still runs
-  are deprecated and go with
-  [#2780](https://github.com/epiphany40223/parishkit/issues/2780).
+  writes `--out` files owner-only.
   Unlike the scripts above it is POSIX `sh` and needs nothing on the host
   beyond Docker, `openssl` and the standard tools. See the
   [Admin automation guide](stewardship-admin-automation.md).

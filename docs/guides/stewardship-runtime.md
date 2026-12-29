@@ -268,7 +268,7 @@ Readiness and metrics observations have short caches and bounded response waits;
 a hung dependency cannot spawn unlimited monitoring threads. Their two possible
 SQL observation connections per web process, plus the independent periodic
 authentication observer, are included in the web login's connection limit.
-Every login's limit, added up, is the deployment's connection total: 90 by
+Every login's limit, added up, is the deployment's connection total: 92 by
 default ([database connection limits](../specs/stewardship/operations/spec.md#database-connection-limits)).
 Mail-dispatch reserves its own execution/renewal
 connections and receives only its individual SQL/Valkey

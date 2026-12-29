@@ -3521,6 +3521,10 @@ carries the drill marker for its own name and is not the public origin's
 host, it starts `web` alone with no route out, so a drill restore of a
 Production set can send nothing (see the runbook's
 [Scripted replacement and drill restore](../../../guides/stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)).
+Both refuse without `--project`, before anything is read: a new host has
+nothing to check the Compose project's name against, and a site may have either
+of two usual names
+([#4254](https://github.com/epiphany40223/parishkit/issues/4254)).
 
 Neither mode takes a server that has lost only its database: the first asks
 that database, and `--replacement` finds the rest of the deployment. When
