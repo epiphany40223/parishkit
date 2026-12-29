@@ -122,6 +122,31 @@ def test_recipients_in_short():
 
 
 @pytest.mark.parametrize(
+    ("groups", "staff", "words"),
+    [
+        (["staff"], False, "All Staff (0 people now)"),
+        (["staff"], True, "All Staff"),
+        (["staff", "administrators"], False, "All Staff (0 people now) and 1 other"),
+        # One the short form leaves to the others is still named.
+        (
+            ["administrators", "staff"],
+            False,
+            "All Administrators and 1 other (All Staff: 0 people now)",
+        ),
+        (["administrators", "staff"], True, "All Administrators and 1 other"),
+    ],
+)
+def test_a_group_nobody_is_in_says_so(groups, staff, words):
+    """All Staff is Staff who aren't Administrators, so it can be empty (#4227)."""
+    rules = [("a", "admin@example.org", ["administrator", "staff"])]
+    if staff:
+        rules.append(("s", "staff@example.org", ["staff"]))
+    values = report(recipients=[{"group": group} for group in groups])
+    empty = rows.empty_groups(values, rules)
+    assert str(rows.recipients_short(values, {}, empty)) == words
+
+
+@pytest.mark.parametrize(
     ("phase", "task", "skipped", "messages", "result"),
     [
         ("inputs", "running", False, [], rows.IN_PROGRESS),

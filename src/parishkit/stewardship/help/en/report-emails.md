@@ -40,6 +40,9 @@ a report:
 - Send a test to me sends one copy, as it would be sent now, only to you (in
   Testing, to the Testing recipient). It isn't a send of the report.
 
+The list says “0 people now” when nobody is in one of a report's groups. All
+Staff leaves out everyone who is an Administrator.
+
 A report goes to an outside address until you take that address off, even if
 its owner becomes a Ministry leader.
 
