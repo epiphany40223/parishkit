@@ -72,7 +72,9 @@ details and the notes on each request's own page, so keep it private.
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
-   day before it.
+   day before it. In a downloaded file, go by “Ministry to enter”: after an Edit,
+   “Ministry” is still the one the Family chose. Where it is blank, there is
+   nothing to type, and “Stage” says why.
 3. Choose **Entered by hand** on its row. It takes no note.
 
 If your memberships end each year, give a join the new end date, the one you use

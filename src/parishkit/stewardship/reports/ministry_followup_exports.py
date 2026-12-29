@@ -29,7 +29,6 @@ values, filters or search text.
 """
 
 import io
-import json
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
@@ -48,7 +47,7 @@ from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.observability import Event, emit_failure
-from parishkit.stewardship.pipeline import Stage
+from parishkit.stewardship.pipeline import TERMS, Stage
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import (
     snapshot_family_names,
@@ -71,10 +70,12 @@ from parishkit.stewardship.web.exports import (
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import Refusal
 from parishkit.stewardship.web.responses import campaign_response
+from parishkit.stewardship.web.review_worklist import NOT_SEEN
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from . import testing_files
 from .export_views import SAFE_FAILURES
+from .file_filters import filter_line
 from .information_rendering import render_information
 from .ministries import reads_every_ministry
 from .ministry_contacts import current_ministry, request_contacts, scoped
@@ -89,11 +90,13 @@ from .ministry_followup import (
 from .ministry_followup_views import _error, _page_name, _principal
 from .ministry_worklist import (
     WorklistQuery,
+    asked_again,
     chosen,
     is_leader,
     place,
     read_rows,
     reviewer_value,
+    state_lines,
 )
 from .pdf_design import FORMAT_LABEL
 from .read_admission import admit_report_read
@@ -118,12 +121,15 @@ TITLE = "Ministry follow-up requests"
 # file leaves the Family and the marks blank, as their page shows neither.
 # Notes holds what the request's own page shows its reader (``request_notes``,
 # #4244): once the site is gone, no other file has them.
+# Ministry to enter stands before Ministry, the Family's own wish, which an Edit
+# leaves as it was: whoever types from a file must not enter that one (#4277).
 HEADINGS = (
     "Member",
     "Member DUID",
     "ParishSoft status",
     "Family",
     "Family DUID",
+    "Ministry to enter",
     "Ministry",
     "Request",
     "Stage",
@@ -140,6 +146,19 @@ HEADINGS = (
     "Gender",
     "Age",
     "Current Ministry role",
+)
+# The PDF's card for one request, as a pledge's: what Staff type into ParishSoft
+# comes first and together, then the Family's own wish and its review, and the
+# contact details last. No heading stands between them as on a pledge: on most cards
+# the two Ministries are the same, and it would take a third card off each page.
+CARD_LINES = (
+    ("Ministry to enter", "Request"),
+    ("Family", "Family DUID", "Current Ministry role", "ParishSoft status"),
+    ("Ministry", "Reviewer's value", "Last contact"),
+    ("Stage", "Decision"),
+    ("Entered by", "Entered at"),
+    ("Replaced by a later response", "Notes"),
+    ("Email", "Phones", "Known primary Family address", "Gender", "Age"),
 )
 # A spreadsheet cell holds 32,767 characters and drops the rest unsaid. One
 # note has 5,000 at most, so the newest always fit.
@@ -163,7 +182,7 @@ LEADER_LEAVES_OUT = frozenset(
         "Display time zone",
         "Age reference date",
         "Matching results",
-        "Filters and sort",
+        "Filters",
         "Privacy",
         "Contacts",
         "Addresses",
@@ -293,6 +312,44 @@ def _decision(row):
     return UNDECIDED if row["placement"].stage is Stage.TO_REVIEW else ""
 
 
+def ministry_to_enter(row):
+    """The Ministry to type into ParishSoft: an Edit's, else the Family's.
+
+    Blank, and so no line on a card, where nothing is to be typed: a name here reads
+    as an order. The Stage cell says why, such as that ParishSoft already holds the
+    request. One entered that a refresh didn't find there is to be typed again.
+    """
+    waiting = row["placement"].stage is Stage.TO_ENTER_BY_HAND
+    if not (waiting or row.get("not_seen")) or row.get("already_held"):
+        return ""
+    return row.get("reviewed_ministry_name") or row["ministry_name"]
+
+
+def stage_cell(row, lines=()):
+    """The Stage with the Not seen flag, then the page's ``lines`` about the row's
+    state (``ministry_worklist.state_lines``)."""
+    label = row["stage_label"]
+    if row.get("not_seen"):
+        label = f"{label}, {TERMS[NOT_SEEN]}"
+    return ". ".join((label, " ".join(lines))) if lines else label
+
+
+def filter_words(query, ministries):
+    """``query``'s filters in words, the Ministry by its name in ``ministries``."""
+    names = {str(ministry["duid"]): ministry["name"] for ministry in ministries}
+    stage = getattr(query, "stage", "")
+    if stage:
+        narrowed = query.search or query.kind != "any"
+    else:
+        # The follow-up queue's older form, which had a Status and no Stage.
+        narrowed = query.search or {query.action, query.state, query.outcome} != {"any"}
+    return filter_line(
+        stage,
+        ministry=query.ministry and names.get(query.ministry, f"DUID {query.ministry}"),
+        narrowed=bool(narrowed),
+    )
+
+
 def family_keys(rows):
     """Give each follow-up row its Family DUID and Family name, in place.
 
@@ -341,6 +398,7 @@ def queue_document(
     requested_at,
     zone,
     notes=None,
+    states=None,
     roster=False,
     lean=False,
     testing=False,
@@ -349,7 +407,8 @@ def queue_document(
 
     ``result`` is the queue's whole filtered selection (``followup_page``),
     ``contacts`` the details by request id (``request_contacts``),
-    ``notes`` the Notes cells by request id (``notes_cell``) and
+    ``notes`` the Notes cells by request id (``notes_cell``), ``states`` the
+    lines beside each Stage by request id (``state_lines``) and
     ``zone`` the chosen display ``ZoneInfo``. ``roster`` fills the
     roster-entry columns (Staff and Administrators; the rows then carry
     their Family keys, ``family_keys``). ``lean`` is a Ministry leader's
@@ -393,11 +452,12 @@ def queue_document(
                 row["source_mark"][0] if row.get("source_mark") else "",
                 row.get("family_name", "") if roster else "",
                 str(row["family_duid"]) if roster and row.get("family_duid") else "",
+                ministry_to_enter(row),
                 row["ministry_name"],
                 request,
                 # The review pipeline's words (#1684), as the worklist shows
                 # them to this reader.
-                row["stage_label"],
+                stage_cell(row, (states or {}).get(row["id"], ())),
                 _decision(row),
                 reviewer_value(row),
                 "Yes"
@@ -415,6 +475,7 @@ def queue_document(
     report_dates = {
         details["report_date"] for details in contacts.values() if details
     } - {None}
+    filtered = filter_words(query, result.get("ministries", ()))
     metadata = (
         ("Report", TITLE),
         ("Parish", parish_name),
@@ -428,10 +489,7 @@ def queue_document(
             else ()
         ),
         ("Matching results", f"{len(rows):,}"),
-        (
-            "Filters and sort",
-            json.dumps(query.form_values(), ensure_ascii=False, sort_keys=True),
-        ),
+        ("Filters", filtered),
         ("Privacy", PRIVACY),
         (
             "Contacts",
@@ -484,6 +542,9 @@ def queue_document(
         sheet_name="Ministry requests",
         format_note=FORMAT_LABEL not in leaves_out,
         header_rows=testing_files.details(testing),
+        card_lines=CARD_LINES,
+        # Under every page's title, so that one page of a pile says it too.
+        frame_details=() if "Filters" in leaves_out else (filtered,),
     )
 
 
@@ -613,8 +674,18 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
     )
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
+    asked = asked_again(result["rows"])
     with dates.using(parish.date_format):
         notes = {key: notes_cell(found, zone) for key, found in noted.items()}
+
+        def day(when):
+            """A time's date, as the notes give theirs."""
+            return dates.format_date(when.astimezone(zone).date(), compact=True)
+
+        states = {
+            row["id"]: state_lines(row, asked.get(str(row["id"])), day)
+            for row in result["rows"]
+        }
     document = queue_document(
         result,
         contacts,
@@ -624,6 +695,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         requested_at=dates.download_instant(database_now()),
         zone=zone,
         notes=notes,
+        states=states,
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,

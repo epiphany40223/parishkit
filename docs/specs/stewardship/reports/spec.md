@@ -221,7 +221,8 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
 - The first card, "About this report", shows counts and amounts as large
   tiles, then the remaining details. It leaves out what the page frame
   already states (parish, campaign, capture time, privacy and Testing-mode
-  lines). Filters and sort read as words ("Search: none · Sort: newest").
+  lines, and the [part of the list](#file-design) that the
+  file holds). Filters and sort read as words ("Search: none · Sort: newest").
   The note on escaped characters appears only when the file contains one.
 - Each record card is titled "Name (DUID N)" ("Name (New Member)" for a
   Member added on the form), with its disposition, state or status in a
@@ -230,7 +231,8 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   is never empty: a record whose name is blank is titled by its DUID, or by the
   next name it has.
 - A card's fields keep the columns' order, except where a report's own section
-  gives another ([Pledges](#pledges), Census changes).
+  gives another ([Pledges](#pledges), Census changes,
+  [Ministry requests](../admin-portal/spec.md#follow-up-workflows)).
 - The report card leaves out the digest-resolution note and the display
   and date-filter time zones (the page frame names the display time zone).
 - Blank fields are left out.
@@ -273,6 +275,17 @@ states the same time; System logs, which has no PDF, also states its
 download time. The
 [past-campaign archive workbook](../campaign-history/spec.md#archive-workbook-format) is not a
 report download and is not covered.
+
+**Which part of a list a file holds** ([#4277](https://github.com/epiphany40223/parishkit/issues/4277)).
+Ministry requests, Census changes and Pledges say it on every PDF page, under the title,
+and on the XLSX's "Report information" sheet, as Filters: "Stage: To enter by hand.
+Ministry: Choir." So whoever shares the work out, or types from a pile of pages, can
+tell one list from another. Only the Stage and, on Ministry requests, the Ministry are
+named, the Ministry by its name. A search text never is, because it may name a Family.
+With a search or another filter on, the line adds "A search or another filter shortens
+this list too.", so a part is never taken for the whole. The CSV is the table alone,
+and a [Ministry leader's file](#a-ministry-leaders-downloads) leaves the line out. One
+function words it (`reports/file_filters.py`).
 
 A report whose page has the
 [Families counted](../ui-conventions/spec.md#population-of-report-figures)
@@ -3593,7 +3606,7 @@ what a leader needs (Administrator decision, 2026-11-09,
 and columns are the ones
 [follow-up workflows](../admin-portal/spec.md#follow-up-workflows) lists,
 but its report details leave out the display time zone, the age reference
-date, the matching results count, the filters and sort, the privacy line,
+date, the matching results count, the filters, the privacy line,
 the contacts and addresses notes and the note on escaped characters
 (Text representation). What remains is the report, parish, campaign,
 ParishSoft data time and request time, with Request history when the file
@@ -3823,8 +3836,9 @@ the PDF's page frame states: parish, campaign, "ParishSoft data as of" with
 the time of the data that ParishSoft now comes from
 ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)), download time
 and zone, the number of changes and the privacy line
-([#926](https://github.com/epiphany40223/parishkit/issues/926)); like the
-PDF, it does not list the filters.
+([#926](https://github.com/epiphany40223/parishkit/issues/926)), and, as the PDF
+does under its title,
+[which part of the list](#file-design) the file holds.
 The files' columns are: Family, ParishSoft status (the page's
 [Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
 badge in a column of its own, with Family blank, for a Family the data no
@@ -3839,15 +3853,31 @@ a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
 until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
-How it reaches ParishSoft, Stage (the page's stage word, then that value's
-note), Submitted, then Recorded by,
+How it reaches ParishSoft, Stage (the page's stage word, with "Not seen in
+ParishSoft" where the page has that flag, then the page's lines: that value's
+note, "ParishSoft already holds this value." and "ParishSoft now matches the
+Family's answer."), Submitted, then Recorded by,
 Recorded at and Note, the latest review or mark
 ([#932](https://github.com/epiphany40223/parishkit/issues/932),
 [#528](https://github.com/epiphany40223/parishkit/issues/528)). Until
 [#1683](https://github.com/epiphany40223/parishkit/issues/1683) the Stage and
 Reviewer's value columns were Status (with the words *To do*, *Published*
 and so on) and Edited value; a spreadsheet that reads them by heading needs
-updating. The page's Actions column has no file column. The downloads move to
+updating. The page's Actions column has no file column.
+
+A blank Family's answer is written "(blank)", as on the page
+([#4277](https://github.com/epiphany40223/parishkit/issues/4277)): an empty cell, or a
+card without the line, reads as nothing to do. Where someone has to type the change
+(To enter by hand, Entered incorrectly, or Not seen in ParishSoft) and no Reviewer's
+value stands in for the answer, it says "(blank): remove it in ParishSoft" if
+ParishSoft has a value, or, where its value now isn't known, had one before the
+answer or was given one that the Family then took back. Where nobody could ever read
+the value, it says "(blank): remove any value in ParishSoft". A value the Family never
+had stays at "(blank)". A birth date that the Family doesn't know follows the same rule
+with "Unknown" in place of "(blank)", since nobody can type that word into a date. A
+change the parish added has no Family's answer, so its cell stays empty.
+
+The downloads move to
 the shared export component with
 [#1687](https://github.com/epiphany40223/parishkit/issues/1687).
 
@@ -5047,8 +5077,9 @@ section is the page.
   Note (#2177 added the two share-method columns). Money keeps
   its cents. In the XLSX the four amounts are number cells, blank where there is no
   amount; a Family that cannot contribute has those words in Annual pledge. Its
-  "Report information" sheet states what the PDF's page frame does, with the time
-  zone of its times
+  "Report information" sheet states what the PDF's page frame does,
+  [which part of the list](#file-design) the file holds
+  included, with the time zone of its times
   ([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). The three
   "to enter" columns are filled only for To enter by hand, Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
   nothing is to be entered. ParishSoft annual pledge is the latest refresh

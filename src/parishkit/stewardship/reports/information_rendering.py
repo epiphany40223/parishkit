@@ -240,7 +240,8 @@ def information_records(document):
     A field/value card avoids compressing many columns into unreadable
     widths. A card shows the same columns as the CSV and XLSX, leaving out
     only blank fields (``pdf_design.row_records``). A document's
-    ``card_title`` is the name column its cards are titled by.
+    ``card_title`` is the name column its cards are titled by and ``card_lines``
+    their fields' order where it isn't the columns'.
     """
     from .pdf_design import CardLayout, report_record, row_records
 
@@ -255,7 +256,10 @@ def information_records(document):
         row_records(
             document.headings,
             document.rows,
-            CardLayout(title=getattr(document, "card_title", "")),
+            CardLayout(
+                title=getattr(document, "card_title", ""),
+                lines=getattr(document, "card_lines", ()),
+            ),
         ),
     )
 
@@ -266,7 +270,8 @@ def information_pdf(document, output):
     Count without retaining wrapped lines, then stream one bounded page at a
     time; both passes lay out the same detached document identically. A
     document's ``frame_details`` are the lines under every page's title
-    (Financial stewardship's Families counted, R59 on #2324).
+    (Financial stewardship's Families counted, R59 on #2324; Ministry requests'
+    filters, #4277).
     """
     from .pdf_design import PdfFrame, write_records
 

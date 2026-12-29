@@ -585,11 +585,9 @@ def test_a_resubmitted_family_keeps_its_resolved_change_on_the_list(
         {"format": "csv", "timezone": "UTC", "stage": "to_enter_by_hand"},
     )
     (line,) = lines(body)
-    assert (line["Ministry"], line["Request"], line["Stage"]) == (
-        "Food pantry",
-        "Join",
-        "To enter by hand",
-    )
+    assert (line["Ministry"], line["Request"]) == ("Food pantry", "Join")
+    # The file says so too (#4277).
+    assert line["Stage"].startswith("To enter by hand. Family asked again ")
 
 
 def test_staff_tick_a_leave_but_not_a_source_resolved_request(response_service):

@@ -194,7 +194,7 @@ def test_a_leaders_export_is_the_queue_view_in_their_scope(response_service, goo
         assert response.status_code == 200 and table(body) == []
         response, body = export(browser, format="xlsx", state="any")
         sheet = load_workbook(io.BytesIO(body))["Ministry requests"]
-        assert sheet["A1"].value == "Member" and sheet["F2"].value == "Food pantry"
+        assert sheet["A1"].value == "Member" and sheet["G2"].value == "Food pantry"
         response, body = export(browser, format="pdf", state="any")
         assert response.status_code == 200 and body.startswith(b"%PDF-")
         # Without a format it is XLSX, as every other page download is (#3780).
@@ -244,7 +244,7 @@ AUDIT_DETAILS = {
     "Display time zone",
     "Age reference date",
     "Matching results",
-    "Filters and sort",
+    "Filters",
     "Privacy",
     "Contacts",
     "Addresses",
@@ -306,7 +306,11 @@ def test_a_leaders_every_stage_download_is_lean_and_in_scope(
         fmt, document = rendered[-1]
         assert fmt == "pdf" and [label for label, _ in document.metadata] == lean
         assert document.format_note is False
-        assert {line[5] for line in document.rows} == {"Food pantry", "Choir"}
+        ministry_at = document.headings.index("Ministry")
+        assert {line[ministry_at] for line in document.rows} == {
+            "Food pantry",
+            "Choir",
+        }
         # The leader of Food pantry alone: nothing of Choir's.
         rows, details = workbook(every_stage(pantry, format="xlsx")[1])
         assert [row["Ministry"] for row in rows] == ["Food pantry"]
@@ -378,6 +382,30 @@ def test_the_file_has_the_notes_that_each_readers_page_shows(response_service, g
         with CaptureQueriesContext(connection) as queries:
             found = request_notes([str(join.pk), str(leave.pk)])
         assert len(queries) == 1 and set(found) == {str(join.pk)}
+
+
+def test_a_file_orders_nothing_that_parishsoft_holds(response_service, google):
+    """An Edit into a Ministry that the Member is in already: the file has no Ministry
+    to enter and says why. It names its filters in words, not numbers (#4277)."""
+    harness = setup(response_service)
+    browser, _, _, _ = leader(harness, google, roles=("staff",))
+    join = withdraw_leave(harness)
+    decide(
+        harness, actor(harness, {"staff"}, ()), "edit", join, fields={"value": ["4"]}
+    )
+    view = {"stage": "to_enter_by_hand", "ministry": "4", "browser_timezone": "UTC"}
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = search(browser, reverse(EXPORT), view | {"format": "csv"})
+        assert response.status_code == 200
+        (row,) = table(body)
+        assert (row["Ministry to enter"], row["Ministry"]) == ("", "Food pantry")
+        assert row["Stage"] == "To enter by hand. ParishSoft already holds this value."
+        response, body = search(browser, reverse(EXPORT), view | {"format": "xlsx"})
+        assert response.status_code == 200
+        details = load_workbook(io.BytesIO(body))["Report information"]
+        assert dict(details.iter_rows(values_only=True))["Filters"] == (
+            "Stage: To enter by hand. Ministry: Choir."
+        )
 
 
 def every_csv(browser):

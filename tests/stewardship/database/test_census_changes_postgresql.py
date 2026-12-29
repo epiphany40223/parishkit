@@ -242,11 +242,13 @@ def test_native_page_and_downloads(response_service, google, settings):
             "ParishSoft data as of",
             "Downloaded at",
             "Display time zone",
+            "Filters",
             "Changes in this file",
             "Privacy",
         ]
         values = dict(information)
         assert values["Report"] == "Census changes"
+        assert values["Filters"] == "Stage: Every stage."
         assert values["Parish"] == parish_name()
         assert values["Campaign"] == harness.campaign.active_configuration.name
         assert isinstance(values["Downloaded at"], datetime)

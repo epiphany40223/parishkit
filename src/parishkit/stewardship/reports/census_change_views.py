@@ -93,6 +93,7 @@ from .census_changes import (
     census_csv,
     census_pdf,
     census_xlsx,
+    filter_words,
 )
 from .census_worklist import LINK_DEFAULTS, CensusDecisions, add_fields, worklist_page
 from .export_services import admit_campaign
@@ -599,14 +600,16 @@ def export_file_name(fmt, now, *, testing=False):
     )
 
 
-def export_body(campaign_id, result, fmt, zone, *, data_as_of=None, testing=False):
+def export_body(
+    campaign_id, result, fmt, zone, *, data_as_of=None, filters="", testing=False
+):
     """The filtered list as the chosen file's bytes, times in ``zone``.
 
     The page's download renders its CSV, XLSX and PDF here alone, so the
     three cannot drift. The PDF's page
     frame and the XLSX's "Report information" sheet (#926) also name the
     parish, campaign, download time and the time of the ParishSoft data,
-    ``data_as_of``; the PDF dates itself in the
+    ``data_as_of``, and the ``filters`` in words; the PDF dates itself in the
     parish's date format, lent explicitly so the file never depends on the
     request's date middleware (as the response lists' downloads do). The
     CSV is only the table, so it reads none of them. Every format marks
@@ -631,6 +634,7 @@ def export_body(campaign_id, result, fmt, zone, *, data_as_of=None, testing=Fals
         # Truncated so Downloaded at keeps Created's second (#2453).
         "as_of": dates.download_instant(database_now()),
         "data_as_of": data_as_of,
+        "filters": filters,
         "testing": testing,
     }
     if fmt == "xlsx":
@@ -653,6 +657,7 @@ def export(request, campaign_id):
             extra["format"],
             extra["zone"],
             data_as_of=extra["data_as_of"],
+            filters=filter_words(query),
             testing=testing_files.is_testing(extra["scope"]),
         )
 

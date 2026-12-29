@@ -73,7 +73,9 @@ While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
 ## Enter changes by hand {#enter}
 
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
-2. Type the value into ParishSoft. If the Family removed it, remove it there.
+2. Type the value into ParishSoft. If the Family removed it, or answered Unknown
+   for a birth date, remove it there: a downloaded list says “remove it in
+   ParishSoft”.
    Put a semicolon between several email addresses.
 3. Choose **Entered by hand** on its row.
 
@@ -93,7 +95,8 @@ a ParishSoft refresh. If the Family then removes the one it added, that person's
 Ministry requests at To review and To enter by hand are withdrawn.
 
 For a New Member, type the ParishSoft Member DUID as you mark it, or add it
-later on the same row. A refresh can check the person only if you do. It finds
+later on the same row. A refresh can check the person only if you do, so mark New
+Members one by one: several marked together get no DUID. A refresh finds
 [their Ministry requests](help:ministry-requests#enter) by the same DUID.
 
 Check a New Member's name, birth date and contact details as you type them.

@@ -13902,7 +13902,7 @@ No line says how many requests the file holds
 hidden filters follow an in-place Apply, sort or page change. The rows are the follow-up selection's
 own, so a Ministry leader gets only the Ministries they lead, exactly as on
 the worklist. The file's columns are Member, Member DUID, ParishSoft status,
-Family, Family DUID, Ministry, Request, Stage, Decision (with a Ministry
+Family, Family DUID, Ministry to enter, Ministry, Request, Stage, Decision (with a Ministry
 request's outcome, "Ignored: Stayed in the Ministry"; "To review" for a
 request nobody has decided yet, the Stage's own words, in every format and
 for every role:
@@ -13917,7 +13917,28 @@ page's contact details (Email, Phones, Known primary Family address, Gender,
 Age, Current Ministry role; blank where a detail does not apply to the
 request's kind). A Ministry leader's file says Accepted (or Accepted
 (edited), or Added by the parish) where Staff's says To enter by hand or
-Entered by hand, as on the page. Notes
+Entered by hand, as on the page.
+
+Ministry to enter ([#4277](https://github.com/epiphany40223/parishkit/issues/4277)) is
+the Ministry in force, an Edit's or else the Family's own, for a request that someone
+still has to type: at To enter by hand, or Not seen in ParishSoft. Ministry stays the
+Family's wish, which on an edited request is the wrong one to type, and the Ministry
+filter goes by the one in force. At every other stage, and where ParishSoft already
+holds the request, it is blank, and a PDF card has no such line, because a name there
+reads as an order; the Stage cell gives the reason. A card opens with it and Request,
+then the Family and the current
+role; the Family's Ministry, the review, the notes and the contact details follow. The
+card has no heading between them, as a pledge's has: on most cards the two
+Ministries are the same, and the heading would take a third card off each page.
+
+The Stage cell adds "Not seen in ParishSoft" where the page has that flag, and then what
+the page says of the request's state: "Removed from this campaign" with the Ministry's
+name, "ParishSoft already holds this value.", "ParishSoft now matches the Family's
+answer.", and "Family asked again", "Family unticked", "Family chose to continue" or
+"Family removed this New Member" with its date. So nobody types what ParishSoft
+already has. As on the page, a request in History has only the first of these.
+
+Notes
 ([#4244](https://github.com/epiphany40223/parishkit/issues/4244)) holds every
 note that the request's own page shows this reader, a contact attempt's
 included, the last recorded first, as on the page (a contact attempt has its own
@@ -13931,8 +13952,9 @@ has no Submitted column (Administrator decision, 2026-10-13, on
 page still shows when a request was submitted. Its Report information sheet
 and PDF card
 hold the parish, campaign, data date, request time, display time zone, age
-reference date, count, filters and the privacy line, the retired export's
-sensitivity notice. A Ministry leader's file leaves most of them out, the
+reference date, count, [filters](../reports/spec.md#file-design)
+(under every page's title in the PDF, not on the card) and the privacy line, the
+retired export's sensitivity notice. A Ministry leader's file leaves most of them out, the
 privacy line and time zone included, and is also My review work's download
 of every stage ([#2406](https://github.com/epiphany40223/parishkit/issues/2406);
 [a Ministry leader's downloads](../reports/spec.md#a-ministry-leaders-downloads)).

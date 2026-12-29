@@ -31,6 +31,7 @@ from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.pipeline import (
     TERMINAL_STAGES,
+    TERMS,
     Decision,
     Placement,
     Stage,
@@ -85,10 +86,15 @@ from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell, csv_writer
-from parishkit.stewardship.web.review_worklist import NOT_SEEN
+from parishkit.stewardship.web.review_worklist import (
+    ALREADY_HELD,
+    NOT_SEEN,
+    NOW_MATCHES,
+)
 
 from . import testing_files
 from .file_data_age import data_details, data_lines
+from .file_filters import filter_line
 from .response_metrics import answers_read
 
 # Plain labels for "What changed", from the census forms' own field labels.
@@ -179,6 +185,13 @@ REQUESTS_SET_ASIDE = (
 )
 # The Family's answer on a New Member the Family took back.
 REMOVED_BY_FAMILY = "Removed by the Family"
+# A Family's answer that is blank, as a file words it (#4277): someone typing from
+# the file would take an empty cell, or a card without the line, for nothing to do.
+BLANK = "(blank)"
+# What follows it, or a birth date's Unknown, where someone has a value to remove.
+REMOVE = "remove it in ParishSoft"
+# The same where nobody could read whether ParishSoft has a value.
+REMOVE_ANY = "remove any value in ParishSoft"
 # What such a change is called wherever it is named, so that no row, dialog or
 # Timeline line about it reads as the report itself ("Accepted: Deceased").
 REPORT_TAKEN_BACK = "{} (taken back by the Family)"
@@ -1216,6 +1229,8 @@ def already_held(row, stage):
     return stage in BEFORE_STEP and _holds(row, carried)
 
 
+# The stages at which someone still has a value to type into ParishSoft.
+TYPING = frozenset({Stage.TO_ENTER_BY_HAND, Stage.ENTERED_INCORRECTLY})
 # The stages at which a change that takes an entered value back says so. After its
 # own step the words would read as if they were about that step.
 UNENTERED = BEFORE_STEP | {Stage.CONFLICT, Stage.IGNORED}
@@ -1268,7 +1283,7 @@ def ignore_note(row):
 
 def _named(row, value):
     """A value of ``row``'s field in a sentence, where a blank needs a word."""
-    return _answer(row, value) or "(blank)"
+    return _answer(row, value) or BLANK
 
 
 def _answer(row, value):
@@ -1516,6 +1531,58 @@ def export_member_duid(row):
     return "New Member" if row["entity_kind"] == "proposed_member" else ""
 
 
+def answer_cell(row):
+    """The Family's answer as a file words it, a blank one included (#4277).
+
+    A cleared value, or a birth date answered Unknown, which nobody can type, is one
+    to remove while its row waits for someone to type it, or ParishSoft was found to
+    differ. Not where a reviewer's value is typed instead, nor where the row knows of
+    no value to remove: what ParishSoft has now, else what it had before the answer
+    or the entered value the Family took back. A change the parish added has no
+    Family's answer at all.
+    """
+    answer = row["family_answer"]
+    if row.get("added"):
+        return answer
+    if answer and not (row["field"] == "birth_date" and row["submitted_value"] is None):
+        return answer
+    answer = answer or BLANK
+    if row["admin_value_set"] or not (
+        row["placement"].stage in TYPING or row["not_seen"]
+    ):
+        return answer
+    if row["parishsoft_read"]:
+        return f"{answer}: {REMOVE}" if row["parishsoft_now"] else answer
+    if row["baseline"] or field_text(row["field"], row.get("taken_value")):
+        return f"{answer}: {REMOVE}"
+    return answer if row["baseline_available"] else f"{answer}: {REMOVE_ANY}"
+
+
+def stage_cell(row):
+    """The Stage as a file words it: with the Not seen flag, then the page's lines
+    about an entered value the Family withdrew (#3281) and about what ParishSoft
+    already holds (#4277)."""
+    label = row["stage_label"]
+    if row.get("not_seen"):
+        label = f"{label}, {TERMS[NOT_SEEN]}"
+    lines = (
+        row.get("entry_note"),
+        ALREADY_HELD if row.get("already_held") else "",
+        NOW_MATCHES if row.get("now_matches") else "",
+    )
+    return ". ".join((label, " ".join(filter(None, lines)))) if any(lines) else label
+
+
+def filter_words(query):
+    """``query``'s filters in words, for a file."""
+    stage = OPEN_CHOICE_LABEL if query.stage == OPEN_CHOICE else query.stage
+    narrowed = (
+        # Without a Stage, an older form's status filter chose the rows.
+        not query.stage or query.search or query.route != "any" or query.kind != "any"
+    )
+    return filter_line(stage, narrowed=bool(narrowed))
+
+
 def iso_time(moment):
     """A file's machine-readable time: ISO 8601 to the second, with offset."""
     return moment.isoformat(timespec="seconds")
@@ -1556,13 +1623,10 @@ def export_rows(result, zone, *, time_text=iso_time):
             export_member_duid(row),
             row["label"],
             row["parishsoft_now"],
-            row["family_answer"],
+            answer_cell(row),
             row["edited"],
             row["route_label"],
-            # With the line about an entered value the Family withdrew (#3281).
-            f"{row['stage_label']}. {row['entry_note']}"
-            if row.get("entry_note")
-            else row["stage_label"],
+            stage_cell(row),
             instant(row["submitted_at"]),
             # The latest Entered in ParishSoft, Ignore or Reopen (#528).
             row.get("resolution_by") or "",
@@ -1586,15 +1650,24 @@ def census_csv(result, zone, *, testing=False):
 
 
 def report_information(
-    count, zone, *, parish, campaign, as_of, data_as_of=None, testing=False
+    count,
+    zone,
+    *,
+    parish,
+    campaign,
+    as_of,
+    data_as_of=None,
+    filters="",
+    testing=False,
 ):
     """The XLSX "Report information" rows: what the PDF's page frame states.
 
     The parish and campaign, the time of the ParishSoft data ``data_as_of``
     and the download time ``as_of`` in ``zone`` (native date-time cells), the
+    filters in words (``filter_words``), the
     row count and the privacy line, labeled as
-    the Limitations download labels them (#926). Like the PDF, it does not
-    list the filters. The CSV holds only the table (#966).
+    the Limitations download labels them (#926). The CSV holds only the table
+    (#966).
     """
     return (
         ("Report", TITLE),
@@ -1603,6 +1676,7 @@ def report_information(
         *data_details(data_as_of, zone),
         ("Downloaded at", as_of.astimezone(zone)),
         ("Display time zone", zone.key),
+        *((("Filters", filters),) if filters else ()),
         ("Changes in this file", f"{count:,}"),
         ("Privacy", PRIVACY),
         *testing_files.details(testing),
@@ -1610,7 +1684,15 @@ def report_information(
 
 
 def census_xlsx(
-    result, zone, *, parish, campaign, as_of, data_as_of=None, testing=False
+    result,
+    zone,
+    *,
+    parish,
+    campaign,
+    as_of,
+    data_as_of=None,
+    filters="",
+    testing=False,
 ):
     """A sheet of the filtered rows, then report information.
 
@@ -1635,6 +1717,7 @@ def census_xlsx(
             campaign=campaign,
             as_of=as_of,
             data_as_of=data_as_of,
+            filters=filters,
             testing=testing,
         ),
         created=as_of,
@@ -1642,7 +1725,15 @@ def census_xlsx(
 
 
 def census_pdf(
-    result, zone, *, parish, campaign, as_of, data_as_of=None, testing=False
+    result,
+    zone,
+    *,
+    parish,
+    campaign,
+    as_of,
+    data_as_of=None,
+    filters="",
+    testing=False,
 ):
     """The filtered rows as one record card for each change (``pdf_design``).
 
@@ -1650,8 +1741,8 @@ def census_pdf(
     columns and values, so the three files never disagree (#966); only the
     Submitted and Recorded at times read in the parish's compact date format.
     The page frame names the parish and campaign, the download time
-    ``as_of`` in ``zone``, the row count and the ParishSoft data's time
-    ``data_as_of``; values are drawn in full. The caller lends
+    ``as_of`` in ``zone``, the row count, the ``filters`` in words and the
+    ParishSoft data's time ``data_as_of``; values are drawn in full. The caller lends
     the parish's date format (``dates.using``) for the header's times.
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
@@ -1662,7 +1753,8 @@ def census_pdf(
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(
-            f"{count:,} {'change' if count == 1 else 'changes'} in this file.",
+            f"{count:,} {'change' if count == 1 else 'changes'} in this file."
+            f" {filters}".rstrip(),
             *data_lines(data_as_of, zone),
         ),
         notice=PRIVACY,

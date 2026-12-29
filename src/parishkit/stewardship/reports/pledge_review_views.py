@@ -108,6 +108,7 @@ from parishkit.stewardship.web.tables import (
 from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
+from .file_filters import filter_line
 from .financial import (
     CANNOT_GIVE,
     FREQUENCY_LABELS,
@@ -683,12 +684,12 @@ def pledges_csv(rows, zone, *, testing=False):
     return buffer.getvalue()
 
 
-def pledges_xlsx(rows, zone, *, parish, campaign, as_of, testing=False):
+def pledges_xlsx(rows, zone, *, parish, campaign, as_of, filters="", testing=False):
     """A workbook of the list, then its "Report information" sheet.
 
     Its amounts are number cells and its times date cells (#4067), whose
     time zone a cell can't hold, so the second sheet states it, with what the
-    PDF's page frame says.
+    PDF's page frame says, the ``filters`` in words among it.
     """
     # Imported here, like the other export writers, to keep web startup light.
     from .xlsx_design import table_workbook
@@ -704,6 +705,7 @@ def pledges_xlsx(rows, zone, *, parish, campaign, as_of, testing=False):
             ("Campaign", campaign),
             ("Downloaded at", as_of.astimezone(zone)),
             ("Display time zone", zone.key),
+            *((("Filters", filters),) if filters else ()),
             ("Pledges in this file", f"{len(rows):,}"),
             ("Privacy", PRIVACY),
             *testing_files.details(testing),
@@ -736,13 +738,14 @@ def card_cells(rows, lines):
     return cells
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
+def pledges_pdf(rows, zone, *, parish, campaign, as_of, filters="", testing=False):
     """The list as one record card for each pledge (``pdf_design``).
 
     A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
     columns and values (#966), with two differences: the times read in the
     parish's compact date format, which the caller lends (``dates.using``),
-    and a pledge there is no need to enter says so (``card_cells``).
+    and a pledge there is no need to enter says so (``card_cells``). Every page
+    says the ``filters`` in words under its title.
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
@@ -751,7 +754,10 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
         title="Pledges",
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(f"{count:,} {'pledge' if count == 1 else 'pledges'} in this file.",),
+        details=(
+            f"{count:,} {'pledge' if count == 1 else 'pledges'} in this file."
+            f" {filters}".rstrip(),
+        ),
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
@@ -786,13 +792,13 @@ def export_file_name(fmt, now, *, testing=False):
     )
 
 
-def export_body(campaign_id, rows, fmt, zone, *, testing=False):
+def export_body(campaign_id, rows, fmt, zone, *, filters="", testing=False):
     """The shown rows as the chosen file's bytes, times in ``zone``.
 
-    The XLSX and the PDF name the parish and campaign and state the download
-    time, the PDF in the parish's date format, lent explicitly. ``testing`` says
-    the rows are a Testing rehearsal's, which the file then says
-    (``testing_files``).
+    The XLSX and the PDF name the parish and campaign and state the ``filters``
+    in words and the download time, the PDF in the parish's date format, lent
+    explicitly. ``testing`` says the rows are a Testing rehearsal's, which the file
+    then says (``testing_files``).
     """
     if fmt == "csv":
         return pledges_csv(rows, zone, testing=testing)
@@ -808,6 +814,7 @@ def export_body(campaign_id, rows, fmt, zone, *, testing=False):
         "parish": parish.name,
         "campaign": campaign.active_configuration.name,
         "as_of": dates.download_instant(database_now()),
+        "filters": filters,
         "testing": testing,
     }
     if fmt == "xlsx":
@@ -1450,6 +1457,7 @@ def export(request, campaign_id):
             SORTING.sort_rows(at_stage(rows, stage), extra["sort"]),
             extra["format"],
             extra["zone"],
+            filters=filter_line(stage, narrowed=bool(extra["search"])),
             testing=testing_files.is_testing(extra["scope"]),
         )
 

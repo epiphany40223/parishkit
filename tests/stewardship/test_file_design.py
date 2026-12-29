@@ -192,6 +192,7 @@ def test_participation_census_and_limitations_workbooks_share_the_style():
         family_duid=10,
         who="Alex Example",
         member_duid=101,
+        field="email",
         label="Email",
         parishsoft_now="old@example.org",
         family_answer="new@example.org",
