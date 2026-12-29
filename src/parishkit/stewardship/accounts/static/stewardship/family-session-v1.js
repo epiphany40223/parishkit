@@ -10,7 +10,8 @@
  * its detail is the server's answer, or null),
  * "stewardship:family-signing-out" (from it: a sign-out is on its way)
  * and "stewardship:family-expired" (to it: the session ended; it empties
- * the form and shows the ended screen).
+ * the form and shows the ended screen; its detail is true when the server may
+ * still hold the session, so that a sign-out has to end it).
  *
  * The warning (#3086, the parishioner-portal spec) shows five minutes
  * before the nearer deadline, counting down in whole minutes; before the
@@ -31,6 +32,8 @@
   const RETRY_MS = 30 * 1000;
   const LIMIT_MS = 30 * 1000;
   const OUT_MAX = 4;
+  // How long the server keeps a session after a renewal (FAMILY_IDLE).
+  const IDLE_MS = 60 * 60 * 1000;
   // A presence beat is ended after this, so a hung one doesn't stop the next.
   const BEAT_MS = 2 * 60 * 1000;
   // The tab's clock trails the server's by the page's load time, long on a
@@ -204,9 +207,10 @@
     expired.querySelector("[data-closed-contact]").hidden = !words.hidden;
   }
 
-  function ended(cause, content = "") {
+  function ended(cause, content = "", open = false) {
     // Show ``cause``'s reason (idle, limit, closed or other) on the ended
-    // screen, then tell family-v1.js once.
+    // screen, then tell family-v1.js once, with whether the server may still
+    // hold the session ``open`` (#4242).
     if (familyFinished) return;
     if (!expired.hasAttribute("data-expired")) {
       expired.dataset.expired = "";
@@ -220,7 +224,7 @@
     expired.hidden = false;
     if (!expiryAnnounced) {
       expiryAnnounced = true;
-      document.dispatchEvent(new Event("stewardship:family-expired"));
+      document.dispatchEvent(new CustomEvent("stewardship:family-expired", {detail: open}));
     }
   }
 
@@ -290,20 +294,32 @@
   // renewed the session already, so its late answer still counts.
   const out = new Set(); // those without an answer yet, oldest first
   let waiting = null, endWait = () => {}; // the wait for the last one sent
+  // Those that may have renewed the session without this page knowing (#4242):
+  // still out or lost, with no adopted deadline that settles them. One that got
+  // an error counts as no renewal, a proxy's included; a page in view retries.
+  const unsure = new Set();
+  // When this tab last came into view. While it is hidden it retries nothing,
+  // and the Family may be working in a duplicated tab.
+  let shown = 0;
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) shown = now(); });
 
-  async function ask(signal) {
+  async function ask(one) {
     // One keepalive to its whole answer: true once its deadline is adopted.
     // A 403 ends the session, which no later answer brings back.
     const response = await fetch("/family/keepalive", {
-      method: "POST", credentials: "same-origin", cache: "no-store", signal,
+      method: "POST", credentials: "same-origin", cache: "no-store", signal: one.stop.signal,
       headers: {"X-CSRFToken": csrf.value, "Accept": "application/json"}
     });
+    if (!response.ok) unsure.delete(one);
     if (response.status === 403) refused(await answerOf(response));
     if (!response.ok) return false;
     const next = Date.parse((await response.json()).idle_deadline);
     if (!Number.isFinite(next)) return false;
     // Never earlier: an old answer can come after a newer one.
     deadline = Math.max(deadline, Math.min(next, absolute));
+    // The server renews at most once in five minutes, so this answer also
+    // settles those sent up to then.
+    unsure.forEach((other) => { if (other.sent < one.sent + KEEPALIVE_MS) unsure.delete(other); });
     return true;
   }
   function keepalive() {
@@ -321,6 +337,7 @@
     }
     const one = {sent: Date.now(), claims: activity, stop: new AbortController()};
     out.add(one);
+    unsure.add(one);
     lastAttempt = one.sent;
     let done;
     const timer = window.setTimeout(() => {
@@ -334,7 +351,7 @@
       if (!ok) retrySoon();
       return ok;
     });
-    ask(one.stop.signal).catch(() => false).then((ok) => {
+    ask(one).catch(() => false).then((ok) => {
       out.delete(one);
       if (!ok) {
         done(false);
@@ -425,7 +442,14 @@
     }
     if (remaining <= 0) {
       if (session.hasAttribute("data-family-session")) {
-        ended(limited() ? "limit" : "idle");
+        // Nothing extends the four-hour limit. The Family may be working in
+        // another tab, whose answers a sign-out would lose, if this one was
+        // hidden at the limit, also when it is only shown later. An hour after
+        // a keepalive its renewal is over (a computer that slept), so only
+        // another tab's work could still hold the session.
+        if (limited()) ended("limit");
+        else ended("idle", "", !document.hidden && shown < deadline &&
+          [...unsure].some((one) => Date.now() - one.sent < IDLE_MS));
       }
       return;
     }

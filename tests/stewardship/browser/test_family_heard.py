@@ -22,6 +22,7 @@ from .test_family_status_screens import (
     centre,
     keepalive,
     warned,
+    with_limit,
 )
 from .test_family_submit_working import (
     UNCERTAIN,
@@ -60,6 +61,11 @@ HEAR = """(region) => {
   new MutationObserver((changes) => changes.forEach((change) =>
     change.addedNodes.forEach((added) => window.heard.push(added.textContent))
   )).observe(region, {childList: true, subtree: true});
+}"""
+# Show or hide the tab, as the page sees it.
+SEEN = """(seen) => {
+  Object.defineProperty(document, "hidden", {configurable: true, get: () => !seen});
+  document.dispatchEvent(new Event("visibilitychange"));
 }"""
 LATER = {"idle_deadline": (NOW + timedelta(hours=3)).isoformat()}
 MINUTE = 60_000
@@ -295,6 +301,7 @@ def test_a_sign_out_pressed_just_before_the_end_ends_the_session(
         recorded(page, sign_outs, 1)
         assert sign_outs[0].method == "POST"
         assert sign_outs[0].headers["x-csrftoken"] == "a" * 64
+        assert sign_outs[0].headers["x-parishkit-sign-out"] == "background"
     else:
         checks[0].fulfill(status=status, body="No")
     pass_time(page, 20_000)
@@ -307,6 +314,258 @@ def test_a_sign_out_pressed_just_before_the_end_ends_the_session(
         REASONS["idle"]
     )
     assert errors == []
+
+
+ENDED = "Your session has ended"
+# A keepalive's good answer that moves nothing: the hour the page opened with.
+SAME = {"idle_deadline": (NOW + timedelta(hours=1)).isoformat()}
+
+
+def ending(page, origin, *, worked=True, lost=False, **options):
+    """Open the form with its clock paused and, if ``worked``, one piece of work
+    done. Returns its keepalives, all held, its sign-outs and script errors."""
+    checks, sign_outs, errors = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    prepare(page, origin, paused=True, **options)
+    expect(page.locator("[data-page-next]")).to_be_visible()
+
+    def end(route):
+        """Record the sign-out, then answer it, or lose it."""
+        sign_outs.append(route.request)
+        route.abort() if lost else route.fulfill(body="Signed out")
+
+    page.route("**/family/keepalive", lambda route: checks.append(route))
+    page.route("**/family/logout", end)
+    if worked:
+        page.keyboard.press("Shift")
+    return checks, sign_outs, errors
+
+
+def assert_ended(page, reason="idle"):
+    """The ended screen shows, with ``reason``."""
+    expect(page.get_by_role("heading", level=1)).to_have_text(ENDED)
+    expect(page.locator("#session-expired").get_by_role("alert")).to_contain_text(
+        REASONS[reason]
+    )
+
+
+@pytest.mark.parametrize("pressed", [False, True], ids=["by itself", "pressed"])
+def test_a_keepalive_out_at_the_end_is_followed_by_one_sign_out(
+    page, component_origin, pressed
+):
+    """#4242: the server may have renewed the session. The ended screen stays,
+    whatever comes later, and nothing renews the session after the sign-out."""
+    checks, sign_outs, errors = ending(page, component_origin, worked=not pressed)
+    # The page looks at the time every 15 seconds: now, 13 seconds before the
+    # end, and next at 2 seconds past it.
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    if pressed:
+        # Past the press guard.
+        pass_time(page, 1_000)
+        page.get_by_role("button", name="Stay signed in").click()
+    recorded(page, checks, 1)
+    assert sign_outs == []
+    pass_time(page, 16_000)
+    assert_ended(page)
+    recorded(page, sign_outs, 1)
+    assert sign_outs[0].method == "POST"
+    assert sign_outs[0].headers["x-csrftoken"] == "a" * 64
+    assert sign_outs[0].headers["x-parishkit-sign-out"] == "background"
+    checks[0].fulfill(json=LATER)
+    page.keyboard.press("Shift")
+    pass_time(page, 6 * MINUTE)
+    page.wait_for_timeout(200)
+    assert len(sign_outs) == 1 and len(checks) == 1
+    assert_ended(page)
+    expect(page.get_by_role("heading", level=1)).to_be_focused()
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "count"),
+    [
+        (lambda route: route.abort(), 1),
+        (lambda route: route.fulfill(json=SAME), 0),
+        (lambda route: route.fulfill(status=503, body="No"), 0),
+        (lambda route: route.fulfill(status=403, body="No"), 0),
+    ],
+    ids=["lost", "answered", "error", "refused"],
+)
+def test_only_a_keepalive_without_an_answer_brings_a_sign_out(
+    page, component_origin, answer, count
+):
+    """#4242: a duplicated tab shares the session, so a page that knows how its
+    keepalive ended signs nobody out; nor does a refused one (#3207). A
+    sign-out that fails too is not noticed."""
+    checks, sign_outs, errors = ending(page, component_origin, lost=True)
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    recorded(page, checks, 1)
+    # Stay signed in shares the wait, so its button tells when that is over.
+    pass_time(page, 1_000)
+    stay = page.locator("[data-session-stay]")
+    stay.click()
+    expect(stay).to_have_attribute("aria-busy", "true")
+    answer(checks[0])
+    expect(stay).not_to_have_attribute("aria-busy", "true")
+    pass_time(page, 16_000)
+    assert_ended(page)
+    recorded(page, sign_outs, count)
+    pass_time(page, MINUTE)
+    page.wait_for_timeout(200)
+    assert len(sign_outs) == count and len(checks) == 1
+    assert errors == []
+
+
+def test_an_idle_page_signs_nobody_out(page, component_origin):
+    """#4242: it sent no keepalive, or a later answer settled the one without:
+    the Family may be working in a duplicated tab."""
+    checks, sign_outs, errors = ending(page, component_origin)
+    page.clock.fast_forward(56 * MINUTE)
+    recorded(page, checks, 1)
+    # The page stops waiting after 30 seconds, so the press sends another.
+    pass_time(page, 31_000)
+    stay = page.locator("[data-session-stay]")
+    stay.click()
+    recorded(page, checks, 2)
+    checks[1].fulfill(json=SAME)
+    expect(stay).not_to_have_attribute("aria-busy", "true")
+    pass_time(page, 4 * MINUTE)
+    assert_ended(page)
+    page.wait_for_timeout(200)
+    assert sign_outs == [] and errors == []
+    # Loaded again and left alone.
+    page.reload()
+    expect(page.locator("[data-page-next]")).to_be_visible()
+    page.clock.fast_forward(61 * MINUTE)
+    assert_ended(page)
+    page.wait_for_timeout(200)
+    assert len(checks) == 2 and sign_outs == [] and errors == []
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_a_hidden_idle_page_signs_nobody_out(page, component_origin, frozen):
+    """#4242: the Family went on in a duplicated tab after this one's keepalive
+    was lost. Hidden at the limit it sends no sign-out, nor once it is shown,
+    also when the browser had frozen it, so that it finds its end only then."""
+    checks, sign_outs, errors = ending(page, component_origin)
+    page.clock.fast_forward(50 * MINUTE)
+    recorded(page, checks, 1)
+    checks[0].abort()
+    page.evaluate(SEEN, False)
+    if frozen:
+        # The time goes on, but no timer fires until the tab is shown.
+        page.evaluate(
+            "late => { const now = Date.now; Date.now = () => now() + late; }",
+            11 * MINUTE,
+        )
+        expect(page.locator("#session-expired")).to_be_hidden()
+    else:
+        page.clock.fast_forward(11 * MINUTE)
+        assert_ended(page)
+    page.evaluate(SEEN, True)
+    pass_time(page, 16_000)
+    assert_ended(page)
+    pass_time(page, MINUTE)
+    page.wait_for_timeout(200)
+    assert len(checks) == 1 and sign_outs == [] and errors == []
+
+
+def test_an_idle_page_shown_again_before_the_end_signs_out(page, component_origin):
+    """#4242: in view at the limit, it counts as any other."""
+    checks, sign_outs, errors = ending(page, component_origin)
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    recorded(page, checks, 1)
+    page.evaluate(SEEN, False)
+    pass_time(page, 5_000)
+    page.evaluate(SEEN, True)
+    pass_time(page, 11_000)
+    assert_ended(page)
+    recorded(page, sign_outs, 1)
+    assert errors == []
+
+
+@pytest.mark.parametrize(("minutes", "count"), [(25, 1), (61, 0)])
+def test_a_sleep_past_the_end_brings_a_sign_out_while_it_can_matter(
+    page, component_origin, minutes, count
+):
+    """#4242: the keepalive was out when the device slept. An hour after it the
+    renewed session is over too, and only another tab could hold one."""
+    checks, sign_outs, errors = ending(page, component_origin)
+    page.clock.fast_forward(50 * MINUTE)
+    recorded(page, checks, 1)
+    page.clock.fast_forward(minutes * MINUTE)
+    pass_time(page, 16_000)
+    assert_ended(page)
+    recorded(page, sign_outs, count)
+    page.wait_for_timeout(200)
+    assert len(sign_outs) == count and len(checks) == 1
+    assert errors == []
+
+
+def test_the_four_hour_limit_brings_no_sign_out(page, component_origin):
+    """#4242: no keepalive extends that limit."""
+    with_limit(page, component_origin, 60)
+    checks, sign_outs, errors = ending(page, component_origin)
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    recorded(page, checks, 1)
+    pass_time(page, 16_000)
+    assert_ended(page, "limit")
+    page.wait_for_timeout(200)
+    assert sign_outs == [] and errors == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "count", "title"),
+    [
+        (lambda route: route.fulfill(json={"accepted": True}), 0, "Thank you!"),
+        (lambda route: route.fulfill(status=403, json={}), 0, ENDED),
+        (lambda route: route.fulfill(status=503, json={"error": "busy"}), 1, ENDED),
+        (lambda route: route.abort(), 1, ENDED),
+    ],
+    ids=["accepted", "session refused", "not saved", "lost"],
+)
+def test_the_sign_out_waits_for_a_submit(page, component_origin, answer, count, title):
+    """#4242: beside the Submit it could get the response refused. Afterwards
+    it goes only if the Submit may have left a session."""
+    held = []
+    checks, sign_outs, errors = ending(
+        page, component_origin, submit=lambda route: held.append(route)
+    )
+    assert review(page)
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    recorded(page, checks, 1)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    recorded(page, held, 1)
+    pass_time(page, 16_000)
+    assert_ended(page)
+    page.wait_for_timeout(200)
+    assert sign_outs == []
+    answer(held[0])
+    recorded(page, sign_outs, count)
+    page.wait_for_timeout(300)
+    assert len(sign_outs) == count and errors == []
+    expect(page.get_by_role("heading", level=1)).to_have_text(title)
+
+
+@pytest.mark.parametrize(("status", "count"), [(200, 1), (403, 0)])
+def test_a_pressed_sign_out_is_the_only_one(page, component_origin, status, count):
+    """#4242: with a keepalive out as well, the sign-out's own check still
+    decides, and one sign-out goes at most."""
+    checks, sign_outs, errors = ending(page, component_origin)
+    page.clock.fast_forward(59 * MINUTE + 47_000)
+    recorded(page, checks, 1)
+    pass_time(page, 7_000)
+    page.get_by_role("button", name="Cancel and sign out").click()
+    recorded(page, checks, 2)
+    pass_time(page, 9_000)
+    assert_ended(page)
+    page.wait_for_timeout(200)
+    assert sign_outs == []
+    checks[1].fulfill(status=status, json=LATER)
+    recorded(page, sign_outs, count)
+    pass_time(page, 20_000)
+    page.wait_for_timeout(200)
+    assert len(sign_outs) == count and errors == []
 
 
 def test_the_warning_shows_on_a_page_without_the_new_words(page, component_origin):

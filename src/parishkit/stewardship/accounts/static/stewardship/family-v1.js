@@ -98,6 +98,8 @@
   // Submit or a load of the form (#4005) may take: a connection that hangs
   // must not leave the page waiting for ever.
   let submitting = false, signingOut = false;
+  // Whether the ended page still has to send a sign-out (#4242).
+  let owed = false;
   const ANSWER_MS = 60000;
   // Whether the page shows the current form after a Submit that saved
   // nothing (#3371): the parish still has no response from it (#3733).
@@ -608,6 +610,7 @@
     // expired() once); expired() then words the screen. Only a refused form
     // load or Submit settles a Submit (send()): one still on its way when a
     // sign-out's check is refused may have been accepted.
+    owed = false;
     document.dispatchEvent(new CustomEvent("stewardship:family-refused", {detail: reply}));
     expired();
   }
@@ -4044,6 +4047,9 @@
         done();
         busy = false; back.disabled = false;
         sectionEdits.forEach((button) => { button.disabled = false; });
+        // The page ended meanwhile. An accepted or refused Submit left no
+        // session to end (#4242).
+        if (owed && !accepted) endSession();
       }
     });
   }
@@ -4210,6 +4216,19 @@
       limit.end();
     }
   }
+  function endSession() {
+    // The sign-out of a page that has ended: in the background, so the ended
+    // screen stays whatever comes of it. Once sent, it outlives the page. The
+    // server refuses it when a later sign-in has replaced this page's token.
+    // Its mark keeps a slow answer from taking away the cookie of a sign-in
+    // made meanwhile (the logout view).
+    owed = false;
+    fetch(cancel.action, {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: {"X-CSRFToken": csrf, "X-ParishKit-Sign-Out": "background"},
+      redirect: "manual", keepalive: true
+    }).catch(() => {});
+  }
   cancel.addEventListener("submit", async (event) => {
     // With unsubmitted answers, ask first (#2648); after a Submit whose
     // answer was lost, the parish may have them, so the question says no
@@ -4237,13 +4256,8 @@
     if (finished) {
       // The page's timer ended it while the check was out. Unless refused,
       // the check may have renewed the session, so it still has to end
-      // (#4234): in the background, so the ended screen stays whatever comes
-      // of it. Once sent, it outlives the page; a page left before the check
-      // is answered sends none.
-      if (!refusal) fetch(cancel.action, {
-        method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: {"X-CSRFToken": csrf}, redirect: "manual", keepalive: true
-      }).catch(() => {});
+      // (#4234). A page left before the check is answered sends none.
+      if (!refusal) endSession();
       return;
     }
     if (refusal) {
@@ -4276,5 +4290,13 @@
   });
   window.addEventListener("pagehide", clear);
   window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
-  document.addEventListener("stewardship:family-expired", expired, {once: true});
+  document.addEventListener("stewardship:family-expired", (event) => {
+    // The page's timer may end it while a keepalive that could have renewed
+    // the session has no answer: then a sign-out ends the session (#4242). A
+    // sign-out under way sends its own. One beside a Submit could get it
+    // refused, so it waits until that is settled.
+    owed = event.detail && !signingOut;
+    expired();
+    if (owed && !submitting) endSession();
+  }, {once: true});
 })();
