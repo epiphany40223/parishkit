@@ -754,8 +754,9 @@ def test_the_oom_killer_takes_application_processes_before_the_database(
     """#392 L3: under memory exhaustion PostgreSQL is not the kernel's pick.
 
     Every service that runs the application image, the one-shot profiles
-    included, raises its OOM score; the stock database, broker and ingress
-    images keep the default. Nothing gets a hard memory limit.
+    included, raises its OOM score; the stock database and broker images keep
+    the default. Caddy, which comes back by itself, goes a little before the
+    application. Nothing gets a hard memory limit.
     """
     compose, _ = render_runtime(
         configuration_at(tmp_path, production=production),
@@ -763,13 +764,17 @@ def test_the_oom_killer_takes_application_processes_before_the_database(
     )
     services = compose["services"]
     application = services["web"]["image"]
+    if production:
+        caddy = services.pop("caddy")
+        assert caddy["oom_score_adj"] == 600
+        assert caddy["restart"] == "unless-stopped"
     raised = {name for name, service in services.items() if "oom_score_adj" in service}
     assert raised == {
         name for name, service in services.items() if service["image"] == application
     }
     assert {"web", "worker", "mail-dispatch", "scheduler", "backup-worker"} <= raised
     assert {services[name]["oom_score_adj"] for name in raised} == {500}
-    assert not {"postgres", "valkey", "caddy"} & raised
+    assert not {"postgres", "valkey"} & raised
     for service in services.values():
         assert not {"mem_limit", "cpus", "deploy"} & set(service)
 
@@ -906,13 +911,13 @@ def test_source_consumer_adds_no_service_to_any_compose_variant(
 
 
 def caddy_bytes(size):
-    """Bytes in a Caddyfile size such as ``12MiB`` or ``6MB``.
+    """Bytes in a Caddyfile size such as ``12MiB``, ``6MB`` or ``8KB``.
 
-    Caddy reads ``MiB`` as binary (1024-based) and ``MB`` as decimal; only
-    the two units the ingress uses are accepted here.
+    Caddy reads ``MiB`` as binary (1024-based) and ``MB`` and ``KB`` as decimal;
+    only the units the ingress uses are accepted here.
     """
-    number, unit = re.fullmatch(r"([0-9]+)(MiB|MB)", size).groups()
-    return int(number) * {"MiB": 1024 * 1024, "MB": 1000 * 1000}[unit]
+    number, unit = re.fullmatch(r"([0-9]+)(MiB|MB|KB)", size).groups()
+    return int(number) * {"MiB": 1024 * 1024, "MB": 1000 * 1000, "KB": 1000}[unit]
 
 
 def test_ingress_admits_large_bodies_only_for_the_three_upload_routes(tmp_path):
@@ -953,6 +958,8 @@ def test_ingress_admits_large_bodies_only_for_the_three_upload_routes(tmp_path):
     assert output.count(slow) == 1 and output.count("timeouts @") == 2
     assert output.count(f"read_body {LONGEST_READ_SECONDS}s") == 1
     assert output.count("read_body") == 1
+    # A piece of an answer waits a minute for its reader, the whole answer longer.
+    assert output.count("            write 380s\n            write_idle 60s\n") == 1
     longest = 30 + caddy_bytes(SETUP_FILE_UPLOAD_LIMIT) / SETUP_FILE_READ_RATE
     assert longest < LONGEST_READ_SECONDS < longest + 5
     assert (
@@ -968,6 +975,8 @@ def test_ingress_admits_large_bodies_only_for_the_three_upload_routes(tmp_path):
         "/admin/parish/past-campaigns/review/ /admin/campaign/first/file/uploads/\n"
     ) in output
     assert "request_body @ordinary_body {\n            max_size 6MB" in output
+    only_reads = "@only_reads method GET HEAD\n        request_body @only_reads {\n"
+    assert only_reads + "            max_size 8KB\n" in output
     # Web gets a form whole (#4282), on both proxied routes, and no ordinary body
     # fills the buffer. The parish's images are buffered like hosted files.
     assert output.count("            request_buffers 7MB\n") == 2

@@ -215,6 +215,9 @@ LONGEST_READ_SECONDS = 185
 # application would explain is cut off; Django's own bound,
 # DATA_UPLOAD_MAX_MEMORY_SIZE, is a plain 400 in any case.
 ORDINARY_BODY_LIMIT = "6MB"
+# A GET or HEAD has no use for a body: none of our pages or tools sends one, and a
+# browser's ``fetch`` refuses to. A little is let through for an odd client.
+READ_BODY_LIMIT = "8KB"
 # Caddy receives a form whole before web sees the request (#4282), so web never
 # waits for an ordinary form. The buffer is larger than the ordinary limit, so that no
 # ordinary body fills it: Caddy reads on until the body's end, its limit or its
@@ -223,6 +226,13 @@ ORDINARY_BODY_LIMIT = "6MB"
 # only their first part this way; their views check the token in the header, and the
 # role, before they read the body.
 REQUEST_BUFFER = "7MB"
+# How long one piece of an answer (32 KiB of what web sends, 64 KiB of a static file)
+# may wait for its reader. The time starts again with every piece, so a slow reader
+# still gets everything within the server's ``write`` limit for the whole answer; it
+# doesn't run while web is still preparing one. This is Caddy 2.11.9's own default,
+# written down so that another Caddy keeps it. The container test shows it with
+# shorter times.
+STALLED_READER_SECONDS = 60
 
 
 def render_caddy(configuration):
@@ -367,6 +377,7 @@ def _caddyfile(configuration, *, site, global_options, tls):
             read_header 10s
             read_body {LONGEST_READ_SECONDS}s
             write {budget.proxy_timeout_seconds}s
+            write_idle {STALLED_READER_SECONDS}s
             idle 60s
         }}
     }}
@@ -410,6 +421,10 @@ def _caddyfile(configuration, *, site, global_options, tls):
         @ordinary_body not path {LARGE_BODIES}
         request_body @ordinary_body {{
             max_size {ORDINARY_BODY_LIMIT}
+        }}
+        @only_reads method GET HEAD
+        request_body @only_reads {{
+            max_size {READ_BODY_LIMIT}
         }}
         handle_path /static/* {{
             header Cache-Control "no-cache"

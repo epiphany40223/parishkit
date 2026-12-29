@@ -20,6 +20,7 @@
             read_header 10s
             read_body 185s
             write 380s
+            write_idle 60s
             idle 60s
         }
     }
@@ -67,6 +68,10 @@ parish.example {
         @ordinary_body not path /admin/parish/files/uploads/ /admin/parish/past-campaigns/review/ /admin/campaign/first/file/uploads/
         request_body @ordinary_body {
             max_size 6MB
+        }
+        @only_reads method GET HEAD
+        request_body @only_reads {
+            max_size 8KB
         }
         handle_path /static/* {
             header Cache-Control "no-cache"
