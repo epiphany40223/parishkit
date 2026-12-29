@@ -31,6 +31,7 @@ from .test_hosted_files_postgresql import (
     DELETE,
     ORIGIN,
     draft,
+    post_file,
     save_page,
     uploaded,
 )
@@ -38,7 +39,6 @@ from .test_hosted_files_postgresql import (
 pytestmark = pytest.mark.django_db(transaction=True)
 IMAGES = "/admin/content/images"
 TARGETS = "/admin/content/link-targets"
-UPLOAD = "/admin/parish/files/uploads/"
 PREVIEW = "/admin/content/plain-text"
 
 
@@ -54,10 +54,8 @@ def media(tmp_path, settings):
 
 def from_dialog(browser, name, data):
     """Upload as the dialog does."""
-    return post(
-        browser,
-        UPLOAD,
-        {"file": SimpleUploadedFile(name, data), "image_only": "1"},
+    return post_file(
+        browser, {"file": SimpleUploadedFile(name, data), "image_only": "1"}
     )
 
 
@@ -176,9 +174,7 @@ def test_the_dialog_uploads_an_image_through_the_same_checks(
         assert words in refused.json()["refused"], name
     assert HostedFile.objects.count() == 1
     # The library's own form says the same of an iPhone photo, at its field.
-    page = post(
-        browser, UPLOAD, {"file": SimpleUploadedFile("a.heic", heic), "slug": ""}
-    )
+    page = post_file(browser, {"file": SimpleUploadedFile("a.heic", heic), "slug": ""})
     assert page.status_code == 400
     assert "save or export it as a JPEG" in page.content.decode()
 

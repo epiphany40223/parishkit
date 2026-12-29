@@ -163,7 +163,8 @@ def csrf_header_only(view):
 
     Django's check reads ``request.POST`` for the form's token before it
     looks at the header, and for a multipart request that reads and spools
-    the whole body. A large-upload route (Past campaigns' Review, #1018)
+    the whole body. A large-upload route (Past campaigns' Review, #1018;
+    last year's starting file, #527; hosted files' upload, #4282)
     must refuse an unauthorized request before anything reads its body, so
     its page script sends the token in the header and this mark makes the
     middleware look nowhere else: a request without the header is refused

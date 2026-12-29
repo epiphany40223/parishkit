@@ -2314,7 +2314,7 @@
   // A form marked data-csrf-header also sends its token in the X-CSRFToken
   // header: its server checks only the header, so that an unauthorized upload is
   // refused before its body is read (Past campaigns' archive Review, #1018; last
-  // year's starting file, #527).
+  // year's starting file, #527; hosted files' upload, #4282).
   const tokenHeader = (form) => {
     const token = form?.hasAttribute("data-csrf-header")
       && form.querySelector('input[name="csrfmiddlewaretoken"]')?.value;

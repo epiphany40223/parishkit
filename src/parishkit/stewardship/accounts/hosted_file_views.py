@@ -18,7 +18,7 @@ from uuid import UUID
 from django import forms
 from django.core import signing
 from django.db import DatabaseError
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponseRedirect, JsonResponse, UnreadablePostError
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -54,6 +54,7 @@ from .hosted_file_models import (
     HostedFile,
 )
 from .limiting import LimiterUnavailable
+from .sessions import csrf_header_only
 
 # The one request body larger than the 6 MB default: a 10 MiB file plus form
 # overhead. Caddy admits a larger body on this route only, up to one MiB more
@@ -401,10 +402,13 @@ def link_targets(request):
         return error_response(error)
 
 
+@csrf_header_only
 @require_http_methods(["POST"])
 def upload(request):
     """Store one validated upload, then return to the library.
 
+    The token comes from the X-CSRFToken header (#4282), which both upload
+    forms' scripts send, so a request is refused before its body is read.
     ``image_only`` is posted by the Insert image dialog: the file must be an
     image, and the answer is JSON: the dialog's list again with the new
     image's slug, or the refusal's words. Every check and limit is the same.
@@ -465,6 +469,9 @@ def upload(request):
             # The refusal log's code (#1444).
             return _no_store(with_codes(response, refused[0].code))
         return _library(request, form=form, status=400)
+    except UnreadablePostError:
+        # The connection broke while the body was read: no fault of the site's.
+        return error_response(ValueError("The upload broke off."))
     except ERRORS as error:
         return error_response(error)
 
