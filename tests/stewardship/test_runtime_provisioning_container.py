@@ -108,7 +108,9 @@ def test_operator_prepares_private_native_volume_and_public_static_assets(tmp_pa
             "assert all(stat.S_IMODE(p.stat().st_mode)=="
             "(0o700 if p.is_dir() else 0o600)"
             " for p in paths)\n"
-            "assert (root/'cache/static/stewardship/ui-v1.css').is_file()\n"
+            # No sheet by name: a pull request that removes one may leave
+            # this test out (#4271).
+            "assert list((root/'cache/static/stewardship').glob('*.css'))\n"
             "print((root/'config/services/compose.json').read_text())\n",
             entrypoint="python",
         )

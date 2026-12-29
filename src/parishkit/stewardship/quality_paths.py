@@ -48,7 +48,9 @@ unless a database test or a browser test can load it (``database_modules``,
 When the operational group runs, a pull request that changes only pages, help,
 documents and tests runs two of its eight scenarios (#4127):
 ``operational_scenarios`` decides by a short list of paths that qualify, and
-anything else, or any doubt, runs all eight.
+anything else, or any doubt, runs all eight. By the same decision compose-core
+leaves out its two long steps, the whole update and the runtime and
+provisioning tests (#4271).
 """
 
 import argparse
@@ -201,11 +203,13 @@ RULES = (
 )
 
 # The only paths a pull request may change and still run two of the eight
-# operational scenarios (#4127, Administrator, 2026-12-28): pages, static
-# files, help, documents and test Python. A path on no line here runs all
-# eight, so a new kind of file does until someone lists it; so does Python
-# outside tests/, wherever it lies, and a test file the scenarios load
-# (``scenario_files``). ci.yml names the two scenarios.
+# operational scenarios (#4127, Administrator, 2026-12-28) and leave out
+# compose-core's two long steps (#4271, Administrator, 2026-12-29): pages,
+# static files, help, documents and test Python. A path on no line here runs
+# everything, so a new kind of file does until someone lists it; so does
+# Python outside tests/, wherever it lies, and a test file that the scenarios
+# (``scenario_files``) or those steps (``long_step_files``) load. ci.yml names
+# the two scenarios.
 FEWER_SCENARIOS = (
     "src/*/templates/*.html",
     "src/*/static/*.css",
@@ -289,6 +293,9 @@ DOTTED = re.compile(r"(?:parishkit|tests)(?:\.\w+)+")
 COMPOSE_DEVELOPMENT = Path("deploy/stewardship/compose.development.yaml")
 WORKFLOW = Path(".github/workflows/ci.yml")
 COMPOSE_JOB = "stewardship-compose-core"
+# The decision that compose-core's two long steps name in their ``if``, by
+# which ``long_step_files`` finds them (#4271).
+LONG_STEP = "outputs.operational_scenarios"
 
 # Sync's jobs in ci.yml: its test, process, Podman, browser and image jobs
 # and its "sync" aggregate (#2207). A change to ci.yml that leaves every
@@ -610,14 +617,15 @@ def compose_mounts(root):
     return tuple(mounts) or None
 
 
-def compose_job_files(root):
+def compose_job_files(root, condition=""):
     """Return the checkout files the compose-core job's commands name.
 
     Each whitespace-separated word of each ``run`` step in ci.yml's
     compose-core job that names an existing file counts: its test files, the
     CI helpers it runs and the Compose files it builds from. A pytest node ID
-    counts by its file. Returns None when the workflow cannot be read or the
-    job names no test file, which makes compose-core run for every change.
+    counts by its file. With ``condition``, only steps whose ``if`` holds that
+    text count. Returns None when the workflow cannot be read or those steps
+    name no test file, which makes compose-core run for every change.
     """
     try:
         document = yaml.safe_load((root / WORKFLOW).read_text())
@@ -625,6 +633,7 @@ def compose_job_files(root):
         words = [
             word.strip("\"'").split("::", 1)[0]
             for step in steps
+            if condition in str(step.get("if", ""))
             for word in str(step.get("run", "")).split()
         ]
         files = {
@@ -726,16 +735,42 @@ def compose_inputs(root):
 
 
 def scenario_files(root):
-    """Return the checkout paths the operational scenarios load, or None.
+    """Return the checkout paths the operational scenarios load, or None
+    (``_loaded_files``)."""
+    return _loaded_files(root, {root / SCENARIO_TEST})
 
-    That is the import closure of their test and of every conftest pytest
+
+def long_step_files(root):
+    """Return the checkout paths compose-core's two long steps load, or None.
+
+    A change to one must run those steps (#4271). They are the files the
+    steps' commands name and what their tests load (``_loaded_files``). The
+    whole package, src/parishkit, is left out: tests name it to build the
+    updater from and to search its Python, never for a page or a help topic.
+    None, when a part cannot be read or no step names the decision.
+    """
+    named = compose_job_files(root, LONG_STEP)
+    if named is None:
+        return None
+    loaded = _loaded_files(
+        root, {root / name for name in named if _matches(name, ("tests/*.py",))}
+    )
+    if loaded is None:
+        return None
+    return (named | loaded) - {"src/parishkit"}
+
+
+def _loaded_files(root, tests):
+    """Return the checkout paths these container tests load, or None.
+
+    That is the import closure of ``tests`` and of every conftest pytest
     loads for it, imports inside functions included, with the sibling
     scripts and checkout paths those files name (``_references``, such as a
     probe the test runs in a container) and what those import in turn. It is
     computed from the checkout, so a new helper joins by being used. A
     conftest's paths count only when it calls a path loader: tests/conftest.py
     lists test modules and directories to steer collection, not to load them.
-    None, which runs all eight scenarios, when a file cannot be read or
+    None, which runs everything, when a file cannot be read or
     parsed, or imports a name ``unresolved`` cannot place.
 
     Missed, as by ``_references``: a path from an f-string, a glob or a
@@ -752,8 +787,13 @@ def scenario_files(root):
             return set()
         return _references(path, root)
 
-    conftests = (root / parent / "conftest.py" for parent in SCENARIO_TEST.parents)
-    pending = {root / SCENARIO_TEST, *(path for path in conftests if path.is_file())}
+    conftests = {
+        parent / "conftest.py"
+        for test in tests
+        for parent in test.parents
+        if parent.is_relative_to(root)
+    }
+    pending = {*tests, *(path for path in conftests if path.is_file())}
     files, named, missing = set(), set(), {}
     try:
         while pending:
@@ -774,11 +814,12 @@ def scenario_files(root):
 def scenario_choice(paths, root):
     """Return ``("two" or "all", reason)`` for a pull request's changed paths.
 
-    "two" only when every path is in ``FEWER_SCENARIOS``, none is a file the
-    scenarios load, and no test file was deleted: this tree cannot show
-    whether a scenario loaded it. A deleted page or document counts as loaded
-    when a scenario file still names its path. No path at all is a doubt
-    (#4127).
+    "two" also leaves out compose-core's two long steps (#4271). It is the
+    answer only when every path is in ``FEWER_SCENARIOS``, none is a file the
+    scenarios or those steps load, and no test file was deleted: this tree
+    cannot show whether one of them loaded it. A deleted page or document
+    counts as loaded when a loaded file still names its path. No path at all
+    is a doubt (#4127).
     """
     paths = [path for path in paths or () if path]
     if not paths:
@@ -791,9 +832,10 @@ def scenario_choice(paths, root):
             return "all", f"{path} is not a page, help, a document or a test"
         if python and not (root / path).is_file():
             return "all", f"{path} was deleted, and a scenario may have loaded it"
-    loaded = scenario_files(root)
-    if loaded is None:
-        return "all", "cannot tell which files the scenarios load"
+    scenarios, long_steps = scenario_files(root), long_step_files(root)
+    if scenarios is None or long_steps is None:
+        return "all", "cannot tell which files the container tests load"
+    loaded = scenarios | long_steps
     deleted = {path for path in paths if not (root / path).exists()}
     if deleted:
         for name in loaded:
@@ -802,7 +844,7 @@ def scenario_choice(paths, root):
                 loaded |= deleted.intersection(_joined_strings(tree))
     for path in paths:
         if _mounted(path, loaded):
-            return "all", f"the scenarios load {path}"
+            return "all", f"the container tests load {path}"
     return "two", "only pages, help, documents or tests changed"
 
 

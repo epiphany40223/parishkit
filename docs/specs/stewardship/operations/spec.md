@@ -4845,6 +4845,15 @@ shows only in one of the other six fails the next full run, not that pull
 request, and no release ships without all eight
 ([which paths qualify](../../../guides/stewardship-test-efficiency.md#two-operational-scenarios-on-pull-requests)).
 
+Every full CI run of Stewardship also makes one whole update with the real
+updater and runs the runtime and provisioning container tests. The same pull
+requests leave both out, unless they change a file that these tests load;
+their image is still built, started and smoke-tested
+([#4271](https://github.com/epiphany40223/parishkit/issues/4271)).
+Decided by the Administrator on December 29, 2026. No release ships without
+both
+([what the gate accepts](../../../guides/stewardship-test-efficiency.md#compose-cores-two-long-steps-on-pull-requests)).
+
 `pytest-cov` measures `src/parishkit/stewardship` plus the exact shared
 `src/parishkit` module paths listed in the checked-in
 `coverage-stewardship.toml` manifest. The manifest may add shared modules but

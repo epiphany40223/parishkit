@@ -304,7 +304,9 @@ at once
 database provisioning tests in one, the database layout, runtime
 provisioning, ingress and broker tests and the release's upgrade proof
 ([#3496](https://github.com/epiphany40223/parishkit/issues/3496)) in the
-other. Each lane is its own
+other. Some pull requests
+[leave that step out](../guides/stewardship-test-efficiency.md#compose-cores-two-long-steps-on-pull-requests).
+Each lane is its own
 pytest with its own temporary directory and time limit, its output lines
 start with the lane's name, and the step fails if either lane fails. The
 tests name their containers, volumes and Compose projects by UUID and

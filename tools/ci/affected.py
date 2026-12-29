@@ -807,7 +807,8 @@ def main(argv=None):
 
     Two more lines say which operational scenarios Stewardship's job runs,
     ``two`` or ``all``, and why (``quality_paths.operational_scenarios``,
-    #4127). They are no switches, so they are not in ``OUTPUTS``.
+    #4127); with ``two``, compose-core leaves out its two long steps (#4271).
+    They are no switches, so they are not in ``OUTPUTS``.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     source = parser.add_mutually_exclusive_group(required=True)

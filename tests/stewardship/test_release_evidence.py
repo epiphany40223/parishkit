@@ -148,13 +148,15 @@ def test_a_pull_request_run_is_never_a_full_run(product):
 
 
 def test_two_scenarios_are_never_evidence(monkeypatch):
-    """A run with two of the eight operational scenarios is refused (#4127).
+    """A run with two of the eight operational scenarios is refused (#4127),
+    and so is one without compose-core's two long steps (#4271).
 
-    Only a pull request's run may have two, and none is evidence, whatever
+    Only a pull request's run may be so short, and none is evidence, whatever
     its name. In any other run stewardship-compose fails
     (test_quality_paths.py's
-    test_only_a_ready_pull_request_passes_with_two_scenarios), which fails
-    Stewardship's evidence although every other job passed.
+    test_only_a_ready_pull_request_passes_with_two_scenarios and
+    test_only_a_pull_request_decided_two_passes_without_the_long_steps), which
+    fails Stewardship's evidence although every other job passed.
     """
     assert select([run(7, "same", event="pull_request")]) is None
     assert "stewardship-compose" in evidence.REQUIRED_JOBS["stewardship"]

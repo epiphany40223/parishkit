@@ -315,6 +315,33 @@ only in a pull request's run, whatever `decide` said, and the
 which refuses it as
 [release evidence](#release-evidence).
 
+### Compose-core's two long steps on pull requests
+
+Decided by the Administrator on December 29, 2026
+([#4271](https://github.com/epiphany40223/parishkit/issues/4271)). When
+`decide` says `operational_scenarios=two`, `stewardship-compose-core` also
+leaves out its two long steps: "Run one whole update with the real updater"
+(about 150 seconds) and "Validate operational runtime and provisioning" (about
+550 seconds). The image is still built, started and smoke-tested. In the 7.4
+days before the decision, 25 runs changed only paths on the list and ran the
+job, so this should save about 280 runner minutes a week, an estimate from job
+logs. In the same days the two steps failed four times, always for a change
+outside the list.
+
+A test file or document that these steps load is no such path, though it is on
+the list: a change to it runs everything, the eight scenarios included.
+`quality_paths.long_step_files` computes them from the checkout, as above for
+the scenarios. It finds the steps by the decision in their `if`.
+
+A missing or unknown decision runs both steps, and so does every run that is
+not a pull request's. The job reports how the two steps really ended, and the
+`stewardship-compose` gate accepts a job without them only when both were
+skipped in a ready pull request whose decision is `two`. Any other run without
+them fails, so it is never [release evidence](#release-evidence).
+
+The accepted risk is as above: a fault that only these steps show, in a change
+of pages, help, documents or other tests, is found in the next full run.
+
 ### Deciding first
 
 Every heavy job once waited for all of `validate`, a median of 9.8 minutes,
@@ -1832,7 +1859,10 @@ job's group classified `false`, and the job `skipped`.
 separately, so a template change can run one and skip the other. It accepts an
 operational job that ran two of its eight scenarios only in a ready pull
 request ([#4127](https://github.com/epiphany40223/parishkit/issues/4127)), and
-fails any run that does not say which it ran.
+fails any run that does not say which it ran. It accepts compose-core without
+its [two long steps](#compose-cores-two-long-steps-on-pull-requests) only in a
+ready pull request for which `decide` said so
+([#4271](https://github.com/epiphany40223/parishkit/issues/4271)).
 `stewardship-browser` also fails any run but a pull request's whose browser
 plan lacks an engine (#2788), and any run whose plan is empty, so a
 dispatch's browser success always means every engine passed.

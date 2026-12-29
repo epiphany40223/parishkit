@@ -169,7 +169,8 @@ jobs:
       operational: ${{ steps.paths.outputs.operational }}
       # "two" when a pull request changes only pages, help, documents and
       # tests, so that stewardship-operational runs two of its eight
-      # scenarios; "all" otherwise; and why
+      # scenarios and stewardship-compose-core leaves out its two long
+      # steps (#4271); "all" otherwise; and why
       # (quality_paths.operational_scenarios, #4127).
       operational_scenarios: ${{ steps.paths.outputs.operational_scenarios }}
       operational_reason: ${{ steps.paths.outputs.operational_reason }}
@@ -1431,7 +1432,14 @@ jobs:
     # and provisioning step, which took 13-17 minutes run one after another
     # and now runs in two lanes (#3334), expected 8-11. 35 minutes leaves
     # headroom for busy runners (#2313).
+    # A pull request that changes only pages, help, documents and tests
+    # leaves out the whole update and the runtime and provisioning step
+    # (#4271), about 12 minutes; every other run has both.
     timeout-minutes: 35
+    outputs:
+      # How those two steps ended, "success success" or "skipped skipped",
+      # which the gate judges: what they did, not what decide wanted.
+      long_steps: ${{ steps.whole_update.outcome }} ${{ steps.runtime.outcome }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1457,6 +1465,10 @@ jobs:
         run: docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web tests
 
       - name: Run one whole update with the real updater
+        id: whole_update
+        # Whatever decide said, only a pull request may leave this out, and
+        # only when it said "two": no decision, or another, runs it (#4271).
+        if: ${{ github.event_name != 'pull_request' || needs.decide.outputs.operational_scenarios != 'two' }}
         # The updater, its scripts and its lock holder together, as root in a
         # container of its own made from the image above (#3830). The tests
         # take about 170 seconds, and about 30 more while something they run
@@ -1483,6 +1495,9 @@ jobs:
         run: python -m pytest tests/stewardship/test_compose.py -q -s
 
       - name: Validate operational runtime and provisioning
+        id: runtime
+        # Left out exactly when the whole update above is (#4271).
+        if: ${{ github.event_name != 'pull_request' || needs.decide.outputs.operational_scenarios != 'two' }}
         env:
           PARISHKIT_RUN_RUNTIME_TESTS: "1"
           # Each lane's own limit in seconds, so that a hung lane is named
@@ -1688,6 +1703,8 @@ jobs:
           CORE_RUN: ${{ needs.decide.outputs.compose }}
           OPERATIONAL_RUN: ${{ needs.decide.outputs.operational }}
           OPERATIONAL_RAN: ${{ needs.stewardship-operational.outputs.scenarios }}
+          CORE_STEPS: ${{ needs.stewardship-compose-core.outputs.long_steps }}
+          SCENARIOS: ${{ needs.decide.outputs.operational_scenarios }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           JOBS: ${{ inputs.jobs }}
@@ -1739,6 +1756,16 @@ jobs:
             case "$OPERATIONAL_RAN:$EVENT:$DRAFT" in
               all:* | two:pull_request:false) ;;
               *) echo "::error::The operational job ran '$OPERATIONAL_RAN' of its scenarios; only a ready pull request may run two, every other run needs all eight."; exit 1 ;;
+            esac
+          fi
+          # Likewise compose-core without its two long steps (#4271): only
+          # both, in a ready pull request, and only when decide said "two".
+          if test "$CORE_RESULT" = success; then
+            case "$CORE_STEPS:$EVENT:$DRAFT:$SCENARIOS" in
+              'success success:'*) ;;
+              'skipped skipped:pull_request:false:two')
+                echo "compose-core left out its whole update and its runtime and provisioning tests; decide's log says why." ;;
+              *) echo "::error::compose-core's whole update and its runtime and provisioning step ended '$CORE_STEPS' (decision: '$SCENARIOS'); only a ready pull request with the decision 'two' may leave them out, every other run needs both."; exit 1 ;;
             esac
           fi
           # Each job is judged by its own group: a template-only change runs

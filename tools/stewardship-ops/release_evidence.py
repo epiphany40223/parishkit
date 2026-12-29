@@ -261,9 +261,10 @@ CI_JOBS = {
 # partitions and enforces the coverage floors; only pull requests measure
 # nothing (#4088, test_ci_events.py's
 # test_only_a_full_run_measures_but_every_whole_run_is_accounted_for).
-# Likewise all eight operational scenarios: a pull request may run two
-# (#4127), but is no evidence, and stewardship-compose fails any other run
-# that did not run all of them (test_two_scenarios_are_never_evidence).
+# Likewise all eight operational scenarios and compose-core's two long steps:
+# a pull request may run two (#4127) and leave the steps out (#4271), but is
+# no evidence, and stewardship-compose fails any other run that did not run
+# all of them (test_two_scenarios_are_never_evidence).
 REQUIRED_JOBS = {
     "stewardship": (
         "validate",
