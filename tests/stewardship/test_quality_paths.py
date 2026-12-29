@@ -1944,6 +1944,9 @@ CHECKOUT_READERS = {
     "tests/stewardship/database/test_mail_send_report_postgresql.py": (
         "docs/guides/stewardship-mail-send-report.md"
     ),
+    # The operational restore test reads pk-restore's query (#4246): a change
+    # under tools/ runs every operational scenario.
+    "tests/stewardship/runtime_backup_restore.py": None,
     # The shell-text helper reads tools/stewardship-ops/ for the operator
     # script tests (test_ops_ssh_kex.py, test_ops_pid_checks.py), which run
     # only in the non-database suite, which every Stewardship run covers
@@ -2401,7 +2404,8 @@ def test_scenario_helpers_load_nothing_the_closure_misses():
     """Else a later change of the loaded file would run two (#4127)."""
     files = paths.scenario_files(ROOT)
     assert "tests/stewardship/runtime_setup_probe.py" in files
-    for name in files:
+    # A named script or document (pk-restore, #4246) loads no Python.
+    for name in (item for item in files if item.endswith(".py")):
         assert unseen_loads((ROOT / name).read_text()) == [], name
 
 

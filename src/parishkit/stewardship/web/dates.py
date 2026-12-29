@@ -71,6 +71,37 @@ def reset(token):
     _resolver.reset(token)
 
 
+# The parish's time zone, lent the same way, for the one time in a file that
+# isn't in its reader's zone: the footer of a printed spreadsheet.
+_zone_resolver = ContextVar("stewardship_parish_zone", default=None)
+
+
+def use_zone(resolver):
+    """Lend a lazy resolver of the parish's zone name; returns a reset token."""
+    return _zone_resolver.set(resolver)
+
+
+def reset_zone(token):
+    """Undo :func:`use_zone`."""
+    _zone_resolver.reset(token)
+
+
+@contextmanager
+def using_zone(name):
+    """Lend the parish zone ``name`` for the duration of a block."""
+    token = use_zone(lambda: name)
+    try:
+        yield
+    finally:
+        reset_zone(token)
+
+
+def lent_zone():
+    """The lent parish zone's name, or UTC when none is known."""
+    resolver = _zone_resolver.get()
+    return (resolver() if resolver is not None else None) or "UTC"
+
+
 def current():
     """The active format code, falling back to the default when none is known."""
     resolver = _resolver.get()

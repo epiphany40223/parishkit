@@ -101,9 +101,15 @@ def test_stale_document_carries_its_own_asof_and_matches_export(scenario):  # no
         # The export also carries the page's Summary, captured when it was
         # requested (#1557); the fact document the page selects has none.
         assert exported.summary is not None and report.document.summary is None
+        # Its files also say when the refresh behind each day started (#4248).
         assert report.document == replace(
-            exported, requested_at=report.selected_at, summary=None
+            exported,
+            requested_at=report.selected_at,
+            summary=None,
+            refresh_starts=None,
         )
+        assert exported.shown_as_of(exported) == facts.source.started_at
+        assert facts.source.started_at < exported.source_as_of
         assert report.document.submission_watermark == facts.submission_watermark
         assert report.document.source_generation == facts.source_generation
 

@@ -439,8 +439,9 @@ def events(
     since no link was followed, and never names who did.
 
     ``session_ends`` are ``(instant, event_type)`` pairs, or ``(instant,
-    event_type, by_staff)`` triples, ``family_logout`` (Sign out was chosen)
-    or ``family_session_ended`` (the system ended the session); ``by_staff``
+    event_type, by_staff)`` triples, ``family_logout`` (Sign out was chosen,
+    or the form signed out by itself at the idle limit, #4242) or
+    ``family_session_ended`` (the system ended the session); ``by_staff``
     says the session was one Staff opened through Open form, whose Sign out
     is not the Family's portal action. They are built after the Family's own
     steps, so a sign-in, a submission and the sign-out at one instant read

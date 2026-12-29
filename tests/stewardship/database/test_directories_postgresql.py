@@ -1235,9 +1235,9 @@ def test_head_emails_never_read_a_compacted_snapshot(monkeypatch):
         transaction.atomic(),
     ):
         # An export of the compacted source reads the current one instead,
-        # and learns which (its promotion time dates the file's emails).
+        # and learns which (its refresh's start dates the file's emails).
         _, chosen = _head_contacts(records[0].pk, keys, current=True)
-        assert chosen[:2] == (records[1].pk, records[1].promoted_at)
+        assert chosen[:2] == (records[1].pk, records[1].started_at)
         # Its own source, while still there, is preferred.
         _, chosen = _head_contacts(records[1].pk, keys, current=True)
         assert chosen[0] == records[1].pk

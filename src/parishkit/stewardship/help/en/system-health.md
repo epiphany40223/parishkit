@@ -207,15 +207,39 @@ If the tile says ParishSoft refuses the API key, waiting won't help. Get a
 working key from ParishSoft, [replace the key](help:connect-parishsoft#key),
 then [refresh](page:source_refresh).
 
-A refresh that would remove too many Families, Members or email addresses at
-once is refused, and the data is kept. Every later refresh is refused too,
-until the drop is fixed in ParishSoft or accepted.
+A refresh that would remove too many Families, Members, Ministry memberships or
+email addresses at once is refused, and the data is kept. Every later refresh is
+refused too, until the drop is fixed in ParishSoft or accepted.
 
 After a check in ParishSoft, **Accept this change once**, under the refused
 counts, lets the next full refresh through if no count falls further. A
 refusal can be accepted only once, and one that found no Families or no
 Members never. The server operator can still accept one from the server in an
 emergency.
+
+### Many memberships end on one day {#memberships-end}
+
+ParishSoft stops sending a Ministry membership once its end date has passed. If
+many end on one day, the refresh of the next day may be refused. Until you
+accept it, nothing typed into ParishSoft since then becomes Confirmed or Renewed.
+
+1. Under the refused counts, choose **Accept this change once**. This only opens
+   the counts.
+2. Look at which counts fell too far. Go on only if Ministry roster entries is
+   the only one.
+3. In ParishSoft, look up some Members whose membership is missing. The end date
+   must have just passed, and the membership was meant to end or is still to be
+   renewed. [Memberships to renew](page:memberships_to_renew) still shows the end
+   dates from before.
+4. Compare the After count with what should be left once the ended ones are gone.
+   Memberships you renewed must still be counted. If After is far below that,
+   more is missing than what ended: don't accept it.
+5. If both are right, tick the box and choose **Confirm: accept this change
+   once**.
+
+Don't accept it if Families, Members or email addresses fell too far as well, or
+if the missing memberships had a later end date or none. Find out first what
+happened in ParishSoft.
 
 ### Fewer Families in the campaign {#families-lost}
 

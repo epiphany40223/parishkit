@@ -21,13 +21,14 @@ from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
 from parishkit.stewardship.jobs.ownership import database_now, lock_task_claim
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status, change_run
+from parishkit.stewardship.source.snapshot_names import with_data_time
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.design_tokens import using_palette
 
 from .artifacts import write_artifact
 from .charts import render_participation
-from .documents import participation_document
+from .documents import participation_document, with_refresh_starts
 from .export_models import (
     ExportAttempt,
     ExportCancellation,
@@ -206,8 +207,9 @@ def load_document(request, *, general=None, store=None):
         # summary, #1126, or the Follow-up packet, #2394) is refused there.
         from .ministry_documents import ministry_document
 
+        payload = request.ministry_snapshot.document
         return ministry_document(
-            request.ministry_snapshot.document,
+            payload | {"metadata": with_data_time(payload["metadata"])},
             request.parameters,
             parish_name=request.configuration.parish.name,
             requested_at=request.created_at,
@@ -244,8 +246,9 @@ def load_document(request, *, general=None, store=None):
         from .information import name_families
         from .information_documents import information_document
 
+        payload = name_families(request.information_snapshot.document)
         return information_document(
-            name_families(request.information_snapshot.document),
+            payload | {"metadata": with_data_time(payload["metadata"])},
             request.parameters,
             parish_name=request.configuration.parish.name,
             requested_at=request.created_at,
@@ -293,16 +296,18 @@ def load_document(request, *, general=None, store=None):
     )
     if captured == {}:
         raise StorageInvariantError("Export summary capture was discarded.")
-    return participation_document(
-        facts,
-        parish_name=request.configuration.parish.name,
-        browser_timezone=request.browser_timezone,
-        requested_at=request.created_at,
-        summary=(
-            ParticipationSummary.from_document(captured)
-            if captured is not None
-            else None
-        ),
+    return with_refresh_starts(
+        participation_document(
+            facts,
+            parish_name=request.configuration.parish.name,
+            browser_timezone=request.browser_timezone,
+            requested_at=request.created_at,
+            summary=(
+                ParticipationSummary.from_document(captured)
+                if captured is not None
+                else None
+            ),
+        )
     )
 
 
@@ -334,9 +339,11 @@ def _execute(execution, *, store, root, general=None):
 
     # PDF dates use the parish format of the configuration this export was
     # requested under; CSV (ISO) and XLSX (native cells) do not depend on it.
+    # A workbook's printed footer is in that parish's zone too (#4239).
     # PDFs and workbooks are drawn in that configuration's palette (#3012).
     with (
         dates.using(request.configuration.parish.date_format),
+        dates.using_zone(request.configuration.parish.timezone),
         using_palette(request.configuration.palette),
         # Rendering stays inside the guard: its campaign barrier must outlast
         # every file write, so the deadline still hard-stops the renderer.

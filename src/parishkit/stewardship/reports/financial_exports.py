@@ -16,6 +16,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import export_transaction
 from parishkit.stewardship.jobs.storage import enqueue
 from parishkit.stewardship.schema_primitives import timezone_names
+from parishkit.stewardship.source.snapshot_names import with_data_time
 
 from .export_models import ExportRequest, FinancialExportSnapshot
 from .export_services import (
@@ -193,7 +194,7 @@ def export_document(request):
         )
     )
     return financial_document(
-        result,
+        result | {"metadata": with_data_time(result["metadata"])},
         request.parameters,
         parish_name=parish_name,
         requested_at=request.created_at,

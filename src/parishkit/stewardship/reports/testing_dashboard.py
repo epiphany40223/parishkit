@@ -30,6 +30,7 @@ from parishkit.stewardship.jobs.storage import enqueue
 from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.schema_primitives import timezone_names
 
+from .documents import with_refresh_starts
 from .export_models import ExportRequest, ParticipationExportSnapshot
 from .export_services import (
     TASK_TYPE,
@@ -216,7 +217,7 @@ def load_testing_export(request):
         population=request.parameters["population_scope"],
     )
     return replace(
-        document,
+        with_refresh_starts(document),
         browser_timezone=request.browser_timezone,
         summary=ParticipationSummary.from_document(captured),
     )

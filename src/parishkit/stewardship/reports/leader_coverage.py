@@ -46,8 +46,8 @@ class LeaderStatus:
 
     ``state`` is ``no_leader``, ``no_user``, ``not_signed_in`` or
     ``signed_in``; ``signed_in`` counts its leaders' users who have signed
-    in. ``working`` is whether a leader can work its requests, which picks
-    the status indicator's look (Working or Warning).
+    in. ``working`` is whether a leader can work its requests, and ``look``
+    how the cell is drawn.
     """
 
     state: str
@@ -57,6 +57,16 @@ class LeaderStatus:
     def working(self):
         """Whether at least one leader's user has signed in."""
         return self.state == "signed_in"
+
+    @property
+    def look(self):
+        """``working``, ``warning`` where somebody can act, else ``neutral``.
+
+        No leader is a fact a parish may plan, as on Home (#3801, #4239).
+        """
+        if self.working:
+            return "working"
+        return "neutral" if self.state == "no_leader" else "warning"
 
     @property
     def word(self):

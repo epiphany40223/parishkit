@@ -255,6 +255,46 @@ def found_by(actor, *words):
     ]
 
 
+@pytest.mark.parametrize("actor", [ADMINISTRATOR, STAFF])
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "divorced",
+        "separated",
+        "husband died",
+        "passed away",
+        "our son moved out",
+        "daughter",
+        "forwarded",
+        "unsubscribe",
+        "take me off the list",
+        "privacy",
+        "Why do you have my data?",
+        "somebody else filled in our form",
+    ],
+)
+def test_a_callers_own_words_find_the_phone_topic(actor, typed):
+    """Whoever answers the phone types what the caller says (#4249). The search
+    has no list of synonyms, so the topic must hold the words themselves."""
+    words = centre.search_words(typed).split()
+    assert "Phone calls and paper forms" in found_by(actor, *words)
+
+
+def test_staff_read_the_day_before_a_reminder():
+    """Staff do its first steps, and link no page only Administrators open."""
+    title = "The day before a reminder"
+    for actor in (ADMINISTRATOR, STAFF):
+        during = next(g for g in centre.centre(actor).guides if g.phase == "during")
+        assert title in [step.title for step in during.steps]
+    html = rendering.topic_html("during-the-campaign", STAFF)
+    section = html.partition(f">{title}</h2>")[2].partition("<h2")[0]
+    assert "paper form" in section and "First an Administrator" in section
+    assert reverse("admin:deliveries") not in section
+    assert reverse("admin:deliveries") in rendering.topic_html(
+        "during-the-campaign", ADMINISTRATOR
+    )
+
+
 @pytest.mark.parametrize("actor", EVERYONE)
 def test_headings_summaries_and_introductions_are_found(actor):
     """Whatever the page says, of a card or over a list, finds its items."""
@@ -341,6 +381,7 @@ def test_glossary_terms_say_which_topics_use_them():
     )
     assert everything["Stage"] == (
         "Additional information",
+        "After the campaign",
         "Census changes",
         "During the campaign",
         "Limitations",
@@ -357,6 +398,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Before the campaign",
         "Campaign Family directory",
         "Dates and mail schedules",
+        "Go live",
         "How Stewardship works",
         "How campaign mail works",
         "Pages and emails",

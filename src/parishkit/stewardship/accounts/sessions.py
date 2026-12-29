@@ -61,6 +61,9 @@ CLOSED_KEPT = timedelta(minutes=15)
 # The request attribute holding the authority an automatic read was admitted
 # with on a session issued under another one (``authenticated_admin``, #3991).
 READ_AUTHORITY = "stewardship_read_authority"
+# The request attribute with which a view leaves the browser's session cookie as
+# it is: the Family form's background sign-out (#4242), and nothing else.
+COOKIE_LEFT = "stewardship_cookie_left"
 
 
 def _save(session):
@@ -106,7 +109,10 @@ class NamespacedSessionMiddleware:
         session = request.session
         if session.accessed:
             patch_vary_headers(response, ("Cookie",))
-        if session.is_empty():
+        if getattr(request, COOKIE_LEFT, False) is True:
+            # The session ended in the database; its cookie admits nothing.
+            pass
+        elif session.is_empty():
             # A read the page makes leaves an ended session's cookie alone: a
             # slow answer would take away the one a new sign-in brought (#4061).
             if name in request.COOKIES and not automatic_read(request):

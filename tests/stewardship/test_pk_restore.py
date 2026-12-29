@@ -86,7 +86,11 @@ HELP = (
 # FAKE_LOAD_STATUS the load's exit status after it committed,
 # FAKE_HEALTH_FAILS how many health tries fail first, FAKE_HANG a
 # pattern whose call records its pid and sleeps (FAKE_HANG_SECONDS, 30 by
-# default), FAKE_FAIL a pattern whose call exits 1. An `exec` into the
+# default), FAKE_FAIL a pattern whose call exits 1, FAKE_ANSWERS the lines of
+# the list of lost answers and FAKE_ANSWERS_STOPPED those once the services are
+# stopped (none once a load committed), FAKE_ANSWERS_ERROR what psql says
+# instead (FAKE_ANSWERS_WHEN: up, stopped or always, the default),
+# FAKE_ANSWERS_CUT an answer that breaks off. An `exec` into the
 # postgres container runs its command here (psql is emulated, pg_restore is a
 # stand-in), with paths inside the container mapped to FAKE_STORE.
 # retarget-image rewrites the record; collect-static writes a file into its
@@ -121,6 +125,24 @@ if [[ " $* " == *" exec -T "* ]]; then
             case "$*" in
                 *"SELECT pg_reload_conf()"*)
                     printf "%s\n" "2026-10-25 04:00:00.000001+00" t ;;
+                *" -v backup_began="*)
+                    # The list of lost answers (#4246); its query on stdin.
+                    cat >"$FAKE_STATE/answers.sql"
+                    now=up
+                    rows=${FAKE_ANSWERS:-}
+                    if grep -q " stop web " "$FAKE_LOG"; then
+                        now=stopped
+                        rows=${FAKE_ANSWERS_STOPPED-$rows}
+                    fi
+                    case ${FAKE_ANSWERS_WHEN:-always} in
+                        always | "$now")
+                            if [ -n "${FAKE_ANSWERS_ERROR:-}" ]; then
+                                echo "$FAKE_ANSWERS_ERROR" >&2; exit 3
+                            fi ;;
+                    esac
+                    [ ! -e "$FAKE_STATE/comment" ] || rows=""
+                    [ -z "$rows" ] || printf '%b\n' "$rows"
+                    [ -n "${FAKE_ANSWERS_CUT:-}" ] || echo end ;;
                 *" -v since=infinity"*)
                     # The hba check of the file alone, before the reload:
                     # FAKE_HBA_FILE, or what every good file answers.
@@ -512,6 +534,7 @@ def host(tmp_path):
     yaml.chmod(0o644)  # a world-readable file, as Production keeps it
     (tmp_path / "state").mkdir()
     (tmp_path / "work").mkdir()
+    (tmp_path / "lists").mkdir()
     (tmp_path / "cron.d").mkdir()
     (tmp_path / "crontab").write_text("# m h dom mon dow user command\n")
     env = {
@@ -528,6 +551,7 @@ def host(tmp_path):
         "PK_RESTORE_OWNER": f"{os.getuid()}:{os.getgid()}",
         "PK_RESTORE_CRON_DIR": str(tmp_path / "cron.d"),
         "PK_RESTORE_CRONTAB": str(tmp_path / "crontab"),
+        "PK_RESTORE_LIST_DIR": str(tmp_path / "lists"),
         # mktemp's own default differs by platform (/tmp on Linux, the
         # per-user folder on macOS); pin it so every host path is the test's.
         "TMPDIR": str(tmp_path / "work"),
@@ -4098,6 +4122,420 @@ def test_the_uploaders_cron_line_refuses_before_anything_stops(host, where, form
     assert line in output(result)
     assert not stopped(calls)
     assert flock_calls(host) == []
+
+
+# The list of the answers a restore loses (#4246): a line per Family, as the
+# query answers it. The DUIDs and times must reach the file and nothing else.
+ONE = "7001 2026-10-11 03:00:00 UTC"
+TWO = ONE + "\n7002 2026-10-11 04:30:00 UTC"
+ASKED = " -v backup_began="
+
+
+def lists(host):
+    """The lists of lost answers on the host."""
+    return sorted((host["tmp"] / "lists").iterdir())
+
+
+def everything_said(host, result):
+    """The run's output and every log, none of which may hold a list's lines."""
+    logs = (host["root"] / "logs").glob("restore-*.log")
+    said = output(result) + "".join(log.read_text() for log in logs)
+    assert "7001" not in said and "03:00:00" not in said
+    return said
+
+
+def test_a_restore_saves_the_list_of_the_answers_it_loses(host):
+    """Its loss is said before the question; the list, made again once the
+    site is stopped, is root's alone, outside the runtime root, and named at
+    the end. The run asks nothing more than the UUID (one line on a pipe)."""
+    result, calls = restore(host, FAKE_ANSWERS=ONE, FAKE_ANSWERS_STOPPED=TWO)
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    before = " ".join(said[: said.index("Type the deployment UUID")].split())
+    assert "Nothing has changed yet: to stop, press Enter without the UUID." in before
+    assert "going on with the update loses no answer" in before
+    (saved,) = lists(host)
+    assert re.fullmatch(rf"answers-after-{SET}-\d{{8}}T\d{{6}}Z-\w+\.txt", saved.name)
+    assert saved.read_text() == TWO + "\n"
+    assert saved.stat().st_mode & 0o777 == 0o600
+    # Before the question, then after the stop, and before anything is replaced.
+    warning = "THE RESTORE LOSES ANSWERS. Families that submitted since this backup"
+    assert said.index(f"{warning} began: 1\n") < said.index("Type the deployment UUID")
+    asked = [i for i, c in enumerate(calls) if ASKED in c]
+    stop = next(i for i, c in enumerate(calls) if " stop web " in c)
+    assert len(asked) == 2 and asked[0] < stop < asked[1]
+    assert said.index(f"{saved} (Families on it: 2)") < said.index(" Restored set ")
+    assert said.index("4. Restoring the files") > said.index("saved the list of")
+    end = result.stdout[result.stdout.index("Next, by hand") :]
+    assert f"    {saved} (Families on it: 2)\n" in end and "Delete it" in end
+
+
+def test_the_lists_query_is_the_guides_and_takes_the_set_as_a_value(host):
+    """The two queries are one text, and the set's name reaches psql as a
+    variable. What is sent, and how, is what the operational restore test
+    runs through the real psql (``check_answers_list``)."""
+    from .runtime_backup_restore import ANSWERS_OPTIONS, answers_statements
+
+    result, calls = restore(host)
+    assert result.returncode == 0, output(result)
+    sql = (host["tmp"] / "state" / "answers.sql").read_text()
+    guide = (ROOT / "docs/guides/stewardship-answers-after-backup.md").read_text()
+    _, query, _ = re.findall(r'(?s) -c "([^"]+)"', guide)
+    expected = query.replace("'$SET'", ":'backup_began'")
+    assert " ".join(expected.split()) + ";" in " ".join(sql.split())
+    assert "BEGIN TRANSACTION READ ONLY;" in sql and SET not in sql
+    assert "SET statement_timeout = '50s';" in sql
+    assert sql == answers_statements()
+    asked = [c for c in calls if ASKED in c]
+    words = " ".join((*ANSWERS_OPTIONS, f"backup_began={SET}"))
+    assert len(asked) == 2
+    assert all(c.endswith(f" {words}") and " timeout 60 psql " in c for c in asked)
+
+
+def test_a_restore_that_loses_no_answer_says_so_and_leaves_no_file(host):
+    """None since the backup, as on a site in Testing, whose answers the query
+    leaves out."""
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    said = output(result)
+    assert "answers given in Testing do not count" in said
+    assert "the restore loses no Family's answer" in said
+    assert said.count("answers given in Testing do not count") == 2
+    assert "LOSES ANSWERS" not in said and "Give the office" not in said
+    assert "COULD NOT LIST" not in said and "may be on no" not in said
+    assert lists(host) == []
+
+
+def test_an_answer_that_comes_in_during_the_checks_is_listed(host):
+    """None before the question, one until the stop: the file is made then."""
+    result, _ = restore(host, FAKE_ANSWERS_STOPPED=ONE)
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    (saved,) = lists(host)
+    assert saved.read_text() == ONE + "\n"
+    assert "no Family has submitted since this backup began" in said
+    end = result.stdout[result.stdout.index("Next, by hand") :]
+    assert f"{saved} (Families on it: 1)" in end
+
+
+def test_an_empty_second_answer_never_hides_the_first_list(host):
+    """The list made before the question stays, and the run says so."""
+    result, _ = restore(host, FAKE_ANSWERS=ONE, FAKE_ANSWERS_STOPPED="")
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    (saved,) = lists(host)
+    assert f"kept the list made before the question: {saved}" in said
+    assert "loses no Family's answer" not in said
+
+
+def flushes(host):
+    """What was flushed to disk, but for step 4's files."""
+    log = host["tmp"] / "state" / "sync"
+    lines = log.read_text().splitlines() if log.exists() else []
+    return [line.rsplit(" ", 1)[0] for line in lines if not line.startswith("-f ")]
+
+
+def test_the_list_is_on_disk_before_anything_is_replaced(host):
+    """The file and its folder, each time it is made: a power cut after the
+    load's commit must not lose it."""
+    result, _ = restore(host, FAKE_ANSWERS=ONE)
+    assert result.returncode == 0, output(result)
+    (saved,) = lists(host)
+    assert flushes(host) == [f"{saved} {saved.parent}"] * 2
+    last = (host["tmp"] / "state" / "sync").read_text().splitlines()[-1]
+    assert last.startswith("-f "), "step 4's flush comes after the list's"
+
+
+@pytest.mark.parametrize("how", ["fails", "hangs"])
+def test_a_flush_that_fails_is_said_and_stops_nothing(host, how):
+    """The list counts as made, and step 4's own flush still works."""
+    fake = {"FAKE_ANSWERS": ONE}
+    if how == "hangs":
+        fake["FAKE_TIMEOUT"] = f"sync {host['tmp']}"
+    else:
+        stub(
+            host["tmp"] / "bin",
+            "sync",
+            '#!/usr/bin/env bash\n[ "$1" = -f ] || exit 1\n',
+        )
+    result, _ = restore(host, **fake)
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    (saved,) = lists(host)
+    assert f"could not flush {saved} to disk" in said
+    assert ("TIMEOUT: flushing the list to disk killed" in said) is (how == "hangs")
+    assert (
+        f"saved the list of the Families whose answers the restore loses: {saved}"
+        in (said)
+    )
+
+
+@pytest.mark.parametrize(
+    ("fake", "why"),
+    [
+        (
+            # As psql prints an error that has a position.
+            {"FAKE_ANSWERS_ERROR": "ERROR:  invalid page in block 7\nLINE 1: x\n  ^"},
+            "    ERROR:  invalid page in block 7\n",
+        ),
+        ({"FAKE_FAIL": ASKED.strip()}, "failed without a reason (is the disk full?)"),
+        (
+            {"FAKE_ANSWERS_ERROR": "canceling statement due to statement timeout"},
+            "TIMEOUT: the database ended the query after ",
+        ),
+        ({"FAKE_TIMEOUT": ASKED.strip()}, "TIMEOUT: listing the lost answers killed"),
+        ({"FAKE_ANSWERS": ONE, "FAKE_ANSWERS_CUT": "1"}, "answer broke off"),
+        (
+            {"FAKE_ANSWERS": ONE, "PK_RESTORE_LIST_DIR": "/no/such"},
+            "cannot make a file",
+        ),
+        ({"FAKE_ANSWERS": ONE, "full": "1"}, "No space left on device"),
+    ],
+    ids=["damaged", "no reason", "slow", "hanging", "cut", "no folder", "full disk"],
+)
+def test_a_list_that_cannot_be_made_is_said_before_the_question(host, fake, why):
+    """Said with the reason while stopping costs nothing; the restore then
+    goes on, tries once more after the stop, leaves no part of a list, and ends
+    with what the office can still do."""
+    fake = dict(fake)
+    if fake.pop("full", None):
+        stub(
+            host["tmp"] / "bin",
+            "mktemp",
+            "#!/usr/bin/env bash\n"
+            '[[ $* == *answers-after* ]] || exec /usr/bin/mktemp "$@"\n'
+            'ln -s /dev/full "${*: -1}" && echo "${*: -1}"\n',
+        )
+    result, calls = restore(host, **fake)
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    assert result.stdout.count("WARNING: no list can be made") == 1
+    assert said.index(why) < said.index("Type the deployment UUID")
+    assert "do not type the UUID" in said
+    # The stand-in for an expired limit answers before Docker is called.
+    assert len([c for c in calls if ASKED in c]) == (0 if "FAKE_TIMEOUT" in fake else 2)
+    assert result.stdout.count("WARNING: tried again, and still no list") == 1
+    end = result.stdout[result.stdout.index("Next, by hand") :]
+    assert "COULD NOT LIST THE FAMILIES" in end
+    assert "office must ask all Families who answered since the backup" in end
+    assert "Give the office the list" not in end
+    guide = (ROOT / "docs/guides/stewardship-answers-after-backup.md").read_text()
+    assert "**If the database can't be asked any more,**" in guide
+    assert lists(host) == []
+
+
+def test_a_list_that_failed_at_first_is_made_after_the_stop(host):
+    """The cause may have passed once the site is quiet."""
+    result, _ = restore(
+        host,
+        FAKE_ANSWERS=ONE,
+        FAKE_ANSWERS_ERROR="ERROR:  too busy",
+        FAKE_ANSWERS_WHEN="up",
+    )
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    (saved,) = lists(host)
+    assert saved.read_text() == ONE + "\n"
+    assert "WARNING: no list can be made" in said and "saved the list of" in said
+    assert "COULD NOT LIST" not in said
+
+
+@pytest.mark.parametrize("fails", ["the count", "the reason"])
+def test_no_failure_around_the_list_ends_the_run(host, fails):
+    """A grep that fails, as with a full /tmp, costs at most the list."""
+    counts = fails == "the count"
+    match = '[ "$*" = "-c " ]' if counts else "[[ $* == *answers.err* ]]"
+    stub(
+        host["tmp"] / "bin",
+        "grep",
+        f'#!/usr/bin/env bash\n! {match} || exit 2\nexec {shutil.which("grep")} "$@"\n',
+    )
+    fake = {} if counts else {"FAKE_ANSWERS_ERROR": "ERROR:  invalid page"}
+    result, _ = restore(host, FAKE_ANSWERS=ONE, **fake)
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    assert "unbound variable" not in said
+    assert ("COULD NOT LIST THE FAMILIES" in said) is not counts
+    assert len(lists(host)) == counts
+
+
+def test_the_lists_code_needs_no_temporary_file_to_speak():
+    """A here-document or here-string that can't be written (a full /tmp)
+    would end the run under `set -e`; the query's own is in a condition."""
+    text = SCRIPT.read_text()
+    code = text[text.index("\nsave_list() {") : text.index("\nconfirm_typed() {")]
+    assert re.findall(r"<<+\S*", code) == ['<<<"$answers_sql");']
+    assert not re.search(r"^ *save_list", code.split("\n}\n", 1)[1], re.M)
+
+
+def test_a_list_that_cannot_be_completed_after_the_stop_stays_as_it_was(host):
+    """What came in between is said to be missing; the restore goes on."""
+    result, _ = restore(
+        host,
+        FAKE_ANSWERS=ONE,
+        FAKE_ANSWERS_ERROR="FATAL:  the database system is in recovery mode",
+        FAKE_ANSWERS_WHEN="stopped",
+    )
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    (saved,) = lists(host)
+    assert saved.read_text() == ONE + "\n"
+    assert "could not look for lost answers again" in said
+    assert "in recovery mode" in said and "may be on no list" in said
+    end = result.stdout[result.stdout.index("Next, by hand") :]
+    assert f"{saved} (Families on it: 1)" in end
+    assert re.search(
+        r"submitted from \d\d:\d\d:\d\d UTC until the site was stopped", end
+    )
+
+
+def next_second():
+    """Let the clock reach a new second: a run names what it moves aside by the
+    second it began, and refuses a name that is there."""
+    time.sleep(1.1)
+
+
+def cut_off(host, where):
+    """Run a restore that loses an answer and stops at ``where``; the list."""
+    fake = {
+        "step 1": {"FAKE_FAIL": " stop web "},
+        "step 4": {},
+        "step 6": {"FAKE_FAIL": "--single-transaction"},
+        "after the load": {"FAKE_LOAD_STATUS": "1"},
+        "step 7": {"FAKE_FAIL": "restore-begin --config"},
+        "step 8": {"FAKE_FAIL": RECREATE_VALKEY},
+    }[where]
+    persistent = host["root"] / "run" / "persistent"
+    if where == "step 4":
+        persistent.chmod(0o500)
+    try:
+        result, _ = restore(host, FAKE_ANSWERS=ONE, **fake)
+    finally:
+        persistent.chmod(0o700)
+    assert result.returncode != 0, output(result)
+    (saved,) = lists(host)
+    # The failure's own account names it too.
+    assert f"{saved} (Families on it: 1)" in output(result).split("==> Stopped in")[1]
+    next_second()
+    return saved
+
+
+@pytest.mark.parametrize(
+    ("where", "start", "loaded"),
+    [
+        ("step 1", (), False),
+        ("step 4", ("--from", "4"), False),
+        ("step 6", ("--from", "6"), False),
+        ("after the load", ("--from", "7"), True),
+        ("step 7", ("--from", "7"), True),
+        ("step 8", ("--from", "7"), True),
+    ],
+)
+def test_a_repeated_run_keeps_the_first_list_and_names_it_again(
+    host, where, start, loaded
+):
+    """Wherever the first run stopped, its list outlives the next one, whose
+    database may be the set's already: that one is not asked."""
+    first = cut_off(host, where)
+    result, calls = restore(host, *start, FAKE_ANSWERS=ONE)
+    assert result.returncode == 0, output(result)
+    said = everything_said(host, result)
+    assert first.read_text() == ONE + "\n"
+    named = f"{first} (Families on it: 1)"
+    assert said.index("already listed") < said.index("Type the deployment UUID")
+    assert named in result.stdout[result.stdout.index("Next, by hand") :]
+    assert any(ASKED in c for c in calls) is not loaded
+    assert len(lists(host)) == (1 if loaded else 2)
+    before = " ".join(said[: said.index("Type the deployment UUID")].split())
+    assert ("no new list can be made any more, by hand neither" in before) is loaded
+    assert "no list of lost answers for this set" not in said
+
+
+def test_a_resume_after_the_load_without_a_list_says_so(host):
+    """Else its reader would make one by hand from the restored database,
+    which knows of no lost answer."""
+    result, _ = restore(host, FAKE_FAIL="restore-begin --config")
+    assert result.returncode != 0 and lists(host) == []
+    next_second()
+    result, calls = restore(host, "--from", "7")
+    assert result.returncode == 0, output(result)
+    assert not any(ASKED in c for c in calls)
+    text = result.stdout
+    before = " ".join(text[: text.index("Type the deployment UUID")].split())
+    assert (
+        f"no list of lost answers for this set is in {host['tmp'] / 'lists'}" in before
+    )
+    assert "no new list can be made any more, by hand neither" in before
+    end = text[text.index("Next, by hand") :]
+    assert "No list of lost answers is in" in end
+    assert "log of the run that loaded the set" in end
+
+
+@pytest.mark.parametrize(
+    ("typed", "fake"),
+    [("", {}), (UUID, {"FAKE_FREE": "1000"})],
+    ids=["not typed", "a later check"],
+)
+def test_a_refused_run_deletes_only_its_own_list(host, typed, fake):
+    """Nothing is lost then. A list made by hand, or by an earlier run, stays
+    and is named."""
+    by_hand = host["tmp"] / "lists" / f"answers-after-{SET}-101112.txt"
+    by_hand.write_text(ONE + "\n")
+    result, calls = restore(host, typed=typed, FAKE_ANSWERS=TWO, **fake)
+    assert result.returncode == 1, output(result)
+    assert "LOSES ANSWERS" in output(result)
+    assert not stopped(calls)
+    assert lists(host) == [by_hand] and by_hand.read_text() == ONE + "\n"
+    assert str(by_hand) in everything_said(host, result)
+
+
+@pytest.mark.parametrize(
+    ("extra", "fake"),
+    [
+        ((), {"FAKE_RECORDED": ""}),
+        ((), {"FAKE_MARKER": "parishkit-stewardship:other"}),
+        ((), {"FAKE_RUNNING": "valkey web"}),
+        ((), {"FAKE_NO_ANSWER": "1"}),
+        (("--from", "6"), {"loaded": "1"}),
+    ],
+    ids=["other set", "other site", "stopped", "damaged", "loaded"],
+)
+def test_no_list_is_made_from_a_database_it_would_not_be_true_of(host, extra, fake):
+    """Such a run refuses before the question, never starts PostgreSQL, and
+    claims nothing about lost answers."""
+    if "loaded" in fake:
+        fake = {"FAKE_COMMENT": loaded_marker(host), "FAKE_LATER_ROWS": "0"}
+    result, calls = restore(host, *extra, FAKE_ANSWERS=ONE, **fake)
+    assert result.returncode == 1, output(result)
+    assert not any(ASKED in c or " up " in c for c in calls)
+    assert "since this backup began" not in output(result)
+    assert "Type the deployment UUID" not in output(result)
+    assert lists(host) == []
+
+
+@pytest.mark.parametrize("drill", [False, True], ids=["replacement", "drill"])
+def test_a_new_host_makes_no_list(new_host, drill):
+    """It has no database to ask. A replacement says where the list could
+    still be made; a drill, which loses no answer, says nothing. A list that
+    a failed same-host restore left on this very server is named."""
+    left = new_host["tmp"] / "lists" / f"answers-after-{SET}-101112.txt"
+    left.write_text(ONE + "\n")
+    extra = ("--drill",) if drill else ()
+    fake = {"FAKE_NETWORKS": "stewardship_backend"} if drill else {}
+    result, calls = new(new_host, *extra, FAKE_ANSWERS=ONE, **fake)
+    assert result.returncode == 0, output(result)
+    assert not any(ASKED in c for c in calls)
+    assert ("If the old server's database still answers" in result.stdout) is not drill
+    assert ("Give the office the list" in result.stdout) is not drill
+    assert lists(new_host) == [left]
+
+
+@pytest.mark.parametrize(("start", "listed"), [((), True), (("--from", "7"), False)])
+def test_the_plan_names_the_list_when_it_would_make_one(host, start, listed):
+    """From step 7 on, the database is the set's already."""
+    result, _ = restore(host, *start, mode="plan")
+    assert result.returncode == 0, output(result)
+    assert ("whose answers the restore loses" in result.stdout) is listed
 
 
 def test_a_commented_uploader_line_does_not_refuse(host):

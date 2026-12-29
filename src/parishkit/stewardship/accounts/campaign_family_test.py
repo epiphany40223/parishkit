@@ -274,8 +274,8 @@ NO_LINKS = _(
     "can be sent. A full ParishSoft refresh makes them."
 )
 GO_LIVE_RUNNING = _(
-    "Go-live is in progress, so no Family test can be sent. To send one, choose "
-    "Stop go-live on the Go live page first."
+    "Go-live is in progress, so no Family test can be sent. To send one, stop "
+    "go-live on the Go live page first, and wait until it has stopped."
 )
 WORK_HELD = _("Campaign work is in progress, so no test can be sent until it finishes.")
 
@@ -657,7 +657,9 @@ def recent_tickets(campaign_id, version, *, limit=25):
     Each row names its Family as the review does (``_family_names``), so the
     page lists Families by name rather than by DUID (#3227); a Family the
     current source no longer has gets no name (the page then says "Not in
-    ParishSoft", as every Admin table does).
+    ParishSoft", as every Admin table does). A test that no longer keeps its Family
+    (its email deleted by Testing cleanup, or settled before one was made) has no
+    ``duid`` either, and the page says only "A Family's test" (#4186).
     Each also says whether it ``counts`` for Go live while ``version`` is
     applied, and, once delivered, ``why`` not (``campaign_mail.why_not``), as
     ``campaign_mail.recent_tests`` says of the sample tests (#4168). ``email`` is the

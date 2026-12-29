@@ -115,7 +115,8 @@ def test_the_changed_sample_is_said_once_where_it_is_sent():
     leads to sending it again and says why; while an earlier step is to do,
     the email's own card says it. Drawn under the card's name."""
     words = (
-        "People or settings changed since the test email: send one again, last of all."
+        "People or settings changed, or go-live was stopped, since the test email: "
+        "send one again, last of all."
     )
     revision = uuid4()
     url = reverse("admin:campaign_mail", args=[revision])

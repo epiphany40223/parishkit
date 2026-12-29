@@ -19,9 +19,17 @@ Checking changes nothing. If the campaign's dates have passed,
 choose **Review campaign dates**.
 
 Going live needs a [test email](help:pages-and-emails#test) of an invitation
-or reminder, sent after your last change. Adding or changing a user is a
-change too, so send the test last of all, once the Ministry leaders are
-added.
+or reminder, sent after your last change. Adding or changing a user is a change
+too, so send the test last of all, once the Ministry leaders are added. While no
+invitation or reminder is scheduled, no test can be sent, so Check asks only for
+the schedule.
+
+After Stop go-live, Check says whether you need a new test: you do if the test
+email was already deleted. After Cancel go-live, you always need a new one.
+
+If you haven't started go-live when the invitation is due, it goes to the
+Testing recipient first, once for every Family it would go to. You can start
+go-live only once that is done.
 
 Check also lists saved pages and emails to open, check and save again. Of
 these, only scheduled emails that can't be sent stop you from going live; put
@@ -118,8 +126,8 @@ This can't be undone once the campaign starts.
 ## Stop go-live {#stop}
 
 Until you confirm, **Stop go-live** returns to Check. The campaign stays a
-Testing draft, and deleted Testing data is not restored. Every Family code
-and link keeps working.
+Testing draft, and deleted Testing data is not restored. If your test email was
+deleted too, Check asks for a new one. Every Family code and link keeps working.
 
 ## Testing responses {#testing}
 

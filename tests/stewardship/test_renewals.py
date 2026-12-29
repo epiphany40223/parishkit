@@ -3,8 +3,10 @@
 import csv
 import io
 import re
+from collections import Counter
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from random import Random
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -632,6 +634,226 @@ def test_a_membership_entered_since_the_first_answer(
     assert row["status"] == status
 
 
+def every_membership_rows(
+    families, answered, today, present, members_now, leaves, commitment, reports, day
+):
+    """``kept_rows`` as it was before #4236: every Family goes through every
+    membership of its form. Slow, and the reference for which rows there are."""
+    rows = []
+    for responses in families:
+        latest = responses[-1]
+        earlier = renewals.left_before(responses, answered, leaves)
+        for key in (*answered.get(latest.form, {}), *earlier):
+            member, ministry = key
+            person = (latest.family_duid, member)
+            gone = renewals.member_gone(members_now.get(member), latest.family_duid)
+            stays = type(latest.members.get(member)) is dict or renewals.staying(
+                reports.get(person, frozenset()), gone=gone
+            )
+            before = earlier.get(key)
+            if stays is False or (before and gone):
+                continue
+            answer = before or next(
+                (r for r in reversed(responses) if member in r.members), None
+            )
+            now = today.get(key)
+            leaving = renewals.leave_of(
+                int(ministry),
+                leaves.get(person, ()),
+                answer.members[member].get("leave", ()) if answer else (),
+                answer or latest,
+                held_then=renewals.held_on(
+                    answered[(before or latest).form][key], commitment
+                ),
+                held_now=renewals.held_on(now, day),
+            )
+            if leaving is True:
+                continue
+            then = renewals.first_held(responses, member, ministry, answered)
+            status = renewals.status_of(then, now, present=present.get(key), gone=gone)
+            first = key in answered.get(responses[0].form, {})
+            if status == TO_RENEW and renewals.began_covered(first, now, commitment):
+                status = RENEWED
+            if status == TO_RENEW and None in (leaving, stays):
+                status = LEAVE_TO_REVIEW
+            if leaving == CAME_BACK and status in (TO_RENEW, RENEWED, NO_END_DATE):
+                status = LEAVE_TO_REVIEW
+            seen = now or present.get(key)
+            rows.append(
+                {
+                    "family_duid": latest.family_duid,
+                    "member_duid": int(member),
+                    "ministry_duid": int(ministry),
+                    "roles": ", ".join(sorted((seen or then).roles, key=str.casefold)),
+                    "end_date": date.fromisoformat(seen.end)
+                    if seen and seen.end
+                    else None,
+                    "in_parishsoft": seen is not None,
+                    "status": status,
+                    "status_label": str(renewals.STATUSES[status]),
+                    "submitted_at": latest.submitted_at,
+                    "named_in": latest.snapshot_id,
+                }
+            )
+    return rows
+
+
+FAMILIES, MEMBERS, MINISTRIES = (7, 8, 9), ("11", "12", "13", "14", "15"), (4, 5)
+ENDS = ("2026-12-31", "2027-01-31", "2027-12-31", "2028-01-31", None)
+
+
+def mixture(seed):
+    """Made-up answers of three Families about five Members, for ``kept_rows``.
+
+    Members belong to several Families, or to none; forms are shared; Families
+    answer up to three times, and Members move, are reported gone and return.
+    """
+    random = Random(seed)
+
+    def memberships():
+        """Some Members' memberships, in no order; "99" is nobody's Member."""
+        keys = [(who, str(what)) for who in (*MEMBERS, "99") for what in MINISTRIES]
+        return {
+            key: Held(frozenset({random.choice(("Lector", "usher"))}), end)
+            for key in random.sample(keys, random.randint(4, len(keys)))
+            for end in [random.choice(ENDS)]
+        }
+
+    def leave():
+        """A request to leave, in any state."""
+        state = random.choice(("open", "ignored", "accepted", "entered", "confirmed"))
+        moved = random.choice((None, None, *MINISTRIES))
+        joined = random.choice(((), (), MINISTRIES[:1]))
+        return made(
+            state,
+            random.choice(MINISTRIES),
+            moved,
+            version=random.randint(1, 3),
+            decided=random.choice((BEFORE, AFTER)),
+            confirmed_at=random.choice((BEFORE, AFTER))
+            if state == "confirmed"
+            else None,
+            undone_at=random.choice((None, None, ANSWERED)),
+            was_confirmed=state == "confirmed" or random.random() < 0.4,
+            joined_since=frozenset(joined),
+        )
+
+    forms = {(name, "configuration"): memberships() for name in ("a", "b", "c")}
+    families, leaves, reports = [], {}, {}
+    for duid in FAMILIES:
+        families.append(
+            [
+                Response(
+                    duid,
+                    ANSWERED,
+                    random.choice("abc"),
+                    "configuration",
+                    {
+                        who: {"join": [], "leave": random.choice(([], [], [4], [5]))}
+                        for who in random.sample(MEMBERS, random.randint(0, 4))
+                    },
+                    version,
+                    random.random() < 0.8,
+                )
+                for version in range(1, random.randint(1, 3) + 1)
+            ]
+        )
+        for who in MEMBERS:
+            if random.random() < 0.4:
+                leaves[(duid, who)] = [leave() for _ in range(random.randint(1, 2))]
+            if random.random() < 0.3:
+                stages = (Stage.IGNORED, Stage.TO_REVIEW, Stage.CONFIRMED)
+                reports[(duid, who)] = {random.choice(stages)}
+    members_now = {
+        who: {"family_key": str(random.choice(FAMILIES)), "active": True}
+        for who in MEMBERS
+        if random.random() < 0.9
+    }
+    present = memberships()
+    today = {key: value for key, value in present.items() if random.random() < 0.9}
+    commitment = random.choice((None, date(2027, 1, 1)))
+    return families, forms, today, present, members_now, leaves, commitment, reports
+
+
+def test_a_familys_own_members_give_the_rows_every_membership_gave():
+    """The same rows in the same order (#4236), on many mixtures of answers,
+    each kind of which must really have come up with a row."""
+    kinds, statuses = Counter(), Counter()
+    for seed in range(1500):
+        given = mixture(seed)
+        (
+            families,
+            _forms,
+            _today,
+            _present,
+            members_now,
+            _leaves,
+            commitment,
+            reports,
+        ) = given
+        rows = renewals.kept_rows(*given)
+        assert rows == every_membership_rows(*given, commitment), seed
+        statuses.update(row["status"] for row in rows)
+        answers = {found[-1].family_duid: found for found in families}
+        listed = {(row["family_duid"], str(row["member_duid"])) for row in rows}
+        for duid, who in listed:
+            here = members_now.get(who, {}).get("family_key") == str(duid)
+            stages = reports.get((duid, who), set())
+            answered = who in answers[duid][-1].members
+            kinds["two Families"] += any(
+                (x, who) in listed for x in {*FAMILIES} - {duid}
+            )
+            kinds["moved"] += who in members_now and not here
+            kinds["not in ParishSoft"] += who not in members_now
+            kinds["reported, not in the answer"] += bool(stages) and not answered
+            kinds["reported gone and back"] += stages == {Stage.CONFIRMED} and here
+            kinds["several answers"] += len(answers[duid]) > 1
+    assert set(statuses) == set(renewals.STATUSES)
+    assert len(kinds) == 6 and all(kinds.values()), kinds
+
+
+def test_a_family_looks_only_at_its_own_members(monkeypatch):
+    """40 Families on one form: one check for each membership, not 40, and the
+    form is gone through once (#4236)."""
+    checked, passes = [], []
+
+    class Form(dict):
+        """A form's memberships, counting how often all are gone through."""
+
+        def __iter__(self):
+            """Count this pass."""
+            passes.append(1)
+            return super().__iter__()
+
+    real = renewals.member_gone
+
+    def counted(payload, family_duid):
+        """Count this check."""
+        checked.append(family_duid)
+        return real(payload, family_duid)
+
+    monkeypatch.setattr(renewals, "member_gone", counted)
+    duids = range(100, 140)
+    form = Form(
+        {
+            (str(duid), ministry): Held(frozenset({"Lector"}), "2027-01-31")
+            for duid in duids
+            for ministry in ("4", "5")
+        }
+    )
+    families = [
+        [Response(duid, ANSWERED, "then", "configuration", {str(duid): {"leave": []}})]
+        for duid in duids
+    ]
+    now = {str(duid): {"family_key": str(duid), "active": True} for duid in duids}
+    rows = renewals.kept_rows(
+        families, {("then", "configuration"): form}, dict(form.items()), {}, now, {}
+    )
+    assert len(rows) == 80
+    assert Counter(checked) == dict.fromkeys(duids, 2)
+    assert len(passes) == 1
+
+
 def test_query_parse_accepts_only_closed_choices():
     """Status is one of the choices, and the Ministry a plain DUID."""
     assert RenewalQuery.parse({}) == RenewalQuery(TO_RENEW, "")
@@ -751,6 +973,40 @@ def test_xlsx_names_the_filters():
     values = {line[0]: line[1] for line in information.iter_rows(values_only=True)}
     assert values["Filters"] == "Status: To renew. Ministry: Choir."
     assert values["Memberships in this file"] == "1"
+
+
+def test_files_say_how_old_their_parishsoft_data_is(monkeypatch):
+    """The XLSX's information sheet and the PDF's header give the data's time
+    (#4239), apart from the download's; before a first load neither does."""
+    from parishkit.stewardship.reports import pdf_design
+
+    frames = []
+    make = pdf_design.PdfFrame
+
+    def keep(**values):
+        """Keep each frame's lines under the title."""
+        frames.append(values["details"])
+        return make(**values)
+
+    monkeypatch.setattr(pdf_design, "PdfFrame", keep)
+    place = dict(parish="P", campaign="C", as_of=ANSWERED, filters="F")
+
+    def files(**data):
+        """The information sheet's values and the PDF's header lines."""
+        book = load_workbook(
+            io.BytesIO(renewals.renewals_xlsx([], ZONE, **place, **data))
+        )
+        renewals.renewals_pdf([], ZONE, **place, **data)
+        sheet = book["Report information"]
+        return dict(sheet.iter_rows(values_only=True)), frames.pop()
+
+    read = ANSWERED - timedelta(hours=8)
+    values, lines = files(data_as_of=read)
+    assert values["ParishSoft data as of"] == datetime(2026, 11, 2, 1, 30)
+    assert values["Downloaded at"] == datetime(2026, 11, 2, 9, 30)
+    assert lines[1] == "ParishSoft data as of November 2, 2026 at 1:30 AM CST."
+    values, lines = files()
+    assert "ParishSoft data as of" not in values and len(lines) == 1
 
 
 def test_pdf_renders():

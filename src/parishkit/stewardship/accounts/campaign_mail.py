@@ -22,6 +22,7 @@ from django.urls import reverse
 from django.utils.text import get_text_list
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
@@ -150,6 +151,34 @@ def not_open_refusal():
     )
 
 
+def go_live_refusal():
+    """A test's refusal while go-live runs, opening its page included (#4186).
+
+    From Start go-live until Confirm Production or Stop, the campaign's gate admits
+    no test. The page isn't out of date, so opening it again would not help. The
+    words suit both kinds of test, since ``prepare`` serves both;
+    ``campaign_family_test.GO_LIVE_RUNNING`` says the same of the Families' tests.
+    """
+    return UserFacingUnavailable(
+        _("Go-live is in progress, so no test email can be sent."),
+        # The gate opens only when the deletion has stopped, a while after Stop.
+        fix=_(
+            "To send one, stop go-live on the Go live page first, and wait until it "
+            "has stopped."
+        ),
+        link=reverse("admin:go_live"),
+        link_label=_("Go live"),
+        reason="go_live_running",
+    )
+
+
+def _going_live(campaign_id):
+    """Whether the campaign's go-live gate is closed, as the SQL admission reads it."""
+    return CampaignCredentialState.objects.filter(
+        campaign_id=campaign_id, go_live_gate=True
+    ).exists()
+
+
 def sample_refusal(revision_id):
     """The sample test's refusal while the campaign is a Testing draft (#4168).
 
@@ -240,6 +269,9 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
             # refusal that says so; reloading would never help (#923).
             if not admits_test_mail(runtime.mode, campaign):
                 raise not_open_refusal()
+            # Nor does it while go-live runs (#4186).
+            if _going_live(campaign_id):
+                raise go_live_refusal()
             raise StaleRecordError("Campaign test preview is not currently available.")
         options = {
             "parish": document_parish(version.canonical_document),
@@ -490,12 +522,17 @@ def mail_test_standing(version, campaign_id):
     """How the campaign's test stands for Go live: "counts", "changed" or "never".
 
     "changed" means that the mail service accepted a test of an invitation or
-    reminder under an earlier configuration, and none counts now. One sent under
+    reminder under an earlier configuration, and none counts now. A later one may
+    have counted until a Stop go-live, whose cleanup deleted it, so the words for
+    "changed" name both (``campaign_wizard.TEST_CHANGED``, #4186). One sent under
     this very configuration for an email no schedule sends leaves it at "never":
     nothing changed. So does one sent before the last Cancel go-live, whatever its
-    configuration: the cancellation is why it counts no more. One query, since
-    Home's query budget is fixed.
+    configuration: the cancellation is why it counts no more. While no schedule sends
+    an invitation or reminder it is "never" too: no page may ask for a test that
+    can't be sent. At most one query, since Home's query budget is fixed.
     """
+    if not family_templates(version.canonical_document, campaign_id):
+        return "never"
     earlier = [
         tests.filter(template__slot__in=("initial", "reminder")).exclude(
             configuration_id=version.pk
@@ -520,18 +557,19 @@ def mail_test_standing(version, campaign_id):
 
 
 def why_not(test, templates, configuration_id):
-    """Why a test that was accepted does not count: "changed" or "other".
+    """Why a test that was accepted does not count: "changed", "other" or "cancelled".
 
-    ``other`` when no invitation or reminder schedule sends its email, though
-    nothing changed since; ``changed`` when it was sent before the last change.
+    ``changed`` when it was sent before the last change. When nothing changed since:
+    ``other`` when no invitation or reminder schedule sends its email, else
+    ``cancelled``, since only a Cancel go-live is left (``_since_cancel``, #4186; the
+    Google Workspace key is part of the configuration).
     ``test`` has its ``configuration_id`` and ``template__record_id``.
     """
-    if (
-        str(test["template__record_id"]) not in templates
-        and test["configuration_id"] == configuration_id
-    ):
+    if test["configuration_id"] != configuration_id:
+        return "changed"
+    if str(test["template__record_id"]) not in templates:
         return "other"
-    return "changed"
+    return "cancelled"
 
 
 def recent_tests(campaign_id, row, templates=None):

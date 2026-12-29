@@ -1748,6 +1748,62 @@ def test_every_control_a_topic_names_is_on_its_page(every):
     assert wrong == []
 
 
+def test_help_prepares_a_parish_whose_memberships_end_on_one_day(every):
+    """What a refused refresh, a second membership and a late answer do (#4239),
+    and that a parish without leaders is told to skip what is about them."""
+    refused = section_words(every["system-health"], "refresh")
+    assert "Members, Ministry memberships or email addresses" in refused
+    # The page's own name for the count, and the check before the button.
+    assert "Ministry roster entries is the only one" in refused
+    steps = ("look up some Members", "Compare the After count", "tick the box")
+    assert [refused.index(step) for step in steps] == sorted(map(refused.index, steps))
+    renew = section_words(every["memberships-to-renew"], "renew")
+    assert "change the end date of the membership that is there" in renew
+    assert "only if ParishSoft doesn't let you change the date" in renew
+    assert "renew that Family's memberships first" in section_words(
+        every["after-the-campaign"], "late"
+    )
+    assert "give a join the new end date" in section_words(
+        every["ministry-requests"], "enter"
+    )
+    for slug in ("during-the-campaign", "for-staff"):
+        words = section_words(every[slug], "leaders")
+        assert "If your parish names no Ministry leaders" in words
+
+
+def test_help_says_which_files_answer_a_later_question(every):
+    """The lists to download before the site goes, each with the choices that
+    make its file whole (#4244), and that being finished doesn't end the site."""
+    topic = every["after-the-campaign"]
+    for slug in ("after-the-campaign", "finish-the-campaign"):
+        assert "no reason to take the site down" in section_words(every[slug], None)
+    later = section_words(topic, "later")
+    # Its own table's History file is the only one that holds every request.
+    whole = information_worklist.EXPORT_FILTERS[Stage.HISTORY.value]
+    assert whole == ("all", "any", "any")
+    assert "This one file holds every request" in later
+    assert "A census answer that a Family left as it was is in no file" in later
+    assert "emails are only in the file that its Timeline gives" in later
+    # The directory's own list leaves out who left; the Submitted one adds them.
+    assert "Response at Submitted, which adds the Families that left" in later
+    assert "Pledges and Limitations have no History" in later
+    assert Stage.HISTORY not in {*pledge_review_views.STAGES, *limitations.STAGES}
+    section = next(s for s in topic.sections if s.anchor == "later")
+    linked = {
+        address[5:]
+        for token, _callout in topics.inlines(section.tokens)
+        for _line, address in topics.links(token)
+        if address.startswith("page:")
+    }
+    # The same lists as the row of Finish the campaign that links them.
+    lists = {name for name, *_ in finish_campaign.LISTS}
+    assert linked == {"finish_campaign", *lists}
+    # Staff clean up too; only an Administrator takes the lists.
+    assert section.roles == {"administrator"}
+    delete = next(s for s in topic.sections if s.anchor == "delete")
+    assert "staff" in (delete.roles or topic.roles)
+
+
 def test_no_ministry_leader_is_sent_to_it(every):
     """A leader asks the parish office or a Staff person (an Administrator decision)."""
     wrong = []

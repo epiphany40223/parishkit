@@ -125,6 +125,7 @@ from parishkit.stewardship.workflows.models import (
 from parishkit.stewardship.workflows.review import placement
 
 from . import testing_files
+from .file_data_age import data_details, data_lines
 from .ministry_worklist import asked_again
 
 TO_RENEW, RENEWED, NO_END_DATE = "to_renew", "renewed", "no_end_date"
@@ -531,6 +532,26 @@ def held_on(membership, day):
     )
 
 
+def reported_members(reports):
+    """The Members each Family reported gone, by Family DUID (``read_reports``)."""
+    found = {}
+    for family, member in reports:
+        found.setdefault(family, set()).add(member)
+    return found
+
+
+def by_member(shown):
+    """The memberships one form showed (``held``), by Member.
+
+    Each is ``(position, (Member, Ministry))``, its position on the form, so
+    that some Members' memberships can be put back in the form's own order.
+    """
+    found = {}
+    for position, key in enumerate(shown):
+        found.setdefault(key[0], []).append((position, key))
+    return found
+
+
 def kept_rows(
     families,
     answered,
@@ -558,8 +579,16 @@ def kept_rows(
     reported gone who stays after all is judged by the last answer that had them.
     ``refreshed`` is the current snapshot's refresh date, None if not recorded.
     Names are added later.
+
+    ``answered`` holds the memberships of every Family that answered on a form.
+    So each form is grouped by Member once, and a Family looks only at the
+    Members its latest answer has or that it reported gone: any other has no
+    row (``staying`` without a report). Going through the whole form for each
+    Family would grow with the square of the answers (#4236).
     """
     rows = []
+    reported = reported_members(reports)
+    forms = {}
     # The day refresh checks read today's roster on (``roster_date``). Without a
     # commitment period they go by the refresh date: a membership that ends that
     # day is still sent, but its leave can be Confirmed by then.
@@ -567,7 +596,12 @@ def kept_rows(
     for responses in families:
         latest = responses[-1]
         earlier = left_before(responses, answered, leaves)
-        for member, ministry in (*answered.get(latest.form, {}), *earlier):
+        if latest.form not in forms:
+            forms[latest.form] = by_member(answered.get(latest.form, {}))
+        on_form = forms[latest.form]
+        own = latest.members.keys() | reported.get(latest.family_duid, set())
+        listed = sorted(each for member in own for each in on_form.get(member, ()))
+        for member, ministry in (*(key for _position, key in listed), *earlier):
             person = (latest.family_duid, member)
             gone = member_gone(members_now.get(member), latest.family_duid)
             stays = type(latest.members.get(member)) is dict or staying(
@@ -865,8 +899,8 @@ def read_rows(campaign_id, scope):
     Runs inside the caller's campaign read guard. Returns ``(rows,
     ministries, as_of)``: the rows, the campaign's Ministries and any other
     a row has as ``(DUID, name)`` pairs in name order, for the Ministry
-    filter, and when the current ParishSoft data was promoted (None before
-    the first load).
+    filter, and when the refresh behind the current ParishSoft data started,
+    as on Home (None before the first load).
     """
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
@@ -876,7 +910,7 @@ def read_rows(campaign_id, scope):
     current = current_snapshot()
     if current is None:
         return [], [], None
-    as_of, cursor = SourceSnapshot.objects.values_list("promoted_at", "cursor").get(
+    as_of, cursor = SourceSnapshot.objects.values_list("started_at", "cursor").get(
         pk=current
     )
     if not selected:
@@ -887,9 +921,7 @@ def read_rows(campaign_id, scope):
         campaign_id, {response.configuration_id for response in responses}
     )
     reports = read_reports(campaign_id, scope)
-    reported = {}
-    for family, member in reports:
-        reported.setdefault(family, set()).add(member)
+    reported = reported_members(reports)
     # The Members each snapshot is read for, the current one with everyone.
     wanted = {}
     for response in responses:
@@ -1042,8 +1074,13 @@ def summary_line(rows):
     return f"{count:,} {'membership' if count == 1 else 'memberships'} in this file."
 
 
-def renewals_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False):
-    """The rows as one styled sheet, then the "Report information" sheet."""
+def renewals_xlsx(
+    rows, zone, *, parish, campaign, as_of, filters, data_as_of=None, testing=False
+):
+    """The rows as one styled sheet, then the "Report information" sheet.
+
+    ``as_of`` is the download time and ``data_as_of`` the ParishSoft data's.
+    """
     from .xlsx_design import table_workbook
 
     return table_workbook(
@@ -1055,6 +1092,7 @@ def renewals_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False
             ("Report", TITLE),
             ("Parish", parish),
             ("Campaign", campaign),
+            *data_details(data_as_of, zone),
             ("Downloaded at", as_of.astimezone(zone)),
             ("Display time zone", zone.key),
             ("Filters", filters),
@@ -1066,7 +1104,9 @@ def renewals_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False
     )
 
 
-def renewals_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
+def renewals_pdf(
+    rows, zone, *, parish, campaign, as_of, filters, data_as_of=None, testing=False
+):
     """The rows as the shared framed zebra table (``pdf_design``).
 
     The same cells as the CSV and XLSX (#966), the times and dates in the
@@ -1078,7 +1118,7 @@ def renewals_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False)
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(f"{summary_line(rows)} {filters}",),
+        details=(f"{summary_line(rows)} {filters}", *data_lines(data_as_of, zone)),
         notice=PRIVACY,
         note=testing_files.note(testing),
     )

@@ -648,7 +648,7 @@ def test_browser_workflow_contract():
     install, run, name, upload = job["steps"][-4:]
     assert 'read -ra runs <<<"$BROWSER_RUNS"' in install["run"]
     # The container image has the OS packages, so nothing installs them (#2053).
-    # Each engine once, though a job may name one twice (#4090).
+    # Each engine once, though a job may name it repeatedly (#4090).
     assert "printf '%s\\n' \"${runs[@]%%:*}\" | sort -u" in install["run"]
     assert 'python -m playwright install "${engines[@]}"' in install["run"]
     assert "--with-deps" not in install["run"]

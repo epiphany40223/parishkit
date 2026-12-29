@@ -212,8 +212,8 @@ def test_names_and_contact_details_stay_as_written(page, component_origin, way):
 
 
 def test_the_full_year_sentence_is_written_once(page, component_origin):
-    """A translated sentence stays while the amount changes, so a screen reader
-    hears it when it appears and not again for every digit."""
+    """A translated sentence stays while the amount changes: it is not written
+    again, in English, for every digit. What is heard is the line as shown."""
     form = financial_form()
     form["today"] = "2055-01-20"
     errors = opened(page, component_origin, form)
@@ -230,6 +230,10 @@ def test_the_full_year_sentence_is_written_once(page, component_origin):
         pledge.press(key)
         expect(payment).to_contain_text(f"{amount} per month. Es para un año")
     assert page.evaluate("window.heard") == ["$1,000 per month.", "$100 per month."]
+    pledge.press("Backspace")
+    pledge.blur()
+    status = page.locator(".financial-conditional [role=status]")
+    expect(status).to_contain_text("$10 per month. Es para un año completo")
     assert not errors
 
 

@@ -68,6 +68,21 @@ MODULE_MISSING = (
     admin_navigation.MINISTRY_MISSING,
     admin_navigation.FINANCIAL_MISSING,
 )
+# The lists that answer a Family's question once the site is gone, the filters
+# that open each one whole, and their words for the link: a review list opens at To
+# review, which is empty once the work is done, and other rows link that. Additional
+# information's History file is the one that holds every request.
+EVERY_STAGE = gettext_lazy("Every stage")
+LISTS = (
+    ("census_changes", "?stage=all", EVERY_STAGE),
+    ("ministry_report", "?stage=all", EVERY_STAGE),
+    ("pledges_to_enter", "?stage=all", EVERY_STAGE),
+    ("information_queue", "?stage=history", Stage.HISTORY.label),
+    ("limitations_report", "?stage=all", EVERY_STAGE),
+    ("question_answers", "", None),
+    ("memberships_to_renew", "?status=all", gettext_lazy("Every status")),
+    ("family_directory", "?responses=yes", None),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,6 +368,24 @@ def _changed(campaign, request, newest):
     )
 
 
+def _lists(configuration, campaign, now):
+    """The pages of ``LISTS`` that this campaign asked nothing for.
+
+    The menu offers both whatever the campaign asks. Additional information and
+    the "cannot" boxes are locked once it is live, so none has an answer.
+    """
+    from parishkit.stewardship.campaigns.family_pages import boxes_off
+
+    from .page_boxes import asked_boxes
+
+    values = campaign.active_configuration.values
+    asked = {
+        "information_queue": values["additional_information"],
+        "limitations_report": set(asked_boxes(values)) - boxes_off(values),
+    }
+    return frozenset(page for page, found in asked.items() if not found)
+
+
 def _backup(configuration, campaign, now):
     """The off-site copy, judged as System health's Backups tile judges it.
 
@@ -459,6 +492,7 @@ READS = {
     "uncertain": _uncertain,
     "reports": _reports,
     "archive": _archive,
+    "lists": _lists,
     "backup": _backup,
     "setup_file": _setup_file,
 }
@@ -726,11 +760,27 @@ def _mail(entries, facts):
     )
 
 
+def _kept_lists(entries, unasked):
+    """A link to each of ``LISTS`` that this campaign uses, already whole.
+
+    ``unasked`` is ``_lists``'s answer, or None when it wasn't read: then those
+    pages stay. A page that isn't in a menu that was read has nothing to list.
+    """
+    return tuple(
+        replace(part, label=_at_stage(part.label, shown)) if shown else part
+        for name, query, shown in LISTS
+        if name not in (unasked or ()) and (name in entries or not entries)
+        for part in [_page(entries, name, query=query, counted=False)]
+        if part.reason not in MODULE_MISSING
+    )
+
+
 def _keep(entries, facts):
-    """Group 3: the archive file, the off-site backup and next year's file.
+    """Group 3: the archive file, the lists, the off-site backup and next year's file.
 
     None is Done at its best: only a person can say whether a downloaded file
-    was kept, and a copy never holds what changed after it was made.
+    was kept, and a copy never holds what changed after it was made. The lists
+    are never To do: which were downloaded isn't looked up.
     """
     archive, backup = facts["archive"], facts["backup"]
     setup = facts["setup_file"]
@@ -764,6 +814,12 @@ def _keep(entries, facts):
     )
     return (
         Row("archive", _("Final archive file"), archived, (past,), archive),
+        Row(
+            "lists",
+            _("Lists for questions later"),
+            UNKNOWN if facts["lists"] is None else LOOK,
+            _kept_lists(entries, facts["lists"]),
+        ),
         Row("backup", _("Off-site backup"), copied, (health,), backup),
         # Where its texts can be read.
         Row(

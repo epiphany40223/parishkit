@@ -446,7 +446,10 @@ def test_a_leader_never_reads_staffs_undo_of_an_entry(response_service, google):
     request is still the leader's to read, and so is the leader's own second
     Accept, with the outcome of the first; no later undo of a mark, nor one
     of Confirmed, takes its place."""
-    from parishkit.stewardship.reports.ministry_followup import followup_history
+    from parishkit.stewardship.reports.ministry_followup import (
+        followup_history,
+        request_notes,
+    )
     from parishkit.stewardship.reports.ministry_worklist import _last_decisions
 
     from .test_ministry_reports_postgresql import actor
@@ -465,6 +468,11 @@ def test_a_leader_never_reads_staffs_undo_of_an_entry(response_service, google):
             for reader in (True, False):
                 history, more = followup_history(join.pk, 1, leader=reader)
                 assert not more
+                # The file's Notes are the page's, for each reader (#4244).
+                noted = request_notes([str(join.pk)], leader=reader)
+                assert [note for _at, note in noted.get(str(join.pk), [])] == [
+                    row.decision_note for row in history if row.decision_note
+                ]
                 found[reader] = (
                     [(row.state, row.decision_note) for row in history],
                     _last_decisions(rows, reader)[str(join.pk)][2],

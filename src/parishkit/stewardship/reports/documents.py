@@ -1,7 +1,10 @@
 """One exact-generation document loader shared by interactive and export readers."""
 
+from dataclasses import replace
+
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
+from parishkit.stewardship.source.snapshot_names import refresh_starts
 
 from .inputs import DAY_FIELDS
 from .participation import ParticipationDay, ParticipationDocument
@@ -43,4 +46,19 @@ def participation_document(
         ),
         summary=summary,
         end_date=projection.end_date,
+    )
+
+
+def with_refresh_starts(document):
+    """``document`` for an export's file, which says "Source as of" (#4248).
+
+    One query for all its days. The stored figures keep the promotion times
+    that they were counted by.
+    """
+    generations = {day.source_generation for day in document.days}
+    return replace(
+        document,
+        refresh_starts=refresh_starts(
+            generations - {None} | {document.source_generation}
+        ),
     )

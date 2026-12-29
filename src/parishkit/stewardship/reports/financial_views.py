@@ -34,6 +34,7 @@ from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.domain import Money
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
+from parishkit.stewardship.source.snapshot_names import with_data_time
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.dates import UnknownZone
@@ -402,6 +403,7 @@ def report(request, campaign_id):
             except PermissionError:
                 mutable = False
             context = result | {
+                "metadata": with_data_time(result["metadata"]),
                 "campaign_id": campaign_id,
                 # The current Testing rehearsal's pledges (#3151), and the
                 # answers the page is drawn with, which its in-place reads

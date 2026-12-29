@@ -204,7 +204,7 @@ def information_xlsx(document, output):
         style_table(
             sheet,
             header_row=head,
-            widths={"Submitted text": 70, "Staff notes": 70},
+            widths=dict.fromkeys(("Submitted text", "Staff notes", "Notes"), 70),
             freeze_first_column=document.headings[0] == "Family",
             title=document.title,
         )
@@ -228,7 +228,7 @@ def information_xlsx(document, output):
             xlsx_cell(metadata, index, 1, key)
             xlsx_cell(metadata, index, 2, value)
         style_information(metadata, title=document.title)
-        describe(book, document.title, created=document.requested_at)
+        describe(book, document.title, created=document.requested_at, made="Requested")
         book.save(output)
     finally:
         book.close()

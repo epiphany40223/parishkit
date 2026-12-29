@@ -214,7 +214,7 @@ def financial_document(result, parameters, *, parish_name, requested_at, timezon
         (SOURCE_AS_OF, instant(source["source_as_of"])),
         (FAMILY_NAMES_DETAIL, source["family_names"]),
         # A Family-only refresh keeps an older giving read, so the money's own
-        # observation time is stated apart from the source promotion time.
+        # observation time is stated apart from Source as of.
         (
             "ParishSoft giving read as of",
             instant(source["giving_observed_at"]) or "Unavailable",

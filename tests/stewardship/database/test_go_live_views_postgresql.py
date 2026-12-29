@@ -64,7 +64,8 @@ def test_web_preview_is_passive_current_and_never_starts_deletion(campaign_test)
         preview = response.context["preview"]
         assert "full_refresh_required" in preview.problems
         assert "mail_template_unavailable" in preview.problems
-        assert "family_test_mail_required" in preview.problems
+        # No schedule sends a usable email yet, so no test is asked for (#4186).
+        assert "family_test_mail_required" not in preview.problems
         assert preview.target_state == "scheduled"
         assert response.context["state"] == "not_ready"
         # The one primary is the check; no Refresh link, no Start (#1586).

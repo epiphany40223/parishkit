@@ -7922,16 +7922,27 @@ completed once the Administrator pressed the step's Continue while its form
 held no change, keeping it as is
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)): that is
 stored ([`CampaignSetupReview`](../data/spec.md#campaign)), and a later change
-elsewhere never undoes it. Preview and test email counts as completed while a
+elsewhere never undoes it. A change counts for Dates and mail schedules only
+while an invitation is scheduled: once the schedules are deleted, the step is to
+do again, even if report emails stay, and Home leads there before the test. Its
+Continue then keeps it without them, for good; a Continue pressed after a change
+of its own, with an invitation scheduled, is not stored, since that is no choice
+to go on without one
+([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). Preview and
+test email counts as completed while a
 test email counts for go-live, by the one rule Go live's Check step uses
 ([which test counts](#production-transition),
 [#4020](https://github.com/epiphany40223/parishkit/issues/4020)). It is the
 one step that a later change undoes: any applied change to people or
 settings after the test, such as adding a user, needs a new one. The step
-then says "People or settings changed since the test email: send one again,
-last of all.", and so do Check's problem line and Home's Next steps. A Cancel
+then says "People or settings changed, or go-live was stopped, since the test
+email: send one again, last of all.", and so do Check's problem line and Home's
+Next steps. Both causes are named because a Stop go-live can leave an older test
+as the newest one kept, though nothing changed
+([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). A Cancel
 go-live asks for a new test too, but changes neither, so the ordinary words
-stand then. Load ParishSoft
+stand then. They also stand while no schedule sends an invitation or reminder,
+because no test can be sent then. Load ParishSoft
 data counts once the campaign has its Families (a Family campaign record that
 the [Families rule](#families-in-this-campaign) selects exists, the read the
 load offer uses too; a refresh also keeps a record of every other ParishSoft
@@ -8203,7 +8214,7 @@ live.
     invitation, 3 reminders", or "no Family mail scheduled yet".
   - Preview and test email: "test email sent" once a test counts for
     go-live by the Check step's own rule (the one its "Send yourself a test
-    email" line applies), otherwise "no test email since your last change"
+    email" line applies), otherwise "no test email that counts"
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
     so the line never contradicts the problems beside it, nor the step's
     own mark, which follows the same rule (#4020).
@@ -8665,8 +8676,9 @@ A sample test that already counted goes on counting. The rule is in one place,
 test pages ask; Start go-live's SQL guard (`stewardship_go_live_admin_v1`,
 migration 0296) asks the same once more, and one table of cases
 (`test_counting_tests_postgresql.py`) holds the two together. Going live's
-cleanup deletes the emails made for real Families, so once it has run, a Stop
-go-live needs a new test; the kept request reads Removed by Testing cleanup. A test for a real
+cleanup deletes the emails made for real Families, and no sample. So after a Stop
+go-live a new test is needed only when that deletion took the one that counted, and
+Check says which it is; the kept request reads Removed by Testing cleanup. A test for a real
 Family that is still to be made is an unfinished Testing delivery, which Start
 waits for. A test of
 unsaved text sent from New or Edit scheduled email
@@ -8674,17 +8686,21 @@ unsaved text sent from New or Edit scheduled email
 test of the email it started from; saving any change afterwards changes the
 configuration, so the check then needs a new test. The Go live page's
 Check step says so beside the check: "Send yourself a test email of an
-invitation or reminder, after your last change or since you stopped go-live:
-choose a real Family, and its email comes to the Testing recipient, never to the
-Family. A test sent from a scheduled email's page counts too." When a test counted until something
-changed, the line says "People or settings changed since the test email: send
-one again, last of all." instead (#4020). Its links to each invitation's and
+invitation or reminder, after your last change: choose a real Family, and its
+email comes to the Testing recipient, never to the Family. One sent before Stop
+go-live or Cancel go-live no longer counts. A test sent from a scheduled email's
+page counts too." It shows only while no test counts and a schedule sends an
+invitation or reminder; without one no test can be sent, so Check asks for the
+schedule alone (#4186). When a test counted until something
+changed, the line says "People or settings changed, or go-live was stopped, since
+the test email: send one again, last of all." instead (#4020, #4186). Its links to each invitation's and
 reminder's test page read **Test “_subject_”**, separated by commas
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14,
 which also settles the Go live wording of
 [#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A new
 Google Workspace key or a Cancel go-live after a test also means a new
-test: the page lists such a test as "sent before your last change".
+test: the page lists such a test as "sent before your last change" or "sent before
+go-live was cancelled".
 
 The page, **Preview and test email**, is laid out for a campaign leader
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227)):
@@ -8719,8 +8735,13 @@ The page, **Preview and test email**, is laid out for a campaign leader
   badge, which email it tried (its type, with its schedules' dates when several of the
   type are sent), when it was requested and, once accepted, "Counts for go-live."
   or "Doesn't count: sent before your last change." (or "… no invitation or reminder
-  sends its email."); sample tests are among them, as "Sample test with a made-up
-  Family". One that is Not sure it arrived says to look in the inbox and record on
+  sends its email.", or "… sent before go-live was cancelled."); sample tests are
+  among them, as "Sample test with a made-up Family". A test that no longer keeps its
+  Family, such as one whose email Testing cleanup deleted, reads "A Family's test":
+  "Not in ParishSoft" is only for a Family that the current data lacks. A Cancelled one
+  says "It wasn't sent: something changed first, such as settings, a user or the
+  Family, or its email couldn't be prepared. Send a new test."
+  ([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). One that is Not sure it arrived says to look in the inbox and record on
   Sent mail whether it arrived, with the link; a sample, which Sent mail does not list,
   says to send a new test. A help line says that Delivered means the mail service took the email. The list
   follows its tests by itself. Once they settle, the badge, the button and, in
@@ -8866,9 +8887,12 @@ the rehearsal it says that the site is still getting the campaign ready for
 tests, by itself, and what it waits for; the Campaign Family directory and
 [Open form](../reports/spec.md#open-form) say that the rehearsal has not started. While
 go-live runs the scheduler makes no rehearsal, so the page says "Go-live is
-in progress, so no Family test can be sent. To send one, choose Stop go-live on
-the Go live page first." instead, and the directory and
-Open form give go-live's own words (#3170). Without the links it says "This campaign's
+in progress, so no Family test can be sent. To send one, stop go-live on
+the Go live page first, and wait until it has stopped." instead, and the directory and
+Open form give go-live's own words (#3170). Preview and test email itself can't be
+opened then: it is refused (409) with "Go-live is in progress, so no test email can be
+sent. To send one, stop go-live on the Go live page first, and wait until it has
+stopped." and a link to Go live ([#4186](https://github.com/epiphany40223/parishkit/issues/4186)). Without the links it says "This campaign's
 Family links are not made yet, so no Family test can be sent. A full
 ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
 and the unavailable Send gives the same reason
@@ -12256,6 +12280,7 @@ their counts:
 | Finish the mail | Email that failed or may not have arrived | Sent mail's Needs attention in the site's mode; links Sent mail so filtered | Look |
 | Finish the mail | Report emails still scheduled | The reports on Report emails with a next send; a paused one has none | Look |
 | Keep a copy | Final archive file | No count: To do until a final file is downloaded, and again when an answer or a pledge decision came after it; otherwise Look, with when and by whom. Done when no Family answered | |
+| Keep a copy | Lists for questions later | No count, and always Look, because no download is looked up: links to the five review lists at every stage (Additional information at History, whose file holds every request), Answers to your questions, Memberships to renew at every status, and Campaign Family directory with its response columns. Each link names its list and what it opens ("Census changes: Every stage"), so none reads like another row's. A list whose module, question or box the campaign leaves out has no link | |
 | Keep a copy | Off-site backup | No count: Look when System health's Backups tile has no problem and the newest copy succeeded, otherwise To do with that tile's or the copy's own words; with when the last copy was made | |
 | Keep a copy | Next year's starting file | No count: To do until the [campaign setup file](../campaign-setup-file/spec.md) is downloaded, again when the setup has changed since, and while a picture or document is missing from it; otherwise Look, with when and by whom. Its button downloads the file, and the row says [what is not in it and which texts to check](../campaign-setup-file/spec.md#what-the-row-says) | |
 
@@ -13881,7 +13906,7 @@ request nobody has decided yet, the Stage's own words, in every format and
 for every role:
 [#2412](https://github.com/epiphany40223/parishkit/issues/2412), the
 Administrator, 2026-11-09), Reviewer's value,
-Replaced by a later response, Entered by, Entered at and Last contact
+Replaced by a later response, Entered by, Entered at, Last contact and Notes
 (the roster-entry columns are blank in a Ministry leader's file;
 [roster entry](#roster-entry-on-ministry-requests)), in the
 [pipeline's words](../review-pipeline/spec.md#pipeline-vocabulary) (#1684;
@@ -13890,8 +13915,16 @@ page's contact details (Email, Phones, Known primary Family address, Gender,
 Age, Current Ministry role; blank where a detail does not apply to the
 request's kind). A Ministry leader's file says Accepted (or Accepted
 (edited), or Added by the parish) where Staff's says To enter by hand or
-Entered by hand, as on the page. It has no Submitted
-column (Administrator decision, 2026-10-13, on
+Entered by hand, as on the page. Notes
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244)) holds every
+note that the request's own page shows this reader, a contact attempt's
+included, the last recorded first, as on the page (a contact attempt has its own
+date, which may be earlier): each on a line of its own after its date, and one
+that later changes carried forward only once. So a leader's file has no note that
+Staff wrote on undoing an entry, as their page has none. One query reads the
+notes of the whole file. Past 27,000 characters, since a spreadsheet cell holds
+32,767, the cell ends with "Earlier notes are only on the request's page." It
+has no Submitted column (Administrator decision, 2026-10-13, on
 [#1157](https://github.com/epiphany40223/parishkit/issues/1157)); the request
 page still shows when a request was submitted. Its Report information sheet
 and PDF card
@@ -17118,7 +17151,14 @@ that a mistake in ParishSoft should be fixed there, followed by **Refresh
 now**. Under each failing count it lists the example Families (name and
 Family DUID), or says none are available for a failing Family, Member
 or contact count; what they are and when they are deleted is in an "i"
-toggletip. Only Administrators see them, since only they may open the
+toggletip. When the Ministry roster entries alone fell too far, a sentence under
+the counts says to compare the missing ones with their end dates in ParishSoft
+first, and to accept once only if those dates have just passed and the After
+count is about what should be left. A real loss can fall on the day many
+memberships end, and only the After count then shows it, so the sentence
+never says that the fall is expected. When Families, Members, addresses or
+another count fell too far as well, or a count has no Before, it isn't drawn
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Only Administrators see the examples, since only they may open the
 page. The examples are part of the preview, drawn with it, so nothing
 appears or moves after it.
 Example names never appear in a log line, an audit context, the refusal's

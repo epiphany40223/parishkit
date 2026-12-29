@@ -160,6 +160,7 @@ PYTHON_EXEMPT = {
     # Joins a doubled membership (#4157) while it stores the rows of a refresh.
     "source/corpus.py": "stores the rows; asks of none whether it counts",
     "accounts/admin_context.py": "another roster: the counts of entries to make",
+    "system_health.py": "names the measure of a refresh; reads no row",
     # Home's count of Ministries with no leader (#3801).
     "accounts/ministries_without_leader.py": LEADS,
 }

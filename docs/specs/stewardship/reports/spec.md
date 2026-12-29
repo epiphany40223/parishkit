@@ -253,7 +253,12 @@ merge starts with the DUID and freezes only its
 heading row), filters, light zebra banding as a
 display rule, widths fitted to the content within limits with long text
 wrapped, and a landscape print setup that fits one page wide, repeats the
-heading row and numbers the pages. Label/value blocks ("Report information"
+heading row and numbers the pages. The printed footer of every sheet also says
+when the file was made, in the parish's date format and
+[time zone](../ui-conventions/spec.md#downloaded-files): "Downloaded February
+10, 2027 at 3:04 PM EST", or "Requested …" for a report whose details give its
+request time, so a printed table says how old it is without its "Report
+information" sheet ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Label/value blocks ("Report information"
 sheets and a sheet's title rows) use one tinted label style; title-row values
 span the width of the table below them. A sheet about one subject (the
 [Timeline export](#timeline-export)'s Family) opens with title rows: the
@@ -282,8 +287,11 @@ R59 on [#2324](https://github.com/epiphany40223/parishkit/issues/2324)):
   below the title's capture-time line where the report has one.
 - **CSV and XLSX:** the CSV, and each XLSX table sheet, opens with three
   label/value rows: Report (the report's title), Families counted (the
-  population) and Source as of (the source data's time, in the display time
-  zone; ISO 8601 with its offset in the CSV). A blank row follows, then the
+  population) and Source as of (the
+  [start of the refresh](../operations/spec.md#parishsoft-data-age-and-connection)
+  that read the source data, as on every page, in the display time
+  zone; ISO 8601 with its offset in the CSV). The daily table's Source as of
+  column says the same for each day's own data. A blank row follows, then the
   table, whose heading row stays the frozen and printed one, as on a sheet
   with title rows.
 
@@ -1656,10 +1664,12 @@ lines are:
   except one Staff started through [Open form](#open-form), which reads
   "Staff opened the form" and never names who
   ([#795](https://github.com/epiphany40223/parishkit/issues/795));
-- each **Signed out** (the Family chose Sign out, `family_logout`) and
+- each **Signed out** (the Family chose Sign out, or its form
+  [signed out by itself](../parishioner-portal/spec.md#form-state-and-navigation)
+  at the idle limit because a keepalive had no answer, `family_logout`) and
   **Session ended** (the system ended the Family's form session, for
   example after a submission or when the mode or the campaign changed,
-  `family_session_ended`); a session that simply timed out records
+  `family_session_ended`); a session that otherwise timed out records
   neither. A new sign-in in the same browser ends the earlier session in
   the same transaction, so that end has the sign-in's instant: it reads
   **Earlier session ended** (replaced by a new sign-in) and is listed as
@@ -2723,8 +2733,8 @@ ParishSoft data is refreshed often (every 15 minutes under the default
 [refresh schedule](../background-processing/spec.md#refresh-schedule)) and
 superseded data is soon compacted, so a render that comes later (a retry)
 reads the same heads' emails from the current ParishSoft data instead,
-and the file's report details add "Head emails as of" that data's refresh
-time. CSV files carry no report details, so that note appears only in XLSX
+and the file's report details add "Head emails as of" the start of that
+data's refresh. CSV files carry no report details, so that note appears only in XLSX
 and PDF files. A head the current data no longer has as a Member at all
 reads "(Not in ParishSoft)" rather than "(no email)". A retried file
 therefore has the same Families, names,
@@ -3228,11 +3238,14 @@ they can tell which Ministries' requests nobody but Staff will work. A
 Ministry leader never sees it, on the page or from the command line. Each
 cell is one short status, shown as a
 [status indicator](../ui-conventions/spec.md#status-indicators) (a word, an
-icon and a colour):
+icon and a colour). No leader is a fact that a parish may plan, as Home's count
+of those Ministries is, so it has the neutral badge's colours and a minus sign;
+the Warning is for the two states where somebody can act
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)):
 
 | Leaders cell | Meaning | State |
 | --- | --- | --- |
-| No leader | ParishSoft lists nobody who leads this Ministry with a valid email address, under the [leaders definition](../data/spec.md#ministry-leaders): no active Member holds one of the campaign's Ministry leader roles on its roster, or none of them has a valid email address. | Warning |
+| No leader | ParishSoft lists nobody who leads this Ministry with a valid email address, under the [leaders definition](../data/spec.md#ministry-leaders): no active Member holds one of the campaign's Ministry leader roles on its roster, or none of them has a valid email address. | Neutral |
 | No user yet | It has leaders, but none of their addresses is an Admin portal user yet, so none of them can sign in. An Administrator can import them on Users ([ParishSoft Ministry leaders without a user](../admin-portal/spec.md#parishsoft-ministry-leaders-without-a-user)). | Warning |
 | Not signed in yet | At least one leader's address is a user, but none of those users has signed in successfully, or none can now (a disabled Google identity counts as a user but not as signed in). | Warning |
 | 1 signed in, 2 signed in, … | How many of its leaders' users have signed in successfully at least once. | Working |
@@ -3806,8 +3819,10 @@ order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
 Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
 decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
-the PDF's page frame states: parish, campaign, download time and zone, the
-number of changes and the privacy line
+the PDF's page frame states: parish, campaign, "ParishSoft data as of" with
+the time of the data that ParishSoft now comes from
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)), download time
+and zone, the number of changes and the privacy line
 ([#926](https://github.com/epiphany40223/parishkit/issues/926)); like the
 PDF, it does not list the filters.
 The files' columns are: Family, ParishSoft status (the page's
@@ -5236,10 +5251,12 @@ Stage filter too. Each table lists its rows in the
 table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
-and Stage for Members, and Family, ParishSoft status, Family DUID,
-Limitation, Submitted and Stage for Families, whose rows include the
+Stage and Note for Members, and Family, ParishSoft status, Family DUID,
+Limitation, Submitted, Stage and Note for Families, whose rows include the
 Cannot contribute financially answers the table lists, each with its
-Pledges stage. Limitation names the Family's limitation in the page's
+Pledges stage. Note is the note under the row's decision on the page, blank
+where the page shows none, as when the answer changed since
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244)). Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
@@ -5391,7 +5408,10 @@ before the Family first answered (a parish-wide move of every end date) is
 not a renewal. Today's side counts the current rows by the roles that count
 now, and also a row that has not started yet, so a renewal entered as a
 new row that starts when the old one ends counts at once (ParishSoft sends
-no membership after its end date). In order:
+no membership after its end date). The help recommends changing the end date
+instead, since many second rows make the roster count fall sharply when the
+old ones end ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)).
+In order:
 
 - **Member gone:** the current data no longer has the Member as an active
   Member of that Family (moved to another Family, died, made inactive, or
@@ -5529,7 +5549,12 @@ mode the page reads the current rehearsal's answers under the shared notice.
 sort, as CSV, XLSX (with a Report information sheet naming the parish,
 campaign, download time and zone, the filters and the count) or PDF (the
 shared page frame), with the table's columns
-([downloaded files](../ui-conventions/spec.md#downloaded-files)). The
+([downloaded files](../ui-conventions/spec.md#downloaded-files)). The sheet and
+the PDF's header also say "ParishSoft data as of", the page's own time, which
+is the [start of that refresh](../operations/spec.md#parishsoft-data-age-and-connection)
+as on Home: a row
+typed into ParishSoft since then is still To renew in the file
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The
 Family cell of a Family the data no longer has says "Not in ParishSoft". A
 download is rendered in memory on the web connection under the interactive
 read guard, as [Limitations](#limitations)' is.

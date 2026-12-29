@@ -696,7 +696,16 @@ def test_go_live_cleanup_gate_blocks_test_preview(campaign_test):
     invalidate_rehearsal(campaign_id=campaign.pk, admit=lambda _: True)
     assert CampaignCredentialState.objects.get().go_live_gate
     with web_login():
-        assert browser.get(path).status_code == 409
+        refused = browser.get(path)
+    assert refused.status_code == 409
+    # It says why and leads on, not that the page is out of date (#4186).
+    words = refused.content.decode()
+    assert "Go-live is in progress, so no test email can be sent." in words
+    assert "stop go-live on the Go live page first, and wait until it has" in words
+    assert reverse("admin:go_live") in words
+    assert "This information changed" not in words
+    assert refused.stewardship_reason == "go_live_running"
+    assert CampaignCredentialState.objects.get().go_live_gate
     assert not CampaignMailTest.objects.exists()
 
 

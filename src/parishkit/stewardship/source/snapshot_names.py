@@ -19,20 +19,65 @@ partially reclaimed ones (#932).
 
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 from django.db import connection
 
 from parishkit.parishsoft import household_order
 
 from .family_names import family_display_name, family_heads_name, family_last_name
-from .snapshot_models import SourceCurrent
+from .snapshot_models import SourceCurrent, SourceSnapshot
 from .source_status import NAME_NOT_RECORDED
 
 
 def current_snapshot():
     """The current ParishSoft snapshot's id, or None before the first load."""
     return SourceCurrent.objects.values_list("snapshot_id", flat=True).first()
+
+
+def current_data_time():
+    """When the refresh behind the current ParishSoft data started, or None.
+
+    The start, as Home's "ParishSoft data as of" is (``source.data_age``): what
+    is typed while a refresh runs may be missing. A file reads it before its
+    rows, so it never claims newer data than they hold (#4239).
+    """
+    return SourceCurrent.objects.values_list("snapshot__started_at", flat=True).first()
+
+
+def with_data_time(metadata):
+    """A report selection's ``metadata`` with the data time to show (#4248).
+
+    The SQL selections, and the captures files are made from, hold in
+    ``source_as_of`` when their snapshot was promoted, at the end of its
+    refresh. A page or file shows when that refresh started, as
+    ``current_data_time`` does. The promotion time also finds the snapshot,
+    since the Ministry requests selection names it no other way. One query, and
+    a new dict: the capture keeps what it holds. Call it only where the time is
+    shown, once for the page or file.
+    """
+    promoted = metadata["source_as_of"]
+    if isinstance(promoted, str):
+        promoted = datetime.fromisoformat(promoted)
+    started = (
+        SourceSnapshot.objects.filter(state="promoted", promoted_at=promoted)
+        .order_by("started_at")
+        .values_list("started_at", flat=True)
+        .first()
+    )
+    return metadata | {"source_as_of": started or promoted}
+
+
+def refresh_starts(generations):
+    """When the refresh behind each source generation started, by generation.
+
+    One query for a whole file, such as the daily figures' (#4248).
+    """
+    return dict(
+        SourceSnapshot.objects.filter(generation__in=generations).values_list(
+            "generation", "started_at"
+        )
+    )
 
 
 @dataclass(frozen=True)

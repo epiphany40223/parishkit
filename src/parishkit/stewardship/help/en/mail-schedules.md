@@ -51,6 +51,10 @@ the email then goes only to the Testing recipient.
 **Delete selected** asks first, then cancels the sends that have not started.
 Email already sent is never recalled.
 
+During campaign setup, this step is to do again once no invitation is scheduled,
+even if report emails are. Schedule one, or choose
+**Continue without schedules for now**. Going live needs exactly one.
+
 ## Add last year's schedules {#last-year}
 
 If the campaign was created from

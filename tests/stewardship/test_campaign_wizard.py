@@ -162,7 +162,8 @@ def test_the_test_step_says_that_something_changed_since_the_test():
     """A test that counted until people or settings changed (#4020): the
     step is to do again and says why; without one, it is just not done yet."""
     words = (
-        "People or settings changed since the test email: send one again, last of all."
+        "People or settings changed, or go-live was stopped, since the test email: "
+        "send one again, last of all."
     )
     for resend, status in ((True, words), (False, "Not done yet")):
         stepper = wizard.build(
@@ -1443,7 +1444,7 @@ def test_go_live_summary_of_a_campaign_just_created():
         "Dates and mail schedules": "1 reminder",
         "Campaign images": "not done yet",
         # Named for the test Go live needs (#3227 D14).
-        "Preview and test email": "no test email since your last change",
+        "Preview and test email": "no test email that counts",
     }
     # Without Financial stewardship there is no Share options line; with no
     # item and no Family mail, the lines say so.
@@ -1464,9 +1465,7 @@ def test_go_live_summary_lines_name_their_step():
         step.key for step in stepper.steps if step.key != "go_live"
     ]
     assert str(wizard.mail_test_words(True)) == "test email sent"
-    assert str(wizard.mail_test_words(False)) == (
-        "no test email since your last change"
-    )
+    assert str(wizard.mail_test_words(False)) == "no test email that counts"
 
 
 def test_the_action_row_draws_the_discard_dialog_outside_its_region():

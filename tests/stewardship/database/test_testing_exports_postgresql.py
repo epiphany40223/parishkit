@@ -20,6 +20,7 @@ import re
 from codecs import BOM_UTF8
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC, timedelta
 from functools import partial
 from pathlib import Path
 from uuid import uuid4
@@ -92,6 +93,9 @@ from parishkit.stewardship.reports.testing_files import (
     unfinished_exports,
 )
 from parishkit.stewardship.responses.models import AdditionalInformationItem
+from parishkit.stewardship.source.snapshot_models import SourceCurrent
+from parishkit.stewardship.web.dates import format_instant, parish_zone
+from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..family_pages_cases import asked, tick
 from ..policy_factory import address
@@ -349,6 +353,52 @@ def test_the_review_lists_download_the_rehearsals_answers(found, google):
     ] == [("succeeded", "testing")] * 2
 
 
+def shown_times(body):
+    """Each distinct "Source as of" of an XLSX file's sheets, in UTC."""
+    return {
+        row[1].replace(tzinfo=UTC)
+        for sheet in load_workbook(io.BytesIO(body)).worksheets
+        for row in sheet.iter_rows(max_col=2, values_only=True)
+        if row[0] == "Source as of"
+    }
+
+
+def is_start_of_refresh(times):
+    """Whether an XLSX file's one time (in milliseconds) is the start of the
+    current data's refresh, not its end."""
+    source = SourceCurrent.objects.select_related("snapshot").get().snapshot
+    near = timedelta(milliseconds=1)
+    assert source.promoted_at - source.started_at > 2 * near
+    return len(times) == 1 and abs(times.pop() - source.started_at) <= near
+
+
+def test_every_page_shows_when_the_refresh_started(found, google):
+    """The pages that name the ParishSoft data's time, and the Ministry requests
+    file, show when its refresh started, as Home does, never when it ended
+    (#4248)."""
+    admin, _signed = signed_in()
+    source = SourceCurrent.objects.select_related("snapshot").get().snapshot
+    leave = MinistryRequest.objects.get(submission=found.sent)
+    asked = AdditionalInformationItem.objects.get(submission=found.sent)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for route in (
+            reverse("admin:family_directory"),
+            reverse("admin:ministry_report"),
+            reverse("admin:ministry_followup_item", args=[leave.pk]),
+            reverse("admin:information_queue"),
+            reverse("admin:information_item", args=[asked.pk]),
+            reverse("admin:financial_report"),
+        ):
+            response, body = get(admin, route)
+            assert response.status_code == 200, route
+            assert source.started_at.isoformat().encode() in body, route
+            assert source.promoted_at.isoformat().encode() not in body, route
+        form = {"stage": "all", "format": "xlsx"} | ZONE
+        response, body = search(admin, reverse("admin:ministry_followup_export"), form)
+        assert response.status_code == 200
+    assert is_start_of_refresh(shown_times(body))
+
+
 def test_a_ministry_leaders_testing_file_keeps_published_contacts(
     response_service, google
 ):
@@ -412,9 +462,17 @@ def test_stored_exports_hold_the_rehearsal_and_say_so(
                 for cell in row
             ]
             text = "\n".join(cells)
+            # The worker lends the parish's zone to the printed footer (#4239).
+            created = book.properties.created.replace(tzinfo=UTC)
+            stamp = format_instant(created, parish_zone())
+            assert parish_zone() != "UTC"
+            assert all(sheet.oddFooter.left.text.endswith(stamp) for sheet in book)
             assert NOTE in [
                 row[1].value for row in book["Report information"].iter_rows()
             ]
+            # The Timeline names no ParishSoft data time.
+            if kind != "family_timeline":
+                assert is_start_of_refresh(shown_times(body)), kind
         else:
             text = body.decode()
             assert NOTE in text.split("\r\n\r\n")[0], kind

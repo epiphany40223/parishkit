@@ -1,6 +1,7 @@
 """Family and Admin CSRF state is as separate as their session cookies."""
 
 import re
+from copy import deepcopy
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -8,7 +9,10 @@ from django.test import Client
 
 from parishkit.stewardship.accounts.authentication import AuthRuntime
 from parishkit.stewardship.accounts.models import PortalSession
-from parishkit.stewardship.accounts.sessions import NamespacedCsrfMiddleware
+from parishkit.stewardship.accounts.sessions import (
+    NamespacedCsrfMiddleware,
+    cleanup_family_sessions,
+)
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilySession
 
@@ -188,6 +192,65 @@ def test_a_stale_tabs_sign_out_ends_nothing(family_service):
     assert AuditEvent.objects.filter(
         event_type="family_logout", subject_id=newer.pk
     ).exists()
+
+
+BACKGROUND = {"HTTP_X_PARISHKIT_SIGN_OUT": "background"}
+
+
+def test_a_background_sign_out_ends_the_session_and_changes_no_cookie(family_service):
+    """#4242: the mark changes only the answer's cookies. The token is checked
+    as before, and the session is over although its cookie stays."""
+    client, _ = login(family_service.code)
+    token = page_token(client, "/family/")
+    row = FamilySession.objects.get()
+    for wrong in ({}, {"HTTP_X_CSRFTOKEN": "b" * 64}):
+        assert client.post("/family/logout", **wrong, **BACKGROUND).status_code == 403
+    row.refresh_from_db()
+    assert row.revoked_at is None
+    out = client.post("/family/logout", HTTP_X_CSRFTOKEN=token, **BACKGROUND)
+    assert out.status_code == 302 and out["Location"] == "/"
+    assert not out.cookies
+    row.refresh_from_db()
+    assert row.revoked_at is not None
+    assert AuditEvent.objects.filter(
+        event_type="family_logout", subject_id=row.pk
+    ).exists()
+    assert client.cookies["pk_family"].value == row.session_id
+    assert keepalive(client, token).status_code == 403
+    assert client.get("/family/")["Location"] == "/"
+
+
+@pytest.mark.parametrize("mark", [{}, {"HTTP_X_PARISHKIT_SIGN_OUT": "other"}])
+def test_any_other_sign_out_deletes_its_cookie(family_service, mark):
+    """#4242: without the mark, or with an unknown one, nothing changed."""
+    client, _ = login(family_service.code)
+    token = page_token(client, "/family/")
+    out = client.post("/family/logout", HTTP_X_CSRFTOKEN=token, **mark)
+    assert out.status_code == 302
+    assert out.cookies["pk_family"].value == ""
+    assert out.cookies["pk_family"]["max-age"] == 0
+    assert FamilySession.objects.get().revoked_at is not None
+
+
+@pytest.mark.parametrize("purged", [False, True])
+def test_a_sign_in_survives_a_slow_background_sign_out(family_service, purged):
+    """#4242: the sign-out left with the old cookies and is answered after a
+    new sign-in in the same browser, also once the old session is deleted."""
+    client, _ = login(family_service.code)
+    token = page_token(client, "/family/")
+    slow = Client(enforce_csrf_checks=True)
+    slow.cookies = deepcopy(client.cookies)
+    assert client.get(f"/access/{family_service.token}").status_code == 302
+    newer = FamilySession.objects.get(revoked_at__isnull=True)
+    if purged:
+        assert cleanup_family_sessions() == 1
+    out = slow.post("/family/logout", HTTP_X_CSRFTOKEN=token, **BACKGROUND)
+    assert out.status_code == 302 and not out.cookies
+    # The browser takes over whatever the answer sets or deletes.
+    client.cookies.update(out.cookies)
+    newer.refresh_from_db()
+    assert newer.revoked_at is None
+    assert keepalive(client, page_token(client, "/family/")).status_code == 200
 
 
 def test_a_stale_family_tabs_sign_out_gets_the_family_card(family_service):

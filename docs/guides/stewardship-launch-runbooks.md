@@ -780,7 +780,11 @@ is the emergency path.
    **Refresh now**; nothing else is needed. The examples are deleted when
    the change is accepted, when a newer refusal or a full refresh replaces
    it, after seven days, or by a restore from a backup; the next refused
-   refresh lists new ones.
+   refresh lists new ones. Ministry roster entries get no examples: when they
+   alone fell too far, compare them with the end dates in ParishSoft, since many
+   memberships that ended on one day all go missing the day after. A later
+   end date, or none, or an After count far below what should be left means
+   a real loss.
 3. If the change is real, such as the parish inactivating many Families at
    once, an Administrator accepts it once on System health: **Accept this
    change once**, review
@@ -1486,7 +1490,7 @@ are still skipped when sent.
 | The server's disk is full | [Above](#when-the-servers-disk-is-full) |
 | An Administrator can't sign in to the Admin portal | [Runtime guide](stewardship-runtime.md#when-no-administrator-can-sign-in) |
 | Nightly backup, off-host copy, restore drill, real restore | [Backup runbook](stewardship-backup-runbook.md) ([getting the restore script](stewardship-backup-runbook.md#getting-pk-restore)) |
-| Before a restore: which Families must submit again | [List the answers it loses](stewardship-answers-after-backup.md) |
+| A restore: which Families must submit again | [The list of the answers it loses](stewardship-answers-after-backup.md) |
 | Check a credential against its provider | [Smoke tools guide](stewardship-smoke-tools.md) |
 | Replace a provider credential | [Above](#replacing-a-provider-credential); design in the [credential installer guide](stewardship-credential-installers.md) |
 | Replace the Google sign-in client | [Above](#replacing-the-google-sign-in-client) |

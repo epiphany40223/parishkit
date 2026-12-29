@@ -435,6 +435,10 @@ def test_a_report_the_campaign_has_is_not_suggested(auth_service, google):
     browser, _ = signed_in()
     with web():
         body = unescape(browser.get(LIST).content.decode())
+    # Report emails alone don't complete the step (#4186).
+    assert status_of(stepper(body.encode()), "Dates and mail schedules") == (
+        "Current step. Not done yet"
+    )
     assert re.findall(r'data-suggested-report="(\w+)"', body) == ["weekly"]
     data = drawn(body) | ticks(daily="7:00 AM")
     with web():

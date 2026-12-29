@@ -70,10 +70,11 @@ lists each one.
 
 ## Why was a ParishSoft refresh refused? {#refused}
 
-It would have removed too many Families, Members or email addresses at once,
-so the data was kept, and later refreshes are refused too. Fix the drop in
-ParishSoft, or check it there and accept it once. See
-[ParishSoft refresh](help:system-health#refresh).
+It would have removed too many Families, Members, Ministry memberships or email
+addresses at once, so the data was kept, and later refreshes are refused too. Fix
+the drop in ParishSoft, or check it there and accept it once. See
+[ParishSoft refresh](help:system-health#refresh), or
+[Many memberships end on one day](help:system-health#memberships-end).
 
 ## Why is there no next backup time? {#next-backup}
 

@@ -48,6 +48,7 @@ def test_the_download_says_a_family_left_the_campaign(monkeypatch):
         "family_duid": 1234,
         "submitted_at": datetime(2054, 10, 3, 14, 5, tzinfo=UTC),
         "placement": placement,
+        "in_force": False,
     }
     member = common | {"member_name": "Pat", "proposed": False, "member_duid": 5}
     family = common | {"kind": "family"}

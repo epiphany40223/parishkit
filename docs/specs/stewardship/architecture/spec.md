@@ -685,8 +685,11 @@ expiry, and none extends the two-hour setup watchdog or 12-hour session
 lifetime.
 
 While a Family form is visible, the conforming client schedules a CSRF-protected
-activity keepalive after keyboard, input, pointer, or touch interaction, at most
-once every five minutes. Two exceptions keep a Family who is still working
+activity keepalive after keyboard, input, pointer, or touch interaction, or a
+person's click that comes without one, as an assistive program may press a button
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)), at most
+once every five minutes. A script's own click never counts, one press counts once,
+and none is sent beside a sign-out, which checks the session itself. Two exceptions keep a Family who is still working
 signed in: the session-ending warning's Stay signed in button sends one at
 once ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)), and
 one that fails with ten minutes or less left is followed by another about 30

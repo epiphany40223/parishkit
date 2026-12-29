@@ -182,7 +182,15 @@ current session must not end it. So that the stale tab does not stop on the
 below with the same token. If the server refuses it, the tab shows the
 session-ended screen below with the reason for a session the server ended
 first, and sends no sign-out. Any other answer, or none within ten seconds,
-lets the sign-out go on, and the server's own check decides. The form
+lets the sign-out go on, and the server's own check decides. That holds also
+when the tab's own timer ends the page before the answer comes, since the
+keepalive may have renewed the session: the sign-out then follows the check in
+the background, and the session-ended screen stays, even if it fails
+([#4234](https://github.com/epiphany40223/parishkit/issues/4234)). A sign-out
+sent in the background is marked (`X-ParishKit-Sign-Out: background`): the server
+checks its token and ends the session as for any other, but its answer changes no
+cookie, since a slow one would take away the cookie of a sign-in made meanwhile. The
+cookie left behind names an ended session, which admits nothing. The form
 carries no other session identifier: the token check runs before the
 sign-out does, so a second one could never decide anything.
 
@@ -326,7 +334,10 @@ just above the sticky button row, part of the same bar (at the screen's
 foot on a screen without the row), so it is in view wherever the Family has
 scrolled; it takes no focus. A polite status says its words whole when it
 appears or changes kind, then only the minutes left ("4 minutes left.") as
-each minute passes. It grows the bar upwards over the page: the page, the
+each minute passes. While **Stay signed in** shows, it adds "To stay signed in,
+choose “Stay signed in” near the end of the page.", since who only listens doesn't
+see the button ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
+It grows the bar upwards over the page: the page, the
 scroll position and the bar's buttons do not move, and the page's scroll
 padding grows with it, so a field that takes the focus or is typed in is
 never hidden under it
@@ -496,6 +507,25 @@ and start, which on a slow phone can be many seconds. A page whose deadlines
 cannot be read gives the server's reason. A question the form was asking
 closes unanswered and changes nothing.
 
+The server may have renewed the session although the page doesn't know it: a
+keepalive's answer can be lost, or still be out, when the page's timer reaches the
+idle deadline. When one sent within the last hour has no answer, and no later
+answer settled it, the page also sends one sign-out in the background, and the ended
+screen stays, even if that fails
+([#4242](https://github.com/epiphany40223/parishkit/issues/4242)). So on a shared
+computer nobody can open the form with that session. A keepalive that arrives after
+the sign-out is refused, and the page sends none once it has ended. No such
+sign-out goes when every keepalive was answered, also with an error, or none was
+sent: a duplicated tab shares the session, and the Family may be working in the
+other one. For the same reason a tab that is hidden at the deadline sends none, then
+or when it is shown again: losing answers would be worse than a session that rarely
+stays open for up to an hour. Nor does one go at the four-hour limit, which nothing extends, after a
+refusal, or after an accepted Submit. While a Submit is on its way the sign-out waits
+until it is answered or given up, since it could get the Submit refused; a page left
+before then sends none.
+**Cancel and sign out**, once pressed, sends
+[its own](#availability-and-entry).
+
 From the press until the answer comes, the page shows that it is working
 ([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
 [#3736](https://github.com/epiphany40223/parishkit/issues/3736)). Submit
@@ -557,6 +587,10 @@ maintenance, is a warning
 as a refused field's does, so it is in view at the top of the page however far
 down Submit was pressed
 ([#3317](https://github.com/epiphany40223/parishkit/issues/3317)).
+The message for refused fields links to each, named by its label and, for a
+Member's, first by the person ("Alex Sample: Email address (optional): …"), since
+two Members can have the same field refused
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
@@ -616,6 +650,13 @@ step bar, and takes focus when the page opens; the header names the parish and,
 beneath it, the campaign
 ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)). Browser
 history cannot resubmit or expose a completed form.
+
+The browser tab's title starts with that heading, then the campaign's title
+("Review and submit · Stewardship 2027"), also on the thank-you page, the
+session-ended screen and those without a form
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). On a Member's page
+it says "Household member", never the name: the browser keeps titles in its
+history, and others may use the computer.
 
 A Member is called by first and last name. When two listed Members have the
 same one when the form opens, their page titles, step-bar names, Review panels and the notes about
@@ -1512,7 +1553,11 @@ and accents, takes a curly apostrophe for a straight one, and finds a Ministry
 by its name or by the words the page shows for it, which a browser may have
 [translated](../ui-conventions/spec.md#language-and-localization). While the
 Family types, rows are hidden or shown, never drawn again, so their order, ticks
-and words stay. Selecting and then
+and words stay. Half a second after the last letter an unseen polite status, each
+search's own, says what was found ("3 ministries match.", "1 ministry matches." or
+"No matching ministries."), and empties five seconds later; an emptied search
+says nothing
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). Selecting and then
 deselecting returns to no requested change. Review lists
 each ministry stopped or joined on its own line, and the ones a Member
 continues in among their unchanged details
@@ -1675,9 +1720,16 @@ have given since the period began. The server's date in the campaign's time
 zone decides, never the browser's clock. A pledge given once annually, a
 pledge of $0 and Review have no such sentence. From then on the line keeps
 the room of its longest words, so nothing below it moves
-([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
-reader hears the sentence when it appears, not again as the amount changes, also
-on a [translated](../ui-conventions/spec.md#language-and-localization) page.
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and the sentence
+is not written again as the amount changes, so on a
+[translated](../ui-conventions/spec.md#language-and-localization) page it stays
+as translated.
+
+The line follows each digit typed. A screen reader hears it once, whole, when the
+Family leaves the amount or changes the frequency, and only if its words are new
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)): an unseen
+polite status says it and empties after five seconds, so somebody who reads on
+later doesn't meet it twice.
 
 Review shows the financial answer in its "Your answer" box, a row for each
 fact: "Your *year* pledge" with the amount, followed in parentheses by the
@@ -1802,7 +1854,10 @@ stand in their page's section, or in one of their own. Each is a panel with, in 
 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
-   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). Where
+   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). It puts the
+   focus on the section or field it is named for; Family information, whose
+   section has no name of its own, opens at its page's heading, as Next opens it
+   ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). Where
    the name's longest word does not fit beside it, as with larger text on a
    phone, Edit goes under the name, still at the row's end, so a word breaks
    only where it is wider than the card
@@ -1917,8 +1972,10 @@ ended.
 A Submit that got the [ten seconds after a sleep](#form-state-and-navigation) is
 uncertain too when it is then refused
 ([#4217](https://github.com/epiphany40223/parishkit/issues/4217)), since the
-session may have ended because it was accepted. Only field errors, or a form out
-of date, show that it was not saved.
+session may have ended because it was accepted. Only field errors, a form out
+of date, or a portal closed for maintenance, which reads no Submit
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)), show that it
+was not saved; an earlier Submit still without an answer stays uncertain.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears: the ended screen
 ([above](#form-state-and-navigation)), at the page's next request (a Submit, or
@@ -1943,6 +2000,11 @@ Family's form is opened and where **Cancel and sign out** leads too
 ([#4046](https://github.com/epiphany40223/parishkit/issues/4046)), then
 **Return to the Admin portal**, to its Home. A Family's own thank-you page
 has neither, not even hidden.
+
+Keyboard focus goes to the "Thank you!" heading once the page is drawn. The
+notices under it (what was submitted, what was not saved, what could not be kept)
+describe it, so a screen reader says them with it, once: they are no live region
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
 
 The page itself says nothing of the confirmation email. A parish that wants to
 mention it does so in its own Thank You text, and the note above that text in

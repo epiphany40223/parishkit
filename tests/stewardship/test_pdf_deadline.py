@@ -249,6 +249,7 @@ def stubbed(monkeypatch, name):
     if name == "census_changes":
         rows = {"rows": [census.shaped(id="1")]}
         patch(views, "census_changes", lambda *a, **k: rows)
+        patch(views, "current_data_time", lambda: NOW)
     elif name == "limitations_report":
         found = limitations.shape_result(limitations.result())
         patch(views, "limitations_report", lambda *a, **k: found)

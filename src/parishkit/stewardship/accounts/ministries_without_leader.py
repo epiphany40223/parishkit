@@ -208,7 +208,7 @@ EFFECT_SQL = (
         count(*) FILTER (WHERE either>before) AS gaining
     FROM people
 )
-SELECT snapshot.promoted_at, totals.losing, totals.losing_all, totals.gaining,
+SELECT snapshot.started_at, totals.losing, totals.losing_all, totals.gaining,
     (SELECT count(*) FROM unled WHERE number=1),
     (SELECT count(*) FROM unled WHERE number=2)
 FROM pointer
@@ -279,7 +279,8 @@ class LeaderRoleEffect:
     People are ParishSoft Members: ``losing`` at least one Ministry, of those
     ``losing_all`` who lead none any more, and ``gaining`` at least one. Somebody
     can be both losing and gaining. ``unled_before`` and ``unled_after`` count the
-    campaign's Ministries with no leader, as Home does.
+    campaign's Ministries with no leader, as Home does. ``as_of`` is when the
+    refresh behind the data started, as Home shows it (#4248).
     """
 
     as_of: datetime

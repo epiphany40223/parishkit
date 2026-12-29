@@ -16,7 +16,7 @@ from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
     refresh_schedule,
 )
-from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
+from parishkit.stewardship.source.snapshot_names import current_data_time
 from parishkit.stewardship.version import VERSION
 from parishkit.stewardship.web.presentation import number, percentage
 from parishkit.stewardship.web.stat_tiles import tile
@@ -103,7 +103,7 @@ def summary(actor, configuration, now):
     with it (#2780).
     """
     campaign = configuration.current_campaign
-    refreshed_at = promoted_at()
+    refreshed_at = current_data_time()
     result = {
         "campaign": campaign,
         "refreshed_at": refreshed_at,
@@ -301,22 +301,6 @@ def summary(actor, configuration, now):
             state="failed", updated_at__gte=now - timedelta(hours=24)
         ).count()
     return result
-
-
-def promoted_at():
-    """When the ParishSoft data in use now was promoted, or None before any.
-
-    One query: the page that shows it has a fixed query budget, and the
-    current-snapshot pointer's own row need not be read first. Home and
-    Data to fix in ParishSoft both show it.
-    """
-    return (
-        SourceSnapshot.objects.filter(
-            pk__in=SourceCurrent.objects.exclude(snapshot_id=None).values("snapshot_id")
-        )
-        .values_list("promoted_at", flat=True)
-        .first()
-    )
 
 
 def leads_ministries(actor):

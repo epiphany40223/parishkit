@@ -39,6 +39,7 @@ FACTS = {
         "changed": True,
         "offer": ArchiveOffer(LATE_TODAY),
     },
+    "lists": frozenset(),
     "backup": None,
     "setup_file": {
         "at": None,
@@ -74,6 +75,7 @@ DONE = {
         "changed": False,
         "offer": None,
     },
+    "lists": frozenset(),
     "backup": {
         "problem": None,
         "kind": "uploaded",

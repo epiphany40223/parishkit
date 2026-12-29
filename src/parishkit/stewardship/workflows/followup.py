@@ -150,9 +150,21 @@ class WorkflowChange:
 
 def authorize_ministry(store, actor_id, ministry_duid):
     """Reload coherent policy; old sessions and a known request UUID are not grants."""
+    return authorize_ministries(store, actor_id, (ministry_duid,))
+
+
+def authorize_ministries(store, actor_id, ministry_duids):
+    """``authorize_ministry`` of several: one that isn't allowed refuses them all.
+
+    The policy is reloaded once, not once for each Ministry (#4236). An edit
+    calls this under the work order, which a change of roles or of who leads
+    a Ministry waits for before it takes effect; and SQL checks the actor
+    again at each revision.
+    """
     principal = current_principal(store, actor_id)
-    if not allows(principal, Capability.MINISTRY_FOLLOWUP, ministry_id=ministry_duid):
-        raise PermissionError("Ministry follow-up access is unavailable.")
+    for ministry in ministry_duids:
+        if not allows(principal, Capability.MINISTRY_FOLLOWUP, ministry_id=ministry):
+            raise PermissionError("Ministry follow-up access is unavailable.")
     return principal
 
 
@@ -254,8 +266,7 @@ def _targets(store, actor_id, versions, *, gone_ok=False, recorded=None):
         raise PermissionError("A Ministry request is unavailable.")
     # Authority follows each request's current Ministry: the one an Edit
     # carried forward, once edited (#1684).
-    for ministry in {row.current_ministry_duid for row in rows}:
-        authorize_ministry(store, actor_id, ministry)
+    authorize_ministries(store, actor_id, {row.current_ministry_duid for row in rows})
     for campaign in {row.submission.campaign_id for row in rows}:
         admit_campaign(campaign, mutating=True)
     gone = (

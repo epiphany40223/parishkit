@@ -9,6 +9,7 @@ phase: during
 steps:
   opening-day: The last checks, and what to leave alone while the invitation goes out.
   mail: Queue, sent mail, refused addresses and pausing.
+  day-before-reminder: What to finish, so that only the right Families get it.
   review: Daily or weekly, for census changes, Ministries, pledges and more.
 ---
 
@@ -64,10 +65,8 @@ before. In short:
 - A Family can't get in: see
   [A Family's code is refused](help:during-the-campaign#code-refused).
 
-Before the first reminder, look at
-[Refused addresses](page:delivery_refusals). No reminder goes to an address
-listed there until it is corrected in ParishSoft or, once its mailbox works
-again, cleared.
+Before each reminder, see
+[The day before a reminder](help:during-the-campaign#day-before-reminder).
 
 ## Watch the mail go out {#mail roles=administrator}
 
@@ -113,6 +112,48 @@ submitted and **Campaign mail can reach** to By email, then choose
 **Apply filters**. The list also counts some that get no reminder: Families in
 the [No-reminders WorkGroup](help:no-reminders-workgroup), and those whose
 invitation [hasn't reached them](help:how-campaign-mail-works#none) by then.
+
+## The day before a reminder {#day-before-reminder}
+
+A reminder goes to the Families that haven't answered. Open form and the
+mail-merge file need an Administrator, or Staff designated to see pledges.
+
+First an Administrator, a few days earlier if possible:
+
+- On [Sent mail](page:deliveries), set **Delivery** to Needs attention, choose
+  **Apply filters**, and settle each invitation or earlier reminder that is Failed
+  or [Not sure it arrived](help:glossary#not-sure). Until then the Family may get no
+  reminder.
+- Read the "delivery failed" replies in the mailbox that sends the campaign's
+  email, and [report each address](help:sent-mail#bounced) that doesn't exist or is
+  closed.
+- Look at [Refused addresses](page:delivery_refusals). No reminder goes to an
+  address listed there until it is corrected in ParishSoft or, once its mailbox
+  works again, cleared.
+
+Then, the day before:
+
+1. Enter every [paper form](help:phone-calls-and-paper-forms#paper) you have.
+2. In ParishSoft, enter the deaths, departures and new email addresses you know
+   of. After a death or separation, check the
+   [household's email address](help:phone-calls-and-paper-forms#household).
+3. Ask an Administrator to [stop the reminders](help:no-reminders-workgroup) to
+   each Family that wants none.
+4. Ask an Administrator to choose **Refresh now** on
+   [Refresh from ParishSoft](page:source_refresh), and wait until it has finished.
+   The lists below, and the reminder, then follow what you changed.
+5. [Send a letter](help:family-directory#postal) to the Families that get no
+   email. To list them, open
+   [Campaign Family directory](page:family_directory), set **Response** to Not
+   submitted, tick **Include mailing columns** and choose **Apply filters**.
+6. Phone those that mail can't reach either: untick that box, set **Campaign mail
+   can reach** to Neither email nor postal mail, and choose **Apply filters** again.
+
+Leave out the Families in the No-reminders WorkGroup, in the letters too: the lists
+still show them, and only their Timeline says "Reminders skipped".
+
+If anything changes in ParishSoft after that, an Administrator refreshes again,
+early enough to finish before the reminder.
 
 ## Two records for one household {#two-records}
 
@@ -179,6 +220,9 @@ Decide what Families sent, daily or weekly. Start with
   Families who cannot come to Mass.
 
 ## Help Ministry leaders {#leaders}
+
+If your parish names no Ministry leaders in ParishSoft, skip this: Staff or an
+Administrator decides every request.
 
 Ministry leaders decide the requests for their own Ministries. Staff can
 decide any of them. Leaders can read

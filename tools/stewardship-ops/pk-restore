@@ -113,11 +113,26 @@
 # updater's locks (#3550; HT-R-033 of the ParishKit host-tooling
 # specification; `updater_hold`).
 #
+# The answers the restore loses (#4246): on the deployment's own host, a run
+# that still has step 6 to do lists the Families that submitted since the
+# set's start, a DUID and a time each, with the query of
+# docs/guides/stewardship-answers-after-backup.md. It does so before the
+# question, so that a loss, or a list that can't be made, is known while
+# stopping costs nothing, and again in step 1 once the site is stopped, for
+# what came in meanwhile. The file is root's alone, in /root: outside the
+# runtime root, whose folders the site's own user can write and copies take
+# off the host. Its content is never printed, only its name and its number of
+# Families. Every run makes a file of its own and names those already there,
+# so a repeated run never replaces the first one's. A refusal before step 1
+# deletes its own again. No failure here stops the restore: step 1 tries a
+# failed one again, and the end of the run says what is missing. A new host
+# has no database to ask, and a drill loses no answer: the site goes on.
+#
 # Then: 1 takes this host's off-site copy lock on the backups directory
 # (#235: the directory lock, waiting at most 60 seconds for a running copy,
 # else refusing; held until the run ends) and
 # stops every online service (after waiting, bounded, for a running
-# backup-worker); 4 flushes the extracted files to disk, so that a power cut
+# backup-worker), then completes the list above; 4 flushes the extracted files to disk, so that a power cut
 # cannot leave them empty, moves each current tree aside as
 # NAME.pre-restore-STAMP (never deleting it) and puts the set's in place,
 # keeping the host's off-site uploader password file when the set's
@@ -223,7 +238,9 @@
 # not checked. For tests:
 # PK_RESTORE_OWNER, the owner of restored files and the user of offline
 # containers (default 10001:10001); PK_RESTORE_CRON_DIR (default
-# /etc/cron.d) and PK_RESTORE_CRONTAB (default /etc/crontab). The ssh
+# /etc/cron.d) and PK_RESTORE_CRONTAB (default /etc/crontab);
+# PK_RESTORE_LIST_DIR, the folder of the lists of lost answers (default
+# /root). The ssh
 # scripts' STEWARDSHIP_DOCKER is not read: run all of this with sudo.
 #
 # `run` refuses when HUP, INT, TERM or CHLD was ignored at its start (under
@@ -277,6 +294,8 @@ LIMIT_CONVERT=1800
 LIMIT_LOAD=3600
 LIMIT_START=600
 LIMIT_RESOLVE=30
+# The list of lost answers, a quick query that no restore waits for long.
+LIMIT_ANSWERS=60
 # Free space beyond the files themselves, in KiB, and how many times its
 # compressed custom-format size the converted SQL may take.
 MARGIN_KIB=524288
@@ -354,6 +373,7 @@ for path in "$root" "$yaml"; do
     esac
 done
 log_dir=${log_dir:-$root/logs}
+list_dir=${PK_RESTORE_LIST_DIR:-/root}
 owner=${PK_RESTORE_OWNER:-10001:10001}
 [[ $owner =~ ^[0-9]+:[0-9]+$ ]] || bad "PK_RESTORE_OWNER must be UID:GID"
 command -v jq >/dev/null || refuse "jq is not installed"
@@ -566,6 +586,7 @@ Checks, before anything stops: the database marker is $uuid (typed again);$locks
 1. Wait for any backup-worker, then stop every online service (postgres
    and valkey keep running).
 EOF
+    [ "$from" -gt 6 ] || echo "   Save the list of the Families whose answers the restore loses in $list_dir, for root only; run says before its question how many there are."
     [ "$from" -gt 4 ] || echo "4. Move config, credentials, media and the provisioning record aside as NAME.pre-restore-STAMP; put the set's in place, owned by $owner, keeping the host's off-site uploader password file when the set has none."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
     echo "7. retarget-image to $image, pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static aside and cache/static.next in, expire the set's unfinished backup requests and delete its example Families, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
@@ -620,6 +641,21 @@ copies=""
 # The running step's job ($!; see background), and whether one is starting.
 job=""
 starting=no
+# This run's list of lost answers, and one still being written (save_list).
+answers=""
+new_answers=""
+name_lists() {
+    # Name every list of the answers that restoring this set loses: this
+    # run's, an earlier one's, and one made by hand as the guide says. An
+    # empty file is none. Returns 1 when there is none.
+    local file found=1
+    for file in "$list_dir/answers-after-$set_name-"*; do
+        { [ -f "$file" ] && [ -s "$file" ]; } || continue
+        echo "    $file (Families on it: $(grep -c '' "$file"))"
+        found=0
+    done
+    return "$found"
+}
 resume_hint() {
     # How to continue after a failure in step $1 (step 3, a new host's
     # preparation, is safe to repeat from the start).
@@ -641,11 +677,14 @@ finish() {
     # fatal. A later signal runs a no-op handler, so it cannot cut this
     # short, and is never set to "ignore", which every program started here
     # would inherit (PS-R-003, PS-R-016, proposed, #2670).
-    local rc=$? at tries=0
+    local rc=$? at tries=0 lists
     set +e
     trap : INT TERM HUP
     back_to_log
     rm -rf "$work"
+    [ -z "$new_answers" ] || rm -f -- "$new_answers"
+    # Nothing was stopped, so nothing is lost: a next run lists anew.
+    if [ "$phase" = check ] && [ -n "$answers" ]; then rm -f -- "$answers"; fi
     if [ -n "$dump_copy" ]; then
         rm -rf -- "$dump_copy" ||
             echo "==> Could not remove $dump_copy; remove it by hand (it holds an unencrypted copy of the database)"
@@ -700,6 +739,9 @@ finish() {
                 echo "==> Stopped in step $current with $left. Fix the cause, then $(resume_hint "$at"). Moved-aside trees are kept."
                 ;;
         esac
+        if [ "$phase" != check ] && lists=$(name_lists); then
+            printf '==> Kept, the Families whose answers this restore loses:\n%s\n' "$lists"
+        fi
     fi
     # Closing this shell's copies of the log pipe lets the tee end once it
     # has written everything. A trap that ran inside a redirected call
@@ -1266,9 +1308,195 @@ remove_copies() {
     limited "$LIMIT_QUERY" "deleting the dump copies" "${pg[@]}" \
         sh -c 'rm -rf -- "$1"/pk-restore-*' sh "$STORE_INSIDE" </dev/null
 }
+# The guide's own query (a test compares the two), as psql reads it from its
+# standard input: only there does psql replace the variable, as a quoted
+# literal, so no set name can change the statement. Its own limit is below
+# psql's, since a statement whose client was ended goes on in the server, where
+# it could hold up step 6. The last line proves that the answer is whole.
+answers_sql="SET statement_timeout = '$((LIMIT_ANSWERS - 10))s';
+BEGIN TRANSACTION READ ONLY;
+SELECT f.family_duid,
+  to_char(max(s.submitted_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    || ' UTC'
+FROM stewardship_submission s
+JOIN stewardship_family_campaign f ON f.id = s.family_id
+WHERE s.mode = 'live' AND s.submitted_at >= :'backup_began'::timestamptz
+GROUP BY f.family_duid
+ORDER BY max(s.submitted_at);
+COMMIT;
+\\echo end"
+list_guide="docs/guides/stewardship-answers-after-backup.md"
+save_list() {
+    # Save the list of the answers this restore loses (header, #4246) as
+    # `answers`, in place of the one this run made before; no file when there
+    # is none. Sets `lost` to the number of Families. Returns 1, with the
+    # reason in `list_why` and an earlier file untouched, when it can't. The
+    # rows are never printed. mktemp makes the file for this user alone
+    # (0600), and never opens one that is there. Called only as a condition,
+    # so that `set -e` ends nothing here.
+    local rows started breaks err=$work/answers.err
+    # Set first: with a full /tmp even the reason may be impossible to keep.
+    list_why=""
+    started=$(date -u +%s)
+    if ! rows=$(limited "$LIMIT_ANSWERS" "listing the lost answers" "${pg[@]}" \
+        timeout "$LIMIT_ANSWERS" psql --username pk_stewardship_operator --dbname "$database" \
+        -qAt -F ' ' -v ON_ERROR_STOP=1 -v backup_began="$set_name" \
+        2>"$err" <<<"$answers_sql"); then
+        # psql may print the statement's line and a caret after its ERROR line.
+        list_why=$(grep -E 'ERROR|FATAL|TIMEOUT' "$err" 2>/dev/null | tail -n 1)
+        list_why=${list_why:-$(tail -n 1 "$err" 2>/dev/null)}
+        case $list_why in
+            *"statement timeout"*) list_why="TIMEOUT: the database ended the query after $(($(date -u +%s) - started))s (limit $((LIMIT_ANSWERS - 10))s)" ;;
+        esac
+        list_why=${list_why:-the query failed without a reason (is the disk full?)}
+        return 1
+    fi
+    if [ "${rows##*$'\n'}" != end ]; then
+        list_why="the database's answer broke off"
+        return 1
+    fi
+    rows=${rows%end}
+    rows=${rows%$'\n'}
+    if [ -z "$rows" ]; then
+        lost=0
+        return 0
+    fi
+    if ! new_answers=$(mktemp --suffix=.txt "$list_dir/answers-after-$set_name-$stamp-XXXXXX" 2>"$err"); then
+        new_answers=""
+        list_why="cannot make a file in $list_dir (is the disk full?): $(tail -n 1 "$err" 2>/dev/null)"
+        return 1
+    fi
+    if ! { printf '%s\n' "$rows" >"$new_answers"; } 2>"$err" ||
+        { [ -n "$answers" ] && ! mv -f -- "$new_answers" "$answers" 2>"$err"; }; then
+        rm -f -- "$new_answers"
+        new_answers=""
+        list_why="cannot write in $list_dir (is the disk full?): $(tail -n 1 "$err" 2>/dev/null)"
+        return 1
+    fi
+    answers=${answers:-$new_answers}
+    new_answers=""
+    # Counted by the shell alone: nothing here can fail.
+    breaks=${rows//[!$'\n']/}
+    lost=$((${#breaks} + 1))
+    # The load's commit is on disk at once; a power cut must not leave it
+    # without the list. The file and its folder, which holds its name.
+    limited "$LIMIT_ANSWERS" "flushing the list to disk" sync "$answers" "$list_dir" ||
+        echo "    could not flush $answers to disk; a power cut now could lose it"
+    return 0
+}
+# What this run knows of the lost answers: none (nothing to say), made,
+# failed (no list), partial (none after `listed_at`) or loaded (too late).
+list_state=none
+list_before_question() {
+    # Say what the restore loses while stopping still costs nothing. Printed
+    # with printf: a here-document needs room in /tmp on an older bash, and its
+    # failure would end the run.
+    local lists
+    if lists=$(name_lists); then
+        printf '    already listed, the Families whose answers a restore of this set loses:\n%s\n' "$lists"
+    fi
+    # A drill takes nothing from the site, which goes on elsewhere.
+    [ "$drill" -eq 0 ] || return 0
+    if [ "$replace" -eq 1 ]; then
+        echo "    This host cannot tell which answers the restore loses. If the old server's database still answers, first make the list there: $list_guide"
+        return 0
+    fi
+    if [ "$from" -gt 6 ]; then
+        # The database is the set's already: it would answer "none".
+        list_state=loaded
+        [ -n "$lists" ] || echo "    no list of lost answers for this set is in $list_dir"
+        printf '%s\n' \
+            "    The set is loaded already, so no new list can be made any more, by hand" \
+            "    neither. The log of the run that loaded it says whether answers were lost."
+        return 0
+    fi
+    # Before the query, which sees only what was there when it began.
+    listed_at=$(date -u +%H:%M:%S)
+    if ! save_list; then
+        list_state=failed
+        printf '%s\n' \
+            "WARNING: no list can be made of the Families whose answers this restore loses:" \
+            "    $list_why" \
+            "    Once the set is loaded, nobody can make it any more. To mend the cause" \
+            "    first, do not type the UUID: nothing has changed yet. Otherwise step 1" \
+            "    tries once more, and the restore goes on, with or without the list." \
+            "    What to do without one: $list_guide," \
+            "    If the database can't be asked any more."
+        return 0
+    fi
+    list_state=made
+    if [ "$lost" -eq 0 ]; then
+        echo "    no Family has submitted since this backup began (answers given in Testing do not count)"
+    else
+        printf '%s\n' \
+            "    THE RESTORE LOSES ANSWERS. Families that submitted since this backup began: $lost" \
+            "    They saw \"Your response was submitted\", and must submit again." \
+            "    Nothing has changed yet: to stop, press Enter without the UUID. After a" \
+            "    failed update, going on with the update loses no answer." \
+            "    If you go on, step 1 saves the list of them, and the end of the run says" \
+            "    where. What to do with it: $list_guide," \
+            "    After the restore."
+    fi
+}
+list_after_stop() {
+    # The same list again, now that no Family can submit any more; also after a
+    # first try that failed, since its cause may have passed.
+    case $list_state in made | failed) ;; *) return 0 ;; esac
+    if ! save_list; then
+        if [ "$list_state" = failed ]; then
+            printf '%s\n' \
+                "WARNING: tried again, and still no list can be made of the lost answers:" \
+                "    $list_why"
+        else
+            list_state=partial
+            printf '%s\n' \
+                "WARNING: could not look for lost answers again now that the site is stopped:" \
+                "    $list_why" \
+                "    An answer submitted after $listed_at UTC, while this run was checking, may be on no list."
+        fi
+        return 0
+    fi
+    list_state=made
+    if [ "$lost" -gt 0 ]; then
+        echo "    saved the list of the Families whose answers the restore loses: $answers (Families on it: $lost)"
+    elif [ -n "$answers" ]; then
+        echo "    the database names no Family any more; kept the list made before the question: $answers"
+    else
+        echo "    no Family submitted since this backup began: the restore loses no Family's answer (answers given in Testing do not count; the office's own work since then is lost)"
+    fi
+}
+list_at_end() {
+    # What the office must know of the lost answers, after the last step.
+    local lists
+    if lists=$(name_lists); then
+        printf '%s\n' \
+            "  - Give the office the list of the Families whose answers this restore lost" \
+            "    ($list_guide, After the restore)." \
+            "    Delete it, here and every copy, once all of them are settled:" \
+            "$lists"
+    elif [ "$list_state" = loaded ]; then
+        echo "  - No list of lost answers is in $list_dir: see in the log of the run that loaded the set whether there were any."
+    fi
+    case $list_state in
+        failed)
+            printf '%s\n' \
+                "  - THIS RUN COULD NOT LIST THE FAMILIES WHOSE ANSWERS THE RESTORE LOST. The" \
+                "    office must ask all Families who answered since the backup began to look at" \
+                "    their form ($list_guide," \
+                "    If the database can't be asked any more)."
+            ;;
+        partial)
+            printf '%s\n' \
+                "  - Answers submitted from $listed_at UTC until the site was stopped may be on no" \
+                "    list ($list_guide," \
+                "    If the database can't be asked any more)."
+            ;;
+    esac
+}
 confirm_typed() {
     # The UUID typed again; nothing after the answer reads the terminal.
     local typed=""
+    list_before_question
     printf 'Type the deployment UUID to restore set %s over it: ' "$set_name"
     read -r typed || true
     echo
@@ -2192,11 +2420,10 @@ else
     # Before anything stops, with this release's rendering (step 4 puts the
     # set's own back, and step 6 checks again with that one).
     [ "$from" -gt 6 ] || check_lock_table
-    confirm_typed
-    check_jobs
-    check_files
 
     # The database's state must be the one --from implies (header comment).
+    # Before the question, whose list of lost answers is only true of a
+    # database that the set was not loaded into, and of this site's own set.
     loaded=$(set_loaded) || refuse "cannot read the public schema's comment or stewardship_backup_run"
     recorded=$(query "SELECT manifest_digest FROM stewardship_backup_run WHERE to_char(started_at AT TIME ZONE 'UTC', 'YYYYMMDD\"T\"HH24MISS\"Z\"') = '$set_name'") ||
         refuse "cannot read stewardship_backup_run"
@@ -2212,6 +2439,9 @@ else
         [ -z "$recorded" ] || refuse "step 6 has not loaded set $set_name; run again with --from 6"
         refuse "$unknown_state"
     fi
+    confirm_typed
+    check_jobs
+    check_files
     if [ "$from" -eq 6 ]; then
         for dir in "$config_dir" "$credentials_dir" "$media_dir"; do
             [ -d "$dir" ] || refuse "$dir is missing: step 4 did not finish; run again with --from 4"
@@ -2500,6 +2730,7 @@ if [ "$replace" -eq 0 ] || [ "$from" -ge 5 ]; then
     limited "$((grace + STOP_MARGIN))" "stopping the online services" "${dc[@]}" stop "${online[@]}"
     backups=$(backup_running)
     [ -z "$backups" ] || refuse "a backup-worker started meanwhile; run again after it finishes"
+    list_after_stop
 fi
 
 if [ "$replace" -eq 1 ] && [ "$from" -le 4 ]; then
@@ -2936,6 +3167,7 @@ Next, by hand (runbook, Restore for real, steps 8-10):
     step 10 finds it); keep the *.pre-restore-* trees until the restored
     deployment is accepted.
 EOF
+list_at_end
 [ -z "$updater_next" ] || echo "$updater_next"
 if [ "$local_mode" -eq 1 ]; then
     echo "  - Local environment: tools/stewardship-local.sh start starts every service, including mailpit and fake-parishsoft, which this restore also stopped."

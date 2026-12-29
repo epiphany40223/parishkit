@@ -4306,8 +4306,10 @@ Status: how the wizards meet these rules (#1404).
   is the change (rule 3). Dates and mail schedules meets rule 9's empty
   step with its suggested schedules: Add these schedules and continue saves
   them directly, and Continue without schedules for now keeps the step as
-  is. Pages and emails' editor marks an item Kept as is (rule 10). For rule
-  6, a page holds a change while a change-gated form differs from its saved
+  is. Deleting them on that step
+  [leaves it to do again](../admin-portal/spec.md#create-the-campaign), even if
+  report emails stay. Pages and emails' editor marks an item Kept as is
+  (rule 10). For rule 6, a page holds a change while a change-gated form differs from its saved
   values, an image is chosen on Campaign images, or a directly saved form
   differs from what it was drawn with
   ([#1942](https://github.com/epiphany40223/parishkit/issues/1942)).
@@ -5188,7 +5190,9 @@ look per state, in the family's tokens:
 - **Plain badges.** A stage chip or a status badge that shows none of the
   states above, such as **To review** or a share method, has the family's
   neutral badge colours on every Admin page: `--text-muted` words on
-  `--surface-sunken`. The Edited chip and an upcoming schedule's badge have
+  `--surface-sunken`. So has **No leader** beside a Ministry, with a minus sign
+  as its icon, because the other words in its column have icons
+  ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The Edited chip and an upcoming schedule's badge have
   the accent's, `--accent-text` on `--accent-soft`
   ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **Contrast.** Text meets 4.5:1, and icons and borders 3:1, against their
@@ -7767,7 +7771,11 @@ lets the reader view its times in UTC keeps a time zone choice beside its
 buttons, preselected to the zone the page is showing (the browser's), with
 UTC the other choice. The only such page is System logs, whose export offers
 "Times in" UTC or this browser's zone
-([Admin portal](../admin-portal/spec.md#logs)). The servers keep accepting an
+([Admin portal](../admin-portal/spec.md#logs)). **Exception:** the time in a
+spreadsheet's printed footer is in the parish's zone, with its abbreviation,
+because a printed page is passed on to people who never saw the download
+([file design](../reports/spec.md#file-design),
+[#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The servers keep accepting an
 explicit `timezone` field, which wins over the browser's zone where a download
 took one before #1679. **Why.** The
 reader reads the page in their own zone, so a file in the same zone needs no

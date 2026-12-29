@@ -480,8 +480,8 @@ def test_a_payment_of_a_period_already_begun_is_for_a_full_year(
     assert "full year of payments" not in page.locator("main").inner_text()
 
 
-# Record each text that the payment's live region gains, as a screen reader
-# hears it: a polite region that is not atomic says only what was added.
+# Record each text that an element gains: what a screen reader hears of a polite
+# status, or what is written anew in the payment's line.
 HEAR = """(region) => {
   window.heard = [];
   new MutationObserver((changes) => changes.forEach((change) =>
@@ -491,11 +491,12 @@ HEAR = """(region) => {
 
 
 @pytest.mark.parametrize("size", [(390, 844), (1366, 900)], ids=["phone", "laptop"])
-def test_the_full_year_sentence_moves_nothing_and_is_said_once(
+def test_the_full_year_sentence_moves_nothing_and_is_said_with_its_line(
     page, component_origin, axe_source, size
 ):
     """#4173: once the period has begun, neither a frequency nor an amount moves
-    the share methods (UI-R-011), and typing never repeats the sentence."""
+    the share methods (UI-R-011). Typing says nothing: the line is heard once as
+    the amount is left, and once for each frequency (#4229)."""
     page.set_viewport_size({"width": size[0], "height": size[1]})
     form = financial_form()
     form["today"] = "2055-01-20"
@@ -516,23 +517,34 @@ def test_the_full_year_sentence_moves_nothing_and_is_said_once(
         )
 
     place = room()
-    payment.evaluate(HEAR)
+    status = page.locator(".financial-conditional [role=status]")
+    status.evaluate(HEAR)
     frequency.select_option("monthly")
     expect(payment).to_have_text("$100 per month." + FULL_YEAR)
+    assert same_place(room(), place)
+    expect(status).to_have_text("$100 per month." + FULL_YEAR)
     assert same_place(room(), place)
     pledge.press("End")
     for key in ("0", "1"):
         pledge.press(key)
         assert same_place(room(), place), key
     expect(payment).to_contain_text("Approximately $10,000.08 per month.")
+    said = ["$100 per month." + FULL_YEAR]
+    assert page.evaluate("window.heard") == said
+    pledge.blur()
+    said.append(payment.inner_text())
+    expect(status).to_have_text(said[-1])
     frequency.select_option("quarterly")
     expect(payment).to_contain_text("per quarter." + FULL_YEAR)
     assert same_place(room(), place)
+    said.append(payment.inner_text())
+    expect(status).to_have_text(said[-1])
     # The observer's records are delivered before the next evaluate.
-    heard = page.evaluate("window.heard")
-    assert "$1,000 per month." in heard, heard
-    assert heard.count(FULL_YEAR.strip()) == 1, heard
-    # The invisible copy that keeps the room is nobody's to read.
+    assert page.evaluate("window.heard") == said
+    # What was said goes, and the invisible copy that keeps the room is nobody's
+    # to read, so a reader meets the sentence once.
+    page.clock.fast_forward(6_000)
+    expect(status).to_have_text("")
     assert page.locator("#financial-section").aria_snapshot().count("full year") == 1
     assert axe_violations(page, axe_source) == []
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

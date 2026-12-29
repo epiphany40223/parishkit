@@ -188,6 +188,7 @@ def test_limitations_times_are_dates():
                 "proposed": False,
                 "submitted_at": SUBMITTED,
                 "placement": item_placement(),
+                "in_force": False,
             }
         ],
         "families": [
@@ -197,6 +198,7 @@ def test_limitations_times_are_dates():
                 "kind": "family",
                 "submitted_at": SUBMITTED + timedelta(days=60),
                 "placement": item_placement(),
+                "in_force": False,
             }
         ],
     }

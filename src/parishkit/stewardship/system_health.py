@@ -3286,6 +3286,15 @@ class AcceptPreview:
         the page explains them only when it can list some."""
         return any(expected for _, _, expected in self.rows)
 
+    @property
+    def only_memberships(self):
+        """Whether the Ministry memberships alone fell too far, as they do the
+        day after many end (#4239); the page then says what to compare. A count
+        with nothing to compare can't fail, so it proves nothing: no sentence."""
+        return [count.measure for count in self.failed] == ["roster"] and all(
+            count.before is not None for count in self.counts
+        )
+
 
 class AcceptanceRefused(ActionRefused):
     """The database refused an acceptance (see ``ActionRefused``)."""

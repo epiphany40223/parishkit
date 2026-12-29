@@ -3384,7 +3384,8 @@ with the script's comment, which `database-grants --after-restore` asks for.
 `pk-restore` there, since no review will follow.) A test holds both to the
 same set of application and Docker commands, not to their order
 ([#3800](https://github.com/epiphany40223/parishkit/issues/3800)). What was
-recorded after the backup began is lost, so before the load the operator
+recorded after the backup began is lost, so before the load `pk-restore`, or
+the operator in a restore by hand,
 [lists the Families that submitted since](../../../guides/stewardship-answers-after-backup.md)
 with a read-only query, and the office asks them to submit again after the
 release ([#4222](https://github.com/epiphany40223/parishkit/issues/4222)). So the
@@ -3495,6 +3496,24 @@ at its time limit at the latest (11 minutes), and so does step 6's copy,
 conversion or load (about an hour). The refusal says so, and how to see what
 holds the lock; the script ends nothing itself. The lock is on the root because a new host has no
 backups directory yet.
+On the deployment's own host, a run that still has to load the set lists the
+answers the restore loses
+([#4246](https://github.com/epiphany40223/parishkit/issues/4246)), a Family
+DUID and a time each. It asks before the UUID is typed, so that the operator
+hears of the loss, or that no list can be made and why, while stopping costs
+nothing. It asks again in step 1, once no Family can submit any more, also when
+the first try failed. The query has a time limit of its own, and no failure of
+the list stops a restore: the end of the run says that the list is missing, or
+from when on it may lack answers. The file is flushed to disk, since the load's
+commit is too, and a resume after the load says that no list can be made any
+more. The file is root's alone, in `/root`: outside the runtime root, which the site's
+own user can write, and outside every backup. The output and the log hold its
+name and its number of Families, never its lines. Each run makes a file of its
+own and names the earlier ones for the same set, so a repeated run can't
+replace the first list with an empty one of the restored database. A run that
+refuses before step 1 deletes its own. A replacement host has no database to
+ask, and a drill loses no answer, so neither makes a list. PostgreSQL is never
+started for it: a run refuses without a running one anyway.
 With `--replacement` it also prepares a new host and creates the roles,
 refusing unless the host holds no deployment and the set's own runtime row
 names the deployment. With `--drill`, used only on a disposable host that

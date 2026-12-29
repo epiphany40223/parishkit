@@ -17,8 +17,9 @@ import io
 import re
 from copy import deepcopy
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import connection
@@ -31,7 +32,10 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses import submission
+from parishkit.stewardship.source.data_age import last_full_started_at
 from parishkit.stewardship.source.models import SourceCurrent
+from parishkit.stewardship.source.snapshot_names import current_data_time
+from parishkit.stewardship.web.dates import parish_zone
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..campaign_factory import financial
@@ -707,7 +711,12 @@ def test_downloads_carry_the_rows(response_service, google, settings):
     settings.STEWARDSHIP_DOWNLOAD_POOL = None  # restricted_download_pool sets it
     harness, duid = answered(response_service)
     browser = staff_browser(harness, google)
-    get(browser, ROUTE)
+    _, page = get(browser, ROUTE)
+    read_at = last_full_started_at()
+    current = SourceCurrent.objects.select_related("snapshot").get().snapshot
+    assert read_at == current.started_at == current_data_time() < current.promoted_at
+    [shown] = re.findall(rb'ParishSoft data as of <time datetime="([^"]+)"', page)
+    assert datetime.fromisoformat(shown.decode()) == read_at
     with restricted_download_pool(settings):
         response, body = search(browser, EXPORT, CSV)
         assert response.status_code == 200
@@ -726,6 +735,12 @@ def test_downloads_carry_the_rows(response_service, google, settings):
         response, body = search(browser, EXPORT, form | {"format": "xlsx"})
         book = load_workbook(io.BytesIO(body))
         assert book.sheetnames == ["Memberships to renew", "Report information"]
+        information = book["Report information"].iter_rows(values_only=True)
+        said = dict(information)["ParishSoft data as of"]
+        # The page, its files and Home give one time: the refresh's start.
+        # This form names no zone, so the file is in the parish's.
+        said = said.replace(tzinfo=ZoneInfo(parish_zone()))
+        assert abs(said - read_at) < timedelta(seconds=1)
         response, body = search(browser, EXPORT, form | {"format": "pdf"})
         assert response["Content-Type"] == "application/pdf"
         assert body.startswith(b"%PDF-")
