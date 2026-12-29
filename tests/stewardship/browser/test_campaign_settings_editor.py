@@ -14,6 +14,7 @@ import re
 from urllib.parse import parse_qs
 
 import pytest
+from django.urls import reverse
 
 from parishkit.stewardship.accounts.campaign_forms import MINISTRIES_MISSING
 from parishkit.stewardship.accounts.campaign_views import (
@@ -26,6 +27,9 @@ from parishkit.stewardship.accounts.campaign_views import (
 from .campaign_settings_components import (
     COUNTING,
     DRAFT,
+    DRAFT_LEFT_OUT,
+    DRAFT_LEFT_OUT_REVIEW,
+    DRAFT_LEFT_OUT_SCHEDULED,
     DRAFT_REFUSED,
     DRAFT_REVIEW,
     DRAFT_SCHEDULED,
@@ -42,6 +46,7 @@ from .campaign_settings_components import (
 )
 from .keyboard import tab_to_next
 from .review_helpers import RESTORE, answer_reviews, expect_review
+from .stepper_components import DIRECT_SETTINGS_LEFT_OUT
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
 from .test_live_end_date import answer_checks, enabled
@@ -195,6 +200,100 @@ def test_review_waits_for_a_change(page, component_origin):
     box.evaluate("box => { box.checked = true; }")
     page.evaluate(RESTORE)
     expect_save(page, enabled=True)
+
+
+def test_a_left_out_text_is_put_back_with_nothing_changed(
+    page, component_origin, axe_source
+):
+    """A draft whose Family form leaves out a page's saved text (#4191) says so,
+    and its Save can be used at once, also after an edit was undone. Once
+    applied, the notice is gone, Save waits for a change again, and no setting
+    moved."""
+    reviews = answer_reviews(
+        page, component_origin, DRAFT_LEFT_OUT_REVIEW, address=DRAFT_LEFT_OUT
+    )
+    page.goto(component_origin + DRAFT_LEFT_OUT)
+    failures = watch(page)
+    notice = page.get_by_text("without its saved text: Additional information.")
+    visible(notice)
+    expect_save(page, enabled=True)
+    name = page.get_by_label("Campaign name")
+    name.fill("Renamed campaign")
+    name.fill("Sample campaign")
+    page.evaluate(RESTORE)
+    expect_save(page, enabled=True)
+    assert axe_violations(page, axe_source) == []
+    box = page.get_by_label("Collect additional information")
+    place = box.evaluate(PLACE)
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = dialog_of(page, "Save this change?")
+    visible(dialog.get_by_text("Families see this page's saved text again"))
+    assert len(reviews) == 1
+    dialog.get_by_role("button", name="Apply").click()
+    hidden(dialog)
+    eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
+    has_count(notice, 0)
+    expect_save(page, enabled=False)
+    assert same_place(box.evaluate(PLACE), place)
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+def test_new_dates_alone_can_be_saved_while_a_text_is_left_out(page, component_origin):
+    """The left out text is nothing that somebody changed (#4191): a draft with
+    mail schedules saves new dates alone, which opens Dates and mail schedules.
+    With another setting changed as well, Save waits as ever."""
+    from playwright.sync_api import expect
+
+    address = component_origin + DRAFT_LEFT_OUT_SCHEDULED
+
+    def elsewhere(route):
+        """Send Review's POST where the fixture server redirects it."""
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        route.continue_(url=component_origin + ELSEWHERE)
+
+    page.route(lambda url: url.split("#")[0] == address, elsewhere)
+    page.goto(address)
+    failures = watch(page)
+    save = page.get_by_role("button", name="Save", exact=True)
+    hint = page.locator("#settings-complete-hint")
+    enabled(save)
+    page.get_by_label("Campaign end date").fill("2054-11-15")
+    enabled(save)
+    hidden(hint)
+    name = page.get_by_label("Campaign name")
+    name.fill("Renamed campaign")
+    expect(save).to_be_disabled()
+    has_text(hint, str(DATES_ALONE))
+    name.fill("Sample campaign")
+    enabled(save)
+    assert not failures
+    save.click()
+    page.wait_for_url(component_origin + "/in-place-other")
+
+
+def test_a_left_out_text_is_no_change_to_discard(page, component_origin):
+    """In the setup, Save and continue is offered at once while a text is left out
+    (#4191), but a step link asks to discard only what somebody changed."""
+    target = reverse("admin:source_refresh")
+    page.route(
+        component_origin + target,
+        lambda route: route.fulfill(content_type="text/html", body="<p>Next</p>"),
+    )
+    page.goto(component_origin + DIRECT_SETTINGS_LEFT_OUT)
+    row = page.locator("[data-campaign-step-actions]")
+    visible(row.locator("[data-campaign-save]"))
+    step = page.locator(f'#campaign-stepper .setup-stepper-wide a[href="{target}"]')
+    page.get_by_label("Campaign name").fill("Renamed campaign")
+    step.click()
+    dialog = dialog_of(page, "Discard your changes and go back?")
+    dialog.get_by_role("button", name="Stay").click()
+    hidden(dialog)
+    page.get_by_label("Campaign name").fill("Sample campaign")
+    step.click()
+    page.wait_for_url(component_origin + target)
 
 
 def test_a_refused_review_marks_the_field_and_keeps_the_dialog_shut(

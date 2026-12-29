@@ -5750,6 +5750,18 @@ every campaign state. There is no second, read-only copy of the settings.
   Once the change is applied, the form is redrawn in place at the new
   version and the status line under it says "Campaign settings changed."
   and when.
+- **A page's text comes back with its page**
+  ([#4191](https://github.com/epiphany40223/parishkit/issues/4191)). Some pages
+  show a saved text only while the campaign refers to it (`content_versions`).
+  Switching off Census, Ministry or Financial stewardship or Collect additional
+  information takes that reference away and keeps the text. Any save of a
+  draft here refers again to the saved text of every page that is then in the
+  form, the parish's own or the default, and the review says "Families see this
+  page's saved text again: Census." A draft from before this rule can have a
+  page without its text. The page then says so above Save, which is available
+  with nothing else changed, and [Check](#production-transition) names the page.
+  A change of the dates alone still leads to Dates and mail schedules and leaves
+  the text for the next save.
 - **What one Review covers.** On a draft, one Review covers every changed
   setting, applied as one change, except that a change of the dates alone,
   while the campaign has schedules, leads to Dates and mail schedules'
@@ -7871,7 +7883,9 @@ completed when the campaign is created. Share options, Pages and emails,
 Dates and mail schedules and Campaign images count as completed once a change
 confirmed on that page has been applied since the campaign was created: a
 change of the share options alone (not the default options Campaign
-settings writes when Financial stewardship is turned on or off); of the
+settings writes when Financial stewardship is turned on or off), until turning
+Financial stewardship off removes them (#4191; a Continue pressed before any
+such change still counts then, and one pressed after it stores nothing); of the
 campaign images alone; of a mail schedule (added, removed or edited, even
 with the new email it sends) or of only the campaign's dates and time zone
 (a change Campaign settings can also make, which counts too); or of the
@@ -8357,8 +8371,10 @@ through the [generic interface](../admin-automation/spec.md#generic-interface).
 Going live is a dedicated workflow, not a toggle. It requires:
 
 - valid, complete campaign configuration, with at least one Ministry while
-  Ministry stewardship is on (`ministry_selection_required`), and no
-  overlapping active campaign;
+  Ministry stewardship is on (`ministry_selection_required`), no page in the
+  form without the text saved for it (`page_text_left_out`, which names the
+  pages and links [Campaign settings](#campaign-settings-page), whose next save
+  puts the texts back), and no overlapping active campaign;
 - a commit instant before the campaign closing instant, with the preview
   explicitly identifying whether the result will be `scheduled` or `active`;
 - a successful full ParishSoft refresh with expected-tenant and scope

@@ -701,6 +701,17 @@ def _settings_change(patch, campaign_id):
     )
 
 
+def _drops_share_options(patch, campaign_id):
+    """Whether ``patch`` leaves the campaign without Financial stewardship, and so
+    without the parish's share options (``CampaignForm.values``)."""
+    return any(
+        _settings_change([item], campaign_id)
+        and "modules" in (values := item.get("values") or {})
+        and "financial" not in values["modules"]
+        for item in (patch if isinstance(patch, list) else ())
+    )
+
+
 def progress(campaign, version):
     """How each step of ``campaign`` stands, read from what was applied.
 
@@ -716,6 +727,9 @@ def progress(campaign, version):
     while a Testing draft is being prepared, whose history is a few dozen
     changes, in a constant number of queries. The same read returns the
     Pages and emails items kept as is, for Go live's summary line.
+    A saved change of the share options counts until Financial stewardship is
+    switched off, which removes them (#4191). A Continue that kept the step as
+    it was, with no change saved there before, still counts then.
     """
     from django.db.models import CharField, Q, Value
 
@@ -728,7 +742,10 @@ def progress(campaign, version):
     patches = ConfigurationActivation.objects.filter(
         sequence__gt=_creation_sequence(campaign.pk), request__isnull=False
     ).values_list("request__patch", flat=True)
-    for patch in patches:
+    # In the order they were applied: a later one can end an earlier one's step.
+    for patch in patches.order_by("sequence"):
+        if _drops_share_options(patch, campaign.pk):
+            saved.discard("share_options")
         keys = step_keys(patch, campaign.pk)
         if not keys and _settings_change(patch, campaign.pk):
             keys = {"settings"}
@@ -1240,11 +1257,14 @@ def record_review(store, actor_id, step, item=""):
     otherwise), then stores one ``CampaignSetupReview`` with its
     ``campaign_setup_step_reviewed`` audit event, which SQL requires
     (schema/migrations/0105_campaign_setup_review.sql). A step or item
-    already kept as is records nothing again. It returns the step Continue
-    opens next, or for an item its own step (Pages and emails), which the
-    editor returns to. An item mark never completes the step: only the
-    list's own Continue does. Raises PermissionError, ValueError or
-    ``stale_item`` when it may not record; nothing is changed then.
+    already kept as is records nothing again, and neither do share options
+    that the parish saved: the row would keep the step completed after
+    Financial stewardship is switched off and takes them away (``progress``,
+    #4191). It returns the step Continue opens next, or for an item its own
+    step (Pages and emails), which the editor returns to. An item mark never
+    completes the step: only the list's own Continue does. Raises
+    PermissionError, ValueError or ``stale_item`` when it may not record;
+    nothing is changed then.
     """
     from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
     from parishkit.stewardship.audit.services import record_action
@@ -1273,7 +1293,11 @@ def record_review(store, actor_id, step, item=""):
         kept = CampaignSetupReview.objects.filter(
             campaign_id=campaign.pk, step=step, item=item
         )
-        if not kept.exists():
+        counted = (
+            step == "share_options"
+            and step in progress(campaign, configuration.active_configuration).saved
+        )
+        if not counted and not kept.exists():
             review = CampaignSetupReview.objects.create(
                 campaign=campaign, step=step, item=item, actor_id=actor_id
             )

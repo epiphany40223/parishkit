@@ -84,6 +84,7 @@ from .authentication import runtime
 from .campaign_family_test import chosen_family_test_url
 from .campaign_forms import CampaignSettingsForm, initial_fields
 from .campaign_preview import describe_changes, leader_effect
+from .left_out_texts import left_out_texts, left_out_words, shown_again_words
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .request_patch import build_candidate
@@ -570,6 +571,20 @@ def _refuse_locked_changes(form, open_fields, reason, reasons):
             raise refuse(name)
 
 
+def offer_mending(form):
+    """Let the page's Save (Save and continue in the wizard) be used at once.
+
+    The page script holds it until a setting differs from the saved one
+    (data-require-change). Here saving changes something although every setting is
+    as saved, so the form's version field counts as a change. The page's fixtures
+    (browser tests) use it too.
+    """
+    form.fields["base_digest"].widget.attrs |= {
+        "data-change-setting": "",
+        "data-saved-value": "",
+    }
+
+
 def _page(
     request,
     configuration,
@@ -592,10 +607,19 @@ def _page(
     and re-reads itself once the hold ends (#1619). A Review refused for the
     values posted (``status`` 400)
     is this page with the form's errors and their summary, which the page
-    script marks on the form it shows (UX conventions, Review dialog).
+    script marks on the form it shows (UX conventions, Review dialog). A draft
+    whose form leaves out a page's saved text says so, and its Save puts the
+    text back with nothing else changed (#4191).
     """
     if open_fields:
         admin_navigation.place(request, flow="change", step="edit")
+    left_out = editable and left_out_texts(
+        configuration.active_configuration.canonical_document,
+        campaign.pk,
+        campaign.active_configuration.values,
+    )
+    if left_out:
+        offer_mending(form)
     response = render(
         request,
         "stewardship/campaign-settings.html",
@@ -603,6 +627,7 @@ def _page(
             "configuration": configuration,
             "campaign": campaign,
             "form": form,
+            "left_out": left_out_words(left_out) if left_out else None,
             "editable": editable,
             "open": bool(open_fields),
             # The end-date live check compares the typed date with this
@@ -778,12 +803,20 @@ def _draft_review(service, actor, state, campaign, form, key=None):
     dates, while it has schedules, is ``{"reconcile": ...}``: Dates and
     mail schedules' combined review, where every mailing is reconciled with
     the new dates.
+
+    A page that is in the form after this change shows its saved text again
+    (``left_out_texts``, #4191), also when an earlier change left it out and
+    nothing else changes now.
     """
     configuration, fingerprint = state[0], state[-1]
     if not form.is_valid():
         return None
     refuse_other_changes(form.cleaned_data["base_digest"], configuration)
     values = form.values()
+    again = left_out_texts(
+        configuration.active_configuration.canonical_document, campaign.pk, values
+    )
+    values["content_versions"] |= again
     previous = _with_leader_roles(campaign.active_configuration.values)
     changed = {
         key: value for key, value in values.items() if previous.get(key) != value
@@ -792,7 +825,9 @@ def _draft_review(service, actor, state, campaign, form, key=None):
         raise UserFacingError(UNCHANGED, fix=_("Nothing was changed."))
     window = [name for name in WINDOW_FIELDS if name in changed]
     if window and has_schedules(configuration, campaign):
-        if set(changed) - set(WINDOW_FIELDS):
+        # A text put back is no setting that somebody changed: it waits for the
+        # next save here.
+        if set(changed) - {*WINDOW_FIELDS, "content_versions"}:
             # At the first changed window field, in the words the page's
             # Save already waits with (data-change-alone, #1330).
             form.add_error(
@@ -839,6 +874,7 @@ def _draft_review(service, actor, state, campaign, form, key=None):
         ),
         "notes": [
             *([REMOVES_SHARE_OPTIONS] if removes_share_options else []),
+            *([shown_again_words(again)] if again else []),
             *_role_notes(previous, changed),
         ],
         "compact": _compact(changed),

@@ -26,6 +26,10 @@ Choose **Save** to review the changes, then choose Apply.
 Once the campaign goes live or is scheduled to, only the short labels can
 change.
 
+Switching off Financial stewardship in [Campaign settings](page:campaign_settings)
+removes your options. When you switch it on again, the default options are back, so
+change them again here.
+
 ## See what Families will read {#preview}
 
 **What Families will see**, below the table, shows the question as it will
