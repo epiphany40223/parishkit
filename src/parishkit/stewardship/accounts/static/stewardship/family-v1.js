@@ -129,6 +129,8 @@
   // already filled is silent).
   let householdSaid = null;
   const ANNOUNCE_DELAY = 150;
+  // How long after the last letter a search says what it found (#4229).
+  const SEARCH_PAUSE = 500;
   // The cards drawn by the last edit(), by their cardChoices key ({choose,
   // paint, validate}), and each existing Member's household question's
   // repaint for a name typed below it (#3051), by member.id.
@@ -210,6 +212,24 @@
   }
   function undescribe(element, ...gone) {
     describe(element, described(element).filter((id) => !gone.includes(id)));
+  }
+  // How long an unseen status keeps its words: enough to be read out.
+  const SAID_MS = 5000;
+  function unseenStatus(parent) {
+    // A polite status that only screen readers have, for words that everyone
+    // else sees change (#4229). Returns what says ``words()`` in it once,
+    // ``delay`` ms after the last call; null says nothing. It empties
+    // SAID_MS later, so who reads on after that doesn't meet them twice.
+    const status = node("span", "", parent, {class: "visually-hidden", role: "status"});
+    let timer = null;
+    return (words, delay) => {
+      clearTimeout(timer);
+      status.textContent = "";
+      if (words) timer = setTimeout(() => {
+        status.textContent = words();
+        timer = setTimeout(() => { status.textContent = ""; }, SAID_MS);
+      }, delay);
+    };
   }
   function familyLook(tag, text, attributes) {
     // The shared family component each control is drawn as (#2648), so the
@@ -2225,6 +2245,7 @@
       const searchId = "ministry-search-" + member.id;
       node("label", "Search ministries", details, {for: searchId});
       const search = node("input", null, details, {id: searchId, type: "search", autocomplete: "off"});
+      const tell = unseenStatus(details);
       const list = node("div", null, details, {role: "group", "aria-label": "Ministries you can join"});
       const rows = form.ministries.options.filter((option) => !current.has(option.id)).map(({id, name}) => {
         const label = node("label", null, list);
@@ -2250,7 +2271,15 @@
         });
         none.hidden = rows.some(({label}) => !label.hidden);
       };
-      search.addEventListener("input", render);
+      const found = () => {
+        // What a screen reader hears of it: "none" in the words shown.
+        const count = rows.filter(({label}) => !label.hidden).length;
+        return !count ? none.textContent : count === 1 ? "1 ministry matches." : count + " ministries match.";
+      };
+      search.addEventListener("input", () => {
+        render();
+        tell(search.value.trim() ? found : null, SEARCH_PAUSE);
+      });
       render();
     };
     details.addEventListener("toggle", () => { if (details.open) populate(); });
@@ -2481,11 +2510,20 @@
     // sentence coming or going moves nothing below it (UI-R-011).
     const room = periodBegan() ? node("div", null, conditional, {class: "payment-line"}) : conditional;
     if (room !== conditional) node("p", paymentWords(39999997, "quarterly").join(""), room, {"aria-hidden": "true"});
-    const payment = node("p", null, room, {"aria-live": "polite", id: "financial-installment"});
-    // A part each, so a screen reader hears the full-year sentence when it
-    // appears and not again for every digit typed. ``paymentSaid`` has the words
-    // last written: the ones shown may since have been translated (#4207).
-    const paymentSaid = ["", "", ""], paymentParts = paymentSaid.map((text) => node("span", text, payment));
+    const payment = node("p", null, room, {id: "financial-installment"});
+    // A part each, so the full-year sentence is written when it appears and not
+    // again for every digit typed. ``paymentShown`` has the words last written:
+    // the ones on the screen may since have been translated (#4207).
+    const paymentShown = ["", "", ""], paymentParts = paymentShown.map((text) => node("span", text, payment));
+    // The line follows each digit for the eye. A screen reader hears it once,
+    // when the amount is left or the frequency changes, if it is new (#4229).
+    const tell = unseenStatus(conditional);
+    let told = "";
+    const tellPayment = () => {
+      const words = paymentShown.join("");
+      if (words !== told) tell(() => payment.textContent, ANNOUNCE_DELAY);
+      told = words;
+    };
     // The controls whose errors are revealed. Leaving the pledge reveals only
     // its own: flagging the untouched frequency then would insert an error
     // line above the share methods just as the Family taps one, moving it
@@ -2509,7 +2547,7 @@
         input.setAttribute("aria-invalid", String(revealed.has(input) && !input.checkValidity()));
       }
       paymentWords(cents, frequency.value).forEach((text, index) => {
-        if (paymentSaid[index] !== text) paymentParts[index].textContent = paymentSaid[index] = text;
+        if (paymentShown[index] !== text) paymentParts[index].textContent = paymentShown[index] = text;
       });
     };
     annual.addEventListener("input", () => {
@@ -2519,10 +2557,12 @@
     annual.addEventListener("blur", (event) => {
       // As for Member fields: Next and Review validate after their click.
       if (!deferValidation() && !event.relatedTarget?.closest?.(".family-nav")) validate(annual);
+      tellPayment();
     });
-    frequency.addEventListener("change", () => validate(annual, frequency));
+    frequency.addEventListener("change", () => { validate(annual, frequency); tellPayment(); });
     validators.push(() => validate(annual, frequency));
     validate();
+    told = paymentShown.join("");
     // A section of the pledge panel under a divider, not a box in its box
     // (#2681); stewardship-family-form.css draws its outline only when no
     // method is chosen, in a border it always keeps, so nothing moves.

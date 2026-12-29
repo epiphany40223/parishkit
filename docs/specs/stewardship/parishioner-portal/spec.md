@@ -1515,7 +1515,11 @@ and accents, takes a curly apostrophe for a straight one, and finds a Ministry
 by its name or by the words the page shows for it, which a browser may have
 [translated](../ui-conventions/spec.md#language-and-localization). While the
 Family types, rows are hidden or shown, never drawn again, so their order, ticks
-and words stay. Selecting and then
+and words stay. Half a second after the last letter an unseen polite status, each
+search's own, says what was found ("3 ministries match.", "1 ministry matches." or
+"No matching ministries."), and empties five seconds later; an emptied search
+says nothing
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). Selecting and then
 deselecting returns to no requested change. Review lists
 each ministry stopped or joined on its own line, and the ones a Member
 continues in among their unchanged details
@@ -1678,9 +1682,16 @@ have given since the period began. The server's date in the campaign's time
 zone decides, never the browser's clock. A pledge given once annually, a
 pledge of $0 and Review have no such sentence. From then on the line keeps
 the room of its longest words, so nothing below it moves
-([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
-reader hears the sentence when it appears, not again as the amount changes, also
-on a [translated](../ui-conventions/spec.md#language-and-localization) page.
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and the sentence
+is not written again as the amount changes, so on a
+[translated](../ui-conventions/spec.md#language-and-localization) page it stays
+as translated.
+
+The line follows each digit typed. A screen reader hears it once, whole, when the
+Family leaves the amount or changes the frequency, and only if its words are new
+([#4229](https://github.com/epiphany40223/parishkit/issues/4229)): an unseen
+polite status says it and empties after five seconds, so somebody who reads on
+later doesn't meet it twice.
 
 Review shows the financial answer in its "Your answer" box, a row for each
 fact: "Your *year* pledge" with the amount, followed in parentheses by the
