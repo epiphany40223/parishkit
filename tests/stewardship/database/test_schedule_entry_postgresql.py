@@ -15,12 +15,14 @@ import re
 from datetime import UTC, datetime, timedelta
 from html import unescape
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
     campaign_wizard,
+    schedule_email,
     schedule_entry_views,
     schedule_views,
 )
@@ -916,6 +918,45 @@ def test_an_edited_email_is_a_new_email_only_that_schedule_sends(auth_service, g
     stays.refresh_from_db()
     assert replaced.state == "skipped"
     assert stays.state == "pending"
+
+
+@pytest.mark.parametrize(
+    "new",
+    ["00000000-0000-4000-8000-000000000001", "ffffffff-ffff-4fff-bfff-ffffffffffff"],
+)
+def test_the_setup_tests_the_invitation_that_its_schedule_sends(
+    auth_service, google, monkeypatch, new
+):
+    """A corrected invitation is the one to test, wherever its id sorts (#4185).
+
+    Edit this schedule's email keeps the old invitation, which nothing sends
+    any more. Home, the setup's step and Pause and resume mail open the new one.
+    """
+    store = auth_service.store
+    _, emails = setup(store)
+    old = emails["initial"]["id"]
+    monkeypatch.setattr(schedule_email, "uuid4", lambda: UUID(new))
+    browser, _ = signed_in()
+    invitation = definition("initial")
+    values = invitation.current_revision.values
+    fields = entry(
+        store, date=values["date"], time=values["time"][:5], template_version=old
+    ) | email_fields(
+        subject="Corrected", html="<p>{{ family_code }} {{ family_url }}</p>"
+    )
+    review = post(browser, f"{LIST}{invitation.pk}/", fields)
+    apply(store, post(browser, LIST, {"action": "confirm", "preview": token(review)}))
+    invitation.refresh_from_db()
+    assert invitation.current_revision.values["template_version"] == new
+    saved = {row["id"] for row in store.active().document()["sections"]["content"]}
+    assert {old, new} <= saved
+    right = reverse("admin:campaign_mail", args=[new])
+    home = browser.get("/admin/").content.decode()
+    assert f'href="{right}"' in home and old not in home
+    stepper = browser.get(LIST).context["admin_chrome"]["campaign_wizard"]
+    assert stepper.step("mail_test").url == right
+    paused = browser.get(reverse("admin:delivery_control"))
+    assert str(paused.context["test_template"]) == new
 
 
 def test_a_review_names_each_same_subject_email(auth_service, google):

@@ -2762,8 +2762,11 @@ information and Ministry requests as "To review N". The to-enter card follows
 Ministry requests' menu entry, offered and greyed with its reason as that
 entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card
-shows no number. These steps send no email. Preview and test email opens the
-initial invitation's first email and follows Pages and emails'
+shows no number. These steps send no email. Preview and test email, here, as
+the setup's step and from Pause and resume mail, opens the email that the
+initial invitation's schedule sends, or a saved invitation while no schedule
+sends one ([#4185](https://github.com/epiphany40223/parishkit/issues/4185)).
+It follows Pages and emails'
 availability. When people or settings changed since a sample test that had
 counted, the card that leads to sending it again says so under its name:
 Continue campaign setup when that is the step it opens, otherwise Preview
