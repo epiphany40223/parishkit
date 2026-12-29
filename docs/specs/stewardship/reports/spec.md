@@ -5397,7 +5397,10 @@ before the Family first answered (a parish-wide move of every end date) is
 not a renewal. Today's side counts the current rows by the roles that count
 now, and also a row that has not started yet, so a renewal entered as a
 new row that starts when the old one ends counts at once (ParishSoft sends
-no membership after its end date). In order:
+no membership after its end date). The help recommends changing the end date
+instead, since many second rows make the roster count fall sharply when the
+old ones end ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)).
+In order:
 
 - **Member gone:** the current data no longer has the Member as an active
   Member of that Family (moved to another Family, died, made inactive, or

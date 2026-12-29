@@ -1748,6 +1748,29 @@ def test_every_control_a_topic_names_is_on_its_page(every):
     assert wrong == []
 
 
+def test_help_prepares_a_parish_whose_memberships_end_on_one_day(every):
+    """What a refused refresh, a second membership and a late answer do (#4239),
+    and that a parish without leaders is told to skip what is about them."""
+    refused = section_words(every["system-health"], "refresh")
+    assert "Members, Ministry memberships or email addresses" in refused
+    # The page's own name for the count, and the check before the button.
+    assert "Ministry roster entries is the only one" in refused
+    steps = ("look up some Members", "Compare the After count", "tick the box")
+    assert [refused.index(step) for step in steps] == sorted(map(refused.index, steps))
+    renew = section_words(every["memberships-to-renew"], "renew")
+    assert "change the end date of the membership that is there" in renew
+    assert "only if ParishSoft doesn't let you change the date" in renew
+    assert "renew that Family's memberships first" in section_words(
+        every["after-the-campaign"], "late"
+    )
+    assert "give a join the new end date" in section_words(
+        every["ministry-requests"], "enter"
+    )
+    for slug in ("during-the-campaign", "for-staff"):
+        words = section_words(every[slug], "leaders")
+        assert "If your parish names no Ministry leaders" in words
+
+
 def test_no_ministry_leader_is_sent_to_it(every):
     """A leader asks the parish office or a Staff person (an Administrator decision)."""
     wrong = []

@@ -779,7 +779,11 @@ is the emergency path.
    **Refresh now**; nothing else is needed. The examples are deleted when
    the change is accepted, when a newer refusal or a full refresh replaces
    it, after seven days, or by a restore from a backup; the next refused
-   refresh lists new ones.
+   refresh lists new ones. Ministry roster entries get no examples: when they
+   alone fell too far, compare them with the end dates in ParishSoft, since many
+   memberships that ended on one day all go missing the day after. A later
+   end date, or none, or an After count far below what should be left means
+   a real loss.
 3. If the change is real, such as the parish inactivating many Families at
    once, an Administrator accepts it once on System health: **Accept this
    change once**, review

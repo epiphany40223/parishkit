@@ -66,6 +66,9 @@ ParishSoft.
 
 ## Help Ministry leaders {#leaders}
 
+If your parish names no Ministry leaders in ParishSoft, skip this: you decide
+every request.
+
 Ministry leaders decide the requests for their own Ministries, and you can
 decide any of them. Point them to
 [For Ministry leaders](help:for-ministry-leaders). When requests arrive, nobody

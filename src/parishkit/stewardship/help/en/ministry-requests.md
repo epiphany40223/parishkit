@@ -75,6 +75,10 @@ details, so keep it private.
    day before it.
 3. Choose **Entered by hand** on its row. It takes no note.
 
+If your memberships end each year, give a join the new end date, the one you use
+for renewals. With the old one it becomes Confirmed, then ends with the others,
+and no list shows that.
+
 A join needs a role that [counts as active](help:campaign-settings#active-roles),
 so change the role of a Member whom ParishSoft already lists with one that
 doesn't. A leave is done once the Member has no such role there.
@@ -181,7 +185,8 @@ it loses the mark if it is added back. Their requests are kept.
 Ministry's requests:
 
 - **No leader:** ParishSoft lists nobody in one of the campaign's Ministry
-  leader roles for it, with a valid email address.
+  leader roles for it, with a valid email address. Staff or an Administrator
+  decides its requests. If your parish means it so, there is nothing to do.
 - **No user yet:** it has leaders, but none is a user of this portal yet, so
   none can sign in. An Administrator can import them on [Users](page:users).
 - **Not signed in yet:** no leader has signed in, or none can sign in now.
