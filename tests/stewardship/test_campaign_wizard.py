@@ -10,7 +10,7 @@ Continue never save anything on the page.
 import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.template.loader import render_to_string
@@ -32,6 +32,52 @@ def campaign(state="draft"):
 def keys(stepper):
     """Each shown step key, in order."""
     return [step.key for step in stepper.steps]
+
+
+FIRST, LAST = (str(UUID(int=number)) for number in (1, 2))
+
+
+@pytest.mark.parametrize(
+    ("scheduled", "expected"),
+    [
+        (FIRST, FIRST),
+        (LAST, LAST),
+        # No schedule, or one naming an email that isn't there: the lowest id.
+        (None, FIRST),
+        (str(UUID(int=9)), FIRST),
+    ],
+)
+def test_the_invitation_to_test_is_the_one_its_schedule_sends(scheduled, expected):
+    """Another campaign's, a reminder's and a report's rows never decide (#4185)."""
+
+    def email(identity, slot="initial", owner=CAMPAIGN):
+        values = {"campaign_id": owner, "kind": "email", "slot": slot}
+        return {"id": identity, "values": values}
+
+    def sends(kind, template, owner=CAMPAIGN):
+        values = {"campaign_id": owner, "kind": kind, "template_version": template}
+        return {"values": values}
+
+    other, reminder = str(uuid4()), str(UUID(int=0))
+    sections = {
+        "content": [
+            email(LAST),
+            email(FIRST),
+            email(reminder, "reminder"),
+            email(reminder, owner=other),
+        ],
+        "schedules": [
+            {"values": {"campaign_id": CAMPAIGN, "kind": "report"}},
+            sends("reminder", reminder),
+            sends("initial", LAST, other),
+            *([sends("initial", scheduled)] if scheduled else []),
+        ],
+    }
+    version = SimpleNamespace(canonical_document={"sections": sections})
+    configuration = SimpleNamespace(active_configuration=version)
+    assert wizard.invitation_revision(configuration, CAMPAIGN) == UUID(expected)
+    sections["content"] = []
+    assert wizard.invitation_revision(configuration, CAMPAIGN) is None
 
 
 def test_steps_are_the_campaign_pages_under_their_own_names():
