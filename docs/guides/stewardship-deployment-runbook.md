@@ -394,8 +394,8 @@ Families by email without mailing the whole parish:
    panel. Add up to ten Families with **Add a Family** (by name, envelope
    number, street or Family DUID); each shows Ready once checked. Then
    choose **Send 3 test emails** (the button counts the
-   Families). If the page says the rehearsal has not started yet, wait for
-   the scheduler's next pass; if it says the Family links are not made yet,
+   Families). If the page says the site is still getting the campaign
+   ready, wait a few minutes; if it says the Family links are not made yet,
    run a full ParishSoft refresh.
    At most ten such tests are in progress per campaign.
 3. Each chosen Family's real message arrives at the Testing recipient's inbox (subject
