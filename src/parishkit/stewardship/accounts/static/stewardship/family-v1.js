@@ -2286,6 +2286,24 @@
       exact: cents % periods === 0,
       unit: ({weekly: "week", monthly: "month", quarterly: "quarter", annual: "year"})[frequency]};
   }
+  function periodBegan() {
+    // Whether the commitment period has begun, by the server's date in the
+    // campaign's time zone. Both are ISO dates, so they compare as text.
+    return form.financial.upcoming.start <= form.today;
+  }
+  function paymentWords(cents, frequency) {
+    // The Financial page's words for each payment, in three parts: its
+    // amount, the full-year sentence, and an approximate amount's total. Once
+    // the period has begun, a Family may make fewer payments than the amount
+    // is divided by, so the sentence says what it is for (#4173).
+    const each = installment(cents, frequency);
+    if (!each) return ["Enter a pledge and select a frequency to see the amount of each payment.", "", ""];
+    const several = cents > 0 && form.financial.frequencies[frequency] > 1;
+    return [(each.exact ? "" : "Approximately ") + each.amount + " per " + each.unit + ".",
+      several && periodBegan() ? " That is for a full year of payments, from " +
+        calendarDate(form.financial.upcoming.start) + "." : "",
+      each.exact ? "" : " The annual total remains " + moneyDisplay(cents) + "; the final payment may differ slightly."];
+  }
   function financialSource(parent) {
     // The Family's giving history: one sentence, then any notice that the
     // records are incomplete.
@@ -2408,7 +2426,15 @@
     frequency.value = answers.financial.frequency;
     const frequencyMessage = "Select how often you will give.";
     const frequencyError = errorLine(conditional, "financial-frequency-hint", [frequencyMessage]);
-    const approximation = node("p", null, conditional, {"aria-live": "polite", id: "financial-installment"});
+    // Once the period has begun, the line keeps the room of its longest words
+    // (an invisible copy, for amounts up to $399,999.97), so the full-year
+    // sentence coming or going moves nothing below it (UI-R-011).
+    const room = periodBegan() ? node("div", null, conditional, {class: "payment-line"}) : conditional;
+    if (room !== conditional) node("p", paymentWords(39999997, "quarterly").join(""), room, {"aria-hidden": "true"});
+    const payment = node("p", null, room, {"aria-live": "polite", id: "financial-installment"});
+    // A part each, so a screen reader hears the full-year sentence when it
+    // appears and not again for every digit typed.
+    const paymentParts = ["", "", ""].map((text) => node("span", text, payment));
     // The controls whose errors are revealed. Leaving the pledge reveals only
     // its own: flagging the untouched frequency then would insert an error
     // line above the share methods just as the Family taps one, moving it
@@ -2431,12 +2457,9 @@
         showError(error, revealed.has(input) ? input.validationMessage : "");
         input.setAttribute("aria-invalid", String(revealed.has(input) && !input.checkValidity()));
       }
-      const each = installment(cents, frequency.value);
-      approximation.textContent = !each ?
-        "Enter a pledge and select a frequency to see the amount of each payment." : each.exact ?
-        each.amount + " per " + each.unit + "." :
-        "Approximately " + each.amount + " per " + each.unit + ". The annual total remains " +
-        moneyDisplay(cents) + "; the final payment may differ slightly.";
+      paymentWords(cents, frequency.value).forEach((text, index) => {
+        if (paymentParts[index].textContent !== text) paymentParts[index].textContent = text;
+      });
     };
     annual.addEventListener("input", () => {
       answers.financial.annual_pledge = annual.value; setConditional(); validate();
@@ -2538,8 +2561,8 @@
     const rows = [{term: pledgeTerm(), text: financial.cannot_give ? "Cannot contribute financially at this time" :
       pledgeWords(cents, financial.frequency)}];
     if (!financial.cannot_give) {
-      const start = form.financial.upcoming.start;
-      if (cents > 0) rows.push({term: start > form.today ? "Starts" : "Began", text: calendarDate(start)});
+      if (cents > 0) rows.push({term: periodBegan() ? "Began" : "Starts",
+        text: calendarDate(form.financial.upcoming.start)});
       const chosen = form.financial.options.filter((option) => option.id in financial.shares);
       chosen.forEach((option) => rows.push({term: "How you will give",
         text: financialLabel(option) + (option.free_text ? ": " + financial.shares[option.id] : "")}));
