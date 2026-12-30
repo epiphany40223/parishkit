@@ -944,7 +944,8 @@ class StewardshipAdapter(SessionAdapter):
         """An out-of-date page is ``stale_version``, drawn in place or not (#3754).
 
         A page that draws the refusal in place gives its own reason,
-        ``stale_page``; any other's error page gives only its 409, which
+        ``stale_page``, or ``expired_preview`` (Pause and resume mail, #4296);
+        any other's error page gives only its 409, which
         ``STATUS_REASONS`` already reads so. An action that met another change
         being applied (``site_busy``, #4099) is ``not_available``: reading the
         page again would not help, only a few seconds do. So is a resume that
@@ -957,6 +958,7 @@ class StewardshipAdapter(SessionAdapter):
         """
         codes = {
             "stale_page": "stale_version",
+            "expired_preview": "stale_version",
             "site_busy": "not_available",
             "resume_refused": "not_available",
             "change_waiting": "not_available",

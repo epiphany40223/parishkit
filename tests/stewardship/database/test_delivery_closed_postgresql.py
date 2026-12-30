@@ -8,12 +8,14 @@ the real report producer and worker.
 # ruff: noqa: F811 -- pytest resolves the imported setup fixture dependencies.
 
 import hashlib
+import re
 from datetime import timedelta
+from html import unescape
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, OperationalError, connection
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
@@ -36,7 +38,10 @@ from parishkit.stewardship.jobs.delivery_states import DeliveryAction
 from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
-from parishkit.stewardship.reports.report_email_models import ReportEmailRecipient
+from parishkit.stewardship.reports.report_email_models import (
+    ReportEmailPreparation,
+    ReportEmailRecipient,
+)
 from parishkit.stewardship.responses.models import (
     AdditionalInformationItem,
     SubmissionReceiptOccurrence,
@@ -44,9 +49,11 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.storage import StaleRecordError
 
 from .activation_builders import installer_busy
+from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, close_campaign
 from .family_mail_builders import claim
 from .outbox_builders import change as change_delivery
+from .preview_builders import previews_aged
 from .report_builders import (
     allocated,
     begin,
@@ -1119,3 +1126,167 @@ def test_a_release_waits_for_a_confirmed_change(scheduled):
             commands.confirm(*item.arguments, token=token)
         item.campaign.refresh_from_db()
         assert not item.campaign.delivery_paused
+
+
+CONTROLS = reverse("admin:delivery_control")
+AGAIN = "Choose Preview resume again, then confirm soon."
+STILL_PAUSED = "Mail is still paused, and nothing was sent."
+
+
+def previewed(item, action, reason="Fixed & ready", **fields):
+    """The confirmation that ``action``'s preview offers, posted by the page's form."""
+    page = post(item.browser, CONTROLS, {"action": action, "reason": reason} | fields)
+    assert page.status_code == 200, page.content
+    return {"action": "confirm", "preview": page.context["control_token"]}
+
+
+def assert_outdated(answer, words, field=None, kept=""):
+    """The page itself (#4296): how mail stands now, the reason typed before, and
+    no Confirm until it is previewed again."""
+    text = answer.content.decode()
+    assert answer.status_code == 409, text
+    assert "This information changed" not in text
+    [notice] = re.findall(r'(?s)data-mail-refused="changed">(.*?)</div></div>', text)
+    assert plain(notice) == words
+    assert answer.stewardship_reason == "expired_preview"
+    assert answer.stewardship_codes == ("stale_version",)
+    assert "preview" not in answer.context and 'value="confirm"' not in text
+    if field:
+        area = text.split(f'id="{field}"', 1)[1].split("</textarea>", 1)[0]
+        assert unescape(area.split(">", 1)[1]) == kept
+
+
+def test_a_resume_refused_for_a_familys_answer_says_that_mail_is_paused(
+    scheduled, settings
+):
+    """A Family answers between the preview and Confirm, and its confirmation email
+    is held too (#4296). The refused preview stays refused; a new one goes through."""
+    item = scheduled
+    starts = item.campaign.active_configuration.starts_at
+    with campaign_clock(starts + timedelta(hours=1)):
+        with web_login():
+            assert item.browser.get(CONTROLS).status_code == 200
+            paused = post(item.browser, CONTROLS, previewed(item, "preview_pause"))
+            assert paused.status_code == 302
+            values = previewed(item, "preview_resume")
+        receipt = submit_while_paused(item, settings).outbox
+        words = (
+            f"{STILL_PAUSED} The numbers changed after the preview, for example "
+            f"because a Family answered. {AGAIN}"
+        )
+        for _ in range(2):
+            with web_login():
+                answer = post(item.browser, CONTROLS, values)
+            assert_outdated(answer, words, "resume-reason", "Fixed & ready")
+            receipt.refresh_from_db()
+            item.campaign.refresh_from_db()
+            assert item.campaign.delivery_paused and receipt.pause_hold_id
+        with web_login():
+            again = previewed(item, "preview_resume")
+            assert post(item.browser, CONTROLS, again).status_code == 302
+        receipt.refresh_from_db()
+        item.campaign.refresh_from_db()
+        assert not item.campaign.delivery_paused and not receipt.pause_hold_id
+
+
+def test_a_refused_pause_or_resume_says_how_mail_stands(scheduled, monkeypatch):
+    """Too old, mail stays as it was; another Administrator who was first changed it.
+    Both are read when the page is drawn, not guessed from what was asked (#4296)."""
+    item = scheduled
+    not_paused = (
+        "Mail was not paused, so emails keep going out. Choose Preview pause "
+        "again, then confirm."
+    )
+    outdated = f"{STILL_PAUSED} The preview is out of date. {AGAIN}"
+    kept = "Fixed & ready"
+
+    def unreadable(*args):
+        """The database goes away before the page is read."""
+        raise OperationalError("lost")
+
+    with web_login():
+        assert item.browser.get(CONTROLS).status_code == 200
+        for action, field, late, first in (
+            ("pause", "pause-reason", not_paused, "Mail is already paused."),
+            (
+                "resume",
+                "resume-reason",
+                outdated,
+                "Mail is no longer paused, so there is nothing to resume.",
+            ),
+        ):
+            mine = previewed(item, f"preview_{action}")
+            with previews_aged(monkeypatch):
+                answer = post(item.browser, CONTROLS, mine)
+            assert_outdated(answer, late, field, kept)
+            # When the page can't be read, only that this Confirm did nothing: not
+            # an outage, whose outcome would be unknown, nor how mail stands.
+            with previews_aged(monkeypatch), monkeypatch.context() as patch:
+                patch.setattr(commands, "page", unreadable)
+                answer = post(item.browser, CONTROLS, mine)
+            assert answer.status_code == 409
+            assert answer.json()["refusal"]["message"] == (
+                "Nothing was done: the preview is out of date."
+            )
+            assert "paused" not in answer.content.decode()
+            other = previewed(item, f"preview_{action}", "Other")
+            assert post(item.browser, CONTROLS, other).status_code == 302
+            offered = {"pause": "resume-reason", "resume": "pause-reason"}[action]
+            answer = post(item.browser, CONTROLS, mine)
+            assert_outdated(answer, first, offered)
+
+
+def test_a_refused_resolution_says_that_nothing_was_released(scheduled, monkeypatch):
+    """Held reports after the close: too old, or another Administrator resolved some
+    of the mail meanwhile (#4296). The decision and the types are kept."""
+    item = scheduled
+    harness = SimpleNamespace(campaign=item.campaign, service=item.arguments[1])
+    configuration = item.campaign.active_configuration
+    with campaign_clock(configuration.starts_at + timedelta(days=2, hours=12)):
+        allocated(harness)
+        with web_login():
+            _, token = commands.preview_pause(*item.arguments, reason="Hold mail")
+            commands.confirm(*item.arguments, token=token)
+        close_campaign(item.campaign, uuid4())
+    chosen = {"decision": "cancel", "admin_report": "yes"}
+    nothing = "Nothing was released or cancelled."
+    with campaign_clock(configuration.ends_at + timedelta(hours=1)), web_login():
+        assert item.browser.get(CONTROLS).status_code == 200
+        mine = previewed(item, "preview_resolve", **chosen)
+        with previews_aged(monkeypatch):
+            answer = post(item.browser, CONTROLS, mine)
+        again = "Choose Preview held-message resolution again, then confirm."
+        words = f"{nothing} The preview is out of date. {again}"
+        assert_outdated(answer, words, "resolution-reason", "Fixed & ready")
+        text = answer.content.decode()
+        assert 'name="admin_report" value="yes" checked' in text
+        assert '<option value="cancel" selected>' in text
+        # Reports are counted by another preview, then change under it.
+        other = previewed(item, "preview_resolve", "Other", **chosen)
+        with monkeypatch.context() as patch:
+            real = commands.inventory
+            patch.setattr(commands, "inventory", lambda pk: real(pk) | {"held": 1234})
+            answer = post(item.browser, CONTROLS, mine)
+        words = f"{nothing} The numbers changed after the preview. {again}"
+        assert_outdated(answer, words, "resolution-reason", "Fixed & ready")
+    # A report being prepared would refuse the new preview too.
+    sends = ReportEmailPreparation.objects.filter(campaign_id=item.campaign.pk)
+    with unguarded():
+        assert sends.update(phase="fanout")
+    with campaign_clock(configuration.ends_at + timedelta(hours=1)), web_login():
+        answer = post(item.browser, CONTROLS, mine)
+    words = (
+        f"{nothing} The preview is out of date. A report is not ready yet. Wait until "
+        "Background work shows it as done, or try it again there if it failed, then "
+        "choose Preview held-message resolution again."
+    )
+    assert_outdated(answer, words, "resolution-reason", "Fixed & ready")
+    with unguarded():
+        sends.update(phase="complete")
+    with campaign_clock(configuration.ends_at + timedelta(hours=1)), web_login():
+        assert post(item.browser, CONTROLS, other).status_code == 302
+        # That settled the last held email, which ends the pause.
+        answer = post(item.browser, CONTROLS, mine)
+        assert_outdated(
+            answer, "Mail is no longer paused, so nothing is left to resolve."
+        )

@@ -22,6 +22,7 @@ from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
     CONTROL_PREVIEW_MAX_AGE,
+    UserFacingStale,
     UserFacingUnavailable,
     load_preview,
     return_link,
@@ -186,6 +187,101 @@ class ResumeRefused(UserFacingUnavailable):
             title=_("Nothing was released") if release else _("Mail was not resumed"),
         )
         self.blocks = blocks
+
+
+class PreviewOutdated(UserFacingStale):
+    """A confirmation whose preview no longer holds, which did nothing (#4296).
+
+    ``numbers`` is whether the emails it counted changed; otherwise it is too old,
+    or something else changed. The Pause and resume mail page catches this and
+    draws itself again with how mail stands then (``outdated_words``). Its own
+    words, for when that page can't be drawn, don't say whether mail is paused.
+    """
+
+    default_reason = "expired_preview"
+
+    def __init__(self, link=None, *, numbers=False):
+        """Keep what changed beside the plain words."""
+        super().__init__(
+            _("Nothing was done: the preview is out of date."),
+            fix=_(
+                "Open Pause and resume mail to see how it stands, then preview again."
+            ),
+            link=link,
+            link_label=_("Open Pause and resume mail") if link else None,
+            title=_("This preview is out of date"),
+        )
+        self.numbers = numbers
+
+
+def outdated_words(shown, action, numbers):
+    """What a refused confirmation of ``action`` says, from the page as it is now.
+
+    ``shown`` is that page's context, read after the refusal: another Administrator
+    may have paused or resumed mail meanwhile. ``numbers`` is
+    ``PreviewOutdated``'s. It says to preview again only when that is possible now,
+    else to do first what the page says.
+    """
+    paused = shown["campaign"].delivery_paused
+    if not shown["available"]:
+        return _("Nothing was changed.")
+    if action == "pause":
+        return (
+            _("Mail is already paused.")
+            if paused
+            else _(
+                "Mail was not paused, so emails keep going out. Choose Preview "
+                "pause again, then confirm."
+            )
+        )
+    if not paused:
+        return (
+            _("Mail is no longer paused, so there is nothing to resume.")
+            if action == "resume"
+            else _("Mail is no longer paused, so nothing is left to resolve.")
+        )
+    if action == "resume":
+        done = _("Mail is still paused, and nothing was sent.")
+        offered = shown["resume_available"] or shown["resume_waits"]
+        ready = (
+            shown["resume_available"]
+            and shown["health"]["ready"]
+            and not shown["resume_blocks"]
+        )
+        advice = _("Choose Preview resume again, then confirm soon.")
+    else:
+        done = _("Nothing was released or cancelled.")
+        offered = shown["resolve_available"]
+        ready = any(shown["resolution"][key] for key in ("release", "cancel", "clear"))
+        advice = _("Choose Preview held-message resolution again, then confirm.")
+    if not numbers:
+        cause = _("The preview is out of date.")
+    elif action != "resume" or shown["before_start"]:
+        cause = _("The numbers changed after the preview.")
+    elif shown["testing"]:
+        cause = _(
+            "The numbers changed after the preview, for example because a send is "
+            "still preparing its emails."
+        )
+        advice = _("Wait until it has finished, then choose Preview resume again.")
+    else:
+        cause = _(
+            "The numbers changed after the preview, for example because a Family "
+            "answered."
+        )
+    if not offered:
+        # The campaign closed or opened again meanwhile: another action is offered.
+        advice = None
+    elif not ready:
+        advice = _("The page says below what has to be done first.")
+    elif action != "resume" and shown["reports_preparing"]:
+        # Only the preview itself checks this, so the page doesn't say it.
+        advice = _(
+            "A report is not ready yet. Wait until Background work shows it as done, "
+            "or try it again there if it failed, then choose Preview held-message "
+            "resolution again."
+        )
+    return " ".join(str(part) for part in (done, cause, advice) if part)
 
 
 def _current(request, service, campaign_id, *, passive=False):
@@ -557,6 +653,18 @@ def resolution_choices(current, proof, failed=None, waits=False):
     }
 
 
+def _closed_coverage(campaign):
+    """The held reports' coverage, and how many reports are still being prepared."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT coverage,preparing "
+            "FROM stewardship_delivery_closed_coverage_summary "
+            "WHERE campaign_id=%s",
+            [campaign.pk],
+        )
+        return cursor.fetchone()
+
+
 def _closed_selection(campaign, current, *, decision, types):
     """Bind only selected held types; cancellation never requires provider health."""
     if (
@@ -577,14 +685,7 @@ def _closed_selection(campaign, current, *, decision, types):
         raise SenderCheckRequired(
             "Releasing held messages requires a current sender check."
         )
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT coverage,preparing "
-            "FROM stewardship_delivery_closed_coverage_summary "
-            "WHERE campaign_id=%s",
-            [campaign.pk],
-        )
-        coverage, preparing = cursor.fetchone()
+    coverage, preparing = _closed_coverage(campaign)
     if preparing or (
         decision == "cancel"
         and any(
@@ -604,6 +705,26 @@ def _closed_selection(campaign, current, *, decision, types):
         "health": proof,
         "coverage": {kind: coverage[kind] for kind in types if kind in coverage},
     }
+
+
+def _same_resolution(campaign, binding):
+    """Whether a previewed resolution would be selected the same way now.
+
+    Not when it could not be previewed any more, such as while a report is being
+    prepared. A missing sender check still raises its own refusal.
+    """
+    selection = binding["selection"]
+    try:
+        return selection == _closed_selection(
+            campaign,
+            binding["inventory"],
+            decision=selection.get("decision"),
+            types=selection.get("types"),
+        )
+    except SenderCheckRequired:
+        raise
+    except StaleRecordError:
+        return False
 
 
 def family_recovery_impact(campaign_id):
@@ -674,9 +795,10 @@ def controls(campaign, runtime, reader_id=None):
             "digests": digest_recovery_impact(campaign.pk),
         }
     resume, blocks, change = _resume_available(campaign), [], None
+    before_start = resume and _prestart_resume(campaign)
     if resume:
         # Before the start nothing is overdue, so no plan can wait.
-        plans = {} if _prestart_resume(campaign) else recovery
+        plans = {} if before_start else recovery
         blocks, change = _resume_blocks(campaign, current, reader_id, plans)
     resolve, waits, release_change = _action_available(campaign, "resolve"), [], None
     if resolve:
@@ -692,6 +814,9 @@ def controls(campaign, runtime, reader_id=None):
         ),
         "resume_change": change,
         "resume_waits": _resume_waits(campaign),
+        # For a refused confirmation's words (``outdated_words``, #4296).
+        "before_start": before_start,
+        "reports_preparing": resolve and bool(_closed_coverage(campaign)[1]),
         "resolve_available": resolve,
         "release_change": release_change,
         "lost_changes": not_applied(campaign, reader_id)
@@ -889,12 +1014,10 @@ def confirm(request, service, campaign_id, *, token):
             return previous
         # The parse above has no lifetime so an identical replay still
         # finds its receipt; a new intent must be under five minutes old.
-        load_preview(
-            token,
-            salt=SALT,
-            link=return_link(request),
-            max_age=CONTROL_PREVIEW_MAX_AGE,
-        )
+        try:
+            load_preview(token, salt=SALT, max_age=CONTROL_PREVIEW_MAX_AGE)
+        except UserFacingStale:
+            raise PreviewOutdated(return_link(request)) from None
         current_inventory = inventory(campaign_id)
         # Under the work order, which recording and applying a change take too:
         # one confirmed since the preview is seen here, and none can follow
@@ -945,16 +1068,13 @@ def confirm(request, service, campaign_id, *, token):
             )
             or (
                 binding["action"] == "resolve"
-                and binding["selection"]
-                != _closed_selection(
-                    campaign,
-                    binding["inventory"],
-                    decision=binding["selection"].get("decision"),
-                    types=binding["selection"].get("types"),
-                )
+                and not _same_resolution(campaign, binding)
             )
         ):
-            raise StaleRecordError("Delivery inputs changed; review a new preview.")
+            raise PreviewOutdated(
+                return_link(request),
+                numbers=current_inventory != binding["inventory"],
+            )
         if binding["action"] == "pause":
             values["inventory"] = current_inventory
         command = DeliveryControlCommand.objects.create(

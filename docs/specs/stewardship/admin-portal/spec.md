@@ -9969,9 +9969,40 @@ has the same words, or, on a page without Preview resume such as a closed
 campaign's, says to wait for preparation and to settle uncertain deliveries
 ([#4132](https://github.com/epiphany40223/parishkit/issues/4132)). A preview sent anyway is refused with the same words, never with "This
 information changed"
-([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). That answer
-stays for a confirmation whose numbers did change. Resuming
-before the campaign starts has no recovery plan,
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)).
+
+A confirmation whose numbers did change is still refused, as is one whose preview
+is more than five minutes old or whose campaign or settings changed: what is
+released is only ever what the preview showed. While mail is paused, each Family
+that answers adds a held receipt, so this can happen several times on a busy day,
+and the preview says to confirm soon. The refusal (409, `stale_version` with the
+reason `expired_preview`) draws the page again without the preview, keeps the
+reason and the choices, and says how mail stands at that moment, which another
+Administrator may have changed
+([#4296](https://github.com/epiphany40223/parishkit/issues/4296)):
+
+- a resume: that mail is still paused and nothing was sent, that the numbers
+  changed (or the preview is out of date), and to preview again and confirm soon;
+  or that mail is no longer paused. In Testing the numbers change while a send
+  prepares its emails, so there it says to wait until the send has finished;
+- a pause: that mail was not paused, so emails keep going out; or that it is
+  already paused;
+- a resolution of held messages: that nothing was released or cancelled, and to
+  preview again; or that mail is no longer paused.
+
+It says to preview again only when that is possible at that moment. While the
+preview is unavailable, it points to the page's own reason below; while a report
+is still being prepared or its preparation failed, which would refuse the new
+preview, it says to wait for it or try it again on Background work; and when the
+campaign closed or opened again meanwhile, it gives no advice, since the page
+offers another action.
+
+If the page can't be read or drawn, the error page (409 still) says only that
+nothing was done, never whether mail is paused.
+Rejected: letting a resume go through when only receipts were added, since the
+preview must show what is released.
+
+Resuming before the campaign starts has no recovery plan,
 because no campaign email is due yet. Under Campaign and
 affected-work locks, it applies the normal overdue Family-mail/report-email coalescing
 plan, cancels redundant pending outbox rows, records semantic coverage, clears

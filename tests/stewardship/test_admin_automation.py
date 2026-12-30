@@ -722,6 +722,8 @@ def test_an_out_of_date_page_drawn_in_place_is_stale_version():
     )
     assert (outcome["result"], outcome["reason"]) == ("refused", "stale_page")
     assert adapter.refusal_code("stale_page") == "stale_version"
+    # Pause and resume mail drawn again for a preview that no longer holds (#4296).
+    assert adapter.refusal_code("expired_preview") == "stale_version"
     assert adapter.exit_of("stale_version") == errors.REFUSED
     for reason in ("release_refused", "resend_refused", "production_only", None):
         assert adapter.refusal_code(reason) == "denied"

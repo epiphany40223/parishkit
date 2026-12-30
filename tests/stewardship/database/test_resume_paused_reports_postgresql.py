@@ -187,7 +187,7 @@ def test_a_report_paused_or_resumed_after_the_preview_needs_a_new_one(
         old, stale = preview(item, "resume")
         assert old["selection"]["digests"]["selected"] == (0 if paused else 1)
         set_pauses(item, identifier, RESUMED if paused else OPEN)
-        with pytest.raises(StaleRecordError, match="inputs changed"):
+        with pytest.raises(StaleRecordError, match="preview is out of date"):
             confirm(item, stale)
         new, token = preview(item, "resume")
         assert new["selection"]["digests"]["selected"] == (1 if paused else 0)

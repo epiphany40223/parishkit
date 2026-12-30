@@ -1978,6 +1978,9 @@ automation session named.
   have: its page draws that answer unavailable, Sent mail gives it no box, and a
   `post` of it is refused (`stale_version`, with the new reason
   `later_reminder`).
+- `pk-page/1` (#4296): additive. A Confirm on Pause and resume mail whose preview
+  no longer holds is still `stale_version`, now with the reason
+  `expired_preview`: read the page again, which says whether to preview again.
 - `pk-page/1` (#4186): a change of meaning, kept on version 1. While go-live runs,
   a `get` of Preview and test email (`campaign_mail`) is refused as `not_available`
   where it was `stale_version`: reading it again doesn't help until go-live is

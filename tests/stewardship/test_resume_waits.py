@@ -290,6 +290,81 @@ def test_a_refused_change_fails_before_it_is_overdue():
     assert change_waits.OVERDUE_SECONDS >= REFUSED_SECONDS + 2 * 60
 
 
+HELD = "Mail is still paused, and nothing was sent. "
+KEPT = "Nothing was released or cancelled. "
+CHANGED = "The numbers changed after the preview"
+ANSWERED = f"{CHANGED}, for example because a Family answered."
+BELOW = " The page says below what has to be done first."
+CLOSED = {"resume_available": False, "resolve_available": True}
+
+
+@pytest.mark.parametrize(
+    ("page", "action", "words"),
+    [
+        ({"resume_blocks": ["x"]}, "resume", HELD + ANSWERED + BELOW),
+        ({"health": {"ready": False}}, "resume", HELD + ANSWERED + BELOW),
+        # Go-live's catch-up is unfinished; then the campaign closed meanwhile.
+        (
+            {"resume_available": False, "resume_waits": True},
+            "resume",
+            HELD + ANSWERED + BELOW,
+        ),
+        (CLOSED, "resume", HELD + ANSWERED),
+        # Before the start no Family answers; in Testing a send is the usual cause.
+        (
+            {"before_start": True},
+            "resume",
+            f"{HELD}{CHANGED}. Choose Preview resume again, then confirm soon.",
+        ),
+        (
+            {"testing": True},
+            "resume",
+            f"{HELD}{CHANGED}, for example because a send is still preparing its "
+            "emails. Wait until it has finished, then choose Preview resume again.",
+        ),
+        # Nothing can be resolved while an email is Not sure it arrived.
+        (CLOSED, "resolve", f"{KEPT}{CHANGED}.{BELOW}"),
+        # The end date moved: Resume is offered instead.
+        ({}, "resolve", f"{KEPT}{CHANGED}."),
+        ({"available": False}, "pause", "Nothing was changed."),
+    ],
+)
+def test_a_refused_confirm_advises_only_what_is_possible_now(page, action, words):
+    """The other answers are read from PostgreSQL in
+    ``test_delivery_closed_postgresql.py`` (#4296)."""
+    shown = {
+        "campaign": SimpleNamespace(delivery_paused=True),
+        "available": True,
+        "testing": False,
+        "before_start": False,
+        "resume_available": True,
+        "resume_waits": False,
+        "resume_blocks": [],
+        "health": {"ready": True},
+        "resolve_available": False,
+        "resolution": dict.fromkeys(("release", "cancel", "clear"), False),
+        "reports_preparing": False,
+    }
+    assert commands.outdated_words(shown | page, action, True) == words
+
+
+def test_the_preview_of_a_resume_says_to_confirm_soon():
+    """While Families can answer: not before the start (#4296)."""
+    said = "Confirm soon: each Family that answers changes these numbers"
+    counts = {
+        "family": dict.fromkeys(("selected", "coalesced", "skipped"), 0),
+        "digests": dict.fromkeys(("selected", "slots"), 0),
+    }
+    for plan in ("family", "before_start"):
+        preview = {
+            "action": "resume",
+            "reason": "Fixed",
+            "selection": {"plan": plan} | counts,
+            "inventory": {"held": 0},
+        }
+        assert (said in plain(page(preview=preview))) == (plan == "family")
+
+
 @pytest.mark.parametrize("count", [1, 2])
 @pytest.mark.parametrize("previewed", [False, True])
 def test_changes_that_were_not_applied_are_named(count, previewed):

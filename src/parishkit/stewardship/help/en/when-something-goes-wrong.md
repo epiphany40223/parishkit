@@ -88,7 +88,8 @@ site: use the bulletin or your usual parish email. For the other Families:
    **Emails**. Wait until the change says Applied. If it waits, it says why.
    Another mistake? Correct it only after that.
 4. Go back, choose **Preview resume** and confirm. They get the new text. If the
-   button is unavailable, the page says what is still missing.
+   button is unavailable, the page says what is still missing. If it says that the
+   numbers changed, nothing was sent: preview again and confirm soon.
 
 - **The reply address is wrong:** pause, correct **Reply-to address** on
   [Outgoing email addresses](page:integration_settings/email), send the test

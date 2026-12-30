@@ -38,7 +38,7 @@ from . import test_setup_preview_postgresql as preview_inputs
 from .activation_builders import activation_window, assert_site_busy, installer_busy
 from .auth_builders import unguarded
 from .campaign_builders import advance, campaign_clock, change
-from .preview_builders import assert_out_of_date, previews_aged
+from .preview_builders import previews_aged
 from .report_builders import add_digest
 from .setup_inputs import stage
 from .snapshots import db_snapshots  # noqa: F401
@@ -315,11 +315,16 @@ def test_pause_is_atomic_exact_and_keeps_delivery_payload(
         assert held.attempt == 0 and held.routing == "production"
     assert CampaignMailTest.objects.filter(state="delivery_unknown").count() == 1
     with web_login():
-        # An expired preview is the plain out-of-date refusal (#398) and
-        # resumes nothing.
+        # An expired preview resumes nothing, and the page says how mail stands
+        # (#398, #4296).
         with previews_aged(monkeypatch):
             expired = {"action": "confirm", "preview": resume_token}
-            assert_out_of_date(post(item.browser, path, expired), path)
+            answer = post(item.browser, path, expired)
+        assert answer.status_code == 409
+        assert (
+            "Mail is still paused, and nothing was sent. The preview is out of "
+            "date. Choose Preview resume again, then confirm soon."
+        ) in answer.content.decode()
         item.campaign.refresh_from_db()
         assert item.campaign.delivery_paused
         assert DeliveryControlCommand.objects.count() == 1
@@ -775,7 +780,7 @@ def test_resume_materializes_every_due_digest_day(scheduled, monkeypatch, tmp_pa
         with (
             campaign_clock(due + timedelta(minutes=2)),
             web_login(),
-            pytest.raises(StaleRecordError, match="inputs changed"),
+            pytest.raises(StaleRecordError, match="preview is out of date"),
         ):
             commands.confirm(*item.arguments, token=token)
         with web_login():
