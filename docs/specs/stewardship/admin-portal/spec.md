@@ -11359,12 +11359,16 @@ a phone, without sideways scrolling) holds:
   now, and Failed (when it was sent) for Send again
   ([#3916](https://github.com/epiphany40223/parishkit/issues/3916)). The
   groups overlap on purpose: they are filters, not a partition.
-  - **Needs attention**: what an Administrator can still act on: Not sure
+  - **Needs attention**: Not sure
     it arrived (`delivery_unknown`), and Failed (`permanent_failure`) unless
     its latest decision other than a note recorded it as not sent (Confirm
     not sent, or the bulk Record as not sent on Sent mail's row selection,
     see [Sent mail bulk actions](#sent-mail-bulk-actions)), which settles
-    it. Either must be of a kind whose Mail message page offers resolutions
+    it. An email that the mail service refused has no decision, or only a
+    note, until a person sends it again, so it is in it
+    ([#4420](https://github.com/epiphany40223/parishkit/issues/4420)), even
+    while it can't be sent again, such as after its Family answered.
+    Either must be of a kind whose Mail message page offers resolutions
     in a campaign that is not archived. An operational or security notice or a
     Ministry leader email is in it only while Not sure it arrived, the one
     state its page settles
@@ -11636,9 +11640,9 @@ changes nothing about whether or when an email is sent.
 - **If the reasons can't be read,** the failure is logged and the pages show the
   emails without them: a hint never takes down the pages where emails are
   settled.
-- **Not under Needs attention.** That choice lists the emails whose own page
-  settles something, and a waiting email's page offers no answer. The uncertain
-  email that holds it is listed there, and so counted once.
+- **Not under Needs attention.** That choice lists the emails that failed or
+  may not have arrived, and a waiting email's page offers no answer. The
+  uncertain email that holds it is listed there, and so counted once.
 - **Left out.** Dispatch also holds an email for a moment while the mail
   settings or the mail key change, and when planning chose another email of the
   Family first. No page names these. An email's page says only that it is queued
@@ -12239,7 +12243,8 @@ accept and confirm_unsent only, as for a chosen-Family test).
     email gets its
     [full number of tries](../background-processing/spec.md#what-a-refusal-of-an-address-means)
     again.
-  - No: "Why leave it as failed?" → **Save note** (`note`); it stays Failed.
+  - No: "Why leave it as failed?" → **Save note** (`note`); it stays
+    Failed, and under Needs attention.
 - **Not sent (cancelled)**, only for a report email that was once unknown
   and then cancelled, that nobody recorded as not sent since
   ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)) and that has
@@ -12554,9 +12559,12 @@ their counts:
   last backup is copied by hand, as the
   [take-down guide](../../../guides/stewardship-take-down.md) says. Look is for
   a person to judge and may stay; at Memberships to renew it stays while a
-  membership was ended on purpose. A row at zero is Done unless the table says
-  otherwise, one whose count failed is Could not check, with its link kept,
-  and one whose module the campaign leaves out is Not in this campaign.
+  membership was ended on purpose, and at Email that failed or may not have
+  arrived while the mail service refused an email, because an invitation or
+  reminder isn't sent again after the close. A row at zero is Done unless
+  the table says otherwise, one whose count failed is Could not check, with
+  its link kept, and one whose module the campaign leaves out is Not in this
+  campaign.
 - **Same counts.** Each count comes from the code that the linked page (or
   Home) uses, so the two agree. The review counts are not added up: a Cannot
   contribute answer is on both Pledges and Limitations.

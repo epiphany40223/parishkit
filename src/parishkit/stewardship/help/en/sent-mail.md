@@ -27,7 +27,7 @@ their Name on [Users](page:users), or their address.
 - **Recipient**: part of a name, a Family DUID, an email address or a
   delivery ID.
 - **Purpose** and **Delivery** narrow the list. Needs attention, under
-  Delivery, lists the emails you can still act on.
+  Delivery, lists the emails that failed or may not have arrived.
 - **From** and **Through** are whole days in your computer's time zone.
 - **Production** and **Testing** choose which emails show. The page starts
   with the current mode. Testing email goes only to the
@@ -41,6 +41,11 @@ Needs attention holds Not sure it arrived, and Failed unless it was recorded as
 not sent. A notice or Ministry leader email is in it only while Not sure it
 arrived, since its page never sends it again. An archived campaign's emails
 are left out: their pages offer nothing to do.
+
+A Failed one stays there even when it can't be sent again; its page says why. If
+its Family has answered, leave it. If the Family can no longer be emailed,
+[correct its address](help:refused-addresses#correct): a new invitation then goes
+out by itself, and the Failed one stays there.
 
 Not delivered lists the emails that finished without delivery (Failed and
 Not sent), and Still sending those still on their way.

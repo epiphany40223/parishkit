@@ -60,8 +60,11 @@ can't be sure: they stay at **Look** and say what to check.
   rest of the [Mail queue](page:mail_queue) normally goes out by itself; its
   number here is everything on that page but **Paused**. One that stays may be
   [an email that can't go out](help:finish-the-campaign#cannot-go-out).
-- **Email that failed or may not have arrived**: settle each one on
-  [Sent mail](page:deliveries).
+- **Email that failed or may not have arrived**: on
+  [Sent mail](page:deliveries), settle each one marked Not sure it arrived. The
+  campaign has closed, so a Failed invitation or reminder isn't sent again. It
+  stays counted, and this row at **Look**: leave it alone. The page of any other
+  Failed email says whether it can be sent again.
 - **Final archive file**: [download it](help:past-campaigns#archive) and keep
   it in the parish's restricted archive folder. The row goes back to **To do**
   when an answer or a pledge decision comes in after the last download. Some
@@ -88,9 +91,9 @@ address, or has every address set aside. The email's own page on Sent mail says
 which. Once that is corrected, it goes out by itself. If the Family really
 left, drop the receipt instead:
 
-1. Let the other email go out first, and settle the emails in the next row,
-   **Email that failed or may not have arrived**. Step 3 cancels every held
-   receipt, not only this one.
+1. Let the other email go out first, and settle the ones marked Not sure it
+   arrived in the next row, **Email that failed or may not have arrived**. Step 3
+   cancels every held receipt, not only this one.
 2. On [Pause and resume mail](page:delivery_control), preview and confirm a
    pause. It holds everything not sent yet, this receipt too.
 3. Under **Resolve held messages** there, choose **Cancel selected held

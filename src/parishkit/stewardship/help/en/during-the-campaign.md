@@ -134,6 +134,8 @@ First an Administrator, a few days earlier if possible:
   **Apply filters**, and settle each invitation or earlier reminder that is Failed
   or [Not sure it arrived](help:glossary#not-sure). Until then the Family may get no
   reminder.
+- Leave a Failed one whose page says that the Family has responded. If it says that
+  the Family can no longer be emailed, correct the address, as below.
 - Read the "delivery failed" messages
   ([where they arrive](help:when-something-goes-wrong#bounces)), and
   [report each address](help:sent-mail#bounced) that doesn't exist or is closed. Look

@@ -14,7 +14,6 @@ from parishkit.stewardship import operational_slack_worker
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.jobs import operational_sources
 from parishkit.stewardship.jobs.delivery_metadata import (
-    STATE_GROUPS,
     STATE_LABELS,
     STUCK,
 )
@@ -46,7 +45,7 @@ TEMPLATES = Path(navigation.__file__).parent / "templates/stewardship"
 # Alerts of problems on System health that link the page to act on instead.
 ACTED_ON = {
     IncidentKind.MAIL_PREPARATION_FAILED: ("production_progress", ""),
-    IncidentKind.SEND_EMAILS_FAILED: ("deliveries", "state=needs_attention"),
+    IncidentKind.SEND_EMAILS_FAILED: ("deliveries", f"state={STUCK}"),
 }
 UNUSABLE = [
     None,
@@ -135,7 +134,7 @@ def test_mail_that_waits_for_a_person_links_where_a_person_acts():
         path, _, found = PAGES[kind][1].partition("?")
         assert (path, found) == (reverse(f"admin:{page}"), query)
         assert REGISTRY[kind.value][0] == "mail"
-    assert query == "state=needs_attention" and "needs_attention" in STATE_GROUPS
+    assert query == f"state={STUCK}" and STUCK in STATE_LABELS
 
 
 def test_only_the_failed_send_alert_names_trying_many_again_at_once():
@@ -463,7 +462,7 @@ def test_the_link_holds_only_the_address_and_a_fixed_page():
     """No incident or recipient in any kind's address; two fixed filters."""
     filters = {
         IncidentKind.TASK_FAILED: "?state=failed",
-        IncidentKind.SEND_EMAILS_FAILED: "?state=needs_attention",
+        IncidentKind.SEND_EMAILS_FAILED: f"?state={STUCK}",
     }
     for kind, (_, path) in PAGES.items():
         path = path.removesuffix(filters.get(kind, ""))
