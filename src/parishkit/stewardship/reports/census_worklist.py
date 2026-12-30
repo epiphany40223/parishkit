@@ -51,6 +51,7 @@ from parishkit.stewardship.responses.census_additions import (
     addition_version,
     parse_add,
     resolve_census_additions,
+    stale_additions,
 )
 from parishkit.stewardship.responses.census_resolution import (
     NoteRequired,
@@ -89,6 +90,7 @@ from parishkit.stewardship.web.review_worklist import (
     NOT_SEEN,
     REOPEN,
     RETIRED_DATES,
+    TYPED_TWICE,
     WORDS,
     Column,
     Remark,
@@ -335,6 +337,7 @@ def worklist_rows(rows):
                 "decided_at": decided_at,
                 "note": note or "",
                 "stage_note": stage_note(row),
+                "marked": row["execution"] == "resolved_external",
                 "entered_template": _entered_template(row),
                 "remark": _remark(row),
                 "remark_room": MEMBER_ID_ROOM if _new_member(row) else None,
@@ -976,17 +979,29 @@ class CensusDecisions:
             with work_transaction():
                 recorded = []
                 if proposals:
-                    recorded += decide_census_changes(
-                        self.store,
-                        principal.identity,
-                        decision.action.value,
-                        proposal_ids,
-                        note=decision.note,
-                        request_key=decision.key,
-                        bulk=decision.bulk,
-                        value=value,
-                        member=member,
-                    )
+                    try:
+                        recorded += decide_census_changes(
+                            self.store,
+                            principal.identity,
+                            decision.action.value,
+                            proposal_ids,
+                            note=decision.note,
+                            request_key=decision.key,
+                            bulk=decision.bulk,
+                            value=value,
+                            member=member,
+                        )
+                    except BulkStale as error:
+                        # The additions sent with them count too (#4358).
+                        if additions:
+                            added = stale_additions(
+                                additions.values(),
+                                addition_ids,
+                                ADDITION_STEPS[decision.action],
+                            )
+                            error.stale += added.stale
+                            error.marked += added.marked
+                        raise
                 if additions:
                     recorded += resolve_census_additions(
                         self.store,
@@ -1041,11 +1056,15 @@ class CensusDecisions:
                 fix=f"Write a note, then choose {again} again.",
             ) from None
         except BulkStale as error:
-            if error.proposal_id in additions:
-                raise StaleDecision(
-                    addition_name(additions[error.proposal_id])
-                ) from None
-            raise StaleDecision(notice_name(proposals[error.proposal_id])) from None
+            first = (error.marked or error.stale)[0]
+            raise StaleDecision(
+                addition_name(additions[first])
+                if first in additions
+                else notice_name(proposals[first]),
+                because=TYPED_TWICE if error.marked else None,
+                count=len(error.marked) or 1,
+                left=len(error.stale) < len(decision.versions),
+            ) from None
         except IntegrityError as error:
             # A racing write normally surfaces as a stale version, under the
             # row lock. Only the expected race (a second decision of the same

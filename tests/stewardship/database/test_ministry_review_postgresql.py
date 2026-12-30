@@ -26,6 +26,7 @@ from parishkit.stewardship.reports.ministry_worklist import (
     worklist_context,
 )
 from parishkit.stewardship.web.review_worklist import (
+    TYPED_TWICE,
     StaleDecision,
     WorklistDecision,
 )
@@ -111,6 +112,8 @@ def test_a_bulk_mark_names_the_row_someone_marked_first(response_service):
     with pytest.raises(StaleDecision) as raised:
         decide(harness, staff, "entered_by_hand", join, leave)
     assert raised.value.name == f"request {leave.pk}"
+    assert raised.value.because is TYPED_TWICE
+    assert (raised.value.count, raised.value.left) == (1, True)
     assert not MinistryRosterEntry.objects.filter(request=join).exists()
 
 

@@ -32,11 +32,28 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.export_services import admit_campaign
 from parishkit.stewardship.responses.open_answers import answers_open
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.review_worklist import TYPED_TWICE
 
 from .followup import RequestSetAside, set_aside
 from .models import MinistryRequest, MinistryRosterEntry
 
 ROSTER_OUTCOMES = frozenset({"joined", "leave_confirmed"})
+
+
+class AlreadyEntered(StaleRecordError):
+    """Somebody marked this request Entered by hand before this mark (#4358).
+
+    So the change may be in ParishSoft twice, which no refresh finds: it asks
+    only whether the Member is in the Ministry. ``because`` is what the
+    worklist's notice says of it, ``count`` how many requests of the same mark
+    have it, and ``left`` whether one is left that nobody changed.
+    """
+
+    because = TYPED_TWICE
+
+    def __init__(self, request_id, *, count=1, left=False):
+        super().__init__("The Ministry request is already marked Entered by hand.")
+        self.request_id, self.count, self.left = request_id, count, left
 
 
 def eligible(request):
@@ -119,6 +136,21 @@ def _valid_sequence(sequence):
     return type(sequence) is int and 1 <= sequence < 2**63 - 1
 
 
+def latest_entry(target):
+    """The request's latest roster entry, or None; read under its lock."""
+    return (
+        MinistryRosterEntry.objects.filter(request_id=target.pk)
+        .order_by("-sequence")
+        .first()
+    )
+
+
+def holds_mark(target):
+    """Whether a locked request is marked Entered by hand, confirmed or not."""
+    latest = latest_entry(target)
+    return bool(latest and latest.entered) and eligible(target)
+
+
 def _record(actor_id, target, *, sequence, entered, request_key, system, version=None):
     """Write one tick on a locked, admitted request, with its audit event.
 
@@ -127,7 +159,8 @@ def _record(actor_id, target, *, sequence, entered, request_key, system, version
     returns the first row, or is refused when it meant something else. A
     request that does not take the tick, or a tick that already says so, is
     a ValueError; a sequence other than the current one plus one is stale,
-    and so is a request no longer at ``version``, where that is given.
+    and so is a request no longer at ``version``, where that is given. A stale
+    mark on a request that holds one is ``AlreadyEntered``.
     """
     intent = dict(request_id=target.pk, sequence=sequence, entered=entered)
     previous = MinistryRosterEntry.objects.filter(
@@ -137,16 +170,17 @@ def _record(actor_id, target, *, sequence, entered, request_key, system, version
         if any(getattr(previous, key) != value for key, value in intent.items()):
             raise ValueError("This request key is already bound.")
         return previous
+    current = latest_entry(target)
+    twice = entered and bool(current and current.entered) and eligible(target)
     if version is not None and target.version != version:
+        if twice:
+            raise AlreadyEntered(target.pk)
         raise StaleRecordError("The Ministry request changed.")
     if not eligible(target):
         raise ValueError("This request does not take the roster tick.")
-    current = (
-        MinistryRosterEntry.objects.filter(request_id=target.pk)
-        .order_by("-sequence")
-        .first()
-    )
     if sequence != (current.sequence if current else 0) + 1:
+        if twice:
+            raise AlreadyEntered(target.pk)
         raise StaleRecordError("The roster tick changed.")
     if entered == (current.entered if current else False):
         raise ValueError("The roster tick already says so.")

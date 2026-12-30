@@ -3888,7 +3888,16 @@ badge), with its Family DUID on the line under it, then:
   Values appear in full (a long one under Show all): Staff need them
   to type into ParishSoft, and every view and download is audited. Several
   email addresses are separated by ";", as they must be in ParishSoft
-  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). An
+  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The
+  Baseline and ParishSoft now, here, on the Family's page and in the
+  downloads, keep a comma that ParishSoft has between two addresses, which
+  makes them one that is not valid
+  ([#4364](https://github.com/epiphany40223/parishkit/issues/4364)). The
+  stored value joins valid addresses with a comma too, so the ParishSoft
+  contact record says which it is. Where that record is gone, it shows
+  ";". A refresh still takes such a value for the answer, but a row that is not
+  entered yet, or is ignored, then shows ParishSoft now instead of saying that
+  ParishSoft holds the value or matches the answer. An
   address names its country, as
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
@@ -5204,7 +5213,12 @@ section is the page.
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
   "The Family changed its pledge after the last decision."
-  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). When any earlier
+  answer had been marked Entered by hand, even if that mark was undone, the page and
+  the files say instead "The Family changed its pledge after it was marked Entered.
+  If the old pledge is in ParishSoft, correct that one; don't add a second.", at To
+  review, Conflict and To enter by hand, so until the pledge is marked again
+  ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)); on a PDF card,
   whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,

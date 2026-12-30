@@ -49,6 +49,7 @@ from parishkit.stewardship.reports.ministry_followup_views import (
     REFUSALS,
     _page_name,
     _refusal_error,
+    _unsaved_notes,
     count_links,
     undo_words,
 )
@@ -60,7 +61,11 @@ from parishkit.stewardship.reports.ministry_worklist import (
     worklist_context,
 )
 from parishkit.stewardship.reports.response_metrics import ResponseScope
-from parishkit.stewardship.workflows.followup import FollowupRefusal, outcomes_for
+from parishkit.stewardship.workflows.followup import (
+    MAX_NOTES,
+    FollowupRefusal,
+    outcomes_for,
+)
 from parishkit.stewardship.workflows.models import STAFF_STATES
 from parishkit.stewardship.workflows.review import placement
 from parishkit.stewardship.workflows.roster import can_tick
@@ -157,6 +162,8 @@ TESTING, TESTING_ITEM = "/ministry-requests-testing", "/followup-item-testing"
 # help line); and an accepted join, which takes the roster tick, as each
 # sees it (Staff get the tick, the leader does not).
 LEADER_ITEM, STAFF_ITEM = "/followup-item-leader", "/followup-item-staff"
+# A stale save's page with the notes it sent (#4359).
+UNSAVED = "/followup-error-unsaved"
 LEADER_ACCEPTED, STAFF_ACCEPTED = (
     "/followup-accepted-leader",
     "/followup-accepted-staff",
@@ -1093,6 +1100,26 @@ def components(context, admin):
                 ),
             ),
         )
+    # A stale save that sent notes (#4359): as long as its box takes, and short.
+    sent = {
+        "notes": ("Called <twice> & left word. " * 200)[:MAX_NOTES],
+        "contact_notes": "\nShe asked\nto wait",
+    }
+    result[UNSAVED] = (
+        "text/html",
+        render_to_string(
+            "stewardship/ministry-followup-error.html",
+            context
+            | {"admin_chrome": admin}
+            | dict(
+                campaign_id=campaign,
+                request_id=request,
+                status=409,
+                page_name=page_label("ministry_report", STAFF),
+                unsaved=_unsaved_notes(sent),
+            ),
+        ),
+    )
     # The same pages as the real chrome draws them, with the Help control
     # that replaced their About panels (#3196, batch 1): Staff's and a
     # leader's Ministry requests, and a request's page, whose Help opens the

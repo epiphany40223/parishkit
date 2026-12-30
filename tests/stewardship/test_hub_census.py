@@ -155,6 +155,10 @@ def test_a_member_tab_shows_several_emails_as_parishsoft_takes_them():
     )
     (found,) = shape(answers, NAMES, [edited]).members[0].changed
     assert (found.baseline, found.answer, found.reviewer) == (typed, typed, typed)
+    # A comma that ParishSoft itself holds between them is shown (#4364).
+    held = edited | {"baseline_emails": [stored]}
+    (found,) = shape(answers, NAMES, [held]).members[0].changed
+    assert (found.baseline, found.answer) == (stored, typed)
     unchanged = shape(answers, NAMES, []).members[0].unchanged
     assert ("Email address", typed) in [(row.label, row.answer) for row in unchanged]
 

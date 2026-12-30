@@ -8,6 +8,8 @@ are in ``database/test_pledge_review_postgresql.py``.
 
 import io
 from decimal import Decimal
+from html import unescape
+from types import SimpleNamespace
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -27,6 +29,7 @@ from parishkit.stewardship.reports.pledge_review import (
     DETAILS_HINT,
     SHARES_HINT,
     EditRefusal,
+    PledgeDecisions,
     edited_shares,
     edited_value,
     in_force_shares,
@@ -34,7 +37,11 @@ from parishkit.stewardship.reports.pledge_review import (
 )
 from parishkit.stewardship.responses.financial import ShareOption
 from parishkit.stewardship.responses.reviewed import pledge_shown
-from parishkit.stewardship.web.review_worklist import build
+from parishkit.stewardship.web.review_worklist import (
+    ANSWERED_AGAIN,
+    TYPED_TWICE,
+    build,
+)
 
 from .pledge_samples import ONLINE, OTHER, SUBMITTED, item, pledge_row, review
 from .test_empty_worklist_exports import stub_reads
@@ -370,6 +377,49 @@ def test_a_changed_pledge_shows_no_edit_or_last_decision():
     (card,) = views.card_cells([row], [line])
     cells = dict(zip(views.HEADINGS, card, strict=True))
     assert (cells["Stage"], cells["Decision"]) == (label, views.CHANGED)
+
+
+@pytest.mark.parametrize("in_force", [False, True], ids=["changed", "accepted"])
+def test_a_pledge_changed_after_its_mark_says_not_to_add_a_second(in_force):
+    """On the row and in every file, and still once the new answer is accepted, when
+    somebody types it (#4358)."""
+    stage = "to_enter_by_hand" if in_force else "to_review"
+    row = pledge_row(item(stage, review(), in_force=in_force), changed_entered=True)
+    words = views.CHANGED_ENTERED
+    assert words in unescape(str(views._stage_line(row, "")))
+    (line,) = views.export_rows([row], ZoneInfo("UTC"))
+    cells = dict(zip(views.HEADINGS, line, strict=True))
+    assert cells["Stage"] == f"{row['placement'].stage.label}. {words}"
+    (card,) = views.card_cells([row], [line])
+    cells = dict(zip(views.HEADINGS, card, strict=True))
+    assert cells["Decision"] == (f"Accepted. {words}" if in_force else words)
+
+
+def test_only_a_pledge_that_holds_the_mark_is_marked():
+    """For its live tag: not one whose answer changed since (#4358)."""
+    held = item("entered_by_hand", review(entered=True))
+    changed = item("to_review", review(entered=True), in_force=False)
+    rows = [pledge_row(found) for found in (held, changed, item("to_review"))]
+    assert [row["marked"] for row in views.decorate(rows)] == [True, False, False]
+
+
+def test_several_marked_pledges_are_counted():
+    """Marked ones before one that the Family changed and one that only changed."""
+    service = PledgeDecisions(None, None, namer=str)
+    whys = {"a": None, "b": ANSWERED_AGAIN, "c": TYPED_TWICE, "d": TYPED_TWICE}
+    service._why = lambda action, response, version, items: whys[response]
+
+    def stale(*sent, items=()):
+        """The refusal's name, reason, count and whether a row is left."""
+        ids = dict.fromkeys(sent, 1)
+        found = service._stale(None, ids, {i: i for i in ids}, dict(items))
+        return found.name, found.because, found.count, found.left
+
+    assert stale(*"abcd") == ("c", TYPED_TWICE, 2, False)
+    assert stale(*"ab") == ("b", ANSWERED_AGAIN, 1, False)
+    assert stale("a") == ("a", None, 1, False)
+    kept = SimpleNamespace(sequence=1, checks=0)
+    assert stale("c", "e", items={"e": kept}) == ("c", TYPED_TWICE, 1, True)
 
 
 def test_a_late_pledges_file_says_so():

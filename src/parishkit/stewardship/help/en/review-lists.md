@@ -105,8 +105,17 @@ screen reader.
 
 A row that someone else changes updates by itself, usually within a minute.
 It then says “Changed by someone else”. If you decide it before that, nothing
-is recorded. A line above the rows says so, and the row shows what they did.
-Look at it again, then decide.
+is recorded, and a line above the rows says so.
+
+If the row is still listed, look at it again, then decide. If it has left the
+list, find it at
+[its new Stage](help:review-lists#undo), or on the Family's
+[Timeline](help:timeline), which says who did what.
+
+“Already marked Entered” means that somebody marked the row before you. Look in
+ParishSoft: if the entry is there twice, remove one. A request to leave a
+Ministry, or a changed detail such as an address, needs nothing: typing it twice
+makes no second one.
 
 A note or a value you had typed for that decision is not kept: type it again.
 
@@ -116,7 +125,9 @@ at another Stage now. If the button is greyed, untick the row that the line
 names.
 
 On Pledges, a Family's new answer shows only when you reload the page. Reload it
-before you start typing into ParishSoft.
+before you start typing into ParishSoft. “The Family has answered again” means
+that the pledge changed after you opened the page. If you typed the earlier
+amount, correct it in ParishSoft.
 
 ## Download the list {#download}
 
@@ -138,7 +149,12 @@ show what somebody decided, undid or typed since.
    [Ministry requests](page:ministry_report), set **Stage** to **To enter by
    hand** first. A PDF and a printed spreadsheet say on each page when they were
    made. Each page of a PDF also says which Stage it lists.
-2. Give each person a part of their own, such as their own Ministries.
+2. Give each person a part of their own:
+   - Best is one person for each list.
+   - On Ministry requests, each takes their own Ministries.
+   - On Census changes, each takes their own kinds of change.
+   - On Pledges, sort by Family, and agree on the letter where the second person
+     starts.
 3. If you are a user of this site, look each line up there before you type it. If it
    isn't at **To enter by hand** any more, somebody changed it: ask before you type.
 4. Type it into ParishSoft, and choose **Entered** on its row the same

@@ -34,6 +34,7 @@ from .review_worklist_components import (
     STALED,
     UNDONE,
     UNDONE_NOTICE,
+    WRONG_ENTRY,
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with
@@ -674,6 +675,19 @@ def test_a_refused_bulk_notice_moves_nothing_and_leads_with_none(
     if width > 320:
         shown += " was changed by someone else."
     assert page.evaluate(DRAWN, len(shown))
+
+
+def test_what_to_do_about_a_wrong_entry_is_never_cut(page, component_origin):
+    """On a laptop the refused mark's notice shows what to do in ParishSoft whatever
+    the row's name, on the reserved line; a screen reader has it whole (#4358)."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + PATH)
+    empty = top(page.locator("#table"))
+    for path, (act, notice) in WRONG_ENTRY.items():
+        page.goto(component_origin + path)
+        has_text(page.locator("#worklist-notice"), notice)
+        assert top(page.locator("#table")) == empty, path
+        assert page.evaluate(DRAWN, notice.index(act) + len(act)), path
 
 
 def test_a_reload_keeps_the_applied_filters(page, component_origin):

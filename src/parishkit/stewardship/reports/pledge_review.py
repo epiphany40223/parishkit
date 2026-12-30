@@ -31,6 +31,7 @@ from decimal import Decimal
 from uuid import UUID, uuid5
 
 from django.db import IntegrityError, connection
+from django.db.models import F
 
 from parishkit.stewardship.accounts.policy import Capability, allows, current_principal
 from parishkit.stewardship.audit.schemas import Action as AuditAction
@@ -61,8 +62,13 @@ from parishkit.stewardship.responses.financial_inputs import (
     financial_definition,
 )
 from parishkit.stewardship.responses.models import Submission
-from parishkit.stewardship.responses.open_answers import answers_open
-from parishkit.stewardship.web.review_worklist import WORDS, StaleDecision
+from parishkit.stewardship.responses.open_answers import answers_open, same_answers
+from parishkit.stewardship.web.review_worklist import (
+    ANSWERED_AGAIN,
+    TYPED_TWICE,
+    WORDS,
+    StaleDecision,
+)
 
 from .export_services import admit_campaign
 from .pledge_models import PledgeReview
@@ -165,6 +171,81 @@ def read_items(campaign_id, family_id=None, *, scope=None):
         )
         for row in found
     }
+
+
+def holds_mark(item):
+    """Whether the pledge is marked Entered by hand, confirmed since or not."""
+    return bool(item.in_force and item.review and item.review.entered)
+
+
+# Where somebody may type the pledge next, or decides that it is typed.
+BEFORE_MARK = frozenset(
+    {Stage.TO_REVIEW.value, Stage.CONFLICT.value, Stage.TO_ENTER_BY_HAND.value}
+)
+
+
+def to_enter(review):
+    """The pledge ``review`` leaves for ParishSoft, in its ``answer``'s own shape.
+
+    The Family's answer or, once edited, the reviewer's values over it, as the
+    selection compares a form that sent the edited pledge back (0238).
+    """
+    amount = review.reviewed_annual_pledge
+    if amount is None:
+        return review.answer
+    if not amount:
+        zero = {"annual_pledge": "0.00", "frequency": "", "shares": {}}
+        return review.answer | zero
+    shares = review.reviewed_shares
+    return {
+        "annual_pledge": f"{amount:.2f}",
+        "frequency": review.reviewed_frequency or "",
+        "cannot_give": False,
+        "shares": review.answer["shares"] if shares is None else shares,
+    }
+
+
+def changed_after_mark(items):
+    """The submission ids of the pledges changed after they were marked Entered.
+
+    So an earlier amount may be in ParishSoft, and typing the pledge would add a
+    second one (#4358). Any mark counts, one undone since or made on an older
+    answer too, as long as the Family's answer changed after it (not when it sent
+    back the edited pledge that was marked); and it counts until the pledge is
+    marked again, so through its Accept. One read, and none when no such pledge
+    has a decision.
+    """
+    open_items = {
+        item.family_id: item
+        for item in items
+        if item.review and item.stage in BEFORE_MARK
+    }
+    if not open_items:
+        return frozenset()
+    rows = list(
+        PledgeReview.objects.filter(family_id__in=list(open_items))
+        .annotate(epoch=F("submission__rehearsal_epoch_id"))
+        .order_by("family_id", "sequence")
+    )
+    # Only decisions of the item's own answers: live, or its one rehearsal's.
+    epochs = {row.pk: row.epoch for row in rows}
+    marks, changed = {}, set()
+    for row in rows:
+        family = row.family_id
+        if row.epoch != epochs.get(open_items[family].review.pk):
+            continue
+        if any(
+            row.answer != mark.answer and to_enter(row) != to_enter(mark)
+            for mark in marks.get(family, ())
+        ):
+            changed.add(family)
+        if row.entered:
+            marks.setdefault(family, []).append(row)
+    return frozenset(
+        item.submission_id
+        for family, item in open_items.items()
+        if family in changed or (family in marks and not item.in_force)
+    )
 
 
 def placement(item):
@@ -491,7 +572,7 @@ class PledgeDecisions:
             if item is None or version_of(item) != version:
                 # The Family answered again (another response is current) or
                 # someone decided first.
-                raise StaleDecision(self.namer(item_id))
+                raise self._stale(decision.action, ids, responses, items)
             stage = placement(item).stage
             if decision.action not in offered(stage, roles):
                 raise ValueError("That decision is not offered for this pledge.")
@@ -510,6 +591,71 @@ class PledgeDecisions:
                     action, matched = Action.ACCEPT, True
             self._record(actor, item, action, edit, keys[item_id], decision.note)
         return self._notice(decision, list(ids), matched=matched)
+
+    def _stale(self, action, ids, responses, items):
+        """The ``StaleDecision`` of a decision of which a pledge changed.
+
+        ``items`` are the pledges as they are now. It tells of the pledges that
+        may be entered twice, else of those that may hold a wrong amount, else
+        of the first that changed.
+        """
+        why = {
+            item: self._why(action, responses[item], version, items)
+            for item, version in ids.items()
+            if item not in items or version_of(items[item]) != version
+        }
+        for reason in (TYPED_TWICE, ANSWERED_AGAIN, next(iter(why.values()))):
+            found = [item for item, because in why.items() if because == reason]
+            if found:
+                break
+        return StaleDecision(
+            self.namer(found[0]),
+            because=reason,
+            count=len(found),
+            left=len(why) < len(ids),
+        )
+
+    @staticmethod
+    def _why(action, response, version, items):
+        """What the notice says of a stale pledge, or None when it only changed.
+
+        ``items`` are the pledges as they are now. A mark on one that is marked
+        already, by its same answer sent again too, may be a second entry; a
+        mark on one where the pledge to enter is no longer what the page showed
+        at ``version``, a wrong amount (#4358).
+        """
+        now = next(
+            (i for i in items.values() if i.family_id == response.family_id), None
+        )
+        entering = action is Action.ENTERED_BY_HAND
+        if entering and now and holds_mark(now):
+            return TYPED_TWICE
+        if (
+            response.pk in items
+            or not Submission.objects.filter(
+                same_answers(response),
+                family_id=response.family_id,
+                campaign_id=response.campaign_id,
+                family_version__gt=response.family_version,
+            ).exists()
+        ):
+            return None
+        if not entering:
+            return ANSWERED_AGAIN.one
+        # The decision that the page showed: the last on its answer or before.
+        shown = (
+            PledgeReview.objects.filter(
+                same_answers(response, "submission__"),
+                family_id=response.family_id,
+                submission__family_version__lte=response.family_version,
+                sequence__lte=version,
+            )
+            .order_by("-sequence")
+            .first()
+        )
+        if now and now.in_force and shown and to_enter(shown) == to_enter(now.review):
+            return ANSWERED_AGAIN.one
+        return ANSWERED_AGAIN
 
     def _shares(self, decision, item, response, value):
         """An Edit's share methods to store: None for the Family's own.

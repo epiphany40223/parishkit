@@ -29,7 +29,9 @@ from .census_decisions import decide
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
+from .test_census_additions_postgresql import add
 from .test_census_taken_back_postgresql import CASES, Case, begin
+from .test_hub_census_postgresql import hub
 from .test_refresh_checks_postgresql import (
     checks,
     started,  # noqa: F401 (a fixture)
@@ -152,6 +154,54 @@ def test_an_automatic_change_entered_by_hand_is_checked(
         "entered_incorrectly",
         "confirmed",
     ]
+
+
+# Two addresses with a comma between them, which ParishSoft holds as one that is
+# not valid, and as it takes two (#4364).
+COMMA = "ann@example.org, bob@example.org"
+SEMICOLON = "ann@example.org; bob@example.org"
+
+
+def test_a_comma_typed_between_two_addresses_is_shown(response_service):
+    """The refresh takes it for the answer, but the row shows the comma, until
+    ParishSoft holds two addresses."""
+    case = MemberCase(response_service, "email", "old@example.org", SEMICOLON, None)
+    begin(response_service, case)
+    change = case.answer(SEMICOLON)
+    decide(case.harness, case.staff, [change], "accept")
+    case.enter(change)
+    for held in (COMMA, SEMICOLON):
+        case.refresh(held)
+        row = case.row(change)
+        assert (row["parishsoft_now"], row["family_answer"]) == (held, SEMICOLON)
+        assert row["baseline"] == "old@example.org"
+
+
+def test_a_comma_parishsoft_had_is_shown_as_the_old_value(response_service):
+    """On Census changes and the Family's page, for a change and an addition. A
+    correction in ParishSoft changes only what ParishSoft has now."""
+    case = MemberCase(response_service, "email", COMMA, "cat@example.org", None)
+    begin(response_service, case)
+    change = case.answer("cat@example.org")
+    decide(case.harness, case.staff, [change], "ignore")
+    given = {
+        "value_field": ["email"],
+        "value_family": ["1"],
+        "value_member": ["3"],
+        "value_email": ["dan@example.org"],
+        "value_in_place_of": [""],
+    }
+    add(case.harness, case.staff, case.harness.campaign.pk, given)
+    for held in (COMMA, SEMICOLON):
+        if held == SEMICOLON:
+            case.refresh(held)
+        rows = case.rows()
+        assert len(rows) == 2
+        for row in rows.values():
+            assert (row["baseline"], row["parishsoft_now"]) == (COMMA, held)
+        census, _ = hub(case.harness, change.submission.family_id)
+        (field,) = next(item for item in census.members if item.changed).changed
+        assert (field.baseline, field.answer) == (COMMA, "cat@example.org")
 
 
 def test_a_testing_answer_is_confirmed(response_service):

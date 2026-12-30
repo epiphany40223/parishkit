@@ -1539,7 +1539,8 @@ tabs and the Review work counts
   drew, a key and a token of what each shows, in one passive read; the
   answer holds only the items whose token changed, and each is redrawn where
   it is, with a short **Changed by someone else** tag when what it shows
-  (not only what it offers) changed. The tag is a small notice in the
+  (not only what it offers) changed, or words that say what the reader must do
+  about it. The tag is a small notice in the
   accent look with the info icon beside the item's stage (under it in a
   table): easy to spot but not a warning. In a table its words wrap within
   the column rather than widen it, so showing it never widens a column or

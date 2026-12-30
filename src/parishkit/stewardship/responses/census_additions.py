@@ -488,6 +488,25 @@ def _record_step(addition, actor_id, key, sequence, action, note, campaign_id, p
     return resolution
 
 
+def stale_additions(additions, versions, action):
+    """The ``BulkStale`` of ``additions`` that no longer take ``action``.
+
+    Read under the caller's work order. It names those at another version than
+    their row showed or in a state without the step, and which of them somebody
+    marked before this mark (#4358).
+    """
+    stale, marked = [], []
+    for addition in additions:
+        latest = addition.resolutions.order_by("-sequence").first()
+        state = addition_state(latest)
+        if _steps(state, action) and versions[addition.pk] == addition_version(latest):
+            continue
+        stale.append(addition.pk)
+        if action == state == "entered":
+            marked.append(addition.pk)
+    return BulkStale(stale, marked)
+
+
 def resolve_census_additions(
     store, actor_id, campaign_id, versions, action, *, note, request_key, bulk=False
 ):
@@ -538,7 +557,7 @@ def resolve_census_additions(
             )
         parish = _parish_id()
         recorded = []
-        for addition in additions:
+        for index, addition in enumerate(additions):
             key = bulk_key_for(request_key, addition.pk) if bulk else request_key
             keys = _step_keys(key, addition.pk, 2)
             previous = list(
@@ -560,7 +579,7 @@ def resolve_census_additions(
             latest = addition.resolutions.order_by("-sequence").first()
             steps = _steps(addition_state(latest), action)
             if not steps or versions[addition.pk] != addition_version(latest):
-                raise BulkStale(addition.pk)
+                raise stale_additions(additions[index:], versions, action)
             if steps[0] == "reopened" and not note.strip():
                 # Undoing a mark needs a reason, as reopening Ignored does.
                 raise NoteRequired("Undoing Entered by hand needs a note.")

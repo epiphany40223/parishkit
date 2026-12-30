@@ -2345,9 +2345,12 @@ because the pledge item is the Family's current answer and stays listed.
 If any earlier version of the Family's
 pledge was ever marked Entered by hand (even one later reopened, or a mark
 undone with Back to review, since the amount may have been typed before the
-undo), the new answer does not say ParishSoft holds it at the submit (its
-row says the Family changed its pledge), so Staff see it and can undo the
-entry, and the refresh judges it; rule 3's
+undo), the new answer does not say ParishSoft holds it at the submit. Its
+row says that the Family changed its pledge after it was marked Entered and to
+correct the old pledge rather than add a second
+([words](../reports/spec.md#pledges),
+[#4358](https://github.com/epiphany40223/parishkit/issues/4358)), and the
+refresh judges it; rule 3's
 "Withdrawn by the Family after it was entered" note
 ([census](#taken-back-after-it-was-entered)) is not shown. Without a
 recorded amount the pledge is To review, as before. Pledges and funds are
@@ -2929,7 +2932,33 @@ was recorded. Smith was changed by someone else. Choose the button again for the
 others." It does not say where the changed row is, which may have left the Stage
 shown. Rows that did not change stay ticked. A row refused for a reason of its own
 may be one of those, and no longer offer the action, so that notice says to untick
-it if it is still listed. When a decision was recorded
+it if it is still listed.
+
+Two refusals may leave a wrong entry in ParishSoft, so their notice says what to
+do there ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)):
+
+- Entered by hand on a row that holds that mark already, confirmed by a refresh
+  since or not: "Not recorded: already marked Entered. Look in ParishSoft: if it is
+  there twice, remove one (Smith)." ParishSoft decides, not the reader's memory:
+  a colleague may have marked what the reader typed. It is said only when the
+  locked row holds the mark, never of a New Member's Member DUID corrected twice.
+- Entered by hand on a pledge that the Family changed meanwhile: "Not recorded:
+  the Family has answered again. If you typed the earlier amount, correct it in
+  ParishSoft (Smith)." Another decision on it, or one on a pledge that the Family
+  sent again unchanged, says only that the Family has answered again. Unchanged is
+  when the pledge to enter now, decided again or not, is the one the page showed.
+
+For several rows it counts those with the mark: "None of the 50 was recorded: one
+is already marked Entered. Look in ParishSoft: if it is there twice, remove one
+(Smith). Choose the button again for the others.", or "10 are already marked
+Entered. Look in ParishSoft: if any is there twice, remove one (Smith and 9
+more)." It tells of a row with the mark before one that a Family answered again,
+and of that before one that only changed. It leaves out the last sentence when
+every row sent has changed. The row's name comes after what to do, since the line
+cuts its end and a name can be long; a screen reader reads it whole. The refusal
+page of a request's own Entered by hand says the same.
+
+When a decision was recorded
 but its page can't be drawn, the answer is a 503 page, never a typed refusal: the
 dialog then says to reload the page and check whether it was done. A pledge's
 version also advances with every refresh check of it
@@ -3041,7 +3070,11 @@ work counts on Home and My review work ([role views](#role-views)).
   stage until the reader's own next action redraws the table, but only when
   what it shows changed (its identity, values, stage or last decision): a
   row whose offered actions alone changed, such as when the campaign was
-  held, is redrawn without one. A card's count changes in place, with no
+  held, is redrawn without one. On a row marked Entered by hand since the page drew
+  it, the tag says instead "Already marked Entered. Look in ParishSoft: if it is
+  there twice, remove one."
+  ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)); a Ministry
+  leader, who isn't told of the mark, never sees that. A card's count changes in place, with no
   tag.
 - **Nothing moves.** Rows never move, re-sort, appear or disappear: an item
   no longer at the filtered stage stays where it is with its new stage, and
