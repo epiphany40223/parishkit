@@ -316,7 +316,7 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     matches the Family name or DUID as that report's does) names, words and
     types each pledge; ``read_items`` gives its stage. Two reads for the
     whole campaign, plus one for the deciding users' emails, two for the
-    decided pledges' check runs (Not seen, #1704) and one for the decided
+    decided pledges' check runs (Not seen, #1704) and one or two for the decided
     pledges' earlier marks (``changed_after_mark``). Returns the rows, each
     carrying ``item`` (with its latest counting check, #1747), ``check``
     (a decided pledge's check run, or None), ``placement`` and

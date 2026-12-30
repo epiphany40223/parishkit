@@ -7391,6 +7391,13 @@
       if (body.dataset.default === undefined) body.dataset.default = body.textContent;
       body.textContent = (chosen.length > 1 && opener.dataset.confirmBodyMany)
         || opener.dataset.confirmBody || body.dataset.default;
+      // Said only while a ticked row still holds a Reviewer's value (#4374).
+      const reviewed = opener.dataset.confirmBodyReviewed;
+      if (bulk && reviewed && [...form.elements].some((box) =>
+        box.matches("input[data-select-row]:checked") && !box.disabled
+          && box.hasAttribute("data-confirm-reviewed"))) {
+        body.textContent += ` ${reviewed}`;
+      }
     }
     // A consequence the opener says on its own (confirm-dialog.html warning):
     // its own error notice, hidden while this opener carries none (#2041).

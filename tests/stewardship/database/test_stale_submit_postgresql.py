@@ -398,7 +398,8 @@ def test_the_pledge_stored_is_the_pages_never_staffs(
 ):
     """Staff decide on the pledge while the form is open. The response has the
     page's own, whatever else came between; the decision stands while that is
-    the pledge Staff decided on."""
+    the pledge Staff decided on. But an Edit that the newer form shows, when another
+    device or a refresh came between, gets one needless look (#4371)."""
     laptop, phone = Device.open(pledging), Device.open(pledging)
     row = Submission.objects.get()
     if between == "device":
@@ -415,16 +416,17 @@ def test_the_pledge_stored_is_the_pages_never_staffs(
     stored, _ = laptop.submit()
     frequency = "monthly" if edited else "weekly"
     assert stored.answers["financial"] == pledge("100.00", frequency)
+    looked_at = edited or (decision == "edit" and between != "nothing")
     assert pledge_stage(pledging, stored) == (
-        "to_review" if edited else PLEDGE_STAGES[decision]
+        "to_review" if looked_at else PLEDGE_STAGES[decision]
     )
     if between != "nothing":
         assert lines(laptop) == []
 
 
-def test_the_same_pledge_again_keeps_the_decision(pledging):
+def test_the_familys_own_pledge_after_the_edit_was_sent_back(pledging):
     """The phone, opened after the Edit, sends Staff's $130 back as shown; then the
-    laptop its own $100, which is what Staff decided on."""
+    laptop its own $100: the last page wins, so Staff look again (#4371)."""
     laptop = Device.open(pledging)
     decide_pledge(
         pledging,
@@ -439,7 +441,22 @@ def test_the_same_pledge_again_keeps_the_decision(pledging):
     phone.submit()
     stored, _ = laptop.submit()
     assert stored.answers["financial"] == pledge("100.00")
-    assert pledge_stage(pledging, stored) == "to_enter_by_hand"
+    assert pledge_stage(pledging, stored) == "to_review"
+
+
+def test_an_edit_left_alone_after_another_devices_pledge_was_accepted(pledging):
+    """The laptop shows Staff's $130. The phone sends $150, which Staff accept; then
+    the laptop sends the $130 it showed. That is the Family's pledge now, so the
+    Accept of $150 doesn't stand (#4371)."""
+    value = {"value_amount": "130", "value_frequency": "weekly"}
+    decide_pledge(pledging, admin(), "edit", [Submission.objects.get()], **value)
+    laptop, phone = Device.open(pledging), Device.open(pledging)
+    phone.answers["financial"] = pledge("150.00")
+    newer, _ = phone.submit()
+    decide_pledge(pledging, admin(), "accept", [newer])
+    stored, _ = laptop.submit()
+    assert stored.answers["financial"] == pledge("130.00")
+    assert pledge_stage(pledging, stored) == "to_review"
 
 
 BETWEEN = pytest.mark.parametrize("between", ["device", "refresh"])

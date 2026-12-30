@@ -399,6 +399,36 @@ def test_a_replacing_change_on_the_reviewed_form_carries_nothing(
     assert shown == ["Accepted", "Accepted, edited"]
 
 
+def test_an_undone_edits_line_keeps_the_answer_it_replaced(response_service):
+    """The Family leaves the reviewer's amount in its form and sends it again,
+    and the Edit is undone: the pledge's row holds that amount alone, and the
+    Edit's line still has the Family's first one (#4374)."""
+    from parishkit.stewardship.accounts.policy import Principal
+
+    from .test_pledge_review_postgresql import admin as pledge_admin
+    from .test_pledge_review_postgresql import decide, pledged, state
+
+    harness, submission = pledged(response_service)
+    value = {"value_amount": "123.45", "value_frequency": "monthly"}
+    decide(harness, pledge_admin(), "edit", [submission], **value)
+    _form, response = reviewed_again(harness)
+    decide(harness, pledge_admin(), "back_to_review", [response])
+    found = state(harness, response)
+    assert found.stage == "to_review"
+    assert found.review.answer["annual_pledge"] == "123.45"
+    reader = Principal(uuid4(), frozenset({"administrator"}), frozenset())
+    lines, _ = reviews(harness.campaign.pk, submission.family_id, reader)
+    by = "; by admin@example.org"
+    assert lines == [
+        (
+            "Accepted (edited)",
+            "Pledge; Reviewer's value: $123.45, Monthly "
+            "(Family's answer: $1,234.50, Monthly)" + by,
+        ),
+        ("Back to review", "Pledge" + by),
+    ]
+
+
 def test_pledge_decisions_reach_only_financial_readers(response_service, google):
     """An Edit, its mark and the mark's undo (#2071) each add a pledge line,
     the Edit with the Reviewer's value and the undo with its note, for
@@ -424,7 +454,11 @@ def test_pledge_decisions_reach_only_financial_readers(response_service, google)
     family_id = submission.family_id
     by = "; by admin@example.org"
     expected = [
-        ("Accepted (edited)", "Pledge; Reviewer's value: $1,300.00, Quarterly" + by),
+        (
+            "Accepted (edited)",
+            "Pledge; Reviewer's value: $1,300.00, Quarterly "
+            "(Family's answer: $1,234.50, Monthly)" + by,
+        ),
         ("Entered by hand", "Pledge" + by),
         ("Back to review", "Pledge" + by + "; note: Wrong amount"),
     ]
@@ -487,7 +521,8 @@ def test_the_page_names_share_methods_by_short_label_and_files_by_full(
     (lines, _requests), _ = read(harness.campaign.pk, submission.family_id, reader)
     (detail,) = [detail for _at, _what, detail in lines]
     # The text (the PDF, `pk-admin`) has the full label, never the short one.
-    assert "share methods: Other: Stock; by admin@example.org" in detail
+    assert "share methods: Other: Stock (Family's answer: " in detail
+    assert "Monthly; Bank check); by admin@example.org" in detail
     assert "Else" not in detail
     drawn = detail.before + detail.after
     assert 'title="Other"' in drawn and ">Else<" in drawn

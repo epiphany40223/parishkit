@@ -36,7 +36,9 @@ notes stay in the history on the [request's own page](help:additional-informatio
 [what a row shows](help:review-lists#row).
 
 **History**, under **Stage**, lists requests the Family later replaced with
-different text, or cleared.
+different text, or cleared. A Family that adds to its text sends all of it again,
+as a new request. Before you call, look at History for the earlier one: part of it
+may be handled already.
 
 ## Follow it up {#handle}
 

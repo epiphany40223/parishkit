@@ -150,15 +150,16 @@ def test_an_edit_counts_from_the_response_it_reviewed_onward(response_service):
 def test_an_edit_of_a_repeated_answer_counts_from_the_reviewed_response(
     response_service,
 ):
-    """The Family repeats its answer after the Edit, and the pledge is
-    entered by hand on that newer response: the Edit stays in force and
-    still counts from the response it reviewed, not from the newer one."""
+    """The Family sends the form again with the Edit left as it is shown, and
+    the pledge is entered by hand on that newer response: the Edit stays in
+    force and still counts from the response it reviewed, not from the newer
+    one. (Its own answer again would end the Edit, #4371.)"""
     harness, _first, second = two_days(response_service)
     actor = admin()
     edit(harness, actor, second, amount="1500", frequency="annual", **SHARE)
     opened = harness.campaign.active_configuration.starts_at
     with campaign_clock(opened + timedelta(days=1, hours=2)):
-        third = again(harness, annual_pledge="900")
+        third = again(harness, annual_pledge="1500", frequency="annual")
     decide(harness, actor, "entered_by_hand", [third])
     generation = build(harness)
     [recorded] = generation.pledge_edits
@@ -308,7 +309,7 @@ def test_the_archive_says_that_staff_corrected_a_pledge(response_service, monkey
     edit(harness, actor, second, amount="2000", frequency="annual", **SHARE)
     opened = harness.campaign.active_configuration.starts_at
     with campaign_clock(opened + timedelta(days=1, hours=2)):
-        third = again(harness, annual_pledge="900")
+        third = again(harness, annual_pledge="2000", frequency="annual")
     found = archived(harness)
     assert found.families[0]["annual_pledge"] == Decimal("2000")
     assert found.families[0]["submission_count"] == 3
@@ -316,8 +317,9 @@ def test_the_archive_says_that_staff_corrected_a_pledge(response_service, monkey
     [note] = found.notes.values()
     assert "corrected: 1." in note
     decide(harness, actor, "back_to_review", [third])
+    # The Family sent the shown amount back, so that is its own answer now.
     undone = archived(harness)
-    assert undone.families[0]["annual_pledge"] == Decimal("900")
+    assert undone.families[0]["annual_pledge"] == Decimal("2000")
     assert (undone.other_counts, undone.notes) == ({}, {})
 
 

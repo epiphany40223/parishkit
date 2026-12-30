@@ -1875,16 +1875,21 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
   [#2198](https://github.com/epiphany40223/parishkit/issues/2198)) and in the
   PDF by its full label ("Pledge;
   Reviewer's value: $1,300.00, Quarterly; share methods: Online giving",
-  [#2177](https://github.com/epiphany40223/parishkit/issues/2177));
+  [#2177](https://github.com/epiphany40223/parishkit/issues/2177)). Where the
+  Family's answer that the Edit was made on differs, it follows, as Pledges words
+  it: "(Family's answer: $12,000.00, Monthly)", with its share methods when the
+  Edit replaced or cleared them. Once the Family sends the form again with the
+  reviewer's values left in it, no page but this line has that answer
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374));
 - a Limitations answer: the answer in [Limitations](#limitations)' words
   and whom it is about ("Cannot participate in any Ministries for Smith,
   Anne", "Cannot attend Mass or prayer services for the Family");
 - then "by" and the acting user's address ("Former portal user" when the
   user record is gone, as Ministry requests says). A line never shows a
   value the Family gave or a reviewer typed (the Member tabs show them),
-  except a pledge Edit's Reviewer's value, which only a reader of Pledges
-  sees (below), and shows no note, since notes can hold personal detail,
-  except on a Back to review line (below);
+  except a pledge Edit's Reviewer's value and the Family's answer it replaced,
+  which only a reader of Pledges sees (below), and shows no note, since notes
+  can hold personal detail, except on a Back to review line (below);
 - on a **Back to review** line, then "note:" and the note the step was
   recorded with, when it has one
   ([#1893](https://github.com/epiphany40223/parishkit/issues/1893)). The
@@ -4154,7 +4159,15 @@ or the bulk bar, each decision with an optional note, acting
   on a change accepted over a Conflict puts it back to *Conflict*, and the
   accepted base no longer counts, so no later Accept can publish over
   ParishSoft's value without deciding the Conflict again. A reviewer's
-  value is kept (a later Accept keeps it too) until the next Edit.
+  value is kept (a later Accept keeps it too) until the next Edit. So on a To
+  review or Conflict change that has one, Accept's dialog adds "This accepts the
+  Reviewer's value. To accept the Family's answer, choose Edit and enter it."
+  (the first sentence alone where that answer is blank or Unknown, which Edit
+  can't take). While such a change is ticked, the bulk bar's adds "A ticked change
+  that has a Reviewer's value is accepted with that value, not with the Family's
+  answer."
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374)). Accept on a
+  pledge in Conflict takes the Family's answer, so Pledges says no such thing.
 
 The address editor (Edit's, and [Add](#census-add)'s for a Family address)
 asks for the parts in the Family form's order, Country first ([Family
