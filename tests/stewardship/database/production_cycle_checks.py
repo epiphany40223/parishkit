@@ -16,7 +16,10 @@ from parishkit.stewardship.campaigns.schedules import occurrence_key
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs import family_mail_tasks
-from parishkit.stewardship.jobs.delivery_resolution import resolve_delivery
+from parishkit.stewardship.jobs.delivery_resolution import (
+    SendAgainUnavailable,
+    resolve_delivery,
+)
 from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolution
 from parishkit.stewardship.jobs.family_mail_dispatch import disposition
 from parishkit.stewardship.jobs.models import TaskRun
@@ -114,7 +117,7 @@ def reject_retired_cycle(item, previous, message, *, failed):
                     "SELECT stewardship_delivery_retry_admitted_v1(%s)", [retained.pk]
                 )
                 assert cursor.fetchone()[0] is False
-            with pytest.raises(PermissionError, match="earlier scope"):
+            with pytest.raises(SendAgainUnavailable) as refused:
                 resolve_delivery(
                     service.store,
                     request.portal_session.principal_id,
@@ -127,6 +130,7 @@ def reject_retired_cycle(item, previous, message, *, failed):
                     public=item.ring.public,
                     public_origin="https://parish.example",
                 )
+            assert "earlier scope" in str(refused.value.__cause__)
             assert not DeliveryResolution.objects.filter(pk=retry_command).exists()
             assert TaskRun.objects.filter(root_id=retained.task_id).count() == 1
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):

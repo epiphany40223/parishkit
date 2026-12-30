@@ -769,6 +769,7 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
     from parishkit.stewardship.jobs.delivery_resolution import (
         ChangePending,
         RecipientLeaving,
+        SendAgainUnavailable,
     )
 
     adapter = admin_automation.StewardshipAdapter()
@@ -791,6 +792,15 @@ def test_a_post_that_met_another_change_is_not_available(drawn):
     leaving = outcome(RecipientLeaving())
     assert (leaving["result"], leaving["reason"]) == ("refused", "recipient_leaving")
     assert adapter.refusal_code(leaving["reason"]) == "not_available"
+    if drawn:
+        # Any other email that can't be sent again now: no missing permission
+        # (#4296). Sent mail always answers it with a page of its own.
+        again = outcome(SendAgainUnavailable())
+        assert (again["result"], again["reason"]) == (
+            "refused",
+            "send_again_unavailable",
+        )
+        assert adapter.refusal_code(again["reason"]) == "not_available"
     # A page that is out of date stays so.
     stale = outcome(UserFacingStale("Changed", reason="stale_page"))
     assert adapter.refusal_code(stale["reason"]) == "stale_version"

@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from django.db import connection
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts.cryptography import (
     GeneralKeyring,
@@ -19,7 +20,11 @@ from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
 from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.web.refusals import UserFacingStale, stale_page
+from parishkit.stewardship.web.refusals import (
+    UserFacingDenied,
+    UserFacingStale,
+    stale_page,
+)
 
 from .delivery_admin import authorize, evidence_note
 from .delivery_metadata import EVIDENCE_PURPOSES, NOTICE_ACTIONS, PURPOSES
@@ -130,6 +135,26 @@ class RecipientLeaving(SendStopped):
         )
 
 
+class SendAgainUnavailable(UserFacingDenied):
+    """An email that can't be sent again now, such as after mail was paused or its
+    Family answered (``_prepare``, #4296).
+
+    It stays a ``PermissionError``, so a bulk Send again and the command scope still
+    check first whether the Administrator lost access, which has its own answer.
+    Sent mail answers 409 (``not_available``), not the page about permission.
+    """
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        super().__init__(
+            _(
+                "This email can't be sent again right now, so nothing was sent. "
+                "Open the email again to see why."
+            ),
+            reason="send_again_unavailable",
+        )
+
+
 def refuse_overtaking(campaign_id, despite=None):
     """Refuse to have an email of the campaign made or sent by hand now while a
     confirmed change to its email waits (``ChangePending``, #4129).
@@ -234,6 +259,8 @@ def _prepare(message, *, general, public, public_origin):
     source = load_family_mail_source(family)
     if not source.recipients.status.email_deliverable:
         raise PermissionError("No current deliverable recipient is available.")
+    if not _retry_admitted(message):
+        raise PermissionError("The database does not admit this retry now.")
     identity = _identity(message)
     render = current_render(
         identity,
@@ -274,11 +301,26 @@ def _resolving_unknown(message):
     return message.state == "delivery_unknown"
 
 
+def _retry_admitted(message):
+    """The database's own rule for a retry, which the email's page shows too.
+
+    The insert's trigger asks it again and refuses what it doesn't admit, such as
+    after the Family answered. Asked first, that refusal is known to be the email's
+    own state and not some other database error (#4296).
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT stewardship_delivery_retry_admitted_v1(%s)", [message.pk]
+        )
+        return cursor.fetchone()[0] is True
+
+
 def _prepare_receipt(message):
     """Request a database-owned seed; Web cannot author a receipt delivery body."""
     from .receipt_dispatch import receipt_disposition
 
-    if receipt_disposition(message, paused_ok=_resolving_unknown(message)) is not None:
+    disposition = receipt_disposition(message, paused_ok=_resolving_unknown(message))
+    if disposition is not None or not _retry_admitted(message):
         raise PermissionError("Receipt retry is not currently admitted.")
     return {"receipt": True}
 
@@ -472,10 +514,11 @@ def resolve_delivery(
                     public_origin=public_origin,
                 )
             )
-            preparation = _prepare(
-                message,
-                **inputs,
-            )
+            try:
+                preparation = _prepare(message, **inputs)
+            except PermissionError as error:
+                # The email's own state, never the Administrator's permission.
+                raise SendAgainUnavailable() from error
 
             def admit_retry(candidate, status):
                 """Retry this immutable root under current Admin authority."""

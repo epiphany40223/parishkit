@@ -98,6 +98,7 @@ from .delivery_reads import (
 from .delivery_resolution import (
     ChangePending,
     RecipientLeaving,
+    SendAgainUnavailable,
     SendStopped,
     resolve_delivery,
 )
@@ -1214,9 +1215,10 @@ def resolution_command(request, message_id):
         response = redirect("admin:delivery", message_id=message_id)
         response["Cache-Control"] = "no-store"
         return response
-    except SendStopped as error:
+    except (SendStopped, SendAgainUnavailable) as error:
         # A resend of a stopped send's email (#531): its own words, since
-        # the page no longer offers it once it is drawn again.
+        # the page no longer offers it once it is drawn again. Or of one that
+        # can't be sent again now, which is no missing permission (#4296).
         return _error(
             ErrorCode.STALE,
             409,

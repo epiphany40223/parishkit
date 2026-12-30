@@ -953,6 +953,8 @@ class StewardshipAdapter(SessionAdapter):
         that does (``resume_refused``, #4111, #4122), a retry of a failed email
         that waits for a change (``change_waiting``, #4122), and a report email
         sent again whose recipient one takes away (``recipient_leaving``, #4137),
+        and any other email that can't be sent again now
+        (``send_again_unavailable``, #4296),
         and a sample test in Testing, which has another test (``sample_in_testing``,
         #4168), or any test email while go-live runs (``go_live_running``, #4186).
         """
@@ -963,6 +965,7 @@ class StewardshipAdapter(SessionAdapter):
             "resume_refused": "not_available",
             "change_waiting": "not_available",
             "recipient_leaving": "not_available",
+            "send_again_unavailable": "not_available",
             "sample_in_testing": "not_available",
             "go_live_running": "not_available",
         }

@@ -12074,6 +12074,13 @@ that applies:
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
+A page opened before a reason applied can still send the answer. An email that
+the resend admission then refuses gets a 409 (`not_available` with the reason
+`send_again_unavailable` on the command line), not the page about permission,
+which stays for an Administrator who lost access: it says that the email can't be
+sent again right now, that nothing was sent, and to open the email again, with the
+link, to see why ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+
 From `later_reminder` on they apply only to the send-again answers.
 `later_reminder` is read before `send_stopped`, since Send to the rest, which the
 stop's words name, leaves that Family out.

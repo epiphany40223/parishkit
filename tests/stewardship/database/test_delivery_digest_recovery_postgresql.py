@@ -32,6 +32,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs.delivery_reads import read_detail
+from parishkit.stewardship.jobs.delivery_resolution import SendAgainUnavailable
 from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolution
 from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
 from parishkit.stewardship.jobs.models import TaskRun
@@ -349,8 +350,9 @@ def test_an_unsure_report_to_a_removed_recipient_keeps_its_own_refusal(
         assert yes_unavailable(unsure) is None
         set_user(store, SECOND, "staff")
         assert yes_unavailable(unsure) == "not_admitted"
-        with pytest.raises(PermissionError, match="not currently admitted"):
+        with pytest.raises(SendAgainUnavailable) as refused:
             settle(item, unsure, "resend")
+        assert "not currently admitted" in str(refused.value.__cause__)
         assert not DeliveryResolution.objects.exists()
 
 
