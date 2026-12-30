@@ -425,7 +425,7 @@ week by day, and a Families axis labelled only 0) rather than from empty
 data, which Vega warns about on every draw
 ([#1327](https://github.com/epiphany40223/parishkit/issues/1327)); its
 Families axis labels whole numbers only, never one twice. In an email the
-PNG carries the summary as its alt text and the table follows it. Times on
+PNG carries the summary as its alt text. Times on
 an axis are the campaign's wall clock whatever time zone draws the chart, and
 the axis names the campaign's zone.
 

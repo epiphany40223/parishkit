@@ -1173,7 +1173,9 @@ Effective annual pledges (the last only when financial stewardship is
 enabled), at least one, default all. Today's **Daily participation** section:
 the [participation graph](../reports/spec.md#participation-graph)'s chosen
 panels on one date axis, drawn by its renderer as one inline PNG
-(`cid:` image, 2x for sharpness) with alt text carrying the same totals; the
+(`cid:` image, 2x for sharpness) with alt text carrying the same totals, which
+promises no table: the report may have none, or one of the last days only
+([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). The
 date axis names no zone. The block adds nothing to the text part (the alt
 text carries its figures in the HTML part only), as today. The image is
 retained with the snapshot, so a retry
@@ -1280,8 +1282,10 @@ editors on Dates and mail schedules went when its editor shipped ([delivery plan
 
 The heading's Help control opens its help topic (`report-emails`): what a
 report email is, that each is made of blocks, who can receive one, that
-times are this computer's, that sends continue after the campaign ends
-until the site is taken down, and that the campaign's other automatic mail
+times are this computer's, when the ready-made Daily and Weekly send for the
+last time and how to report answers entered later
+([#4329](https://github.com/epiphany40223/parishkit/issues/4329)), and that
+the campaign's other automatic mail
 (Family mail, receipts, alerts) is elsewhere.
 
 ### Report list
