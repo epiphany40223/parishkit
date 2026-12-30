@@ -15,6 +15,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from parishkit.automation.requests import is_automation_request
 from parishkit.config import ConfigError
 from parishkit.stewardship.web.refusals import with_default_code
 
@@ -79,17 +80,27 @@ def family_portal(request):
                     family_maintenance.clean_message(message)
                 except ValueError as error:
                     return _page(request, message=message, error=str(error))
-            with transaction.atomic():
-                # A privileged action: an automation session's post needs
-                # --yes, and its fresh-gate event and notice are recorded
-                # here, rolled back with a refused change (AlreadySet). A
-                # person's post records nothing more.
-                sign_in_instant(request)
-                family_maintenance.set_closed(
-                    actor,
-                    closed=action == "close",
-                    message=message,
-                )
+            try:
+                with transaction.atomic():
+                    # A privileged action: an automation session's post needs
+                    # --yes, and its fresh-gate event and notice are recorded
+                    # here, rolled back with a refused change (AlreadySet). A
+                    # person's post records nothing more.
+                    sign_in_instant(request)
+                    family_maintenance.set_closed(
+                        actor,
+                        closed=action == "close",
+                        message=message,
+                    )
+            except family_maintenance.AlreadySet:
+                # A second click, or another Administrator was first: the page
+                # shows the state asked for (#4420). Refused when a message
+                # would be lost without a word; pk-admin is always told.
+                kept = family_maintenance.current_state(cached=False).message
+                sent = family_maintenance.clean_message(message)
+                lost = action == "close" and sent not in ("", kept)
+                if lost or is_automation_request(request):
+                    raise
             response = HttpResponseRedirect(reverse("admin:family_portal"))
             response["Cache-Control"] = "no-store"
             return response

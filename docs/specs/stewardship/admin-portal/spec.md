@@ -12498,7 +12498,11 @@ answers are then lost, so maintenance should be short. The Administrator page
 says so, and that Open form stops too.
 
 Two Administrators closing at once cannot silently lose a message: the change
-locks the system configuration row before reading the current state. Web
+locks the system configuration row before reading the current state. Closing a
+closed portal, or reopening an open one, changes and records nothing. A person's
+post then returns to the page, which shows the state, but a Close whose message
+differs from the kept one is refused, and so is any such post of pk-admin
+([#4420](https://github.com/epiphany40223/parishkit/issues/4420)). Web
 processes reuse the state they read for up to 3 seconds, and requests already
 in progress when the portal closes still finish. A Submit among them may first
 wait for other work, some 31 seconds at most
