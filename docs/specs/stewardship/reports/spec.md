@@ -2184,7 +2184,13 @@ own code, link or session.
   every [review worklist](../review-pipeline/spec.md#review-worklist) row
   from it carries a **Late** chip beside its Submitted time (the shared
   `status-badge`, read as "Late: after the campaign closed"), as Financial
-  stewardship's date carries its Staff chip. The Timeline's and the
+  stewardship's date carries its Staff chip. The files of the lists with a
+  Submitted column (Census changes, Limitations, Pledges and Additional
+  information) say the same words last in the row's Stage, not beside the time,
+  which stays a date in the XLSX; a Pledges PDF card, whose Stage is a chip,
+  says them after its Submitted time
+  ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). Ministry
+  requests' file has no Submitted column, and doesn't say it. The Timeline's and the
   directory's help topics (`timeline`, `family-directory`; their About
   panels until #3196) say that Open form works after close and that such a
   response is marked Late.

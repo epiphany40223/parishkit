@@ -370,6 +370,37 @@ def test_a_changed_pledge_shows_no_edit_or_last_decision():
     assert (cells["Stage"], cells["Decision"]) == (label, views.CHANGED)
 
 
+def test_a_late_pledges_file_says_so():
+    """In the Stage, whose words may say more, or on a card, whose Stage is its
+    chip, after the Submitted time (#4329)."""
+    zone, late = ZoneInfo("UTC"), "Late: after the campaign closed."
+
+    def said(row):
+        """Stage and Submitted in the CSV's cells, then on the PDF's card."""
+        lines = views.export_rows([row], zone)
+        cells = (*lines, *views.card_cells([row], lines))
+        return [
+            tuple(line[views.HEADINGS.index(name)] for name in ("Stage", "Submitted"))
+            for line in cells
+        ]
+
+    row = pledge_row(item("to_review"))
+    label = row["placement"].stage.label
+    ((stage, submitted), card) = said(row)
+    assert stage == label and card == (label, submitted)
+    assert said(row | {"late": True}) == [
+        (f"{label}. {late}", submitted),
+        (label, f"{submitted}. {late}"),
+    ]
+    changed = item(
+        "to_review",
+        review("accepted_edited", amount=Decimal("5.00"), frequency="annual"),
+        in_force=False,
+    )
+    ((stage, _), _card) = said(pledge_row(changed) | {"late": True})
+    assert stage == f"{label}. {views.CHANGED} {late}"
+
+
 def test_rows_post_their_response_and_version():
     """The row's id is the Family's current response; its version the item's."""
     row = pledge_row()

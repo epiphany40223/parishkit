@@ -56,6 +56,7 @@ from parishkit.stewardship.jobs.send_history import reminder_numbers
 from parishkit.stewardship.jobs.stuck_mail import SHOWN_STATE_SQL
 from parishkit.stewardship.responses.models import FamilyFormBaseline
 from parishkit.stewardship.web.presentation import number
+from parishkit.stewardship.web.review_worklist import LATE
 from parishkit.stewardship.web.tables import Sorting
 
 from .response_metrics import MODES
@@ -562,7 +563,7 @@ def events(
         if submission.by_staff:
             details.append(str(BY_STAFF))
         if submission.late:
-            details.append(str(_("Late: after the campaign closed")))
+            details.append(str(LATE))
         if submission.no_receipt:
             details.append(str(_("No receipt: no email address")))
         # A response Staff entered through Open form is not the Family's

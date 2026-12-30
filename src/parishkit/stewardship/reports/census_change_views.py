@@ -99,6 +99,7 @@ from .census_worklist import LINK_DEFAULTS, CensusDecisions, add_fields, worklis
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
+from .late_answers import mark_late
 from .read_admission import admit_report_read
 from .response_dashboard import counted_now
 
@@ -613,11 +614,13 @@ def export_body(
     parish's date format, lent explicitly so the file never depends on the
     request's date middleware (as the response lists' downloads do). The
     CSV is only the table, so it reads none of them. Every format marks
-    the Families no longer in this campaign, as the page does (#2331): one
-    read for all the rows. ``testing`` says the changes are a Testing
-    rehearsal's, which the file then says (``testing_files``, #3151).
+    the Families no longer in this campaign, as the page does (#2331), and the
+    Late changes (#4329): one read each for all the rows. ``testing`` says the
+    changes are a Testing rehearsal's, which the file then says
+    (``testing_files``, #3151).
     """
     link_families(campaign_id, result["rows"])
+    mark_late(campaign_id, result["rows"])
     if fmt == "csv":
         return census_csv(result, zone, testing=testing)
     parish = (

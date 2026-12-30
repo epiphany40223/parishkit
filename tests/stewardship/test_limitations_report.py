@@ -245,6 +245,19 @@ def test_the_files_say_who_decided_and_that_an_answer_is_an_earlier_one():
     assert sheet["H2"].is_date and sheet["H2"].value == datetime(2026, 10, 5, 14)
 
 
+def test_the_files_say_which_answers_are_late():
+    """In the Stage of both tables, after the page's own words (#4329)."""
+    shaped = shape_result(result())
+    ((plain,), (accepted,)) = limitations.export_tables(shaped, UTC)
+    for row in shaped["members"] + shaped["families"]:
+        row["late"] = True
+    ((member,), (family,)) = limitations.export_tables(shaped, UTC)
+    assert member[7] == "To review. Late: after the campaign closed."
+    assert family[5] == "To handle. Accepted. Late: after the campaign closed."
+    assert (plain[7], accepted[5]) == ("To review", "To handle. Accepted.")
+    assert member[:7] == plain[:7] and family[:5] == accepted[:5]
+
+
 def test_pdf_prints_both_tables_with_the_csv_columns_and_rows(monkeypatch):
     """The PDF (#966) is the CSV's two tables, Members then Families.
 

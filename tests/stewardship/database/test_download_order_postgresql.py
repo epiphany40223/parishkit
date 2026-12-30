@@ -13,23 +13,33 @@ import html
 import io
 import re
 from dataclasses import asdict
-from datetime import UTC
+from datetime import UTC, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from django.db import transaction
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.models import Campaign, CampaignConfiguration
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports import census_changes, pledge_review_views
+from parishkit.stewardship.reports.export_models import ExportRequest
+from parishkit.stewardship.reports.export_tasks import load_document
+from parishkit.stewardship.reports.information import InformationQuery
 from parishkit.stewardship.reports.limitations import (
     ANSWERS,
     FAMILY_HEADINGS,
     MEMBER_HEADINGS,
 )
+from parishkit.stewardship.web.review_worklist import LATE
 
 from ..spreadsheet_rows import assert_same_rows
 from ..test_financial_answers import CHECK, OPTIONS
 from .auth_builders import signed_in
+from .campaign_builders import campaign_clock, close_campaign
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -43,6 +53,7 @@ from .test_census_additions_postgresql import add
 from .test_financial_report_postgresql import family_session
 from .test_financial_source_postgresql import financial_source
 from .test_information_followup_postgresql import search
+from .test_open_form_postgresql import open_form, redeem
 from .test_pledge_review_postgresql import admin
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -107,6 +118,7 @@ def browser(response_service, google):
             for field in CHANGED:
                 answers["members"][member][field] = f"New {field} {duid}"
             answers["cannot_attend"] = True
+            answers["additional_information"] = f"Request {duid}"
             answers["service"] = {
                 "members": {member: {"cannot_serve": True}},
                 "proposed_members": {},
@@ -234,6 +246,101 @@ def test_limitations(browser):
                 assert family_of(row) == line[duid] and line[limitation] in row, sort
         _, old = file_rows(browser, "admin:limitations_export", old_tab(fields))
     assert [int(line[duid]) for line in old] == [5, 1, 2, 2, 6, 6]
+
+
+def test_late_answers(browser):
+    """Each file says Late of the answers that its page marks Late, and of no
+    other (#4329): one Family's, which Staff enter once more after the close.
+    ``file_rows`` checks that the XLSX's Submitted cells stay dates. Additional
+    information's file is made by the worker's own login, twice alike."""
+    campaign = Campaign.objects.select_related("active_configuration").get()
+    late = f"{LATE}."
+    lists = (
+        ("admin:census_changes", census_changes.HEADINGS),
+        ("admin:limitations_report", None),
+        ("admin:pledges_to_enter", pledge_review_views.HEADINGS),
+    )
+
+    def stages(route, headings, shown, tables):
+        """Each page row's and each file row's Late, for one list."""
+        if headings is None:
+            given = [row for row in shown if ANSWERS["member"] in row]
+            others = [row for row in shown if ANSWERS["member"] not in row]
+            members, families = tables
+            pairs = [
+                (given, members, MEMBER_HEADINGS),
+                (others, families, FAMILY_HEADINGS),
+            ]
+        else:
+            pairs = [(shown, tables[0], headings)]
+        found = []
+        for rows, table, columns in pairs:
+            at = columns.index("Stage")
+            for row, line in zip(rows, table, strict=True):
+                assert (str(LATE) in row) == line[at].endswith(late), (route, line)
+                found.append(line[at].endswith(late))
+        return found
+
+    def read():
+        """What each list's page and file say now."""
+        found = {}
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            for route, headings in lists:
+                export = {"admin:limitations_report": "admin:limitations_export"}
+                shown, fields = page_rows(browser, route, {})
+                tables = file_rows(
+                    browser, export.get(route, f"{route}_export"), fields
+                )
+                found[route] = stages(route, headings, shown, tables)
+        return found
+
+    assert not any(any(marks) for marks in read().values())
+    close_campaign(campaign, uuid4())
+    ends_at = campaign.active_configuration.ends_at
+    with campaign_clock(ends_at + timedelta(days=3)):
+        family = FamilyCampaign.objects.get(campaign=campaign, family_duid=5)
+        _, secret = open_form(browser, family.pk)
+        assert redeem(browser, secret).status_code == 302
+        staff = SimpleNamespace(client=browser)
+        with web_login():
+            form = load_form(staff)
+            answers = answers_for(form)
+            answers["members"][str(MEMBERS[5])]["first_name"] = "Later"
+            answers["additional_information"] = "Later request"
+            # ``answers_for`` leaves these two of the form's answers out.
+            answers["cannot_attend"] = True
+            answers["service"] = {
+                "members": {str(MEMBERS[5]): {"cannot_serve": True}},
+                "proposed_members": {},
+            }
+            respond(staff, form, answers)
+        for route, marks in read().items():
+            assert any(marks) and not all(marks), route
+
+        fields = InformationQuery().form_values() | {
+            "format": "xlsx",
+            "browser_timezone": "UTC",
+            "request_key": str(uuid4()),
+        }
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, _ = search(browser, reverse("admin:information_export"), fields)
+            assert response.status_code == 302, response.content
+        request = ExportRequest.objects.get(report="additional_information")
+        # The end is the request's own configuration's.
+        assert CampaignConfiguration.objects.filter(
+            configuration_id=request.configuration_id, ends_at=ends_at
+        ).exists()
+        with (
+            task_login(ServiceRole.WORKER, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            document = load_document(request)
+            assert load_document(request).rows == document.rows
+    duid, stage = map(document.headings.index, ("Family DUID", "Stage"))
+    assert {row[duid]: row[stage] for row in document.rows} == {
+        str(family): f"To review. {late}" if family == 5 else "To review"
+        for family in BY_NAME
+    }
 
 
 def test_pledges(browser):

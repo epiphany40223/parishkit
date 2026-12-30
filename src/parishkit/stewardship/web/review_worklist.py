@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from django.utils.html import format_html
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.pipeline import (
     TERMINAL_STAGES,
@@ -223,6 +224,9 @@ NOW_MATCHES = "ParishSoft now matches the Family's answer."
 # to type. A pledge, whose amount alone is compared, has its own words
 # (``pledge_review_views.held_words``, #4030).
 ALREADY_HELD = "ParishSoft already holds this value."
+# A response at or after the campaign's end (#2294): what the Late chip beside
+# a row's Submitted time says in full, and the Timeline and the files too.
+LATE = _("Late: after the campaign closed")
 EVERY_STAGE = "all"
 # Why an item that withholds its undo cannot be changed on its row.
 KEPT_REASON = "it can no longer be changed here"
@@ -729,13 +733,19 @@ def decision_label(placement):
     return " ".join(parts)
 
 
-def stage_line(placement, *, now_matches=False, note=""):
+def stage_line(placement, *, now_matches=False, note="", late=False):
     """All a row says under its stage, for its page and for a file (#4322).
 
     ``decision_label``, that ParishSoft now matches an ignored answer, then the
-    stream's own ``note``, which may be translated only when shown.
+    stream's own ``note``, which may be translated only when shown. Only a file
+    passes ``late`` (``LATE``, #4329): the page has its chip.
     """
-    parts = (decision_label(placement), NOW_MATCHES if now_matches else "", note)
+    parts = (
+        decision_label(placement),
+        NOW_MATCHES if now_matches else "",
+        note,
+        f"{LATE}." if late else "",
+    )
     return " ".join(str(part) for part in parts if part)
 
 

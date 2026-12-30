@@ -70,6 +70,7 @@ from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
+from .late_answers import mark_late
 from .limitation_worklist import (
     SORTING,
     LimitationDecisions,
@@ -409,10 +410,12 @@ def export_file_name(fmt, now, *, testing=False):
     )
 
 
-def mark_left(campaign_id, result):
-    """Set ``family_active`` on every row of ``result``, in one read (#2331)."""
+def mark_rows(campaign_id, result):
+    """Set ``family_active`` (#2331) and ``late`` (#4329) on every row of
+    ``result``, in one read each."""
     rows = result["members"] + result["families"] + result.get("contributions", [])
     link_families(campaign_id, rows)
+    mark_late(campaign_id, rows)
 
 
 def export_body(campaign_id, result, fmt, zone, *, testing=False):
@@ -425,10 +428,11 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
     parish's date format, lent explicitly, as the Census changes download
     does. The CSV is only the two tables, so it reads none of them. Every
     format marks the Families no longer in this campaign, as the page does
-    (#2331): one read for all the rows. ``testing`` says the answers are a
-    Testing rehearsal's, which the file then says (``testing_files``, #3151).
+    (#2331), and the Late answers (#4329): one read each for all the rows.
+    ``testing`` says the answers are a Testing rehearsal's, which the file then
+    says (``testing_files``, #3151).
     """
-    mark_left(campaign_id, result)
+    mark_rows(campaign_id, result)
     if fmt == "csv":
         return limitations_csv(result, zone, testing=testing)
     parish = (

@@ -244,6 +244,7 @@ def stubbed(monkeypatch, name):
         ("current_snapshot", lambda: None),
         ("database_now", lambda: NOW),
         ("link_families", Mock()),
+        ("mark_late", Mock()),
     ):
         patch(views, attribute, value, raising=False)
     if name == "census_changes":

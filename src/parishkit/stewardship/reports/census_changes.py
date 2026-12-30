@@ -1627,7 +1627,7 @@ def added_lines(row, replacements):
 
 def stage_cell(row, replacements=None):
     """The Stage as a file words it: with the Not seen flag, then all that the
-    page says under it (#4322)."""
+    page says under it (#4322) and whether it is Late (#4329)."""
     label = row["stage_label"]
     if row.get("not_seen"):
         label = f"{label}, {TERMS[NOT_SEEN]}"
@@ -1635,6 +1635,7 @@ def stage_cell(row, replacements=None):
         row["placement"],
         now_matches=bool(row.get("now_matches")),
         note=stage_note(row),
+        late=bool(row.get("late")),
     )
     lines = [line] if line else []
     lines += added_lines(row, replacements or {})
