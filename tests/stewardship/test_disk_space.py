@@ -219,9 +219,10 @@ def test_a_reading_that_fails_is_unknown_and_keeps_the_databases_place(
 
 def test_a_disk_that_hangs_holds_no_page(tmp_path, monkeypatch):
     """The first page waits for the limit; later ones do not wait at all."""
-    release = Event()
+    release, reading = Event(), Event()
 
     def answer(path):
+        reading.set()
         release.wait(10)
         return 80 * GB, 40 * GB
 
@@ -234,7 +235,8 @@ def test_a_disk_that_hangs_holds_no_page(tmp_path, monkeypatch):
         for _ in range(20):
             assert health.disk_space() == DiskSpace()
         assert monotonic() - began < 5
-        assert len(asked) == 1
+        # The reading's thread may get no processor before the wait ends.
+        assert reading.wait(5) and len(asked) == 1
     finally:
         let_go(health, release)
 
@@ -252,25 +254,28 @@ def test_a_slow_reading_keeps_the_last_answer_for_a_minute(
     tmp_path, monkeypatch, caplog
 ):
     """A nearly full disk under load is still told; one that hangs on is not."""
-    release, slow, passed = Event(), [], [0]
+    release, reading, slow, passed = Event(), Event(), [], [0]
     monkeypatch.setattr(health_probe, "monotonic", lambda: monotonic() + passed[0])
 
     def answer(path):
         if slow:
+            reading.set()
             release.wait(10)
         return 80 * GB, 2 * GB
 
     asked = usages(monkeypatch, answer)
     health = runtime(site(tmp_path))
-    health._disk.probe.timeout = 0.05
     known = DiskSpace(80 * GB, 2 * GB)
     try:
         assert health.disk_space() == known
+        # The short limit only after the first reading, which does not hang
+        # and must not be cut off by a slow machine.
+        health._disk.probe.timeout = 0.05
         slow.append(True)
         passed[0] = 11
         # Who asks for the new reading, and who comes after.
         assert [health.disk_space() for _ in range(3)] == [known] * 3
-        assert len(asked) == 3
+        assert reading.wait(5) and len(asked) == 3
         assert logged(caplog) == []
         passed[0] = 61
         assert [health.disk_space() for _ in range(2)] == [DiskSpace()] * 2

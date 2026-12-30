@@ -13,7 +13,8 @@ import sys
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from threading import Event, Thread
+from threading import Thread
+from threading import enumerate as enumerate_threads
 from types import SimpleNamespace
 
 import pytest
@@ -460,12 +461,15 @@ def test_a_finished_result_survives_a_late_lease_failure(gmail):
     """#319: an accepted result that finished is kept even if a check then fails."""
     session = gmail.session()
     value = mail()
-    finished = Event()
 
     def check():
         # The first check admits the send; later ones fail once Gmail accepted.
         if gmail.accepted(value):
-            finished.wait(0.3)
+            # Let the pump thread take the helper's answer first: a check
+            # that fails before it did would count the send as lost.
+            for thread in enumerate_threads():
+                if thread.name == "family-mail-session":
+                    thread.join(10)
             raise RuntimeError("lease check failed late")
 
     assert send(session, value, check=check).status is Status.ACCEPTED

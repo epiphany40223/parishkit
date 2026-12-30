@@ -180,11 +180,12 @@ def collect(monkeypatch, handler):
 
 def test_a_disk_that_hangs_ends_the_wait_and_gives_no_figures(monkeypatch):
     """The collector does the rest of its work."""
-    release, order = Event(), []
+    release, reading, order = Event(), Event(), []
     monkeypatch.setattr(disk_space, "WAIT_SECONDS", 0.05)
 
     def hangs(paths):
         order.append("read")
+        reading.set()
         release.wait(5)
         return 80 * GB, 1
 
@@ -192,7 +193,8 @@ def test_a_disk_that_hangs_ends_the_wait_and_gives_no_figures(monkeypatch):
     handler = operational_collection.collection_handler(paths={"media": "/x"})
     try:
         assert collect(monkeypatch, handler) == [(None, None)]
-        assert order == ["read"]
+        # The reading's thread may get no processor before the wait ends.
+        assert reading.wait(5) and order == ["read"]
     finally:
         release.set()
 
