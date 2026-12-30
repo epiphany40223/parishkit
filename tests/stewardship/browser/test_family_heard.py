@@ -489,6 +489,106 @@ def test_an_idle_page_shown_again_before_the_end_signs_out(page, component_origi
     assert errors == []
 
 
+def beating(page, answer):
+    """Once the page's first beat is over, answer each with ``answer``.
+    Returns the beats."""
+    page.wait_for_load_state("networkidle")
+    beats = []
+
+    def beat(route):
+        """Record the beat, then answer it."""
+        beats.append(route)
+        answer(route)
+
+    page.route("**/family/presence", beat)
+    return beats
+
+
+def test_an_old_tab_empties_as_soon_as_it_is_seen_again(page, component_origin):
+    """#4331: another household signed in in another tab. No time passes on the
+    page's clock, so only coming into view can have asked."""
+    checks, sign_outs, errors = ending(page, component_origin, worked=False)
+    field = show(page, page.get_by_label("First name (required)"))
+    beats = beating(page, lambda route: route.fulfill(status=403, body="No"))
+    page.evaluate(SEEN, False)
+    page.wait_for_timeout(200)
+    assert beats == []
+    page.evaluate(SEEN, True)
+    assert_ended(page, "other")
+    expect(field).to_have_count(0)
+    page.wait_for_timeout(200)
+    assert len(beats) == 1
+    assert checks == [] and sign_outs == [] and errors == []
+
+
+def test_coming_back_to_the_form_is_no_activity(page, component_origin):
+    """#4331: the form stays, no keepalive goes, and the hour ends as ever."""
+    checks, sign_outs, errors = ending(page, component_origin, worked=False)
+    beats = beating(page, lambda route: route.fulfill(json={"recorded": True}))
+    for count in range(1, 4):
+        page.evaluate(SEEN, False)
+        page.clock.fast_forward(15 * MINUTE)
+        with page.expect_response("**/family/presence") as answered:
+            page.evaluate(SEEN, True)
+        answered.value.finished()
+        page.wait_for_timeout(100)
+        assert len(beats) == count
+        expect(page.locator("[data-page-next]")).to_be_visible()
+        expect(page.locator("#session-expired")).to_be_hidden()
+    page.evaluate(SEEN, False)
+    page.clock.fast_forward(16 * MINUTE)
+    assert_ended(page)
+    assert checks == [] and sign_outs == [] and errors == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda route: route.abort(),
+        lambda route: route.fulfill(status=503, body="No"),
+        lambda route: route.fulfill(body="<p>Sign in to this network</p>"),
+    ],
+    ids=["offline", "error", "not the site's"],
+)
+def test_a_failed_beat_on_coming_back_changes_nothing(page, component_origin, answer):
+    """#4331: a phone that returns without a connection keeps its form, with
+    what was typed, and asks again the next time."""
+    checks, sign_outs, errors = ending(page, component_origin, worked=False)
+    field = show(page, page.get_by_label("First name (required)"))
+    field.fill("Typed before")
+    beats = beating(page, answer)
+    for count in (1, 2):
+        page.evaluate(SEEN, False)
+        page.evaluate(SEEN, True)
+        recorded(page, beats, count)
+        page.wait_for_timeout(200)
+        expect(field).to_have_value("Typed before")
+        expect(field).to_be_visible()
+        expect(page.locator("#session-expired")).to_be_hidden()
+    assert sign_outs == [] and errors == []
+
+
+def test_coming_back_sends_no_second_beat_beside_one(page, component_origin):
+    """#4331: however often somebody switches, one beat is out at a time."""
+    _, _, errors = ending(page, component_origin, worked=False)
+    beats = beating(page, lambda route: None)
+    for _ in range(3):
+        page.evaluate(SEEN, False)
+        page.evaluate(SEEN, True)
+    recorded(page, beats, 1)
+    pass_time(page, 31_000)
+    page.wait_for_timeout(200)
+    assert len(beats) == 1
+    with page.expect_response("**/family/presence") as answered:
+        beats[0].fulfill(json={"recorded": True})
+    answered.value.finished()
+    page.wait_for_timeout(100)
+    page.evaluate(SEEN, False)
+    page.evaluate(SEEN, True)
+    recorded(page, beats, 2)
+    assert errors == []
+
+
 @pytest.mark.parametrize(("minutes", "count"), [(25, 1), (61, 0)])
 def test_a_sleep_past_the_end_brings_a_sign_out_while_it_can_matter(
     page, component_origin, minutes, count
