@@ -81,7 +81,7 @@ details and the notes on each request's own page, so keep it private.
    In a downloaded file, go by “Ministry to enter”: after an Edit, “Ministry” is
    still the one the Family chose. Where it is blank, there is nothing to type,
    and “Stage” says why.
-3. Choose **Entered by hand** on its row. It takes no note.
+3. Choose **Entered** on its row. It takes no note.
 
 If your memberships end each year, give a join the new end date, the one you use
 for renewals. With the old one it becomes Confirmed, then ends with the others,
@@ -110,15 +110,13 @@ which new Member of the Family this is. Otherwise they stay at Entered by hand,
 even if an entry was missed.
 
 To undo the mark, set **Stage** to **Entered by hand** (or **Confirmed**) and
-choose **Apply filters**. Then choose the row's filled **Entered by hand**, or a
+choose **Apply filters**. Then choose the row's filled **Entered**, or a
 Confirmed request's filled **Accept**, and say why.
 
-The request goes back to
-To enter by hand with its decision, or to To review if a refresh settled it
-without one. Nothing changes in ParishSoft.
+The request goes back to To enter by hand with its decision. Nothing changes in
+ParishSoft.
 
-The Ministry's leaders can't read the note on this undo, unless the request
-goes back to To review.
+The Ministry's leaders can't read the note on this undo.
 
 A Ministry a Family keeps makes no request. If your parish renews
 memberships each year, renew those from
@@ -261,7 +259,9 @@ If the Family took a New Member off altogether, a request of theirs already
 Entered by hand says Family removed this New Member.
 
 To send an added request back to To review, choose its filled **Accept**
-again. To drop it, choose **Ignore**, which you can undo like any decision.
+again. To drop it, send it back to review first (undo its filled **Entered**
+before its **Accept**, if it is marked), then choose **Ignore**, which you can
+undo like any decision.
 
 ## A choice taken back after you entered it {#taken-back roles=administrator,staff}
 
@@ -277,10 +277,10 @@ and then, and before you finish the campaign:
    again after the date shown.
 3. If it wants what you entered, leave ParishSoft as it is. A join needs nothing
    more. Send a leave back to To review as in step 5, but then **Accept** it and
-   mark it **Entered by hand** again.
+   mark it **Entered** again.
 4. Otherwise correct ParishSoft, if nobody has yet: take the Member out of the
    Ministry again, or put back one who stays after all.
-5. Choose the row's filled **Entered by hand** and say why, then its filled
+5. Choose the row's filled **Entered** and say why, then its filled
    **Accept**, then **Ignore**. On a Confirmed leave, choose the filled **Accept**
    twice, then **Ignore**. A Confirmed join can stay as it is, and keeps these
    words.

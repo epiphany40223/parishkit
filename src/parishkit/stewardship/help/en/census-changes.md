@@ -77,7 +77,7 @@ While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
    for a birth date, remove it there: a downloaded list says “remove it in
    ParishSoft”.
    Put a semicolon between several email addresses.
-3. Choose **Entered by hand** on its row.
+3. Choose **Entered** on its row.
 
 If a row says “ParishSoft already holds this value”, there is nothing to type.
 Just mark it.
@@ -89,7 +89,7 @@ The form doesn't ask how a New Member is related to the household. If it isn't
 clear, ask the Family. Enter a spouse as Head, Husband or Wife in ParishSoft:
 campaign email goes only to those Members.
 
-Choose **Entered by hand** for a New Member as soon as you have typed the person
+Choose **Entered** for a New Member as soon as you have typed the person
 into ParishSoft. Until you do, the Family's form can show the person twice after
 a ParishSoft refresh. If the Family then removes the one it added, that person's
 Ministry requests at To review and To enter by hand are withdrawn.
@@ -112,7 +112,7 @@ A refresh looks for what you entered, but it doesn't check a
 [change the parish added](help:census-changes#check-added). ParishSoft's codes
 for a gender are M for Male, F for Female and U for Unspecified.
 
-- **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
+- **Entered incorrectly**: correct ParishSoft, then choose **Entered**
   again. If the two values look the same, one may have an extra space: type the
   whole value again in ParishSoft, with single spaces. If that doesn't help,
   the change itself may hold the space:
@@ -137,7 +137,7 @@ again yet.
 2. In ParishSoft, put the Family's answer back in place of the value you
    entered. If the row says “ParishSoft already holds this value”, there is
    nothing to type.
-3. Choose **Entered by hand** on the row.
+3. Choose **Entered** on the row.
 
 To keep the value you entered, choose **Ignore** instead. It then stays in
 ParishSoft, against the Family's last answer.
@@ -237,7 +237,7 @@ button again (Entered, if two are filled) and say why. This works at Entered by
 hand, Entered incorrectly, Confirmed and Updated in ParishSoft.
 
 The change goes back to the stage before, with its decision kept: To enter by
-hand or Ready to update, or To review if nobody had decided it.
+hand or Ready to update.
 
 Undoing Updated in ParishSoft changes only this portal's record. Nothing is
 written to ParishSoft.
@@ -254,11 +254,12 @@ doesn't offer a mailing address: type it straight into ParishSoft.
 
 It starts accepted, shown as Added by the parish, and the Family must have
 responded. Its value is checked as an edited value is. Once you have typed it
-into ParishSoft, choose **Entered by hand** on its row. To take it back,
+into ParishSoft, choose **Entered** on its row. To take it back,
 choose **Withdraw**: the Family then no longer sees it.
 
-Once it is marked, Not entered yet undoes the mark, and Withdraw undoes the
-mark and takes the change back. Both need a note that says why.
+Once it is marked, choose the filled **Entered** to undo the mark (its
+window says Not entered yet), or **Withdraw** to undo the mark and take the
+change back. Both need a note that says why.
 
 - Accepting the Family's own change of the same detail withdraws an added
   change still to enter by hand. The window says so first.

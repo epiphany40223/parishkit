@@ -1066,7 +1066,17 @@ def worklist_labels(stream, stages, *others):
             for action in role_actions(stream, {"administrator"})
             if action in WORDS
         ),
+        *row_words(stream),
         *others,
+    }
+
+
+def row_words(stream):
+    """The shorter words a row's toggles show (``Words.word``, such as Entered)."""
+    return {
+        WORDS[action].word
+        for action in role_actions(stream, {"administrator"})
+        if action in WORDS and WORDS[action].word
     }
 
 
@@ -1106,6 +1116,7 @@ TABLE_LABELS = {
             for action in role_actions(Stream.MINISTRY, {"administrator"})
             if action in WORDS
         ),
+        *row_words(Stream.MINISTRY),
     },
     "integration_settings/parishsoft": {str(KEY_FIELDS["parishsoft"][0])},
     # Campaign setup: the stage boxes of Go live's Prepare step and of
@@ -1670,6 +1681,11 @@ def test_a_label_is_of_its_own_page():
     information = page_labels(topics.PageRef("information_queue"))
     assert information >= {"Handled", "Include complete Staff workflow history"}
     assert not information & {"Edit", "Entered by hand", "Conflict"}
+    # A row's toggle says Entered (#4335); no such action on Information or
+    # Limitations.
+    assert "Entered" in requests and "Entered" in census
+    assert "Entered" not in information
+    assert "Entered" not in page_labels(topics.PageRef("limitations_report"))
     wizard = page_labels(topics.PageRef("review_wizard"))
     assert wizard >= {"Stream", "Filters", "Basic", "Advanced", "Start"}
     # An export row's group name is not drawn, so it is no label.

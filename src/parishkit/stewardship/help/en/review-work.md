@@ -36,7 +36,7 @@ decision, so none of the five lists has them.
 Submitted: the Family sends its form. What needs a decision waits at To review.
 Decided: you accept the answer, and may edit some first. One you ignore stops here.
 Put into ParishSoft: the stage it now shows says how.
-- To enter by hand: type it into ParishSoft, then choose **Entered by hand** on its list.
+- To enter by hand: type it into ParishSoft, then choose **Entered** on its row.
 - Ready to update: an Administrator [sends it](help:census-changes#automatic). Don't type it in.
 Confirmed: the next [ParishSoft refresh](help:glossary#parishsoft-refresh) finds it there.
 ```
