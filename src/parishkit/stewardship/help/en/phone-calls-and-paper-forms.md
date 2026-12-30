@@ -213,7 +213,7 @@ or link can read it there.
 The whole earlier answer, the pledge too, stays on the old Family's form. When you know
 what each will give, correct the old pledge or [take it out](help:pledges#decide).
 
-## When another household filled in the form {#wrong-form}
+## When you or another household filled in the wrong form {#wrong-form}
 
 A submitted form can't be taken back. Do this for the household whose form it is.
 Without Pledges in your menu, ask an Administrator to do steps 4 and 5.

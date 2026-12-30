@@ -197,7 +197,8 @@ takes its recipient off the report, or deletes it. The emails to recipients who 
 still can.
 
 An email marked Not sure it arrived waits for no other change, and you can still
-say whether it was sent.
+say whether it was sent. If you mark it as delivered, it counts as delivered and
+can't be sent again. If you aren't certain, choose "I can't tell yet".
 
 [One email goes to all of a Family's addresses at
 once](help:how-campaign-mail-works#send), so each address shows what the

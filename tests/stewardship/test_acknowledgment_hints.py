@@ -121,6 +121,18 @@ def test_delivery_resolutions_wait_for_a_note():
         )
 
 
+def test_mark_as_delivered_says_that_it_is_final():
+    """In its own answer, as its neighbours say what follows them (#4366)."""
+    html = delivery_page("/delivery")
+    said = (
+        "It counts as delivered and can&#x27;t be sent again. If you "
+        "aren&#x27;t certain, choose “I can&#x27;t tell yet”."
+    )
+    assert html.replace("'", "&#x27;").count(said) == 1
+    answer = html.split('<form id="answer-sent"', 1)[1].split("</form>", 1)[0]
+    assert said in answer.replace("'", "&#x27;")
+
+
 def test_refusal_removal_waits_for_a_note_and_its_tick():
     """Clear verified refusal uses the gate, with its hint after it."""
     html = delivery_page("/delivery-refusal")

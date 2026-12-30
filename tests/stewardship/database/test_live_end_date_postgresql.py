@@ -108,6 +108,18 @@ def test_campaign_settings_reviews_and_applies_a_later_end_in_the_dialog(
     text = unescape(review.content.decode())
     assert "data-review-answer" in text and "Campaign end date" in text
     assert "Family codes and links already sent keep working" in text
+    # Only an earlier end is final (#4366).
+    assert "can't be reopened" not in text
+    sooner = post(
+        browser,
+        url,
+        {"action": "preview", "end_date": "2054-10-30", "base_digest": digest(page)},
+    )
+    assert sooner.status_code == 200, sooner.content
+    assert (
+        "The campaign closes when October 30, 2054 ends and can't be reopened. "
+        "Until then, you can choose a later date."
+    ) in unescape(sooner.content.decode())
     assert not ConfigurationChangeRequest.objects.filter(
         patch__0__values__end_date="2054-11-15"
     ).exists()
@@ -206,6 +218,10 @@ def test_a_shortened_end_resolves_its_reminder_in_the_combined_review(
     assert post(browser, schedules, data).status_code == 400
     data[f"schedules-{indexes['reminder']}-DELETE"] = "on"
     preview_page = post(browser, schedules, data)
+    assert (
+        "The campaign closes when October 20, 2054 ends and can't be reopened. "
+        "Until then, you can choose a later date."
+    ) in unescape(preview_page.content.decode())
     accepted = post(
         browser, schedules, {"action": "confirm", "preview": token(preview_page)}
     )
