@@ -1301,6 +1301,13 @@ def test_the_new_schedule_panes_review_is_a_short_confirmation():
     assert text.count("<li ") == 2 and 'class="occurrence-list"' in text
     assert "Monday, Oct" in text or "Monday, October" in text
     assert "Campaign end date:" in text and "→" in text
+    # A live campaign's earlier end is called final, in the short confirmation
+    # and in the full review alike (#4366).
+    final = review | {"closes": "It closes for good."}
+    for context in (final | extra, final):
+        drawn = render_to_string("stewardship/schedule-review.html", context)
+        assert drawn.count("<p>It closes for good.</p>") == 1
+    assert "It closes for good." not in text
     assert 'name="preview" value="signed" data-review-preview' in text
     assert "Current schedule" not in text and "Reminder — Add" not in text
     one = review | {"changes": [added("2054-10-12", "initial")], "window_changes": {}}

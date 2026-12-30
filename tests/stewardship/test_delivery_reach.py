@@ -20,7 +20,7 @@ from parishkit.stewardship.jobs.delivery_reach import (
     who_has_it,
 )
 
-from .browser.delivery_components import DELIVERED, REPORTED, components
+from .browser.delivery_components import CLEARED, DELIVERED, REPORTED, components
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
 ENDS = NOW + timedelta(days=30)
@@ -380,6 +380,12 @@ def test_the_refused_address_page_says_that_clearing_sends_nothing_again():
     assert "clearing does not send it again." in nobody
     assert "The next reminder brings the Family its code and link." in nobody
     assert other in page("/delivery-refusal-bounce")
+    # A failed invitation can come back once an address is cleared (#4366).
+    # The page says when in words, without checking; not where it says what
+    # comes next, nor once the refusal is cleared.
+    again = "had its invitation may get a new one by itself."
+    assert again in page("/delivery-refusal-bounce")
+    assert again not in nobody and again not in page(CLEARED)
 
 
 def cancelled_words(state, *, reason="family_ineligible", **changed):

@@ -70,7 +70,8 @@ shows progress.
 
 Held invitations and reminders are no longer sent. Under
 **Resolve held messages**, release or cancel the held receipts and report
-emails; when the last is resolved, the pause ends. A change that is still waiting
+emails; when the last is resolved, the pause ends. Cancelled emails are never
+sent, but Families' answers are kept. A change that is still waiting
 to be applied holds the release as it holds a
 [resume](help:pause-and-resume-mail#resume). Cancel doesn't wait.
 

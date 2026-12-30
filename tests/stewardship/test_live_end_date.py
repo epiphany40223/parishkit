@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.accounts.schedule_changes import closing_note
 from parishkit.stewardship.accounts.schedule_forms import ScheduleWindow
 from parishkit.stewardship.campaigns.live_end_date import (
     admit_end_edit,
@@ -128,6 +129,33 @@ def test_a_live_window_opens_only_a_future_end_date():
     assert draft.live_at is None and "start_date" in draft.open_fields
     locked = ScheduleWindow({}, previous=owner["values"], editable=False)
     assert locked.open_fields == set()
+
+
+def test_only_a_live_campaigns_earlier_end_is_called_final():
+    """The review's words name the new day; a later end, the same one and a
+    draft's need none (#4366)."""
+    owner = campaign()
+    earlier = window(owner, "2054-10-20")
+    assert earlier.is_valid(), earlier.errors
+    assert str(closing_note(earlier)) == (
+        "The campaign closes when October 20, 2054 ends and can't be reopened. "
+        "Until then, you can choose a later date."
+    )
+    for end_date in ("2054-11-15", owner["values"]["end_date"]):
+        form = window(owner, end_date)
+        assert form.is_valid() and closing_note(form) is None
+    draft = ScheduleWindow(
+        {
+            "start_date": owner["values"]["start_date"],
+            "end_date": "2054-10-20",
+            "timezone": owner["values"]["timezone"],
+        },
+        previous=owner["values"],
+        editable=True,
+        live_at=NOW,
+    )
+    assert draft.is_valid(), draft.errors
+    assert closing_note(draft) is None
 
 
 def test_a_live_window_proposes_only_its_end_date():
