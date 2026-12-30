@@ -120,21 +120,52 @@ says which Families get each.
 
 ## Prepare postal mail {#postal}
 
-Tick **Include mailing columns** and choose **Apply filters**. The list keeps
-only the Families that get their invitation by post, with each one's addressee
-and mailing address. The export is then a mail-merge file. Choose XLSX for
-the mail merge: when Excel opens a CSV, it drops the zeros at the start of a ZIP code.
+A Family without a working email address gets its code in a letter that you write.
+Print the letters at any time, in Testing too: going live doesn't change the codes.
+But post them only after an Administrator has confirmed Production: what a Family
+enters before that is deleted. Only while going live is under way are downloads
+locked.
 
-These are the campaign Families that no Family head's valid email reaches and
-that have a usable mailing address. While the box is ticked,
-**Campaign mail can reach** is set to By postal mail only.
+Tick **Include mailing columns** and choose **Apply filters**. The list keeps
+only these Families, each with its addressee and mailing address, and the export is
+a mail-merge file.
+
+Choose XLSX for the mail merge: when Excel opens a CSV, it drops the zeros at the
+start of a ZIP code. While the box is ticked, **Campaign mail can reach** is set to
+By postal mail only.
 
 ParishSoft gives this site only the Home address. Before you send letters, look
 in ParishSoft for Families with a separate mailing address, and use that one. A
 Family without a usable Home address isn't on the postal list.
 
-Before you print, look for "Family" alone in the **Addressee** column. ParishSoft
-has no name for that Family: add it there, or in the file.
+Before you print, correct these in the file:
+
+- **"Family" alone as the Addressee:** ParishSoft has no name for that Family. Add it
+  there too.
+- **A surname alone as the Addressee:** ParishSoft has no active head for that Family,
+  or no first name. Write "The Sample Family", and correct ParishSoft.
+- **An address abroad:** add the country, which the file doesn't have.
+
+## Write and post the letters {#letters}
+
+1. Use your word processor's own mail merge. The file holds every Family's code: give
+   it to no web service or add-on that your parish hasn't approved.
+2. Put in the letter: the Family's code, this portal's address without `/admin/` and
+   what follows it, the campaign's first and last day, and the office's phone number.
+3. Before you print them all, open that address on a phone that isn't signed in here.
+   You should see the box for the code or, before the first day, when the form opens.
+4. Post them once Production is confirmed, to arrive by the first day. If you printed
+   them earlier, download the file again first: take out the Families that are no
+   longer in it, and correct changed addresses.
+5. Keep the file in a safe place: this site doesn't record who got a letter.
+
+After the campaign starts, new Families need a letter, and those whose email was
+refused, or came back and was reported. Download the file again, with **Response** set
+to Not submitted, and compare its ParishSoft DUID column with the file you kept. Write
+to each Family that is only in the new file, and add it to yours.
+
+See also [A letter came back](help:phone-calls-and-paper-forms#getting-in) and
+[The day before a reminder](help:during-the-campaign#day-before-reminder).
 
 ## List the Families behind a count {#response}
 

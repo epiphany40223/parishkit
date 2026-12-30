@@ -68,7 +68,9 @@ service-account key (JSON)** takes the whole key file.
 
 **From address** is the delegated mailbox or a verified “Send mail as” alias.
 **From name** defaults to the Parish name. **Reply-to address** should be one
-someone reads, such as the parish office.
+someone reads, such as the parish office. Let only people who may see Family codes
+read either mailbox: replies and "delivery failed" messages often quote a Family's code
+and link.
 
 Families' pages and emails also give the Reply-to address as the parish's email
 address (Parish email where you edit them), so a new one changes there too. An

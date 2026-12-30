@@ -93,7 +93,6 @@ class ReportDocument:
     information: tuple[OpenRequest, ...] = ()
     manual: bool = False
     recovery: bool = False
-    held: bool = False
     participation_chart_withheld: bool = False
     date_format: str | None = None
 
@@ -109,9 +108,7 @@ class ReportDocument:
             or tuple(sorted(set(self.covered_dates))) != self.covered_dates
             or type(self.information) is not tuple
             or any(type(row) is not OpenRequest for row in self.information)
-            or not all(
-                type(flag) is bool for flag in (self.manual, self.recovery, self.held)
-            )
+            or not all(type(flag) is bool for flag in (self.manual, self.recovery))
         ):
             raise ValueError("A report email requires a typed, consistent source.")
         chart = self.participation
@@ -161,12 +158,13 @@ class ReportDocument:
     def opening(self):
         """The opening line (spec, "Shared email layout").
 
-        "Here is yesterday’s report; all data is as of the end of October 6,
-        2026 (EDT)." for one report day, "Here is the report for … through
-        …; …" for a recovery range, "Here is the report; all data is as of
-        7:00 AM, October 7, 2026 (EDT)." as of when it is made, and "Here
-        is the report; …" for a report day held at the campaign's last day.
-        The zone is the one in force at the as-of moment.
+        "Here is the report; all data is as of the end of October 6, 2026
+        (EDT)." for one report day, "Here is the report for … through …; …"
+        for a recovery range, and "Here is the report; all data is as of
+        7:00 AM, October 7, 2026 (EDT)." as of when it is made. It never
+        says "yesterday's": a send that goes out late, or holds its report
+        day at the campaign's last day, is not about yesterday (#4387). The
+        zone is the one in force at the as-of moment.
         """
         local = self._local()
         if self.as_of == SEND_TIME:
@@ -181,7 +179,7 @@ class ReportDocument:
                 f"through {format_date(last)}"
             )
         else:
-            report = "Here is the report" if self.held else "Here is yesterday’s report"
+            report = "Here is the report"
         return (
             f"{report}; all data is as of the end of {format_date(last)} "
             f"({abbreviation})."

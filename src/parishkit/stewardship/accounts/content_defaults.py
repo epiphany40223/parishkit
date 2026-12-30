@@ -155,6 +155,18 @@ _FINANCIAL_BEFORE_3091 = (
 )
 
 
+# The access-denied text before #4383, which named only an invitation email,
+# frozen (see RETIRED_PAGES). A campaign that saved it untouched still shows
+# it, and so does one that saved the text before #3089 (see REDRAWN_AS).
+_ACCESS_DENIED_BEFORE_4383 = (
+    "<p>We couldn’t open your household’s renewal with that code or link. "
+    "Please check that you entered the Family code exactly as it appears in "
+    "your invitation email, or use the personal link in that email.</p>"
+    "<p>If you still can’t get in, contact the parish office at "
+    "{{ parish_phone }} or email {{ parish_email }}, and we’ll help.</p>"
+)
+
+
 PAGES = {
     # Short (#3091), with no heading of its own: the page shows its Welcome
     # heading, and its header already names the parish and the campaign.
@@ -172,13 +184,15 @@ PAGES = {
     ),
     # Kept to one sentence: the sign-in page is only the code entry. Contact
     # details are on the access-denied page instead. Where the code is, the
-    # page's fixed "Can't find your code?" line and the field's hint already
-    # say (#3089), so this does not repeat it.
+    # page's fixed "Can't find your code?" line already says (#3089), so this
+    # does not repeat it.
     "login_help": "<p>Enter your Family code to open your household’s form.</p>",
+    # A Family without email gets a letter, perhaps before the opening (#4383).
     "pre_start": (
         "<p>{{ parish_name }}’s {{ campaign_year }} stewardship renewal opens on "
-        "{{ campaign_start }}. Your household will receive an email invitation "
-        "with a personal link when it opens.</p>"
+        "{{ campaign_start }}. Your household’s invitation comes by email or by "
+        "letter. Once the renewal is open, the Family code in it opens your "
+        "form.</p>"
         f"<p>Questions? Contact {_CONTACT}.</p>"
     ),
     "post_end": (
@@ -279,7 +293,8 @@ PAGES = {
     "access_denied": (
         "<p>We couldn’t open your household’s renewal with that code or link. "
         "Please check that you entered the Family code exactly as it appears in "
-        "your invitation email, or use the personal link in that email.</p>"
+        "your invitation. If your invitation is an email, you can also use the "
+        "personal link in it.</p>"
         "<p>If you still can’t get in, contact the parish office at "
         "{{ parish_phone }} or email {{ parish_email }}, and we’ll help.</p>"
     ),
@@ -364,9 +379,9 @@ EMAILS = {
         # The compiled report adds the report day and parish (#720):
         # "Annual campaign — daily report, November 2, 2026 (Example Parish)".
         "{{ campaign_name }} — daily report",
-        # No intro (#1532): the compiled report opens with "Here is
-        # yesterday’s report; all data is as of …", so a default intro would
-        # say it twice. An Administrator may still write one.
+        # No intro (#1532): the compiled report opens with "Here is the
+        # report; all data is as of …", so a default intro would say it
+        # twice. An Administrator may still write one.
         "",
     ),
     "weekly_digest": DefaultEmail(
@@ -450,7 +465,8 @@ RETIRED_PAGES = {
         _MINISTRY_BEFORE_3090,
     ),
     # The access-denied text before #3089, which read "the <parish name>
-    # parish office" ("the Sample Parish parish office").
+    # parish office" ("the Sample Parish parish office"), and the one before
+    # #4383, which named only an invitation email.
     "access_denied": (
         "<p>We couldn’t open your household’s renewal with that code or link. "
         "Please check that you entered the Family code exactly as it appears in "
@@ -458,6 +474,15 @@ RETIRED_PAGES = {
         "<p>If you still can’t get in, contact the {{ parish_name }} parish "
         "office at {{ parish_phone }} or email {{ parish_email }}, and we’ll "
         "help.</p>",
+        _ACCESS_DENIED_BEFORE_4383,
+    ),
+    # The text before #4383, which promised every Family an email.
+    "pre_start": (
+        "<p>{{ parish_name }}’s {{ campaign_year }} stewardship renewal opens on "
+        "{{ campaign_start }}. Your household will receive an email invitation "
+        "with a personal link when it opens.</p>"
+        "<p>Questions? Contact the parish office at {{ parish_phone }} or email "
+        "{{ parish_email }}.</p>",
     ),
     # The sign-in instructions before #3089, which said a third time that the
     # code is in the invitation email.
@@ -547,8 +572,11 @@ REDRAWN_PAGES = frozenset({"access_denied", "login_help", "ministry"})
 # Administrator): an untouched Ministry text from before #2998 draws the one
 # that replaced it, as it did, and the #3090 default reaches only campaigns
 # created afterwards. The text drawn is one of the slot's RETIRED_PAGES, so it
-# is never redrawn itself.
-REDRAWN_AS = {"ministry": _MINISTRY_BEFORE_3090}
+# is never redrawn itself. The access-denied text is the same (#4383).
+REDRAWN_AS = {
+    "access_denied": _ACCESS_DENIED_BEFORE_4383,
+    "ministry": _MINISTRY_BEFORE_3090,
+}
 
 
 def drawn_page(slot, html, text):

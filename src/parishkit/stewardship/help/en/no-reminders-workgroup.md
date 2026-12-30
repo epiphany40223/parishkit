@@ -30,6 +30,13 @@ ParishSoft](page:source_refresh), and check **Now**. Do this more than two hours
 before the next reminder, which can be prepared that early. A reminder that was
 skipped is not sent later.
 
+## Add a Family later {#add}
+
+Add it to the same WorkGroup in ParishSoft. There is nothing to save here. It
+counts from the next refresh: do it by
+[the day before a reminder](help:during-the-campaign#day-before-reminder). After the
+refresh, the Family's Timeline says "Reminders skipped".
+
 ## What changes for those Families {#effect}
 
 Only reminders stop. They still get the invitation, receipts and

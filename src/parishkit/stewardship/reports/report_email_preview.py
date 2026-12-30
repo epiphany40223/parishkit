@@ -313,7 +313,6 @@ def build_document(
         information=open_requests(answers, source_id, inputs.as_of)
         if lists and "additional_information" in keys
         else (),
-        held=inputs.held,
         date_format=version.parish.date_format,
     )
     cohort = None

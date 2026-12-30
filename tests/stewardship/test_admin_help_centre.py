@@ -282,6 +282,19 @@ def found_by(actor, *words):
         "take us out",
         "pledge by phone",
         "former husband",
+        # What a Family writes in a reply to the invitation (#4389).
+        "reply",
+        "scam",
+        "link doesn't work",
+        "forwarded it to my wife",
+        "moved away",
+        "joined another parish",
+        "not Catholic",
+        "never registered",
+        "already pledged",
+        "bank transfer",
+        "out of office",
+        "no longer monitored",
     ],
 )
 def test_a_callers_own_words_find_the_phone_topic(actor, typed):
@@ -458,6 +471,7 @@ def test_glossary_terms_say_which_topics_use_them():
     assert used(STAFF)["WorkGroup"] == (
         "During the campaign",
         "How campaign mail works",
+        "Phone calls and paper forms",
     )
     assert "Used in Before the campaign, Dates and mail schedules" in page(
         ADMINISTRATOR

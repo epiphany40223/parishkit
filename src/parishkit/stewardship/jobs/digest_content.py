@@ -106,8 +106,8 @@ def identified_subject(authored, report, *, campaign, parish):
 def default_daily_intro(html, text):
     """Whether a daily digest intro is exactly a built-in default, current or retired.
 
-    The compiled report opens with "Here is yesterday’s report; all data is
-    as of …" (#1532), so an intro still holding an earlier default ("Here
+    The compiled report opens with "Here is the report; all data is as of
+    …" (#1532, #4387), so an intro still holding an earlier default ("Here
     is yesterday’s report.") is left out rather than saying it twice. Saved
     content keeps its text when a default changes, so this is matched at
     render time, as ``content_forms.matches_default`` matches it for the

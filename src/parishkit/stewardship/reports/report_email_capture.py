@@ -382,7 +382,6 @@ def load_report_document(claim, fact_set, comparison_set=None):
         else (),
         manual=occurrence.slot.startswith("manual:"),
         recovery=occurrence.slot.startswith("recovery:") or len(row.covered_slots) > 1,
-        held=inputs.held,
         date_format=version.parish.date_format,
     )
     if COMPARISON_BLOCK in keys and comparison_set is not None:

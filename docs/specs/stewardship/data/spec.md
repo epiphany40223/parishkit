@@ -2490,6 +2490,14 @@ the heading, which the page shows itself, and drops the promise of an email or
 words it so that it is true for a Family without an email address (the note
 above the text in the editor says both), or resets it to the default text.
 
+The access-denied and "Before the campaign" defaults no longer say that every
+invitation is an email, since a Family without email gets a letter
+([#4383](https://github.com/epiphany40223/parishkit/issues/4383)). Neither is
+drawn anew: a campaign that already exists keeps the text it shows, even a copy
+that was never edited, and that copy still reads as Default text. An
+access-denied text from before #3089 is still drawn as the one that replaced
+it.
+
 The invitation, reminder and confirmation defaults were made clearer
 ([#4071](https://github.com/epiphany40223/parishkit/issues/4071)). The
 invitation opens with what is asked and by when, then the button, and the

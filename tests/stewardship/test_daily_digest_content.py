@@ -70,8 +70,7 @@ def test_daily_digest_keeps_exact_values_and_accessible_inline_chart():
         result = render(value)
     assert result.subject == "Daily campaign digest — November 2, 2026"
     for required in (
-        "Here is yesterday’s report; all data is as of the end of November 2, "
-        "2026 (EST).",
+        "Here is the report; all data is as of the end of November 2, 2026 (EST).",
         "Families that have responded: 3 out of 1,234 (0.2%)",
         "First submissions that day: 1",
         "Cumulative annual pledges (USD): $3,234.56",
@@ -109,7 +108,7 @@ def test_daily_digest_keeps_exact_values_and_accessible_inline_chart():
     # its bar, then the chart; the ParishSoft line is small print at the end.
     html = result.html
     assert (
-        html.index("Here is yesterday’s report; all data is as of")
+        html.index("Here is the report; all data is as of")
         < html.index("Open the Response dashboard</a>")
         < html.index("Campaign totals")
         < html.index("cid:")
@@ -737,7 +736,7 @@ def test_each_header_fact_appears_once():
         assert "ParishSoft" not in body
         # Only the text part's link says it needs a sign-in (#3424).
         assert "sign-in" not in body.replace("(sign-in required)", "")
-    opening = "Here is yesterday’s report; all data is as of the end of November"
+    opening = "Here is the report; all data is as of the end of November"
     assert visible(result.html).lstrip().startswith(opening)
     assert result.text.startswith(opening)
     # Prominent (#1016): body size and colour, not the muted caption style;

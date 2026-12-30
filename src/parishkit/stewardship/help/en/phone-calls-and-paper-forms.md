@@ -2,7 +2,7 @@
 title: Phone calls and paper forms
 audience: staff
 group: phase
-summary: What to do for each thing a caller says, and how to enter a paper form.
+summary: What to do for each thing a caller or an email says, and how to enter a paper form.
 pages: []
 roles: [administrator, staff]
 phase: during
@@ -42,6 +42,25 @@ Do the same after a separation, since a former spouse knows the address too, and
 caller wants it sent somewhere new. Tell nobody else of the call. If neither there
 is theirs alone, ask an Administrator.
 
+## When a Family writes an email {#email}
+
+Do as for a caller who says the same, and also:
+
+- **Who wrote it:** look for the sender's address under **Contact details** on
+  [Campaign Family directory](page:family_directory). If it isn't there, first phone
+  the sender, on a number there that is theirs alone. If there is none, ask an
+  Administrator.
+- **Answers for the form:** they count once you type them with **Open form**, as from a
+  [paper form](help:phone-calls-and-paper-forms#paper). First ask for what is missing,
+  such as how often they will give.
+- **Your answer:** choose Reply, not Reply all, which can reach the other spouse. First
+  delete the quoted invitation: it holds the Family's code and link.
+- **Never forward it:** write a new email with only what the other person needs. If one
+  was forwarded, have it deleted, and tell an Administrator.
+- **Automatic replies:** ignore "out of office". For "no longer monitored", or "prove
+  that you are human", click nothing: phone the Family and give it the code. If nobody
+  reads that address any more, correct it in ParishSoft.
+
 ## Getting in {#getting-in}
 
 - **"I got no email":** first [check who is
@@ -61,24 +80,35 @@ is theirs alone, ask an Administrator.
 - **"I want to pledge by phone":** choose **Open form** there too, and go through
   every page with them. Don't type the pledge only into ParishSoft: reminders would
   still come, and the totals would miss it.
+- **"We already pledged", or "we give by bank transfer":** thank them. If
+  Submitted on the Timeline says Yes, all is done. If not, the reminders go on: offer to
+  fill in the form with them, or do as for "Stop writing to me" below. If ParishSoft has
+  their pledge for this campaign, [don't add a second](help:pledges#enter).
 - **"You wrote to a wrong address", or "my former husband got it":** first ask
-  whether that person may see the household's details. Whoever got the email can open
-  the form until the campaign ends: a code can't be changed.
+  whether that person may see the household's details. Whoever got the email, or
+  opened the letter, can open the form until the campaign ends: a code can't be
+  changed.
 
   If so, correct the address in ParishSoft, for the reminders, and give the code now: a
   delivered invitation isn't sent again.
 
   If not, change nothing in ParishSoft or on the form yet, and ask the caller not to
   either. See [a new Family record](help:phone-calls-and-paper-forms#new-record).
+- **A letter came back unopened:** phone the Family for its address, and correct it in
+  ParishSoft. After the next refresh,
+  [print that letter again](help:family-directory#postal). The code hasn't changed.
 - **"I have no email":** give the code and this portal's address without
   `/admin/` and what follows it. They type the code there.
-- **"Is this email really from you?":** yes, if the Family's Timeline shows it.
-  The form never asks for a card or bank number. If they are unsure, they can
-  use the code and this portal's address, not the link.
+- **"Is this email really from you?", or "is it a scam?":** it is from us if the
+  Family's Timeline shows an email of that day. The form never asks for a card or bank
+  number. If they are unsure, they can use the code and this portal's address, not the
+  link.
 - **"Why do you have my data?", or a question about privacy:** it comes from the
   parish's own records in ParishSoft. The Privacy policy, linked at the foot of the
   sign-in page, says what the site uses and who sees it. If they want something
   removed, promise nothing: ask an Administrator.
+- **"The link doesn't work":** the email usually also gives a web address and the code
+  to type there. Or use **Open form** with them.
 - **"My code doesn't work":** read it out again. It has eight letters, never I,
   L or O. If the page says that codes are paused, the code is fine:
   [what to do then](help:families-and-codes#paused).
@@ -86,6 +116,8 @@ is theirs alone, ask an Administrator.
   a break. If the form is still open in the email app, tell them to go on
   there: what they typed is not in this browser. If not, they type the code,
   or tap the button in the email again.
+- **"I forwarded it to my wife", or to a husband:** that is fine. One form is enough for
+  the household.
 - **"It says my browser is too old", or asks for JavaScript:** choose **Open
   form** and type what they tell you.
 - **"Did you get my answers?", or "I got no confirmation email":** look at Submitted
@@ -148,7 +180,8 @@ signed in to this portal: the form leads back here, to every Family's details.
 - **"We moved":** if the Family has submitted, choose **Add** on
   [Census changes](page:census_changes), type the address into ParishSoft, then
   choose **Entered** on its row. If not, only type it into ParishSoft. After a
-  separation, [wait with both](help:phone-calls-and-paper-forms#new-record).
+  separation, [wait with both](help:phone-calls-and-paper-forms#new-record). If they
+  moved away for good, see "We left the parish" below.
 
 ## Changes in the household {#household}
 
@@ -158,11 +191,21 @@ its next refresh. An Administrator can choose **Refresh now** on
 that slows the mail: do it only if it can't wait, as after a death.
 
 - **"Stop writing to me", "unsubscribe me" or "take me off the list":** ask an
-  Administrator to [stop the reminders](help:no-reminders-workgroup). The
-  invitation and receipts still come. ParishSoft's email opt-out doesn't stop
-  campaign email.
+  Administrator which Family WorkGroup
+  [stops the reminders](help:no-reminders-workgroup), and add the Family to it in
+  ParishSoft by the day before a reminder. After the refresh, the Family's Timeline says
+  "Reminders skipped". The invitation and receipts still come. ParishSoft's email
+  opt-out doesn't stop campaign email.
+- **"We left the parish", "moved away" or "joined another parish":** ask whether that is
+  everybody. If one spouse stays, leave the Family as it is, and see "We separated" or
+  "Our son moved out" below.
+
+  If it is everybody, and they want to be off the parish's records, make the Family
+  inactive, or end its registration. After the refresh its mail and code stop. Answers
+  it sent stay. Do the same for "we aren't Catholic" or "we never registered".
 - **"My husband died" or "passed away", or another Member:** say you are sorry, and
-  don't ask them to fill in anything.
+  don't ask them to fill in anything. If the Family hasn't answered, a reminder would
+  still ask it to: unless they want to take part, stop the reminders too, as above.
 
   If the Family has answered, first undo that person's
   [Ministry requests](page:ministry_report) at To enter by hand, and choose
@@ -170,8 +213,11 @@ that slows the mail: do it only if it can't wait, as after a death.
   them out.
 
   Then mark the Member deceased, and ask an Administrator for **Refresh now**: until
-  then an email can still carry the name. Check the email address (below). If nobody
-  is left in the Family, its campaign mail stops.
+  then an email can still carry the name. Check the email address (below).
+
+  If nobody is left in the Family, its campaign mail stops, letters too. If the last
+  Head, Husband or Wife died and another adult is left, make that adult the Head: until
+  then the Family gets only letters.
 - **"We separated", or "divorced":** they share one code, one form and every email,
   and each sees the other's details. For two forms, the caller needs
   [a new Family record](help:phone-calls-and-paper-forms#new-record). Never tell one
@@ -182,8 +228,6 @@ that slows the mail: do it only if it can't wait, as after a death.
   Otherwise, ask whether the Member still belongs to this parish. If not, make the
   Member inactive. If so, move the Member to a new, registered Family, as its Head.
   It gets its own form, and emails if the Member's record has an address.
-- **"We left the parish":** make the Family inactive, or end its registration.
-  After the refresh its mail and code stop. Answers it sent stay.
 - **"I'm new here":** register the Family. It then has a code, and gets the
   invitation if one of its heads has a valid email address.
 

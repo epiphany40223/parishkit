@@ -851,11 +851,14 @@ leaves Staff's own Admin sign-in as it is.
 
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
-find your code? It's in your invitation email. Or use the personal link in
-that email." The line under the field says "8 letters, no numbers, from your
-email". A code of another form is not sent: the browser says so in its own
-words, followed by "8 letters, no numbers", and the typed code stays in the field
-([#4048](https://github.com/epiphany40223/parishkit/issues/4048); the rule is in
+find your code? It's in your invitation email or letter. The email's link
+works too." A Family without email gets its code in a letter that the parish
+writes ([#4383](https://github.com/epiphany40223/parishkit/issues/4383)). The
+line under the field says "8 letters, no numbers": it stays one line at 320 px,
+and leaves where the code is to the help line, which also describes the field
+to a screen reader. A code of another form is not sent: the browser says so in
+its own words, followed by "8 letters, no numbers", and the typed code stays in
+the field ([#4048](https://github.com/epiphany40223/parishkit/issues/4048); the rule is in
 [Family credential security](../architecture/spec.md#family-credential-security)).
 The page's script turns a pasted no-break space or long dash into a plain one;
 without JavaScript such a code is refused so too. Parish contact details appear

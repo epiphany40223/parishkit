@@ -2,8 +2,10 @@
 {% comment %}
   The first page a Family sees: only the title, the code entry, any short
   instructions the parish configured and one fixed line for a Family that
-  can't find its code (#3089). Contact details live on the
-  access-denied page, where a Family who is stuck actually needs them.
+  can't find its code (#3089), in an email or a letter (#4383).
+  That line also describes the field, for whoever hears the page. Contact
+  details live on the access-denied page, where a Family who is stuck actually
+  needs them.
   A sign-out that an update kept from finishing leads here, with a notice and
   the button to finish it (web/sign_out.py, #4011).
   The script prefills the code from a #code= fragment when staff open a
@@ -27,10 +29,10 @@
     {% csrf_token %}
     <div class="field">
       <label class="label" for="family-code">{% translate "Family code" %}</label>
-      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" pattern="[ \-]*([A-Za-z][ \-]*){8}" title="{% translate "8 letters, no numbers" %}" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="family-code-help" required>
-      <p class="help" id="family-code-help">{% translate "8 letters, no numbers, from your email" %}</p>
+      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" pattern="[ \-]*([A-Za-z][ \-]*){8}" title="{% translate "8 letters, no numbers" %}" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="family-code-help family-code-where" required>
+      <p class="help" id="family-code-help">{% translate "8 letters, no numbers" %}</p>
     </div>
     {% button type="submit" class="fam-block" %}{% translate "Continue" %}{% endbutton %}
   </form>
-  <p class="help">{% translate "Can't find your code? It's in your invitation email. Or use the personal link in that email." %}</p>
+  <p class="help" id="family-code-where">{% translate "Can't find your code? It's in your invitation email or letter. The email's link works too." %}</p>
 {% endblock %}

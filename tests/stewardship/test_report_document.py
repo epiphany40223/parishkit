@@ -235,7 +235,7 @@ def test_blocks_with_nothing_to_show_draw_their_empty_statements():
         report, keys, public_origin=ORIGIN, copy_path=report.report_path
     )
     assert compiled.text.startswith(
-        "Here is yesterday’s report; all data is as of the end of October 4, "
+        "Here is the report; all data is as of the end of October 4, "
         "2026 (EDT).\nOpen the Response dashboard"
     )
     assert (
@@ -259,8 +259,13 @@ def test_a_report_as_of_when_it_is_made_opens_with_that_moment():
     assert report.opening == (
         "Here is the report; all data is as of 12:15 AM, November 2, 2026 (EST)."
     )
-    held = from_daily(daily_document(), held=True)
-    assert held.opening.startswith("Here is the report; all data is as of the end")
+
+
+def test_a_late_report_never_calls_its_day_yesterday():
+    """A send long after its report day says the date, not "yesterday" (#4387)."""
+    report = from_daily(daily_document(), as_of_at=datetime(2026, 12, 30, tzinfo=UTC))
+    assert "yesterday" not in report.opening.casefold()
+    assert report.opening.startswith("Here is the report; all data is as of the end")
 
 
 def test_captured_blocks_are_json_and_count_content(renderer):  # noqa: F811

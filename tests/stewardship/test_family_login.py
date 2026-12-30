@@ -53,12 +53,17 @@ def test_login_title_uses_the_campaign_name(monkeypatch):
 
 def test_sign_in_page_says_sign_in_and_where_the_code_is():
     """Family pages say "sign-in", never "login", and a Family that can't
-    find its code is told where it is (#3089)."""
+    find its code is told where it is (#3089), also one that got a letter and
+    no email (#4383)."""
     page = render_to_string("stewardship/family-login.html")
     assert "<h1>Family sign-in</h1>" in page
     assert "login" not in page.replace("family-login-v1.js", "").lower()
-    assert "Can't find your code? It's in your invitation email." in page
-    assert ">8 letters, no numbers, from your email</p>" in page
+    assert "Can't find your code? It's in your invitation email or letter." in page
+    assert "The email's link works too." in page
+    assert ">8 letters, no numbers</p>" in page
+    # Heard in the field too, since the line comes after Continue.
+    assert 'aria-describedby="family-code-help family-code-where"' in page
+    assert '<p class="help" id="family-code-where">Can' in page
     # What the browser adds to its own message, and no correction (#4048).
     title = "8 letters, no numbers"
     assert f'title="{title}"' in page and 'autocorrect="off"' in page

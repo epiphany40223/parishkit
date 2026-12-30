@@ -138,14 +138,14 @@ class DailyDigestDocument:
     def opening(self):
         """The email's one opening line: what the report is and its as-of moment.
 
-        For example "Here is yesterday’s report; all data is as of the end of
-        October 16, 2026 (EDT)." (#1532). A recovery digest names the dates
-        it covers instead of "yesterday". The saved report page keeps the
-        plain ``as_of`` sentence, since it is not "yesterday" when read later.
+        For example "Here is the report; all data is as of the end of
+        October 16, 2026 (EDT)." (#1532, #4387). Never "yesterday’s": a late
+        send is not about yesterday. A recovery digest names the dates it
+        covers. The saved report page keeps the plain ``as_of`` sentence.
         """
         first, last = self.covered_dates[0], self.covered_dates[-1]
         report = (
-            "Here is yesterday’s report"
+            "Here is the report"
             if first == last
             else f"Here is the report for {format_date(first)} through "
             f"{format_date(last)}"
