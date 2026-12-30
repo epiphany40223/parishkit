@@ -1222,8 +1222,8 @@ def build(
     and ``caption`` the table's name; optionally ``leads`` (the reader
     leads its Ministry), ``by_hand`` (a By hand census change),
     ``not_seen`` (the Not seen in ParishSoft flag), ``seen_stage`` (the stage
-    its reader sees, sent back with each decision, for a stream whose version
-    does not advance with every step, #3752), ``now_matches``
+    its reader sees, sent back with each decision, for a stream whose items can
+    change stage at the same version, #3752, #4406), ``now_matches``
     (ParishSoft now holds an Ignored item's Family answer),
     ``now_in_question`` (show ParishSoft's value whatever the stage), ``stage_note``
     (the stream's own line under the stage), ``ignore_note`` (what its Ignore
@@ -1331,8 +1331,8 @@ class WorklistDecision:
     request key, the page's bulk key); ``fields`` are the stream editor's
     own fields (Edit's and Add's value), which the service checks. ``seen``
     maps an item's id to the stage its reader saw, for each item whose row
-    sent one: only Ministry requests' rows do (#3752), and a page drawn
-    before they did sends none.
+    sent one: Ministry requests' (#3752), Census changes' and Pledges' (#4406)
+    do, and a page drawn before they did sends none.
     """
 
     action: Action
@@ -1510,9 +1510,9 @@ STALE = "{name}: not recorded, changed by someone else."
 NONE_RECORDED = "None of the {count:,} was recorded."
 # The changed row may have left the Stage shown or still stand there, but it
 # has lost its tick either way, and the others keep theirs.
-STALE_AMONG = (
-    "{name} was changed by someone else. Choose the button again for the others."
-)
+STALE_AMONG = "{name} was changed by someone else."
+# Only where a row is left that nobody changed.
+OTHERS_LEFT = " Choose the button again for the others."
 # A row refused for its own reason has not changed itself, so where it is still
 # listed it is still ticked, and the button waits until it is not.
 REFUSED_AMONG = (
@@ -1602,7 +1602,7 @@ def not_recorded(error, count=1):
             return NotRecorded(f"Not recorded: {reason.one}. {reason.act}{named}.")
         why = reason.some.format(count=error.count) if more else reason.among
         act = reason.acts if more else reason.act
-        again = " Choose the button again for the others." if error.left else ""
+        again = OTHERS_LEFT if error.left else ""
         return NotRecorded(
             f"{NONE_RECORDED.format(count=count).removesuffix('.')}: {why}. "
             f"{act}{named}.{again}"
@@ -1613,10 +1613,12 @@ def not_recorded(error, count=1):
             return NotRecorded(f"{name}: not recorded, {error.because}.")
         return NotRecorded(STALE.format(name=name))
     name = error.name or "One of them"
-    if error.because:
+    if error.because and error.left:
         why = REFUSED_AMONG.format(name=name, because=error.because)
+    elif error.because:
+        why = f"{name}: {error.because}."
     else:
-        why = STALE_AMONG.format(name=name)
+        why = STALE_AMONG.format(name=name) + (OTHERS_LEFT if error.left else "")
     return NotRecorded(f"{NONE_RECORDED.format(count=count)} {why}")
 
 

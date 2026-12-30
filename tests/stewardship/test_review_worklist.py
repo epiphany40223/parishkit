@@ -855,8 +855,14 @@ def test_record_words_a_race_as_the_notice():
             "One of them: this New Member is Ignored. Untick it if it is still "
             "listed, then choose the button again for the others.",
         ),
+        # Every row sent has changed, so none is left for the button (#4406).
+        (StaleDecision("Smith", left=False), "Smith was changed by someone else."),
+        (
+            StaleDecision("Smith", because="the Family has answered again", left=False),
+            "Smith: the Family has answered again.",
+        ),
     ],
-    ids=["named", "unnamed", "reason", "unnamed reason"],
+    ids=["named", "unnamed", "reason", "unnamed reason", "all", "all, reason"],
 )
 def test_a_refused_bulk_decision_says_that_none_was_recorded(error, why):
     """Naming only the changed row would read as if the others were recorded

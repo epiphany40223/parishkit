@@ -512,7 +512,7 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
         response, body = get(browser, route)
         assert response.status_code == 200
         assert b"To review (1)" in body and b"$1,234.50, Monthly" in body
-        assert f'value="{submission.pk}:0"'.encode() in body
+        assert f'value="{submission.pk}:0:to_review"'.encode() in body
         assert get(browser, route + "?search=Example")[0].status_code == 400
         response, body = get(browser, route + "?stage=to_enter_by_hand")
         assert response.status_code == 200
@@ -837,3 +837,36 @@ def test_the_menu_counts_the_pledges_to_review(response_service, google):
         response, body = get(browser, reverse(ROUTE))
     assert b"unavailable" in body
     assert b"Pledges <span" not in body
+
+
+def test_a_page_with_a_pledges_old_stage_says_that_it_changed(response_service, google):
+    """An update of the site can move a pledge without a newer version (#4406).
+    The page's stage tells, one row or several, also where today's stage offers
+    the action; a post without a stage is answered as before."""
+    harness, submission = pledged(response_service)
+    browser, staff = staff_browser(harness, google)
+    old = "to_enter_by_hand"
+
+    def answer(form):
+        """The page's response to ``form``, and whether it is the notice."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, body = search(
+                browser, reverse(ROUTE), form | {"stage": "all", "search": ""}
+            )
+        notice = b"not recorded, changed by someone else" in body
+        return response.status_code, notice
+
+    def row(action, **stage):
+        """One row's form."""
+        sent = {"item": str(submission.pk), "version": "0", "note": ""}
+        return {"decide": action, "request_key": str(uuid4())} | sent | stage
+
+    several = {"bulk": "entered_by_hand", "bulk_key": str(uuid4()), "bulk_note": ""}
+    assert answer(row("entered_by_hand", seen_stage=old)) == (200, True)
+    assert answer(row("accept", seen_stage=old)) == (200, True)
+    assert answer(several | {"item": f"{submission.pk}:0:{old}"}) == (200, True)
+    assert answer(row("entered_by_hand")) == (400, False)
+    assert answer(row("entered_by_hand", seen_stage="to_review")) == (400, False)
+    assert not PledgeReview.objects.exists()
+    assert answer(row("accept", seen_stage="to_review")) == (200, False)
+    assert PledgeReview.objects.get().actor_id == staff

@@ -47,7 +47,7 @@ from .test_census_review_postgresql import fresh
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def worklist(harness, actor, campaign, action, items, *, note="", bulk=None):
+def worklist(harness, actor, campaign, action, items, *, note="", bulk=None, seen=()):
     """One worklist decision through the census DecisionService, as web."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         principal = current_principal(harness.service.store, actor)
@@ -59,6 +59,7 @@ def worklist(harness, actor, campaign, action, items, *, note="", bulk=None):
                 note,
                 uuid4(),
                 bulk=len(items) > 1 if bulk is None else bulk,
+                seen=dict(seen),
             ),
         )
 

@@ -3071,6 +3071,20 @@ from a page drawn before the forms held one, is checked by its version
 alone, so every action of a page left open over an update keeps working; the
 page sends the stage once it is loaded or redrawn.
 
+The decisions of Census changes and Pledges carry that stage too
+([#4406](https://github.com/epiphany40223/parishkit/issues/4406)): a refresh
+check moves a census change, and an update of the site can move any item, while
+the version stays. A change or pledge at another stage now is changed by someone
+else, as above, instead of a refusal that says only to check the choices, or a
+Back to review that would undo a Confirmed the reader was not shown. So is a
+final census change that a later answer of the Family replaced, whose row offers
+nothing any more. Pledges check the stage beside the version; Census changes
+check it just before the transaction that records the decision. A decision
+that the stage doesn't offer is never recorded, whatever the page sent; without a
+stage it is refused as before. Limitations and Additional information need none:
+they already answer an action that the item's stage doesn't offer with that
+notice.
+
 The Entered by hand toggle on a request's own page is checked by the mark's
 sequence, and also by what else can move without it: marking carries the
 request's version, since a request sent back and accepted again, perhaps for
