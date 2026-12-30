@@ -158,9 +158,9 @@ def test_open_form_marks_the_response_as_entered_by_staff(
     # whatever its browser asks for, and names no way to the Admin portal.
     page = as_web(admin.get, "/family/")
     assert page.status_code == 200 and MARK in page.content
-    # The ended screen's button, and the thank-you page's two (#4046).
+    # The ended screen's two buttons (#4332), and the thank-you page's (#4046).
     assert page.content.count(BACK) == 2 and b"Sign in again" not in page.content
-    assert page.content.count(DIRECTORY) == 1
+    assert page.content.count(DIRECTORY) == 2
     own = as_web(harness.client.get, "/family/?assisted=true")
     assert own.status_code == 200 and b"Sign in again" in own.content
     assert MARK not in own.content and b"/admin" not in own.content

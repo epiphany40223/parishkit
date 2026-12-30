@@ -2048,8 +2048,8 @@ link keep their own pages. Staff's other ways out of the session lead back
 too: **Cancel and sign out** goes to the
 [Campaign Family directory](#campaign-family-directory) (in a tab whose
 session has ended, or that another Family's Open form has since replaced, it
-ends nothing and shows the ended screen, whose button goes to the Admin
-portal's Home, per
+ends nothing and shows the ended screen, whose buttons go to the directory and
+to the Admin portal's Home, per
 [Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
 and the thank-you
 page leads to the directory or to Home
