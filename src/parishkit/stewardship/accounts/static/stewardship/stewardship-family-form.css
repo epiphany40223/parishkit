@@ -518,6 +518,9 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 .family-nav > [data-nav-slot="next"] { grid-area: next; justify-self: end; min-width: 6.5rem; white-space: nowrap; }
 .family-nav-error { grid-area: note; margin: 0 0 var(--s2); }
 .family-nav-error.visually-hidden { margin: -1px; padding: 0; border: 0; }
+/* Whose page Review opened (#4303): a very long name in large text never
+   leaves too little of a phone's screen to answer in. */
+.family-nav-error[data-passing] { max-height: 30vh; overflow: hidden; }
 /* Review (#3087): Submit takes Next's slot, at the right edge like Next on
    every page, and the middle is empty. Back to edit keeps its own width and
    Submit has the rest of the row, so a long parish name fits beside Back
@@ -565,6 +568,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 @container family-dock (max-width: 15.9em) {
   .family-dock .family-nav { grid-template: "note note" auto "back next" 1fr "action action" 1fr / auto minmax(0, 1fr); row-gap: var(--s1); }
   .family-nav > .btn { padding-inline: var(--s2); }
+  .family-nav-error { padding: var(--s1) var(--s2); line-height: 1.2; }
 }
 /* In a wide font Back and "Submitting…" with its ring need 14.4em (#3736). On
    its own line the word is a little smaller, so that twice the text size

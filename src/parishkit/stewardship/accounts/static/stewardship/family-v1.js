@@ -3161,17 +3161,19 @@
       if (shown) { asWritten(shown, named); shown.textContent = ": " + title; }
     }
   }
-  function navNote(text, target = null, quiet = false) {
+  function navNote(text, target = null, quiet = false, passing = quiet) {
     // Why Next or Review did not advance, shown right beside those buttons
     // (the sticky bar on phones). A live alert is often dropped while focus
     // moves, so the note also describes the element receiving focus; an
     // empty text hides it and removes that description. A quiet note is for
     // assistive technology only: sighted Families already see the field's
-    // own error line.
+    // own error line. ``text`` may be an element that holds the words. A
+    // ``passing`` note is true only until an answer changes.
     const note = actions.querySelector("[data-nav-error]");
     if (!note) return;
-    note.textContent = text;
+    note.replaceChildren(text);
     note.hidden = !text;
+    note.toggleAttribute("data-passing", passing);
     note.classList.toggle("visually-hidden", Boolean(text && quiet));
     root.querySelectorAll('[aria-describedby~="' + note.id + '"]').forEach((element) => undescribe(element, note.id));
     if (text && target) describe(target, [...described(target), note.id]);
@@ -3232,6 +3234,10 @@
     // too: Safari scrolls only as far as the field's own edge, which left the
     // label above the screen (#4199).
     if (!target) return;
+    // A note just shown makes the bar taller, and family-session-v1.js
+    // measures it only after this (#4303).
+    const page = document.documentElement, room = parseFloat(getComputedStyle(page).scrollPaddingBottom);
+    page.style.scrollPaddingBottom = Math.max(actions.parentElement.offsetHeight, room) + "px";
     target.focus();
     const label = target.closest(".choice-group")?.querySelector("legend") || target.labels?.[0];
     (target.closest(WHOLE_QUESTION) || errorLineOf(target))?.scrollIntoView({block: "nearest"});
@@ -3413,9 +3419,15 @@
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // What screen readers alone are told of a stop (a quiet note) is true only
     // until an answer changes: the error it names, or the count, may be fixed
-    // (#3097). It is unseen, so nothing moves as it goes.
+    // (#3097). So is Review's note of a stop on another page, which is seen
+    // (#4303). At the page's end the lower bar would then pull the answers down
+    // under the finger, so the form keeps the height that holds them there.
+    // A name typed into that page never outlives the note, which goes first.
     editor.addEventListener("input", () => {
-      if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
+      if (!nav.querySelector("[data-passing]")) return;
+      root.style.minHeight = root.offsetHeight + innerHeight + "px";
+      navNote("");
+      fitHeight();
     });
     // An extension or a script may fill a field and send only "change" (#4207).
     // The fields keep their value on "input", so one is sent first, unless one
@@ -3491,16 +3503,26 @@
       } else {
         const invalid = editor.querySelector("input:invalid, select:invalid, textarea:invalid");
         const target = invalid && stopTarget(invalid);
+        const from = currentPage;
         showPage(pageOf(invalid), {focus: false});
         reveal(target);
         // Review may have moved to another page, so the note always names
         // the question and its page. Checked after showPage, so the invalid
-        // control's own error line is on screen: then the note is quiet (for
-        // screen readers only), so sighted Families see one notice.
+        // control's own error line is on screen: then on the same page the
+        // note is quiet (for screen readers only), so sighted Families see one
+        // notice. On another page they see whose page it is, since a Member's
+        // name is out of sight there (#4303): "Please check the “Clare Bell”
+        // page." The question, which may be longer than a phone's screen, is on
+        // the page with its error, and so is every other one that is counted.
         if (invalid) {
-          const page = pages.find((entry) => entry.key === currentPage);
-          navNote("Please check " + questionName(invalid) + " on the “" + page.title + "” page." +
-            alsoToFix(page.element), target, inlineError(target));
+          const page = pages.find((entry) => entry.key === currentPage), own = inlineError(target);
+          const words = node("span", "Please check ");
+          node("span", questionName(invalid) + " on ", words, own ? {class: "visually-hidden"} : {});
+          words.append("the “");
+          node("span", page.title, words, page.named ? AS_WRITTEN : {});
+          words.append("” page.");
+          node("span", alsoToFix(page.element), words, {class: "visually-hidden"});
+          navNote(words, target, own && from === currentPage, own);
         }
         focusStop(target);
       }

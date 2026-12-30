@@ -890,11 +890,11 @@ def test_review_stops_on_a_waiting_household_answer(page, component_origin, widt
             button="Alex Sample has passed away", keep="Lives in this household"
         )
     )
-    # The note by Review names the question and its page for screen
-    # readers; sighted Families see the line under the radios.
+    # The note by Review names the question and its page, seen too since
+    # Review moved there (#4303).
     nav = page.locator("[data-nav-error]")
     expect(nav).to_have_text(f"Please check “{QUESTION}” on the “Alex Sample” page.")
-    assert unseen(nav)
+    assert not unseen(nav)
     assert button.evaluate(IN_VIEW)
 
 

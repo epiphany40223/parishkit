@@ -10,10 +10,12 @@ from datetime import timedelta
 
 import pytest
 
+from ..family_pages_cases import written
 from .conftest import NOW
 from .test_family_heard import HEAR, heard
 from .test_family_ministry import ministry_form, namesakes
 from .test_family_page_order import opened
+from .test_family_questions import asking, pledge
 from .test_family_response import expect, member_field, review, show
 from .test_family_translated import translate
 from .test_member_requests import capture, fill_new
@@ -27,9 +29,10 @@ phones = pytest.mark.parametrize(
     "phone", [(360, 740, 16), (320, 640, 16), (390, 844, 32)], ids=str
 )
 # Whether words of ``element`` that hold ``name`` lie in the window, above the
-# button row, and are not cut before the name's end.
+# button row or in it, and are not cut before the name's end.
 IN_SIGHT = """(element, name) => {
-  const bar = document.querySelector(".family-dock").getBoundingClientRect().top;
+  const dock = document.querySelector(".family-dock");
+  const bar = dock.contains(element) ? innerHeight : dock.getBoundingClientRect().top;
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const text = walker.currentNode, from = text.data.indexOf(name);
@@ -296,4 +299,127 @@ def test_a_change_of_the_choices_is_heard_once(page, component_origin):
         "Joining for Rose: Ministry 02",
         "Se une para Rose: Coro",
     ]
+    assert not errors
+
+
+# ----- A stop on another page -----
+
+small_print = pytest.mark.parametrize(
+    "phone",
+    [(360, 740, 16), (320, 640, 16), (390, 844, 32), (320, 640, 32)],
+    ids=str,
+)
+# An element's words without those for screen readers only.
+SEEN = """(element) => {
+  const copy = element.cloneNode(true);
+  copy.querySelectorAll(".visually-hidden").forEach((hidden) => hidden.remove());
+  return copy.textContent;
+}"""
+# How much of an element a finger can reach above the button row, in pixels.
+REACH = """(element) => {
+  const box = element.getBoundingClientRect();
+  const bar = document.querySelector(".family-dock").getBoundingClientRect().top;
+  const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, bar);
+  const hit = document.elementFromPoint((box.left + box.right) / 2, (top + bottom) / 2);
+  return hit === element || element.contains(hit) ? bottom - top : 0;
+}"""
+
+
+def bar(page):
+    """Where the bar along the bottom of the window stands."""
+    return page.locator(".family-dock").bounding_box()
+
+
+@both_engines
+@small_print
+def test_a_stop_on_another_page_says_whose_it_is(page, component_origin, phone):
+    """The note is seen when Review's check moved there, never when Next or
+    Review stops on the page that is open. It says only whose page it is, goes
+    with the answer and leaves no empty strip, and nothing moves."""
+    form = household()
+    form["service"] = {
+        "talent_options": [],
+        "members": {key: {"cannot_serve": key == "5"} for key in ("3", "4", "5")},
+        "proposed_members": {},
+    }
+    errors = on_phone(page, component_origin, phone, form)
+    assert review(page)
+    page.get_by_role("button", name="Back to edit").click()
+    # Unticking brings back Clare's question, which nobody has answered.
+    page.locator('[data-step-link="member-5"]').dispatch_event("click")
+    page.locator("#service-5-cannot-serve").uncheck()
+    note = page.locator("[data-nav-error]")
+    page.get_by_role("button", name="Next", exact=True).click()
+    answer = page.locator("#member-5-ministry-card-ok")
+    expect(answer).to_be_focused()
+    assert note.evaluate("e => e.getBoundingClientRect().width") <= 1
+    row = bar(page)
+
+    page.locator("[data-step-link]").first.dispatch_event("click")
+    page.locator("[data-step-review]").dispatch_event("click")
+    expect(answer).to_be_focused()
+    painted(page)
+    assert note.evaluate(SEEN) == "Please check the “Clare Sample” page."
+    assert in_sight(note, "Clare")
+    expect(note.locator("[translate=no]")).to_have_text("Clare Sample")
+    # Heard: the question's own message, then the note, which adds to it.
+    question = "Would this person like to join a ministry?"
+    words = f"Please check “{question}” on the “Clare Sample” page."
+    expect(note).to_have_text(words)
+    message = page.locator("#member-5-ministry-card-error")
+    ask = message.inner_text().strip()
+    expect(answer).to_have_accessible_description(f"{ask} {words}")
+    # The taller bar covers neither the answer nor, but for large text, where the
+    # question alone fills what is left, the message.
+    choice = page.locator("label:has(> #member-5-ministry-card-ok)")
+    assert choice.evaluate(REACH) >= 44
+    if phone[2] == 16:
+        assert in_sight(message, ask.split(".")[0])
+    # Where a finger finds it: click() would first scroll a large choice.
+    place = answer.bounding_box()
+    page.mouse.click(place["x"] + 10, place["y"] + place["height"] / 2)
+    expect(answer).to_be_checked()
+    painted(page)
+    expect(note).to_be_hidden()
+    expect(answer).not_to_have_accessible_description(words)
+    assert same_place(answer.bounding_box(), place)
+    assert same_place(bar(page), row)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(page.locator('[data-page="member-5"]')).to_be_hidden()
+    assert not errors
+
+
+@both_engines
+def test_a_very_long_question_on_another_page_can_be_answered(page, component_origin):
+    """The parish's own, of 300 characters, on a small phone with large text: the
+    note would fill the screen if it showed the question."""
+    long = ("Which of our ministries would you like to hear about " * 6)[:299] + "?"
+    form = asking(
+        written(3, "own_1", mandatory=True, words=long), earlier={"3": "Hello"}
+    )
+    errors = on_phone(page, component_origin, (320, 640, 32), form)
+    pledge(page)
+    assert review(page)
+    page.get_by_role("button", name="Edit Our building", exact=True).click()
+    answer = page.locator("#question-3")
+    answer.fill("")
+    page.locator("[data-step-link]").last.dispatch_event("click")
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(answer).to_be_focused()
+    painted(page)
+    note = page.locator("[data-nav-error]")
+    assert note.evaluate(SEEN) == "Please check the “Our building” page."
+    expect(note).to_have_text(f"Please check “{long}” on the “Our building” page.")
+    assert in_sight(note, "Our building")
+    assert answer.evaluate(REACH) >= 44
+    tall = bar(page)
+    page.keyboard.type("All of them")
+    expect(answer).to_have_value("All of them")
+    expect(note).to_be_hidden()
+    painted(page)
+    assert bar(page)["height"] < tall["height"]
+    assert answer.evaluate(REACH) >= 44
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(page.locator('[data-page="own_1"]')).to_be_hidden()
     assert not errors

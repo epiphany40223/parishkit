@@ -616,8 +616,8 @@ but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
 with its label and its message above the sticky navigation. Each problem is reported once: a
 question with its own visible error line (the red outline and message under it)
-gets no second notice. Only a problem with no
-error line of its own, such as a page not yet gone through, gets a note
+gets no second notice, unless Review moved to its page (below). Otherwise only a
+problem with no error line of its own, such as a page not yet gone through, gets a note
 beside the navigation buttons, which also describes the focused control for
 assistive technology. When more answers on the page need the Family than the
 focused one, a screen reader also hears how many ("2 more answers on this page
@@ -655,9 +655,16 @@ checks every page and, if an answer is missing, opens that page and focuses the
 question, so the response cannot be completed until all steps are done.
 Because Review may change pages, its note always names the question and its
 page ("Please check “First name” on the “Alex Sample” page."), then any count
-of more answers, and describes the focused control; under the one-notice rule
-it is visible only when the question has no error line of its own, and otherwise
-is for screen readers only. Browser
+of more answers, for screen readers only, and describes the focused control. All
+of it but the count is seen when the question has no error line of its own. When
+it has one, and Review moved to another page, a Member's name may be off the
+screen, so the note shows whose page it is and no more ("Please check the “Alex
+Sample” page."): a parish's own question may be longer than a phone's screen
+([#4303](https://github.com/epiphany40223/parishkit/issues/4303)). On the page
+that was open already, the one-notice rule keeps such a note for screen readers
+only. Once an answer changes it is gone for everyone; the button row is then as
+low as before, and the page keeps what height it needs for the answers to stay
+where they are. Browser
 Back/Forward move between pages. Every page shows the
 Family's name (for example "The Squyres Family") so the Family can confirm the
 right household is open, in one quiet context line with the step ("The
@@ -1387,8 +1394,8 @@ and Next and Review stop on it, so it is never silently left out: the line
 then says what to do, with the error look ("Choose “*name* has passed away”
 to confirm, or choose Lives in this household."), and the button takes focus.
 The line is that stop's one visible notice
-([#295](https://github.com/epiphany40223/parishkit/issues/295)); Review's
-note naming the question and its page is for screen readers.
+([#295](https://github.com/epiphany40223/parishkit/issues/295)), beside Review's
+note where it [moved to this page](#form-state-and-navigation).
 
 Beside the card, the line and button sit in room reserved for every wording
 the line can show, the stop's included, so showing, changing or dropping
