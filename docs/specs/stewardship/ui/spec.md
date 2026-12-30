@@ -1140,7 +1140,9 @@ reaches them.
 - The parish's logo and any image in the parish's own content were drawn
   for light pages and emails. In dark, a light plate sits behind their
   transparent parts, as behind the Admin shell's logo, and adds no size.
-- A printed Family page is light.
+- A printed Family page is light, and
+  [whole](../../ui-conventions/spec.md#pages-and-navigation) (UI-R-026).
+  Review's closed details are printed open.
 
 ## Weight of Family pages
 

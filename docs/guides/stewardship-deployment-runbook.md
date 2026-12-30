@@ -2672,8 +2672,10 @@ aside can be another release's), because the running `caddy` has
 step 6's rule to recreate
 `caddy` when its loaded Caddyfile differs from the host file;
 step 4 is not repeated. A grant the new release added is refused as
-excessive by the previous release's services, so it needs the database
-restore below. A deployment field the new release added makes the previous
+excessive by the previous release's services. If it came without a
+migration, see [the way to take it back](#when-a-release-added-only-rights);
+otherwise the database restore below is needed. A deployment field the new
+release added makes the previous
 release's `retarget-image` refuse the provisioning record the new release
 wrote, and a deployment YAML that names that field is refused before the
 record is read, by this rollback and by the database restore alike; the
@@ -2714,6 +2716,94 @@ section's database restore plus a retarget to the expand release (backup
 runbook,
 [Rolling back the contract release](stewardship-backup-runbook.md#rolling-back-the-contract-release)).
 
+### When a release added only rights
+
+A release can let a database login read or write one more column, without a
+migration. The release before refuses a right that it does not know, so the
+[scripted rollback](#scripted-rollback) says "rollback is not possible". You
+can take such a right back by hand. That loses no answer; a restore does.
+*Tested on a database, not yet needed on a server.*
+
+**If the update failed, first repeat it.** That loses nothing and usually works once the cause
+is gone: `sudo parishkit-stewardship-update --resume` on a server with the
+updater, else the same upgrade command with `STEWARDSHIP_SCHEMA_CHANGE=1`. If
+that fails too, do steps 1 to 3 before any rollback.
+
+1. **Make sure that nothing else changes the site.** On a server with the
+   updater, do step 1 of [its numbered steps](#on-a-server-with-the-updater).
+   On every server, `docker ps` must show no container with `-upgrade-`,
+   `-rollback-` or `run` in its name. Work in a root shell (`sudo -i`).
+2. **Find the two releases.**
+   [Which release to go back to](#which-release-to-go-back-to) gives
+   `NEW_DIGEST` and `PREVIOUS_DIGEST`. For each, this prints its version:
+
+   ```sh
+   docker run --rm --pull never --network none IMAGE@sha256:DIGEST --version
+   ```
+
+3. **See what the new release added,** on any computer with `git`. Put the two
+   versions in place of `OLD` and `NEW`:
+
+   ```sh
+   git clone https://github.com/epiphany40223/parishkit.git
+   cd parishkit
+   git diff --stat stewardship-vOLD stewardship-vNEW -- 'src/parishkit/stewardship/*migrations/*'
+   git diff -U0 stewardship-vOLD stewardship-vNEW -- tests/stewardship/fixtures/runtime-grants.txt
+   ```
+
+   The first `git diff` must print nothing: a file there is a migration, so
+   stop. In the second, look at the lines that start with `+pk_` or `-pk_`:
+
+   - **None:** no right is in the way. Run the rollback as usual.
+   - **Only lines like this one,** with `+` and `column`: go on. The release
+     after v1.61.0 added this one, if no later change joined it:
+
+     ```text
+     +pk_stewardship_worker column stewardship_submission.entered_by_id SELECT
+     ```
+
+   - **Any line with `-`, `table` or `function`, or a login that isn't
+     `pk_stewardship_web`, `_worker`, `_mail_dispatch` or `_scheduler`:**
+     these steps do not fit, so stop. With
+     `function`, do not run the rollback either: its check does not see such a
+     right and lets it go on, but then the release before does not start.
+
+4. **Stop the services with those logins.** This usually takes some
+   minutes, at most half an hour. From here the site is down, and stays down if
+   a later step fails.
+
+   ```sh
+   docker compose -f COMPOSE_FILE -p PROJECT stop web worker mail-dispatch scheduler
+   docker compose -f COMPOSE_FILE -p PROJECT ps --services --status running --status restarting
+   ```
+
+   The second command must name `postgres` and none of those four. Without
+   `postgres`, take nothing back: see [Service images](#service-images-3126).
+5. **Take the rights back,** as the database's operator. The first command
+   prints `DATABASE`. The second takes back the right of the example. For
+   `+LOGIN column TABLE.COLUMN RIGHT` write
+   `REVOKE RIGHT (COLUMN) ON public.TABLE FROM LOGIN;`, one for each added line
+   and for nothing else, all between the quotes:
+
+   ```sh
+   jq -r .deployment.postgres.name RUNTIME_ROOT/config/services/web.yaml
+   docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres psql -U pk_stewardship_operator -d DATABASE -1 -v ON_ERROR_STOP=1 -c "REVOKE SELECT (entered_by_id) ON public.stewardship_submission FROM pk_stewardship_worker;"
+   ```
+
+   It must print `REVOKE` and no `ERROR`. After an error nothing was taken
+   back: correct it and run it again. Start no service by hand now.
+6. **Run the [scripted rollback](#scripted-rollback)** to `PREVIOUS_DIGEST`.
+   It must say `advisory answer: t`, and at its end
+   `all N online services healthy`. Otherwise do what its last lines say.
+7. On a server with the updater, go on with step 4 ("After a rollback") of
+   [its numbered steps](#on-a-server-with-the-updater).
+
+**When to stop.** If step 3 says so, or step 6 says "rollback is not possible"
+again, take back nothing more. In step 6, first see whether what it says about
+connection limits fits. Then repeat the update once more: it also grants the
+rights again. If it fails, restore the backup from before the update, as
+[Rollback](#rollback) and, on a server with the updater, its step 2 say.
+
 ### On a server with the updater
 
 Some servers have the updater, others don't. Look with
@@ -2725,7 +2815,8 @@ without one, Home says that automatic updates are not set up.
 
 On a server that has one of those files, use the scripts, never the manual
 steps above, which take no lock
-([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). (Only when
+([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)), but for
+[taking back an added right](#when-a-release-added-only-rights). (Only when
 `pk-restore` can't run is a restore done by hand, and the backup runbook's
 [Restore for real](stewardship-backup-runbook.md#restore-for-real) then says
 what to do about the updater first.) The
@@ -2854,7 +2945,9 @@ site for a person. It ends in one of these ways:
   - **Go back,** only if going on doesn't work: `--resume` loses nothing that
     was recorded. If the update changed the database, going back takes a
     restore, which loses every answer submitted since the update's backup
-    began. Wait until `sudo docker ps` shows no one-off container of
+    began, or, if it added only rights and no migration,
+    [taking them back](#when-a-release-added-only-rights), which
+    loses none. Wait until `sudo docker ps` shows no one-off container of
     the project (one named `PROJECT-upgrade-…` or `PROJECT-rollback-…`, or
     with `run` in its name), since one may still be working. Then follow steps 1 to 6, with the
     [scripted rollback](#scripted-rollback) at step 2.
@@ -2924,7 +3017,9 @@ site for a person. It ends in one of these ways:
    (On a site that the installer made, there is usually no checkout: the
    rollback then runs [on the server itself](#without-a-checkout).)
    Try the rollback first: it loses no answer, and refuses where only a restore
-   will do. `pk-restore run` saves
+   will do. But if the update may have added rights and no migration, first do
+   [the steps for that](#when-a-release-added-only-rights).
+   `pk-restore run` saves
    [the list of the answers it loses](stewardship-answers-after-backup.md) and
    names the file at its end.
    If one refuses, see below. If it fails later, do what its last lines say.
@@ -3485,9 +3580,13 @@ It never restores a database, and it decides which case it is in the way
 this section does: it renders the *previous* image's upgrade check and
 runs it as the advisory preflight before anything stops, and again,
 decisively, once `web` has stopped and before anything is retargeted.
-Only `t` (the schema and every runtime grant already match the previous
-image) lets it continue; on anything else it refuses and names this
-section's database-restore rollback. The first refusal, before anything
+Only `t` (the schema and every table and column right already match the
+previous image) lets it continue; on anything else it refuses and names this
+section's database-restore rollback. (If the release added rights and no
+migration, first look at [which ones](#when-a-release-added-only-rights): the
+check does not see an added right to run a function, and some can be taken
+back without a restore.)
+The first refusal, before anything
 stops, changes nothing; only the second, after `web` stopped, starts every
 online service again, since nothing was retargeted.
 `STEWARDSHIP_SCHEMA_CHANGE` is refused rather than ignored. It then runs
@@ -3566,9 +3665,10 @@ and, only if it ended well, `… all N online services healthy`.
 
 The rollback itself runs on the server, by a script that the image of the
 release you leave holds. So it can also be started there, with the same checks:
-it refuses, for one, if that release changed the schema or a grant, and then
-only a restore goes back. Only the removal of old images is left out. *Not
-tried by hand.*
+it refuses, for one, if that release changed the schema or a right to a table
+or column, and then only a restore goes back. If that release may have added
+rights and no migration, first do [the steps for that](#when-a-release-added-only-rights).
+Only the removal of old images is left out. *Not tried by hand.*
 
 Work in a root shell inside `tmux` (`sudo -i`, then `tmux`), so that a lost
 connection stops nothing: `sudo -i` and `tmux attach` bring it back. If there
@@ -3648,7 +3748,8 @@ off-site copy comes later.
 4. Run one of these, with your usual settings
    ([what `PROJECT` is](#commands-and-generated-paths)):
    - **Go back** to the release before, if the failed one changed neither the
-     schema nor a grant (the script checks, and refuses otherwise):
+     schema nor a right (the script checks, and refuses otherwise, but
+     [does not see every right](#when-a-release-added-only-rights)):
 
      ```sh
      STEWARDSHIP_WITHOUT_INTERNET=1 \
@@ -3683,9 +3784,12 @@ off-site copy comes later.
 If it refuses:
 
 - **"rollback is not possible":** neither the release nor the database was
-  changed. Go on to the failed release instead. If that fails too, only a database restore is left, and it
-  needs the internet: leave the maintenance page up until the connection is
-  back, or until the server has another one, such as a phone's.
+  changed. Go on to the failed release instead. If that fails too, and that
+  release added rights and no migration,
+  [take them back](#when-a-release-added-only-rights), with the
+  command above for its rollback. Otherwise only a database restore is left,
+  and it needs the internet: leave the maintenance page up until the
+  connection is back, or until the server has another one, such as a phone's.
 - **"Web runs":** the site is not down, so nothing was changed. If visitors
   see only errors although `web` runs, because it started but never became
   healthy, stop it, then run the command again. Never stop a `web` that

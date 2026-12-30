@@ -462,4 +462,20 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 #information-item dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); margin: 0 0 var(--s3); }
 #information-item dt { color: var(--text-muted); }
 #information-item dd { margin: 0; overflow-wrap: anywhere; }
-@media print { .review-wizard-nav { display: none; } }
+
+/* ---- Print (UI-R-026) --------------------------------------------------- */
+
+/* Everything a Family wrote, not its first two lines, and every Ministry.
+   The Stage menu goes back into the flow, without its sizer: on paper
+   Chromium stretched the menu over the page's title. */
+@media print {
+  .review-wizard-nav, .review-table .cell-more { display: none; }
+  .review-table .value-clamp { display: block; overflow: visible; }
+  /* A long value has the card's whole width, or it would print as a column
+     of a few words a line, pages long. */
+  .data-table.review-table > tbody > tr > .values-cell:has(.cell-more) { flex-basis: 100%; }
+  :is(.review-wizard-name, .review-wizard-id) .cell-clamp { overflow: visible; white-space: normal; }
+  .by-ministry-scroll { max-height: none; overflow: visible; }
+  .worklist-filters .menu-sizer { display: none; }
+  .page .worklist-filters > div:has(> .menu-sizer) > select { position: static; }
+}

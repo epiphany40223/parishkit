@@ -7,7 +7,6 @@ endpoint is a route here, whose answer each test changes.
 """
 
 import re
-import zlib
 from datetime import timedelta
 
 import pytest
@@ -15,6 +14,7 @@ import pytest
 from .conftest import NOW, PAGE_USER
 from .in_place_components import BACKGROUND, BACKGROUND_LATER
 from .live_status_components import CHANGE_RUNNING
+from .paper import printed
 from .review_worklist_components import ACCEPTED
 from .review_worklist_components import PATH as WORKLIST
 from .setup_signout_components import COLLECTING
@@ -68,52 +68,6 @@ TOTAL = "[data-background-total]"
 # Every form token on the page, once each.
 TOKENS = """() => [...new Set([...document.querySelectorAll(
   'input[name=csrfmiddlewaretoken]')].map((input) => input.value))]"""
-
-
-def printed(pdf):
-    """The letters on the sheets of Chromium's ``pdf``, without its spaces.
-
-    Each font's /ToUnicode table says which letters its glyph numbers draw.
-    """
-    objects = {}
-    for number, body in re.findall(rb"(\d+) 0 obj(.*?)endobj", pdf, re.S):
-        head, _, data = body.partition(b"stream")
-        if b"FlateDecode" in head and data:
-            data = zlib.decompressobj().decompress(data.lstrip(b"\r\n"))
-        objects[int(number)] = (head, data)
-    fonts = {}
-    for head, _ in list(objects.values()):
-        for name, number in re.findall(rb"/(F\d+) (\d+) 0 R", head):
-            table = re.search(rb"/ToUnicode (\d+) 0 R", objects[int(number)][0])
-            letters = {}
-            source = objects[int(table[1])][1] if table else b""
-            for part in re.findall(rb"beginbfchar(.*?)endbfchar", source, re.S):
-                for code, text in re.findall(rb"<(\w+)>\s*<(\w+)>", part):
-                    letters[int(code, 16)] = bytes.fromhex(text.decode()).decode(
-                        "utf-16-be"
-                    )
-            for part in re.findall(rb"beginbfrange(.*?)endbfrange", source, re.S):
-                row = rb"<(\w+)>\s*<(\w+)>\s*<(\w+)>"
-                for first, last, text in re.findall(row, part):
-                    for step in range(int(last, 16) - int(first, 16) + 1):
-                        letters[int(first, 16) + step] = chr(int(text, 16) + step)
-            wide = b"/Type0" in objects[int(number)][0]
-            fonts[name] = (4 if wide else 2, letters)
-    out = []
-    for head, data in objects.values():
-        if b"/Font" in head or not re.search(rb"\bT[jJ]\b", data):
-            continue
-        size, letters = 4, {}
-        for font, code in re.findall(rb"/(F\d+) [\d.]+ Tf|<([0-9A-Fa-f]+)>", data):
-            if font:
-                size, letters = fonts[font]
-                continue
-            text = code.decode()
-            out += [
-                letters.get(int(text[at : at + size], 16), "")
-                for at in range(0, len(text), size)
-            ]
-    return re.sub(r"\s", "", "".join(out))
 
 
 def signed_in(user=PAGE_USER, minutes=0, token="b" * 64):

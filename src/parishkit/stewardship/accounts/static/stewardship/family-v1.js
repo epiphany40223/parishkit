@@ -410,8 +410,8 @@
     // it, so those stay as they are.
     const pages = "a[href]:not([href^='mailto:' i]):not([href^='tel:' i]):not([href^='#'])";
     element.querySelectorAll(pages).forEach((link) => {
-      const target = new URL(link.href, window.location.href);
-      if (target.origin === window.location.origin &&
+      const target = new URL(link.href, location.href);
+      if (target.origin === location.origin &&
           /^\/(family|access)(\/|$)/.test(target.pathname)) return;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
@@ -451,7 +451,7 @@
   function calendarDate(value) {
     // A calendar date in the parish date format (date-format-v1.js), as
     // everywhere else on these pages; the raw ISO value only as a fallback.
-    return window.ParishDates ? window.ParishDates.date(value) : value;
+    return window.ParishDates ? ParishDates.date(value) : value;
   }
   function tipLabel(text, id, tip, parent) {
     // A label with an "i" help button beside it: the shared ParishKit
@@ -771,7 +771,7 @@
     // heading: focusing alone would scroll the heading to the top and hide
     // everything above it. The first heading it focuses also says the
     // standing notices above it, once (hearNotices).
-    window.scrollTo(0, 0);
+    scrollTo(0, 0);
     hearNotices(element);
     element?.focus({preventScroll: true});
   }
@@ -960,7 +960,7 @@
     if (!form.last_submitted_display) return null;
     const at = new Date(form.last_submitted_at || "");
     const when = window.ParishDates && !Number.isNaN(at.getTime()) ?
-      window.ParishDates.instant(at) : form.last_submitted_display;
+      ParishDates.instant(at) : form.last_submitted_display;
     return familyNotice("info", "You last submitted your renewal on " + when +
       ". You can review, change and submit again as many times as you like; " +
       "your most recent submission is the one we use.", parent,
@@ -1315,7 +1315,7 @@
     renames.set(member.id, () => {
       const focused = document.activeElement, top = focused?.getBoundingClientRect().top;
       paint({quiet: true});
-      if (top !== undefined) window.scrollBy(0, focused.getBoundingClientRect().top - top);
+      if (top !== undefined) scrollBy(0, focused.getBoundingClientRect().top - top);
     });
     // Next and Review stop on an answer chosen but not confirmed.
     fields.push(() => {
@@ -1621,7 +1621,7 @@
         // information's card lists them only while its fields are hidden.
         if (value === "ok" || errors) draw();
         say();
-        if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+        if (anchor) scrollBy(0, anchor.getBoundingClientRect().top - top);
       } finally {
         if (closing) fitHeight();
       }
@@ -3282,7 +3282,7 @@
     } catch (error) {
       if (options.anchor) {
         root.style.minHeight = "";
-        window.scrollTo(0, 0);
+        scrollTo(0, 0);
       }
       throw error;
     }
@@ -3537,7 +3537,7 @@
     if (!anchored) { targetElement?.focus(); return; }
     targetElement?.focus({preventScroll: true});
     const moved = document.getElementById(anchor) || targetElement;
-    if (moved) window.scrollBy(0, moved.getBoundingClientRect().top - anchorTop);
+    if (moved) scrollBy(0, moved.getBoundingClientRect().top - anchorTop);
     fitHeight();
   }
   function fitHeight() {
@@ -3801,20 +3801,15 @@
     }
     return [...list, ...back.map((text) => ({term: TAKEN_BACK, text}))];
   }
-  // Paper has nothing to open, so a printed Review shows the
-  // unchanged details too; the ones opened for it close again afterwards.
-  window.addEventListener("beforeprint", () => {
-    root.querySelectorAll(".review-details:not([open])").forEach((details) => {
-      details.open = true;
-      details.dataset.printing = "";
-    });
-  });
-  window.addEventListener("afterprint", () => {
-    root.querySelectorAll(".review-details[data-printing]").forEach((details) => {
-      details.open = false;
-      delete details.dataset.printing;
-    });
-  });
+  // A printed page is whole (UI-R-026): Review's unchanged details open, and each text box prints from a copy of
+  // its text, which breaks between lines at the foot of a sheet; a box is cut through a line there. Undone afterwards.
+  const print = (paper) => () => {
+    root.querySelectorAll(".typed").forEach((copy) => copy.remove());
+    if (paper) root.querySelectorAll("textarea").forEach((box) => box.after(node("div", box.value, null, {class: "textarea typed", hidden: ""})));
+    root.querySelectorAll(paper ? ".review-details:not([open])" : ".paper").forEach((row) => (row.open = row.classList.toggle("paper")));
+  };
+  onbeforeprint = print(true);
+  onafterprint = print(false);
   function reviewFacts(member, listed) {
     // A Member's facts that ``listed`` does not have, in the Member page's
     // groups and order (#2681): Name (with the four More name fields after
@@ -4365,7 +4360,7 @@
     finished = true; clear();
     cancel.submit();
   });
-  window.addEventListener("beforeunload", (event) => {
+  addEventListener("beforeunload", (event) => {
     // Also while a Submit is on its way or in doubt (#3736), when leaving
     // loses its answer, although a returning Family may have changed nothing.
     if (!finished && (submitting || uncertainSubmission || dirty())) { event.preventDefault(); event.returnValue = ""; }
@@ -4373,7 +4368,7 @@
   // Page changes scroll to the top themselves (focusTop); stop the browser
   // from restoring an older scroll position on back/forward.
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  window.addEventListener("popstate", (event) => {
+  addEventListener("popstate", (event) => {
     const key = event.state?.familyPage;
     if (!key || !form || finished || busy) return;
     const editing = Boolean(root.querySelector("[data-page]"));
@@ -4385,8 +4380,8 @@
     // The history can still name a proposed Member removed since (#4010).
     showPage(pages.some((page) => page.key === key) ? key : currentPage);
   });
-  window.addEventListener("pagehide", clear);
-  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
+  addEventListener("pagehide", clear);
+  addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
   document.addEventListener("stewardship:family-expired", (event) => {
     // The page's timer may end it while a keepalive that could have renewed
     // the session has no answer: then a sign-out ends the session (#4242). A
