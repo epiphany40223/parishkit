@@ -1138,7 +1138,11 @@ stream, as the table above says. Notes on the table:
   nothing for Staff to enter. So a Confirmed or Ignored home address change
   still shows its carried-forward address (for an Ignored one, the
   Family's), unmarked, while ParishSoft's address differs from it only in
-  the country by the census comparison. It is then a shown item like any
+  the country by the census comparison, or, where it doesn't read as a US
+  address, also in
+  [another spelling](#refresh-checks)
+  ([#4361](https://github.com/epiphany40223/parishkit/issues/4361)), so the
+  form keeps the Family's own. It is then a shown item like any
   other: left as shown it makes no change (rule 1), and another country is
   a change To review. Once ParishSoft holds any other address, one that
   gained a ZIP+4 included, the form shows that one, and asks for its country
@@ -2014,9 +2018,9 @@ only when a value was recorded and ParishSoft holds another one.
   code, ignoring the country and a ZIP+4 suffix, each read as the
   [Family form](../parishioner-portal/spec.md#family-census) reads it
   ([#3257](https://github.com/epiphany40223/parishkit/issues/3257))
-  and compared as the
-  census address compare does. A home address the Family removed is
-  confirmed once ParishSoft's is blank in every part. No read says which block is primary, so
+  and compared as the census address compare does, but by place and not by
+  spelling (the next item). A home address the Family removed is confirmed once
+  ParishSoft's is blank in every part. No read says which block is primary, so
   the refresh takes the primary fields as the home block, except when they
   hold the Family's own mailing answer and not its home answer, which shows
   the primary is the mailing block: then there is no check. A Family whose
@@ -2024,13 +2028,47 @@ only when a value was recorded and ParishSoft holds another one.
   value is unchanged (Not seen after the threshold), never Entered
   incorrectly. The mailing address stays Entered by hand (nothing confirms it). The
   Family must be active in the data, as for the email opt-out.
+- **Another spelling is the same address**
+  ([#4361](https://github.com/epiphany40223/parishkit/issues/4361)): Staff
+  often type a right address as they always write them.
+  - The two street lines are compared as one text, without periods and commas,
+    and numbers never join: "12 Oak St" with "4" on the second line is never
+    house 124.
+  - The long and short form of a word are one: street types, directions, and
+    Saint, Mount and Fort, also in the city, by one short fixed list
+    (`home_address.SAME_WORDS`, which says why each word is in it). It is the
+    street words of the
+    [Family search](../reports/spec.md#campaign-family-directory) without Suite.
+  - Apartment, Apt, Unit and "#" are one, and so is a second line that is only a
+    number ("4" or "4B"). On the first line a bare number is not, since "Highway
+    4" is a street.
+  - Any other difference is another address: a house number, an apartment or one
+    left out, a street's name or type, a city, a state (a province's short form
+    too) or a ZIP code. Accepted: "12 N St" and "12 North St" are one, though a
+    city with lettered streets can have both, and so are a lone "N" on the second
+    line and "N" after the street.
+  - **A change that only respells the old address** is compared exactly.
+    ParishSoft's old address would otherwise be the answer before anybody typed
+    it. So a Family's "Street" for "St" reaches review and is confirmed as
+    before. A change of only the country or the ZIP+4 is not such a change.
+  - Only the check, a Conflict, the words "ParishSoft already holds this
+    value" and a remembered [country](#reviewed-family-form) follow this rule. What is stored and shown is what was typed, and the
+    submit compares exactly.
+  - Nothing stored is rewritten. At the first refresh after the upgrade, quick or
+    full, an entry that was Not seen in ParishSoft only for its spelling is
+    Confirmed, and an open change that was a Conflict only for it leaves
+    Conflict.
+  - Python and SQL each have the rule (`place_key` and
+    `stewardship_refresh_address_place_v1`, forward migration 0301), and a test
+    compares them over many addresses: the database refuses a Confirmed that it
+    does not find right, and a refused check fails the whole refresh.
 - **An open home address change** is compared the same way
   ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), so an
   address Staff typed correctly before marking it never becomes a Conflict.
   ParishSoft holds the answer when they differ only in the country or a
   ZIP+4 suffix; when that suffix is all the change asks for, ParishSoft must
-  hold the same one. An old address that only gained a suffix has not
-  changed. When the primary address is evidently the mailing block, the
+  hold the same one. An old address that only gained a suffix, or that is
+  only written another way, has not changed. When the primary address is evidently the mailing block, the
   change keeps its stage and decision and its row shows what ParishSoft
   holds. Any other address is a Conflict. The Family form says a home
   address change awaits the parish only when its row is such a Conflict.

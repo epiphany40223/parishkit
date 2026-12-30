@@ -123,6 +123,9 @@ for a gender are M for Male, F for Female and U for Unspecified.
   the Home address in ParishSoft. If ParishSoft already shows the same name, it
   may have an extra space: type the whole name again, with single spaces.
 
+  An address may be written another way, such as “St.” for “Street” or “#4” for
+  “Apt 4”, unless that spelling is all the Family changed.
+
 ## When a Family takes back an entered change {#taken-back}
 
 A Family may change its mind after you type its answer into ParishSoft. Its
