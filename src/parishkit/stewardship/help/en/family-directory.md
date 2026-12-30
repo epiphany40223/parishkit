@@ -51,8 +51,9 @@ a new tab, signed in as that Family, in place of any other Family's form open
 in this browser. Your own sign-in is unaffected, so never hand over the device:
 see [When a parishioner uses it](help:phone-calls-and-paper-forms#shared-device).
 
-What you submit is marked as entered by Staff, and a notice at the top of the
-form says so. In Production it still works after the campaign closes, when
+What you submit is marked as entered by Staff. A notice at the top of the
+form says so, names the Family, and says when it last submitted, if it has. In
+Production it still works after the campaign closes, when
 Families can no longer sign in, and the answer is also marked Late.
 
 If you choose "Cancel and sign out" in the form, that tab comes back to
