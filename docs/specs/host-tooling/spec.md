@@ -602,7 +602,11 @@ for every change.
   the update. *(Proposed, #3214)* In one more the new `web` is never healthy
   and nothing is to be migrated, so the updater goes back by itself (P-7): the
   host half runs again as a rollback, and the old release ends up running
-  whole, with nothing held and the new one marked failed. The test runs as
+  whole, with nothing held and the new one marked failed. *(Proposed,
+  [#4336](https://github.com/epiphany40223/parishkit/issues/4336))* One more does
+  the same while the backup made for going back cannot be copied off-site
+  (**Without the copy**), which the progress file, the update log, the terminal,
+  the rollback's transcript and the backup log then say. The test runs as
   root, by an
   [exception to PS-R-019](../process-safety/spec.md#tests).
   - **Two releases' code** *(Proposed,
