@@ -36,7 +36,7 @@ from parishkit.stewardship.reports.census_worklist import (
 )
 from parishkit.stewardship.responses.census import address_editor
 from parishkit.stewardship.responses.census_additions import AddRefusal, parse_add
-from parishkit.stewardship.responses.census_review import edited_value
+from parishkit.stewardship.responses.census_review import InvalidEdit, edited_value
 from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS, phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
@@ -469,6 +469,19 @@ def test_an_email_editor_saved_unchanged_is_no_change(handling):
         saved = edited_value("email", typed, today=SUBMITTED.date(), handling=handling)
         assert saved == stored
     assert editor(row(field="email", submitted_value=""))["value"] == ""
+
+
+@pytest.mark.parametrize("handling", ["api", "manual"])
+def test_an_edited_email_is_stored_without_what_nobody_sees(handling):
+    """As the Family form stores it (#4365); nothing else is a blank edit."""
+
+    def edited(typed):
+        return edited_value("email", typed, today=SUBMITTED.date(), handling=handling)
+
+    for typed in ("\u200ba@example.org", "a@exam\u200bple.org", "a@example.org\u200b"):
+        assert edited(typed) == "a@example.org"
+    with pytest.raises(InvalidEdit, match="Enter the value to use"):
+        edited("\u200b")
 
 
 def test_an_added_email_shows_what_to_type():

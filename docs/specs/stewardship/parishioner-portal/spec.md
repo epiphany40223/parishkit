@@ -919,7 +919,15 @@ an address by nearly the server's rule, never a stricter one, so Next stops at o
 without an ending (`bob@gmail`) or with a misplaced dot, not Submit. One the form
 came with, left alone, still passes Next wherever the browser's own rule takes it,
 and Submit checks it
-([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). Phone input
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). An email address
+is also read as it looks: invisible format characters (Unicode Cf), such as a
+zero-width space copied from a web page, are dropped in the browser and on the
+server, and from what Staff type in **Edit**, before it is checked and stored.
+ParishSoft's own address left as the form drew it stands as it is, so it makes no
+change; an earlier answer that holds one is stored clean at the next Submit. Other
+text keeps these characters, which emoji and some scripts need, but a required name
+with nothing else in it is a blank one
+([#4365](https://github.com/epiphany40223/parishkit/issues/4365)). Phone input
 accepts international formats and stores a normalized value plus display form.
 A number is read as it looks: direction marks and other characters that nobody
 sees, which a phone's contacts put round a copied number, are dropped, and

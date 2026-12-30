@@ -1,6 +1,7 @@
 """Strict versioned login policy and explicit grant provenance, without OAuth."""
 
 import re
+import unicodedata
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
@@ -19,6 +20,21 @@ CONSUMER_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
 def invalid_policy():
     """Never put an untrusted email, field or submitted value in an exception."""
     raise ConfigError("Invalid or inconsistent login policy.")
+
+
+def without_invisible(value):
+    """A typed or pasted address without invisible format characters (#4330).
+
+    A zero-width space copied from a web page would otherwise be kept, and
+    nobody could sign in with that address, or get mail there, or see why.
+    Unicode category Cf, as users-v2.js takes out. Only addresses typed or
+    pasted use it (New user's Email field, Setup's lists of users, #4335, and a
+    Member's address on the Family form or in Edit value, #4365): addresses
+    chosen from a list must match what is stored, so ``clean_email`` leaves
+    them as they are. Other text keeps these characters, which emoji and some
+    scripts need; a Member's name only must hold something else too.
+    """
+    return "".join(char for char in value if unicodedata.category(char) != "Cf")
 
 
 def normalized_email(value):

@@ -24,9 +24,8 @@ from parishkit.stewardship.web.sender_name_field import SenderNameField
 from . import field_tips, setup_help
 from .integration_forms import MISSING_HINTS, SLACK_CHANNEL
 from .parish_views import ParishForm
-from .policy_schema import normalized_email
+from .policy_schema import normalized_email, without_invisible
 from .timezone_field import browser_default
-from .user_changes import without_invisible
 
 
 class SetupParishForm(ParishForm):
