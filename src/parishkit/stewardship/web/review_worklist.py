@@ -1070,8 +1070,17 @@ class Worklist:
     # export_actions' ``empty`` (None draws no reason line); the other
     # streams' panes pass ``table.empty``.
     export_empty: bool | None = None
+    # Whether a filter besides the Stage is set, as the stream counts its own
+    # (the shared ``applied_filters``): an empty table then blames the filters,
+    # not the Stage (UI-R-031, #4378).
+    filtered: bool = False
 
     max_bulk = MAX_BULK
+
+    @property
+    def searched(self):
+        """Whether one of those filters is the search, which every stream has."""
+        return bool(self.fields.get("search"))
 
     @property
     def pages_label(self):
@@ -1232,7 +1241,8 @@ def build(
     note, and the stream's service refuses one. ``templates`` takes the
     stream's ``filters_template``, ``editor_template``, ``add_template``,
     ``export_template`` and ``testing_template``, and its ``note_readers`` and
-    ``undo_note_readers`` (who reads a note). ``testing`` says the rows
+    ``undo_note_readers`` (who reads a note), and ``filtered``, whether a
+    filter besides the Stage is set (#4378). ``testing`` says the rows
     are the current Testing rehearsal's answers (#3151), which the table
     says; the stream's decisions work on them as on live ones.
     """

@@ -90,7 +90,9 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.responses.census_review import campaign_today
 from parishkit.stewardship.responses.financial import FREQUENCIES
+from parishkit.stewardship.responses.source_inputs import primary_addresses
 from parishkit.stewardship.schema_primitives import timezone_names
+from parishkit.stewardship.source.family_names import street
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.source.snapshot_names import snapshot_family_facts
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
@@ -287,8 +289,9 @@ def lines_digest(table, *, mail_links=False, filtered_out=False):
 class Identity:
     """Who the page is about: name (None when ParishSoft no longer has the
     Family), DUID, envelope number, Family code (None without one), whether
-    campaign email can reach it (``reach``, a ``REACH`` key), and its
-    Registration date (None without one, #3306)."""
+    campaign email can reach it (``reach``, a ``REACH`` key), its
+    Registration date (None without one, #3306), and its street ("" without
+    one, or for a reader who may not see it, #4378)."""
 
     duid: int
     name: str | None = None
@@ -300,6 +303,7 @@ class Identity:
     # (#861): its Reminders are skipped.
     reminder_workgroup: str | None = None
     registered: date | None = None
+    street: str = ""
 
     @property
     def reach_label(self):
@@ -638,7 +642,7 @@ def _audit(principal, campaign_id, family_id, outcome, *, automatic=False):
         )
 
 
-def read_identity(family, *, codes, workgroup=None):
+def read_identity(family, *, codes, workgroup=None, address=False):
     """The Family's name, envelope number, Registration date, code and reach.
 
     The first three come from the latest ParishSoft data (two
@@ -648,7 +652,10 @@ def read_identity(family, *, codes, workgroup=None):
     the caller holds the read guard's transaction. ``workgroup`` is the
     campaign's configuration values, to tell whether its Reminder WorkGroup
     holds this Family now. While a rename waits for a refresh, that is the
-    previous WorkGroup, whose name is the one shown (#1305).
+    previous WorkGroup, whose name is the one shown (#1305). ``address``
+    (the reader may see addresses, as the directory's Contact details shows
+    them) adds the street: one more read, of the same snapshot's address
+    record, made for no other reader (#4378).
     """
     workgroup_name = None
     if workgroup is not None:
@@ -660,6 +667,8 @@ def read_identity(family, *, codes, workgroup=None):
     facts = snapshot_family_facts(
         snapshot, [family.family_duid], NAME_NOT_RECORDED
     ).get(family.family_duid)
+    duid = family.family_duid
+    lines = primary_addresses(snapshot, [duid]).get(duid, {}) if address else {}
     code = None
     if codes and family.code_ciphertext:
         rings = family_runtime()
@@ -676,6 +685,7 @@ def read_identity(family, *, codes, workgroup=None):
         family.deliverability_reason,
         workgroup_name,
         facts.registered if facts else None,
+        street(lines),
     )
 
 
@@ -831,6 +841,7 @@ def timeline(request, campaign_id, family_id):
                     family,
                     codes=codes,
                     workgroup=campaign.active_configuration.values,
+                    address=allows(principal, Capability.FAMILY_DIRECTORY),
                 ),
                 records,
                 database_now(),

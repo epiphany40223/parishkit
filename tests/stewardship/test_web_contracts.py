@@ -104,6 +104,12 @@ def test_page_window_and_filters_are_bounded():
         with pytest.raises(ValueError):
             PageWindow(*values)
     assert filters(QueryDict("name=Example"), allowed={"name"}) == {"name": "Example"}
+    # Only a search loses the spaces at its ends, not those inside it (#4378).
+    typed = QueryDict("search=+O'Brien,+John%C2%A0&name=+x+")
+    assert filters(typed, allowed={"search", "name"}) == {
+        "search": "O'Brien, John",
+        "name": " x ",
+    }
     for query in ("name=one&name=two", "unexpected=one", "name=" + "x" * 201):
         with pytest.raises(ValueError):
             filters(QueryDict(query), allowed={"name"})

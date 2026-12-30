@@ -1709,6 +1709,9 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
         _, body = search(browser, route, {"stage": "all"})
         assert str(join.pk).encode() not in body and option not in body
         assert b"Nothing to review yet." in body
+        # With a search, the filters are to blame (#4378).
+        _, body = search(browser, route, {"stage": "all", "search": "Nobody"})
+        assert b"Nothing matches these filters. Search for one name only" in body
         crafted = search(browser, route, {"members": "gone"})[0]
         assert crafted.status_code == 400
         assert get(browser, detail)[0].status_code == 403

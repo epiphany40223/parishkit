@@ -123,6 +123,10 @@ the [Report emails](page:report_emails), don't come along, so write them down to
 
 In May a Family may ask what it answered. While the site is up, type its surname
 in Find a Family, at the top of the menu: its [Timeline](help:timeline) shows it.
+If the Family has left, search on [Campaign Family directory](page:family_directory)
+instead, with **Response** at Submitted, by its DUID if ParishSoft no longer has
+it.
+
 Once the site is gone, only files can tell. The campaign archive can't: it has no
 Family's name, and none of the census answers, comments, limitations or decisions.
 

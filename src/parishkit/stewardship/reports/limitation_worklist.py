@@ -18,6 +18,7 @@ from django.utils.datastructures import MultiValueDict
 from django.utils.html import format_html
 
 from parishkit.stewardship.accounts.actor_names import FORMER, address_actors
+from parishkit.stewardship.accounts.templatetags.stewardship import applied_filters
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
     Stage,
@@ -374,6 +375,7 @@ def worklist_page(
         baseline=False,
         reviewer=False,
         fields=query.limitations.form_values(),
+        filtered=bool(applied_filters(query.limitations)),
         filters_template="stewardship/limitations-worklist-filters.html",
         export_template="stewardship/limitations-worklist-export.html",
         # The view's address carries its Stage alone (To review is the plain

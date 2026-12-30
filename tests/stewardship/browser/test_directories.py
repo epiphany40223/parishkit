@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 from django.urls import reverse
 
-from .directory_components import NOT_STARTED
+from .directory_components import NOT_STARTED, TWINS
 from .waits import focused, has_attribute, has_text, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -92,6 +92,43 @@ def test_directories_are_accessible_and_keep_filters_in_post(
     assert "exact_code=abcd-efgh" in sent.value.post_data
     assert "mailing=yes" in sent.value.post_data
     assert "Private" not in sent.value.url and "abcd" not in sent.value.url
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_street_tells_families_of_one_name_apart(
+    page, component_origin, axe_source, width
+):
+    """It sits muted under each name, in the name's own cell (#4378); a long one
+    wraps there, and a Family without one has no line. The page keeps its width."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + TWINS)
+    names = page.get_by_role("rowheader", name="O'Brien, John and Mary")
+    assert names.count() == 4
+    for index, street in (
+        (0, "12 Rose Lane"),
+        (1, "4120 North Saint Bartholomew Parkway, Building 12"),
+        (2, "7 Elm"),
+    ):
+        line = names.nth(index).locator(".family-street")
+        visible(line)
+        assert line.locator("[translate=no]").inner_text() == street
+        # Drawn under the name, inside its cell, smaller than it.
+        cell = names.nth(index).bounding_box()
+        name = names.nth(index).locator("[translate=no]").first.bounding_box()
+        box = line.bounding_box()
+        assert box["y"] >= name["y"] + name["height"] - 2
+        assert box["x"] + box["width"] <= cell["x"] + cell["width"] + 1
+        size = "node => parseFloat(getComputedStyle(node).fontSize)"
+        assert line.evaluate(size) < names.nth(index).evaluate(size)
+    assert names.nth(3).locator(".family-street").count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert (
+        page.evaluate("""async () => (await axe.run(document, {
+        runOnly: {type:'tag', values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+    })).violations.map(({id,impact}) => ({id,impact}))""")
+        == []
+    )
 
 
 def test_response_filters_columns_and_inactive_families(page, component_origin):

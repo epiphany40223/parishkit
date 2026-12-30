@@ -2720,7 +2720,11 @@ name is the Family's
 surname followed by its heads of household, so same-surname Families can be
 told apart: "Smith, Anna and John" (three or more heads read "A, B and C"); a
 head whose surname differs from the Family's is shown in full ("Smith, Anna and
-John Jones"); without heads it is just the surname. The default order is
+John Jones"); without heads it is just the surname. Under the name, muted, is the
+first street line of the address that Contact details shows, so two Families of
+one name are told apart beside their codes
+([#4378](https://github.com/epiphany40223/parishkit/issues/4378)); a Family
+without one has no such line, and no file has it. The default order is
 surname, then that whole name, then DUID. Search follows
 [one rule](#finding-a-family). A Member match changes nothing in the row: it
 shows the same Family name, heads and columns as any other match, and never

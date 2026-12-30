@@ -1336,6 +1336,7 @@ def page_context(
         caption="Pledges",
         baseline=False,
         fields={"search": extra["search"], "page": str(table.number)},
+        filtered=bool(extra["search"]),
         filters_template="stewardship/pledges-filters.html",
         editor_template="stewardship/pledges-edit.html",
         export_template="stewardship/pledges-export.html",

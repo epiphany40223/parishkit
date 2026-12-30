@@ -188,6 +188,18 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert search(browser, route, stale)[0].status_code == 200
         response, body = search(browser, route, {"stage": "conflict"})
         assert response.status_code == 200 and b"Nothing is at this stage." in body
+        # A search that finds nothing blames the filters, not the Stage, and the
+        # spaces at its ends don't count, in the file too (#4378).
+        response, body = search(browser, route, {"search": "Nobody here"})
+        assert response.status_code == 200 and b"Nothing is at" not in body
+        assert b"Nothing matches these filters at these stages. Choose another" in body
+        typed = {"stage": "all", "search": f" {duid} "}
+        response, body = search(browser, route, typed)
+        assert response.status_code == 200 and body.count(cell) == 2
+        assert f'name="search" value="{duid}"'.encode() in body
+        file = {"format": "csv", "timezone": "UTC"}
+        _, body = search(browser, route + "exports/", typed | file)
+        assert len(list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))) == 3
         for invalid in (
             {"stage": "bad"},
             {"status": "bad"},

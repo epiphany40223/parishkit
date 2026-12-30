@@ -5,9 +5,8 @@ Admin pages that list Families by DUID (the chosen-Families send page, the
 surname, through ``name_rows``) name them the way the Family codes directory
 does (``family_names.family_heads_name``): the surname, then the active heads
 of household. One statement serves any number of Families. The Family
-timeline also shows a Family's envelope number, Registration date and
-ParishSoft mailing name (``snapshot_family_facts``), read from the same Family
-rows.
+timeline also shows a Family's envelope number, Registration date and ParishSoft
+mailing name (``snapshot_family_facts``), read from the same Family rows.
 
 One SQL statement reads the snapshot's state, its Family rows and their heads'
 Member rows together. Compaction marks a snapshot compacted and commits before
@@ -25,7 +24,11 @@ from django.db import connection
 
 from parishkit.parishsoft import household_order
 
-from .family_names import family_display_name, family_heads_name, family_last_name
+from .family_names import (
+    family_display_name,
+    family_heads_name,
+    family_last_name,
+)
 from .snapshot_models import SourceCurrent, SourceSnapshot
 from .source_status import NAME_NOT_RECORDED
 

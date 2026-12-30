@@ -1264,3 +1264,144 @@ def test_an_empty_worklist_says_why_once():
     assert 'class="bulk-bar"' in html
     full = drawn(paginate(rows(), {"size": "25"}, carry=[("stage", "all")]))
     assert "Showing 1–3 of 3" in full and "data-table-empty" not in full
+
+
+SEARCHED = "Search for one name only, such as the surname, or choose Clear filters."
+
+
+@pytest.mark.parametrize(
+    "stage,fields,filtered,words",
+    [
+        (
+            "all",
+            {"search": "John Smith"},
+            True,
+            f"Nothing matches these filters. {SEARCHED}",
+        ),
+        (
+            "all",
+            {"search": "", "kind": "email"},
+            True,
+            "Nothing matches these filters. Choose Clear filters to see the usual "
+            "list.",
+        ),
+        # At one Stage, the item is most often at another, so that comes first.
+        (
+            "ignored",
+            {"search": "John Smith", "kind": "join"},
+            True,
+            "Nothing matches these filters at this stage. Choose another Stage above, "
+            "search for one name only, such as the surname, or choose Clear filters.",
+        ),
+        (
+            "to_review_conflict",
+            {"search": "", "kind": "email"},
+            True,
+            "Nothing matches these filters at these stages. Choose another Stage "
+            "above, or choose Clear filters to see the usual list.",
+        ),
+        (
+            "ignored",
+            {"search": "", "kind": "any"},
+            False,
+            "Nothing is at this stage. Choose another Stage above to see more.",
+        ),
+    ],
+)
+def test_an_empty_worklist_blames_the_filters_only_when_set(
+    stage, fields, filtered, words
+):
+    """A search that finds nothing never reads as an empty Stage (#4378)."""
+    from django.template.loader import render_to_string
+
+    built = made(shown=[], fields=fields, filtered=filtered)
+    built.stage = stage
+    html = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": built, "table": paginate([], {}), "csrf_token": "x"},
+    )
+    assert f"data-table-empty>{words}</td>" in html
+
+
+def test_each_list_counts_its_own_filters():
+    """Every list says whether a filter besides its Stage is set, from its own
+    query: none at its defaults, at any Stage, and each filter alone (#4378)."""
+    from urllib.parse import urlencode
+
+    from django.http import QueryDict
+
+    from parishkit.stewardship.accounts.policy import Principal
+    from parishkit.stewardship.reports import (
+        census_worklist,
+        information_worklist,
+        limitation_worklist,
+        ministry_worklist,
+        pledge_review_views,
+    )
+    from parishkit.stewardship.reports.census_changes import CensusQuery
+
+    def census(values):
+        query = CensusQuery.parse({"stage": "ignored"} | values)
+        table = paginate([], {})
+        result = {"stage_counts": {}, "roles": STAFF}
+        return census_worklist.worklist_page(
+            result, query, table, "/", mutable=True, paging={}
+        )[0]
+
+    def information(values):
+        query = information_worklist.WorklistQuery.parse({"stage": "ignored"} | values)
+        table = paginate([], {})
+        return information_worklist.worklist_page({}, query, table, "/", mutable=True)[
+            0
+        ]
+
+    def limitations(values):
+        query = limitation_worklist.WorklistQuery.parse({"stage": "ignored"} | values)
+        table = paginate([], {})
+        return limitation_worklist.worklist_page({}, query, table, "/", mutable=True)[0]
+
+    def pledges(values):
+        sent = QueryDict(urlencode({"stage": "ignored"} | values))
+        query = pledge_review_views.PledgeQuery.parse(sent)
+        return pledge_review_views.page_context(
+            [],
+            query.stage,
+            {"paging": {}, "search": query.search},
+            STAFF,
+            mutable=True,
+            notice=None,
+        )["worklist"]
+
+    def ministry(values):
+        query = ministry_worklist.WorklistQuery.parse(
+            {"stage": "ignored", "size": "50"} | values
+        )
+        return ministry_worklist.worklist_context(
+            UUID(int=1),
+            query,
+            Principal(UUID(int=2), frozenset(STAFF)),
+            {"rows": [], "ministries": [], "metadata": {}},
+            token="",
+            mutable=True,
+            action="/",
+            # Given, so that nothing is read for them.
+            decisions={},
+            asked={},
+            families={},
+        )["worklist"]
+
+    for page, filters in (
+        (census, ({"route": "by_hand"}, {"kind": "moved"})),
+        (information, ()),
+        (limitations, ({"show": "cannot_attend"},)),
+        (pledges, ()),
+        (ministry, ({"ministry": "7"}, {"kind": "join"}, {"members": "gone"})),
+    ):
+        assert not page({}).filtered, page
+        assert not page({"search": "  "}).filtered, page
+        found = page({"search": " Smith "})
+        assert found.filtered and found.searched, page
+        assert found.fields["search"] == "Smith", page
+        for values in filters:
+            narrowed = page(values)
+            assert narrowed.filtered and not narrowed.searched, values

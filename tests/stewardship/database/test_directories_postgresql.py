@@ -109,14 +109,14 @@ def test_native_directory_code_filters_contacts_and_response(
         response, body = read(browser, route)
         assert response.status_code == 200 and harness.code.encode() in body
         assert (
-            b">Example, Member</a></th>" in body
+            b">Example, Member</span></a>" in body
             and b"Do not show this private" not in body
         )
         # The name opens the Family's timeline by its campaign record id.
         assert re.search(
             (
                 rf'<th scope="row"><a href="{route}[0-9a-f-]{{36}}/">'
-                r"Example, Member</a></th>"
+                r'<span translate="no">Example, Member</span></a>'
             ).encode(),
             body,
         )
@@ -273,6 +273,8 @@ def test_mailing_columns_merge_postal_outreach_into_the_directory(
         # the mailing columns.
         response, body = search(browser, route, {"reach": "email"})
         assert response.status_code == 200 and harness.code.encode() in body
+        # The street under the name, beside the code (#4378).
+        assert b'<span translate="no">1 Example Street</span></span></th>' in body
         assert b'<option value="email" selected>' in body
         assert b'data-locked-own="directory-reach" data-filter disabled>' in body
         assert b'aria-describedby="directory-reach-tip">' in body
@@ -614,7 +616,7 @@ def test_archived_directory_keeps_its_retained_source(response_service, google):
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             response, body = read(browser, reverse("admin:family_directory"))
         assert response.status_code == 200
-        assert b">Example, Member</a></th>" in body and b"Successor" not in body
+        assert b">Example, Member</span></a>" in body and b"Successor" not in body
 
 
 def test_directory_unavailability_and_invalid_filters_are_private(
@@ -834,7 +836,7 @@ def test_reach_preset_link_and_dashboard_readiness(live_response_service, google
     route = reverse("admin:family_directory")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = read(browser, route + "?reach=neither")
-        assert response.status_code == 200 and b">Example, Member</a></th>" in body
+        assert response.status_code == 200 and b">Example, Member</span></a>" in body
         assert b'value="neither" selected' in body
         assert b"no campaign mail can reach" not in body
         # Only Testing mode explains that codes work before go-live.
@@ -1175,8 +1177,8 @@ def test_contact_details_show_head_emails_in_one_batched_read(
     )
     name_cell, pane = row.split(b'<td class="contact-details">')
     assert re.search(
-        rf'<th scope="row"><a href="{route}[0-9a-f-]{{36}}/">Example, Member, Second '
-        rf"and Third</a></th>".encode(),
+        rf'<th scope="row"><a href="{route}[0-9a-f-]{{36}}/"><span translate="no">'
+        rf"Example, Member, Second and Third</span></a>".encode(),
         name_cell,
     )
     assert b"@" not in name_cell and b"mailto:valid@example.org" in pane

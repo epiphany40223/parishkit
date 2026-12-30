@@ -37,6 +37,7 @@ from django.utils.safestring import mark_safe
 
 from parishkit.stewardship.accounts.actor_names import actor_html, actor_names, actor_of
 from parishkit.stewardship.accounts.policy import Capability, allows
+from parishkit.stewardship.accounts.templatetags.stewardship import applied_filters
 from parishkit.stewardship.pipeline import (
     TERMS,
     Action,
@@ -1267,6 +1268,7 @@ def worklist_context(
         caption="Ministry requests to review",
         baseline=False,
         fields=fields,
+        filtered=bool(applied_filters(query, "stage,size")),
         filters_template="stewardship/ministry-worklist-filters.html",
         editor_template="stewardship/ministry-worklist-edit.html",
         add_template="stewardship/ministry-worklist-add.html",
