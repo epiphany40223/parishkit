@@ -166,6 +166,16 @@ def usages(monkeypatch, answer):
     return asked
 
 
+def let_go(health, release):
+    """End a reading that hangs, and wait for it.
+
+    Left to end by itself, it asks for the other store while the next test
+    counts what is asked (#4324).
+    """
+    release.set()
+    health._disk.probe.thread.join(10)
+
+
 def test_a_real_folder_is_measured(tmp_path):
     """Without a fake: this machine's own disk has a size."""
     paths = site(tmp_path)
@@ -226,7 +236,7 @@ def test_a_disk_that_hangs_holds_no_page(tmp_path, monkeypatch):
         assert monotonic() - began < 5
         assert len(asked) == 1
     finally:
-        release.set()
+        let_go(health, release)
 
 
 def logged(caplog):
@@ -267,7 +277,7 @@ def test_a_slow_reading_keeps_the_last_answer_for_a_minute(
         # It took too long: no error to name, and one line for all who ask.
         assert logged(caplog) == [("WARNING", "disk_space_unread", None)]
     finally:
-        release.set()
+        let_go(health, release)
 
 
 def test_each_change_of_a_reading_is_logged_once_without_a_path(
