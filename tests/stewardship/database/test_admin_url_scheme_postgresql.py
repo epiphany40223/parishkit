@@ -66,6 +66,7 @@ def test_slashless_forms_redirect_and_old_addresses_are_gone(auth_service, googl
     current = _current(auth_service.store)
     browser, _ = signed_in()
     for old, new in (
+        ("/admin", "/admin/"),
         ("/admin/system/logs?source=audit", "/admin/system/logs/?source=audit"),
         ("/admin/users/automation", "/admin/users/automation/"),
         ("/admin/mail/sent", "/admin/mail/sent/"),

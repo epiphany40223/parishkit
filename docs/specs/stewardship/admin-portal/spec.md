@@ -3111,7 +3111,10 @@ Admin URLs follow the menu, so the address says where the reader is
   own identifier, which already names their campaign.
 - **One trailing-slash rule:** every Admin page URL ends in `/`, and the other
   form redirects permanently to it (301 for GET and HEAD, 308 otherwise),
-  keeping the query string, where report filters live. The sign-in, setup
+  keeping the query string, where report filters live. That includes Home's
+  `/admin`, which people type by hand; the redirect reads no database and
+  no session ([#4330](https://github.com/epiphany40223/parishkit/issues/4330)).
+  The sign-in, setup
   wizard and maintenance pages are outside the rule and keep their current
   addresses (decision 27).
 - **Non-page routes move with their page:** a page's form actions and
