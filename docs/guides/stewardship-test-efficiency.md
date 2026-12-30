@@ -2698,8 +2698,9 @@ reads only its latest attempt), and run
 `--cache DIR` to keep the logs for a rerun). Run it from the checkout, with a
 `gh` that has `--allow-escape-sequences`. It fetches the shard logs with
 `gh`, divides out each runner's speed (its factor is the median, over its
-tests or files, of each one's seconds against its own median), and applies
-the rule of #2739 (off by more than about 30% or 15 s):
+database tests, of each one's seconds against its own median, taken in turn
+until both settle; a carrier's baseline files get the same factor), and
+applies the rule of #2739 (off by more than about 30% or 15 s):
 
 - **Database tests**, from each test's `CI_PROGRESS ... END ... elapsed=`
   seconds less each partition's first test (it pays the schema):
@@ -2770,10 +2771,11 @@ baseline parts after its database partition again.
 [#4209](#sixteen-database-jobs) refitted both kinds from only two runs, since
 older ones had the dearer teardown. The estimates came to 37,200 s instead of
 33,800, so `SELECTED_PARTITION_SECONDS` went from 750 to 830. With so few runs
-the tool finds the runners more alike than they are (each test's median lies
+the tool found the runners more alike than they are (each test's median lay
 halfway between its two times), so the projections above solve for the
-runners' speeds and the tests' times in turn until both settle. Rates below
-twice the default are left out, as a test requires.
+runners' speeds and the tests' times in turn until both settle, as the tool
+does since #4411. Rates below twice the default are left out, as a test
+requires.
 
 ### What the coverage gate does
 
