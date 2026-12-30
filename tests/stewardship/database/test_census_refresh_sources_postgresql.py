@@ -271,6 +271,75 @@ def test_an_open_change_whose_member_left_keeps_its_stage(
     assert census_row(harness, fresh(kept))["already_held"]
 
 
+def name_and_prefix(answers):
+    """The Family changes Member 3's first name and prefix."""
+    answers["members"]["3"] |= {"first_name": "Requested", "prefix": "Dr."}
+
+
+def merged_away():
+    """The data once Member 3's record was merged into another one. Member 4
+    stands for the rest of Family 1, which so stays in the data."""
+    data = ministry_source()
+    del data.members[3]
+    data.member_contactinfos.clear()
+    for roster in data.ministry_type_memberships.values():
+        roster["membership"] = []
+    data.members[4] = {**ministry_source().members[3], "memberDUID": 4}
+    return data
+
+
+def file_cells(harness, proposal):
+    """The change's cells in a download, by heading."""
+    row = census_row(harness, fresh(proposal))
+    return dict(zip(HEADINGS, export_rows({"rows": [row]}, UTC)[0], strict=True))
+
+
+@pytest.mark.parametrize("status", ["missing", "moved"])
+def test_a_member_gone_after_the_value_was_typed(response_service, status):
+    """#4428: the value was typed but not marked, and then the Member's record
+    was merged away, or moved to another Family. The row, and an Ignored one,
+    no longer say what ParishSoft holds, which nobody has read since."""
+    harness, staff, rows = answered(response_service, name_and_prefix)
+    typed, ignored = fresh(rows["prefix"]), fresh(rows["first_name"])
+    decide(harness, staff, [typed], "accept")
+    decide(harness, staff, [ignored], "ignore")
+    entry = {"salutation": "Dr.", "firstName": "Requested"}
+    held = (
+        (typed, "Dr.", "already holds this value."),
+        (ignored, "Requested", "now matches the Family's answer."),
+    )
+
+    def agree():
+        """While the Member is there, both rows say what ParishSoft holds."""
+        for proposal, value, words in held:
+            cells = file_cells(harness, proposal)
+            assert cells["ParishSoft now"] == value
+            assert cells["Stage"].endswith(f"ParishSoft {words}")
+
+    refresh(harness, member=entry)
+    agree()
+    if status == "missing":
+        snapshot, claim = prepare(merged_away())
+        promote(snapshot, claim, harness.campaign, harness.rings)
+    else:
+        # The new record holds another value, which no refresh reads.
+        refresh(harness, member={"familyDUID": 2, "salutation": "Rev."})
+    for (proposal, value, _), stage in zip(
+        held, (Stage.TO_ENTER_BY_HAND, Stage.IGNORED), strict=True
+    ):
+        assert fresh(proposal).current_value == value
+        row = census_row(harness, fresh(proposal))
+        assert (row["member_status"], row["stage"]) == (status, stage)
+        assert not row["already_held"] and not row["now_matches"]
+        cells = file_cells(harness, proposal)
+        assert cells["Member's ParishSoft status"] == "Not in ParishSoft"
+        assert cells["ParishSoft now"] == ""
+        assert "ParishSoft" not in cells["Stage"]
+    # Back in the Family, both say so again.
+    refresh(harness, member=entry)
+    agree()
+
+
 @pytest.mark.parametrize(
     "outcome,observed,words",
     [

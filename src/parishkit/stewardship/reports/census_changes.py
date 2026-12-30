@@ -1406,6 +1406,20 @@ def _standing(row):
     return {"current_available": False, "current_value": None}
 
 
+def _gone(row):
+    """Whether the row is about a Member or Family not in ParishSoft (#4428).
+
+    No refresh reads a value for one (rule 4), nor for a Member who is now in
+    another Family, so the stored one is from before they left and may not be
+    in the record that was kept. A move is the exception: that the Member is
+    gone is its value.
+    """
+    if row["entity_kind"] == "family":
+        return row["family_name"] is None
+    left = row.get("member_status") in ("missing", "moved")
+    return left and row["field"] != "moved_household"
+
+
 def shape(row, *, updates_on):
     """Word one proposal row for the page and the downloads.
 
@@ -1451,10 +1465,12 @@ def shape(row, *, updates_on):
     # entered value back until a refresh has read it since (#3281): one that
     # started after the answer, or any that found another value than the one
     # stored at the answer, which was the answer. The entered change itself
-    # keeps the value from before its mark.
+    # keeps the value from before its mark. Nor does it say anything about a
+    # Member or Family no longer there (``_gone``), whatever the change.
     takes_back = bool(row.get("taken_change") or row.get("taken_addition"))
-    fresh = not takes_back or row["refreshed_since"]
-    known = fresh or not _holds(row, row["submitted_value"])
+    gone = _gone(row)
+    fresh = not gone and (not takes_back or row["refreshed_since"])
+    known = not gone and (fresh or not _holds(row, row["submitted_value"]))
     # A value that cannot be read says nothing, on a row that shows it only to
     # compare it with the entered one.
     known = known and (read or not report)
@@ -1482,7 +1498,7 @@ def shape(row, *, updates_on):
     # value now (the change's own stored value is frozen at its mark), and
     # whether an Entered by hand change is still not seen there.
     check = row.get("check")
-    if check is not None and check.observed:
+    if check is not None and check.observed and not gone:
         shown["parishsoft_read"] = bool(check.observed.get("available"))
         shown["parishsoft_now"] = source_text(
             row["field"], check.observed.get("value"), *held

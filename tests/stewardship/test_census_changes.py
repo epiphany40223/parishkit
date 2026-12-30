@@ -872,6 +872,74 @@ def test_downloads_put_a_member_s_status_beside_who(status, words):
     ]
 
 
+HOME = {
+    "entity_kind": "family",
+    "entity_key": "7001",
+    "field": "email_opt_out",
+    "handling": "manual",
+    "baseline_available": True,
+    "baseline_value": False,
+    "submitted_value": True,
+    "current_available": True,
+    "current_value": True,
+}
+
+
+@pytest.mark.parametrize(
+    ("values", "gone"),
+    [
+        ({"member_status": "missing"}, True),
+        ({"member_status": "moved"}, True),
+        ({"member_status": "current"}, False),
+        ({"member_status": "inactive"}, False),
+        (HOME | {"family_name": None}, True),
+        (HOME, False),
+    ],
+)
+def test_a_row_not_in_parishsoft_never_says_what_parishsoft_holds(values, gone):
+    """The stored value is from before the Member or Family left (#4428)."""
+    values = {"current_value": "555-0199"} | values
+    held, ignored = (
+        shape(row(**values, decision=decision)) for decision in ("approved", "ignored")
+    )
+    assert held["already_held"] is ignored["now_matches"] is not gone
+    lines = export_rows({"rows": [held, ignored]}, UTC)
+    column = HEADINGS.index("ParishSoft now")
+    assert [line[column] == "" for line in lines] == [gone, gone]
+    assert ["ParishSoft" in line[HEADINGS.index("Stage")] for line in lines] == [
+        not gone,
+        not gone,
+    ]
+    # Nor the value that a refresh check found before.
+    observed = {"available": True, "value": values["current_value"]}
+    wrong = shape(
+        row(
+            **values | {"handling": "manual"},
+            decision="approved",
+            execution="resolved_external",
+            check=CheckState("entered_incorrectly", observed),
+        )
+    )
+    assert (wrong["parishsoft_now"] == "") is gone
+    assert wrong["parishsoft_read"] is not gone
+
+
+def test_a_move_keeps_what_parishsoft_shows_of_it():
+    """That the Member is gone is what confirms a move (#4428)."""
+    moved = shape(
+        row(
+            field="moved_household",
+            handling="manual",
+            submitted_value=True,
+            decision="approved",
+            execution="resolved_external",
+            member_status="moved",
+            check=CheckState("confirmed", {"available": True, "value": True}),
+        )
+    )
+    assert (moved["stage"], moved["parishsoft_now"]) == ("confirmed", "Yes")
+
+
 def test_downloads_word_member_duid_as_the_page_does():
     """CSV and XLSX give Member DUID right after Who: the DUID, "New Member"
     for a Member added on the form, and blank for a household change (#932)."""

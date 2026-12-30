@@ -988,11 +988,13 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     row["offers_entered"] = own_entered and any(
         icon.get("decide") == Action.ENTERED_BY_HAND for icon in icons
     )
-    # The ParishSoft now cell shows only where the value is in question.
-    row["shows_now"] = placement.stage in (
-        Stage.CONFLICT,
-        Stage.ENTERED_INCORRECTLY,
-    ) or bool(row.get("not_seen") or row.get("now_in_question"))
+    # The ParishSoft now cell shows only where the value is in question, and not
+    # as a label with nothing after it where a census row knows no value (#4428).
+    unknown = row.get("parishsoft_read") is False and not row.get("parishsoft_now")
+    row["shows_now"] = not unknown and (
+        placement.stage in (Stage.CONFLICT, Stage.ENTERED_INCORRECTLY)
+        or bool(row.get("not_seen") or row.get("now_in_question"))
+    )
     return row
 
 

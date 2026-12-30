@@ -105,6 +105,10 @@ While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
 If a row says “ParishSoft already holds this value”, there is nothing to type.
 Just mark it.
 
+A row marked “Not in ParishSoft” doesn't say what ParishSoft holds. If two records
+were merged, or the Member moved to another Family, check the record that is there
+now before you mark the row.
+
 For a Member who died, mark both Deceased and Death date. They are entered
 together.
 

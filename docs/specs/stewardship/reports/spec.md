@@ -4139,8 +4139,9 @@ living Member of its Family; blank otherwise,
 [#1752](https://github.com/epiphany40223/parishkit/issues/1752)), Member
 DUID worded as on the page (the DUID, "New Member", or blank for a
 household change), What
-changed, ParishSoft now (blank where ParishSoft's value is not known, also on
-a value the Family
+changed, ParishSoft now (blank where ParishSoft's value is not known, also for a
+Member or Family [no longer there](../review-pipeline/spec.md#baseline-refresh-re-evaluation)
+(rule 4), and on a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
 until a refresh has read ParishSoft since), Baseline ("(blank)" where the page says
