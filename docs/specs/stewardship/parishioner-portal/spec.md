@@ -1367,7 +1367,8 @@ decides this:
 - **Family information.** The same, for the home address and the parish emails
   answer. The address is compared as one
   [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
-  ignoring a ZIP+4 suffix, and by the country the form shows, which Staff may
+  ignoring a ZIP+4 suffix, but not in another spelling, which the Family is
+  asked about again, and by the country the form shows, which Staff may
   have changed
   ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)). The
   envelope number and the registration date, which a Family cannot change, are
