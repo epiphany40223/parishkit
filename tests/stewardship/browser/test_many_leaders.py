@@ -147,6 +147,7 @@ def test_the_dialog_says_that_the_address_leads_nothing(
     note = dialog.locator("#user-review-leads-none")
     visible(note)
     assert "this address leads none of this campaign's Ministries" in note.inner_text()
+    assert "choose Cancel, then Staff." in note.inner_text()
     assert "user-review-leads-none" in dialog.get_attribute("aria-describedby")
     available(dialog.get_by_role("button", name="Apply"))
     assert axe_violations(page, axe_source) == []

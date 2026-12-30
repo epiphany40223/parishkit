@@ -25,7 +25,7 @@
   {% elif kind == "no_access" %}
   <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% blocktranslate %}You signed in with Google as <strong>{{ account }}</strong>, but that address doesn't have access to the Administration portal.{% endblocktranslate %}</p></div></div>
   <p>{% translate "If the parish gave access to a different address, sign in with that one. It doesn't have to be a Gmail address, but it needs a Google Account." %}</p>
-  <p>{% translate "Need access? Ask the parish staff member who manages access to this portal." %}</p>
+  <p>{% translate "Need access? Ask the parish staff member who manages access to this portal." %} {% translate "Tell them the address above." %}</p>
   {% elif kind == "unfinished" %}
   <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Signing in with Google didn't complete. This can happen if it was cancelled, the sign-in page was open for a while, or you went back to choose an account again." %}</p></div></div>
   {% elif kind == "clock" %}

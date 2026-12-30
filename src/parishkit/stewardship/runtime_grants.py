@@ -1010,6 +1010,12 @@ CLOSURE_COLUMNS = {
         "stewardship_responses",
         "0013_information_limitation_review",
     ),
+    # Who entered a Family's answers (0065, #529), which the general worker
+    # reads for the directory file's Entered by Staff column (#4326).
+    ("stewardship_submission", "entered_by_id"): (
+        "stewardship_responses",
+        "0003_staff_entered",
+    ),
 }
 
 

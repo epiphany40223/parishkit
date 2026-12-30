@@ -548,8 +548,9 @@ card with the same words, status 404 and no redirect
 ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). Scanners ask
 for many such addresses, so the page reads no database, parish setting or
 session, and its header is neutral. Static assets, images, hosted files, health
-probes, `/admin` without its slash and every script's request keep the plain
-not-found response.
+probes and every script's request keep the plain not-found response. `/admin`
+without its slash redirects to Home, like
+[every Admin page](../admin-portal/spec.md#url-scheme).
 
 Dragging is only a pointer convenience. Every drag has a single-pointer,
 keyboard-operable equivalent that does the same thing, such as a **Move…**

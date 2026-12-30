@@ -206,6 +206,7 @@ urlpatterns = [
     path("admin/oauth/start", authentication.login, name="google_login"),
     path("", include((public_patterns, "public"))),
     path("family/", include((family_patterns, "family"))),
+    admin_slashless.home,
     path("admin/", include((admin_patterns, "admin"))),
     path("", include((internal_patterns, "internal"))),
 ]

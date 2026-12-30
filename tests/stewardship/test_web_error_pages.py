@@ -857,11 +857,10 @@ def test_typed_not_found_keeps_its_own_title():
         "/health/missing",
         "/metrics",
         "/status/",
-        "/admin",
     ],
 )
 def test_non_portal_not_found_stays_plain(client, path):
-    """Assets, files, probes and "/admin" keep the plain normalized 404."""
+    """Assets, files and probes keep the plain normalized 404."""
     response = client.get(path, **PAGE)
     assert response.status_code == 404
     assert response.content == b"Not Found\n"
@@ -905,6 +904,20 @@ def test_a_persons_stray_address_is_the_family_card_and_reads_nothing(client, pa
     assert "Parish campaign" in body and "/admin/" not in body
     assert not response.cookies and response["X-Frame-Options"] == "DENY"
     assert response.content == client.get("/another", **PAGE).content
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize("headers", [PAGE, JSON, {}])
+def test_the_portals_address_without_its_slash_opens_home(client, headers):
+    """#4330: "/admin", typed by hand, redirects to Home through the whole
+    middleware, signed out or with cookies, and reads nothing."""
+    client.cookies["pk_family"] = client.cookies["pk_admin"] = "x" * 32
+    for method in (client.get, client.head):
+        response = method("/admin", **headers)
+        assert response.status_code == 301
+        assert response["Location"] == "/admin/"
+        assert not response.cookies and response["Cache-Control"] == "no-store"
+    assert client.get("/admin?a=1", **headers)["Location"] == "/admin/?a=1"
 
 
 @pytest.mark.usefixtures("no_reads")
