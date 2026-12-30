@@ -761,6 +761,26 @@ def test_an_email_whose_family_answered_says_that_it_was_not_sent_again(
     assert "The Family has already responded" in words(page)
 
 
+def test_the_second_answer_about_an_email_says_that_it_was_not_recorded(send):
+    """Two Administrators settle the same email: the second is told, also for a
+    note, which is not called an answer (#4296)."""
+    seen = send.unsure.version
+    send.settle()
+    for action, lost in (
+        ("accept", "your answer was not recorded"),
+        ("note", "your note was not saved"),
+    ):
+        assert_email_page_refusal(
+            answered(send, send.unsure, action, seen),
+            send.unsure,
+            f"Somebody already answered this, or the email changed, so {lost}. Open "
+            "the email again to see how it stands.",
+            "stale_page",
+        )
+    send.unsure.refresh_from_db()
+    assert send.unsure.state == "permanent_failure"
+
+
 def test_send_it_again_is_never_refused_for_a_change(send):
     """The unsure email holds the change, so answering Yes to "Send it again?" is
     one way to let the change go; a failed one names that email (#4122)."""

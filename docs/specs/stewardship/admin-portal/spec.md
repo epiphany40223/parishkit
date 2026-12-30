@@ -12081,6 +12081,11 @@ which stays for an Administrator who lost access: it says that the email can't b
 sent again right now, that nothing was sent, and to open the email again, with the
 link, to see why ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
 
+An answer about an email that somebody else settled first, or that changed, is
+refused as out of date (409, `stale_version` with the reason `stale_page`): it says
+that the answer was not recorded, or the note not saved, with the same link
+([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+
 From `later_reminder` on they apply only to the send-again answers.
 `later_reminder` is read before `send_stopped`, since Send to the rest, which the
 stop's words name, leaves that Family out.
