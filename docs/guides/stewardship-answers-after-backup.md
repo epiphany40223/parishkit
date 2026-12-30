@@ -140,7 +140,14 @@ codes sent again: ask the Administrators and Staff to do it again.
 
 ## After the restore
 
-The office does this, once an Administrator has released the Restore review.
+**First look whether the campaign is still live.** If an Administrator pressed
+**Confirm Production** after the backup began, that is lost too: the site is in
+Testing again, and its emails would go to the Testing recipient instead of the
+Families. Once an Administrator has released the Restore review, open
+**Campaign setup**, then **Go live**. If the campaign isn't scheduled or active
+there, go live again before its first email is due.
+
+Then the office does this.
 First ask Staff which of these answers they entered themselves, from a paper form
 or a phone call: the list doesn't say.
 
