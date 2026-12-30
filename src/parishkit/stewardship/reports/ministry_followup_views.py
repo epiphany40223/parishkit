@@ -62,6 +62,7 @@ from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
     DECISION_FIELDS,
     WORDS,
+    Recorded,
     read_decision,
     record,
     undo_body,
@@ -852,11 +853,18 @@ def _page_response(
     except (*SAFE_FAILURES, StorageInvariantError):
         # Ministry requests itself answers an outage with the Admin report
         # 503 page, as the summary page it replaced did (#1133); a request
-        # page keeps its own, which offers to reload that request.
-        if request_id is None:
+        # page keeps its own, which offers to reload that request. After a
+        # decision (``notice``) the worklist answers with its own page too, as
+        # Census changes and Pledges do: the dialog's script takes the report
+        # page's JSON for a refusal, and the decision may be recorded (#4299).
+        if request_id is None and notice is None:
             return report_unavailable()
         return _error(request, campaign_id, request_id=request_id, status=503)
     except ValueError:
+        # The view is read and the page shaped after the decision: once it
+        # stands, the 400 page's "This was not done" would be untrue (#4299).
+        if isinstance(notice, Recorded):
+            return _error(request, campaign_id, status=503)
         return _error(
             request, campaign_id, request_id=request_id, link=request.method == "GET"
         )

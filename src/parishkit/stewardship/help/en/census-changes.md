@@ -231,9 +231,10 @@ enter these changes [by hand](help:census-changes#enter).
 
 ## Undo a mark {#undo}
 
-No mark is final. To undo one, choose the row's filled button again
-(Entered, if two are filled) and say why. This works at Entered by hand,
-Entered incorrectly, Confirmed and Updated in ParishSoft.
+No mark is final. The row has left the Stage you were on, so set **Stage** to
+[where it went](help:review-lists#undo) first. Then choose the row's filled
+button again (Entered, if two are filled) and say why. This works at Entered by
+hand, Entered incorrectly, Confirmed and Updated in ParishSoft.
 
 The change goes back to the stage before, with its decision kept: To enter by
 hand or Ready to update, or To review if nobody had decided it.

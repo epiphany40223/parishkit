@@ -1501,7 +1501,7 @@ pk-admin post --from pledges.json --form table-export --submit format=csv \
 - **Outcomes.** A decision answers with the worklist drawn again; its
   notice line is the outcome's message, read as `saved` once the decision
   stands. A row someone else changed first records nothing and says so,
-  with the outcome `none`. Posting the same drawn form again replays its
+  with the outcome `refused` (exit 1, `stale_version`). Posting the same drawn form again replays its
   request key and returns the first decision (`saved`); the same form with
   another decision is exit 1 (`stale_version`): read the page again. A
   decision the row's stage does not offer is exit 1 (`invalid`).

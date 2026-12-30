@@ -786,7 +786,7 @@ somebody the parish said no to (Administrator, 2026-12-16,
   Back to review, follow-up note or Entered by hand, on its row, in bulk, on its own
   page or with `pk-admin`. A decision from a page drawn earlier, or one that meets
   the Ignore, is refused whole, and the notice says "not recorded, this New Member is
-  Ignored."
+  Ignored." or, for several, that none was recorded, with that reason.
   A repeat of a post that was recorded before the Ignore is no new decision: it gets
   the first one's notice again and writes nothing, as after a Member left
   ParishSoft (#3836). So does one on the request's own page: it answers as the first
@@ -2893,7 +2893,9 @@ Withdraw while the page lists a change the parish added (#2041)
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
 the exact count in the dialog, whose words for Entered by hand speak of one
 item or of several
-([#3759](https://github.com/epiphany40223/parishkit/issues/3759)). Edit, Add and a New Member's Member DUID
+([#3759](https://github.com/epiphany40223/parishkit/issues/3759)). For several,
+every action's dialog says "If someone else changed one of them first, nothing is
+recorded." ([#4299](https://github.com/epiphany40223/parishkit/issues/4299)). Edit, Add and a New Member's Member DUID
 correction are one item at a time. The
 typical flow the Administrator described is a handful of Edits, then select
 all on the page and Accept; pledges work the same way.
@@ -2903,7 +2905,17 @@ all on the page and Accept; pledges work the same way.
 Every decision is checked against the item version the row showed, as
 census review and the Ministry follow-up forms already are; a row someone
 else (another reviewer, or the Family resubmitting) changed first is left as
-it is and the notice says so. Bulk decisions are all or none. A pledge's
+it is and the notice says so. Bulk decisions are all or none, and the notice of a
+refused one says first that none was recorded, with the number of rows sent, since
+naming only the changed row would read as if the others were
+([#4299](https://github.com/epiphany40223/parishkit/issues/4299)): "None of the 50
+was recorded. Smith was changed by someone else. Choose the button again for the
+others." It does not say where the changed row is, which may have left the Stage
+shown. Rows that did not change stay ticked. A row refused for a reason of its own
+may be one of those, and no longer offer the action, so that notice says to untick
+it if it is still listed. When a decision was recorded
+but its page can't be drawn, the answer is a 503 page, never a typed refusal: the
+dialog then says to reload the page and check whether it was done. A pledge's
 version also advances with every refresh check of it
 ([Financial stream](#financial-stream)), so a decision is never applied over
 a Confirmed or Conflict the reader was not shown.

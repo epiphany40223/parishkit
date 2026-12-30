@@ -1561,8 +1561,11 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
 
     from .test_ministry_review_postgresql import decide
 
-    with pytest.raises(StaleDecision):
+    with pytest.raises(StaleDecision) as stale:
         decide(harness, actor(harness, {"staff"}, ()), "accept", join, leave)
+    assert stale.value.because == (
+        "ParishSoft no longer lists this Member as active in the Family"
+    )
     # Nothing was deleted, cancelled, resolved or written.
     assert MinistryWorkflowRevision.objects.count() == 0
     assert sorted(
@@ -1638,7 +1641,8 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
     off-by-default Members choice, which lists them marked with no box or
     action, and a request page with a notice and no form. A stale single
     save answers 409 and a stale bulk decision says so in the worklist's
-    notice (#1684), naming the row for Staff; nothing is saved."""
+    notice (#1684), naming the row for Staff and the reason (#4299); nothing is
+    saved."""
     harness = setup(response_service)
     browser, _, _, _ = leader(harness, google)
     join, leave = requests()
@@ -1692,7 +1696,10 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
         assert post(browser, update, single).status_code == 409
         response, body = search(browser, route, bulk_form)
         assert response.status_code == 200
-        assert b"A chosen item: not recorded, changed by someone else." in body
+        assert (
+            b"A chosen item: not recorded, ParishSoft no longer lists this "
+            b"Member as active in the Family."
+        ) in body
         # Staff: the default queue leaves them out too; the choice lists them.
         _, body = get(clerk, route)
         assert option in body and str(join.pk).encode() not in body
@@ -1715,7 +1722,8 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
         response, body = search(clerk, route, bulk_form | {"bulk_key": str(uuid4())})
         assert response.status_code == 200
         assert (
-            "Example, Member — Food pantry: not recorded, changed by someone else."
+            "Example, Member — Food pantry: not recorded, ParishSoft no longer "
+            "lists this Member as active in the Family."
         ).encode() in body
     assert MinistryWorkflowRevision.objects.count() == 0
 

@@ -14298,9 +14298,11 @@ form is never one. One SQL function decides this
   status column, because the roster work may still be real
   ([roster entry](#roster-entry-on-ministry-requests)).
 - The server refuses a single or bulk edit of such a request, as it refuses
-  a stale one, saying so in the worklist's notice (or, on the request page,
-  with a 409), so a page read before ParishSoft changed cannot record
-  anything.
+  a stale one, saying in the worklist's notice that ParishSoft no longer lists
+  this Member as active in the Family, not that someone else changed it
+  ([#4299](https://github.com/epiphany40223/parishkit/issues/4299)), or, on the
+  request page, with a 409, so a page read before ParishSoft changed cannot
+  record anything.
 - Nothing is deleted, cancelled or resolved, and no Family code or link
   changes. The filter is worked out on every read, so when ParishSoft lists
   the Member again the request comes back as it was.

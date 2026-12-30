@@ -84,6 +84,7 @@ from parishkit.stewardship.source.source_status import source_status_label
 from parishkit.stewardship.web.presentation import duid
 from parishkit.stewardship.web.review_worklist import (
     ADD_BODY,
+    ALL_OR_NONE,
     ALREADY_HELD,
     INCORRECT_WORDS,
     NOT_SEEN,
@@ -655,10 +656,12 @@ def _bulk_words(worklist):
                 "title_one": WITHDRAW_TITLE,
                 "title_many": BULK_WITHDRAW_TITLE,
                 "body": BULK_WITHDRAW_BODY,
+                "body_many": f"{BULK_WITHDRAW_BODY} {ALL_OR_NONE}",
                 "choice": REOPEN,
             }
         elif value == Action.BACK_TO_REVIEW.value and entered:
-            choice["body"] = f"{choice['body']} {BULK_NOT_ENTERED}"
+            for words in ("body", "body_many"):
+                choice[words] = f"{choice[words]} {BULK_NOT_ENTERED}"
         elif value == Action.ACCEPT.value and withdraws:
             choice["warning"] = BULK_ACCEPT_WITHDRAWS
         kept.append(choice)

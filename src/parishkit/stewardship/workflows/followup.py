@@ -71,9 +71,14 @@ class MemberNotInSource(StaleRecordError):
     them as inactive or deceased, so nothing can be recorded for the request
     (stewardship_ministry_request_member_status_v1). The pages never offer
     one; a page read before ParishSoft changed is refused like any other
-    stale edit, and ``request_id`` names the request for a bulk dialog.
-    Nothing of the edit or batch is saved, and the request is unchanged.
+    stale edit, ``request_id`` names the request for a bulk dialog, and
+    ``because`` is what the worklist's notice says of it (#4299): no colleague
+    changed anything. Nothing of the edit or batch is saved, and the request is
+    unchanged.
     """
+
+    # True of each of them: missing, in another Family, inactive, deceased.
+    because = "ParishSoft no longer lists this Member as active in the Family"
 
     def __init__(self, request_id):
         super().__init__("A selected Ministry request's Member left ParishSoft.")

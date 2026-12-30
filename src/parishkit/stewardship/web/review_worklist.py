@@ -289,19 +289,31 @@ REOPEN = "reopen"
 # tick has none): its dialog hides the note (ui-v1.js data-note-field), and
 # the stream's service refuses one (``build``'s ``silent``).
 NO_NOTE = "no_note"
-BULK_BODY = (
-    "Each item is recorded as its own button would record it. If someone "
-    "else changed one of them first, nothing is recorded."
-)
+# What every bulk action says of several rows before it is chosen: a refused
+# one records none of them (``not_recorded``, #4299).
+ALL_OR_NONE = "If someone else changed one of them first, nothing is recorded."
+BULK_BODY = f"Each item is recorded as its own button would record it. {ALL_OR_NONE}"
 # What a bulk action says instead of ``BODIES``'s words, which are for one
 # item, when several rows are ticked (#3759). The bar's own button is no
 # toggle (its Back to review undoes several marks), so these words name each
-# row's own button.
+# row's own button. Accept and Ignore say ``BULK_BODY`` of one or several.
 BULK_MANY_BODIES = {
-    Action.ENTERED_BY_HAND: (
-        "Record that you typed them into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again on a row to undo its mark."
-    ),
+    action: f"{words} {ALL_OR_NONE}"
+    for action, words in {
+        Action.ENTERED_BY_HAND: (
+            "Record that you typed them into ParishSoft. Check ParishSoft first; "
+            "choose Entered by hand again on a row to undo its mark."
+        ),
+        Action.HANDLED: (
+            "Record that these were handled. Choose Handled again on a row to "
+            "undo its mark."
+        ),
+        Action.WITHDRAW: (
+            "The items are withdrawn: nothing is entered in ParishSoft, and they "
+            "move to History."
+        ),
+        Action.BACK_TO_REVIEW: BODIES[Action.BACK_TO_REVIEW],
+    }.items()
 }
 
 
@@ -1443,6 +1455,21 @@ class DecisionService(Protocol):
 # current state. The name leads, as in every other notice, because each
 # stream words its names to start a sentence ("The request from ...").
 STALE = "{name}: not recorded, changed by someone else."
+# The same for several rows sent together, of which none is recorded: naming
+# only the changed row would read as if the others were (#4299). What matters
+# most comes first, since a notice longer than its line is cut short.
+NONE_RECORDED = "None of the {count:,} was recorded."
+# The changed row may have left the Stage shown or still stand there, but it
+# has lost its tick either way, and the others keep theirs.
+STALE_AMONG = (
+    "{name} was changed by someone else. Choose the button again for the others."
+)
+# A row refused for its own reason has not changed itself, so where it is still
+# listed it is still ticked, and the button waits until it is not.
+REFUSED_AMONG = (
+    "{name}: {because}. Untick it if it is still listed, then choose the button "
+    "again for the others."
+)
 
 
 class Recorded(str):
@@ -1470,6 +1497,25 @@ class NotRecorded(str):
     refused = ErrorCode.STALE.value
 
 
+def not_recorded(error, count=1):
+    """The notice of a lost race (a ``StaleDecision``) on ``count`` rows sent.
+
+    A decision is recorded on all its rows or none, so with several the notice
+    says first that none was, then which row stopped it and why (#4299).
+    """
+    if count == 1:
+        name = error.name or "A chosen item"
+        if error.because:
+            return NotRecorded(f"{name}: not recorded, {error.because}.")
+        return NotRecorded(STALE.format(name=name))
+    name = error.name or "One of them"
+    if error.because:
+        why = REFUSED_AMONG.format(name=name, because=error.because)
+    else:
+        why = STALE_AMONG.format(name=name)
+    return NotRecorded(f"{NONE_RECORDED.format(count=count)} {why}")
+
+
 def record(service, principal, decision):
     """Record ``decision`` through ``service``; the notice the page shows.
 
@@ -1479,10 +1525,8 @@ def record(service, principal, decision):
     try:
         return Recorded(service.decide(principal, decision))
     except StaleDecision as error:
-        name = error.name or "A chosen item"
-        if error.because:
-            return NotRecorded(f"{name}: not recorded, {error.because}.")
-        return NotRecorded(STALE.format(name=name))
+        # Add sends no row, and is one change.
+        return not_recorded(error, max(1, len(decision.versions)))
 
 
 # A drawn form sent again with other choices after its first answer was
