@@ -557,6 +557,37 @@ def _addition_icons(row):
 ACCEPTS = frozenset({Action.ACCEPT.value, Action.EDIT.value})
 
 
+# What Accept says on a change that still holds a Reviewer's value, which an
+# undone Edit leaves (#4374). Edit takes no blank value, so the second sentence
+# is left out where the Family's answer is blank or Unknown.
+ACCEPTS_REVIEWED = "This accepts the Reviewer's value."
+ACCEPT_FAMILYS = "To accept the Family's answer, choose Edit and enter it."
+BULK_ACCEPTS_REVIEWED = (
+    "A ticked change that has a Reviewer's value is accepted with that value, "
+    "not with the Family's answer."
+)
+
+
+def _reviewed_words(row):
+    """Say on a change's Accept that it accepts the Reviewer's value (#4374).
+
+    In place. ``accepts_reviewed`` marks the row's box, so the bulk Accept says
+    it while such a row is ticked. Census alone needs this: an undone Edit is
+    gone on the other lists, and Accept on a pledge in Conflict accepts the
+    Family's answer.
+    """
+    if not row["reviewer_value"] or row["placement"].stage not in OPEN_STAGES:
+        return
+    row["accepts_reviewed"] = True
+    words = [ACCEPTS_REVIEWED]
+    if row["submitted_value"] not in (None, ""):
+        words.append(ACCEPT_FAMILYS)
+    for icon in row["icons"]:
+        accept = icon["action"] == Action.ACCEPT.value
+        if icon["active"] and not icon["undo"] and accept:
+            icon["body"] = " ".join([icon["body"], *words])
+
+
 def _accept_words(row):
     """Warn on a Family change's Accept and Edit that accepting it withdraws
     the open addition of its field (``withdraws``, #2041), in place."""
@@ -580,15 +611,18 @@ def _added_words(row, replacements):
 
     A parish-added row's own actions are worded for it (``_addition_icons``)
     and a Family change whose Accept withdraws an addition says so
-    (``_accept_words``, #2041); an ignored change the parish added another
-    in place of names that one under its stage ("Ignored. Added in its
-    place: ..."), and an addition made in place of one says so (#1710), as
-    does one whose field the Family has an open change of too.
+    (``_accept_words``, #2041), as does one whose Accept takes a kept
+    Reviewer's value (``_reviewed_words``, #4374); an ignored change the
+    parish added another in place of names that one under its stage
+    ("Ignored. Added in its place: ..."), and an addition made in place of
+    one says so (#1710), as does one whose field the Family has an open
+    change of too.
     """
     parts = [row["decision_label"]] if row["decision_label"] else []
     if row.get("added"):
         _addition_icons(row)
     else:
+        _reviewed_words(row)
         _accept_words(row)
     row["decision_label"] = " ".join(parts + added_lines(row, replacements))
 
@@ -601,7 +635,8 @@ def _bulk_words(worklist):
     while a ticked one is Entered by hand (the ``reopen`` choice). Back to
     review says what it does to a ticked entered addition, and Accept warns
     that it withdraws a ticked change's open addition, each only while the
-    page has such a row.
+    page has such a row. Accept's words on a kept Reviewer's value are always
+    there: the dialog says them only while such a row is ticked (#4374).
     """
     rows = worklist.rows
     added = [row for row in rows if row.get("added") and row.get("offers")]
@@ -623,8 +658,10 @@ def _bulk_words(worklist):
         elif value == Action.BACK_TO_REVIEW.value and entered:
             for words in ("body", "body_many"):
                 choice[words] = f"{choice[words]} {BULK_NOT_ENTERED}"
-        elif value == Action.ACCEPT.value and withdraws:
-            choice["warning"] = BULK_ACCEPT_WITHDRAWS
+        elif value == Action.ACCEPT.value:
+            choice["body_reviewed"] = BULK_ACCEPTS_REVIEWED
+            if withdraws:
+                choice["warning"] = BULK_ACCEPT_WITHDRAWS
         kept.append(choice)
     worklist.bulk = kept
 

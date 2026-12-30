@@ -67,8 +67,11 @@ the parish added is the review line Added by the parish.
 
 A review line names the action in the review lists' words, what it was about
 and who took it. A Back to review line also gives its note, the reason it was
-sent back, if you may open that list. Lines show no values, except a pledge
-Edit's Reviewer's value: the tabs and the review pages have them.
+sent back, if you may open that list. Lines show no values: the tabs and the
+review pages have them.
+
+Only a pledge Edit's line does: the Reviewer's value and the Family's answer that
+it replaced.
 
 ## See the answers {#answers}
 

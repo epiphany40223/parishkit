@@ -1598,7 +1598,11 @@ derivation), where the design leaves a choice:
   an edited pledge as shown as unchanged. Its row's Family's answer then
   shows what the response sent (the reviewer's amount), since the stream's
   item is the Family's current response; the Reviewer's value stays beside
-  it.
+  it. If the Edit is then undone, the row has the reviewer's amount alone, as the
+  Family's answer: the pledge that the Edit replaced is on its
+  [Timeline line](../reports/spec.md#timeline-review-lines), and nothing brings it
+  back by itself, since the Family has sent the newer amount since
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374)).
 - **Database.** Frozen files 0153 (census: the derived guard and the
   submission completeness check), 0154 (Ministry: the request guard, replaced
   by 0250's, and a completeness check that 0250 dropped) and 0155 (the pledge item selection), each

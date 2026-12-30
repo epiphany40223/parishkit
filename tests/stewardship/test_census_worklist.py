@@ -30,6 +30,9 @@ from parishkit.stewardship.reports.census_changes import (
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import (
+    ACCEPT_FAMILYS,
+    ACCEPTS_REVIEWED,
+    BULK_ACCEPTS_REVIEWED,
     _value,
     add_fields,
     worklist_page,
@@ -1008,6 +1011,44 @@ def test_additions_are_tied_to_the_familys_changes_of_their_field():
     )
     assert "withdraws" not in bulk["accept"]["body"]
     assert "withdraw" in bulk
+
+
+def test_accept_says_when_it_takes_the_reviewers_value():
+    """An undone Edit leaves the Reviewer's value, which Accept takes (#4374):
+    said at To review and Conflict, in that row's Accept and for its box; the
+    way to the Family's answer only where Edit can take it."""
+    edited = {"admin_value_set": True, "admin_value": phone_record("555-9999")}
+    conflict = {"execution": "conflict"}
+    worklist, html = page(
+        [
+            shaped(id="review", **edited),
+            shaped(id="conflict", **edited, **conflict),
+            shaped(id="blank", submitted_value=None, **edited),
+            shaped(id="plain"),
+            shaped(id="accepted", decision="approved", **edited),
+        ]
+    )
+    rows = {shown["id"]: shown for shown in worklist.rows}
+    says = {
+        key: {icon["action"]: icon.get("body") for icon in shown["icons"]}
+        for key, shown in rows.items()
+    }
+    whole = f"{DECIDE_BODY} {ACCEPTS_REVIEWED} {ACCEPT_FAMILYS}"
+    assert says["review"]["accept"] == says["conflict"]["accept"] == whole
+    assert says["blank"]["accept"] == f"{DECIDE_BODY} {ACCEPTS_REVIEWED}"
+    assert says["plain"]["accept"] == DECIDE_BODY
+    for shown in says.values():
+        others = [body or "" for action, body in shown.items() if action != "accept"]
+        assert not any(ACCEPTS_REVIEWED in body for body in others)
+    # The pressed Accept is the undo, whose words are its own.
+    assert ACCEPTS_REVIEWED not in says["accepted"]["accept"]
+    assert {key for key, shown in rows.items() if shown.get("accepts_reviewed")} == {
+        "review",
+        "conflict",
+        "blank",
+    }
+    assert html.count(" data-confirm-reviewed ") == 3
+    assert html.count(f'data-confirm-body-reviewed="{BULK_ACCEPTS_REVIEWED}"') == 1
 
 
 def test_the_bulk_bar_offers_withdraw_only_beside_an_addition():
