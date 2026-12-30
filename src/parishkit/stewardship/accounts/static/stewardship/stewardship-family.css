@@ -41,6 +41,10 @@ html { background: var(--surface-subtle); }
 .fam-main img { max-width: 100%; height: auto; }
 /* No paragraph ends on one lonely word where the browser can help. */
 .fam-main :is(p, li) { text-wrap: pretty; }
+/* The parish's number to call (#4388): a target of 24 px or more (UI-A-004)
+   that moves no line. Not an inline-block, after which a full stop or a comma
+   can stand alone on the next line. */
+.call-link { padding-block: .25rem; }
 
 /* The laptop environment's banner (local runs only): one full-width line,
    its icon right beside the centred words. */
@@ -109,17 +113,18 @@ html { background: var(--surface-subtle); }
 .public-page ul { padding-inline-start: var(--s5); }
 .public-page li + li { margin-top: var(--s2); }
 .public-page nav { display: flex; flex-wrap: wrap; gap: 0 var(--s5); }
-.public-page nav a { display: inline-flex; align-items: center; min-height: var(--control-h); }
 .public-page .help { margin-top: var(--s6); }
 
 /* ---- The site footer ---------------------------------------------------- */
 
 /* One quiet line of three links below the content (Stewardship's site
-   footer rule), on a 320 px phone too; each link a 44 px tall target. */
+   footer rule), on a 320 px phone too; each link a 44 px tall target, as
+   the links between the long pages are. */
 /* On a tall screen it sits at the window's foot, not under a short card. */
 .site-footer { margin-top: auto; padding: 0 var(--s1) var(--s2); font-size: var(--text-xs); }
 .site-footer ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s2); margin: 0; padding: 0; list-style: none; }
-.site-footer a { display: inline-flex; align-items: center; min-height: var(--control-h); color: var(--text-muted); }
+.public-page nav a, .site-footer a { display: inline-flex; align-items: center; min-height: var(--control-h); }
+.site-footer a { color: var(--text-muted); }
 
 /* ---- Print ------------------------------------------------------------- */
 

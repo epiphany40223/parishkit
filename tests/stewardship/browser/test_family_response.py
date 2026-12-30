@@ -1,5 +1,6 @@
 """Real Family JS under CSP, with synthetic boundary responses and no providers."""
 
+import re
 from copy import deepcopy
 from datetime import timedelta
 from uuid import uuid4
@@ -880,21 +881,23 @@ def test_a_refused_beat_ends_the_tab_at_once(page, component_origin, endpoint):
         assert len(refused) == 1
 
 
+def without_phone(route):
+    """The page as the server draws it for a parish with no phone: the words
+    that its messages take for whom to tell name no number."""
+    answer = route.fetch()
+    body, changed = re.subn(
+        r'(<template id="family-whom">)call the parish office at .*?(</template>)',
+        r"\1contact the parish office\2",
+        answer.text(),
+    )
+    assert changed == 1
+    route.fulfill(response=answer, body=body)
+
+
 def test_a_parish_without_a_phone_is_still_named_as_whom_to_contact(
     page, component_origin
 ):
     """#3317: no number, so no "call ... at" with nothing after it."""
-
-    def without_phone(route):
-        """The page as the server draws it for a parish with no phone."""
-        answer = route.fetch()
-        body = answer.text()
-        assert 'data-parish-phone="+1 (202) 555-0100"' in body
-        route.fulfill(
-            response=answer,
-            body=body.replace('data-parish-phone="+1 (202) 555-0100"', ""),
-        )
-
     page.route("**/family", without_phone)
     prepare(page, component_origin, submit=lambda route: route.abort())
     review(page)

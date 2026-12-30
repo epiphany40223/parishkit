@@ -179,6 +179,49 @@ def test_no_template_prints_a_phone_without_the_filter():
     assert offenders == []
 
 
+def drawn(source, **values):
+    """``source``, a template that may use the app's filters, rendered."""
+    return (
+        engines["django"]
+        .from_string("{% load i18n stewardship %}" + source)
+        .render(values)
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            "+12025550100",
+            '<a class="call-link" href="tel:+12025550100" translate="no">'
+            "+1\u00a0(202)\u00a0555-0100</a>",
+        ),
+        (
+            "+12025550100;ext=12",
+            '<a class="call-link" href="tel:+12025550100;ext=12" translate="no">'
+            "+1\u00a0(202)\u00a0555-0100\u00a0ext.\u00a012</a>",
+        ),
+        # Not a number, or not a whole one: the text alone, escaped.
+        ("555-0100", "555-0100"),
+        ("<b>office</b>", "&lt;b&gt;office&lt;/b&gt;"),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_a_number_in_a_translated_sentence_is_a_call_link(value, expected):
+    """#4388: only the link is markup. The sentence around it, and any other
+    value in it, is escaped as before, also when it is kept for later."""
+    sentence = (
+        "{% blocktranslate with number=value|call_link KEEP %}"
+        "Call {{ number }}, {{ who }}.{% endblocktranslate %}"
+    )
+    words = f"Call {expected}, &lt;i&gt;."
+    at_once = drawn(sentence.replace("KEEP ", ""), value=value, who="<i>")
+    kept = sentence.replace("KEEP", "asvar kept") + "{{ kept }}"
+    assert at_once == words
+    assert drawn(kept, value=value, who="<i>") == words
+
+
 def test_phone_lines_label_order_and_call_links():
     """A Member's phones for their contact details (#2398): Mobile, Home and
     Work first, then any other kind; empty ones skipped; each shown as

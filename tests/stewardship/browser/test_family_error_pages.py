@@ -21,8 +21,9 @@ from .family_error_components import FORMS, INTERNAL, NEUTRAL, PAGES
 from .keyboard import tab_to_next
 from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of
+from .test_family_phone_density import larger_text
 from .test_family_shell import LOADED_SHEETS, SHEETS
-from .waits import styled, visible
+from .waits import painted, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -75,8 +76,9 @@ def test_each_page_is_the_family_card_accessible_and_fits(
 @pytest.mark.parametrize("path", list(HEADINGS))
 def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, path):
     """The header names the parish (or says "Parish campaign" without one),
-    the notice is at #3100's level, and the page's one link is the
-    full-width sign-in button, a comfortable target at 320 px."""
+    the notice is at #3100's level, and the page's one link, besides the
+    number to call on a denial, is the full-width sign-in button, a
+    comfortable target at 320 px."""
     open_page(page, component_origin, path, 320)
     brand = page.locator("header.site-header .brand")
     expected = "Parish campaign" if path in {NEUTRAL, INTERNAL} else "Sample Parish"
@@ -87,7 +89,7 @@ def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, pa
     assert notices.get_attribute("role") == ("status" if warning else "alert")
     level = "notice-warning" if warning else "notice-danger"
     assert level in notices.get_attribute("class")
-    links = page.locator("main a")
+    links = page.locator("main a:not(.call-link)")
     assert links.count() == 1
     button = page.get_by_role("link", name="Go to the sign-in page", exact=True)
     assert button.get_attribute("href") == "/"
@@ -103,6 +105,69 @@ def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, pa
     # The line with the parish's number, on the denial alone (#4293).
     contact = page.get_by_text("call the parish office at +1 (202) 555-0100.").count()
     assert contact == (1 if path == "/family-error-denied" else 0)
+    assert page.locator("main a.call-link").count() == contact
+
+
+# Whether the page fits its width, and whether the character after the link
+# (a full stop, or the space before the next word) is on the link's last line.
+ENDS_TOGETHER = """(link) => {
+  const root = document.documentElement, next = document.createRange();
+  next.setStart(link.nextSibling, 0);
+  next.setEnd(link.nextSibling, 1);
+  const last = [...link.getClientRects()].pop(), after = next.getClientRects()[0];
+  return [root.scrollWidth <= root.clientWidth,
+    !after || (after.top < last.bottom && after.left >= last.right - 1)]; }"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size", ["100%", "200%"])
+@pytest.mark.parametrize(
+    ("path", "heading"),
+    [
+        ("/family-error-denied", "Access unavailable"),
+        ("/denied-unchecked-link", "Sign-in temporarily unavailable"),
+        ("/hosted-file-unavailable", "This file isn't available"),
+    ],
+)
+def test_the_parishs_number_starts_a_call(
+    page, component_origin, axe_source, path, heading, size, scheme
+):
+    """#4388: a link like the page's others, heard as the number, at least
+    24 px tall (UI-A-004) and clear of the button below. At every width of a
+    phone, at 320 px with twice the text size too, the words after it start on
+    the line it ends on, and nothing runs past the side."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": 320, "height": 844})
+    page.goto(component_origin + path)
+    visible(page.get_by_role("heading", name=heading, level=1, exact=True))
+    styled(page)
+    larger_text(page, size)
+    call = page.get_by_role("link", name="+1 (202) 555-0100", exact=True)
+    assert call.get_attribute("href") == "tel:+12025550100"
+    assert call.get_attribute("translate") == "no"
+    box = call.bounding_box()
+    assert box["height"] >= 24, box
+    look = (
+        "(el) => [getComputedStyle(el).color, getComputedStyle(el).textDecorationLine]"
+    )
+    plain = page.locator("main").evaluate_handle(
+        """(main) => { const link = document.createElement("a");
+          link.href = "/"; link.textContent = "x"; main.append(link); return link; }"""
+    )
+    assert call.evaluate(look) == plain.evaluate(look)
+    plain.evaluate("(link) => link.remove()")
+    button = page.locator("main .btn")
+    if button.count():
+        assert box["y"] + box["height"] <= button.bounding_box()["y"]
+    assert axe_violations(page, axe_source) == []
+    apart = []
+    for width in range(320, 440, 5):
+        page.set_viewport_size({"width": width, "height": 844})
+        painted(page)
+        fits, together = call.evaluate(ENDS_TOGETHER)
+        if not (fits and together):
+            apart.append((width, fits, together))
+    assert apart == []
 
 
 @pytest.mark.parametrize("width", [320, 1366])

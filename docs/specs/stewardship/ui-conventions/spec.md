@@ -609,6 +609,26 @@ the form's script [never arrived](../parishioner-portal/spec.md#form-state-and-n
 in a third notice with its own words on whom to call
 ([#4295](https://github.com/epiphany40223/parishkit/issues/4295)).
 
+**The parish's number is a call link.** Wherever the application's own words on a
+Family page tell somebody who is stuck to call the parish office, the number is a
+link that starts a call (`tel:`)
+([#4388](https://github.com/epiphany40223/parishkit/issues/4388)): on the
+refused-sign-in, outage and error pages, the page for a missing file, and the
+form's notices and messages.
+
+- The link is the number alone, as it is shown everywhere, so a screen reader
+  says the number. It has `translate="no"`, the look of every link, and a target
+  of at least 24 px
+  ([UI-A-004](../../ui-conventions/spec.md#accessibility)). Its spaces don't
+  break, and the full stop or comma after it stays beside it.
+- A number that can't be read as one, or has no area code, stays plain text.
+- The server draws it (the `call_link` filter). The form's script puts the
+  server's own link into its messages and builds none.
+- A tap on a phone number or an email address on the form asks nothing about
+  leaving the page: it opens another app, and the answers stay.
+- The parish's own texts are as the parish wrote them: `{{ parish_phone }}` is
+  plain text there, also under a refused code or link, and so it is in emails.
+
 ### Step bars
 
 **Rule.** A multi-step flow's segmented step bar is its quickest

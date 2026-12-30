@@ -3,6 +3,6 @@
   (#4293): family-denied.html, and family-error.html for a denial.
 
   - call_office: whether the page has the line.
-  - office_phone: the parish's number, or empty when it has none or it
+  - office_phone: the parish's number, a call link (#4388), or empty when it has none or it
     can't be read; the sentence then ends without one.
-{% endcomment %}{% if call_office %}<p>{% if office_phone %}{% blocktranslate with number=office_phone|phone %}If it keeps happening, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "If it keeps happening, call the parish office." %}{% endif %}</p>{% endif %}
+{% endcomment %}{% if call_office %}<p>{% if office_phone %}{% blocktranslate with number=office_phone|call_link %}If it keeps happening, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "If it keeps happening, call the parish office." %}{% endif %}</p>{% endif %}

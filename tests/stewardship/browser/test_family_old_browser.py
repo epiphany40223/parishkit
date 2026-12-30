@@ -150,7 +150,8 @@ def test_without_javascript_the_page_says_whom_to_call(
         expect(words).to_have_count(2)
         for line, text in enumerate(("needs JavaScript", CALL)):
             expect(words.nth(line)).to_be_visible()
-            assert text in words.nth(line).inner_text()
+            # Reads the number's unbreakable spaces (#4388) as plain ones.
+            expect(words.nth(line)).to_contain_text(text)
         expect(page.locator("#family-not-loaded")).to_be_hidden()
     finally:
         context.close()

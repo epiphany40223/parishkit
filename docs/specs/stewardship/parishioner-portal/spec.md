@@ -149,7 +149,9 @@ included
 for paused codes, and the one for an outage, end instead with "If it keeps
 happening, call the parish office at +1 (202) 555-0100.", with the parish's
 own number, or without one when it can't be read. So does the
-[Family error page](../ui/spec.md#family-error-pages) for a denial.
+[Family error page](../ui/spec.md#family-error-pages) for a denial. Here and in
+the form's messages the number is
+[a call link](../ui-conventions/spec.md#accessibility-and-client-behavior).
 
 During an outage (status `503`) the "Sign-in temporarily unavailable" page
 says what the outage stopped. A right and a wrong code or link get the same

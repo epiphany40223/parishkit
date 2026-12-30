@@ -9,6 +9,6 @@
 {% block title %}{% translate "File not available" %}{% endblock %}
 {% block content %}
   <h1>{% translate "This file isn't available" %}</h1>
-  <p>{% if parish.phone %}{% blocktranslate with number=parish.phone|phone %}The parish may have removed or replaced it. Try again in a few minutes, or call the parish office at {{ number }} if you need it.{% endblocktranslate %}{% else %}{% translate "The parish may have removed or replaced it. Try again in a few minutes, or call the parish office if you need it." %}{% endif %}</p>
+  <p>{% if parish.phone %}{% blocktranslate with number=parish.phone|call_link %}The parish may have removed or replaced it. Try again in a few minutes, or call the parish office at {{ number }} if you need it.{% endblocktranslate %}{% else %}{% translate "The parish may have removed or replaced it. Try again in a few minutes, or call the parish office if you need it." %}{% endif %}</p>
   {% if parish.website %}<p><a href="{{ parish.website }}">{{ parish.website }}</a></p>{% endif %}
 {% endblock %}

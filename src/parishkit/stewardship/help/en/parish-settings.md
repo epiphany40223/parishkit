@@ -27,6 +27,10 @@ dates, schedules and reports don't change.
 The email address given to Families for the parish isn't here. It is the
 Reply-to address under [Outgoing email addresses](help:integrations#addresses).
 
+When something stops a Family, such as an error page or a Submit that fails, the
+page asks them to call the parish office. The parish telephone there is a link
+that starts a call. In your own pages and emails it is plain text.
+
 A new parish name doesn't change a From name typed there, the campaign's
 name, or what you typed as plain words in your own pages and emails. Check those
 too. Emails already sent keep the old name.

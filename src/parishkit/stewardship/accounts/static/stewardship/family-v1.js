@@ -23,17 +23,21 @@
   const ICONS = root.dataset.icons || "";
   // In a session Open form started the reader is Staff, not the Family.
   const assisted = Boolean(session.querySelector("[data-assisted]"));
-  // The parish's phone, for a Submit that keeps failing (#3317), with
-  // no-break spaces so it stays on one line. This runs as the page loads, so
-  // it uses nothing an old browser may lack: a failure here would leave the
-  // page empty, without Try again (#466).
-  const parishPhone = (root.dataset.parishPhone || "").replace(/ /g, "\u00a0");
-  const callOffice = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
-  const tellWhom = assisted ? "tell an Administrator" : callOffice;
+  function tellWhom(notice) {
+    // Put whom to tell (#3317), which the server draws with the parish's
+    // number as a call link (#4388), in the place of "{whom}", if the
+    // notice's last line has it. A load can fail in a browser too old for
+    // the form, so nothing here is newer than what say() and node() use. A
+    // page from before the update has no template, and still needs what follows.
+    const words = notice.querySelector("p:last-child"), [before, after] = words.textContent.split("{whom}");
+    words.textContent = before;
+    if (after) words.append(document.getElementById("family-whom")?.content.cloneNode(true) || "contact the parish office", after);
+  }
   function sayFailed(text) {
     // The form did not load, or a Submit did not go through: what happened,
     // then whom to tell when trying again does not help (UI-R-025: a warning).
-    say(`${text} If it keeps happening, ${tellWhom}.`, "warning");
+    say(text + " If it keeps happening, {whom}.", "warning");
+    tellWhom(message);
   }
   function submitFailed(text) {
     sayFailed(text);
@@ -3862,19 +3866,10 @@
     // The server kept the response but not its Ministry changes (#3307), and
     // ``told`` the Administrators, unless it could not. Nothing here asks the
     // Family to submit again, which could end the same way.
-    let next;
-    if (assisted) {
-      next = (told ? "The site's Administrators have been told. " :
-        "The site's Administrators could not be told, so please tell them. ") +
-        "Make those changes in Ministry requests or, for a New Member, by opening this form again. ";
-    } else if (told) {
-      next = `The parish has been told, and you don't need to submit again. If nobody is in touch, ${callOffice}. `;
-    } else {
-      next = `The parish doesn't know yet, so please ${callOffice} and say which ministries you want to join or leave. ` +
-        "You don't need to submit again. ";
-    }
-    familyNotice("warning", "Your response was submitted, but your changes to ministries were not saved. " + next +
-      "You are now signed out.", root, {class: "family-thanks"});
+    // The words are the server's (family.html), for the reader it knows.
+    const {unsavedToldText, unsavedText} = root.dataset;
+    tellWhom(familyNotice("warning", (told ? unsavedToldText : unsavedText) ||
+      "Your changes to ministries were not saved. Please {whom}.", root, {class: "family-thanks"}));
   }
   function drawLeftOut(notes) {
     // What a Submit put onto a newer form could not keep (#3371), a line
@@ -3889,8 +3884,9 @@
       .querySelector(".notice-body");
     // What to do about it, once for all of them (#4292). One line may say that
     // somebody has died, so it never asks whether this matters.
-    lines.slice(1).concat(`If ${assisted ? "the Family wants to change" : "you want to change or ask about"} any of this, ${tellWhom}.`)
+    lines.slice(1).concat(`If ${assisted ? "the Family wants to change" : "you want to change or ask about"} any of this, {whom}.`)
       .forEach((text) => node("p", text, body));
+    tellWhom(body);
   }
   function questionWords({kind, choices}, value) {
     // An answer to a question of the parish's own, in words. An unticked box can't
@@ -4363,7 +4359,15 @@
     finished = true; clear();
     cancel.submit();
   });
+  // A tap on a phone number or an email address opens another app and leaves
+  // this page as it is, yet Chrome and Firefox announce it as leaving: no
+  // question then (#4388). Only for a second, so that really leaving still asks.
+  let tapped = -1000;
+  addEventListener("click", (event) => {
+    if (/^(tel|mailto):/.test(event.target.closest("a")?.href)) tapped = event.timeStamp;
+  });
   addEventListener("beforeunload", (event) => {
+    if (event.timeStamp - tapped < 1000) return;
     // Also while a Submit is on its way or in doubt (#3736), when leaving
     // loses its answer, although a returning Family may have changed nothing.
     if (!finished && (submitting || uncertainSubmission || dirty())) { event.preventDefault(); event.returnValue = ""; }
