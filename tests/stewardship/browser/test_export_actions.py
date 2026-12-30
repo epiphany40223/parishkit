@@ -30,6 +30,8 @@ PAGES = {
     "/campaign-comparison": "Download",
     TIMELINE: "Export this timeline",
 }
+# Rows with more than the three formats: Staff's list for typing (#4306).
+BUTTONS = {"/followup-queue": 4}
 # Read one box's computed look: [height, font size, background, text colour].
 LOOK = """node => { const s = getComputedStyle(node);
     return [node.getBoundingClientRect().height, parseFloat(s.fontSize),
@@ -50,7 +52,8 @@ def test_the_row_is_small_secondary_and_fits(
     row = page.get_by_role("group", name=PAGES[path], exact=True)
     visible(row)
     buttons = row.locator(".export-buttons button")
-    assert buttons.count() == 3
+    count = BUTTONS.get(path, 3)
+    assert buttons.count() == count
     labels = buttons.all_inner_texts()
     assert all(label.startswith("Export ") for label in labels), labels
     # Smaller than the portal's primary button (a 44px target) and in the
@@ -64,7 +67,7 @@ def test_the_row_is_small_secondary_and_fits(
         const look = [b.getBoundingClientRect().height, parseFloat(s.fontSize),
         s.backgroundColor]; b.remove(); return look; }"""
     )
-    for index in range(3):
+    for index in range(count):
         height, size, background, color = buttons.nth(index).evaluate(LOOK)
         assert 24 <= height < primary[0], (labels[index], height)
         assert size < primary[1]
@@ -74,7 +77,7 @@ def test_the_row_is_small_secondary_and_fits(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )
     if width == 1280:
-        tops = {round(buttons.nth(index).bounding_box()["y"]) for index in range(3)}
+        tops = {round(buttons.nth(i).bounding_box()["y"]) for i in range(count)}
         assert len(tops) == 1
     # Below the page's table, where it has one. Only shown tables count: a
     # table in a closed <details> (the queue's By Ministry) has no box in

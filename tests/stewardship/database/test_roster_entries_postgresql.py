@@ -722,6 +722,63 @@ def test_a_change_for_a_member_no_longer_in_parishsoft_stays_listed(
     assert MinistryRosterEntry.objects.filter(request=join, entered=True).exists()
 
 
+def test_the_list_for_typing_holds_what_staff_still_have_to_enter(
+    response_service, google, settings, monkeypatch
+):
+    """The real rows, by Ministry, less one that was marked since; the audit counts
+    the listed ones. A Ministry leader's own post is refused (#4306)."""
+    from parishkit.stewardship.reports import ministry_followup_exports as exports
+
+    settings.STEWARDSHIP_DOWNLOAD_POOL = None  # restricted_download_pool sets it
+    harness, admin, join, leave = resolved(response_service)
+    edit(harness, admin, leave, state="resolved", outcome="leave_confirmed")
+    browser, login = signed_in()
+    assert login.status_code == 302
+    made, draw = [], exports.typing_pdf
+
+    def drawing(cells, zone, **options):
+        """Note what the PDF is drawn from, then draw it."""
+        made.append((cells, options["left_out"]))
+        return draw(cells, zone, **options)
+
+    monkeypatch.setattr(exports, "typing_pdf", drawing)
+    form = {"format": "typing", "timezone": "UTC", "stage": "all"}
+
+    def contexts():
+        """Every download's audit context, oldest first."""
+        events = AuditEvent.objects.filter(event_type="ministry_followup_exported")
+        return [
+            AuditContext.objects.get(event=event).context
+            for event in events.order_by("created_at")
+        ]
+
+    with restricted_download_pool(settings):
+        response, body = search(browser, EXPORT, form)
+        assert response.status_code == 200 and body.startswith(b"%PDF-")
+        assert response["Content-Type"] == "application/pdf"
+        assert "requests-to-type-" in response["Content-Disposition"]
+        assert b'value="typing"' in get(browser, ROUTE + "?stage=to_enter_by_hand")[1]
+    (cells, left_out) = made.pop()
+    assert left_out == 0
+    assert [(line[5], line[6], line[7]) for line in cells] == [
+        ("Choir", "Leave", "Chairperson"),
+        ("Food pantry", "Join", ""),
+    ]
+    assert all(line[1] and line[2].isdigit() and line[4].isdigit() for line in cells)
+    (context,) = contexts()
+    assert (context["count"], context["ministry_duids"]) == (2, [4, 9])
+    tick(harness, admin, join, True)
+    with restricted_download_pool(settings):
+        assert search(browser, EXPORT, form)[0].status_code == 200
+    (cells, left_out) = made.pop()
+    assert [line[5] for line in cells] == ["Choir"] and left_out == 1
+    leading, *_ = leader(harness, google)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        assert search(leading, EXPORT, form)[0].status_code == 403
+        assert b'value="typing"' not in search(leading, ROUTE, {"stage": "all"})[1]
+    assert not made and contexts()[-1]["count"] == 0
+
+
 def test_a_refused_bulk_undo_leaves_a_gone_members_row_ticked(response_service, google):
     """Back to review of two entered-by-hand rows, one of whose Member ParishSoft
     dropped meanwhile: none is recorded, and the notice says to untick that row,

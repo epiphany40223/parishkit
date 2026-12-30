@@ -1070,6 +1070,11 @@ class Worklist:
     # export_actions' ``empty`` (None draws no reason line); the other
     # streams' panes pass ``table.empty``.
     export_empty: bool | None = None
+    # Ministry requests' List for typing (#4306), set by its stream: whether its
+    # reader is offered it, and the id of the line that says why it is unavailable
+    # now ("" when it isn't).
+    typing: bool = False
+    typing_off: str = ""
     # Whether a filter besides the Stage is set, as the stream counts its own
     # (the shared ``applied_filters``): an empty table then blames the filters,
     # not the Stage (UI-R-031, #4378).

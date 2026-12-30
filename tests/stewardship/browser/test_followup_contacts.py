@@ -12,8 +12,9 @@ from urllib.parse import quote
 import pytest
 from django.urls import reverse
 
+from .followup_components import ENTRY, LEADER
 from .test_table_sorting import fulfil_post_with
-from .waits import eventually, visible
+from .waits import eventually, has_attribute, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -133,4 +134,59 @@ def test_pdf_is_unavailable_above_its_limit(page, component_origin):
     assert pdf.is_disabled()
     assert pdf.get_attribute("aria-describedby") == "followup-export-pdf-limit"
     assert row.get_by_role("button", name="Export XLSX").is_enabled()
-    visible(page.get_by_text("The PDF is limited to 1,000 requests", exact=False))
+    visible(page.get_by_text("Export PDF is limited to 1,000 requests", exact=False))
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_list_for_typing_downloads_in_place(
+    page, component_origin, axe_source, width
+):
+    """At To enter by hand, Staff's extra button posts its own format with the
+    page's stage, and the queue stays (#4306). A Ministry leader has no such
+    button."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + ENTRY)
+    button = export_row(page).get_by_role(
+        "button", name="Export list for typing (PDF)", exact=True
+    )
+    visible(button)
+    assert page.locator("#followup-export-typing-none").is_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    page.route(
+        "**" + reverse("admin:ministry_followup_export"),
+        lambda route: route.fulfill(
+            body="file",
+            headers={"Content-Disposition": 'attachment; filename="to-type.pdf"'},
+        ),
+    )
+    with (
+        page.expect_request(lambda request: request.method == "POST") as sent,
+        page.expect_download() as download,
+    ):
+        button.click()
+    body = sent.value.post_data
+    assert "format=typing" in body and "stage=to_enter_by_hand" in body
+    assert download.value.suggested_filename == "to-type.pdf"
+    visible(button)
+    page.goto(component_origin + LEADER)
+    assert export_row(page).get_by_role("button", name="typing").count() == 0
+
+
+def test_the_list_for_typing_says_why_it_is_unavailable(
+    page, component_origin, axe_source
+):
+    """With requests in view but none to type, that button alone is greyed. It can
+    still have the focus, and its reason shows and describes it (UI-R-013)."""
+    page.goto(component_origin + "/followup-queue")
+    row = export_row(page)
+    button = row.get_by_role("button", name="Export list for typing (PDF)", exact=True)
+    has_attribute(button, "aria-disabled", "true")
+    has_attribute(button, "aria-describedby", "followup-export-typing-none")
+    visible(page.locator("#followup-export-typing-none"))
+    button.focus()
+    assert button.evaluate("button => button === document.activeElement")
+    assert row.get_by_role("button", name="Export PDF", exact=True).is_enabled()
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []

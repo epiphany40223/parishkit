@@ -273,6 +273,8 @@ DOWNLOAD_LABELS = {
     "xlsx": gettext_lazy("Download spreadsheet (XLSX)"),
     "pdf": gettext_lazy("Download PDF"),
 }
+# Ministry requests' extra PDF (#4306), named for what it is for.
+TYPING_LABEL = gettext_lazy("Export list for typing (PDF)")
 
 
 @register.inclusion_tag("stewardship/components/export-actions.html")
@@ -292,6 +294,8 @@ def export_actions(
     reserve=True,
     download=False,
     empty=None,
+    typing=False,
+    typing_off="",
 ):
     """One export's row of small "Export XLSX" … buttons (#1679, #1190).
 
@@ -344,6 +348,12 @@ def export_actions(
     posts) with ``aria-disabled``, so it keeps its place in the tab order,
     and described by that line, as the portal's other unavailable buttons
     with a reason are.
+
+    ``typing`` adds Ministry requests' List for typing (#4306) after the
+    formats: a PDF of its own, not another form of the same table.
+    ``typing_off`` is the id of the line that says why it can't be made now;
+    the button is then unavailable as with ``empty``, and it alone is
+    described by that line.
     """
     if not formats or len(set(formats)) != len(formats):
         raise template.TemplateSyntaxError("export_actions: name each format once.")
@@ -365,20 +375,35 @@ def export_actions(
     # #3427).
     if empty:
         describedby = " ".join(filter(None, (describedby, f"{name}-export-empty")))
+    buttons = [
+        {
+            "value": value,
+            "label": labels.get(value, value.upper()),
+            # The button's whole name when it is not "Export <label>".
+            "text": DOWNLOAD_LABELS[value] if download else "",
+            "enabled": bool(enabled) and value != disabled,
+            # Unavailable, with its reason for a keyboard or screen reader.
+            "held": bool(empty),
+            "describedby": describedby,
+        }
+        for value in ordered
+    ]
+    if typing:
+        # Its own reasons only: the row's may be of another button (Export PDF).
+        reasons = (f"{name}-export-empty" if empty else "", typing_off)
+        buttons.append(
+            {
+                "value": "typing",
+                "text": TYPING_LABEL,
+                "enabled": bool(enabled),
+                "held": bool(empty or typing_off),
+                "describedby": " ".join(filter(None, reasons)),
+            }
+        )
     return {
         "name": name,
         "label": label or _("Export"),
-        "buttons": [
-            {
-                "value": value,
-                "label": labels.get(value, value.upper()),
-                # The button's whole name when it is not "Export <label>".
-                "text": DOWNLOAD_LABELS[value] if download else "",
-                "enabled": bool(enabled) and value != disabled,
-            }
-            for value in ordered
-        ],
-        "describedby": describedby,
+        "buttons": buttons,
         "tip": " ".join(str(part) for part in (tip, tip_more) if part),
         "zone_choice": zone_choice,
         "zone_value": zone_value,

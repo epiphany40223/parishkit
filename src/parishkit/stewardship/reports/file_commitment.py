@@ -1,8 +1,8 @@
 """The commitment period in a file that people type from into ParishSoft (#4334).
 
-Ministry requests' and Pledges' XLSX and PDF say it, because every entry takes its
-dates from it and whoever types from paper has only the paper. The CSV is the table
-alone (#966).
+Ministry requests' and Pledges' XLSX and PDF say it, and so does the List for typing
+(#4306), because every entry takes its dates from it and whoever types from paper has
+only the paper. The CSV is the table alone (#966).
 """
 
 from parishkit.stewardship.campaigns.configuration import commitment_start

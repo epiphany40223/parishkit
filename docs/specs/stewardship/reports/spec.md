@@ -183,8 +183,9 @@ line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff
 type from these files, and half an amount reads as another amount. Inside the
 frame, the Family-code directory is a zebra-striped table whose heading row
 repeats on every page, with each phone number and each head's emails on its own
-line; Limitations, Memberships to renew and Answers to your questions are the
-same table. A table's column is at least as wide as its longest word or value
+line; Limitations, Memberships to renew, Answers to your questions and Ministry
+requests' [List for typing](#list-for-typing) are the same table. A table's
+column is at least as wide as its longest word or value
 (`pdf_design.Table.fitted`); where the page can't hold them all, a column whose
 need is over a third of the page gets that third, and if that isn't enough the
 widest columns give way. A Family-code file that doesn't fit so (such as one with
@@ -232,8 +233,8 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   file holds). Filters and sort read as words ("Search: none · Sort: newest").
   The note on escaped characters appears only when the file contains one. A PDF
   without this card (Pledges, Census changes, Limitations, Memberships to renew,
-  Answers to your questions, the Family-code directory and the mail merge) has it
-  under the title of each page (`pdf_design.escape_note`,
+  Answers to your questions, Ministry requests' List for typing, the Family-code
+  directory and the mail merge) has it under the title of each page (`pdf_design.escape_note`,
   [#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
   Here, and in every PDF and XLSX that has the note, it shows the codes as the
   file prints them, with one backslash.
@@ -328,7 +329,9 @@ name it: "Commitment period: January 1, 2027 – December 31, 2027", in the pari
 date format, as a row of the XLSX's "Report information" sheet and on every PDF
 page, on the line under the title, after the filters. It has no line of its own
 there, which would move the page breaks; only a line too long for the page's width, with a
-long Ministry name, takes a second one. The period is the one of the configuration
+long Ministry name, takes a second one. Ministry requests'
+[List for typing](#list-for-typing) names it in the same words after "ParishSoft
+data as of", a line that always has room for it. The period is the one of the configuration
 in force when the file is made; a campaign without one has no such row or words. The
 CSV is the table alone, and a
 [Ministry leader's file](#a-ministry-leaders-downloads) leaves it out, because a leader
@@ -3782,6 +3785,74 @@ Staff and Administrators' files are unchanged: they keep every detail to
 audit a file. A reader who is also Staff or an Administrator gets their
 full file, whatever Ministries they lead. Rejected: leaving the details out
 for every role.
+
+### List for typing
+
+After the campaign, some people type the accepted requests into ParishSoft from
+paper. Export these requests has one more PDF for them, **Export list for typing
+(PDF)** (Administrator decision, 2026-12-29,
+[#4306](https://github.com/epiphany40223/parishkit/issues/4306)): a table of only what
+typing needs (`reports/ministry_typing_list.py`), drawn as Memberships to renew's PDF is
+([file design](#file-design)). It has the page's applied filters, its address, form and
+audit record, whose count and Ministries are those of the requests listed.
+
+**Which requests.** Of those the filters select, the ones for which the other files
+name a Ministry to enter
+([follow-up workflows](../admin-portal/spec.md#follow-up-workflows)); one function
+decides both (`ministry_worklist.ministry_to_enter`):
+
+- **At To enter by hand:** its decision is Accepted, Accepted (edited) or Added by the
+  parish, and nobody has marked it as entered. Its Member may no longer be in
+  ParishSoft. One that ParishSoft already holds is not listed, except a New Member's:
+  the page can't tell that of them.
+- **At Entered by hand, with the flag Not seen in ParishSoft:** it may have to be typed
+  again.
+
+Every other one is left out: at To review, Ignored, Confirmed or History, at Entered by
+hand without the flag, or already in ParishSoft. If the filters select any of those,
+the head of every page says how many aren't listed because there is nothing to type for
+them.
+
+**Columns.** Done (a square to tick), Member, Member DUID, Family, Family DUID, Ministry
+to enter (an Edit's, else the Family's), Request (Join or Leave) and Current role (a
+leave's; a join has none). It has no contact detail, note or reason for leaving.
+
+A row also says what would make typing it unread a mistake:
+
+- **Under the Member:** their ParishSoft status, when ParishSoft no longer lists them.
+- **Under a New Member** (numbered where two have one name): how far the person is in
+  Census changes. The words are "not accepted in Census changes yet", "not marked
+  entered yet", "entered, DUID unknown" or "entered in ParishSoft". The last has the
+  person's DUID in the Member DUID column, which is otherwise empty, to write in. The
+  DUID is the one a refresh checks their requests by (`ministry_typing_list.PEOPLE`):
+  the one typed at the mark in force, else the one a refresh linked. This takes one
+  query, for the list alone, on the web login's own read rights.
+- **Under the Ministry:** "Removed from this campaign". Its DUID follows its name where
+  two Ministries share the name, or ParishSoft no longer gives one.
+- **Under the request:** "Family unticked", "Family chose to continue" or "Family removed
+  this New Member" with its date; "Typed before. Not seen in ParishSoft."; and "See the
+  other line for this Member." where one Member has two for one Ministry.
+
+**Order and head.** By the name of the Ministry to enter, then by Member, whatever the
+page's sort: whoever types opens one Ministry after the other. Under the title, every
+page says how many requests there are to type, the filters
+[in words](#file-design), what was left out, "ParishSoft data as of", and on that same
+line the [commitment period](#file-design), if the campaign has one: the dates to type.
+The download time is on the right.
+
+**Who gets it.** Staff and Administrators. A Ministry leader is not offered it, and a
+post of it is refused (403): only Staff type into ParishSoft, a leader's page never says
+what waits for that ([#1160](https://github.com/epiphany40223/parishkit/issues/1160)),
+and a leader's files leave the Family blank. Staff who also lead a Ministry get it.
+
+**When it is unavailable.** While the filters select requests but none to type, its
+button alone is unavailable, and a line below the row says so. The PDF's limit of
+requests counts only those listed, so the list can work while Export PDF doesn't. A
+post of it without the page's Stage is refused (400).
+
+Rejected: changing the other PDF, which has the notes and history that a decision
+needs; a spreadsheet, which prints too small and can be made from the CSV; and marking
+requests as entered from the paper, since the next refresh confirms them.
 
 ### Ministry request outcome labels
 

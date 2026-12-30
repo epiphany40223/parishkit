@@ -76,7 +76,7 @@ details and the notes on each request's own page, so keep it private.
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
-   day before it. The XLSX and the PDF give the period's first and last day.
+   day before it. The XLSX and both PDFs give the period's first and last day.
    A campaign that doesn't ask for pledges has no such period: date both on the
    day you enter them.
 
@@ -125,6 +125,38 @@ The Ministry's leaders can't read the note on this undo.
 A Ministry a Family keeps makes no request. If your parish renews
 memberships each year, renew those from
 [Memberships to renew](page:memberships_to_renew).
+
+## Type from a printed list {#typing roles=administrator,staff}
+
+**Export list for typing (PDF)**, below the table, is a short list for somebody
+who types from paper. It goes Ministry by Ministry, then by Member, with a box to
+tick on each line. It has no contact details and no notes.
+
+The top of each page gives the first and last day of the commitment period, if your
+campaign has one: [which date to type](help:ministry-requests#enter).
+
+1. Set **Stage** to **To enter by hand**. Choose a **Ministry** too if several
+   people share the work. Then choose **Apply filters**. Requests to type again
+   are not at that stage: choose **Not seen in ParishSoft** for those, or
+   **Every stage** for both.
+2. Choose **Export list for typing (PDF)**, and print it.
+3. When a line is typed, tick it on paper. Then choose **Entered** on its row here:
+   [who does what](help:review-lists#paper).
+
+The list holds only requests that are still to be typed. If your filters show
+others, its head says how many aren't listed. If they show none to type, the button is
+greyed and a line says why.
+
+Look in ParishSoft first where a line says “Typed before. Not seen in ParishSoft.”:
+[the entry may be there](help:ministry-requests#not-seen). Ask before you type a line
+that says the Family took its choice back, or that the Ministry was removed from the
+campaign.
+
+A New Member's line says how far the person is in
+[Census changes](help:census-changes#enter). Add the person to ParishSoft only once
+the change is accepted there. Look for the person in ParishSoft first if the line has
+no DUID: somebody may have added them. Then write the DUID on the list, and type it
+in Census changes too.
 
 ## A request stays at Not seen in ParishSoft {#not-seen roles=administrator,staff}
 

@@ -18,6 +18,10 @@ information sheet, PDF report card and privacy line are theirs. A
 Ministry leader's file is leaner: it leaves out the report details in
 ``LEADER_LEAVES_OUT`` (Administrator decision, 2026-11-09, #2406).
 
+Staff and Administrators have one more format, the List for typing (#4306): a short
+table of the requests still to enter by hand (``ministry_typing_list``), from the same
+read and with the same audit record.
+
 Like those exports it is not privileged (only the directory, postal,
 financial and timeline files are, #547). It holds exact times (Last
 contact), so it asks for no time zone: it writes them in the browser's zone
@@ -95,11 +99,13 @@ from .ministry_followup import (
     request_notes,
 )
 from .ministry_followup_views import _error, _page_name, _principal
+from .ministry_typing_list import new_people, to_type, typing_cells, typing_pdf
 from .ministry_worklist import (
     WorklistQuery,
     asked_again,
     chosen,
     is_leader,
+    ministry_to_enter,
     place,
     read_rows,
     reviewer_value,
@@ -113,6 +119,8 @@ FORMATS = {
     "csv": "text/csv",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pdf": "application/pdf",
+    # The List for typing (#4306), a table of its own: ``ministry_typing_list``.
+    "typing": "application/pdf",
 }
 TITLE = "Ministry follow-up requests"
 # Named as in the Pledges files.
@@ -325,19 +333,6 @@ def _decision(row):
     if row["decision_label"]:
         return row["decision_label"]
     return UNDECIDED if row["placement"].stage is Stage.TO_REVIEW else ""
-
-
-def ministry_to_enter(row):
-    """The Ministry to type into ParishSoft: an Edit's, else the Family's.
-
-    Blank, and so no line on a card, where nothing is to be typed: a name here reads
-    as an order. The Stage cell says why, such as that ParishSoft already holds the
-    request. One entered that a refresh didn't find there is to be typed again.
-    """
-    waiting = row["placement"].stage is Stage.TO_ENTER_BY_HAND
-    if not (waiting or row.get("not_seen")) or row.get("already_held"):
-        return ""
-    return row.get("reviewed_ministry_name") or row["ministry_name"]
 
 
 def stage_cell(row, lines=()):
@@ -618,6 +613,9 @@ def _choices(parameters):
     )
     if fmt not in FORMATS or (zone != "UTC" and zone not in timezone_names()):
         raise ValueError("Invalid follow-up export choice.")
+    # The old filters' default leaves out what is to be typed.
+    if fmt == "typing" and not worklist:
+        raise ValueError("Invalid follow-up export choice.")
     query = kind.parse(values)
     if worklist and query.members != "current":
         raise ValueError("Invalid follow-up export choice.")
@@ -658,8 +656,11 @@ def _audit(principal, campaign_id, outcome, count=0, ministries=(), **extra):
 
 def export_file_name(fmt, now, *, testing=False):
     """The download's file name, stamped with the UTC instant ``now``."""
+    stem = "stewardship-ministry-requests"
+    if fmt == "typing":
+        stem, fmt = f"{stem}-to-type", "pdf"
     return testing_files.download_name(
-        "stewardship-ministry-requests", now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
+        stem, now.strftime("%Y%m%d-%H%M%SZ"), fmt, testing
     )
 
 
@@ -675,7 +676,14 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
     ``--out``. ``scope`` is the answers read (live ones when None); a Testing
     rehearsal's file says so, and a Ministry leader's holds published
     contact details only, as their page does (#3151).
+
+    The List for typing (``typing``, #4306) is of the same rows without those that
+    need no typing, so its count, Ministries and limit are of the rest. A Ministry
+    leader is refused it here, inside the read, where their role is the fresh one.
     """
+    typing = fmt == "typing"
+    if typing and is_leader(principal):
+        raise PermissionError("The List for typing is for Staff.")
     # The queue's own selection with its default Member presence, so a
     # Member no longer in ParishSoft is left out of the file as from the
     # queue (#1217, Administrator, 2026-10-13).
@@ -692,13 +700,16 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
             followup_page(campaign_id, query, principal, whole=True, **scoped(scope)),
             principal,
         )
+    selected = len(result["rows"])
+    if typing:
+        result["rows"] = to_type(result["rows"])
     progress["count"] = count = len(result["rows"])
     # The Ministries the rows' contacts are read under (#1718).
     progress["ministries"] = tuple(current_ministry(row) for row in result["rows"])
     # Refused before any contact is read or page drawn. The page opens its
     # content before its response is returned, so this reaches the view as
     # an exception, never as a broken download.
-    if fmt == "pdf" and count > EXPORT_PDF_LIMIT:
+    if fmt in ("pdf", "typing") and count > EXPORT_PDF_LIMIT:
         raise PdfTooLarge("Too many requests for one PDF.")
     result["metadata"] = with_data_time(result["metadata"])
     contacts = request_contacts(campaign_id, principal, result["rows"], **scoped(scope))
@@ -722,16 +733,40 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         period = commitment_period(
             campaign.active_configuration.values, parish.date_format
         )
+    asked = asked_again(result["rows"])
+    requested_at = dates.download_instant(database_now())
+    testing = testing_files.is_testing(scope)
+
+    def day(when):
+        """A time's date, as the notes give theirs."""
+        return dates.format_date(when.astimezone(zone).date(), compact=True)
+
+    if typing:
+        with dates.using(parish.date_format):
+            return typing_pdf(
+                typing_cells(
+                    result["rows"],
+                    contacts,
+                    asked,
+                    day,
+                    people=new_people(result["rows"]),
+                    ministries=result.get("ministries", ()),
+                ),
+                zone,
+                parish=parish.name,
+                campaign=result["metadata"]["name"],
+                as_of=requested_at,
+                filters=filter_words(query, result.get("ministries", ())),
+                left_out=selected - count,
+                data_as_of=result["metadata"]["source_as_of"],
+                privacy=PRIVACY,
+                period=period,
+                testing=testing,
+            )
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
-    asked = asked_again(result["rows"])
     with dates.using(parish.date_format):
         notes = {key: notes_cell(found, zone) for key, found in noted.items()}
-
-        def day(when):
-            """A time's date, as the notes give theirs."""
-            return dates.format_date(when.astimezone(zone).date(), compact=True)
-
         states = {
             row["id"]: state_lines(row, asked.get(str(row["id"])), day)
             for row in result["rows"]
@@ -742,7 +777,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         query,
         parish_name=parish.name,
         # Truncated so Requested at keeps Created's second (#2453).
-        requested_at=dates.download_instant(database_now()),
+        requested_at=requested_at,
         zone=zone,
         notes=notes,
         states=states,
@@ -752,7 +787,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,
-        testing=testing_files.is_testing(scope),
+        testing=testing,
         period=period,
     )
     output = io.BytesIO()

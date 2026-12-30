@@ -139,7 +139,8 @@ Choose an export button below the table. The file holds the items your
 filters show, in the order of the list. While they show none, the buttons are
 unavailable and say “Nothing to export yet.”
 [Additional information](help:additional-information#download) has one
-difference.
+difference. The [list for typing](help:ministry-requests#typing) holds only the
+requests still to be typed.
 
 Opening a list and each download are
 [recorded](help:questions#recorded).
@@ -175,9 +176,9 @@ Someone who isn't a user can type from a list made the same day:
 3. The user marks New Members [one by one](help:census-changes#enter), each with
    its DUID.
 
-The Ministry requests file holds more than typing needs. For a volunteer, download
-it as XLSX and delete the columns from Last contact to Age first: they hold the
-notes, addresses and phone numbers.
+For Ministry requests, give a volunteer the
+[list for typing](help:ministry-requests#typing). The other files hold more than
+typing needs, such as notes, addresses and phone numbers.
 
 [Memberships to renew](page:memberships_to_renew) has no such mark: the next
 refresh shows what was renewed. Its XLSX and PDF files, and those of

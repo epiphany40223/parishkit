@@ -1915,6 +1915,10 @@ pk-admin post --from request.json --form followup-roster-clear \
     note="Marked by mistake" --out cleared.json
 pk-admin post --from requests.json --form table-export --submit format=csv \
     --out requests.csv
+pk-admin post ministry_report --form table-filters stage=to_enter_by_hand \
+    --out entry.json
+pk-admin post --from entry.json --form table-export --submit format=typing \
+    --out to-type.pdf
 pk-admin get information_item item_id=ID --out information.json
 ```
 
@@ -1938,6 +1942,10 @@ pk-admin get information_item item_id=ID --out information.json
   is read only.
 - **Export these requests.** Ministry requests' `table-export`, posted with
   `--out` once its filters are applied; a PDF holds at most 1,000 requests.
+  For Staff and Administrators, `format=typing` gives the
+  [List for typing](../specs/stewardship/reports/spec.md#list-for-typing), a PDF
+  of the requests still to enter by hand. While the filters show none of those,
+  the form has no such button.
 
 Each change records the page's own events in System logs
 (`ministry_request_updated`, `ministry_roster_entered`), with the
