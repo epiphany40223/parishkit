@@ -18,6 +18,7 @@ from django.utils.datastructures import MultiValueDict
 from django.utils.html import format_html
 
 from parishkit.stewardship.accounts.actor_names import FORMER, address_actors
+from parishkit.stewardship.accounts.templatetags.stewardship import applied_filters
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
     Stage,
@@ -42,6 +43,7 @@ from parishkit.stewardship.web.review_worklist import (
     build,
     clamp_name,
     page_address,
+    with_family,
 )
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 
@@ -243,10 +245,9 @@ def at_stage(rows, stage):
 
 def answer_name(row):
     """How the icons, dialogs and the table name one answer."""
-    if row["kind"] in ("family", "cannot_give"):
-        who = row["family_name"] or f"Family DUID {row['family_duid']}"
-        return f"the answer of {who}"
-    return f"the answer of {row['member_name']}"
+    whole = row["kind"] in ("family", "cannot_give")
+    who = row["family_name"] if whole else row["member_name"]
+    return f"the answer of {with_family(who, row['family_duid'])}"
 
 
 def notice_name(answer):
@@ -374,6 +375,7 @@ def worklist_page(
         baseline=False,
         reviewer=False,
         fields=query.limitations.form_values(),
+        filtered=bool(applied_filters(query.limitations)),
         filters_template="stewardship/limitations-worklist-filters.html",
         export_template="stewardship/limitations-worklist-export.html",
         # The view's address carries its Stage alone (To review is the plain

@@ -3805,9 +3805,12 @@ saved through the [review dialog](../ui-conventions/spec.md#review-dialog)
 WorkGroup?", which repeats neither the typed name nor the current one shown
 under "Now" and says that Families in this WorkGroup get no Reminder emails
 (or, when it is cleared, that every eligible Family that has not responded
-gets them again), and when that starts: from the next ParishSoft refresh, or
+gets the later ones again, and that a Reminder already skipped is not sent
+later), and when that starts: from the next ParishSoft refresh, or
 at once when the newest refresh already read the name
-([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)), then with how
+many Families it found in it, so that a wrong name shows before Apply
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). It is
 editable while the campaign is live because staff mark Families in ParishSoft
 during the campaign. Below that, the page says what the
 newest refresh found: no WorkGroup set, the name not read yet (it takes
@@ -3976,7 +3979,9 @@ new key is already being installed"), since its Apply could not be staged.
 A refusal at a field (a key with a schedule change, shown at the key
 field) keeps the dialog shut and the key in its field;
 another refusal (an out-of-date page, a request older than an hour or
-another Administrator's) is shown in the dialog. The dialog, "Replace the
+another Administrator's) is shown in the dialog; of a request older than an hour it
+says that the page was open for more than an hour and to paste the key again
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). The dialog, "Replace the
 ParishSoft key?" (or the Google Workspace service-account key, or the Slack
 bot token), names the new key by its last four characters ("ending in
 1234"), which the browser reads from the field the Administrator pasted
@@ -3986,7 +3991,8 @@ other setting saved with it, old → new, and says what happens next: "The
 new key is checked with ParishSoft in the background. This usually takes a
 minute. If the check fails, the current key stays in use." (for Google
 Workspace and Slack, "the current key and settings" and "the current token
-and settings"). Cancel changes nothing and keeps the key in its field. Apply
+and settings"), and, unless it sets Slack up, that going back needs the current
+key pasted again, since no page shows or restores it. Cancel changes nothing and keeps the key in its field. Apply
 posts the page's own form, key included, to the same key save as before,
 without a page load: the key is sealed for its installer and staged under the
 database's intake guard, and its selection is queued, exactly as before. A
@@ -4466,7 +4472,10 @@ X25519 key. This page's part:
   backups already made still need the old private key. A wrong code is the
   code field's refusal, with the same challenge; so is a code checked after
   the challenge's 15 minutes, which says the code expired and to choose
-  **Start over** and paste the public key again. Either is said in the
+  **Start over** and paste the public key again. Once any setting or user changed
+  after the paste, the dialog says so, and to reload and paste the same public key
+  again ([#4372](https://github.com/epiphany40223/parishkit/issues/4372)).
+  A refused code is said in the
   code field's reserved error line, directly under the field, where the
   reader is: the line describes the field and takes focus without
   scrolling, never a summary above the page heading, and it keeps the room
@@ -5595,7 +5604,12 @@ locked. Its
 review is the Dates and mail schedules review of the same change, built from
 the saved schedules left as they are; it names the end date before and
 after and every report email re-planned for the new dates, and notes that Family
-codes and links already sent keep working until the new end date. When a
+codes and links already sent keep working until the new end date. When the
+new date is earlier, it first says that the campaign closes when that day
+ends and can't be reopened, and that a later date can be chosen until then.
+The combined date-change review on Dates and mail schedules, and the short
+confirmation it becomes when it only adds a mailing, say the same
+([#4366](https://github.com/epiphany40223/parishkit/issues/4366)). When a
 re-planned report email then goes out at once, it
 [says so first](#a-send-time-already-past). A date
 that has passed or falls on or before the campaign's start date is
@@ -7456,7 +7470,8 @@ another text's too, and so does a version that is not known. The words are:
 this page. Nothing was saved. Copy your text first, because reloading the page
 discards it. Then reload the page and make your change again." Apply says the same
 when such a change came after the review. The Family pages list and **Add a page**
-follow the same rule, with their own words. The installer still applies a
+follow the same rule: the list with the words of typed values below (a page's Delete
+with those where nothing is typed), and Add a page with its own. The installer still applies a
 change only over the configuration that it was recorded on: a leader whose
 change is installed between Apply and the installer's work fails it, and
 Preview changes on the page that is still open then goes on.
@@ -10082,6 +10097,15 @@ preview, it says to wait for it or try it again on Background work; and when the
 campaign closed or opened again meanwhile, it gives no advice, since the page
 offers another action.
 
+A Preview that can't be made now is refused on the page in the same way, with the
+same code and reason, and keeps what was typed (the ticked types only while the
+chosen resolution is still offered)
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). It says that mail
+is already paused, or no longer paused; or that mail is still paused, that no preview
+was made, and why: the campaign has ended or is no longer closed, a report is not ready
+yet (on a page just opened too), or the held messages changed after the page was
+opened. It never speaks of a Confirm, nor of a preview that is out of date.
+
 If the page can't be read or drawn, the error page (409 still) says only that
 nothing was done, never whether mail is paused.
 Rejected: letting a resume go through when only receipts were added, since the
@@ -10128,6 +10152,10 @@ arrived; Clear only when the pause would clear with no type selected; and the
 types only for Release or Cancel, which need at least one ticked. With no
 choice left, Preview is shown unavailable with the reason. Whether reports are
 still being prepared is checked only by the server, when the preview is built.
+The preview of a Cancel says that cancelled emails are never sent and that
+Families' answers are kept; the preview of a pause, before the campaign closes,
+that invitations and reminders still held when it closes are never sent
+([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 
@@ -12077,7 +12105,9 @@ accept and confirm_unsent only, as for a chosen-Family test).
 
 - **Not sure it arrived** asks "What did you find?":
   - "It was sent": "Where did you see that it was sent?" → **Mark as
-    delivered** (`accept`).
+    delivered** (`accept`). The answer says that it is final: the email
+    can't be sent again
+    ([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
   - "It was not sent" asks "Send it again?":
     - Yes: the duplicate-risk tick and "Why send it again?" → **Send it
       again** (`resend`). During a pause the resent email waits with the
@@ -12334,6 +12364,11 @@ refused or stale clearance shows its error page, as before. Nothing is
 sent, and no schema change is involved. When no address of the Family has
 the recording email, the page says so, that clearing does not send it
 again, and what comes next, in the [outcome panel](#outcome-panel)'s words.
+Otherwise, until the refusal is resolved, it says that while the campaign is
+running, a Family that hasn't answered or had its invitation may get a new one
+by itself. The page doesn't check whether that holds for this Family, on
+purpose: the words name the conditions
+([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
 
 ### Family portal maintenance
 
@@ -12748,7 +12783,9 @@ is a [compact review](../ui-conventions/spec.md#review-dialog) (#1356): one
 line per changed field, such as "Role: Staff → Ministry leader", since the
 old value is the one thing the page no longer shows (the Email never
 changes, and the page shows it), with a warning notice when the change makes
-the person an Administrator, or a plain note when they are no longer one. A
+the person an Administrator, or a plain note when they are no longer one, and one
+that report emails no longer go, as a user, to somebody who becomes a Ministry leader
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). A
 change of the designation is its own line, "Family pledges: No → Yes" (or
 "Yes → No"), and a role change that drops it shows that line too; an
 Administrator's line reads "Always"
@@ -14003,7 +14040,9 @@ scope, and one outside it is refused. The queue then remembers that view
 under a token like any other. A link the queue cannot use (a malformed or
 out-of-date address) says so in plain words and links back to the queue,
 without asking the reader to reload it. An item opened from the queue carries the token, so its "Return to"
-link reopens the same filters, sort and page. A token the session no longer
+link and its breadcrumb's link to the list
+([#4354](https://github.com/epiphany40223/parishkit/issues/4354)) reopen the
+same filters, sort and page. A token the session no longer
 holds opens the default queue. Beside Save follow-up, **Save and next** saves
 the same way (the same optimistic version check, history and audit event) and
 then opens the next open item after this one in that view. The item just saved
@@ -14018,6 +14057,14 @@ moves to its heading, and "Follow-up saved." is announced with the item's name.
 A refused or stale save stays on the item exactly as Save does. The Save gate
 holds both buttons until the save is valid. Opening the next item records the
 same read audit as opening it from the queue.
+
+A stale save (409) answers with the refusal page, which shows the notes it sent
+([#4359](https://github.com/epiphany40223/parishkit/issues/4359)): **The notes you
+typed**, with Notes and What happened, whichever holds something, each read-only,
+escaped and cut to its box's limit, above the link that reloads the request. The
+page is never cached and the text is never logged. It is no error of its own, so
+the refusal's words and code stay the same for `pk-admin post`. A save that sent
+no notes gets the page without it.
 
 Ministry workflow permissions are row-scoped. Admin/Staff see all; leaders see
 and edit only the Ministries they lead. The interface supports queue filters,
@@ -14342,10 +14389,13 @@ shared confirmation dialog and its optional note):
 - A request for a Member no longer in ParishSoft offers only Entered by
   hand, at To enter by hand.
 
-**Names.** Icons, dialogs and notices name a row "Member — Ministry". Rows that
-would share a name also say what they ask, for example "(join)" beside "(edited
-into Ushers)", and rows still alike their place by date: "(join, 1 of 2 by
-date)" ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
+**Names.** Icons, dialogs and notices name a row "Member — Ministry". The icons
+and dialogs of two Members of one name also say "Member DUID N"
+([#4347](https://github.com/epiphany40223/parishkit/issues/4347)); a notice,
+which reads only its own person's requests, doesn't. Rows that
+would still share a name also say what they ask, for example "(join)" beside
+"(edited into Ushers)", and rows still alike their place by date: "(join, 1 of 2
+by date)" ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
 
 Accept, Ignore and Entered by hand are drawn selected while in force, and
 Back to review is the undo. Each decision is one revision of the request,
@@ -14644,7 +14694,9 @@ Administrators and Staff only, never a Ministry leader. It asks in the worklist'
 a tick records none, and records the Entered in ParishSoft tick, one row or
 the ticked rows of one page, all or none (each recorded exactly as a single
 tick, with its own entry and audit event). A marked row shows the icon
-selected, and the line under its Stage says who marked it and when. A row
+selected, and the line under its Stage says who marked it and when, once a
+refresh has Confirmed it too
+([#4358](https://github.com/epiphany40223/parishkit/issues/4358)). A row
 for a Member no longer in ParishSoft
 offers only Entered: its review decisions stay where they were. A
 mistaken mark is undone by choosing the row's pressed Entered again
@@ -14705,10 +14757,12 @@ header lines. The heading is the Family's name in the shared surname-and-heads
 form ([Family and Member names](../ui-conventions/spec.md#family-and-member-names)),
 or "Timeline" alone when the latest ParishSoft data no longer has the Family;
 the browser title stays "Timeline", so browser history never keeps the name.
-Below it, on one line: the Family DUID, the envelope number and the
-Registration date
+Below it, on one line: the first street line of the Family's address
+([#4378](https://github.com/epiphany40223/parishkit/issues/4378)), for a reader
+who may open the Campaign Family directory, which shows the whole address; the
+Family DUID; the envelope number and the Registration date
 ([#3306](https://github.com/epiphany40223/parishkit/issues/3306)) when
-ParishSoft has them, and the **Last portal action** (below). The strip has no link to the
+ParishSoft has them; and the **Last portal action** (below). The strip has no link to the
 Campaign Family directory: the Admin menu already has it
 (Administrator, 2026-10-19). The campaign's name and Counted at follow on
 the next line, as on the Timeline today. On the
@@ -17150,7 +17204,9 @@ those.
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an
 Administrator (clearing does not resume a paused send), and the mailbox
-check. It also lists the emails in `delivery_unknown` that are not settled
+check. While mail is not paused, in Testing too, it says that waiting email that
+still applies then goes out by itself, and to pause mail first to hold it
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). It also lists the emails in `delivery_unknown` that are not settled
 yet, with a link to settle them on Sent mail. While mail is not paused it names a
 change to the campaign's email that is not applied yet, with who made it and when,
 and Change status linked for who may see it: to wait for it, or to pause mail so

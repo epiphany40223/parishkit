@@ -3200,7 +3200,9 @@ corrected; the decision stays in the
 stands while the Family's answer is the one Staff decided on:
 
 - **The pledge** is the page's own. Staff's Ignore or Edit stands while it is
-  the pledge they decided on; a changed pledge is To review.
+  the pledge they decided on, unless the Family put it back over an Edit that its
+  form showed ([shown items](../review-pipeline/spec.md#shown-items)); a changed
+  pledge is To review.
 - **Each Ministry choice** is judged by its own request. One that the page only
   repeats stays as Staff decided it (ignored, edited or entered): a request
   Staff ignored while the page was open stays ignored, and is not To review

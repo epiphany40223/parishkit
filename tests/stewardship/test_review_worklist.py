@@ -10,12 +10,15 @@ from django.utils.translation import gettext_lazy
 from parishkit.stewardship.pipeline import Action, Decision, Placement, Stage
 from parishkit.stewardship.web import review_worklist as worklist
 from parishkit.stewardship.web.review_worklist import (
+    ANSWERED_AGAIN,
     REOPEN_BODY,
+    TYPED_TWICE,
     Column,
     StaleDecision,
     WorklistDecision,
     build,
     bulk_buttons,
+    not_recorded,
     read_decision,
     record,
     row_icons,
@@ -877,6 +880,60 @@ def test_a_refused_bulk_decision_says_that_none_was_recorded(error, why):
         assert not getattr(notice, "saved", False)
 
 
+@pytest.mark.parametrize(
+    ("reason", "one", "some", "act", "acts"),
+    [
+        (
+            TYPED_TWICE,
+            "already marked Entered",
+            "are already marked Entered",
+            "Look in ParishSoft: if it is there twice, remove one",
+            "Look in ParishSoft: if any is there twice, remove one",
+        ),
+        (
+            ANSWERED_AGAIN,
+            "the Family has answered again",
+            "Families have answered again",
+            "If you typed the earlier amount, correct it in ParishSoft",
+            "If you typed an earlier amount, correct it in ParishSoft",
+        ),
+    ],
+    ids=["twice", "answered"],
+)
+def test_a_refusal_that_may_leave_a_wrong_entry_says_what_to_do(
+    reason, one, some, act, acts
+):
+    """Before the row's name, since the notice's line cuts its end (#4358); one that
+    can't be named is left out. Several say how many have it, and offer the button
+    again only when a row is left."""
+    named, unnamed = StaleDecision("Pat", because=reason), StaleDecision(because=reason)
+    assert not_recorded(named) == f"Not recorded: {one}. {act} (Pat)."
+    assert not_recorded(unnamed) == f"Not recorded: {one}. {act}."
+    others = "Choose the button again for the others."
+    none = "None of the 1,200 was recorded:"
+    assert not_recorded(named, 1200) == f"{none} {reason.among}. {act} (Pat). {others}"
+    assert not_recorded(unnamed, 1200) == f"{none} {reason.among}. {act}. {others}"
+    several = StaleDecision("Pat", because=reason, count=1100)
+    many = f"{none} 1,100 {some}. {acts} (Pat and 1,099 more)."
+    assert not_recorded(several, 1200) == f"{many} {others}"
+    several.left = False
+    assert not_recorded(several, 1200) == many
+    assert not_recorded(named).refused == "stale_version"
+
+
+def test_a_requests_own_page_gives_the_notices_advice():
+    """The refusal of its Entered by hand, which writes the words itself (#4358)."""
+    from uuid import uuid4
+
+    from django.test import RequestFactory
+
+    from parishkit.stewardship.reports.ministry_followup_views import _error
+
+    request = RequestFactory().post("/")
+    page = _error(request, uuid4(), request_id=uuid4(), status=409, typed_twice=True)
+    assert f" {TYPED_TWICE.act}.</p>" in page.content.decode()
+
+
 def test_pk_admin_reads_why_a_decision_was_not_recorded():
     """The drawn notice line gives ``pk-admin post`` its outcome: a race is
     refused (exit 1) as out of date, with the line's words; a decision that
@@ -1207,3 +1264,144 @@ def test_an_empty_worklist_says_why_once():
     assert 'class="bulk-bar"' in html
     full = drawn(paginate(rows(), {"size": "25"}, carry=[("stage", "all")]))
     assert "Showing 1–3 of 3" in full and "data-table-empty" not in full
+
+
+SEARCHED = "Search for one name only, such as the surname, or choose Clear filters."
+
+
+@pytest.mark.parametrize(
+    "stage,fields,filtered,words",
+    [
+        (
+            "all",
+            {"search": "John Smith"},
+            True,
+            f"Nothing matches these filters. {SEARCHED}",
+        ),
+        (
+            "all",
+            {"search": "", "kind": "email"},
+            True,
+            "Nothing matches these filters. Choose Clear filters to see the usual "
+            "list.",
+        ),
+        # At one Stage, the item is most often at another, so that comes first.
+        (
+            "ignored",
+            {"search": "John Smith", "kind": "join"},
+            True,
+            "Nothing matches these filters at this stage. Choose another Stage above, "
+            "search for one name only, such as the surname, or choose Clear filters.",
+        ),
+        (
+            "to_review_conflict",
+            {"search": "", "kind": "email"},
+            True,
+            "Nothing matches these filters at these stages. Choose another Stage "
+            "above, or choose Clear filters to see the usual list.",
+        ),
+        (
+            "ignored",
+            {"search": "", "kind": "any"},
+            False,
+            "Nothing is at this stage. Choose another Stage above to see more.",
+        ),
+    ],
+)
+def test_an_empty_worklist_blames_the_filters_only_when_set(
+    stage, fields, filtered, words
+):
+    """A search that finds nothing never reads as an empty Stage (#4378)."""
+    from django.template.loader import render_to_string
+
+    built = made(shown=[], fields=fields, filtered=filtered)
+    built.stage = stage
+    html = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": built, "table": paginate([], {}), "csrf_token": "x"},
+    )
+    assert f"data-table-empty>{words}</td>" in html
+
+
+def test_each_list_counts_its_own_filters():
+    """Every list says whether a filter besides its Stage is set, from its own
+    query: none at its defaults, at any Stage, and each filter alone (#4378)."""
+    from urllib.parse import urlencode
+
+    from django.http import QueryDict
+
+    from parishkit.stewardship.accounts.policy import Principal
+    from parishkit.stewardship.reports import (
+        census_worklist,
+        information_worklist,
+        limitation_worklist,
+        ministry_worklist,
+        pledge_review_views,
+    )
+    from parishkit.stewardship.reports.census_changes import CensusQuery
+
+    def census(values):
+        query = CensusQuery.parse({"stage": "ignored"} | values)
+        table = paginate([], {})
+        result = {"stage_counts": {}, "roles": STAFF}
+        return census_worklist.worklist_page(
+            result, query, table, "/", mutable=True, paging={}
+        )[0]
+
+    def information(values):
+        query = information_worklist.WorklistQuery.parse({"stage": "ignored"} | values)
+        table = paginate([], {})
+        return information_worklist.worklist_page({}, query, table, "/", mutable=True)[
+            0
+        ]
+
+    def limitations(values):
+        query = limitation_worklist.WorklistQuery.parse({"stage": "ignored"} | values)
+        table = paginate([], {})
+        return limitation_worklist.worklist_page({}, query, table, "/", mutable=True)[0]
+
+    def pledges(values):
+        sent = QueryDict(urlencode({"stage": "ignored"} | values))
+        query = pledge_review_views.PledgeQuery.parse(sent)
+        return pledge_review_views.page_context(
+            [],
+            query.stage,
+            {"paging": {}, "search": query.search},
+            STAFF,
+            mutable=True,
+            notice=None,
+        )["worklist"]
+
+    def ministry(values):
+        query = ministry_worklist.WorklistQuery.parse(
+            {"stage": "ignored", "size": "50"} | values
+        )
+        return ministry_worklist.worklist_context(
+            UUID(int=1),
+            query,
+            Principal(UUID(int=2), frozenset(STAFF)),
+            {"rows": [], "ministries": [], "metadata": {}},
+            token="",
+            mutable=True,
+            action="/",
+            # Given, so that nothing is read for them.
+            decisions={},
+            asked={},
+            families={},
+        )["worklist"]
+
+    for page, filters in (
+        (census, ({"route": "by_hand"}, {"kind": "moved"})),
+        (information, ()),
+        (limitations, ({"show": "cannot_attend"},)),
+        (pledges, ()),
+        (ministry, ({"ministry": "7"}, {"kind": "join"}, {"members": "gone"})),
+    ):
+        assert not page({}).filtered, page
+        assert not page({"search": "  "}).filtered, page
+        found = page({"search": " Smith "})
+        assert found.filtered and found.searched, page
+        assert found.fields["search"] == "Smith", page
+        for values in filters:
+            narrowed = page(values)
+            assert narrowed.filtered and not narrowed.searched, values

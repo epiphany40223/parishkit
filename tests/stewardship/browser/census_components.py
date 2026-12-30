@@ -107,6 +107,8 @@ EDITED_PHONE = "/census-changes-edited-phone"
 EDITED_PHONE_NOTICE = (
     "Mobile phone for Member DUID 100 in Family DUID 1000 accepted (edited)."
 )
+# Row 0's Edit undone, which leaves its Reviewer's value (#4374).
+EDIT_UNDONE = "/census-changes-edit-undone"
 # Row 4 a New Member (#1749), whose Entered by hand asks for the ParishSoft
 # Member DUID; row 5 an Updated in ParishSoft change a refresh put back in
 # Conflict; and the page after the New Member's mark.
@@ -212,6 +214,8 @@ def components(context, admin):
                 "step_by": "staff@example.org" if step else None,
                 "step_sequence": sequence,
                 "current": None,
+                "now_emails": None,
+                "baseline_emails": None,
             }
         )
 
@@ -501,6 +505,7 @@ def components(context, admin):
         # Row 1's Entered by hand undone (#1840): To enter by hand, Accepted.
         UNDONE: page(size, UNDONE_NOTICE, accepted={1}),
         EDITED_PHONE: page(size, EDITED_PHONE_NOTICE, accepted={0}, edited={0}),
+        EDIT_UNDONE: page(size, edited={0}),
         # No changes at all, and none at the stage chosen.
         "/census-changes-none": page(size, rows=0),
         "/census-changes-none-stage": page(size, rows=0, stage="to_review"),

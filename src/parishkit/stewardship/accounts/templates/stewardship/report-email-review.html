@@ -19,7 +19,8 @@ change the words after Apply, say so, and that a send still owed is made
 again by itself, so that nobody presses Send now as well, or that none is,
 when nothing is owed (no ``past``). Skip and Send
 selected sends name each send in this browser's time, and Delete says in
-short what Apply does. Its hidden signed preview is what Apply posts. From
+short what Apply does, with the family's caution that nothing restores the
+report (UI-R-024). Its hidden signed preview is what Apply posts. From
 the command line Delete, a review with that tick, and one that says an
 email goes out at once (``past``; #3772) need --yes (``confirm``);
 the question and the accept button of the last say so too.
@@ -29,6 +30,7 @@ the question and the accept button of the last say so too.
 <ul class="report-review-sends">{% for send in change.sends %}<li><time datetime="{{ send.due_at|instant }}" data-local-instant>{{ send.due_at|instant }}</time></li>{% endfor %}</ul>
 <p>{% if kind == "skip" %}{% translate "Every other send stays as it is. A skipped send still ahead can be sent again with Send selected sends." %}{% else %}{% translate "Every other send stays as it is." %}{% endif %}</p>
 {% elif kind == "delete" %}<p id="report-review-summary">{% blocktranslate with name=change.name %}{{ name }} is deleted: its sends still to come stop, and sends not started are cancelled. Sends already made are not recalled, and its past sends and saved copies stay listed on Report emails.{% endblocktranslate %}{% if releases %} {% translate "An email of it that failed before it was sent is cancelled too, and never sent." %}{% endif %}</p>
+{% translate "A deleted report email can't be restored. To stop it for a while, pause it on Report emails instead." as delete_caution %}{% include "parishkit/irreversible-caution.html" with caution=delete_caution %}
 {% else %}<div class="table-scroll" tabindex="0" role="region" aria-label="{% translate 'The report email before and after' %}"><table class="data-table report-review-table"><thead><tr><th scope="col">{% translate "Setting" %}</th>{% if before %}<th scope="col">{% translate "Now" %}</th>{% endif %}<th scope="col">{% if before %}{% translate "After" %}{% else %}{% translate "New" %}{% endif %}</th></tr></thead><tbody>
 <tr><th scope="row">{% translate "Report name" %}</th>{% if before %}<td>{{ before.name }}</td>{% endif %}<td>{{ after.name }}</td></tr>
 <tr><th scope="row">{% translate "Email subject line" %}</th>{% if before %}<td>{{ before.subject|default:_("(the report's name and date)") }}</td>{% endif %}<td>{{ after.subject|default:_("(the report's name and date)") }}</td></tr>

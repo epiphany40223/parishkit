@@ -186,8 +186,10 @@ def _same_household(submitted, drawn):
 
     The address is compared as the one that confirms an entered address, so the
     ZIP+4 ParishSoft adds to it asks nothing again, and by the country the form
-    draws, which Staff may have changed (#3270). An opt-out nobody answered is not
-    a No: the card words the two differently.
+    draws, which Staff may have changed (#3270). Another spelling of it does ask
+    (never ``place_key``, #4361): the card no longer reads as what the Family
+    confirmed. An opt-out nobody answered is not a No: the card words the two
+    differently.
     """
     before, now = submitted["home_address"], drawn["home_address"]
     try:

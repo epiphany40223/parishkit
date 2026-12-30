@@ -30,13 +30,16 @@ from parishkit.stewardship.reports.census_changes import (
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import (
+    ACCEPT_FAMILYS,
+    ACCEPTS_REVIEWED,
+    BULK_ACCEPTS_REVIEWED,
     _value,
     add_fields,
     worklist_page,
 )
 from parishkit.stewardship.responses.census import address_editor
 from parishkit.stewardship.responses.census_additions import AddRefusal, parse_add
-from parishkit.stewardship.responses.census_review import edited_value
+from parishkit.stewardship.responses.census_review import InvalidEdit, edited_value
 from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS, phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
@@ -471,6 +474,19 @@ def test_an_email_editor_saved_unchanged_is_no_change(handling):
     assert editor(row(field="email", submitted_value=""))["value"] == ""
 
 
+@pytest.mark.parametrize("handling", ["api", "manual"])
+def test_an_edited_email_is_stored_without_what_nobody_sees(handling):
+    """As the Family form stores it (#4365); nothing else is a blank edit."""
+
+    def edited(typed):
+        return edited_value("email", typed, today=SUBMITTED.date(), handling=handling)
+
+    for typed in ("\u200ba@example.org", "a@exam\u200bple.org", "a@example.org\u200b"):
+        assert edited(typed) == "a@example.org"
+    with pytest.raises(InvalidEdit, match="Enter the value to use"):
+        edited("\u200b")
+
+
 def test_an_added_email_shows_what_to_type():
     """The parish's own change, and the line that names it on another row."""
     addition = added(
@@ -714,6 +730,8 @@ def added(**values):
             "step_by": None,
             "step_sequence": None,
             "current": None,
+            "now_emails": None,
+            "baseline_emails": None,
         }
         | values
     )
@@ -755,6 +773,43 @@ def test_an_addition_shows_what_parishsoft_now_holds(current, step, now, held):
     assert shown["stage"] == (
         "entered_by_hand" if step == "entered" else "to_enter_by_hand"
     )
+
+
+COMMA = "ann@example.org, bob@example.org"
+
+
+@pytest.mark.parametrize("held", [[COMMA], COMMA.split(", ")], ids=["comma", "two"])
+@pytest.mark.parametrize("kind", ["addition", "to_enter_by_hand", "ignored"])
+def test_addresses_held_with_a_comma_are_not_called_held(kind, held):
+    """They compare equal to the answer, but the line would say that there is
+    nothing to type (#4364). The row shows ParishSoft now instead."""
+    if kind == "addition":
+        change = added(
+            field="email",
+            value=json.dumps(COMMA),
+            baseline=None,
+            current=json.dumps({"available": True, "value": COMMA}),
+            now_emails=json.dumps(held),
+        )
+    else:
+        change = shaped(
+            field="email",
+            handling="manual",
+            decision="ignored" if kind == "ignored" else "approved",
+            baseline_value="old@example.org",
+            submitted_value=COMMA,
+            current_value=COMMA,
+            now_emails=held,
+        )
+        assert change["stage"] == kind
+    worklist, html = page([change], stage=change["stage"])
+    comma = held == [COMMA]
+    assert ("ParishSoft already holds this value" in html) is (
+        not comma and kind != "ignored"
+    )
+    assert ("ParishSoft now matches" in html) is (not comma and kind == "ignored")
+    assert worklist.rows[0]["shows_now"] is (comma or kind == "addition")
+    assert change["parishsoft_now"] == (COMMA if comma else COMMA.replace(",", ";"))
 
 
 BLANK_NOW = (
@@ -874,7 +929,7 @@ def test_an_entered_addition_is_undone_back_to_enter_by_hand():
         "Entered by hand is undone: the item goes back to To enter by hand, "
         "with its decision kept. Say why."
     )
-    name = "Mobile phone for Pat Sample"
+    name = "Mobile phone for Pat Sample (Family DUID 7001)"
     # The pressed Entered by hand is Not entered yet (#2131).
     assert undo["action"] == "entered_by_hand" and undo["decide"] == "back_to_review"
     assert (undo["label"], undo["title"], undo["title_one"], undo["done"]) == (
@@ -956,6 +1011,44 @@ def test_additions_are_tied_to_the_familys_changes_of_their_field():
     )
     assert "withdraws" not in bulk["accept"]["body"]
     assert "withdraw" in bulk
+
+
+def test_accept_says_when_it_takes_the_reviewers_value():
+    """An undone Edit leaves the Reviewer's value, which Accept takes (#4374):
+    said at To review and Conflict, in that row's Accept and for its box; the
+    way to the Family's answer only where Edit can take it."""
+    edited = {"admin_value_set": True, "admin_value": phone_record("555-9999")}
+    conflict = {"execution": "conflict"}
+    worklist, html = page(
+        [
+            shaped(id="review", **edited),
+            shaped(id="conflict", **edited, **conflict),
+            shaped(id="blank", submitted_value=None, **edited),
+            shaped(id="plain"),
+            shaped(id="accepted", decision="approved", **edited),
+        ]
+    )
+    rows = {shown["id"]: shown for shown in worklist.rows}
+    says = {
+        key: {icon["action"]: icon.get("body") for icon in shown["icons"]}
+        for key, shown in rows.items()
+    }
+    whole = f"{DECIDE_BODY} {ACCEPTS_REVIEWED} {ACCEPT_FAMILYS}"
+    assert says["review"]["accept"] == says["conflict"]["accept"] == whole
+    assert says["blank"]["accept"] == f"{DECIDE_BODY} {ACCEPTS_REVIEWED}"
+    assert says["plain"]["accept"] == DECIDE_BODY
+    for shown in says.values():
+        others = [body or "" for action, body in shown.items() if action != "accept"]
+        assert not any(ACCEPTS_REVIEWED in body for body in others)
+    # The pressed Accept is the undo, whose words are its own.
+    assert ACCEPTS_REVIEWED not in says["accepted"]["accept"]
+    assert {key for key, shown in rows.items() if shown.get("accepts_reviewed")} == {
+        "review",
+        "conflict",
+        "blank",
+    }
+    assert html.count(" data-confirm-reviewed ") == 3
+    assert html.count(f'data-confirm-body-reviewed="{BULK_ACCEPTS_REVIEWED}"') == 1
 
 
 def test_the_bulk_bar_offers_withdraw_only_beside_an_addition():
@@ -1239,13 +1332,41 @@ def test_a_member_who_left_keeps_the_stage_with_the_shared_badge(status, label):
     worklist, html = page([shaped(member_status=status)])
     (found,) = worklist.rows
     assert found["placement"].stage is Stage.TO_REVIEW
-    assert found["name"] == "Mobile phone for Pat Sample"
+    assert found["name"] == "Mobile phone for Pat Sample (Family DUID 7001)"
     # The name wraps to two lines, then clamps, whole in its tip (#2124).
     assert (
         '<span class="cell-with-badge"><span class="cell-clamp name-clamp"'
         ' data-clip-tip>Pat Sample</span> <span class="status-badge"'
         f' data-source-status="{status}">{label}</span>'
     ) in html
+
+
+def test_every_name_says_whose_change_it_is():
+    """Two Families' home addresses, and two Members of one name, differ by their
+    Family's DUID in every place that names the row (UI-A-003, #4347); a Family
+    with no name is its DUID."""
+    home = {"entity_kind": "family", "field": "home_address", "handling": "manual"}
+    worklist, html = page(
+        [
+            shaped(**home, family_name="Baker, Ann & Bo", family_duid=1),
+            shaped(**home, id="2", family_name="Baker, Ann & Bo", family_duid=2),
+            shaped(**home, id="3", family_name=None, family_duid=3),
+            shaped(id="4", family_duid=4),
+            shaped(id="5", family_duid=5),
+        ]
+    )
+    names = [row["name"] for row in worklist.rows]
+    assert names == [
+        "Home address for Baker, Ann & Bo (Family DUID 1)",
+        "Home address for Baker, Ann & Bo (Family DUID 2)",
+        "Mobile phone for Pat Sample (Family DUID 4)",
+        "Mobile phone for Pat Sample (Family DUID 5)",
+        "Home address for Family DUID 3",
+    ]
+    for shown in names:
+        assert html.count(f'aria-label="Select {shown}"') == 1
+        assert html.count(f'aria-label="Accept {shown}"') == 1
+        assert f'data-confirm-name="{shown}"' in html
 
 
 def test_a_current_member_has_no_badge():

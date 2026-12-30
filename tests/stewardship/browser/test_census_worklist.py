@@ -16,6 +16,13 @@ import re
 
 import pytest
 
+from parishkit.stewardship.reports.census_worklist import (
+    ACCEPT_FAMILYS,
+    ACCEPTS_REVIEWED,
+    BULK_ACCEPTS_REVIEWED,
+)
+from parishkit.stewardship.web.review_worklist import BULK_BODY
+
 from .census_components import (
     ACCEPTED,
     ACCEPTED_BY_HAND,
@@ -23,6 +30,7 @@ from .census_components import (
     ACCEPTED_NOTICE,
     BULK_NOTICE,
     BULKED,
+    EDIT_UNDONE,
     EDITED,
     EDITED_NOTICE,
     EDITED_PHONE,
@@ -67,8 +75,8 @@ BODY = (
 def name(index):
     """How the page names row ``index``'s change (its Who is the Member)."""
     if index == 2:
-        return "Home address for Family"
-    return f"Mobile phone for Member {index:02d}"
+        return "Home address for Family 02 (Family DUID 1002)"
+    return f"Mobile phone for Member {index:02d} (Family DUID {1000 + index})"
 
 
 def row(page, index):
@@ -254,6 +262,46 @@ def test_bulk_accept_covers_automatic_and_by_hand_rows(page, component_origin):
     has_text(page.locator("#census-notice"), BULK_NOTICE)
     assert "bulk=accept" in sent[-1] and "item=0%3A1" in sent[-1]
     assert "item=1%3A1" in sent[-1]
+
+
+def test_accept_says_when_it_takes_the_reviewers_value(page, component_origin):
+    """A change whose Edit was undone still holds the Reviewer's value: its
+    Accept says so, and so does the bulk Accept while it is ticked, alone or
+    with others. Any other change's Accept says nothing of it (#4374)."""
+    page.goto(component_origin + EDIT_UNDONE)
+    decide = "Record this decision. Choose the same button again to undo it."
+    dialog = page.locator("#census-decide-dialog")
+    body = dialog.locator("[data-confirm-body]")
+    for index, words in (
+        (0, f"{decide} {ACCEPTS_REVIEWED} {ACCEPT_FAMILYS}"),
+        (1, decide),
+    ):
+        icon(page, index, "Accept").click()
+        has_text(body, words)
+        dialog.get_by_role("button", name="Cancel").click()
+        hidden(dialog)
+    bulk = page.locator("#census-bulk-dialog")
+    body = bulk.locator("[data-confirm-body]")
+    bar = page.locator(".bulk-bar")
+    accept = bar.get_by_role("button", name="Accept", exact=True)
+    ignore = bar.get_by_role("button", name="Ignore", exact=True)
+    held, other = (page.get_by_label(f"Select {name(index)}") for index in (0, 1))
+    both = f"{BULK_BODY} {BULK_ACCEPTS_REVIEWED}"
+    held.check()
+    for button, words in ((accept, both), (ignore, BULK_BODY)):
+        available(button)
+        button.click()
+        has_text(body, words)
+        bulk.get_by_role("button", name="Cancel").click()
+        hidden(bulk)
+    other.check()
+    accept.click()
+    has_text(body, both)
+    bulk.get_by_role("button", name="Cancel").click()
+    hidden(bulk)
+    held.uncheck()
+    accept.click()
+    has_text(body, BULK_BODY)
 
 
 def test_a_stale_decision_is_announced_as_such(page, component_origin):
@@ -632,7 +680,8 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     visible(dialog)
     has_text(
         dialog.locator("h2"),
-        "Mark New Member for New Member: Newly Sample entered by hand?",
+        "Mark New Member for New Member: Newly Sample (Family DUID 1004) "
+        "entered by hand?",
     )
     has_text(
         dialog.locator("[data-confirm-body]"),
@@ -725,7 +774,8 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     assert marks.count() == 2
     assert marks.nth(0).get_attribute("aria-pressed") == "true"
     label = (
-        "Correct the ParishSoft Member DUID of New Member for New Member: Newly Sample"
+        "Correct the ParishSoft Member DUID of New Member for New Member: "
+        "Newly Sample (Family DUID 1004)"
     )
     correct = row(page, 4).get_by_role("button", name=label)
     assert correct.get_attribute("aria-pressed") is None

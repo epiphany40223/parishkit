@@ -37,6 +37,7 @@ from django.utils.safestring import mark_safe
 
 from parishkit.stewardship.accounts.actor_names import actor_html, actor_names, actor_of
 from parishkit.stewardship.accounts.policy import Capability, allows
+from parishkit.stewardship.accounts.templatetags.stewardship import applied_filters
 from parishkit.stewardship.pipeline import (
     TERMS,
     Action,
@@ -850,8 +851,11 @@ def row_names(rows):
     Two requests can have one name (#3325), and each control, dialog and notice
     must name its own row. Those add what they ask: "Pat — Food pantry (join)"
     beside "Pat — Food pantry (edited into Ushers)". Ones still alike add their
-    place by date: "(join, 1 of 2 by date)". History's rows, never listed beside
-    the others, are told apart among themselves.
+    place by date: "(join, 1 of 2 by date)". Two Members of one name are told
+    apart first, by their DUIDs (#4347): a leader isn't given the Family's. A
+    notice, whose ``rows`` are one person's, has none.
+    History's rows, never listed beside the others, are told apart among
+    themselves.
     """
     names = {str(row["id"]): row_name(row) for row in rows}
     notes = {key: [] for key in names}
@@ -865,6 +869,14 @@ def row_names(rows):
             groups.setdefault((outranked(row), names[key], *notes[key]), []).append(row)
         return [group for group in groups.values() if len(group) > 1]
 
+    for group in alike():
+        if len({(row.get("member_duid"), row.get("proposed_id")) for row in group}) > 1:
+            for row in group:
+                notes[str(row["id"])].append(
+                    f"Member DUID {row['member_duid']}"
+                    if row.get("member_duid") is not None
+                    else "New Member"
+                )
     for group in alike():
         for row in group:
             into = row.get("reviewed_ministry_name")
@@ -952,7 +964,7 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     where it went. Accepted stays under To enter by hand and Entered by
     hand, as the component words it. A request whose roster already shows
     it before its step says ParishSoft already holds it (#1890). For Staff,
-    an entered one says who marked it and when.
+    an entered one says who marked it and when, once Confirmed too (#4358).
     """
     placement = row["placement"]
     parts = []
@@ -994,7 +1006,10 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         # it keeps its decision (or, sent back to review, its stage, #2173)
         # for Staff to decide.
         parts.append(format_html("{} {}", _undid(row, taken_off), _time(undone)))
-    if not leader and placement.stage is Stage.ENTERED_BY_HAND:
+    if not leader and (
+        placement.stage is Stage.ENTERED_BY_HAND
+        or (placement.stage is Stage.CONFIRMED and row.get("roster_entered"))
+    ):
         # The marker by name, linked for a reader who may open users'
         # Timelines (#2259).
         by = format_html(
@@ -1124,6 +1139,8 @@ def decorate(
                     if row.get("not_seen")
                     else ""
                 ),
+                # A leader is told nothing of the update phase.
+                "marked": not leader and bool(row.get("roster_entered")),
                 "submitted_at": row["submitted_at"],
                 "decided_by": decided_by,
                 "decided_at": decided_at,
@@ -1282,6 +1299,7 @@ def worklist_context(
         caption="Ministry requests to review",
         baseline=False,
         fields=fields,
+        filtered=bool(applied_filters(query, "stage,size")),
         filters_template="stewardship/ministry-worklist-filters.html",
         editor_template="stewardship/ministry-worklist-edit.html",
         add_template="stewardship/ministry-worklist-add.html",

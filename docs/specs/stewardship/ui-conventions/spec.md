@@ -1539,7 +1539,8 @@ tabs and the Review work counts
   drew, a key and a token of what each shows, in one passive read; the
   answer holds only the items whose token changed, and each is redrawn where
   it is, with a short **Changed by someone else** tag when what it shows
-  (not only what it offers) changed. The tag is a small notice in the
+  (not only what it offers) changed, or words that say what the reader must do
+  about it. The tag is a small notice in the
   accent look with the info icon beside the item's stage (under it in a
   table): easy to spot but not a warning. In a table its words wrap within
   the column rather than widen it, so showing it never widens a column or
@@ -2247,7 +2248,12 @@ server's form field and through every browser engine. A textarea, which has
 no `pattern`, carries its rule as `data-pattern` (one address per line).
 A list whose server field first takes invisible format characters (Unicode Cf) out, as Setup's lists of
 users do (#4335), also carries `data-strip-invisible`, so the page reads
-the value without them before it applies the pattern. An email address or
+the value without them before it applies the pattern. A one-line email
+address in the settings (`EmailRuleField`,
+[#4367](https://github.com/epiphany40223/parishkit/issues/4367)) carries it
+too: there the page takes them out of the box as they are entered, and the
+server out of the address. A saved address sent back as it was drawn
+stands as it is, so an untouched form is no change. An email address or
 a URL is a text box that asks phones for that keyboard
 (`inputmode`), not `type="email"` or `type="url"`: the browser's own check of
 those types admits values the server refuses (`a@b`) and refuses some it
@@ -6489,7 +6495,9 @@ way (#484): the filter form is sent as it would have been (a GET query, or a
 CSRF POST body), every table region is replaced, and so are the counts,
 summaries and filter-dependent panels outside the tables (a report's matching
 count and summary, the Campaign Family directory's export column list); focus stays on
-the filter button and the live region announces the rows now shown in each
+the filter button, or in the field in which Enter was pressed, so the next name
+can be typed at once, unless the reader went on to another control meanwhile ([#4348](https://github.com/epiphany40223/parishkit/issues/4348)),
+and the live region announces the rows now shown in each
 table, including none. A response the
 server refuses (a malformed filter's 400, a denial, an unavailable report) is
 shown as returned; a POST is never sent twice, since each report read is
@@ -6829,7 +6837,9 @@ which open the review dialog.
   only to one kind of row is a [prerequisite gate](#prerequisite-gates): it
   is available only while every ticked row is of its kind, and the bulk
   bar's reason line says why otherwise (Administrator, 2026-10-13,
-  [#1131](https://github.com/epiphany40223/parishkit/issues/1131)). A row may
+  [#1131](https://github.com/epiphany40223/parishkit/issues/1131)), and is
+  announced when a tick leaves no decision that every ticked row offers, since
+  then no button can have focus ([#4348](https://github.com/epiphany40223/parishkit/issues/4348)). A row may
   be of several kinds at once (a census change that offers both
   Accept and Ignore,
   [#528](https://github.com/epiphany40223/parishkit/issues/528)); a button
@@ -6839,7 +6849,8 @@ which open the review dialog.
   default view. A row's control posts its own name and value and the
   row's other fields it lists (`data-confirm-with`), so one dialog serves
   every row; where the rows have ids, focus then returns to the row's first
-  action, or to the fallback when the row is gone. A dialog
+  action, or to the fallback when the row is gone (on a review list, to
+  [the row in its place](#decision-toggles)). A dialog
   may hold fields, such as an
   optional note applied to each row; its confirm button then waits for them
   as a form's Save does, and they return to their defaults each time it
@@ -6933,7 +6944,23 @@ draws an undo button beside a decision.
   review, and on Census changes Withdraw) for the ticked rows.
 - **Focus.** After a decision or its undo, focus returns to the same
   button in the redrawn row, now pressed or unpressed, so the reader hears
-  the new state. Space and Enter press it, as any button.
+  the new state. Space and Enter press it, as any button. A decided row can
+  leave the list (To review lists it no more). Focus then goes to the row in
+  its place: the next one still listed, or that a later page gave, else the
+  one before it; there to the same action, or else to the first that can be
+  chosen. A row with nothing to choose, or only a link to another page, is
+  passed over while another can be decided. That is safe, since a decision
+  only opens its dialog, whose focus is on Cancel. With focus in the table, a
+  colleague's changes wait as they do for a row that stays
+  ([live while open](../review-pipeline/spec.md#concurrency)). Rows decided together count from the first of them. The page
+  scrolls only when that row is out of view. The notice line above the list
+  gets focus only when no row is left, or when the decision was not recorded
+  and its row is gone, which the line explains; a decision that stands is
+  announced anyway
+  ([#4348](https://github.com/epiphany40223/parishkit/issues/4348)).
+  **Why.** A person decides hundreds of rows, and from above the table row 12
+  was some 60 Tabs away after each. **Rejected:** keeping a decided row until
+  the next reload, because the counts and the list would disagree.
 
 ### New pages and in-page panes
 
@@ -7111,7 +7138,10 @@ changes, Ministry requests, Pledges, Additional information and
 Limitations, and the same rows on the Family hub's Census, Additional
 information and Limitations tabs) lists its rows by default in name order: the name shown in
 its first identity column (accents dropped and casefolded, so "Étienne"
-sorts beside "Etienne"; a row with no name last), then that name's DUID (so every
+sorts beside "Etienne", and "Đặng" beside "Dang": ø, ł, đ, ð, ı, æ, œ and þ sort as
+the plain letters that the
+[directory's search](../reports/spec.md#finding-a-family) reads them as,
+[#4365](https://github.com/epiphany40223/parishkit/issues/4365); a row with no name last), then that name's DUID (so every
 row of one Family or Member stays together, even beside another with the
 same name), then the table's finer parts, ending with the row's own unique
 id (compared as a number when it is one). Rows with the same names therefore always come out in the same order,
@@ -7543,7 +7573,10 @@ shared component:
   controls above the cards. Nothing scrolls sideways, page or box.
 - **Long values.** A value longer than two lines' worth of text (a Family's
   answer, a Reviewer's value, ParishSoft now, a decision's note) is clamped
-  to two lines with a **Show all** button under it. Show all opens the whole
+  to two lines with a **Show all** button under it, whose accessible name
+  adds the column and the row
+  ([UI-A-003](../../ui-conventions/spec.md#accessibility),
+  [#4348](https://github.com/epiphany40223/parishkit/issues/4348)). Show all opens the whole
   value in a bubble that floats over the page (the shared toggletip, see
   [page help](#page-help)): it moves no control, grows no row and scrolls
   nothing, and Escape, a click elsewhere or Show all again closes it. The

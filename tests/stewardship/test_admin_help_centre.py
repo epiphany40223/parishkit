@@ -6,6 +6,7 @@ opens them through the portal.
 """
 
 import re
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -271,6 +272,16 @@ def found_by(actor, *words):
         "privacy",
         "Why do you have my data?",
         "somebody else filled in our form",
+        "neighbor",
+        "wrong address",
+        "confirmation",
+        "what did I answer",
+        "delete what I wrote",
+        "illness",
+        "wrong Ministry",
+        "take us out",
+        "pledge by phone",
+        "former husband",
     ],
 )
 def test_a_callers_own_words_find_the_phone_topic(actor, typed):
@@ -278,6 +289,27 @@ def test_a_callers_own_words_find_the_phone_topic(actor, typed):
     has no list of synonyms, so the topic must hold the words themselves."""
     words = centre.search_words(typed).split()
     assert "Phone calls and paper forms" in found_by(actor, *words)
+
+
+@pytest.mark.parametrize("actor", [ADMINISTRATOR, replace(STAFF, pledges=True)])
+@pytest.mark.parametrize(
+    ("typed", "title"),
+    [
+        ("Jr.", "Census changes"),
+        ("Apt", "Census changes"),
+        ("moved out", "Census changes"),
+        ("spelling", "Census changes"),
+        ("capitals", "Census changes"),
+        ("different amount", "Pledges"),
+        ("second pledge", "Pledges"),
+        ("not seen", "Pledges"),
+    ],
+)
+def test_what_a_typist_looks_for_finds_the_lists_topic(actor, typed, title):
+    """Whoever types into ParishSoft searches for the value in hand (#4360).
+    Of Staff, only those who may work on pledges find their topic."""
+    words = centre.search_words(typed).split()
+    assert title in found_by(actor, *words)
 
 
 def test_staff_read_the_day_before_a_reminder():

@@ -1138,7 +1138,11 @@ stream, as the table above says. Notes on the table:
   nothing for Staff to enter. So a Confirmed or Ignored home address change
   still shows its carried-forward address (for an Ignored one, the
   Family's), unmarked, while ParishSoft's address differs from it only in
-  the country by the census comparison. It is then a shown item like any
+  the country by the census comparison, or, where it doesn't read as a US
+  address, also in
+  [another spelling](#refresh-checks)
+  ([#4361](https://github.com/epiphany40223/parishkit/issues/4361)), so the
+  form keeps the Family's own. It is then a shown item like any
   other: left as shown it makes no change (rule 1), and another country is
   a change To review. Once ParishSoft holds any other address, one that
   gained a ZIP+4 included, the form shows that one, and asks for its country
@@ -1307,9 +1311,14 @@ each item:
 - the pledge stage's selection treats a later response as unchanged, in
   every stage (Confirmed included), when its `shown_items` entry says the
   pledge was shown and its answer equals the shown value (an edited pledge
-  sent back as shown), as well as when it equals the decided response's
-  answer, as today; #1753's submit-time placement applies only to a pledge
-  that is changed by this test;
+  sent back as shown). When the form showed no reviewer's value, a response
+  that equals the decided response's answer is unchanged too. After a form that
+  showed one, that answer is the Family putting its own pledge back, and it
+  reopens the pledge as any other change does, whichever Edit the form showed;
+  only an accepted pledge stands, since it is that answer
+  ([#4371](https://github.com/epiphany40223/parishkit/issues/4371)). A decision
+  made on such a response is in force. #1753's submit-time placement applies only
+  to a pledge that is changed by this test;
 - cannot participate, cannot attend and Additional information show the
   Family's own answer in every stage, so their earlier comparison is
   already the reviewed one and they change nothing.
@@ -1328,7 +1337,11 @@ form again as it was drawn and issues a fresh baseline, and the response is
 judged against the fresh baseline's shown items by rules 1 and 2. For a Ministry
 request those record what the submitted page itself showed, whatever Staff
 decided since (`reviewed.page_entry`); one the Family made on another device
-since the page was drawn counts as shown with the Family's own choice.
+since the page was drawn counts as shown with the Family's own choice. If the
+Family's giving changed too, or another device submitted, the fresh form shows an
+Edit made since the page was drawn, so the Family's own pledge, left alone on that
+page, goes To review once: a needless look rather than a Family that is not heard
+([#4371](https://github.com/epiphany40223/parishkit/issues/4371)).
 Nobody sees that baseline, so it has the creation time of the form it replaces
 and the Timeline shows one opening.
 
@@ -1585,7 +1598,11 @@ derivation), where the design leaves a choice:
   an edited pledge as shown as unchanged. Its row's Family's answer then
   shows what the response sent (the reviewer's amount), since the stream's
   item is the Family's current response; the Reviewer's value stays beside
-  it.
+  it. If the Edit is then undone, the row has the reviewer's amount alone, as the
+  Family's answer: the pledge that the Edit replaced is on its
+  [Timeline line](../reports/spec.md#timeline-review-lines), and nothing brings it
+  back by itself, since the Family has sent the newer amount since
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374)).
 - **Database.** Frozen files 0153 (census: the derived guard and the
   submission completeness check), 0154 (Ministry: the request guard, replaced
   by 0250's, and a completeness check that 0250 dropped) and 0155 (the pledge item selection), each
@@ -2014,9 +2031,9 @@ only when a value was recorded and ParishSoft holds another one.
   code, ignoring the country and a ZIP+4 suffix, each read as the
   [Family form](../parishioner-portal/spec.md#family-census) reads it
   ([#3257](https://github.com/epiphany40223/parishkit/issues/3257))
-  and compared as the
-  census address compare does. A home address the Family removed is
-  confirmed once ParishSoft's is blank in every part. No read says which block is primary, so
+  and compared as the census address compare does, but by place and not by
+  spelling (the next item). A home address the Family removed is confirmed once
+  ParishSoft's is blank in every part. No read says which block is primary, so
   the refresh takes the primary fields as the home block, except when they
   hold the Family's own mailing answer and not its home answer, which shows
   the primary is the mailing block: then there is no check. A Family whose
@@ -2024,13 +2041,47 @@ only when a value was recorded and ParishSoft holds another one.
   value is unchanged (Not seen after the threshold), never Entered
   incorrectly. The mailing address stays Entered by hand (nothing confirms it). The
   Family must be active in the data, as for the email opt-out.
+- **Another spelling is the same address**
+  ([#4361](https://github.com/epiphany40223/parishkit/issues/4361)): Staff
+  often type a right address as they always write them.
+  - The two street lines are compared as one text, without periods and commas,
+    and numbers never join: "12 Oak St" with "4" on the second line is never
+    house 124.
+  - The long and short form of a word are one: street types, directions, and
+    Saint, Mount and Fort, also in the city, by one short fixed list
+    (`home_address.SAME_WORDS`, which says why each word is in it). It is the
+    street words of the
+    [Family search](../reports/spec.md#campaign-family-directory) without Suite.
+  - Apartment, Apt, Unit and "#" are one, and so is a second line that is only a
+    number ("4" or "4B"). On the first line a bare number is not, since "Highway
+    4" is a street.
+  - Any other difference is another address: a house number, an apartment or one
+    left out, a street's name or type, a city, a state (a province's short form
+    too) or a ZIP code. Accepted: "12 N St" and "12 North St" are one, though a
+    city with lettered streets can have both, and so are a lone "N" on the second
+    line and "N" after the street.
+  - **A change that only respells the old address** is compared exactly.
+    ParishSoft's old address would otherwise be the answer before anybody typed
+    it. So a Family's "Street" for "St" reaches review and is confirmed as
+    before. A change of only the country or the ZIP+4 is not such a change.
+  - Only the check, a Conflict, the words "ParishSoft already holds this
+    value" and a remembered [country](#reviewed-family-form) follow this rule. What is stored and shown is what was typed, and the
+    submit compares exactly.
+  - Nothing stored is rewritten. At the first refresh after the upgrade, quick or
+    full, an entry that was Not seen in ParishSoft only for its spelling is
+    Confirmed, and an open change that was a Conflict only for it leaves
+    Conflict.
+  - Python and SQL each have the rule (`place_key` and
+    `stewardship_refresh_address_place_v1`, forward migration 0301), and a test
+    compares them over many addresses: the database refuses a Confirmed that it
+    does not find right, and a refused check fails the whole refresh.
 - **An open home address change** is compared the same way
   ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), so an
   address Staff typed correctly before marking it never becomes a Conflict.
   ParishSoft holds the answer when they differ only in the country or a
   ZIP+4 suffix; when that suffix is all the change asks for, ParishSoft must
-  hold the same one. An old address that only gained a suffix has not
-  changed. When the primary address is evidently the mailing block, the
+  hold the same one. An old address that only gained a suffix, or that is
+  only written another way, has not changed. When the primary address is evidently the mailing block, the
   change keeps its stage and decision and its row shows what ParishSoft
   holds. Any other address is a Conflict. The Family form says a home
   address change awaits the parish only when its row is such a Conflict.
@@ -2321,6 +2372,8 @@ selection the page, the counts and the row guard share:
 rule](#resubmission-before-the-reviewed-form): a live response that answers
 the financial questions after the decided one with a different pledge answer
 reopens the item, even if a later response returns to the decided answer.
+So does the decided answer itself, sent from a form that showed a reviewer's value
+([shown items](#shown-items)).
 Pledge answers are compared as typed values: money exactly, and the share
 methods as a set with their Other text, as the Family form stores them (a
 form change that stored share methods differently would need the comparison
@@ -2345,9 +2398,12 @@ because the pledge item is the Family's current answer and stays listed.
 If any earlier version of the Family's
 pledge was ever marked Entered by hand (even one later reopened, or a mark
 undone with Back to review, since the amount may have been typed before the
-undo), the new answer does not say ParishSoft holds it at the submit (its
-row says the Family changed its pledge), so Staff see it and can undo the
-entry, and the refresh judges it; rule 3's
+undo), the new answer does not say ParishSoft holds it at the submit. Its
+row says that the Family changed its pledge after it was marked Entered and to
+correct the old pledge rather than add a second
+([words](../reports/spec.md#pledges),
+[#4358](https://github.com/epiphany40223/parishkit/issues/4358)), and the
+refresh judges it; rule 3's
 "Withdrawn by the Family after it was entered" note
 ([census](#taken-back-after-it-was-entered)) is not shown. Without a
 recorded amount the pledge is To review, as before. Pledges and funds are
@@ -2382,7 +2438,8 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   that snapshot's own sum; the proof itself is checked by the application,
   as for the mark. An unchanged resubmission keeps A (rule 1), so A
   is the amount recorded at the response where the Family's current pledge
-  answer began; a response that recorded none reads as $0.00, as every
+  answer began, or began again when the Family put it back over an Edit
+  ([#4371](https://github.com/epiphany40223/parishkit/issues/4371)); a response that recorded none reads as $0.00, as every
   response did before
   ([#1753](https://github.com/epiphany40223/parishkit/issues/1753)). A
   decision taken on a Conflict records that Conflict's R as the item's new
@@ -2629,7 +2686,9 @@ export below it. Its parts:
    badge and Home count both, as each needs a person, so the page opens on
    the number they show (the Administrator, 2026-10-31,
    [#2331](https://github.com/epiphany40223/parishkit/issues/2331)). Each
-   stage keeps its own choice after it.
+   stage keeps its own choice after it. Spaces at the ends of a search don't
+   count, on the page, in its exports and in the
+   [review wizard](#review-wizard) (`web/contracts.filters`).
 2. The selection bar and table. Columns: the stream's identity columns in
    the shared [column order](../ui-conventions/spec.md#table-column-order),
    each name with its DUID under it; the values (Baseline where a stream
@@ -2654,6 +2713,18 @@ export below it. Its parts:
   height, and the selection bar stays drawn, so nothing moves when
   rows arrive ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
   An in-place answer that empties the list announces the row's words.
+- While a search or another filter besides the Stage is set, the row blames the
+  filters, never the Stage alone
+  ([#4378](https://github.com/epiphany40223/parishkit/issues/4378)): "Nothing
+  matches these filters at this stage. Choose another Stage above, search for
+  one name only, such as the surname, or choose Clear filters.", or without a
+  search "Choose another Stage above, or choose Clear filters to see the usual
+  list." At To review and Conflict it says "at these stages". At Every stage it
+  names no stage: "Nothing matches these filters. Search for one name only, such
+  as the surname, or choose Clear filters.", or "Choose Clear filters to see the
+  usual list." Otherwise it says "Nothing is at this stage. Choose
+  another Stage above to see more.", or at Every stage "Nothing to review yet."
+  Each stream counts its own filters.
 - While the file would hold nothing, Export XLSX, CSV and PDF are
   unavailable, focusable and described by the line "Nothing to export yet."
   right under them
@@ -2856,6 +2927,21 @@ draws the same buttons and dialogs on its changed rows, posting to the
 stream's page (#2064,
 [hub row actions](../admin-portal/spec.md#hub-row-actions)).
 
+**Names.** A row's box, buttons, their undo and its dialogs name the row alike
+([UI-A-003](../../ui-conventions/spec.md#accessibility)), with the Family's name
+and DUID, since names repeat: "Home address for Baker, John and Mary (Family DUID
+1002)", "Mobile phone for Pat Smith (Family DUID 1002)", "the answer of", "the
+request from" or, on Pledges, the Family alone; "Family DUID 1002" where there is
+no name (`review_worklist.with_family`,
+[#4347](https://github.com/epiphany40223/parishkit/issues/4347)). The dialog is
+the last check before a decision, so it must say whose value it is. Family hubs
+and Review one at a time, whose heading names the Family, use the same names, so
+that a decision reads alike wherever it is made. Ministry requests, whose rows
+don't give the Family, have [their own](../admin-portal/spec.md#follow-up-workflows).
+A notice stays short, since its one line cuts what does not fit (#4299).
+Rejected: naming the Family only in the dialog's text, which leaves the buttons
+alike for a screen reader.
+
 A worklist's server-rendered page holds every decision as a complete form
 ([AUTO-R-016](../../automation/spec.md#page-documents)), so
 [`pk-admin post`](../admin-automation/spec.md#generic-interface) submits it
@@ -2914,7 +3000,33 @@ was recorded. Smith was changed by someone else. Choose the button again for the
 others." It does not say where the changed row is, which may have left the Stage
 shown. Rows that did not change stay ticked. A row refused for a reason of its own
 may be one of those, and no longer offer the action, so that notice says to untick
-it if it is still listed. When a decision was recorded
+it if it is still listed.
+
+Two refusals may leave a wrong entry in ParishSoft, so their notice says what to
+do there ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)):
+
+- Entered by hand on a row that holds that mark already, confirmed by a refresh
+  since or not: "Not recorded: already marked Entered. Look in ParishSoft: if it is
+  there twice, remove one (Smith)." ParishSoft decides, not the reader's memory:
+  a colleague may have marked what the reader typed. It is said only when the
+  locked row holds the mark, never of a New Member's Member DUID corrected twice.
+- Entered by hand on a pledge that the Family changed meanwhile: "Not recorded:
+  the Family has answered again. If you typed the earlier amount, correct it in
+  ParishSoft (Smith)." Another decision on it, or one on a pledge that the Family
+  sent again unchanged, says only that the Family has answered again. Unchanged is
+  when the pledge to enter now, decided again or not, is the one the page showed.
+
+For several rows it counts those with the mark: "None of the 50 was recorded: one
+is already marked Entered. Look in ParishSoft: if it is there twice, remove one
+(Smith). Choose the button again for the others.", or "10 are already marked
+Entered. Look in ParishSoft: if any is there twice, remove one (Smith and 9
+more)." It tells of a row with the mark before one that a Family answered again,
+and of that before one that only changed. It leaves out the last sentence when
+every row sent has changed. The row's name comes after what to do, since the line
+cuts its end and a name can be long; a screen reader reads it whole. The refusal
+page of a request's own Entered by hand says the same.
+
+When a decision was recorded
 but its page can't be drawn, the answer is a 503 page, never a typed refusal: the
 dialog then says to reload the page and check whether it was done. A pledge's
 version also advances with every refresh check of it
@@ -2936,9 +3048,9 @@ Family hub tab and a review wizard page show it above the rows it is about
   redrawn section has no such line, because its rows no longer offer an
   action, the notice comes first in it. The page's live check keeps it in
   the same way.
-- Focus goes where it goes after a decision that stands. The page's status
-  line says the words to a screen reader, so the shown line is no live
-  region and takes no focus.
+- Focus goes back to the row's button, as after a decision that stands. The
+  page's status line says the words to a screen reader, so the shown line is
+  no live region and takes no focus.
 - A decision that stands shows no line there: the row shows it, and the
   status line says it.
 
@@ -3026,7 +3138,11 @@ work counts on Home and My review work ([role views](#role-views)).
   stage until the reader's own next action redraws the table, but only when
   what it shows changed (its identity, values, stage or last decision): a
   row whose offered actions alone changed, such as when the campaign was
-  held, is redrawn without one. A card's count changes in place, with no
+  held, is redrawn without one. On a row marked Entered by hand since the page drew
+  it, the tag says instead "Already marked Entered. Look in ParishSoft: if it is
+  there twice, remove one."
+  ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)); a Ministry
+  leader, who isn't told of the mark, never sees that. A card's count changes in place, with no
   tag.
 - **Nothing moves.** Rows never move, re-sort, appear or disappear: an item
   no longer at the filtered stage stays where it is with its new stage, and

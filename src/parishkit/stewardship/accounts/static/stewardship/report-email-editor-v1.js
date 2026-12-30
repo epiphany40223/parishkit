@@ -93,21 +93,25 @@
     if (!typed) return;
     // The option's text is a user's address; the server makes a user's
     // address that user's entry too, so the two agree.
-    const folded = typed.toLowerCase();
+    // An address loses its invisible format characters (a zero-width space
+    // copied from a web page), as on the server (#4367); a listed user's
+    // name or address is also matched as it stands.
+    const address = typed.replace(/\p{Cf}/gu, "").trim().toLowerCase();
     const match = choices.find((option) => option.value === typed
-      || (option.textContent.trim() && option.textContent.trim().toLowerCase() === folded));
+      || (option.textContent.trim()
+        && [typed.toLowerCase(), address].includes(option.textContent.trim().toLowerCase())));
     let value = "";
     let label = typed;
     let outside = false;
     if (match) {
       value = match.dataset.value;
       label = match.value;
-    } else if (leaders.has(folded)) {
-      say(fill(form.dataset.recipientLeader, {address: folded}));
+    } else if (leaders.has(address)) {
+      say(fill(form.dataset.recipientLeader, {address}));
       return;
-    } else if (ADDRESS.test(typed)) {
-      value = `address:${typed.toLowerCase()}`;
-      label = fill(form.dataset.chipOutside, {address: typed.toLowerCase()});
+    } else if (ADDRESS.test(address)) {
+      value = `address:${address}`;
+      label = fill(form.dataset.chipOutside, {address});
       outside = true;
     } else {
       say(form.dataset.recipientUnknown);

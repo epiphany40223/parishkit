@@ -15,7 +15,14 @@ import pytest
 from .conftest import NOW
 from .review_work_components import LATER_PATH
 from .review_work_components import PATH as REVIEW_WORK
-from .review_worklist_components import ACCEPTED, HELD, MISFIT, PATH
+from .review_worklist_components import (
+    ACCEPTED,
+    HELD,
+    MARKED_ELSEWHERE,
+    MARKS_CONFIRMED,
+    MISFIT,
+    PATH,
+)
 from .test_in_place import MARK, MARKED, VIEWPORT
 from .waits import has_text, hidden, visible
 
@@ -106,6 +113,31 @@ def test_a_change_made_elsewhere_appears_in_place_with_its_tag(page, component_o
     # The redrawn row's own icon still opens the decision dialog.
     row(page, 0).locator("[data-row-action=accept]").click()
     visible(page.locator("#worklist-decide-dialog"))
+
+
+def test_a_row_someone_else_entered_says_to_look_for_a_second_entry(
+    page, component_origin
+):
+    """Only the row marked since the page was drawn, and it goes on saying so once a
+    refresh confirmed it; one that was marked before then says the plain words, since
+    nobody typed anything new (#4358)."""
+    typed = (
+        "Already marked Entered. Look in ParishSoft: if it is there twice, remove one."
+    )
+    opened(page, component_origin, PATH)
+    answer_checks(page, component_origin, PATH, MARKED_ELSEWHERE)
+    page.clock.fast_forward(TICK)
+    tag = row(page, 3).locator("[data-live-tag]")
+    visible(tag)
+    assert typed in tag.inner_text()
+    assert "Changed by someone else" not in tag.inner_text()
+    hidden(row(page, 6).locator("[data-live-tag]"))
+    answer_checks(page, component_origin, PATH, MARKS_CONFIRMED)
+    page.clock.fast_forward(TICK)
+    tag = row(page, 6).locator("[data-live-tag]")
+    visible(tag)
+    assert tag.inner_text().strip() == "Changed by someone else"
+    assert typed in row(page, 3).locator("[data-live-tag]").inner_text()
 
 
 def test_no_check_while_focus_is_in_the_table(page, component_origin):

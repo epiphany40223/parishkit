@@ -919,7 +919,15 @@ an address by nearly the server's rule, never a stricter one, so Next stops at o
 without an ending (`bob@gmail`) or with a misplaced dot, not Submit. One the form
 came with, left alone, still passes Next wherever the browser's own rule takes it,
 and Submit checks it
-([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). Phone input
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). An email address
+is also read as it looks: invisible format characters (Unicode Cf), such as a
+zero-width space copied from a web page, are dropped in the browser and on the
+server, and from what Staff type in **Edit**, before it is checked and stored.
+ParishSoft's own address left as the form drew it stands as it is, so it makes no
+change; an earlier answer that holds one is stored clean at the next Submit. Other
+text keeps these characters, which emoji and some scripts need, but a required name
+with nothing else in it is a blank one
+([#4365](https://github.com/epiphany40223/parishkit/issues/4365)). Phone input
 accepts international formats and stores a normalized value plus display form.
 A number is read as it looks: direction marks and other characters that nobody
 sees, which a phone's contacts put round a copied number, are dropped, and
@@ -1367,7 +1375,8 @@ decides this:
 - **Family information.** The same, for the home address and the parish emails
   answer. The address is compared as one
   [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
-  ignoring a ZIP+4 suffix, and by the country the form shows, which Staff may
+  ignoring a ZIP+4 suffix, but not in another spelling, which the Family is
+  asked about again, and by the country the form shows, which Staff may
   have changed
   ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)). The
   envelope number and the registration date, which a Family cannot change, are
@@ -2219,10 +2228,12 @@ described by their words, top first and before any description of its own,
 so a screen reader hears them once
 ([UI-A-001](../../ui-conventions/spec.md#accessibility)). The description
 goes when the next heading takes focus: later pages, and a return to the
-same one, do not repeat it. No live region is added: they never change while
-the page is open (each keeps its `role="status"`, which says nothing on load),
-and a new live region would be silent on load in some screen readers and
-repeat in others
+same one, do not repeat it. No live region is added: they never say anything
+new while the page is open. The Testing banner, whose words never change,
+keeps its `role="status"`, which says nothing on load; the Open form notice
+has no live role, since its time is rewritten as the page loads and its last
+paragraph goes after Submit (#4352). A new live region would be silent on
+load in some screen readers and repeat in others
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)).
 
 The Testing Thank You page is identical to Production's (the same heading,

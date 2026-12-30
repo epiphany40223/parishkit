@@ -89,6 +89,8 @@
    whole width, as its legend does. */
 .followup-page textarea.compact { min-height: 0; max-width: none; }
 .followup-page textarea.compact + .help { max-width: none; }
+/* The refusal page's notes that were not saved (#4359): to copy, not to edit. */
+.followup-unsaved textarea { background: var(--surface-subtle); }
 /* The footer: the buttons, then their help lines, one under another. */
 .followup-page .followup-save { flex-direction: column; align-items: stretch; gap: var(--s2); }
 .followup-page .followup-save > .help { max-width: none; margin: 0; }

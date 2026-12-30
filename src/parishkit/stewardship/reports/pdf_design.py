@@ -204,16 +204,26 @@ def wrap_text(text, width, size, face="regular"):
     return lines
 
 
+# Characters that only lay text out, as a page draws them (#4365): a tab, from a list
+# pasted out of a spreadsheet, and Unicode's own line and paragraph separators.
+_LAYOUT = {"\t": "    ", "\u2028": "\n", "\u2029": "\n"}
+
+
 def safe(value):
     """Report text for a value: parish date format, unsupported glyphs escaped.
 
-    A whole number (an age) is grouped as on the page.
+    A whole number (an age) is grouped as on the page. ``_LAYOUT``'s characters
+    become spaces or a line break, not codes.
     """
-    from .information_rendering import visible_text
+    from .information_rendering import FixedText, visible_text
 
     if type(value) is int:
         return f"{value:,}"
-    return visible_text(dates.display_text(value), supported=pdf_glyphs())
+    text = dates.display_text(value)
+    # The product's own words must stay FixedText, which translate() would lose.
+    if not isinstance(text, FixedText):
+        text = text.translate(str.maketrans(_LAYOUT))
+    return visible_text(text, supported=pdf_glyphs())
 
 
 def detail(metadata, key, default=""):
@@ -932,8 +942,8 @@ def _blank(value):
 def _plain_characters():
     """Characters a PDF draws as themselves: no escape, no doubled backslash.
 
-    The mirror of ``visible_text`` with the PDF's glyph set: format and
-    control characters are escaped even when the font maps them.
+    The mirror of ``safe``: format and control characters are escaped even
+    when the font maps them, except those that only lay text out.
     """
     from unicodedata import category
 
@@ -941,7 +951,7 @@ def _plain_characters():
         character
         for character in map(chr, pdf_glyphs())
         if character != "\\" and category(character) not in {"Cc", "Cf"}
-    ) | {"\n"}
+    ) | {"\n", *_LAYOUT}
 
 
 def needs_escape(values):
@@ -1254,7 +1264,8 @@ def _chip(record):
 
     A tag wider than a third of the card joins the title instead.
     """
-    tag = safe(record.tag)
+    # One line, and a line break has no width to measure (#4365).
+    tag = safe(record.tag).replace("\n", " ")
     if tag and text_width(tag, LABEL_SIZE, "bold") + 12 <= BODY_WIDTH / 3:
         return tag
     return ""

@@ -173,7 +173,10 @@ of M". ([A Ministry leader's downloads](#a-ministry-leaders-downloads)
 leave out the privacy line and the display time zone's name.) Text is set in proportional DejaVu Sans with a DejaVu Serif title,
 fonts matplotlib already bundles. Wrapping measures the fonts' glyph widths
 and never drops a character of a value it draws, and characters the fonts
-cannot draw become visible escapes. A word, and a value read as one (an amount, a
+cannot draw become visible escapes. A tab becomes spaces and Unicode's own line and
+paragraph separators (U+2028, U+2029) a line break, neither a code
+([#4365](https://github.com/epiphany40223/parishkit/issues/4365)); XLSX and CSV
+keep them. A word, and a value read as one (an amount, a
 DUID, a telephone number with its extension, a date, a time, an email address),
 moves whole to the next line; it breaks only where it is wider than a whole
 line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff
@@ -1875,16 +1878,21 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
   [#2198](https://github.com/epiphany40223/parishkit/issues/2198)) and in the
   PDF by its full label ("Pledge;
   Reviewer's value: $1,300.00, Quarterly; share methods: Online giving",
-  [#2177](https://github.com/epiphany40223/parishkit/issues/2177));
+  [#2177](https://github.com/epiphany40223/parishkit/issues/2177)). Where the
+  Family's answer that the Edit was made on differs, it follows, as Pledges words
+  it: "(Family's answer: $12,000.00, Monthly)", with its share methods when the
+  Edit replaced or cleared them. Once the Family sends the form again with the
+  reviewer's values left in it, no page but this line has that answer
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374));
 - a Limitations answer: the answer in [Limitations](#limitations)' words
   and whom it is about ("Cannot participate in any Ministries for Smith,
   Anne", "Cannot attend Mass or prayer services for the Family");
 - then "by" and the acting user's address ("Former portal user" when the
   user record is gone, as Ministry requests says). A line never shows a
   value the Family gave or a reviewer typed (the Member tabs show them),
-  except a pledge Edit's Reviewer's value, which only a reader of Pledges
-  sees (below), and shows no note, since notes can hold personal detail,
-  except on a Back to review line (below);
+  except a pledge Edit's Reviewer's value and the Family's answer it replaced,
+  which only a reader of Pledges sees (below), and shows no note, since notes
+  can hold personal detail, except on a Back to review line (below);
 - on a **Back to review** line, then "note:" and the note the step was
   recorded with, when it has one
   ([#1893](https://github.com/epiphany40223/parishkit/issues/1893)). The
@@ -2026,9 +2034,20 @@ signed-in Admin's refusal is audited as a
 denied `family_form_opened` (the Admin and the Family asked for, no reason).
 The POST carries the address of the page it was clicked on as `next`, and
 Back from the new tab returns there: only the Campaign Family
-directory (with its query, so its filters, sort and page survive) or this
-Family's own timeline is accepted; anything else, including another host,
-falls back to the timeline, so `next` is never an open redirect. It stores a
+directory or this
+Family's own timeline is accepted; anything else, including another host or
+an address over 1,024 characters,
+falls back to the timeline, so `next` is never an open redirect. The
+directory's address carries only the filters and sort a link to it may carry
+(Campaign mail can reach, the mailing columns, Response and its columns,
+ParishSoft data to check), so those survive
+([#4354](https://github.com/epiphany40223/parishkit/issues/4354)). The page
+number and every other filter don't. While a name search or an exact Family
+code is applied, it is the plain directory: neither ever enters an address
+or the tab's history, and the other filters alone would be a different
+list. The server drops a query that the directory would refuse in a link
+(another field, or an unknown, blank or repeated value), so Back then opens
+the plain directory. Open form stores a
 single-use hand-off in Valkey for one minute, keyed by the SHA-256 of a fresh
 256-bit secret and bound to the signed-in Admin and their session, records a
 `family_form_opened` audit event (the Admin, the Family's opaque record id,
@@ -2107,9 +2126,8 @@ Responses submitted here are marked as entered by Staff."
 ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). It
 follows the [Testing banner](../parishioner-portal/spec.md#testing-mode)'s
 rules: an icon beside its words, never colour alone, on every step, Review,
-the thank-you page and the form's status screens. It is an information
-notice, not a warning, and sits directly under the Testing banner when both
-show, in the region they share, heard once by a screen reader as the
+the thank-you page and the form's status screens. It sits directly under the
+Testing banner when both show, in the region they share, heard once by a screen reader as the
 [Testing mode](../parishioner-portal/spec.md#testing-mode) section says
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)). The
 server draws it, and the ended screen's words for Staff, when the
@@ -2118,6 +2136,27 @@ page is served, from the session's own record of who opened it
 only: they decide nothing about who may open, see or submit the form. A
 Family's own page is served without them, not with them hidden, so it never
 holds a link to the Admin portal.
+
+The notice first says whose form it is
+([#4352](https://github.com/epiphany40223/parishkit/issues/4352)), because
+the form itself shows only a surname, which two Families can share: the
+Family's name as [Campaign Family directory](#campaign-family-directory)
+gives it, never translated, then "Envelope number *number*", or "Family DUID
+*number*" for a Family without an envelope number (0 counts as none). While
+the ParishSoft data gives no name, it shows the number alone. When the Family
+has already submitted, the notice is a warning instead of information, and
+ends "This Family already submitted on *date and time*, online." or
+"…, entered by Staff.", then "If you are entering an older paper form, ask
+the Family first." That is the Family's latest response when the page was
+served, in Testing the current rehearsal's, with its time in the browser's
+zone. Nothing is refused or asked at Submit: the last Submit still counts
+(#3371). After an accepted Submit that last paragraph goes, since a newer
+response counts then, and the notice is information again. If any of this
+can't be read, the failure is logged and the form opens with the "Opened by
+parish staff" words alone. The page is never stored, so a tab restored later
+is drawn again for the session its browser has then, and a tab left open
+keeps its own Family's name while its form can no longer be submitted. A
+Family's own page holds none of this, and nothing is read for it.
 
 Open form also works in Testing mode for the current draft
 campaign while the portal admits Testing sign-ins, which is before the
@@ -2684,7 +2723,11 @@ name is the Family's
 surname followed by its heads of household, so same-surname Families can be
 told apart: "Smith, Anna and John" (three or more heads read "A, B and C"); a
 head whose surname differs from the Family's is shown in full ("Smith, Anna and
-John Jones"); without heads it is just the surname. The default order is
+John Jones"); without heads it is just the surname. Under the name, muted, is the
+first street line of the address that Contact details shows, so two Families of
+one name are told apart beside their codes
+([#4378](https://github.com/epiphany40223/parishkit/issues/4378)); a Family
+without one has no such line, and no file has it. The default order is
 surname, then that whole name, then DUID. Search follows
 [one rule](#finding-a-family). A Member match changes nothing in the row: it
 shows the same Family name, heads and columns as any other match, and never
@@ -3928,7 +3971,16 @@ badge), with its Family DUID on the line under it, then:
   Values appear in full (a long one under Show all): Staff need them
   to type into ParishSoft, and every view and download is audited. Several
   email addresses are separated by ";", as they must be in ParishSoft
-  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). An
+  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The
+  Baseline and ParishSoft now, here, on the Family's page and in the
+  downloads, keep a comma that ParishSoft has between two addresses, which
+  makes them one that is not valid
+  ([#4364](https://github.com/epiphany40223/parishkit/issues/4364)). The
+  stored value joins valid addresses with a comma too, so the ParishSoft
+  contact record says which it is. Where that record is gone, it shows
+  ";". A refresh still takes such a value for the answer, but a row that is not
+  entered yet, or is ignored, then shows ParishSoft now instead of saying that
+  ParishSoft holds the value or matches the answer. An
   address names its country, as
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
@@ -4182,7 +4234,15 @@ or the bulk bar, each decision with an optional note, acting
   on a change accepted over a Conflict puts it back to *Conflict*, and the
   accepted base no longer counts, so no later Accept can publish over
   ParishSoft's value without deciding the Conflict again. A reviewer's
-  value is kept (a later Accept keeps it too) until the next Edit.
+  value is kept (a later Accept keeps it too) until the next Edit. So on a To
+  review or Conflict change that has one, Accept's dialog adds "This accepts the
+  Reviewer's value. To accept the Family's answer, choose Edit and enter it."
+  (the first sentence alone where that answer is blank or Unknown, which Edit
+  can't take). While such a change is ticked, the bulk bar's adds "A ticked change
+  that has a Reviewer's value is accepted with that value, not with the Family's
+  answer."
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374)). Accept on a
+  pledge in Conflict takes the Family's answer, so Pledges says no such thing.
 
 The address editor (Edit's, and [Add](#census-add)'s for a Family address)
 asks for the parts in the Family form's order, Country first ([Family
@@ -5244,7 +5304,12 @@ section is the page.
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
   "The Family changed its pledge after the last decision."
-  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). When any earlier
+  answer had been marked Entered by hand, even if that mark was undone, the page and
+  the files say instead "The Family changed its pledge after it was marked Entered.
+  If the old pledge is in ParishSoft, correct that one; don't add a second.", at To
+  review, Conflict and To enter by hand, so until the pledge is marked again
+  ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)); on a PDF card,
   whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,
@@ -5320,8 +5385,8 @@ Limitations item: it is decided once, on [Pledges](#pledges), so its Stage
 is its Pledges stage, its Last decision is Pledges' last decision, it has
 no box and no action icons, and its Actions cell is an "Open in Pledges"
 link that opens Pledges at that stage, named for screen readers by its row
-("Open in Pledges: the answer of" and the Family's name, which starts with the visible
-text, so voice control finds it). It is listed for viewers who may
+("Open in Pledges: the answer of" and the Family's name and DUID, which starts with
+the visible text, so voice control finds it). It is listed for viewers who may
 open Pledges (Administrators, and Staff with the [Family pledges designation](../spec.md#family-pledges-designation)) while the campaign has the
 financial module, only while Show is everything (the Show choices name the
 two Limitations answers only) and matching the search as Pledges' search

@@ -149,11 +149,14 @@ def test_an_add_posts_its_fields_and_answers_in_place(page, component_origin):
     assert accept.get_attribute("data-unavailable-tip") == "Added by the parish"
     withdraw = added.locator('[data-row-action="withdraw"]')
     assert withdraw.get_attribute("aria-label") == (
-        "Withdraw the added Nickname for Member 03"
+        "Withdraw the added Nickname for Member 03 (Family DUID 1003)"
     )
     withdraw.click()
     decide = page.locator("#census-decide-dialog")
-    has_text(decide.locator("h2"), "Withdraw the added Nickname for Member 03?")
+    has_text(
+        decide.locator("h2"),
+        "Withdraw the added Nickname for Member 03 (Family DUID 1003)?",
+    )
     has_text(decide.locator("[data-confirm-body]"), "The Family will no longer see it.")
     # No note is needed to withdraw an open addition.
     available(decide.get_by_role("button", name="Record"))
@@ -210,11 +213,15 @@ def test_not_entered_yet_undoes_an_added_changes_mark_in_place(page, component_o
     undo = added.locator('[data-row-action="entered_by_hand"]')
     assert undo.get_attribute("aria-pressed") == "true"
     assert undo.get_attribute("aria-label") == (
-        "Entered by hand; select to mark Nickname for Member 03 not entered yet"
+        "Entered by hand; select to mark Nickname for Member 03 "
+        "(Family DUID 1003) not entered yet"
     )
     undo.click()
     dialog = page.locator("#census-decide-dialog")
-    has_text(dialog.locator("h2"), "Mark Nickname for Member 03 not entered yet?")
+    has_text(
+        dialog.locator("h2"),
+        "Mark Nickname for Member 03 (Family DUID 1003) not entered yet?",
+    )
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Entered by hand is undone: the item goes back to To enter by hand, with "
@@ -256,10 +263,16 @@ def test_withdraw_after_entered_needs_the_undos_note(page, component_origin):
     assert actions == ["accept", "withdraw", "entered_by_hand"]
     assert added.locator('[data-row-action="entered_by_hand"]').get_attribute(
         "title"
-    ) == ("Entered by hand; select to mark Nickname for Member 03 not entered yet")
+    ) == (
+        "Entered by hand; select to mark Nickname for Member 03 "
+        "(Family DUID 1003) not entered yet"
+    )
     added.locator('[data-row-action="withdraw"]').click()
     dialog = page.locator("#census-decide-dialog")
-    has_text(dialog.locator("h2"), "Withdraw the added Nickname for Member 03?")
+    has_text(
+        dialog.locator("h2"),
+        "Withdraw the added Nickname for Member 03 (Family DUID 1003)?",
+    )
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Entered by hand is undone and the added change is withdrawn: it moves to "

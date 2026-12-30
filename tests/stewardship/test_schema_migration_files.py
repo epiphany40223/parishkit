@@ -935,6 +935,12 @@ FROZEN = {
     "0300_information_decisions.sql": (
         "6ef16d3d6c3ced238839990c9e8e1fcfc01e4049eadfc64e289de5ff587bae95"
     ),
+    "0301_same_address.sql": (
+        "a66516938a97fb933491aec36c467b129fc63e72a45b6372123f452e5f024fc8"
+    ),
+    "0302_pledge_put_back.sql": (
+        "b791835f30e639f8596305ca081c9f2fd0bf47324f621f783186eda20ecd0657"
+    ),
 }
 
 

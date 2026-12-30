@@ -860,6 +860,8 @@ def access(request, token):
 @require_safe
 def portal(request):
     """Render an answer-free shell; the page script loads the private form."""
+    # Imported here: assisted_entry imports this module's sign-in helpers.
+    from .assisted_entry import form_family
     from .branding_context import display_parish
 
     try:
@@ -880,6 +882,9 @@ def portal(request):
                 # Display only (#3096): the form marks a session Open form
                 # started, from the opener only SQL records on it.
                 "assisted": request.family_session.assisted_by_id is not None,
+                # Whose form it is and what the Family already sent, for Staff
+                # alone (#4352): None in a Family's own session.
+                "form_family": form_family(request.family_session),
                 "portal_title": _portal_title(),
                 # Whom to call when trying Submit again does not help (#3317).
                 "parish_phone": getattr(display_parish(request), "phone", ""),

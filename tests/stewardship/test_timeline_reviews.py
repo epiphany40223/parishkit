@@ -581,6 +581,44 @@ def test_an_edits_share_methods_are_short_only_in_the_pages_markup():
     assert Event(plain[0], plain[1], plain[2]).cell == full
 
 
+def test_an_edits_line_names_the_answer_it_replaced():
+    """An Edit's line ends with the Family's answer where it differs, since a
+    later response can send the reviewer's values back as its own (#4374): its
+    share methods only when the Edit replaced or cleared them. An answer that
+    is the same, and any other step, adds nothing."""
+    bank = str(uuid4())
+    names = {SHARE_LABELS: {bank: "Bank <b>"}, SHARE_SHORTS: {bank: "Bk"}}
+    given = {"annual_pledge": "12000.00", "frequency": "monthly", "cannot_give": False}
+    given["shares"] = {bank: ""}
+
+    def line(answer, *values, action="edit", subject=None):
+        """The item words of one pledge row decided on ``answer``."""
+        decision = "accepted_edited"
+        pledge = {"entity_kind": None, "entity_key": None, "subject": subject}
+        pledge["seed_value"] = json.dumps(answer)
+        found = row("pledge", "7", 1, action, decision, *values, **pledge)
+        return item_words(found, names)
+
+    edited = "Pledge; Reviewer's value: "
+    was = " (Family's answer: $12,000.00, Monthly"
+    assert line(given, "1200.00", "monthly") == (f"{edited}$1,200.00, Monthly{was})")
+    assert line(given, "12000.00", "annual") == f"{edited}$12,000.00, Annual{was})"
+    assert line(given, "12000.00", "monthly") == f"{edited}$12,000.00, Monthly"
+    zero = line(given, "0.00", None)
+    assert zero == f"{edited}$0.00, No frequency{was}; Bank <b>)"
+    assert "Bank &lt;b&gt;" in zero.html and "<b>" not in zero.html
+    gone = str(uuid4())
+    assert line(given, "12000.00", "monthly", subject=f'{{"{gone}": ""}}') == (
+        f"{edited}$12,000.00, Monthly; share methods: Unavailable share method"
+        f"{was}; Bank <b>)"
+    )
+    cannot = given | {"cannot_give": True, "annual_pledge": "0.00", "frequency": ""}
+    assert line(cannot | {"shares": {}}, "50.00", "annual") == (
+        f"{edited}$50.00, Annual (Family's answer: Cannot contribute)"
+    )
+    assert line(given, "1200.00", "monthly", action="entered_by_hand") == "Pledge"
+
+
 def test_limitation_lines_read_as_their_decision():
     """A Limitations review reads as its decision (#2071): an ``accepted``
     row that undoes Handled (``d``) reads Back to review with its note, a

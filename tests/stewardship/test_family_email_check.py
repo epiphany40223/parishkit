@@ -13,7 +13,7 @@ from parishkit.stewardship.responses.member_census import (
 )
 from parishkit.stewardship.responses.merge import KnownValue
 
-from .family_emails import REFUSED, TAKEN
+from .family_emails import REFUSED, TAKEN, UNSEEN
 
 SCRIPT = (Path(accounts.__file__).parent / "static/stewardship/family-v1.js").read_text(
     encoding="utf-8"
@@ -49,6 +49,12 @@ def test_what_the_server_takes_the_page_takes(address):
 def test_the_page_refuses_these_before_submit(address):
     assert not server_takes(address)
     assert not page_takes(address)
+
+
+@pytest.mark.parametrize("address", UNSEEN, ids=ascii)
+def test_what_nobody_sees_is_left_out_of_an_address(address):
+    """The browser test has the page's side, which phone-v1.js's ``clean`` does."""
+    assert validate_member_value(FIELD, address, today=None) == "bob@example.org"
 
 
 def test_parishsofts_own_address_is_checked_at_submit_like_any_other():

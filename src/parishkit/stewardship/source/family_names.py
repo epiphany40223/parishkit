@@ -37,6 +37,12 @@ def _text(values, key):
     return value.strip() if isinstance(value, str) else ""
 
 
+def street(address):
+    """The first nonblank street line, which tells two Families of one name apart."""
+    lines = (_text(address, f"primaryAddress{index}") for index in (1, 2, 3))
+    return next(filter(None, lines), "")
+
+
 def family_display_name(values, default=""):
     """Return lastName, else mailingName, else "first last", else ``default``."""
     full = " ".join(

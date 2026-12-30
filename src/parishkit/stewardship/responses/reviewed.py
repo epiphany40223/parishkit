@@ -46,7 +46,12 @@ from .effective import (
     answered_otherwise,
     effective_household,
 )
-from .home_address import counted_value, mailing_answers, only_country_differs
+from .home_address import (
+    answer_key,
+    counted_value,
+    mailing_answers,
+    only_country_differs,
+)
 from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
@@ -179,16 +184,36 @@ def entered_members(family, keys):
     }
 
 
+def _but_for_country(row, held, carried):
+    """Whether ParishSoft's address ``held`` is the ``carried`` one of ``row``, a
+    home address change, but for the country, which ParishSoft cannot hold (#3270).
+
+    In another spelling too, as the refresh confirms it (#4361), when the form
+    would ask for the country: a Family abroad would give it again, a change with
+    nothing for Staff to enter. A US address asks for none, so the form shows how
+    ParishSoft writes it.
+    """
+    if only_country_differs(held, carried):
+        return True
+    key = answer_key(KnownValue(row.baseline_available, row.baseline_value), carried)
+    return (
+        key(carried) is not None
+        and key(held) == key(carried)
+        and carried["country"] != ""
+        and not inferred_country(held)
+    )
+
+
 def remembered_country(row, placement, source, last):
     """Which value a Confirmed or Ignored home address change still shows, or None.
 
     ParishSoft has no country, so its address alone would ask a Family abroad
     for it at every visit, and each answer would be a change with nothing for
     Staff to enter (#3270). While ``source``, ParishSoft's address, is the
-    change's but for the country, the form shows the change's: the reviewer's
-    once Staff edited it, else the Family's. Any other address there is shown as
-    it is. Not for a change that ``last``, the Family's latest census response,
-    answered otherwise.
+    change's but for the country (``_but_for_country``), the form shows the
+    change's: the reviewer's once Staff edited it, else the Family's. Any other
+    address there is shown as it is. Not for a change that ``last``, the Family's
+    latest census response, answered otherwise.
 
     An address that reads as a US one asks for nothing, so it stays United States
     when Staff ignored the change, or once a later response gave ParishSoft's own:
@@ -201,7 +226,9 @@ def remembered_country(row, placement, source, last):
         return None
     edited = placement.decision is Decision.ACCEPTED_EDITED
     carried = row.admin_value if edited else row.submitted_value
-    if not only_country_differs(source.value, carried) or answered_otherwise(last, row):
+    if not _but_for_country(row, source.value, carried) or answered_otherwise(
+        last, row
+    ):
         return None
     if inferred_country(source.value) and (
         placement.stage is Stage.IGNORED
@@ -531,7 +558,7 @@ def _country_settled(field, row, value):
     return (
         field.field == "home_address"
         and row.execution in CLOSED_EXECUTIONS
-        and only_country_differs(field.source.value, value)
+        and _but_for_country(row, field.source.value, value)
     )
 
 
@@ -1100,7 +1127,7 @@ def pledge_shown(entry, answer, review):
     clears the frequency and share methods as the Family form does for a
     zero pledge, and an edited pledge above zero is not Cannot contribute.
     The pledge stage selection compares a later response with the same
-    value in SQL (0238's ``stewardship_pledge_review_states_v2``).
+    value in SQL (0302's ``stewardship_pledge_review_states_v2``).
     """
     if entry["shown"] != Shown.REVIEWER:
         return dict(answer)

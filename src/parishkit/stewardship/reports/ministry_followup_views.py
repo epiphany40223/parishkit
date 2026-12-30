@@ -23,7 +23,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from parishkit.stewardship import pipeline
 from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
-from parishkit.stewardship.accounts.admin_navigation import page_label
+from parishkit.stewardship.accounts.admin_navigation import page_label, place
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -72,6 +72,8 @@ from parishkit.stewardship.web.tables import (
     PAGE_SIZES,
 )
 from parishkit.stewardship.workflows.followup import (
+    MAX_CONTACT_NOTES,
+    MAX_NOTES,
     FollowupRefusal,
     WorkflowChange,
     authorize_ministry,
@@ -90,6 +92,7 @@ from parishkit.stewardship.workflows.review import (
     undo_entered,
 )
 from parishkit.stewardship.workflows.roster import (
+    AlreadyEntered,
     can_tick,
     mark,
     roster_marks,
@@ -204,14 +207,19 @@ def _linked_ministry(value, principal):
     return value
 
 
-def _error(request, campaign_id, *, request_id=None, status=400, link=False):
-    """No private form/exception values or database-dependent context processors.
+def _error(
+    request, campaign_id, *, request_id=None, status=400, link=False, typed_twice=False
+):
+    """No private form/exception values, except the sender's own notes on a
+    conflict, and no database-dependent context processors.
 
     ``link`` marks a refused address (a GET with a malformed or out-of-date
     query), which says so instead of asking to reload a form never sent:
-    reloading that address would only repeat the error. The page names
+    reloading that address would only repeat the error. ``typed_twice`` says that
+    the refused mark met another (``roster.AlreadyEntered``, #4358). The page names
     Ministry requests as the signed-in viewer knows it (#2393), from the
-    principal admission left on ``request``, if any; it reads nothing.
+    principal admission left on ``request``, if any; it reads nothing. The
+    notes are those the refused save sent (``_unsaved_notes``, #4359).
     """
     debug_swallowed("report request refused")
     response = HttpResponse(
@@ -222,6 +230,8 @@ def _error(request, campaign_id, *, request_id=None, status=400, link=False):
                 "request_id": request_id,
                 "status": status,
                 "link": link,
+                "typed_twice": typed_twice,
+                "unsaved": _unsaved_notes(request.POST) if status == 409 else (),
                 "page_name": _page_name(getattr(request, "principal", None)),
             },
         ),
@@ -506,6 +516,9 @@ def _page_response(
             # view) is not echoed into this page's links and form.
             if token and recall_queue(request, QUEUE, campaign_id, token) is None:
                 token = ""
+            if token:
+                # The breadcrumb keeps the view, as "Return to" does (#4354).
+                place(request, queries={"ministry_report": f"queue={token}"})
             queue_view = _recalled(request, campaign_id, token)
             # An in-place history page swaps only the history (its links
             # are data-in-place-only), so it skips the scan; a reload of
@@ -1033,6 +1046,24 @@ def _text(parameters, key):
     return parameters.get(key, "").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _unsaved_notes(parameters):
+    """The notes a refused save sent, as (id, label, text), for its page to show.
+
+    So that they can be copied: they are nowhere else once the form is gone (#4359).
+    Only boxes that hold something, each cut to what its box on the form takes,
+    since a refused form's lengths were not checked. The text goes back to its
+    sender alone: it is never logged, and the page is never cached.
+    """
+    return [
+        (key.replace("_", "-"), label, text)
+        for key, label, limit in (
+            ("notes", _("Notes"), MAX_NOTES),
+            ("contact_notes", _("What happened"), MAX_CONTACT_NOTES),
+        )
+        if not is_blank(text := _text(parameters, key)[:limit])
+    ]
+
+
 def _contact_clock(text):
     """A typed contact time as ``HH:MM``; blank stays blank.
 
@@ -1160,8 +1191,14 @@ def _mutation(request, campaign_id, request_id, work):
         response = redirect(work(service.store, principal.identity))
         response["Cache-Control"] = "no-store"
         return response
-    except StaleRecordError:
-        return _error(request, campaign_id, request_id=request_id, status=409)
+    except StaleRecordError as error:
+        return _error(
+            request,
+            campaign_id,
+            request_id=request_id,
+            status=409,
+            typed_twice=isinstance(error, AlreadyEntered),
+        )
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

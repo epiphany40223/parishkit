@@ -19,7 +19,10 @@ from django.utils.html import format_html
 
 from parishkit.stewardship.accounts.actor_names import FORMER, address_actors
 from parishkit.stewardship.accounts.policy import Capability, allows
-from parishkit.stewardship.accounts.templatetags.stewardship import source_status
+from parishkit.stewardship.accounts.templatetags.stewardship import (
+    applied_filters,
+    source_status,
+)
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
@@ -51,6 +54,7 @@ from parishkit.stewardship.responses.census_additions import (
     addition_version,
     parse_add,
     resolve_census_additions,
+    stale_additions,
 )
 from parishkit.stewardship.responses.census_resolution import (
     NoteRequired,
@@ -89,6 +93,7 @@ from parishkit.stewardship.web.review_worklist import (
     NOT_SEEN,
     REOPEN,
     RETIRED_DATES,
+    TYPED_TWICE,
     WORDS,
     Column,
     Remark,
@@ -96,6 +101,7 @@ from parishkit.stewardship.web.review_worklist import (
     build,
     clamp_name,
     page_address,
+    with_family,
 )
 from parishkit.stewardship.workflows.models import RefreshCheck
 
@@ -286,11 +292,15 @@ def _entered_template(row):
 
 
 def _name(row):
-    """The row as its buttons and dialogs name it: what changed, and whose. A New
-    Member the Family took back (#3292) is named once, after what happened."""
+    """The row as its buttons and dialogs name it: what changed, and whose, with
+    the Family's DUID (#4347). A Family's own change is named by the Family, and a
+    New Member the Family took back (#3292) once, after what happened."""
+    family = row["family_duid"]
     if row["entity_kind"] == "proposed_member" and not _new_member(row):
-        return f"{row['label']}{row['who'].removeprefix('New Member')}"
-    return f"{row['label']} for {row['who']}"
+        who = row["who"].removeprefix("New Member")
+        return with_family(f"{row['label']}{who}", family)
+    who = row["family_name"] if row["entity_kind"] == "family" else row["who"]
+    return f"{row['label']} for {with_family(who, family)}"
 
 
 def worklist_rows(rows):
@@ -330,6 +340,7 @@ def worklist_rows(rows):
                 "decided_at": decided_at,
                 "note": note or "",
                 "stage_note": stage_note(row),
+                "marked": row["execution"] == "resolved_external",
                 "entered_template": _entered_template(row),
                 "remark": _remark(row),
                 "remark_room": MEMBER_ID_ROOM if _new_member(row) else None,
@@ -447,6 +458,7 @@ def worklist_page(
             for name, value in query.form_values().items()
             if name not in {"status", "history", *RETIRED_DATES}
         },
+        filtered=bool(applied_filters(query, "stage,status,history")),
         filters_template="stewardship/census-worklist-filters.html",
         editor_template="stewardship/census-worklist-value.html",
         add_template="stewardship/census-worklist-add.html",
@@ -549,6 +561,37 @@ def _addition_icons(row):
 ACCEPTS = frozenset({Action.ACCEPT.value, Action.EDIT.value})
 
 
+# What Accept says on a change that still holds a Reviewer's value, which an
+# undone Edit leaves (#4374). Edit takes no blank value, so the second sentence
+# is left out where the Family's answer is blank or Unknown.
+ACCEPTS_REVIEWED = "This accepts the Reviewer's value."
+ACCEPT_FAMILYS = "To accept the Family's answer, choose Edit and enter it."
+BULK_ACCEPTS_REVIEWED = (
+    "A ticked change that has a Reviewer's value is accepted with that value, "
+    "not with the Family's answer."
+)
+
+
+def _reviewed_words(row):
+    """Say on a change's Accept that it accepts the Reviewer's value (#4374).
+
+    In place. ``accepts_reviewed`` marks the row's box, so the bulk Accept says
+    it while such a row is ticked. Census alone needs this: an undone Edit is
+    gone on the other lists, and Accept on a pledge in Conflict accepts the
+    Family's answer.
+    """
+    if not row["reviewer_value"] or row["placement"].stage not in OPEN_STAGES:
+        return
+    row["accepts_reviewed"] = True
+    words = [ACCEPTS_REVIEWED]
+    if row["submitted_value"] not in (None, ""):
+        words.append(ACCEPT_FAMILYS)
+    for icon in row["icons"]:
+        accept = icon["action"] == Action.ACCEPT.value
+        if icon["active"] and not icon["undo"] and accept:
+            icon["body"] = " ".join([icon["body"], *words])
+
+
 def _accept_words(row):
     """Warn on a Family change's Accept and Edit that accepting it withdraws
     the open addition of its field (``withdraws``, #2041), in place."""
@@ -572,15 +615,18 @@ def _added_words(row, replacements):
 
     A parish-added row's own actions are worded for it (``_addition_icons``)
     and a Family change whose Accept withdraws an addition says so
-    (``_accept_words``, #2041); an ignored change the parish added another
-    in place of names that one under its stage ("Ignored. Added in its
-    place: ..."), and an addition made in place of one says so (#1710), as
-    does one whose field the Family has an open change of too.
+    (``_accept_words``, #2041), as does one whose Accept takes a kept
+    Reviewer's value (``_reviewed_words``, #4374); an ignored change the
+    parish added another in place of names that one under its stage
+    ("Ignored. Added in its place: ..."), and an addition made in place of
+    one says so (#1710), as does one whose field the Family has an open
+    change of too.
     """
     parts = [row["decision_label"]] if row["decision_label"] else []
     if row.get("added"):
         _addition_icons(row)
     else:
+        _reviewed_words(row)
         _accept_words(row)
     row["decision_label"] = " ".join(parts + added_lines(row, replacements))
 
@@ -593,7 +639,8 @@ def _bulk_words(worklist):
     while a ticked one is Entered by hand (the ``reopen`` choice). Back to
     review says what it does to a ticked entered addition, and Accept warns
     that it withdraws a ticked change's open addition, each only while the
-    page has such a row.
+    page has such a row. Accept's words on a kept Reviewer's value are always
+    there: the dialog says them only while such a row is ticked (#4374).
     """
     rows = worklist.rows
     added = [row for row in rows if row.get("added") and row.get("offers")]
@@ -615,8 +662,10 @@ def _bulk_words(worklist):
         elif value == Action.BACK_TO_REVIEW.value and entered:
             for words in ("body", "body_many"):
                 choice[words] = f"{choice[words]} {BULK_NOT_ENTERED}"
-        elif value == Action.ACCEPT.value and withdraws:
-            choice["warning"] = BULK_ACCEPT_WITHDRAWS
+        elif value == Action.ACCEPT.value:
+            choice["body_reviewed"] = BULK_ACCEPTS_REVIEWED
+            if withdraws:
+                choice["warning"] = BULK_ACCEPT_WITHDRAWS
         kept.append(choice)
     worklist.bulk = kept
 
@@ -971,17 +1020,29 @@ class CensusDecisions:
             with work_transaction():
                 recorded = []
                 if proposals:
-                    recorded += decide_census_changes(
-                        self.store,
-                        principal.identity,
-                        decision.action.value,
-                        proposal_ids,
-                        note=decision.note,
-                        request_key=decision.key,
-                        bulk=decision.bulk,
-                        value=value,
-                        member=member,
-                    )
+                    try:
+                        recorded += decide_census_changes(
+                            self.store,
+                            principal.identity,
+                            decision.action.value,
+                            proposal_ids,
+                            note=decision.note,
+                            request_key=decision.key,
+                            bulk=decision.bulk,
+                            value=value,
+                            member=member,
+                        )
+                    except BulkStale as error:
+                        # The additions sent with them count too (#4358).
+                        if additions:
+                            added = stale_additions(
+                                additions.values(),
+                                addition_ids,
+                                ADDITION_STEPS[decision.action],
+                            )
+                            error.stale += added.stale
+                            error.marked += added.marked
+                        raise
                 if additions:
                     recorded += resolve_census_additions(
                         self.store,
@@ -1036,11 +1097,15 @@ class CensusDecisions:
                 fix=f"Write a note, then choose {again} again.",
             ) from None
         except BulkStale as error:
-            if error.proposal_id in additions:
-                raise StaleDecision(
-                    addition_name(additions[error.proposal_id])
-                ) from None
-            raise StaleDecision(notice_name(proposals[error.proposal_id])) from None
+            first = (error.marked or error.stale)[0]
+            raise StaleDecision(
+                addition_name(additions[first])
+                if first in additions
+                else notice_name(proposals[first]),
+                because=TYPED_TWICE if error.marked else None,
+                count=len(error.marked) or 1,
+                left=len(error.stale) < len(decision.versions),
+            ) from None
         except IntegrityError as error:
             # A racing write normally surfaces as a stale version, under the
             # row lock. Only the expected race (a second decision of the same

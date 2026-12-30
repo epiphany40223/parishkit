@@ -6,8 +6,9 @@
   ("The Bell Family · Step 3 of 9"), the step bar, each page's subject as
   its h1, and the sticky button row. The scripts: the old-browser check,
   phone formatting, the parish date format, the shared toggletip, the
-  Family session timers (family-session-v1.js) and the form itself. No
-  Admin sheet or script.
+  Family session timers (family-session-v1.js) and the form itself; in a
+  session Open form started, also family-assisted-v1.js, which a Family's
+  phone never loads. No Admin sheet or script.
 {% endcomment %}
 {% block title %}{{ portal_title|default:_("Stewardship") }}{% endblock %}
 {% block layout %}page fam-form{% endblock %}
@@ -19,7 +20,8 @@
   <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/phone-v1.js' %}" defer></script>
   <script src="{% static 'parishkit/toggletip.js' %}" defer></script>
-  <script src="{% static 'stewardship/family-session-v1.js' %}" defer></script>
+  <script src="{% static 'stewardship/family-session-v1.js' %}" defer></script>{% if assisted %}
+  <script src="{% static 'stewardship/family-assisted-v1.js' %}" defer></script>{% endif %}
   <script src="{% static 'stewardship/family-v1.js' %}" defer></script>{% endblock %}
 {% block content %}<section class="flow" data-family-session data-presence-section="welcome" data-server-now="{{ server_now|instant }}" data-idle-deadline="{{ deadline|instant }}" data-absolute-deadline="{{ absolute_deadline|instant }}">
   {% comment %}The form's standing notices (#3115; the parishioner-portal spec,
@@ -35,8 +37,14 @@
   {% comment %}A session Open form started (#3096; the reports spec, "Open
   form"): marked under the Testing banner's rules, and only then do the page
   and its ended screen below name the Admin portal. ``assisted`` is the
-  session's own record of its opener; a Family's page never has it.{% endcomment %}
-  {% if assisted %}<div class="notice notice-info" role="status" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p id="family-assisted-text">{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p></div></div>{% endif %}
+  session's own record of its opener; a Family's page never has it. It names
+  the Family (``form_family``, #4352) as Campaign Family directory does, since
+  two Families can share the surname that the form shows. Once the Family has
+  answered, it is a warning that says when and how. family-assisted-v1.js
+  writes the time in the browser's zone and, after a Submit, hides that
+  paragraph, which is then out of date. So its words change, and it has no
+  live role: the first heading's description says it once.{% endcomment %}
+  {% if assisted %}{% if form_family.submitted_at %}<div class="notice notice-warning" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% else %}<div class="notice notice-info" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg>{% endif %}<div class="notice-body">{% if form_family %}<p id="family-assisted-family">{% if form_family.name %}<strong translate="no">{{ form_family.name }}</strong> · {% endif %}{% if form_family.envelope %}{% translate "Envelope number" %} {{ form_family.envelope|duid }}{% else %}{% translate "Family DUID" %} {{ form_family.duid|duid }}{% endif %}</p>{% endif %}<p id="family-assisted-text">{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p>{% if form_family.submitted_at %}<p id="family-assisted-earlier">{% translate "This Family already submitted on" %} <time datetime="{{ form_family.submitted_at|instant }}" data-local-instant>{{ form_family.submitted_at|instant }}</time>{% if form_family.by_staff %}{% translate ", entered by Staff." %}{% else %}{% translate ", online." %}{% endif %} {% translate "If you are entering an older paper form, ask the Family first." %}</p>{% endif %}</div></div>{% endif %}
   </section>{% endif %}
   {% comment %}The closing notice (#3732): on a form that can live into the
   campaign's last hour (``closes_at``) it is here from the start, so nothing

@@ -148,7 +148,8 @@ def test_every_stage_shows_each_decision_in_force(page, component_origin):
     chosen = icon(page, 4, "Accept")
     assert chosen.get_attribute("aria-pressed") == "true"
     assert undo(page, 4).get_attribute("data-row-action") == "accept"
-    visible(row(page, 4).get_by_role("button", name="Mark Family 04 entered by hand"))
+    name = "Mark Family 04 (Family DUID 1004) entered by hand"
+    visible(row(page, 4).get_by_role("button", name=name))
     marked = row(page, 5)
     visible(marked.locator("input[data-select-row]"))
     assert undo(page, 5).get_attribute("data-row-action") == "entered_by_hand"
@@ -196,7 +197,8 @@ def test_back_to_review_undoes_a_mark_with_a_note_in_place(page, component_origi
     body = sent[-1]
     assert "decide=back_to_review" in body and "note=Not+typed+yet" in body
     has_text(row(page, 5).locator(".stage-chip .status-word"), "To enter by hand")
-    visible(row(page, 5).get_by_role("button", name="Mark Family 05 entered by hand"))
+    name = "Mark Family 05 (Family DUID 1005) entered by hand"
+    visible(row(page, 5).get_by_role("button", name=name))
     assert icon(page, 5, "Mark").get_attribute("aria-pressed") == "false"
     assert page.evaluate(MARKED) == "kept"
 
@@ -257,7 +259,7 @@ def test_edit_saves_the_reviewers_pledge(page, component_origin):
     sent = posts_to(page, component_origin, EDITED)
     icon(page, 3, "Edit").click()
     editor = page.locator("#pledges-edit-dialog-00000000-0000-0000-0000-000000000003")
-    has_text(editor.locator("h2"), "Edit Family 03")
+    has_text(editor.locator("h2"), "Edit Family 03 (Family DUID 1003)")
     has_text(editor.locator("[data-confirm-body]"), BODY)
     amount = editor.get_by_label("Annual pledge in dollars")
     frequency = editor.get_by_label("Frequency")

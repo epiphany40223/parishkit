@@ -61,8 +61,8 @@ or added. For a change you ignored, it sees ParishSoft's value where the form
 can show it, and otherwise its own answer.
 
 Edit a Family's answer only to make a correction the Family asked for, to
-make it consistent, or to take out a duplicate pledge. For example, write “St.”
-for “Street”.
+make it consistent, or to take out a pledge that is a duplicate or that another
+household sent by mistake. For example, write “St.” for “Street”.
 
 ## Families no longer in the campaign {#left}
 

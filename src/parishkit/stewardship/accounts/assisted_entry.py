@@ -34,12 +34,13 @@ Production codes and links keep working exactly as before.
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
+from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import cache
-from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
 from django.conf import settings
@@ -68,6 +69,12 @@ from parishkit.stewardship.campaigns.lifecycle import (
     staff_entry_refusal,
 )
 from parishkit.stewardship.campaigns.runtime import _now, campaign_facts
+from parishkit.stewardship.observability import Event, emit_failure
+from parishkit.stewardship.source.snapshot_names import (
+    current_snapshot,
+    snapshot_family_facts,
+)
+from parishkit.stewardship.web.namespaces import admin_return_path
 from parishkit.stewardship.web.presentation import parish_date
 from parishkit.stewardship.web.refusals import with_status_code
 
@@ -282,26 +289,29 @@ def _return_url(request, family_id):
     """Where Back from the Family form leads: the page Open form was clicked on.
 
     The form posts that page's address as ``next``. Only two pages are
-    accepted: the Family directory, with its query so its filters, sort and
-    page survive, and this Family's own timeline. Anything else (another
-    host or scheme, a protocol-relative or backslash path, an unknown or
-    other Admin page, another Family's timeline) falls back to the timeline,
-    so ``next`` can never redirect anywhere else.
+    accepted: the Family directory, with the filters and sort a link to it
+    may carry, and this Family's own timeline. A query the directory's own
+    GET would refuse (``link_opens``: another field, such as the private
+    name search, or an unknown, blank or repeated value) is dropped, so it
+    never reaches the tab's history. Anything else (another host or
+    scheme, a value over 1,024 characters, an unknown or other Admin page,
+    another Family's timeline) falls back to the timeline
+    (``admin_return_path``, SEC-R-002), so ``next`` can never redirect
+    anywhere else.
     """
+    # Imported here: directory_views imports this module.
+    from parishkit.stewardship.reports.directory_views import link_opens
+
     timeline = reverse("admin:timeline", args=[family_id])
-    value = request.POST.get("next", "")
-    if not isinstance(value, str) or "\\" in value or value.startswith("//"):
-        return timeline
-    parts = urlsplit(value)
-    if parts.scheme or parts.netloc or not parts.path.startswith("/admin/"):
-        return timeline
+    value = admin_return_path(request.POST.get("next"))
+    path, _mark, query = value.partition("?")
     try:
-        match = resolve(parts.path)
+        match = resolve(path)
     except Resolver404:
         return timeline
-    if match.view_name == "admin:family_directory":
-        return urlunsplit(("", "", parts.path, parts.query, ""))
-    return timeline
+    if match.view_name != "admin:family_directory":
+        return timeline
+    return value if link_opens(query) else path
 
 
 def _refuse_open(principal, family_id):
@@ -348,6 +358,10 @@ def open_form(request, campaign_id, family_id):
     from .authentication import runtime
     from .sessions import authenticated_admin
 
+    # Where Back leads from the Family form (see open-form-v1.js): the page
+    # Open form was clicked on, if it is an allowed one. Worked out before
+    # anything is stored or audited.
+    return_url = _return_url(request, family_id)
     try:
         service = runtime()
         with transaction.atomic():
@@ -408,9 +422,7 @@ def open_form(request, campaign_id, family_id):
             {
                 "secret": secret,
                 "action": reverse("family:assisted"),
-                # Where Back leads from the Family form (see open-form-v1.js):
-                # the page Open form was clicked on, if it is an allowed one.
-                "return_url": _return_url(request, family_id),
+                "return_url": return_url,
             },
         )
         response["Cache-Control"] = "no-store"
@@ -495,6 +507,82 @@ def opener_may_open(user_id):
             [user_id, user_id],
         )
         return cursor.fetchone()[0] is True
+
+
+@dataclass(frozen=True)
+class FormFamily:
+    """Whose form an Open form session has open, for the notice at its top.
+
+    ``name`` is the Campaign Family directory's (None when the ParishSoft data
+    can't give one: no current data, a Family missing from it, or one without
+    a name), ``envelope`` the envelope number (None without one; 0 means none
+    too, and many Families can have it) and ``duid`` the Family DUID.
+    ``submitted_at`` is the Family's latest response before this page was
+    drawn, or None, and ``by_staff`` whether Staff entered that one.
+    """
+
+    duid: int
+    name: str | None = None
+    envelope: int | None = None
+    submitted_at: datetime | None = None
+    by_staff: bool = False
+
+
+def form_family(session):
+    """The ``FormFamily`` of ``session``, a Family session Open form started.
+
+    None for a Family's own session: its page names no Family this way, and
+    nothing is read for it (#4352). The notice is display only, so a read
+    that fails is logged, and None opens the form with the notice's fixed
+    words alone. In a caller's transaction it gets a savepoint, so that
+    transaction stays usable.
+    """
+    if session.assisted_by_id is None:
+        return None
+    isolate = transaction.atomic if connection.in_atomic_block else nullcontext
+    try:
+        with isolate():
+            return _read_form_family(session)
+    except Exception as error:
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        return None
+
+
+def _read_form_family(session):
+    """``form_family``'s four small reads.
+
+    The DUID, the current snapshot, that Family and its heads in it, and the
+    latest response of the session's own mode (in Testing, of its rehearsal),
+    which is the one the form starts from (``baselines.effective_submission``).
+    """
+    from parishkit.stewardship.responses.models import Submission
+
+    duid = FamilyCampaign.objects.values_list("family_duid", flat=True).get(
+        pk=session.family_id
+    )
+    known = snapshot_family_facts(current_snapshot(), [duid]).get(duid)
+    submitted_at, entered_by_id = (
+        Submission.objects.filter(
+            family_id=session.family_id,
+            mode="test" if session.mode == "testing" else "live",
+            rehearsal_epoch_id=session.rehearsal_epoch_id,
+        )
+        .order_by("-family_version")
+        .values_list("submitted_at", "entered_by_id")
+        .first()
+    ) or (None, None)
+    return FormFamily(
+        duid,
+        name=(known.name or None) if known else None,
+        envelope=(known.envelope or None) if known else None,
+        submitted_at=submitted_at,
+        by_staff=entered_by_id is not None,
+    )
 
 
 def _family_code(service, record):

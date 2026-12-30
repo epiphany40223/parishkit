@@ -40,10 +40,16 @@ the filters.
    value, or **Ignore** it.
 
 Edit keeps the Family's answer as they gave it, and shows yours beside it as
-the Reviewer's value.
+the Reviewer's value. If you would type a value another way, such as Mary for
+mary, Jr. for Jr or St. for Street, **Edit** it here first.
 
-A blank Family's answer means the Family removed the value. Accept it, then
-remove the value in ParishSoft. To keep the value, choose **Ignore**.
+Undoing an Edit keeps the Reviewer's value on the row, and **Accept** accepts that
+value again. To accept the Family's answer, choose **Edit** and enter it. Edit
+can't take a blank or Unknown answer.
+
+A blank Family's answer means the Family removed the value. Accept it, unless the
+row has a Reviewer's value, then remove the value in ParishSoft. To keep the
+value, choose **Ignore**.
 
 The email opt-out is about regular parish emails, such as the bulletin.
 Campaign emails still go to a Family that has opted out. Its Baseline is the
@@ -73,10 +79,23 @@ While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
 ## Enter changes by hand {#enter}
 
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
-2. Type the value into ParishSoft. If the Family removed it, or answered Unknown
-   for a birth date, remove it there: a downloaded list says “remove it in
-   ParishSoft”.
-   Put a semicolon between several email addresses.
+2. Type the Reviewer's value into ParishSoft, or the Family's answer where there
+   is none, exactly as the row shows it, capitals and periods too. If it should
+   be written another way, such as Mary for mary, don't type it yet: choose the
+   row's filled **Accept**, which sends it back to review, and **Edit** it there.
+
+   If the Family removed the value, or answered Unknown for a birth date, remove
+   it there: a downloaded list says “remove it in ParishSoft”.
+
+   Put a semicolon between several email addresses. In a home address, an
+   apartment after a comma, such as Apt 4, goes in the second address line.
+
+   Only a home address may be written another way, such as “St.” for “Street” or
+   “#4” for “Apt 4”, unless that spelling is all the Family changed.
+
+   If the old and the new email address look the same, one may hold a character
+   that nobody sees. Clear the box in ParishSoft and type the address; don't
+   paste it.
 3. Choose **Entered** on its row.
 
 If a row says “ParishSoft already holds this value”, there is nothing to type.
@@ -84,6 +103,12 @@ Just mark it.
 
 For a Member who died, mark both Deceased and Death date. They are entered
 together.
+
+For a Member who moved out (“No longer in this household”), make the Member
+inactive, or move them to
+[their own Family](help:phone-calls-and-paper-forms#household) if they still
+belong to this parish. With any other status, or with only a new address,
+ParishSoft still counts them in this Family.
 
 The form doesn't ask how a New Member is related to the household. If it isn't
 clear, ask the Family. Enter a spouse as Head, Husband or Wife in ParishSoft:
@@ -108,20 +133,62 @@ refresh doesn't check those again. Undo a wrong one.
 
 ## When ParishSoft doesn't match {#mismatch}
 
+If ParishSoft now shows a comma between two email addresses, put a semicolon
+there in ParishSoft. With the comma, neither address gets campaign email. A row
+at Confirmed or Updated in ParishSoft can have this fault too, but shows
+ParishSoft now only in a downloaded list.
+
 A refresh looks for what you entered, but it doesn't check a
 [change the parish added](help:census-changes#check-added). ParishSoft's codes
 for a gender are M for Male, F for Female and U for Unspecified.
 
-- **Entered incorrectly**: correct ParishSoft, then choose **Entered**
-  again. If the two values look the same, one may have an extra space: type the
-  whole value again in ParishSoft, with single spaces. If that doesn't help,
-  the change itself may hold the space:
-  [undo](help:review-lists#undo) the mark and the decision, **Edit** the value
-  to single spaces, and mark it again.
+- **Entered incorrectly**: if ParishSoft is wrong, correct it, then choose
+  **Entered** again. If it is right and only the spelling differs,
+  [keep ParishSoft's spelling](help:census-changes#spelling).
+
+  If the two values look the same, one may have an extra space: type the whole
+  value again in ParishSoft, with single spaces. If that doesn't help, the
+  change itself may hold the space: **Edit** it to single spaces,
+  [in the same way](help:census-changes#spelling).
 - **Not seen in ParishSoft**: check that it was typed for the right Family or
-  Member. A home address also stays here where a mailing address was typed as
-  the Home address in ParishSoft. If ParishSoft already shows the same name, it
-  may have an extra space: type the whole name again, with single spaces.
+  Member. A Member who moved out must be inactive or in another Family. If
+  ParishSoft already shows the same name, it may have an extra space: type the
+  whole name again, with single spaces.
+
+  If it already shows the same email address, clear the box and type the
+  address; don't paste it.
+
+  A home address also stays here where a mailing address was typed as the Home
+  address in ParishSoft. If the right name or home address is there, written
+  another way, [keep ParishSoft's spelling](help:census-changes#spelling).
+
+## When only the spelling differs {#spelling}
+
+If ParishSoft is right as it is, such as Jr. where the Family wrote Jr, don't
+change it there. Change the value here.
+
+First write down the value exactly as ParishSoft has it: the row soon stops
+showing it. Then search for the name, set **Stage** to **Every stage**, and
+choose **Apply filters**, so that the row stays in the list.
+
+The row's stage says where you begin:
+
+- Entered by hand, Not seen in ParishSoft or Entered incorrectly: step 1.
+- To enter by hand or Ready to update: step 2.
+- To review or Conflict: step 3. If the row moves to Conflict while you work, go
+  on with step 3 too.
+
+Go through the steps from there, in order:
+
+1. Undo the mark, and say why: choose the row's filled **Entered**, or its filled
+   **Accept** at Entered incorrectly.
+2. Undo the decision: choose the filled **Accept**. The row goes back to To review
+   or Conflict.
+3. Choose **Edit**, and enter the value you wrote down.
+4. Choose **Entered**. The next
+   [ParishSoft refresh](help:glossary#parishsoft-refresh) confirms it. A row at
+   Ready to update has nothing to mark: it waits until an Administrator checks
+   ParishSoft.
 
 ## When a Family takes back an entered change {#taken-back}
 

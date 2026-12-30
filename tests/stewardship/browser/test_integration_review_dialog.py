@@ -428,6 +428,24 @@ def test_unchecked_addresses_are_said_without_holding_apply(
     assert not failures
 
 
+def test_the_saved_address_pasted_with_an_invisible_character_is_no_change(
+    page, component_origin
+):
+    """The box loses a pasted zero-width space before Save's change gate reads
+    it (#4367): the saved address is no change, another one is."""
+    page.goto(component_origin + ADDRESSES)
+    failures = watch(page)
+    reply = page.get_by_label("Reply-to address")
+    save = page.get_by_role("button", name="Save", exact=True)
+    reply.fill("replies@example.org\u200b")
+    assert reply.input_value() == "replies@example.org"
+    assert save.is_enabled()
+    reply.fill("off\u200bice@example.org")
+    assert reply.input_value() == "office@example.org"
+    assert save.is_disabled()
+    assert not failures
+
+
 def test_a_field_error_stays_on_the_form(page, component_origin):
     """A Save refused for a field's value keeps the dialog shut: the field
     is marked with its message and the reader's typing stays."""

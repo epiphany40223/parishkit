@@ -65,6 +65,9 @@ def _table(rows, total, mailing, query=None):
 
 # The directory before the campaign starts (#3142): Open form is unavailable.
 NOT_STARTED = "/family-directory-not-started"
+# Four Families of one name (#4378): a street, a long one, one without a campaign
+# record, and one without a street.
+TWINS = "/family-directory-twins"
 # Send to the Testing recipient (#3235) in an Administrator's Testing draft:
 # LINK_ROWS Families, the last of which can't be sent now.
 LINK_EMAIL = "/family-directory-link-email"
@@ -319,6 +322,30 @@ def components(context, admin):
             "testing_codes_administrator": True,
             "family_test_url": "/admin/test-send/",
         }
+    )
+    twin = values["table_rows"][0] | {
+        "display_name": "O'Brien, John and Mary",
+        "family_id": UUID(int=86),
+        "family_duid": 9007,
+        "envelope": 412,
+        "street": "12 Rose Lane",
+    }
+    twins = [
+        twin,
+        twin
+        | {
+            "family_id": UUID(int=87),
+            "family_duid": 9120,
+            "envelope": 0,
+            "street": "4120 North Saint Bartholomew Parkway, Building 12",
+            "code": "HGFEDCBA",
+        },
+        twin
+        | {"family_id": None, "family_duid": 9200, "code": None, "street": "7 Elm"},
+        twin | {"family_id": UUID(int=88), "family_duid": 9300, "street": ""},
+    ]
+    pages[TWINS] = (
+        values | code_list | {"table": _table(twins, len(twins), "no"), "total": 4}
     )
     pages.update(preset_pages(values | code_list, invited))
     pages.update(sorted_pages(values | code_list))

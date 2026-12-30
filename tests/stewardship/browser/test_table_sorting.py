@@ -432,18 +432,21 @@ def test_post_filter_applies_in_place_with_csrf(page, component_origin):
 def test_post_filter_with_no_matches_empties_the_table(page, component_origin):
     """An empty report result swaps in the empty table. A review worklist's
     count line stays blank then, its row saying why (#3427), so the row's
-    words are announced."""
+    words are announced. They blame the search, not the Stage (#4378)."""
     page.goto(component_origin + "/information-all")
     fulfil_post_with(
-        page, "**/information/", component_origin, lambda request: "/information-none"
+        page,
+        "**/information/",
+        component_origin,
+        lambda request: "/information-none-searched",
     )
     page.get_by_label("Search Family name").fill("Nobody")
     page.get_by_role("button", name="Apply filters").click()
-    visible(page.get_by_role("cell", name="Nothing to review yet."))
+    visible(page.get_by_role("cell", name="Nothing matches these filters."))
     has_text(
-        page.get_by_role("status").filter(has_text="Nothing to review yet"),
-        "Nothing to review yet. Items are listed here as Families' answers "
-        "report them.",
+        page.get_by_role("status").filter(has_text="Nothing matches"),
+        "Nothing matches these filters. Search for one name only, such as the "
+        "surname, or choose Clear filters.",
     )
 
 

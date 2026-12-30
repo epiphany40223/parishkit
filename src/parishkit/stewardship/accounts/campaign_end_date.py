@@ -187,7 +187,12 @@ def end_review(service, actor, state, campaign, form, live_at, *, extra=None):
                 *replanned,
                 *describe_changes(_with_leader_roles(previous), extra or {}),
             ],
-            "notes": [FAMILY_ACCESS, CAMPAIGN_END_TEXT],
+            # An earlier end is final once it has passed, so that comes first (#4366).
+            "notes": [
+                *([context["closes"]] if context["closes"] else []),
+                FAMILY_ACCESS,
+                CAMPAIGN_END_TEXT,
+            ],
             # The ids of the schedules re-planned, for the command line (#463).
             "replanned": [change["id"] for change in context["changes"]],
             # Report emails owed one for send times already passed (#3776).

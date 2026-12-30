@@ -44,7 +44,7 @@ from the command line that Apply needs --yes (#3772).
 <p id="schedule-review-summary">{% if changes|length > 1 %}{% blocktranslate count count=changes|length %}Add {{ count }} reminder:{% plural %}Add {{ count }} reminders:{% endblocktranslate %}{% elif changes.0.after.kind == "initial" %}{% translate "Add the Initial invitation:" %}{% else %}{% translate "Add a reminder:" %}{% endif %}</p>
 {% include 'stewardship/components/occurrences.html' with preview=added_sends %}
 {% if "start_date" in window_changes %}<p>{% translate "Campaign start date:" %} {{ before_window.start_date|parish_date }} → {{ after_window.start_date|parish_date }}.</p>{% endif %}
-{% if "end_date" in window_changes %}<p>{% translate "Campaign end date:" %} {{ before_window.end_date|parish_date }} → {{ after_window.end_date|parish_date }}.</p>{% endif %}
+{% if "end_date" in window_changes %}<p>{% translate "Campaign end date:" %} {{ before_window.end_date|parish_date }} → {{ after_window.end_date|parish_date }}.</p>{% if closes %}<p>{{ closes }}</p>{% endif %}{% endif %}
 {% if "timezone" in window_changes %}<p>{% translate "Campaign time zone:" %} {{ before_window.timezone }} → {{ after_window.timezone }}.</p>{% endif %}
 {% if reports %}<p>{% translate "These report emails follow the campaign's dates, so their sends move with this change:" %} {{ reports|join:", " }}.</p>{% endif %}
 <p>{% translate "Nothing is sent now." %}</p>

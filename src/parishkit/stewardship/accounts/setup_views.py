@@ -12,6 +12,7 @@ from django.views.decorators.http import require_http_methods
 from parishkit.config import ConfigError
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import expected_version, filters
+from parishkit.stewardship.web.field_rules import keep_stored
 from parishkit.stewardship.web.namespaces import still_signed_in
 from parishkit.stewardship.web.refusals import annotate, stale_page, unexpected_fields
 
@@ -236,11 +237,15 @@ def setup_step(request, step):
             options["saved"] = setup_slack_step.saved_channel(draft)
         elif step == "backup":
             options = _backup_options(draft)
+        saved = draft.sections.get(step, {})
         form = form_type(
             request.POST if request.method == "POST" else None,
-            initial=initial_values(step, draft.sections.get(step, {})),
+            initial=initial_values(step, saved),
             **options,
         )
+        # Continue posts an untouched step too: another address would make
+        # the saved Google key out of date.
+        keep_stored(form, saved)
         if step == "parish" and draft.source_task_id is not None:
             form.fields["timezone"].disabled = True
             form.fields["timezone"].help_text = (

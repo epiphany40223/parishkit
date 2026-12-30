@@ -18,6 +18,8 @@ from datetime import UTC, timedelta
 from uuid import uuid4
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.models import PortalSession
@@ -70,6 +72,19 @@ def as_web(client, path, **headers):
         return get(client, path, **headers)
 
 
+def address_reads(client, path):
+    """GET ``path`` as the web login: the body, and how often it read an address."""
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        CaptureQueriesContext(connection) as queries,
+    ):
+        _, body = get(client, path)
+    return body, sum(
+        "stewardship_snapshot_address" in query["sql"]
+        for query in queries.captured_queries
+    )
+
+
 def test_timeline_for_administrators_and_staff(
     request, auth_service, google, monkeypatch
 ):
@@ -101,7 +116,10 @@ def test_timeline_for_administrators_and_staff(
     name = snapshot_family_names(snapshot, [1], NAME_NOT_RECORDED)[1]
     # The heading names the Family alone, the hub's (#1678); the title never
     # does, so browser history does not keep it. The old page name is gone.
-    assert f"<h1>{name}</h1>".encode() in body
+    assert f'<h1><span translate="no">{name}</span></h1>'.encode() in body
+    # Its street leads the line under it (#4378).
+    street = b'<span class="family-street" translate="no">1 Example Street</span>'
+    assert street in body
     assert b'role="tablist" aria-label="Family information"' in body
     assert name.encode() not in body.split(b"</title>")[0]
     assert b"<title>Timeline" in body and b"Family timeline" not in body
@@ -154,9 +172,23 @@ def test_timeline_for_administrators_and_staff(
             and real(principal, capability, **scope)
         ),
     )
-    _, body = as_web(admin, corpus)
+    body, reads = address_reads(admin, corpus)
     assert f"<code>{code}</code>".encode() not in body
     assert b"/open-form/" not in body and b"data-codes-withheld" in body
+    assert street in body and reads == 1
+    # Nor does any role lack FAMILY_DIRECTORY, whose page shows the whole
+    # address: without it the page reads and shows no street (#4378).
+    monkeypatch.setattr(
+        timeline_views,
+        "allows",
+        lambda principal, capability, **scope: (
+            capability != Capability.FAMILY_DIRECTORY
+            and real(principal, capability, **scope)
+        ),
+    )
+    body, reads = address_reads(admin, corpus)
+    assert b"family-street" not in body and b"Example Street" not in body
+    assert reads == 0
     monkeypatch.setattr(timeline_views, "allows", real)
 
     # Staff, while the system is still in Testing mode: no link to the
@@ -269,8 +301,9 @@ def test_timeline_for_administrators_and_staff(
 
     # Every view is audited: the Family viewed is the subject (its opaque
     # record id), the campaign is kept, and no name, filter or value is
-    # copied. Eleven pages of the corpus Family shown: the Administrator's
-    # in Testing mode, the no-codes view, Staff's in Testing mode, and after
+    # copied. Twelve pages of the corpus Family shown: the Administrator's
+    # in Testing mode, the views without codes and without the street,
+    # Staff's in Testing mode, and after
     # activation the Administrator's, oldest first, the four filtered views
     # and Staff's two. Refusals (the 400s, the leader's 403s) are not audited, and
     # neither is a failed Family lookup: no row pairs a campaign with a
@@ -279,7 +312,7 @@ def test_timeline_for_administrators_and_staff(
     viewed = events.filter(
         subject_id=families[1], campaign_reference=harness.campaign.pk
     )
-    assert viewed.count() == 11
+    assert viewed.count() == 12
     assert not events.exclude(campaign_reference=harness.campaign.pk).exists()
     assert not events.filter(subject_id=unknown).exists()
     assert events.filter(subject_id=families[11]).count() == 1

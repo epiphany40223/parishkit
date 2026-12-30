@@ -4,6 +4,8 @@
 tests (``test_home_address_prefill_postgresql``) ask the database for the same.
 """
 
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -23,10 +25,15 @@ from parishkit.stewardship.responses.census import (
 )
 from parishkit.stewardship.responses.comparison import ValueKind, canonical_value
 from parishkit.stewardship.responses.home_address import (
+    READINGS,
+    SAME_WORDS,
+    address_key,
     counted_address,
     counted_value,
     holds_answer,
+    mailing_primary,
     only_country_differs,
+    place_key,
 )
 from parishkit.stewardship.responses.inputs import (
     FieldInput,
@@ -288,8 +295,13 @@ MOVED_ABROAD = ABROAD | {"line1": "9 Elm St", "country": "CA"}
         # The Family's mailing answer says nothing about its home address.
         (PO_BOX | {"country": ""}, MOVED, "no evidence"),
         (PO_BOX | {"country": ""}, PO_BOX, "held"),
+        # Another spelling is the same address (#4361), also of the old one.
+        (read(line1="9 Elm Street Apt. 2", line2=""), MOVED, "held"),
+        (read(line1="1 Main Street", line2="#2"), MOVED, "unchanged"),
+        (read(line1="P.O. Box 9", line2=""), MOVED, "no evidence"),
         # A real difference, however small, or a removed address.
-        (read(line1="9 Elm Street"), MOVED, "third"),
+        (read(line1="9 Elm Ave"), MOVED, "third"),
+        (read(line1="9 Elm St", line2="Apt 3"), MOVED, "third"),
         (read(line1="9 Elm St", postal_code="40203-1234"), MOVED, "third"),
         (read(line1="4 Oak Ave"), read(postal_code="40202-1234"), "third"),
         (None, MOVED, "third"),
@@ -313,6 +325,136 @@ def test_an_open_change_counts_parishsofts_address_as_its_refresh_check_does(
         }[expected]
     )
     assert holds_answer(now, baseline, carried) is (expected == "held")
+
+
+def spelled(line1, line2="", city="St. Matthews", **parts):
+    """An address in the spelling under test."""
+    return read(line1=line1, line2=line2, city=city) | parts
+
+
+# Two spellings of one place; the PostgreSQL tests ask the database the same.
+SAME = {
+    "a street type": (spelled("12 Oak Street"), spelled("12 Oak St")),
+    "a period": (spelled("12 Oak Street"), spelled("12 OAK ST.")),
+    "a sign for Apt": (spelled("12 Oak St", "Apt 4"), spelled("12 Oak St", "#4")),
+    "Apt and its sign": (spelled("12 Oak St", "Apt. # 4"), spelled("12 Oak St", "# 4")),
+    "Unit": (spelled("12 Oak St", "Apartment 4B"), spelled("12 Oak St", "Unit 4b")),
+    "a comma": (spelled("12 Oak Street", "Apt 4"), spelled("12 Oak St, Apt 4")),
+    "one line": (spelled("12 Oak Street", "Apt 4"), spelled("12 Oak St. Apt 4")),
+    "a bare number": (spelled("12 Oak St", "4"), spelled("12 Oak Street Apt 4")),
+    "its word on line one": (spelled("12 Oak St Apt", "4"), spelled("12 Oak St", "4")),
+    "a city": (spelled("12 Oak St"), spelled("12 Oak St", city="Saint Matthews")),
+    "a mount": (spelled("1 A St", city="Mt. Ida"), spelled("1 A St", city="Mount Ida")),
+    "a direction": (spelled("12 North Oak Dr"), spelled("12 N. Oak Drive")),
+    "two letters": (spelled("12 Oak St N.E."), spelled("12 Oak Street Northeast")),
+    "both a saint and a street": (
+        spelled("12 Saint James Street"),
+        spelled("12 St. James St."),
+    ),
+    "Court Street": (spelled("12 Court Street"), spelled("12 Ct. St.")),
+    "a doctor": (spelled("12 Dr. King Drive"), spelled("12 Dr King Dr")),
+    "an initial": (spelled("12 John N. Hill Rd"), spelled("12 John N Hill Road")),
+    "a box": (spelled("P.O. Box 9"), spelled("PO Box 9")),
+    # Accepted: a letter street and a direction, and an apartment without its word.
+    "a letter street": (spelled("12 N St"), spelled("12 North St")),
+    "a letter on line two": (spelled("12 Oak St", "N"), spelled("12 Oak St N")),
+    "odd spaces": (spelled("12\u00a0Oak  St"), spelled("12 Oak\u2003Street")),
+    "ZIP+4": (spelled("12 Oak St"), spelled("12 Oak St", postal_code="40202-1234")),
+}
+# Two places, however alike they look.
+OTHER = {
+    "a house": (spelled("12 Oak St"), spelled("124 Oak St")),
+    "joined numbers": (spelled("12 Oak St", "4"), spelled("124 Oak St")),
+    "numbers by a comma": (spelled("1,2 Oak St"), spelled("12 Oak St")),
+    "numbers by a period": (spelled("1.2 Oak St"), spelled("12 Oak St")),
+    "numbers by a slash": (spelled("12 1/2 Oak St"), spelled("12 12 Oak St")),
+    "numbers on two lines": (spelled("12", "4 Oak St"), spelled("124 Oak St")),
+    "an apartment": (spelled("12 Oak St", "Apt 4"), spelled("12 Oak St", "Apt 5")),
+    "one with none": (spelled("12 Oak St", "Apt 4"), spelled("12 Oak St")),
+    "a letter and its word": (spelled("12 Oak St", "N"), spelled("12 Oak St Apt N")),
+    "a lot": (spelled("12 Oak St", "Lot 4"), spelled("12 Oak St", "Apt 4")),
+    "a street's name": (spelled("12 Oak St"), spelled("12 Oaks St")),
+    "a street's type": (spelled("12 Oak St"), spelled("12 Oak Ct")),
+    "no type": (spelled("12 Oak St"), spelled("12 Oak")),
+    "a direction": (spelled("12 N Oak St"), spelled("12 S Oak St")),
+    "no direction": (spelled("12 N Oak St"), spelled("12 Oak St")),
+    "a highway": (spelled("12 Highway 4"), spelled("12 Highway", "Apt 4")),
+    "a city": (spelled("12 Oak St"), spelled("12 Oak St", city="Louisville")),
+    "a state": (spelled("12 Oak St"), spelled("12 Oak St", region="IN")),
+    "a ZIP code": (spelled("12 Oak St"), spelled("12 Oak St", postal_code="40203")),
+    "an accent": (spelled("12 José St"), spelled("12 Jose St")),
+}
+
+
+@pytest.mark.parametrize("name", sorted(SAME))
+def test_another_spelling_is_the_same_place(name):
+    """By place only: what is submitted compares exactly, as before (#4361)."""
+    one, other = SAME[name]
+    assert place_key(one) == place_key(other)
+    old = KnownValue(True, read(line1="7 Pine Rd"))
+    assert holds_answer(one, old, other) and holds_answer(other, old, one)
+    if name not in {"ZIP+4", "odd spaces"}:
+        assert address_key(one) != address_key(other)
+
+
+@pytest.mark.parametrize("name", sorted(OTHER))
+def test_another_place_is_never_the_same(name):
+    """No difference that could be another home is ignored (#4361)."""
+    one, other = OTHER[name]
+    assert place_key(one) != place_key(other)
+    old = KnownValue(True, read(line1="7 Pine Rd"))
+    assert not holds_answer(one, old, other)
+
+
+def test_each_word_has_one_reading():
+    """No word stands twice, so the list's order says nothing."""
+    words = " ".join(SAME_WORDS).split()
+    assert len(words) == len(set(words)) == len(READINGS)
+    assert all(word == word.casefold() for word in words)
+
+
+def test_the_database_has_the_same_words():
+    """The frozen file's list is Python's, line by line."""
+    frozen = Path(__file__).resolve().parents[2] / (
+        "src/parishkit/stewardship/schema/migrations/0301_same_address.sql"
+    )
+    found = frozen.read_text(encoding="utf-8").split("(VALUES\n", 1)[1]
+    found = re.findall(r"\('([^']+)'\)", found.split(") lines(line)", 1)[0])
+    assert tuple(found) == SAME_WORDS
+
+
+def test_only_the_new_spelling_answers_a_change_of_spelling():
+    """A Family that changes "St" to "Street" is not answered by the address
+    ParishSoft had all along (#4361)."""
+    old = KnownValue(True, read())
+    respelled = read(line1="1 Main Street", country="US")
+    assert place_key(old.value) == place_key(respelled)
+    assert not holds_answer(old.value, old, respelled)
+    assert holds_answer(read(line1="1 MAIN STREET"), old, respelled)
+    assert counted_address(old, old, respelled, None) == old
+    third = KnownValue(True, read(line1="1 Main St."))
+    assert counted_address(third, old, respelled, None) == third
+    # Its own mailing answer is told from it by the spelling too.
+    assert not mailing_primary(old.value, old, respelled, respelled)
+    assert mailing_primary(old.value, old, respelled, read())
+
+
+@pytest.mark.parametrize(
+    ("answer", "typed", "held"),
+    [
+        # The whole ZIP+4 is what was asked for, in any spelling of the rest.
+        ({"postal_code": "40202-1234"}, {"postal_code": "40202-1234"}, True),
+        ({"postal_code": "40202-1234"}, {}, False),
+        ({"postal_code": "40202-1234"}, {"postal_code": "40202-9999"}, False),
+        ({"country": "CA"}, {}, True),
+        ({"country": "CA"}, {"line2": "Apt 3"}, False),
+    ],
+)
+def test_a_country_or_a_zip_suffix_is_no_change_of_spelling(answer, typed, held):
+    """So Staff may tidy the street as they add what was asked for (#4361)."""
+    old = KnownValue(True, read())
+    found = read(line1="1 Main Street") | typed
+    assert holds_answer(found, old, read(**answer)) is held
 
 
 def test_an_old_value_nobody_knows_is_never_a_conflict():
@@ -346,6 +488,8 @@ def test_an_answer_back_at_the_old_value_counts_as_the_old_value():
         # The same address, or one that differs in more.
         (read(), read(country="US"), False),
         (ABROAD, MOVED_ABROAD, False),
+        # Another spelling is told apart here (``_but_for_country``, #4361).
+        (ABROAD | {"line1": "1 Main Street"}, ABROAD | {"country": "CA"}, False),
         (read(postal_code="40202-1234"), read(country="CA"), False),
         (None, ABROAD | {"country": "CA"}, False),
         (ABROAD, None, False),
@@ -402,6 +546,45 @@ def test_a_decided_change_still_shows_its_country(placement, now, answer, expect
     )
     found = remembered_country(country_change(), placement, KnownValue(True, now), last)
     assert found is expected
+
+
+RESPELLED = ABROAD | {"line1": "1 Main Street"}
+
+
+@pytest.mark.parametrize(
+    ("placement", "old", "answer", "now", "expected"),
+    [
+        # ParishSoft's spelling would ask for the country again.
+        (CONFIRMED, MOVED_ABROAD, ABROAD, RESPELLED, Shown.FAMILY),
+        (CONFIRMED, ABROAD, ABROAD, RESPELLED, Shown.FAMILY),
+        (IGNORED, MOVED_ABROAD, ABROAD, RESPELLED, Shown.FAMILY),
+        # Staff ignored the spelling itself, so ParishSoft's stands.
+        (IGNORED, ABROAD, RESPELLED, ABROAD, None),
+        # A US address asks for no country.
+        (CONFIRMED, MOVED, read(), read(line1="1 Main Street"), None),
+    ],
+)
+def test_a_country_is_remembered_over_another_spelling(
+    monkeypatch, placement, old, answer, now, expected
+):
+    """A Family abroad gives its country once, however Staff type it (#4361)."""
+    monkeypatch.setattr(
+        "parishkit.stewardship.responses.reviewed.mailing_answers", lambda _: {}
+    )
+    row = country_change()
+    row.submitted_value = answer | {"country": "CA"}
+    row.baseline_value = old
+    last = SimpleNamespace(
+        pk=1, answers={"family": {"home_address": row.submitted_value}}, shown_items=[]
+    )
+    source = KnownValue(True, now)
+    assert remembered_country(row, placement, source, last) is expected
+    if expected:
+        (home,) = (field for field in FAMILY_FIELDS if field.name == "home_address")
+        field = FieldInput("family", 1, home.name, home.kind, source)
+        drawn = census_draw(field, {"shown": expected}, row, None)
+        assert drawn.value == KnownValue(True, row.submitted_value)
+        assert (drawn.changed, drawn.conflict) == (False, False)
 
 
 @pytest.mark.parametrize(

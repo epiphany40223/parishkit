@@ -30,6 +30,17 @@ TAKEN = (
     "bob@example.org,",
     "bob@example.org;; ann@example.org",
 )
+# Copied with characters that nobody sees, at the start, in the middle and at the
+# end: read as bob@example.org by both (#4365).
+UNSEEN = (
+    "\u200bbob@example.org",
+    "bob@exam\u200bple.org",
+    "bo\u200bb@example.org",
+    "bob@example.org\u200b",
+    "bob@example.org\ufeff",
+    "\u202abob@example.org\u202c",
+    "bob@example.org \u200b",
+)
 # The server refuses these, though a browser's own rule takes most, and the page
 # says so before Submit.
 REFUSED = (

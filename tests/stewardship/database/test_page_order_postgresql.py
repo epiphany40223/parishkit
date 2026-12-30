@@ -137,7 +137,15 @@ def test_an_order_is_saved_and_followed_until_the_campaign_ends(auth_service, go
         assert refused.status_code == 400
         assert "isn't complete" in refused.json()["refusal"]["message"]
     assert b"already in this order" in review(browser, store, BUILT_IN).content
-    assert review(browser, store, OWN, base_digest="0" * 64).status_code == 409
+    late = review(browser, store, OWN, base_digest="0" * 64)
+    assert late.status_code == 409
+    # A reload loses the new order, so copy it first; a Delete has nothing typed.
+    assert "copy what you want to keep first" in late.json()["refusal"]["fix"]
+    old = {"page": "own_1", "base_digest": "0" * 64}
+    late = own_change(browser, store, "rename", title="Our hall", **old)
+    assert "copy what you want to keep first" in late.json()["refusal"]["fix"]
+    late = own_change(browser, store, "delete", **old)
+    assert late.json()["refusal"]["fix"].startswith("Nothing was saved this time.")
     assert review(browser, store, OWN, titles="x").status_code == 400
     assert ConfigurationChangeRequest.objects.count() == requests
 

@@ -23,6 +23,7 @@ from parishkit.stewardship.campaigns.schedule_evaluation import upcoming_slots
 from parishkit.stewardship.occurrence_preview import Occurrence, build, wall_shift
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.dates import UnknownZone, browser_zone, format_time
+from parishkit.stewardship.web.presentation import parish_date
 from parishkit.stewardship.web.refusals import stale_page
 
 from . import admin_editing, schedule_local
@@ -73,6 +74,25 @@ EMAIL_DOES_NOT_FIT = _(
     "Check this email's content and placeholders. If they are right, check "
     "the schedule's date and time against the campaign's rules."
 )
+
+
+# A live campaign's earlier end is final once it has passed (#527, #4366).
+CLOSES = _(
+    "The campaign closes when %(day)s ends and can't be reopened. Until then, "
+    "you can choose a later date."
+)
+
+
+def closing_note(window):
+    """What the review of a live campaign's earlier end date warns of, or None.
+
+    ``window`` is the valid ``ScheduleWindow``; only a live campaign's has a
+    ``live_at``. A later end takes nothing away, so it needs no such words.
+    """
+    end = window.values()["end_date"]
+    if window.live_at is None or end >= window.previous["end_date"]:
+        return None
+    return CLOSES % {"day": parish_date(window.cleaned_data["end_date"])}
 
 
 def preview_salt(campaign_id):
@@ -502,6 +522,7 @@ def build_preview(
         "window_changes": changed,
         "before_window": campaign.active_configuration.values,
         "after_window": window.values(),
+        "closes": closing_note(window),
         "blocking": blocking,
         # Nothing can be applied while work blocks the change.
         "past": None

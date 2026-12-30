@@ -431,19 +431,50 @@ class EmailRuleField(forms.EmailField):
     EmailValidator stays the field's validator and the rule admits exactly
     what it admits (test_field_rules pins both); the rule is also checked
     here, so a refusal always carries the rule's words and code.
+
+    Invisible format characters (a zero-width space copied from a web page)
+    are taken out first (#4367): kept, mail to that address would go
+    nowhere and nobody could see why. The page takes them out of the box as
+    they are entered (``data-strip-invisible``). ``stored`` is the saved
+    address, which stands as it is when it is sent back unchanged, so a form
+    nobody touched changes nothing (``keep_stored`` sets it).
     """
+
+    stored = None
 
     def __init__(self, rule=EMAIL, **kwargs):
         """An email field with the rule's text box and reserved error line."""
         kwargs.setdefault("widget", email_input())
         super().__init__(**kwargs)
         apply(self, rule)
+        self.widget.attrs["data-strip-invisible"] = ""
+
+    def to_python(self, value):
+        """The address without what nobody sees, unless it is the stored one."""
+        # Deferred: the accounts package imports this web package.
+        from ..accounts.policy_schema import without_invisible
+
+        value = super().to_python(value)
+        if value == self.stored:
+            return value
+        # Stripped again: a space may have stood behind such a character.
+        return without_invisible(value).strip()
 
     def validate(self, value):
         """Check ``required``, then the rule, with its words and code."""
         super().validate(value)
         if value not in self.empty_values:
             self.field_rule.check(value)
+
+
+def keep_stored(form, values):
+    """Tell each address field of ``form`` its saved address in ``values``.
+
+    Sent back as it was drawn, that address stands as it is (#4367).
+    """
+    for name, field in form.fields.items():
+        if isinstance(field, EmailRuleField):
+            field.stored = values.get(name)
 
 
 # A chosen file of 0 bytes, which Django's FileField refuses (its code

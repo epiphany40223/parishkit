@@ -11,8 +11,8 @@ phase: during
 Choose a Family's name in any list to open its page: everything about one
 Family in this campaign, in tabs. Times are in your computer's time zone.
 
-The line under the name gives its DUID, its envelope number and, when
-ParishSoft has one, its Registration date.
+The line under the name gives its street, its DUID, its envelope number and its
+Registration date, those that ParishSoft has.
 
 With the Family on the phone, or its paper form in your hand, see
 [Phone calls and paper forms](help:phone-calls-and-paper-forms).
@@ -67,8 +67,11 @@ the parish added is the review line Added by the parish.
 
 A review line names the action in the review lists' words, what it was about
 and who took it. A Back to review line also gives its note, the reason it was
-sent back, if you may open that list. Lines show no values, except a pledge
-Edit's Reviewer's value: the tabs and the review pages have them.
+sent back, if you may open that list. Lines show no values: the tabs and the
+review pages have them.
+
+Only a pledge Edit's line does: the Reviewer's value and the Family's answer that
+it replaced.
 
 ## See the answers {#answers}
 

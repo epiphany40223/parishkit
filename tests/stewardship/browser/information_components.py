@@ -11,6 +11,7 @@ history's second page (``OLDER``) and first page by number (``NEWER``) for
 the in-place history pager tests (#519 PR 6).
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
@@ -268,6 +269,10 @@ def components(context, admin):
         # No requests at all, and none at the stage chosen.
         "/information-none": page(size, rows=0),
         "/information-none-stage": page(size, rows=0, stage="to_review"),
+        # A search that finds nothing blames the search, not the Stage (#4378).
+        "/information-none-searched": page(
+            size, rows=0, information=replace(EVERY_REQUEST, search="Nobody")
+        ),
         "/information-item": ("information", request),
         # A request no Staff member has decided yet (#227 empty state).
         "/information-item-new": ("information", request | {"history": []}),

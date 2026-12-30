@@ -348,6 +348,21 @@ def test_a_written_change_shows_its_members_result(result, stage, expected, labe
     assert publication.SORTING.parse({"sort": "outcome"})
 
 
+def test_addresses_already_there_show_parishsofts_comma():
+    """Not the answer's ";", which would hide that they are not valid (#4364)."""
+    typed = "a@example.org; b@example.org"
+    held = "a@example.org, b@example.org"
+    values = {"field": "email", "submitted_value": held, "current_value": held}
+    for emails, expected in (([held], held), (held.split(", "), typed)):
+        shown = publication.plan_row(
+            field("already_in_parishsoft"),
+            change(**values, now_emails=emails),
+            blocked=False,
+            accepted=False,
+        )
+        assert (shown["at_check"], shown["will_write"]) == (expected, typed)
+
+
 def test_a_held_back_change_keeps_its_plan_outcome_after_the_run():
     """A result is only for planned writes: a held back or conflicting
     change keeps the outcome the check gave it."""

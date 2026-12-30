@@ -226,8 +226,8 @@ VIEWERS = {
 # The Administrator's page a minute later, with Staff's two review lines
 # added: what the table's periodic re-read (#2197) brings in.
 LIVE = "/timeline-live"
-# A Timeline whose review line names a $99,999.99 pledge (#2258), the
-# Details column's longest amount.
+# A Timeline whose review line names a $99,999.99 pledge (#2258) and the one
+# it replaced (#4374), the Details column's longest amounts.
 WIDE = "/timeline-wide"
 WIDE_TIMELINE = Timeline(
     TIMELINE.summary,
@@ -239,7 +239,8 @@ WIDE_TIMELINE = Timeline(
             (
                 SECOND.at,
                 "Accepted (edited)",
-                "Pledge; Reviewer's value: $99,999.99, Monthly; by "
+                "Pledge; Reviewer's value: $99,999.99, Monthly "
+                "(Family's answer: $99,999.99, Quarterly); by "
                 "a.reviewer.with.a.long.address@example.org",
             ),
         ],
