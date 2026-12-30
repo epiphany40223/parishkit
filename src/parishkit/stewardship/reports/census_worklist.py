@@ -62,7 +62,9 @@ from parishkit.stewardship.responses.census_resolution import (
 )
 from parishkit.stewardship.responses.census_review import (
     FIELDS,
+    REVIEWABLE,
     BulkStale,
+    blank_answer,
     decide_census_changes,
     edit_limit,
 )
@@ -558,30 +560,49 @@ ACCEPTS = frozenset({Action.ACCEPT.value, Action.EDIT.value})
 
 
 # What Accept says on a change that still holds a Reviewer's value, which an
-# undone Edit leaves (#4374). Edit takes no blank value, so the second sentence
-# is left out where the Family's answer is blank or Unknown.
+# undone Edit leaves (#4374). Edit takes no blank value, but undoing an Accept
+# drops the Reviewer's where the Family's answer is blank or Unknown (#4376). Such
+# a row still has one after a Conflict, an undone Ignore or an older undo.
 ACCEPTS_REVIEWED = "This accepts the Reviewer's value."
 ACCEPT_FAMILYS = "To accept the Family's answer, choose Edit and enter it."
+ACCEPT_BLANK = (
+    "To accept the Family's answer, undo this Accept and choose Accept again."
+)
 BULK_ACCEPTS_REVIEWED = (
     "A ticked change that has a Reviewer's value is accepted with that value, "
     "not with the Family's answer."
 )
+# What the undo of an Edit says where it drops the value (#4376).
+UNDO_REMOVES = "This removes the Reviewer's value."
+BULK_UNDO_REMOVES = (
+    "A ticked change whose Family's answer is blank or Unknown loses its "
+    "Reviewer's value."
+)
 
 
 def _reviewed_words(row):
-    """Say on a change's Accept that it accepts the Reviewer's value (#4374).
+    """Say on a change's Accept that it accepts the Reviewer's value (#4374), and
+    on its undo that it removes the value, where it does (#4376).
 
-    In place. ``accepts_reviewed`` marks the row's box, so the bulk Accept says
-    it while such a row is ticked. Census alone needs this: an undone Edit is
-    gone on the other lists, and Accept on a pledge in Conflict accepts the
-    Family's answer.
+    In place. ``says_reviewed`` marks the row's box, so the bulk Accept or Back
+    to review says it while such a row is ticked; no row offers both. Census
+    alone needs this: an undone Edit is gone on the other lists, and Accept on a
+    pledge in Conflict accepts the Family's answer.
     """
-    if not row["reviewer_value"] or row["placement"].stage not in OPEN_STAGES:
+    if not row["reviewer_value"]:
         return
-    row["accepts_reviewed"] = True
-    words = [ACCEPTS_REVIEWED]
-    if row["submitted_value"] not in (None, ""):
-        words.append(ACCEPT_FAMILYS)
+    blank = blank_answer(row["submitted_value"])
+    if row["placement"].stage not in OPEN_STAGES:
+        # As ``census_review._record`` decides it. A terminal step's undo keeps
+        # the decision and the value.
+        if blank and row["decision"] == "approved" and row["execution"] in REVIEWABLE:
+            row["says_reviewed"] = True
+            for icon in row["icons"]:
+                if icon["undo"]:
+                    icon["body"] = f"{icon['body']} {UNDO_REMOVES}"
+        return
+    row["says_reviewed"] = True
+    words = [ACCEPTS_REVIEWED, ACCEPT_BLANK if blank else ACCEPT_FAMILYS]
     for icon in row["icons"]:
         accept = icon["action"] == Action.ACCEPT.value
         if icon["active"] and not icon["undo"] and accept:
@@ -635,8 +656,9 @@ def _bulk_words(worklist):
     while a ticked one is Entered by hand (the ``reopen`` choice). Back to
     review says what it does to a ticked entered addition, and Accept warns
     that it withdraws a ticked change's open addition, each only while the
-    page has such a row. Accept's words on a kept Reviewer's value are always
-    there: the dialog says them only while such a row is ticked (#4374).
+    page has such a row. The words on a Reviewer's value that Accept takes or
+    Back to review removes are always there: the dialog says them only while
+    such a row is ticked (#4374, #4376).
     """
     rows = worklist.rows
     added = [row for row in rows if row.get("added") and row.get("offers")]
@@ -655,9 +677,11 @@ def _bulk_words(worklist):
                 "body_many": f"{BULK_WITHDRAW_BODY} {ALL_OR_NONE}",
                 "choice": REOPEN,
             }
-        elif value == Action.BACK_TO_REVIEW.value and entered:
-            for words in ("body", "body_many"):
-                choice[words] = f"{choice[words]} {BULK_NOT_ENTERED}"
+        elif value == Action.BACK_TO_REVIEW.value:
+            choice["body_reviewed"] = BULK_UNDO_REMOVES
+            if entered:
+                for words in ("body", "body_many"):
+                    choice[words] = f"{choice[words]} {BULK_NOT_ENTERED}"
         elif value == Action.ACCEPT.value:
             choice["body_reviewed"] = BULK_ACCEPTS_REVIEWED
             if withdraws:

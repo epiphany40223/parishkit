@@ -28,7 +28,8 @@ The worklist's Edit records the value carried forward for one change
 (ADM-09.04): Accept with a value, one review row that approves and edits
 together (``schema/migrations/0107_proposal_review_edit.sql``,
 ``schema/migrations/0128_census_pipeline_review.sql``). The Family's answer
-is never changed. An edit is per change only, never in bulk.
+is never changed. An edit is per change only, never in bulk. Undoing it keeps
+the value, except where the Family's answer is blank (``_drop_edit``, #4376).
 
 On a Conflict (ParishSoft changed after the Family answered), the
 worklist's Accept or Edit is "Use the Family's value anyway" (ADM-09.03),
@@ -413,7 +414,8 @@ def _record(
     different intent it is refused. A proposal changed since the page was
     drawn is refused by ``check_version``, before the review rules, so the
     reviewer is told the row changed rather than that it cannot be
-    reviewed.
+    reviewed. Undoing an Edit of a blank answer also drops its value
+    (``_drop_edit``, #4376).
     """
     # The kind is part of the intent, so a key bound to one kind of review
     # is never replayed as another.
@@ -478,9 +480,6 @@ def _record(
             "accepted_value": proposal.current_value,
             "accepted_source_id": proposal.current_source_id,
         }
-    review = ProposalReview.objects.create(
-        actor_id=actor_id, request_key=request_key, **state
-    )
     changed = {}
     if resolve:
         changed = {"decision": "approved", "execution": "pending"}
@@ -490,6 +489,25 @@ def _record(
             changed["execution"] = "conflict"
     if edit is not None:
         changed |= {"admin_value_set": edit[0], "admin_value": edit[1]}
+    review = _write(proposal, actor_id, request_key, state, changed, parish)
+    if state["decision"] == "approved":
+        withdraw_open_additions(proposal, actor_id, request_key, parish)
+    if (
+        decision == "unreviewed"
+        and proposal.decision == "approved"
+        and proposal.admin_value_set
+        and blank_answer(proposal.submitted_value)
+    ):
+        _drop_edit(proposal, actor_id, request_key, state, parish)
+    return review
+
+
+def _write(proposal, actor_id, request_key, state, changed, parish):
+    """Store one review row, its result on the change and its audit event."""
+    version = state["expected_version"]
+    review = ProposalReview.objects.create(
+        actor_id=actor_id, request_key=request_key, **state
+    )
     ProposedChange.objects.filter(pk=proposal.pk).update(
         version=F("version") + 1, **changed
     )
@@ -503,13 +521,48 @@ def _record(
         campaign_id=proposal.submission.campaign_id,
         context={
             "outcome": Outcome.CHANGED,
-            "before_version": expected_version,
-            "after_version": expected_version + 1,
+            "before_version": version,
+            "after_version": version + 1,
         },
     )
-    if state["decision"] == "approved":
-        withdraw_open_additions(proposal, actor_id, request_key, parish)
     return review
+
+
+# The deferred check that a review row left its result and audit (0108).
+REVIEW_EFFECT = "stewardship_proposal_review_effect"
+
+
+def blank_answer(value):
+    """Whether a Family's answer is blank or Unknown, which no Edit can enter."""
+    return value in (None, "")
+
+
+def _drop_edit(proposal, actor_id, request_key, state, parish):
+    """Clear the Reviewer's value once the Edit of a blank answer is undone (#4376).
+
+    Accept would take that value again, and Edit can't enter a blank answer, so
+    the Family's could not be accepted. ``state`` is the Back to review just
+    recorded. The review guard takes no decision but Accept together with an
+    edit, so this is a second row, after it: a repeated post finds the first by
+    its own key. It repeats the note, which the change's row shows from its
+    latest decision. The value stays on the Edit's own row, for the Timeline.
+    """
+    with connection.cursor() as cursor:
+        # A row's effect is checked against the change's version, by default at
+        # the commit: check the first one now, before this row moves it on. It
+        # checks a bulk undo's finished rows too: each has its result and audit.
+        cursor.execute(f"SET CONSTRAINTS {REVIEW_EFFECT} IMMEDIATE")
+        cursor.execute(f"SET CONSTRAINTS {REVIEW_EFFECT} DEFERRED")
+    cleared = {"admin_value_set": False, "admin_value": None}
+    version = state["expected_version"] + 1
+    _write(
+        proposal,
+        actor_id,
+        bulk_key_for(request_key, proposal.pk),
+        state | cleared | {"expected_version": version},
+        cleared,
+        parish,
+    )
 
 
 # The note on a parish addition that accepting the Family's own change of

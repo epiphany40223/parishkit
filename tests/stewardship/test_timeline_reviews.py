@@ -104,6 +104,28 @@ def test_census_reviews_and_resolutions_read_as_pipeline_actions():
     assert [at for at, _what, _detail in lines] == [row["at"] for row in rows]
 
 
+def test_a_cleared_edit_names_its_value_to_readers_of_census_changes():
+    """Undoing the Edit of a blank answer clears its value in a second row
+    (#4376): that line alone names it, only to who may open Census changes,
+    and shows no note."""
+    rows = [
+        row("census_review", "p", 1, "approved", "true", '"a@x.org"', "false"),
+        row("census_review", "p", 2, "unreviewed", "true", '"a@x.org"', note="Slip"),
+        row("census_review", "p", 3, "unreviewed", "false", None, note="Slip"),
+    ]
+    assert words(rows) == ["Accepted (edited)", "Back to review", "Edit cleared"]
+    item, by = "Email address for Smith, Anne", "; by staff@example.org"
+    staff = Principal(uuid4(), frozenset({"staff"}), frozenset())
+    assert [detail for _at, _what, detail in steps(rows, reader=staff)] == [
+        f"{item}{by}",
+        f"{item}{by}; note: Slip",
+        f"{item}; Reviewer's value removed: a@x.org{by}",
+    ]
+    leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({1}))
+    for reader in (None, leader):
+        assert all(detail == item + by for *_, detail in steps(rows, reader=reader))
+
+
 def test_undoing_a_terminal_census_step_reads_back_to_review():
     """Back to review of a mark or an update (#1840) reads "Back to review"
     and keeps the decision behind it, so the next step words from it: a

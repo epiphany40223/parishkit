@@ -1888,8 +1888,13 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
   user record is gone, as Ministry requests says). A line never shows a
   value the Family gave or a reviewer typed (the Member tabs show them),
   except a pledge Edit's Reviewer's value and the Family's answer it replaced,
-  which only a reader of Pledges sees (below), and shows no note, since notes
-  can hold personal detail, except on a Back to review line (below);
+  which only a reader of Pledges sees (below), and the value that a census
+  change's **Edit cleared** line removed ("Mobile phone for Smith, Anne;
+  Reviewer's value removed: (202) 555-0123"), which only a reader of Census
+  changes sees and no other page has
+  ([#4376](https://github.com/epiphany40223/parishkit/issues/4376)). It shows no
+  note, since notes can hold personal detail, except on a Back to review line
+  (below);
 - on a **Back to review** line, then "note:" and the note the step was
   recorded with, when it has one
   ([#1893](https://github.com/epiphany40223/parishkit/issues/1893)). The
@@ -4159,13 +4164,27 @@ or the bulk bar, each decision with an optional note, acting
   on a change accepted over a Conflict puts it back to *Conflict*, and the
   accepted base no longer counts, so no later Accept can publish over
   ParishSoft's value without deciding the Conflict again. A reviewer's
-  value is kept (a later Accept keeps it too) until the next Edit. So on a To
+  value is kept (a later Accept keeps it too) until the next Edit, with one
+  exception: undoing an accepted Edit, alone or in bulk, removes it where the
+  Family's answer is blank or Unknown, since Edit can't take that answer and no
+  Accept could reach it
+  ([#4376](https://github.com/epiphany40223/parishkit/issues/4376)). The removal
+  is a second review row under the same user and note, and the
+  [Timeline](#timeline-review-lines) names the value removed. The undo's dialog
+  then adds "This removes the Reviewer's value.", and the bulk Back to review's,
+  while such a change is ticked, "A ticked change whose Family's answer is blank or
+  Unknown loses its Reviewer's value." The value is removed even when the Family
+  has since seen it on its form and left it there (decided 2026-12-30): a
+  reviewer's value left as shown is no answer of the Family's own, so what the
+  Family asked for is still the removal. So on a To
   review or Conflict change that has one, Accept's dialog adds "This accepts the
   Reviewer's value. To accept the Family's answer, choose Edit and enter it."
-  (the first sentence alone where that answer is blank or Unknown, which Edit
-  can't take). While such a change is ticked, the bulk bar's adds "A ticked change
-  that has a Reviewer's value is accepted with that value, not with the Family's
-  answer."
+  Where that answer is blank or Unknown, the second sentence is "To accept the
+  Family's answer, undo this Accept and choose Accept again.": such a change
+  still has a value when a refresh, an undone Ignore or an undo from before #4376
+  left it there. While a change with one is ticked, the bulk bar's adds "A ticked
+  change that has a Reviewer's value is accepted with that value, not with the
+  Family's answer."
   ([#4374](https://github.com/epiphany40223/parishkit/issues/4374)). Accept on a
   pledge in Conflict takes the Family's answer, so Pledges says no such thing.
 

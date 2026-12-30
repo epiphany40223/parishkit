@@ -30,9 +30,12 @@ from parishkit.stewardship.reports.census_changes import (
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import (
+    ACCEPT_BLANK,
     ACCEPT_FAMILYS,
     ACCEPTS_REVIEWED,
     BULK_ACCEPTS_REVIEWED,
+    BULK_UNDO_REMOVES,
+    UNDO_REMOVES,
     _value,
     add_fields,
     worklist_page,
@@ -1015,8 +1018,8 @@ def test_additions_are_tied_to_the_familys_changes_of_their_field():
 
 def test_accept_says_when_it_takes_the_reviewers_value():
     """An undone Edit leaves the Reviewer's value, which Accept takes (#4374):
-    said at To review and Conflict, in that row's Accept and for its box; the
-    way to the Family's answer only where Edit can take it."""
+    said at To review and Conflict, in that row's Accept and for its box, with
+    the way to the Family's answer, which Edit can't take when blank (#4376)."""
     edited = {"admin_value_set": True, "admin_value": phone_record("555-9999")}
     conflict = {"execution": "conflict"}
     worklist, html = page(
@@ -1035,20 +1038,59 @@ def test_accept_says_when_it_takes_the_reviewers_value():
     }
     whole = f"{DECIDE_BODY} {ACCEPTS_REVIEWED} {ACCEPT_FAMILYS}"
     assert says["review"]["accept"] == says["conflict"]["accept"] == whole
-    assert says["blank"]["accept"] == f"{DECIDE_BODY} {ACCEPTS_REVIEWED}"
+    blank = f"{DECIDE_BODY} {ACCEPTS_REVIEWED} {ACCEPT_BLANK}"
+    assert says["blank"]["accept"] == blank
     assert says["plain"]["accept"] == DECIDE_BODY
     for shown in says.values():
         others = [body or "" for action, body in shown.items() if action != "accept"]
         assert not any(ACCEPTS_REVIEWED in body for body in others)
     # The pressed Accept is the undo, whose words are its own.
     assert ACCEPTS_REVIEWED not in says["accepted"]["accept"]
-    assert {key for key, shown in rows.items() if shown.get("accepts_reviewed")} == {
+    assert {key for key, shown in rows.items() if shown.get("says_reviewed")} == {
         "review",
         "conflict",
         "blank",
     }
     assert html.count(" data-confirm-reviewed ") == 3
     assert html.count(f'data-confirm-body-reviewed="{BULK_ACCEPTS_REVIEWED}"') == 1
+
+
+def test_an_undo_says_when_it_removes_the_reviewers_value():
+    """The undo of an Edit over a blank or Unknown answer says that the value
+    goes (#4376), and its box makes the bulk Back to review say it. Not where the
+    answer has a value, nor for a mark's undo, which keeps it."""
+    held = {"admin_value_set": True, "admin_value": phone_record("555-9999")}
+    held |= {"decision": "approved"}
+    worklist, html = page(
+        [
+            shaped(id="blank", submitted_value="", **held),
+            shaped(id="unknown", submitted_value=None, **held),
+            shaped(id="given", **held),
+            shaped(
+                id="marked", submitted_value="", execution="resolved_external", **held
+            ),
+            shaped(id="plain", submitted_value="", decision="approved"),
+        ]
+    )
+    says = {}
+    for shown in worklist.rows:
+        undone = [icon["body"] for icon in shown["icons"] if icon["undo"]]
+        assert undone
+        says[shown["id"]] = {body.endswith(UNDO_REMOVES) for body in undone}
+        others = [icon.get("body") or "" for icon in shown["icons"] if not icon["undo"]]
+        assert not any(UNDO_REMOVES in body for body in others)
+    assert says == {
+        "blank": {True},
+        "unknown": {True},
+        "given": {False},
+        "marked": {False},
+        "plain": {False},
+    }
+    marked = {shown["id"] for shown in worklist.rows if shown.get("says_reviewed")}
+    assert marked == {"blank", "unknown"}
+    assert html.count(" data-confirm-reviewed ") == 2
+    (back,) = [item for item in worklist.bulk if item["value"] == "back_to_review"]
+    assert back["body_reviewed"] == BULK_UNDO_REMOVES
 
 
 def test_the_bulk_bar_offers_withdraw_only_beside_an_addition():

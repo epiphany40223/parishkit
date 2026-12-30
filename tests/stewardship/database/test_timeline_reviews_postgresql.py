@@ -121,9 +121,9 @@ def spoken(body):
 def test_census_reviews_and_resolutions_reach_both_roles(response_service, google):
     """Accept, Back to review, Edit, Ignore and Entered by hand read in the
     pipeline's words for Administrators and Staff, naming the field, the
-    Member and who acted, never the value or the note. (An edit alone, which
-    only the retired census edit recorded, reads Edited or Edit cleared:
-    test_timeline_reviews.py.)"""
+    Member and who acted, never the value or the note. (An edit alone reads
+    Edited or Edit cleared: test_timeline_reviews.py, and for an undone Edit of a
+    blank answer, test_census_blank_undo_postgresql.py.)"""
     harness, admin, staff, home, name = prepared(response_service)
     family_id = home.submission.family_id
     review(harness, admin, name, "approved", note="Private note")

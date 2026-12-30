@@ -44,12 +44,16 @@ the Reviewer's value. If you would type a value another way, such as Mary for
 mary, Jr. for Jr or St. for Street, **Edit** it here first.
 
 Undoing an Edit keeps the Reviewer's value on the row, and **Accept** accepts that
-value again. To accept the Family's answer, choose **Edit** and enter it. Edit
-can't take a blank or Unknown answer.
+value again. To accept the Family's answer, choose **Edit** and enter it.
 
-A blank Family's answer means the Family removed the value. Accept it, unless the
-row has a Reviewer's value, then remove the value in ParishSoft. To keep the
-value, choose **Ignore**.
+Edit can't take a blank or Unknown answer. So where the Family's answer is one,
+undoing the Edit removes the Reviewer's value, and **Accept** accepts the Family's
+answer. The [Timeline](help:timeline#lines) still has the removed value.
+
+A blank Family's answer means the Family removed the value. Accept it, then
+remove the value in ParishSoft. To keep the value, choose **Ignore**. If the row
+still has a Reviewer's value, Accept accepts that: undo it, and choose **Accept**
+again.
 
 The email opt-out is about regular parish emails, such as the bulletin.
 Campaign emails still go to a Family that has opted out. Its Baseline is the
