@@ -212,6 +212,8 @@ def components(context, admin):
                 "step_by": "staff@example.org" if step else None,
                 "step_sequence": sequence,
                 "current": None,
+                "now_emails": None,
+                "baseline_emails": None,
             }
         )
 

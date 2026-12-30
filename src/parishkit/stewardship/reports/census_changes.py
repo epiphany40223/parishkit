@@ -311,6 +311,21 @@ class CensusQuery:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
 
+def source_emails(change, snapshot):
+    """SQL for the addresses ``snapshot`` holds for an email change's Member.
+
+    ``change`` is the change's alias. A JSON list as text, for ``source_text``
+    (#4364); NULL for any other field, and where the snapshot has none.
+    """
+    return f"""CASE WHEN {change}.entity_kind='member' AND {change}.field='email' THEN (
+        SELECT jsonb_agg(e->>'value')::text
+        FROM stewardship_snapshot_contact held
+        JOIN stewardship_source_contact contact ON contact.id=held.payload_id
+        CROSS JOIN LATERAL jsonb_array_elements(contact.canonical::jsonb->'emails') e
+        WHERE held.snapshot_id={snapshot}
+            AND held.source_key='member:'||{change}.entity_key) END"""
+
+
 # One row per proposal of this campaign's responses in one answers scope
 # (the unnamed-Family words, then the scope's submission mode and rehearsal
 # epoch, then the campaign and the Family twice; #3151). Family names come
@@ -322,7 +337,7 @@ class CensusQuery:
 # record's. A Family the source no longer has reads as NULL, which the page
 # marks "Not in ParishSoft"; one without a usable name reads as the shared
 # "Name not recorded in ParishSoft" (the first parameter, #1216).
-ROWS = """
+ROWS = f"""
 SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
     p.baseline_available, p.baseline_value::text, p.submitted_value::text,
     p.current_available, p.current_value::text, p.admin_value_set,
@@ -386,7 +401,13 @@ SELECT p.id::text, p.entity_kind, p.entity_key, p.field,
     -- started to read ParishSoft after the Family answered (one that started
     -- before may have read it before the entry).
     taken.change_id::text, taken.addition_id::text, taken.entered_value::text,
-    coalesce(latest_read.started_at>p.created_at,false) AS refreshed_since
+    coalesce(latest_read.started_at>p.created_at,false) AS refreshed_since,
+    -- Each address ParishSoft holds now, held when the current value was stored
+    -- and held at the answer (#4364). The change's pins keep the last two.
+    {source_emails("p", "sc.snapshot_id")},
+    {source_emails("p", "p.current_source_id")},
+    {source_emails("p", "s.validation_source_id")}
+    -- A new column needs its name in COLUMNS.
 FROM stewardship_campaign c
 LEFT JOIN stewardship_source_current sc ON sc.singleton
 LEFT JOIN stewardship_source_snapshot latest_read ON latest_read.id=sc.snapshot_id
@@ -458,7 +479,7 @@ ORDER BY f.family_duid, s.submitted_at, p.entity_kind,
 # from the current data as the refresh checks read a change's (#3714), since an
 # addition stores none. Takes the unnamed-Family words, the campaign, the
 # Family (or NULL) twice and the rehearsal epoch (NULL for live ones).
-ADDITION_ROWS = """
+ADDITION_ROWS = f"""
 SELECT a.id::text, a.entity_kind, a.entity_key, a.field, a.value::text,
     a.in_place_of_id::text, a.created_at, a.baseline::text, f.family_duid,
     stewardship_family_display_name_v1(sc.snapshot_id, f.family_duid, %s)
@@ -470,7 +491,10 @@ SELECT a.id::text, a.entity_kind, a.entity_key, a.field, a.value::text,
     r.sequence, sm.canonical::jsonb->>'memberType',
     sm.canonical::jsonb->>'birthdate',
     stewardship_refresh_census_source_v1(
-        sc.snapshot_id, a.family_id, a.entity_kind, a.entity_key, a.field)::text
+        sc.snapshot_id, a.family_id, a.entity_kind, a.entity_key, a.field)::text,
+    {source_emails("a", "sc.snapshot_id")},
+    {source_emails("a", "a.baseline_source_id")}
+    -- A new column needs its name in ADDITION_COLUMNS.
 FROM stewardship_census_addition a
 JOIN stewardship_family_campaign f ON f.id=a.family_id
 LEFT JOIN stewardship_source_current sc ON sc.singleton
@@ -511,6 +535,8 @@ ADDITION_COLUMNS = (
     "member_type",
     "member_birthdate",
     "current",
+    "now_emails",
+    "baseline_emails",
 )
 # How an addition's state reads as a proposal's execution, so the shared
 # shaping words it (``status``: To do, Entered by hand, Cancelled).
@@ -557,6 +583,9 @@ COLUMNS = (
     "taken_addition",
     "taken_value",
     "refreshed_since",
+    "now_emails",
+    "stored_emails",
+    "baseline_emails",
 )
 
 # The menu's open count (#585, #1590; admin_context.OPEN_COUNTS embeds it):
@@ -726,6 +755,9 @@ JSON_COLUMNS = (
     "current_value",
     "admin_value",
     "taken_value",
+    "now_emails",
+    "stored_emails",
+    "baseline_emails",
 )
 
 
@@ -991,6 +1023,8 @@ def shape_addition(raw):
             "submitted_value": None,
             "current_available": read,
             "current_value": now,
+            "now_emails": json.loads(raw["now_emails"] or "null"),
+            "baseline_emails": json.loads(raw["baseline_emails"] or "null"),
             "admin_value_set": True,
             "admin_value": value,
             "handling": "manual",
@@ -1124,6 +1158,22 @@ def field_text(field, value):
     if field == "email":
         value = encode_member_value(field, value)
     return display(value)
+
+
+def source_text(field, value, *held):
+    """``field_text`` of ParishSoft's own value, with its own separator (#4364).
+
+    Two addresses that ParishSoft holds with a comma are one that is not valid,
+    but the stored value reads the same as two valid ones, which are joined with
+    a comma too. Only the contact records tell them apart: ``held`` are the lists
+    of addresses read from them (``source_emails``), and the first that gives
+    this value is shown, each address as it is. Where none does (the record is
+    gone, or ParishSoft has another value since), it reads as an answer does.
+    """
+    for addresses in held:
+        if addresses and ", ".join(sorted(addresses)) == value:
+            return "; ".join(sorted(addresses))
+    return field_text(field, value)
 
 
 def member_duid(row):
@@ -1369,6 +1419,7 @@ def shape(row, *, updates_on):
     # mailing address. The page tells a field never read ("(not read)") from
     # one read empty ("(blank)") (#1472); the downloads leave both blank.
     read = bool(row["current_available"])
+    held = (row.get("now_emails"), row.get("stored_emails"))
     place = _place(row)
     shown = row | {
         "place": place,
@@ -1387,10 +1438,10 @@ def shape(row, *, updates_on):
         # ParishSoft gives none.
         "parishsoft_read": read,
         "parishsoft_now": (
-            field_text(row["field"], row["current_value"]) if read else ""
+            source_text(row["field"], row["current_value"], *held) if read else ""
         ),
         "baseline": (
-            field_text(row["field"], row["baseline_value"])
+            source_text(row["field"], row["baseline_value"], row.get("baseline_emails"))
             if row["baseline_available"]
             else ""
         ),
@@ -1432,15 +1483,27 @@ def shape(row, *, updates_on):
     check = row.get("check")
     if check is not None and check.observed:
         shown["parishsoft_read"] = bool(check.observed.get("available"))
-        shown["parishsoft_now"] = field_text(row["field"], check.observed.get("value"))
+        shown["parishsoft_now"] = source_text(
+            row["field"], check.observed.get("value"), *held
+        )
     shown["not_seen"] = bool(
         check is not None
         and check.not_seen(shown["placement"].stage is Stage.ENTERED_BY_HAND)
     )
     stage = shown["placement"].stage
-    shown["now_matches"] = fresh and stage is Stage.IGNORED and now_matches(row)
-    shown["already_held"] = fresh and already_held(row, stage)
-    shown["now_in_question"] = takes_back and known and stage in UNENTERED
+    matches = fresh and stage is Stage.IGNORED and now_matches(row)
+    already = fresh and already_held(row, stage)
+    # Addresses that ParishSoft holds with a comma compare equal to the answer
+    # but are not right: the row shows them, and no line says so (#4364).
+    comma = (
+        (matches or already)
+        and row["field"] == "email"
+        and ("," in source_text("email", row["current_value"], *held))
+    )
+    shown["held_with_comma"] = comma
+    shown["now_matches"] = matches and not comma
+    shown["already_held"] = already and not comma
+    shown["now_in_question"] = comma or (takes_back and known and stage in UNENTERED)
     shown["entry_note"] = entry_note(row, stage, shown["already_held"])
     shown["ignore_note"] = (
         ignore_note(row)
