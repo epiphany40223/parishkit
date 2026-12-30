@@ -84,6 +84,13 @@ While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
 
    Put a semicolon between several email addresses. In a home address, an
    apartment after a comma, such as Apt 4, goes in the second address line.
+
+   Only a home address may be written another way, such as “St.” for “Street” or
+   “#4” for “Apt 4”, unless that spelling is all the Family changed.
+
+   If the old and the new email address look the same, one may hold a character
+   that nobody sees. Clear the box in ParishSoft and type the address; don't
+   paste it.
 3. Choose **Entered** on its row.
 
 If a row says “ParishSoft already holds this value”, there is nothing to type.
@@ -143,6 +150,9 @@ for a gender are M for Male, F for Female and U for Unspecified.
   ParishSoft already shows the same name, it may have an extra space: type the
   whole name again, with single spaces.
 
+  If it already shows the same email address, clear the box and type the
+  address; don't paste it.
+
   A home address also stays here where a mailing address was typed as the Home
   address in ParishSoft. If the right name or home address is there, written
   another way, [keep ParishSoft's spelling](help:census-changes#spelling).
@@ -174,9 +184,6 @@ Go through the steps from there, in order:
    [ParishSoft refresh](help:glossary#parishsoft-refresh) confirms it. A row at
    Ready to update has nothing to mark: it waits until an Administrator checks
    ParishSoft.
-
-  An address may be written another way, such as “St.” for “Street” or “#4” for
-  “Apt 4”, unless that spelling is all the Family changed.
 
 ## When a Family takes back an entered change {#taken-back}
 
