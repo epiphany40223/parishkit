@@ -1,7 +1,7 @@
 """The line under a Ministry request's note that says who reads it (#4060).
 
-It is always there, so nothing moves; its field is described by it; and it is
-printed with the page. No other review list has one.
+It is always there, so nothing moves; its field is described by it; and on the
+request's own page it is printed. No other review list has one.
 """
 
 import pytest
@@ -54,7 +54,8 @@ def test_the_decision_dialog_says_who_reads_the_note(
     page, component_origin, axe_source, path, words, scheme
 ):
     """For Staff and a leader, light and dark, at a desktop and a phone width: the
-    line shows, typing a note moves nothing, axe finds nothing, and it prints."""
+    line shows, typing a note moves nothing and axe finds nothing. An open dialog
+    isn't printed (UI-R-026; test_printed_pages.py)."""
     page.emulate_media(color_scheme=scheme)
     for width in (1366, 320):
         page.set_viewport_size({"width": width, "height": 900})
@@ -68,8 +69,6 @@ def test_the_decision_dialog_says_who_reads_the_note(
         assert page.evaluate(PLACES) == before
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert_accessible(page, axe_source)
-    page.emulate_media(media="print")
-    visible(dialog.get_by_text(words))
 
 
 @pytest.mark.parametrize("path", [STAGES, LEADER_STAGES])

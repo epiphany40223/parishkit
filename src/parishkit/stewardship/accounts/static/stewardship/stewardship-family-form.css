@@ -678,5 +678,8 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* ---- Print -------------------------------------------------------------- */
 
 @media print {
-  .family-nav, .family-track { display: none; }
+  .family-nav, .family-track, .family-dialog { display: none; }
+  /* A text box prints from its copy (UI-R-026; family-v1.js). */
+  textarea:has(+ .typed) { display: none !important; }
+  .typed { display: block !important; white-space: pre-wrap; }
 }

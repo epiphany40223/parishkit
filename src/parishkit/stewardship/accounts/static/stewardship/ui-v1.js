@@ -11822,3 +11822,22 @@
   }
   document.addEventListener("parishkit:swap", (event) => watch(event.target));
 })();
+
+// ---- A text box's words on paper (UI-R-026) -----------------------------------
+// A box prints from a copy of its text, which grows with it and breaks between
+// lines at the foot of a sheet, where a box is cut through a line. Hidden on
+// the screen (stewardship-parts.css shows it in print) and gone afterwards.
+(() => {
+  const clear = () => document.querySelectorAll(".typed").forEach((copy) => copy.remove());
+  window.addEventListener("beforeprint", () => {
+    clear();
+    document.querySelectorAll("textarea:not([hidden])").forEach((box) => {
+      const copy = document.createElement("div");
+      copy.className = "textarea typed";
+      copy.hidden = true;
+      copy.textContent = box.value;
+      box.after(copy);
+    });
+  });
+  window.addEventListener("afterprint", clear);
+})();
