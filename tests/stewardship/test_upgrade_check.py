@@ -130,23 +130,47 @@ def test_the_backup_login_must_hold_no_excess_authority(tmp_path):
         assert query.count(f"AND NOT {check}") == 1, name
 
 
-def test_no_look_alike_operator_and_no_runtime_create(tmp_path):
-    """The upgrade refuses a foreign operator or a creating login (#2166).
+def test_every_login_is_asked_for_what_its_start_demands(tmp_path):
+    """#4345: a function too many or too few, a sequence, CREATE or TEMP.
 
-    Every runtime login's CREATE checks appear once (the backup login's
-    through its excess check); the migration login owns the schema and is
-    left out.
+    The backup login gets no function, and its excess check already refuses
+    all but TEMP; the migration login owns the schema and is left out.
     """
+    from parishkit.stewardship.database_provisioning import (
+        SEQUENCES,
+        excess_authority_checks,
+        temporary_authority,
+    )
     from parishkit.stewardship.deployment import ServiceRole
+    from parishkit.stewardship.runtime_grants import runtime_functions
 
+    query = upgrade_check.upgrade_noop_query(configuration_at(tmp_path), uuid4())
+    assert not runtime_functions(ServiceRole.BACKUP_WORKER)
+    left_out = {ServiceRole.MIGRATION, ServiceRole.BACKUP_WORKER}
+    for _, login, role, target in database_identities():
+        functions = runtime_functions(role, target=target)
+        check = upgrade_check.authority_exact(login, functions)
+        assert f"={len(functions)} AND NOT EXISTS(" in check
+        # Once to count what is held, once to admit no other.
+        for function in functions:
+            assert check.count(f"'{function}'") == 2, function
+        excess = excess_authority_checks(
+            f"'{login}'",
+            upgrade_check.text_array(sorted(functions)),
+            f"'{SEQUENCES}'",
+        )
+        for name, refused in excess.items():
+            assert f" AND NOT {refused}" in check, name
+        assert query.count(check) == (role not in left_out), login
+        temporary = f"(NOT {temporary_authority(f"'{login}'")})"
+        assert query.count(temporary) == (role is not ServiceRole.MIGRATION), login
+
+
+def test_no_look_alike_operator(tmp_path):
+    """The upgrade refuses a foreign operator (#2166)."""
     query = upgrade_check.upgrade_noop_query(configuration_at(tmp_path), uuid4())
     assert query.count(upgrade_check.no_foreign_operators()) == 1
     assert "e.extname='pg_trgm'" in upgrade_check.no_foreign_operators()
-    for _, login, role, _ in database_identities():
-        create = upgrade_check.no_create(login)
-        assert "has_schema_privilege" in create and "has_database_privilege" in create
-        expected = 0 if role is ServiceRole.MIGRATION else 1
-        assert query.count(create) == expected, login
 
 
 def test_an_owning_inspection_login_answers_its_cause_first(tmp_path):
