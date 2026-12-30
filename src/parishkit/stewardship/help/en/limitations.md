@@ -67,6 +67,9 @@ Your decision holds while the Family keeps its answer. If the Family answers
 the other way, its row goes. If it gives the answer again, the row is back at
 **To review**.
 
+If a Family asks you to delete its answer, see
+[what to do, and what to tell them](help:additional-information#remove).
+
 A Member's row stays when the Family's next response has no answer for them, for
 example because ParishSoft did not list them then. Under its stage the row says
 "From an earlier response." Choose **Ignore** if nothing needs doing.

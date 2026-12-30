@@ -50,6 +50,7 @@ from parishkit.stewardship.reports import (
     pledge_review_views,
     questions,
     renewals,
+    timelines,
 )
 from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
 from parishkit.stewardship.reports.ministry_worklist import stage_choices
@@ -1829,6 +1830,61 @@ def test_help_says_which_files_answer_a_later_question(every):
     assert section.roles == {"administrator"}
     delete = next(s for s in topic.sections if s.anchor == "delete")
     assert "staff" in (delete.roles or topic.roles)
+
+
+def test_the_phone_help_says_what_cannot_be_undone(every):
+    """A link in the wrong hands, a submitted form and a text once written
+    (#4350): each with what to do, and what to tell the caller."""
+    phone = every["phone-calls-and-paper-forms"]
+    # A code, or a call back, never reaches a former spouse.
+    caller = section_words(phone, "caller")
+    assert "only to the caller's own email address or phone number" in caller
+    assert "never to a shared one or another person's" in caller
+    assert "Do the same after a separation" in caller
+    getting_in = section_words(phone, "getting-in")
+    assert "Don't type the pledge only into ParishSoft" in getting_in
+    # The old link's holder reads what ParishSoft has: ask before correcting it.
+    steps = (
+        "first ask whether that person may see",
+        "a code can't be changed",
+        "correct the address in ParishSoft",
+        "change nothing in ParishSoft or on the form yet",
+    )
+    start = getting_in.index("You wrote to a wrong address")
+    places = [getting_in.index(step, start) for step in steps]
+    assert places == sorted(places)
+    record = section_words(phone, "new-record")
+    assert "put nothing new on the old Family's records or form" in record
+    assert "but keep a new address or phone number for step 2" in record
+    assert "Only then put in a new address or phone number" in record
+    # The Timeline's own words say that the old code has stopped.
+    assert str(timelines.REACH["ineligible"]) in record
+    assert "decide the Census changes and Ministry requests" in record
+    assert "The whole earlier answer, the pledge too, stays" in record
+    assert "A Ministry gets no such row" in section_words(phone, "change")
+    wrong_form = section_words(phone, "wrong-form")
+    assert "A submitted form can't be taken back" in wrong_form
+    assert "It counts as having answered, so it gets no reminder" in wrong_form
+    # Ignore keeps a pledge's money in the totals; an Edit to $0 doesn't.
+    assert "Edit the wrong pledge to $0 and choose Entered" in wrong_form
+    # Only before the refresh can a deceased Member's request be ignored.
+    household = section_words(phone, "household")
+    ignore = household.index("first undo that person's Ministry requests")
+    assert ignore < household.index("Then mark the Member deceased")
+    # What clearing a text leaves behind, which Limitations points to as well.
+    remove = section_words(every["additional-information"], "remove")
+    assert "Never say that it is deleted" in remove
+    for left in ("at History", "saved copies of report emails", "backups"):
+        assert left in remove
+    assert Stage.HISTORY not in limitations.STAGES
+    assert "A box has no History" in remove
+    for topic in (phone, every["limitations"]):
+        assert "help:additional-information#remove" in {
+            address
+            for section in topic.sections
+            for token, _callout in topics.inlines(section.tokens)
+            for _line, address in topics.links(token)
+        }
 
 
 def test_no_ministry_leader_is_sent_to_it(every):
