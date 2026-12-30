@@ -263,6 +263,11 @@ def test_home_costs_the_same_while_it_holds(store, monkeypatch):  # noqa: F811
             assert browser.get("/admin/").status_code == 200
         return len(queries)
 
+    # A task that failed earlier, because Home asks one thing more then
+    # (#4415); the newest alert arrived.
+    alert("failed", ended=timezone.now() - timedelta(hours=1))
+    alert("succeeded")
+    assert not failing(browser)
     count()  # Fill per-process caches first.
     healthy = count()
     alert("failed")

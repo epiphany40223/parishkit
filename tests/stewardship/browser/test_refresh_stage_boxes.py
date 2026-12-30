@@ -47,18 +47,19 @@ def settled(box, state):
 
 
 def places(boxes):
-    """Each stage box's place and size, rounded to the pixel."""
-    return [
-        {key: round(value) for key, value in boxes.nth(i).bounding_box().items()}
-        for i in range(boxes.count())
-    ]
+    """Each stage box's place and size, rounded to the pixel, read at once."""
+    drawn = boxes.evaluate_all(
+        """(nodes) => nodes.map((node) => node.getBoundingClientRect())
+          .map(({x, y, width, height}) => ({x, y, width, height}))"""
+    )
+    assert all(box["height"] for box in drawn), drawn
+    return [{key: round(value) for key, value in box.items()} for box in drawn]
 
 
 def states(boxes):
-    """Each stage box's state, in order."""
-    return [
-        boxes.nth(i).get_attribute("data-stage-state") for i in range(boxes.count())
-    ]
+    """Each stage box's state, in order, read at once: between two readings a
+    poll could move the run on."""
+    return boxes.evaluate_all("nodes => nodes.map((node) => node.dataset.stageState)")
 
 
 @pytest.mark.parametrize("width", [320, 1280])

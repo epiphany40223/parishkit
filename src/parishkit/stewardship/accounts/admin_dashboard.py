@@ -11,6 +11,7 @@ from django.utils.translation import gettext as _
 from parishkit.stewardship import update_notes, update_policy, update_status
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.jobs.delivery_metadata import matching
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
@@ -297,11 +298,35 @@ def summary(actor, configuration, now):
         # is on Automation access (#1673).
         result["automation_pending"] = pending_count(actor)
     if allows(actor, Capability.BACKGROUND_WORK):
-        # Home counts them in one line linking Background work (#1673).
-        result["failed_tasks"] = TaskRun.objects.filter(
-            state="failed", updated_at__gte=now - timedelta(hours=24)
-        ).count()
+        # Home counts them in one line linking Background work (#1673), and
+        # Sent mail too when failed emails are among them (#4415). Both pages
+        # are the Administrator's alone, as this capability is.
+        result |= failed_work(configuration.mode, now)
     return result
+
+
+def failed_work(mode, now):
+    """The background tasks that failed in the past 24 hours, for Home's line.
+
+    ``failed_tasks`` counts them. ``failed_emails`` is whether one of them was
+    to send an email that Sent mail lists as Failed in the site's own ``mode``,
+    where the line's link opens it (#4415): not one that is Not sure it
+    arrived, nor one tried again or delivered since. It is Sent mail's own
+    filter, so the link never opens a list without that email. The second
+    query runs only when a task failed.
+    """
+    failed = TaskRun.objects.filter(
+        state="failed", updated_at__gte=now - timedelta(hours=24)
+    )
+    count = failed.count()
+    # An email names the first run of its task; a later try is a newer run
+    # with the same root.
+    emails = count > 0 and (
+        matching(state="permanent_failure", mode=mode)
+        .filter(Exists(failed.filter(root_id=OuterRef("task_id"))))
+        .exists()
+    )
+    return {"failed_tasks": count, "failed_emails": emails}
 
 
 def leads_ministries(actor):

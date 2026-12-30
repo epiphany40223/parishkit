@@ -655,29 +655,27 @@ def test_a_change_committed_inside_a_step_is_refused_before_publication(
 
 def admit_queued(action, root_id):
     """Admit a queued refresh root as the scheduler or a claim does: under
-    the work order, with the task row locked. Lock waits fail fast, so a
-    wait shows up as an error rather than a slow pass."""
+    the work order, with the task row locked. Lock waits fail, so a wait for
+    a row that another session keeps locked is an error, not a slow pass."""
     with work_transaction():
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL lock_timeout = '2s'")
         row = TaskRun.objects.select_for_update().get(pk=root_id)
-        started = monotonic()
-        result = admit_refresh_metadata(action, _status(row))
-        return result, monotonic() - started
+        return admit_refresh_metadata(action, _status(row))
 
 
 @pytest.mark.parametrize("action", ["hint", "claim"])
 def test_hint_and_claim_answer_busy_for_a_locked_lease(tmp_path, action):
     """A lease row another session holds locked (as a source step does) is
-    busy: hint and claim admission answer False at once, without waiting."""
+    busy: hint and claim admission answer False at once, without waiting (a
+    wait for the row would end in admit_queued's lock_timeout)."""
     configured(tmp_path)
     receipt = command()
-    assert admit_queued(action, receipt.task_root_id)[0] is True
+    assert admit_queued(action, receipt.task_root_id) is True
     with separate_session() as session, session.transaction():
         session.execute("SELECT 1 FROM stewardship_source_lease FOR UPDATE")
-        result, seconds = admit_queued(action, receipt.task_root_id)
-    assert result is False and seconds < 1
-    assert admit_queued(action, receipt.task_root_id)[0] is True
+        assert admit_queued(action, receipt.task_root_id) is False
+    assert admit_queued(action, receipt.task_root_id) is True
 
 
 def test_hint_admission_without_source_ownership_fails_closed(tmp_path):

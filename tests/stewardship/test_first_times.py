@@ -159,14 +159,15 @@ def test_anything_else_keeps_its_bytes(html):
 
 
 def test_a_big_page_is_quick():
-    """A page of 1,000 rows (about 700 KB) takes a fraction of a second; the
-    bound is generous, for a busy machine."""
+    """A page of 1,000 rows (about 700 KB) takes about 20 ms of computing. A
+    pattern that read to the page's end from every tag takes over a minute. Not
+    real time, which a busy machine lengthens."""
     filler = "<td><span>word</span></td>" * 20
     row = f"<tr><td>{element('data-compact')}</td>{filler}</tr>"
     page = (row * 1000).encode()
-    start = time.perf_counter()
+    start = time.thread_time()
     html = rewrite(page, NEW_YORK, "us_long", NOW)
-    assert time.perf_counter() - start < 2
+    assert time.thread_time() - start < 2
     assert html.count(b">Jan 5, 2027 3:04 PM</time>") == 1000
 
 

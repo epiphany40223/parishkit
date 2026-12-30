@@ -2272,7 +2272,11 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    "N system problems" links [System health](#system-health) (the danger
    notice when any problem is an error, else the warning notice); "N
    background tasks failed in the past 24 hours" links Background work
-   filtered to failed tasks; a Testing draft close to its start says that it
+   filtered to failed tasks and, before that, with "See failed emails", Sent
+   mail filtered to Failed when one of those tasks was to send an email that
+   is listed there in the site's own mode
+   ([#4415](https://github.com/epiphany40223/parishkit/issues/4415)); a
+   Testing draft close to its start says that it
    isn't live (below); a stopped send that leaves Families without the email
    says so (below); "N campaign Ministries are no longer in
    ParishSoft" links, with "See which", the panel of

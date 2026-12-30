@@ -286,7 +286,9 @@ def components(context, admin):
         "next_mail": {"kind": "reminder", "due_at": now + timedelta(days=2)},
         "families": FAMILIES,
         "family_tiles": family_tiles(FAMILIES, recent=FAMILIES["recent"]),
+        # With a failed email among them, the line at its longest (#4415).
         "failed_tasks": 3,
+        "failed_emails": True,
         "automation_pending": 2,
         "installed": "1.61.0",
     }

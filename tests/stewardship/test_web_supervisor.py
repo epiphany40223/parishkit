@@ -124,11 +124,14 @@ def test_an_unreviewed_kind_is_not_written(written, emitted):
 def test_a_hung_write_holds_the_master_only_briefly(monkeypatch, emitted):
     """The kill goes ahead after RECORD_SECONDS even if the database hangs."""
     monkeypatch.setattr(web_supervisor, "_insert", lambda *args: sleep(30))
+    # Out of reach, so that waiting for it instead of the given 0.2 s fails.
+    monkeypatch.setattr(web_supervisor, "RECORD_SECONDS", 30)
     started = monotonic()
     web_supervisor.record_within(
         0.2, lambda: {}, what="web_drain", limit_seconds=1, elapsed_seconds=1
     )
-    assert monotonic() - started < 2
+    # Its own limit, not the 30 s of the write.
+    assert monotonic() - started < 10
 
 
 def bare_arbiter(**attributes):
@@ -265,6 +268,7 @@ def record(settings, context):
 web_supervisor._insert = record
 
 def app(environ, start_response):
+    open(out + ".taken", "w").close()
     if environ["PATH_INFO"] == "/slow":
         time.sleep(60)
     start_response("200 OK", [("Content-Length", "2")])
@@ -318,7 +322,13 @@ def stopped_master(tmp_path, *, grace, path):
         with client:
             client.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
             # Let the worker take (or answer) the request before the stop.
-            sleep(1)
+            taken = out.with_name(out.name + ".taken")
+            while not taken.exists():
+                assert monotonic() < deadline, "the worker never took the request"
+                sleep(0.1)
+            if path == "/":
+                client.settimeout(20)
+                assert client.recv(1024).startswith(b"HTTP/1.1 200")
             started = monotonic()
             master.send_signal(signal.SIGTERM)
             assert master.wait(timeout=grace + 15) == 0
@@ -344,7 +354,8 @@ def test_a_real_master_records_a_worker_still_serving_at_the_grace(tmp_path):
     assert entries[0]["what"] == "web_drain"
     assert entries[0]["limit_seconds"] == 1
     assert entries[0]["count"] == 1
-    assert 1 <= entries[0]["elapsed_seconds"] <= 3
+    # The grace of 1 s, not the request's 60.
+    assert 1 <= entries[0]["elapsed_seconds"] <= 15
 
 
 def test_the_master_side_never_loads_django():

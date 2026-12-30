@@ -593,13 +593,15 @@ def test_the_share_label_rule_is_the_label_checks():
 )
 def test_a_refused_list_is_answered_at_once(value):
     """Long values the address rules refuse take no noticeable time: the
-    patterns read a run of spaces or blank lines one way only."""
+    patterns read a run of spaces or blank lines one way only. Computing time,
+    which a busy machine doesn't lengthen as it does real time: about 1 ms,
+    against nearly half a second for one that reads a run twice."""
     import time
 
-    start = time.monotonic()
+    start = time.thread_time()
     assert not IDENTITY_LINES.matches(value)
     assert not EMAIL.matches(value)
-    assert time.monotonic() - start < 1
+    assert time.thread_time() - start < 0.1
 
 
 @pytest.mark.parametrize(

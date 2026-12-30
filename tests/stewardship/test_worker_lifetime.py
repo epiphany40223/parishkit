@@ -182,7 +182,7 @@ def test_inflight_check_skips_while_this_workers_lock_is_busy(monkeypatch):
     def hold():
         with context.control.lock:
             held.set()
-            done.wait(5)
+            done.wait(30)
 
     thread = threading.Thread(target=hold)
     thread.start()
@@ -190,14 +190,15 @@ def test_inflight_check_skips_while_this_workers_lock_is_busy(monkeypatch):
         held.wait(5)
         started = time.monotonic()
         assert context.check_inflight() is False
-        assert time.monotonic() - started < 1
+        # Its own limit, not the 30 s for which the lock is held.
+        assert time.monotonic() - started < 10
         # A run of skips is reported once at its start ...
         assert context.check_inflight() is False
         assert len(reports) == 1
         assert reports[0]["what"] == "control_lock" and reports[0]["skipped"] == 1
         assert reports[0]["task_id"] == context.claim.run_id
         assert reports[0]["limit_seconds"] == 0.1
-        assert 0.1 <= reports[0]["elapsed_seconds"] < 1
+        assert 0.1 <= reports[0]["elapsed_seconds"] < 10
     finally:
         done.set()
         thread.join(5)

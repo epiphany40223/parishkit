@@ -97,6 +97,10 @@ campaign. **Open the getting-started guide** opens the help centre.
 
 - Read the lines at the top. Most link to the list of the problems or the
   waiting work.
+- When the line about failed background tasks has a link **See failed emails**,
+  choose that first. One or two are normal: often an address doesn't exist.
+  Open the email to see what to do. If there are many, ask your IT person. The
+  line stays for up to 24 hours, even after you send the email again.
 - Read each event under **Security events awaiting acknowledgement**. Choose
   **Acknowledge** only once you know the change was planned.
 - When a line says that the campaign isn't live yet, open the page it links and
@@ -139,8 +143,8 @@ campaign. **Open the getting-started guide** opens the help centre.
   ones that worked count, or no update is installed at all. The line says which,
   and when to ask your IT person instead.
 
-> **Ask IT:** For a system problem, a failed task, or a security event nobody
-> planned, ask your IT person. They can look at
+> **Ask IT:** For a system problem, a failed task that isn't an email, or a
+> security event nobody planned, ask your IT person. They can look at
 > [System health](page:system_health) and [Background work](page:background).
 > An update that did not finish is settled on the server itself. You may also
 > get [an alert](help:system-health#update-alerts) about updates.

@@ -44,8 +44,13 @@
    the room of the fourth row of text. Only a wide window needs four in a row; on
    a wide phone the narrower lines would stand two and two. */
 .home-alerts > .home-alert-wide { flex-grow: 12; }
+/* The failed tasks with their two links (#4415): a little more than the short
+   lines, to stay at two rows of text where three share the row, and as much as
+   a longest line beside one, the short ones leaving both more. */
+.home-alerts > .home-alert-links { flex-grow: 2; }
+.home-alerts > .home-alert-links:has(~ .home-alert-wide) { flex-grow: 12; }
 @media (min-width: 64rem) {
-  .home-alerts:has(> .home-alert-wide ~ .home-alert-wide) > .notice { flex-basis: 12rem; }
+  .home-alerts:has(> :is(.home-alert-wide, .home-alert-links) ~ .home-alert-wide) > .notice { flex-basis: 12rem; }
 }
 .home-alerts .btn { margin-inline-start: var(--s2); }
 

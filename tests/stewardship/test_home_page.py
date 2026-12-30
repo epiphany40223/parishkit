@@ -92,6 +92,18 @@ def test_each_attention_count_agrees_with_its_words(key, marker, one, many):
     assert marker not in home({key: 0})
 
 
+def test_failed_tasks_lead_to_the_failed_emails_among_them():
+    """Sent mail's Failed list comes before the tasks, only when an email is
+    among them (#4415)."""
+    tasks = '<a href="/admin/system/background/?state=failed">See failed tasks</a>'
+    emails = '<a href="/admin/mail/sent/?state=permanent_failure">See failed emails</a>'
+    html = home({"failed_tasks": 2, "failed_emails": True})
+    assert f"{emails} · {tasks}</li>" in html
+    html = home({"failed_tasks": 2, "failed_emails": False})
+    assert f"past 24 hours. {tasks}</li>" in html
+    assert "See failed emails" not in html
+
+
 def stopped(**values):
     """Home's page for the stopped send ``values`` describe."""
     base = {"kind": "initial", "families": 590}
