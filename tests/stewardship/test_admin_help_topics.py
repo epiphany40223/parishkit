@@ -1904,6 +1904,47 @@ def test_the_phone_help_says_what_cannot_be_undone(every):
         }
 
 
+def test_the_help_says_what_to_do_before_a_bounced_address_is_corrected(every):
+    """A correction takes the Family off the only list (#4380), a stranger may
+    have the email, and the messages come where nobody may look."""
+    correct = section_words(every["refused-addresses"], "correct")
+    # A refused invitation goes again by itself, so it comes before the steps.
+    steps = (
+        "shows Failed, because the mail service refused every address, correct the",
+        "doesn't say to give the Family its code, only correct the address",
+        "write the Family down: this email isn't sent again",
+        "Give the Family its code, by phone",
+        "Correct the address in ParishSoft. If you haven't reached the Family yet",
+        "Don't let this wait past the next reminder",
+    )
+    places = [correct.index(step) for step in steps]
+    assert places == sorted(places)
+    # The page's own words, which the first step repeats.
+    following = (TEMPLATE_DIR / "delivery-next.html").read_text(encoding="utf-8")
+    assert "Give the Family its code now" in following
+    come_back = section_words(every["when-something-goes-wrong"], "bounces")
+    bounced = section_words(every["sent-mail"], "bounced")
+    for words in (come_back, bounced):
+        assert "From address set on Outgoing email addresses, not at the" in words
+        assert "can hold the Family's code and link" in words
+        assert "delayed" in words and "domain" in words
+    assert "for each Family that has this address" in come_back
+    assert "Report a bounce once for each Family" in bounced
+    opening = section_words(every["during-the-campaign"], "opening-day")
+    assert 'on the next three days, read the "delivery failed" messages' in opening
+    # Staff can't see a bounce, so they ask an Administrator.
+    phone = section_words(every["phone-calls-and-paper-forms"], "getting-in")
+    call = phone[: phone.index("I want to pledge by phone")]
+    checks = (
+        "first check who is calling: an email address alone proves nothing",
+        "give the code",
+        "ask an Administrator whether the email came back from every one",
+    )
+    places = [call.index(check) for check in checks]
+    assert places == sorted(places)
+    assert "somebody else may have the email. Before you type anything" in call
+
+
 def test_the_help_says_how_to_type_what_a_refresh_recognises(every):
     """Somebody typing row after row learns there what a refresh compares (#4360)."""
     census = every["census-changes"]
