@@ -22,7 +22,9 @@ from parishkit.stewardship.web import review_live
 from parishkit.stewardship.web.review_worklist import (
     STALE,
     Column,
+    StaleDecision,
     build,
+    not_recorded,
     page_address,
 )
 from parishkit.stewardship.web.tables import paginate
@@ -43,6 +45,26 @@ CONFIRMED_UNDONE = "/review-worklist-confirmed-undone"
 # A decision another reader overtook, with a long item name: the longest
 # notice the line must hold (R38 finding 10).
 STALED = "/review-worklist-staled"
+# A bulk decision on rows 3 and 5 that recorded neither, since someone else
+# changed row 5 (#4299); and the same notice on 50 rows, by the kind of name
+# in it: a pledge's Family, a census change, and a request that gives its own
+# reason.
+BULK_STALED = "/review-worklist-bulk-staled"
+BULK_STALE_NOTICE = not_recorded(StaleDecision("Mobile phone for Member 05"), 2)
+FIFTY = {
+    "/review-worklist-fifty-family": not_recorded(StaleDecision("Smith"), 50),
+    "/review-worklist-fifty-census": not_recorded(
+        StaleDecision("Mobile phone for Member DUID 100123 in Family DUID 100045"), 50
+    ),
+    "/review-worklist-fifty-reason": not_recorded(
+        StaleDecision(
+            "Montgomery-Featherstonehaugh, Alexandrina — Extraordinary Ministers "
+            "of Holy Communion",
+            because="this New Member is Ignored",
+        ),
+        50,
+    ),
+}
 # The answer to Apply with Stage Ignored, and the address it names, which a
 # reload then loads (R38 finding 6).
 FILTERED = "/review-worklist-filtered"
@@ -232,6 +254,10 @@ def components(context, admin):
         {review_live.item_key(str(index)): "aaaaaa" for index in (0, 2)}
     )
     held.columns = frozenset({"now", "select"})
+    # Someone else changed row 5 (#4299): the same rows, at its next version.
+    overtaken = [
+        row | {"version": 2} if row["id"] == "5" else row for row in staff_rows()
+    ]
     misfit = review_live.Drawn(held)
     misfit.columns = frozenset({"now"})
     return {
@@ -255,6 +281,11 @@ def components(context, admin):
             notice=CONFIRMED_NOTICE,
         ),
         STALED: _page(context, admin, staff_rows(), staff, notice=STALE_NOTICE),
+        BULK_STALED: _page(context, admin, overtaken, staff, notice=BULK_STALE_NOTICE),
+        **{
+            path: _page(context, admin, staff_rows(), staff, notice=notice)
+            for path, notice in FIFTY.items()
+        },
         HELD: _page(context, admin, staff_rows(accepted), set(), live=held),
         MISFIT: _page(context, admin, staff_rows(accepted), set(), live=misfit),
         FILTERED: _page(context, admin, ignored, staff, stage="ignored"),

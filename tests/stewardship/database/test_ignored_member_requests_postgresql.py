@@ -32,7 +32,10 @@ from parishkit.stewardship.reports.ministry_followup import (
 )
 from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.responses.census_review import decide_census_changes
-from parishkit.stewardship.web.review_worklist import StaleDecision, record
+from parishkit.stewardship.web.review_worklist import (
+    StaleDecision,
+    not_recorded,
+)
 from parishkit.stewardship.workflows import followup, roster
 from parishkit.stewardship.workflows.followup import (
     RequestSetAside,
@@ -331,21 +334,17 @@ def test_a_repeat_on_the_requests_own_page_is_not_refused(response_service):
 
 def test_the_notice_says_why():
     """ "Changed by someone else" would not say what to do about it."""
-
-    class Service:
-        """Refuses every decision."""
-
-        def __init__(self, **why):
-            self.why = why
-
-        def decide(self, *_):
-            """As the Ministry stream does."""
-            raise StaleDecision("Pat — Choir", **self.why)
-
-    assert record(Service(because=RequestSetAside.because), None, None) == (
+    aside = StaleDecision("Pat — Choir", because=RequestSetAside.because)
+    assert not_recorded(aside) == (
         "Pat — Choir: not recorded, this New Member is Ignored."
     )
-    assert record(Service(), None, None).endswith("changed by someone else.")
+    assert not_recorded(aside, 3) == (
+        "None of the 3 was recorded. Pat — Choir: this New Member is Ignored. "
+        "Untick it if it is still listed, then choose the button again for the "
+        "others."
+    )
+    changed = not_recorded(StaleDecision("Pat — Choir"))
+    assert changed.endswith("changed by someone else.")
 
 
 def test_the_database_refuses_it_too(response_service, monkeypatch):
@@ -549,7 +548,9 @@ def test_the_pages(response_service, google):
             | {"bulk_note": "", "item": [f"{mine.pk}:1", f"{request.pk}:1"]},
         )
         assert response.status_code == 200
-        assert b"not recorded, this New Member is Ignored." in body
+        assert b"None of the 2 was recorded. " in body
+        assert b": this New Member is Ignored. Untick it if it is still" in body
+        assert not MinistryWorkflowRevision.objects.filter(request=mine).exists()
         assert f"requests-row-{request.pk}".encode() not in body
         response, body = get(browser, page)
         assert response.status_code == 200

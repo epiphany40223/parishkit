@@ -223,16 +223,24 @@ def test_bulk_buttons_follow_the_role():
 
 def test_the_bulk_mark_speaks_of_one_item_or_of_several():
     """Entered by hand's bulk words for several rows are their own (#3759);
-    one ticked row keeps the row's words, and so does every other action."""
+    one ticked row keeps the row's words. For several, every action's words say
+    that one changed row leaves them all unrecorded (#4299)."""
     buttons = {b["value"]: b for b in bulk_buttons("census", STAFF)}
     mark = buttons.pop("entered_by_hand")
     assert mark["body"] == worklist.BODIES[Action.ENTERED_BY_HAND]
     assert mark["body"].startswith("Record that you typed this into ParishSoft.")
     assert mark["body_many"] == (
         "Record that you typed them into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again on a row to undo its mark."
+        "choose Entered by hand again on a row to undo its mark. "
+        "If someone else changed one of them first, nothing is recorded."
     )
-    assert {b["body_many"] for b in buttons.values()} == {None}
+    warning = "If someone else changed one of them first, nothing is recorded."
+    for stream in ("census", "ministry", "financial", "additional_information"):
+        for button in bulk_buttons(stream, STAFF):
+            many = button["body_many"] or button["body"]
+            assert many.count(warning) == 1, (stream, button["value"])
+            single = button["value"] not in ("accept", "ignore")
+            assert (warning not in button["body"]) is single
 
 
 def test_stage_choices_count_each_stage_and_end_with_every_stage():
@@ -798,6 +806,58 @@ def test_record_words_a_race_as_the_notice():
     assert record(Service(StaleDecision()), "staff", decision) == (
         "A chosen item: not recorded, changed by someone else."
     )
+    # A bulk decision on one ticked row reads as that row's own.
+    decision = WorklistDecision(Action.ACCEPT, {"1": 1}, "", UUID(KEY), bulk=True)
+    stale = record(Service(StaleDecision("Phone for Pat")), "staff", decision)
+    assert stale == "Phone for Pat: not recorded, changed by someone else."
+
+
+@pytest.mark.parametrize(
+    ("error", "why"),
+    [
+        (
+            StaleDecision("Smith"),
+            "Smith was changed by someone else. Choose the button again for the "
+            "others.",
+        ),
+        (
+            StaleDecision(),
+            "One of them was changed by someone else. Choose the button again for "
+            "the others.",
+        ),
+        (
+            StaleDecision("Pat", because="this New Member is Ignored"),
+            "Pat: this New Member is Ignored. Untick it if it is still listed, then "
+            "choose the button again for the others.",
+        ),
+        (
+            StaleDecision(because="this New Member is Ignored"),
+            "One of them: this New Member is Ignored. Untick it if it is still "
+            "listed, then choose the button again for the others.",
+        ),
+    ],
+    ids=["named", "unnamed", "reason", "unnamed reason"],
+)
+def test_a_refused_bulk_decision_says_that_none_was_recorded(error, why):
+    """Naming only the changed row would read as if the others were recorded
+    (#4299); the count is the rows sent, and pk-admin's reason is the same."""
+
+    class Service:
+        """A stream's decisions that lost one race."""
+
+        def decide(self, principal, decision):
+            """Raise the race."""
+            raise error
+
+    for count, shown in ((2, "2"), (50, "50"), (1200, "1,200")):
+        versions = {str(index): 1 for index in range(count)}
+        decision = WorklistDecision(
+            Action.ENTERED_BY_HAND, versions, "", UUID(KEY), bulk=True
+        )
+        notice = record(Service(), "staff", decision)
+        assert notice == f"None of the {shown} was recorded. {why}"
+        assert notice.refused == "stale_version"
+        assert not getattr(notice, "saved", False)
 
 
 def test_pk_admin_reads_why_a_decision_was_not_recorded():
@@ -842,7 +902,8 @@ def test_pk_admin_reads_why_a_decision_was_not_recorded():
         )
         return adapter.read_outcome("post", answered, found)
 
-    refused = outcome(record(Raced(), "staff", None))
+    decision = WorklistDecision(Action.ACCEPT, {"1": 1}, "", UUID(KEY))
+    refused = outcome(record(Raced(), "staff", decision))
     assert refused == {
         "result": "refused",
         "reason": "stale_version",

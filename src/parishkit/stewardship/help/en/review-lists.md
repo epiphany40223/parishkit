@@ -94,6 +94,11 @@ It then says “Changed by someone else”. If you decide it before that, nothin
 is recorded. A line above the rows says so, and the row shows what they did.
 Look at it again, then decide.
 
+If you ticked several rows and one was changed, none of them is recorded. The
+others stay ticked, so choose the button again for them. The changed row may be
+at another Stage now. If the button is greyed, untick the row that the line
+names.
+
 ## Download the list {#download}
 
 Choose an export button below the table. The file holds the items your

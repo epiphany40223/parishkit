@@ -16,10 +16,13 @@ from .review_worklist_components import (
     ACCEPTED,
     ACCEPTED_NOTICE,
     BULK_NOTICE,
+    BULK_STALE_NOTICE,
+    BULK_STALED,
     BULKED,
     CONFIRMED,
     CONFIRMED_NOTICE,
     CONFIRMED_UNDONE,
+    FIFTY,
     FILTERED,
     FILTERED_ADDRESS,
     HUB,
@@ -309,8 +312,38 @@ def test_the_bulk_mark_speaks_of_one_row_or_of_several(page, component_origin):
     has_text(
         body,
         "Record that you typed them into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again on a row to undo its mark.",
+        "choose Entered by hand again on a row to undo its mark. "
+        "If someone else changed one of them first, nothing is recorded.",
     )
+
+
+def test_a_refused_bulk_mark_says_none_and_keeps_the_other_ticks(
+    page, component_origin
+):
+    """When someone else changed one of several rows, the notice says first
+    that none was recorded, and is announced; the unchanged row stays ticked,
+    so the same button records it, and the changed one does not (#4299)."""
+    page.goto(component_origin + PATH)
+    posts_to(page, component_origin, BULK_STALED)
+    kept = page.get_by_label(f"Select {name(3)}")
+    changed = page.get_by_label(f"Select {name(5)}")
+    kept.check()
+    changed.check()
+    mark = page.locator(".bulk-bar").get_by_role(
+        "button", name="Entered by hand", exact=True
+    )
+    available(mark)
+    mark.click()
+    dialog = page.locator("#worklist-bulk-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    assert BULK_STALE_NOTICE.startswith("None of the 2 was recorded. ")
+    has_text(page.locator("#worklist-notice"), BULK_STALE_NOTICE)
+    has_text(
+        page.get_by_role("status").filter(has_text="None of the 2 was recorded"),
+        BULK_STALE_NOTICE,
+    )
+    assert kept.is_checked() and not changed.is_checked()
+    available(mark)
 
 
 def test_reopening_an_ignored_item_takes_an_optional_note(page, component_origin):
@@ -572,6 +605,48 @@ def test_the_notice_line_sits_under_the_filters(page, component_origin, width):
             assert shown["gap"] <= 40
         assert filled["height"] == empty["height"], notice
         assert filled["table"] == empty["table"], notice
+
+
+# How much of the notice's first ``count`` characters its line shows: whether
+# their boxes all lie inside the line's own, which cuts what does not fit.
+DRAWN = """count => {
+    const line = document.querySelector("#worklist-notice");
+    const text = line.querySelector("p").firstChild;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, count);
+    const edge = line.getBoundingClientRect();
+    return [...range.getClientRects()].every((box) =>
+        box.right <= edge.right + 1 && box.bottom <= edge.bottom + 1);
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 768, 1366])
+def test_a_refused_bulk_notice_moves_nothing_and_leads_with_none(
+    page, component_origin, width
+):
+    """The refusal of 50 rows keeps to the reserved line at every width, with
+    a short name and with long ones, so the table never moves (UI-R-011). What
+    does not fit is cut, never that none was recorded; with a Family's name
+    it also shows which row was changed (#4299)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PATH)
+    line, table = page.locator("#worklist-notice"), page.locator("#table")
+    empty = (top(line), line.bounding_box()["height"], top(table))
+    for path, notice in FIFTY.items():
+        page.goto(component_origin + path)
+        has_text(line, notice)
+        filled = (top(line), line.bounding_box()["height"], top(table))
+        assert filled == empty, path
+        assert page.evaluate(DRAWN, len("None of the 50 was recorded.")), path
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        ), path
+    page.goto(component_origin + next(iter(FIFTY)))
+    shown = "None of the 50 was recorded. Smith"
+    if width > 320:
+        shown += " was changed by someone else."
+    assert page.evaluate(DRAWN, len(shown))
 
 
 def test_a_reload_keeps_the_applied_filters(page, component_origin):

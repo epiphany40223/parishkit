@@ -773,10 +773,9 @@ def test_bulk_marks_several_changes_all_or_none(response_service, google):
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         # Leave is already marked, so the whole post records nothing.
         response, body = search(browser, route, bulk_form(join_item, leave_item))
-        assert (
-            response.status_code == 200
-            and b"not recorded, changed by someone else" in body
-        )
+        assert response.status_code == 200
+        assert b"None of the 2 was recorded. " in body
+        assert b" was changed by someone else. Choose the button again" in body
         for bad in (
             bulk_form(join_item, bulk_note="Typed"),
             bulk_form(),
