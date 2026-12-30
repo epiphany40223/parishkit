@@ -28,11 +28,13 @@ from parishkit.stewardship.archive.export import (
     write_source,
 )
 from parishkit.stewardship.archive.workbook import (
+    NOTE_LIMIT,
     build_workbook,
+    flagged_notes,
     read_archive,
     save_workbook,
 )
-from parishkit.stewardship.reports.facts import FactUnavailable
+from parishkit.stewardship.reports.facts import FactUnavailable, PledgeEdit
 
 ZONE = "America/New_York"
 START = date(2054, 10, 4)
@@ -489,6 +491,142 @@ def test_late_submissions_are_counted_and_noted_with_the_end_date():
     for unlate in (source(end_date=START + timedelta(days=4)), source()):
         assert (
             read_archive(write_source(unlate, check=in_process).data).other_counts == {}
+        )
+
+
+def answered(amount, frequency=None, cannot_give=False, edit=None, sequence=5, **extra):
+    """A ``Version`` as the database read makes it, of Family 1001 on day 3."""
+    row = {
+        "family__family_duid": 1001,
+        "campaign_sequence": sequence,
+        "submitted_at": at(3),
+        "annual_pledge": Decimal(amount),
+    }
+    answer = {
+        "frequency": frequency,
+        "cannot_give": cannot_give,
+        "ministries": {},
+        "ministry_names": {},
+    }
+    return export._version(row, answer, edit, **extra)
+
+
+@pytest.mark.parametrize(
+    "own,edit,held,corrected",
+    [
+        # Another amount, another frequency, and both.
+        (("900", "monthly"), ("2000", "monthly"), ("2000", "monthly", False), True),
+        (("900", "monthly"), ("900", "annual"), ("900", "annual", False), True),
+        (("900", "monthly"), ("2000", "annual"), ("2000", "annual", False), True),
+        # Cannot contribute edited into a pledge, and a pledge into none.
+        (("0", None, True), ("500", "annual"), ("500", "annual", False), True),
+        (("900", "monthly"), ("0", None), ("0", None, False), True),
+        # The same pledge: only the share methods changed, which aren't held.
+        (("900", "monthly"), ("900.00", "monthly"), ("900", "monthly", False), False),
+        (("0", None, True), ("0", None), ("0", None, True), False),
+    ],
+)
+def test_a_version_says_whether_staff_corrected_its_pledge(own, edit, held, corrected):
+    """From the reviewed response on, and only where the file's pledge differs."""
+    edit = PledgeEdit(5, Decimal(edit[0]), edit[1])
+    for sequence in (5, 6):
+        found = answered(*own, edit=edit, sequence=sequence)
+        assert (found.annual_pledge, found.frequency, found.cannot_give) == (
+            Decimal(held[0]),
+            *held[1:],
+        )
+        assert found.corrected is corrected
+    earlier = answered(*own, edit=edit, sequence=4)
+    assert earlier.annual_pledge == Decimal(own[0]) and not earlier.corrected
+    assert not answered(*own).corrected
+
+
+def test_a_later_answer_that_repeats_the_edit_is_the_familys_own():
+    """The Family sends staff's pledge back: that version isn't corrected, the
+    earlier one is, and the Family counts once."""
+    edit = PledgeEdit(5, Decimal("2000"), "annual")
+    earlier = answered("900", "monthly", edit=edit, sequence=5)
+    later = answered("2000", "annual", edit=edit, sequence=6)
+    assert (earlier.corrected, later.corrected) == (True, False)
+    assert earlier.annual_pledge == later.annual_pledge
+    assert export.corrected_families(source(versions=(earlier, later))) == 1
+
+
+def test_a_corrected_pledge_of_a_form_without_the_box_leaves_it_blank():
+    """Nobody was asked (#1063), so ``cannot_give`` says nothing."""
+    edit = PledgeEdit(5, Decimal("500"), "annual")
+    found = answered("0", edit=edit, box=False)
+    assert found.corrected and found.annual_pledge == Decimal("500")
+    assert found.cannot_give is None
+
+
+def test_corrected_pledges_are_counted_once_per_family_and_noted():
+    """Family 1001's two versions and Family 1005's one are two Families (#4326).
+
+    Nothing but the metadata differs, the reader keeps both rows, and the note
+    is neither flagged on Past campaigns nor cut on Campaign comparison.
+    """
+    changed = tuple(
+        replace(v, corrected=v.family_duid in (1001, 1005)) for v in versions()
+    )
+    written = write_source(source(versions=changed), check=in_process)
+    archive = read_archive(written.data)
+    assert archive.other_counts == {"count.corrected_pledges": "2"}
+    (note,) = archive.notes.values()
+    assert note.startswith("Families whose pledge parish staff corrected: 2. ")
+    assert "even where the Family had answered otherwise" in note
+    assert len(note) <= NOTE_LIMIT
+    assert flagged_notes(archive) == []
+    assert metadata_of(written.data)["schema_version"] == "1.0"
+    assert archive_sheets(source(versions=changed)) == archive_sheets(source())
+
+
+def test_the_last_years_notes_come_before_and_after_the_corrected_one():
+    """Late, corrected and outside the cohort: each count has its own note."""
+    changed = tuple(replace(v, corrected=v.sequence == 5) for v in versions())
+    many = source(
+        versions=changed, end_date=START + timedelta(days=2), outside_cohort=1
+    )
+    archive = read_archive(write_source(many, check=in_process).data)
+    assert archive.other_counts == {
+        "count.outside_cohort": "1",
+        "count.late_submissions": "1",
+        "count.corrected_pledges": "1",
+    }
+    late, corrected, outside = (archive.notes[key] for key in sorted(archive.notes))
+    assert "(Late)" in late and "corrected: 1." in corrected
+    assert "outside the campaign's historical cohort" in outside
+
+
+def test_a_file_without_corrected_pledges_is_the_file_it_always_was():
+    """The metadata sheet's keys, in order, as before the corrected rows; a past
+    file's bytes depend on nothing else that this could change."""
+    data = write_source(source(), check=in_process).data
+    assert list(metadata_of(data)) == [
+        "schema",
+        "schema_version",
+        "campaign_name",
+        "campaign_year",
+        "is_final",
+        "as_of",
+        "timezone",
+        "campaign_start_date",
+        "campaign_last_submission_date",
+        "active_families",
+        "active_families_provenance",
+        "source_system",
+        "source_files",
+        "converted_at",
+        "converter",
+        "dedup_rule",
+        "count.families",
+        "count.rows_read",
+        "count.unattributed_rows",
+        "count.ministry_response_rows",
+    ]
+    with zipfile.ZipFile(BytesIO(data)) as package:
+        assert not any(
+            b"corrected_pledges" in package.read(n) for n in package.namelist()
         )
 
 
