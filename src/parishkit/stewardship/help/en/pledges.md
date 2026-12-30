@@ -45,7 +45,7 @@ again.
 
 - Undoing **Accept**, **Edit** or **Ignore** sends the pledge back to
   **To review**.
-- Undoing **Entered by hand**, or a pledge shown Entered incorrectly or
+- Undoing **Entered**, or a pledge shown Entered incorrectly or
   Confirmed, sends it back to **To enter by hand**, with its decision kept.
 
 Undoing a mark or a confirmation needs a note that says why. Any other

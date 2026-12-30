@@ -208,6 +208,24 @@ def test_a_listed_users_address_adds_that_user(page, component_origin):
     assert page.get_by_text("This address has no portal account.").count() == 0
 
 
+def test_a_typed_address_loses_its_invisible_characters(page, component_origin):
+    """A zero-width space pasted with an address is left out (#4367): the chip
+    holds the address that is seen, and a user's address is still that user's."""
+    page.goto(component_origin + NEW)
+    box = page.get_by_label("Add a recipient")
+    box.fill("\u200bCoun\u200bcil@example.org\u200b")
+    box.press("Enter")
+    assert posted(page, "recipient") == ["address:council@example.org"]
+    visible(page.get_by_text("council@example.org — outside address").first)
+    box.fill("p\u200bat@example.org")
+    box.press("Enter")
+    assert posted(page, "recipient")[1:] == [f"user:{USERS[0]['id']}"]
+    box.fill("lee@example.org\u200b")
+    box.press("Enter")
+    visible(page.get_by_text("lee@example.org is a Ministry leader;"))
+    assert len(posted(page, "recipient")) == 2
+
+
 def test_the_campaign_days_line_follows_the_zone(
     page, browser_engine, component_origin
 ):

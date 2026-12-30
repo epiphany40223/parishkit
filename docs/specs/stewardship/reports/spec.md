@@ -173,7 +173,10 @@ of M". ([A Ministry leader's downloads](#a-ministry-leaders-downloads)
 leave out the privacy line and the display time zone's name.) Text is set in proportional DejaVu Sans with a DejaVu Serif title,
 fonts matplotlib already bundles. Wrapping measures the fonts' glyph widths
 and never drops a character of a value it draws, and characters the fonts
-cannot draw become visible escapes. A word, and a value read as one (an amount, a
+cannot draw become visible escapes. A tab becomes spaces and Unicode's own line and
+paragraph separators (U+2028, U+2029) a line break, neither a code
+([#4365](https://github.com/epiphany40223/parishkit/issues/4365)); XLSX and CSV
+keep them. A word, and a value read as one (an amount, a
 DUID, a telephone number with its extension, a date, a time, an email address),
 moves whole to the next line; it breaks only where it is wider than a whole
 line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff

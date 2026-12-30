@@ -80,7 +80,8 @@ stage. So find it first:
 3. Choose **Record**. The item goes back one step.
 
 To undo several at once, tick them there and choose **Back to review** above the
-table.
+table. To find your own, look at the rows: each row names who decided it last, and
+when.
 
 Undoing never changes ParishSoft: correct it there yourself. Undoing a step
 after the decision, such as a mark, needs a note that says why.

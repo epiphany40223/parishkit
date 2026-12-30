@@ -95,14 +95,32 @@ def _present_first(rows, key, descending):
     return sorted(present, key=key, reverse=descending) + missing
 
 
+# Letters that NFKD leaves whole, and the plain ones they sort as (#4365): those that
+# the directory's search reads so (``stewardship_search_fold_v1``, migration 0286).
+_PLAIN_LETTERS = str.maketrans(
+    {
+        "ø": "o",
+        "ł": "l",
+        "đ": "d",
+        "ð": "d",
+        "ı": "i",
+        "æ": "ae",
+        "œ": "oe",
+        "þ": "th",
+    }
+)
+
+
 def fold(text):
     """Text as a sort key: accents dropped, then casefolded.
 
     "Étienne" sorts beside "Etienne", not after "Z"; NFKD splits a letter
-    from its accent marks, which are then removed.
+    from its accent marks, which are then removed. "Đặng" sorts beside "Dang"
+    by ``_PLAIN_LETTERS``. Only for sorting: no search compares with it.
     """
     split = unicodedata.normalize("NFKD", text or "")
-    return "".join(c for c in split if not unicodedata.combining(c)).casefold()
+    plain = "".join(c for c in split if not unicodedata.combining(c))
+    return plain.casefold().translate(_PLAIN_LETTERS)
 
 
 def _id_key(value):

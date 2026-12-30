@@ -443,7 +443,8 @@ def test_a_weekly_rule_without_a_day_is_refused_at_the_days(
 def test_recipient_refusals_are_at_the_field(live_response_service, google):
     """An invalid address, a recipient twice (in other letter case too), an
     unknown user and both limits are refused at Recipients (400); a portal
-    user's own address, in any letter case, is stored as that user."""
+    user's own address, in any letter case, is stored as that user, and an
+    outside address without the invisible characters pasted with it (#4367)."""
     from .user_builders import user_id
 
     harness = live_response_service
@@ -488,12 +489,17 @@ def test_recipient_refusals_are_at_the_field(live_response_service, google):
                 post(admin, path, fields(recipient=recipients)), "recipient", message
             )
         assert "Staff requests" not in reports()
-        answer = post(admin, path, fields(recipient=["address:STAFF@Example.org"]))
+        chosen = [
+            "address:STAFF@Example.org",
+            "address:\u200bcoun\u200bcil@example.org\u200b",
+        ]
+        answer = post(admin, path, fields(recipient=chosen))
         assert answer.status_code == 200, answer.content
         assert confirm(admin, path, answer).status_code == 302
         apply_requests(store)
         assert reports()["Staff requests"]["values"]["recipients"] == [
-            {"user": user_id(store, "staff@example.org")}
+            {"user": user_id(store, "staff@example.org")},
+            {"address": "council@example.org"},
         ]
 
 

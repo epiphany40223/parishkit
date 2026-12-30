@@ -1,6 +1,7 @@
 {% load i18n static stewardship %}{% comment %}
 The body of a schedule change's review (schedule_changes.build_preview's
-context): the campaign window when it changes, then each schedule's change
+context): the campaign window when it changes, with ``closes`` when a live
+campaign's end comes earlier (#4366), then each schedule's change
 with its current and proposed schedule and its affected work, and, while
 sends block the change, why there is no Apply. Drawn by the review dialog
 of New and Edit scheduled email and of the date-change review
@@ -14,7 +15,7 @@ has nothing to recall. An email that failed before it was sent (#3741) is
 among the sends that failed, not the ones not started yet; the change
 replaces it too.
 {% endcomment %}{% if delivered %}{% translate "Email already sent cannot be recalled." as caution %}{% include "parishkit/irreversible-caution.html" with caution=caution %}{% endif %}
-{% if window_changes %}<section class="panel"><h{{ level }}>{% translate "Campaign window" %}</h{{ level }}><p>{% translate "Current:" %} {{ before_window.start_date|parish_date }} – {{ before_window.end_date|parish_date }} ({{ before_window.timezone }})</p><p>{% translate "Proposed:" %} {{ after_window.start_date|parish_date }} – {{ after_window.end_date|parish_date }} ({{ after_window.timezone }})</p></section>{% endif %}
+{% if window_changes %}<section class="panel"><h{{ level }}>{% translate "Campaign window" %}</h{{ level }}><p>{% translate "Current:" %} {{ before_window.start_date|parish_date }} – {{ before_window.end_date|parish_date }} ({{ before_window.timezone }})</p><p>{% translate "Proposed:" %} {{ after_window.start_date|parish_date }} – {{ after_window.end_date|parish_date }} ({{ after_window.timezone }})</p>{% if closes %}<p>{{ closes }}</p>{% endif %}</section>{% endif %}
 {% for change in changes %}<section class="panel"><h{{ level }}>{{ change.label }} — {{ change.operation|capfirst }}</h{{ level }}>
 <h{{ sublevel }}>{% translate "Current schedule" %}</h{{ sublevel }}>{% include 'stewardship/schedule-summary.html' with value=change.before %}
 <h{{ sublevel }}>{% translate "Proposed schedule" %}</h{{ sublevel }}>{% include 'stewardship/schedule-summary.html' with value=change.after %}

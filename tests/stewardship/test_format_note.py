@@ -2,12 +2,14 @@
 
 import io
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from openpyxl import load_workbook
 
 from parishkit.stewardship.reports import (
     census_changes,
+    comparison_documents,
     limitations,
     pdf_design,
     pledge_review_views,
@@ -140,6 +142,54 @@ def test_a_pdf_without_codes_has_no_note(monkeypatch, kind):
     UNDER_TITLE[kind]("José")
     assert any("José" in text for text in drawn)
     assert not any(pdf_design.FORMAT_LABEL in text for text in drawn)
+
+
+def test_a_tab_and_a_line_separator_are_layout_not_codes():
+    """A list pasted from a spreadsheet keeps its numbers apart, and Unicode's own
+    separators break the line (#4365). Beside a real code they are no codes."""
+    pasted = "- milk\t2\u2028- eggs\t12\u2029Thanks"
+    assert pdf_design.safe(pasted) == "- milk    2\n- eggs    12\nThanks"
+    assert not pdf_design.needs_escape([pasted])
+    assert pdf_design.needs_escape([pasted + "\u200b"])
+    assert pdf_design.safe(FORMAT_NOTE) == FORMAT_NOTE
+
+
+def test_a_pdf_draws_a_pasted_list_line_by_line(monkeypatch):
+    """The whole way to the page, with no note; XLSX keeps the tab."""
+    drawn = []
+    monkeypatch.setattr(
+        pdf_design.Canvas,
+        "text",
+        lambda canvas, x, y, text, *args, **kwargs: drawn.append(text),
+    )
+    report = information.document()
+    values = list(report.rows[0])
+    values[0] = "milk\t2\u2028eggs\t12"
+    report = replace(report, rows=(tuple(values), *report.rows[1:]))
+    information_pdf(report, io.BytesIO())
+    for line in ("milk    2", "eggs    12"):
+        assert any(text.startswith(line) for text in drawn)
+    assert not any("\\u" in text for text in drawn)
+    output = io.BytesIO()
+    information_xlsx(report, output)
+    table = load_workbook(io.BytesIO(output.getvalue())).worksheets[0]
+    assert table["A2"].value == values[0]
+
+
+def test_text_kept_on_one_line_takes_a_separator_as_a_space():
+    """A chart's legend and a card's chip are measured whole, and a line break has
+    no width (#4365)."""
+    drawn = []
+    canvas = SimpleNamespace(
+        figure=SimpleNamespace(add_artist=lambda line: None, transFigure=None),
+        color=lambda token: "black",
+        text=lambda x, y, text, *args: drawn.append(text),
+    )
+    line = {"role": "current", "name": "Our\u2028Campaign", "points": [(1, 2), (2, 3)]}
+    comparison_documents.draw_legend(canvas, [{"lines": [line]}], 100)
+    assert drawn == ["Our Campaign"]
+    record = pdf_design.Record(title="Card", fields=(), tag="To\u2028review")
+    assert pdf_design._chip(record) == "To review"
 
 
 def test_the_mail_merge_explains_only_codes_it_prints(monkeypatch):

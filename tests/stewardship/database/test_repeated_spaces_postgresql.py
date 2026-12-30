@@ -1,4 +1,5 @@
-"""Repeated spaces that a Family or Staff type, up to the refresh (#3717).
+"""Repeated spaces that a Family or Staff type, up to the refresh (#3717), and
+the characters nobody sees in an email address (#4365).
 
 A second space can't be seen on the lists that Staff type from, so they type one.
 Every step is a real one, with the database's guards: submits and decisions on the
@@ -11,11 +12,16 @@ from uuid import uuid4
 import pytest
 
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.responses import census_review, submission
+from parishkit.stewardship.responses import (
+    census_review,
+    member_census,
+    submission,
+)
 from parishkit.stewardship.responses.census_review import KeyRebound
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
 from ..census_factory import address
+from . import test_census_taken_back_postgresql as taken_back
 from .census_decisions import decide, fresh
 from .household_reports import add_person
 from .response_builders import form_asking_for_mailing, ministry_source
@@ -368,6 +374,7 @@ def test_a_new_member(response_service, earlier):
     def named(answers):
         (person,) = answers["proposed_members"].values()
         person["first_name"] = "Mary  Ann"
+        person["email"] = "mary@example.org\N{ZERO WIDTH SPACE}"
 
     def person():
         return ProposedChange.objects.get(
@@ -380,6 +387,7 @@ def test_a_new_member(response_service, earlier):
     device.submit()
     first = person()
     assert first.submitted_value["first_name"] == "Mary Ann"
+    assert first.submitted_value["email"] == "mary@example.org"
     earlier(lambda: again(case.harness, named))
     old = person()
     assert old.submitted_value["first_name"] == "Mary  Ann"
@@ -415,3 +423,85 @@ def test_a_form_that_is_out_of_date(live_response_service):
         "nickname",
         "home_address",
     }
+
+
+# --- What nobody sees in an email address (#4365) ------------------------------
+
+HIDDEN = "\N{ZERO WIDTH SPACE}"
+CLEAN = "new@example.org"
+COPIED = [f"{HIDDEN}{CLEAN}", f"new@exam{HIDDEN}ple.org", f"{CLEAN}{HIDDEN}"]
+
+
+@pytest.fixture
+def email(response_service, monkeypatch):
+    """Begin with ParishSoft's address for Member 3, the one given."""
+    monkeypatch.setitem(taken_back.MEMBER_FIELDS, "email", "emailAddress")
+
+    def start(old="old@example.org"):
+        return begin(response_service, Case(response_service, "email", old, None, None))
+
+    return start
+
+
+@pytest.mark.parametrize("copied", COPIED, ids=ascii)
+def test_an_answer_with_a_hidden_character_is_stored_clean(email, copied):
+    """The change and the answer both. The same paste again, before or after
+    ParishSoft has the address, is no other change."""
+    case = email()
+    change = case.answer(copied)
+    assert change.submitted_value == CLEAN
+    assert latest()["members"]["3"]["email"] == CLEAN
+    assert case.answer(copied) == change
+    decide(case.harness, case.staff, [change], "accept")
+    case.refresh(CLEAN)
+    case.leave()
+    assert case.changes() == [change]
+    # Pasted over the address that ParishSoft has now, it is no change.
+    case.answer(copied)
+    assert case.changes() == [change]
+
+
+@pytest.mark.parametrize("copied", COPIED, ids=ascii)
+def test_an_edit_with_a_hidden_character_is_stored_clean(email, copied):
+    """And one that is then the Family's own answer is a plain Accept."""
+    case = email()
+    change = case.answer("other@example.org")
+    decide(case.harness, case.staff, [change], "edit", value=copied)
+    now = fresh(change)
+    assert (now.decision, now.admin_value_set, now.admin_value) == (
+        "approved",
+        True,
+        CLEAN,
+    )
+    decide(case.harness, case.staff, [now], "back_to_review")
+    same = f"other@example.org{HIDDEN}"
+    decide(case.harness, case.staff, [fresh(change)], "edit", value=same)
+    now = fresh(change)
+    assert (now.decision, now.admin_value_set) == ("approved", False)
+
+
+def test_parishsofts_own_hidden_character_is_no_change(email):
+    """Left as drawn, alone or beside an edit of the same card."""
+    held = f"old@example.org{HIDDEN}"
+    case = email(held)
+    assert case.leave()["value"] == held
+    again(case.harness, nicknamed)
+    assert case.changes() == []
+    assert latest()["members"]["3"]["email"] == held
+    assert case.answer("old@example.org").submitted_value == "old@example.org"
+
+
+def test_an_earlier_answer_with_a_hidden_character_is_cleaned(email, monkeypatch):
+    """Stored before this rule and left as drawn, it is replaced by the clean one
+    at the Family's next Submit. Until then it stays as it was stored."""
+    case = email()
+    with monkeypatch.context() as before:
+        before.setattr(member_census, "without_invisible", lambda value: value)
+        first = case.answer(COPIED[-1])
+    assert first.submitted_value == COPIED[-1]
+    case.leave()
+    first, second = case.changes()
+    assert second.submitted_value == CLEAN
+    assert first.superseded_by_id == second.pk
+    case.leave()
+    assert case.changes() == [first, second]

@@ -21,11 +21,13 @@ TYPES = {kind: COUNTS for kind in commands.RESOLVABLE_ORDER}
 INVENTORY = COUNTS | {"stranded": 0, "types": TYPES}
 
 
-def draw(action, selection=None, **preview):
+def draw(action, selection=None, *, state="active", testing=False, **preview):
     """The page with ``action``'s form and, given a selection, its preview."""
     values = {
+        "testing": testing,
         "campaign": SimpleNamespace(
             active_configuration=None,
+            state=state,
             delivery_paused=action != "pause",
             paused_at=datetime(2054, 10, 20, tzinfo=UTC),
         ),
@@ -96,6 +98,23 @@ def test_a_previewed_resolution_keeps_its_choices(decision, chosen):
     assert re.findall(r'<option value="(\w+)" selected>', html) == chosen
     first = draw("resolve")
     assert " checked>" not in first and " selected>" not in first
+
+
+def test_the_previews_say_which_email_is_never_sent():
+    """A Cancel's, and a pause's while the campaign can still close; neither a
+    Release's nor a pause in Testing or after the close (#4366)."""
+    cancelled = "Cancelled emails are never sent. Families' answers are kept."
+    for decision in ("cancel", "release"):
+        selection = {"decision": decision, "types": ["receipt"], "coverage": {}}
+        html = draw("resolve", selection, state="closed")
+        assert (cancelled in html) is (decision == "cancel")
+    held = (
+        "Invitations and reminders still held when the campaign closes are never sent."
+    )
+    assert held in draw("pause", {}) and held in draw("pause", {}, state="scheduled")
+    assert held not in draw("pause")
+    assert held not in draw("pause", {}, state="closed")
+    assert held not in draw("pause", {}, state="draft", testing=True)
 
 
 @pytest.mark.parametrize("reminder", ["2055-01-12T14:00:00+00:00", None])

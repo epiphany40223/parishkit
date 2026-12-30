@@ -36,7 +36,8 @@ leaders on [Ministries](page:ministries).
   the close it is too late: the campaign can't reopen, and the links in emails
   already sent stop working for good.
 - Check on [Pause and resume mail](page:delivery_control) that mail isn't
-  paused. Invitations and reminders still held at the close are never sent.
+  paused. Invitations and reminders still held when the campaign closes are
+  never sent.
 
 ## When the last day ends {#close}
 

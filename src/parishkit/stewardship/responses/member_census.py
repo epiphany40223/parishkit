@@ -15,7 +15,10 @@ import phonenumbers
 
 from parishkit.config import ConfigError
 from parishkit.parishsoft import split_email_addresses
-from parishkit.stewardship.accounts.policy_schema import normalized_email
+from parishkit.stewardship.accounts.policy_schema import (
+    normalized_email,
+    without_invisible,
+)
 
 from .census import clean_text
 from .comparison import (
@@ -207,6 +210,11 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
     newer one (#3371). An email address then stands as it is, as a malformed phone
     number does, and so does a required value that ParishSoft does not have
     (#3472), as the database allows (stewardship_household_answers_guard_v1).
+
+    An email address is read without its invisible format characters (Unicode Cf,
+    #4365), and stored so. ParishSoft's own, sent back exactly as it came, is
+    checked so too but stands as it is: tidied, it would be a change that nobody
+    made.
     """
     value = clean_text(raw, field.max_length)
     if value is None or any(char in value for char in "\n\r\t\u0085\u2028\u2029"):
@@ -215,8 +223,9 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
         )
     if field.kind is ValueKind.DATE:
         return _date(value, source, today)
-    if field.required and not value:
-        if held and not (source.value or "").strip():
+    # A name of nothing that can be seen is a blank one.
+    if field.required and not without_invisible(value).strip():
+        if held and not without_invisible(source.value or "").strip():
             return None if source.value is None else value
         raise InvalidMemberValue("Complete this field before continuing.")
     if (
@@ -240,8 +249,13 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
     if field.kind is ValueKind.PHONE and value:
         return _phone(value, source)
     if field.kind is ValueKind.EMAIL and value:
-        if held and source.available and value == clean_text(source.value, 254):
-            return value
+        typed = value
+        # Again NFC: a character between a letter and its accent kept them apart.
+        value = unicodedata.normalize("NFC", without_invisible(typed)).strip()
+        drawn = source.available and typed == clean_text(source.value, 254)
+        if drawn and (held or not value):
+            return typed
+    if field.kind is ValueKind.EMAIL and value:
         try:
             addresses = {
                 normalized_email(address)
@@ -258,6 +272,8 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
             raise InvalidMemberValue(
                 "Enter fewer email addresses within the displayed length limit."
             )
+        if drawn and typed != without_invisible(typed):
+            return typed
     return (
         None
         if not field.required

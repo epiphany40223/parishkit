@@ -6241,9 +6241,24 @@
   // Run as the page's first input listener (the document's capture phase),
   // so the field's own listeners (the field-error wiring, which clears a
   // mark once the value is valid) and the form's gate all see this input's
-  // verdict, not the previous one's.
+  // verdict, not the previous one's. A one-line address marked
+  // data-strip-invisible (the settings' addresses, #4367) first loses its
+  // invisible format characters, as on the server, so the field's pattern and
+  // the change gate read what the server will store; the caret stays in place.
   const patternCheck = new WeakMap(); // textarea -> its check
-  document.addEventListener("input", (event) => patternCheck.get(event.target)?.(), true);
+  document.addEventListener("input", (event) => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement && field.hasAttribute("data-strip-invisible")) {
+      const seen = (text) => text.replace(/\p{Cf}/gu, "");
+      const clean = seen(field.value);
+      if (clean !== field.value) {
+        const caret = seen(field.value.slice(0, field.selectionStart)).length;
+        field.value = clean;
+        field.setSelectionRange(caret, caret);
+      }
+    }
+    patternCheck.get(field)?.();
+  }, true);
   // The end of a financial period that starts on ``value`` (YYYY-MM-DD):
   // the day before its first anniversary, a Feb 29 anniversary falling on
   // Feb 28 (campaigns.intervals.financial_period_end). Dates stay text and

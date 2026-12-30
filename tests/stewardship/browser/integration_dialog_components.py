@@ -437,6 +437,7 @@ def components(context, admin, now):
             ),
             ADDRESSES,
             page_url=ADDRESSES,
+            change_gate=True,
         ),
         ADDRESSES_REVIEW: review(
             kind="compact",

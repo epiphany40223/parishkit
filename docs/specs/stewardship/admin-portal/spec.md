@@ -5595,7 +5595,12 @@ locked. Its
 review is the Dates and mail schedules review of the same change, built from
 the saved schedules left as they are; it names the end date before and
 after and every report email re-planned for the new dates, and notes that Family
-codes and links already sent keep working until the new end date. When a
+codes and links already sent keep working until the new end date. When the
+new date is earlier, it first says that the campaign closes when that day
+ends and can't be reopened, and that a later date can be chosen until then.
+The combined date-change review on Dates and mail schedules, and the short
+confirmation it becomes when it only adds a mailing, say the same
+([#4366](https://github.com/epiphany40223/parishkit/issues/4366)). When a
 re-planned report email then goes out at once, it
 [says so first](#a-send-time-already-past). A date
 that has passed or falls on or before the campaign's start date is
@@ -10128,6 +10133,10 @@ arrived; Clear only when the pause would clear with no type selected; and the
 types only for Release or Cancel, which need at least one ticked. With no
 choice left, Preview is shown unavailable with the reason. Whether reports are
 still being prepared is checked only by the server, when the preview is built.
+The preview of a Cancel says that cancelled emails are never sent and that
+Families' answers are kept; the preview of a pause, before the campaign closes,
+that invitations and reminders still held when it closes are never sent
+([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 
@@ -12077,7 +12086,9 @@ accept and confirm_unsent only, as for a chosen-Family test).
 
 - **Not sure it arrived** asks "What did you find?":
   - "It was sent": "Where did you see that it was sent?" → **Mark as
-    delivered** (`accept`).
+    delivered** (`accept`). The answer says that it is final: the email
+    can't be sent again
+    ([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
   - "It was not sent" asks "Send it again?":
     - Yes: the duplicate-risk tick and "Why send it again?" → **Send it
       again** (`resend`). During a pause the resent email waits with the
@@ -12334,6 +12345,11 @@ refused or stale clearance shows its error page, as before. Nothing is
 sent, and no schema change is involved. When no address of the Family has
 the recording email, the page says so, that clearing does not send it
 again, and what comes next, in the [outcome panel](#outcome-panel)'s words.
+Otherwise, until the refusal is resolved, it says that while the campaign is
+running, a Family that hasn't answered or had its invitation may get a new one
+by itself. The page doesn't check whether that holds for this Family, on
+purpose: the words name the conditions
+([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
 
 ### Family portal maintenance
 
