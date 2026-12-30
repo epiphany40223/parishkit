@@ -70,7 +70,9 @@ typed: it stays at **To renew** until the next refresh, and somebody else could
 type it again.
 
 A Family's rows are together, so you can do a Family at a time. You can also
-[work from a downloaded list](help:review-lists#paper).
+[work from a downloaded list](help:review-lists#paper). Its ParishSoft status column
+marks a [Family that left the campaign](help:glossary#left-campaign), as the mark
+beside the name does here.
 
 If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
 the filters.

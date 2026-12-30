@@ -15,6 +15,10 @@ going, once or on a repeating schedule. It is made of blocks, such as the
 campaign totals, the response funnel or the open Additional information
 requests, and goes to the people chosen for it.
 
+No report email has what Families answered to your parish's own questions.
+Administrators and Staff read those answers on
+[Answers to your questions](page:question_answers).
+
 Report emails keep sending after the campaign ends, as their schedules say,
 until the site is taken down. Times of day are your computer's, and the list
 updates itself every 30 seconds.

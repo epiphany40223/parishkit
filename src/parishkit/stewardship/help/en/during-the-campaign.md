@@ -220,6 +220,10 @@ Decide what Families sent, daily or weekly. Start with
 - [Limitations](page:limitations_report): Members who cannot take part, and
   Families who cannot come to Mass.
 
+If the form asks questions of your parish's own, look at
+[Answers to your questions](page:question_answers) too: none of these lists has those
+answers.
+
 ## Help Ministry leaders {#leaders}
 
 If your parish names no Ministry leaders in ParishSoft, skip this: Staff or an
