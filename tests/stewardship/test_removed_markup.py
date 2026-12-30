@@ -50,6 +50,13 @@ def test_structure_preserving_rewrites_are_not_removals(raw):
     assert removed_markup(raw) == []
 
 
+def test_a_table_is_still_named_as_removed():
+    """Its words are kept apart (#4304), but the table is no more allowed."""
+    raw = '<table class="x"><tr><td onclick="x()">Sat</td><td>5 pm</td></tr></table>'
+    assert removed_markup(raw) == ["<table> element", "<td> element", "<tr> element"]
+    assert sanitize_html(raw) == "<p>Sat 5 pm</p>"
+
+
 def test_input_is_bounded_like_the_sanitizer():
     """Oversized source is refused before parsing, as sanitize_html does."""
     with pytest.raises(ValueError):

@@ -2510,7 +2510,11 @@ digest templates are kept for the saved copies that name them), have separate su
 versions. Sanitizing keeps the author's structure: the line `<div>` wrappers
 that browser editors write become paragraphs, `<b>`/`<i>` become
 `<strong>`/`<em>`, and markup-free text keeps blank-line paragraphs and line
-breaks; already-sanitized content is unchanged. The visual editor starts new
+breaks; already-sanitized content is unchanged. A table is not allowed and is
+named as removed, but its words stay: they become a paragraph with a space
+after each cell and a line break after each row, and a cell that holds
+paragraphs, headings or lists keeps those
+([#4304](https://github.com/epiphany40223/parishkit/issues/4304)). The visual editor starts new
 paragraphs as `<p>`, Shift+Enter inserts a line break (`<br>`) on every
 platform, and the editor keeps the line breaks of pasted plain text; its tools
 are [the content editor's](../admin-portal/spec.md#the-content-editor). While the
