@@ -2247,7 +2247,12 @@ server's form field and through every browser engine. A textarea, which has
 no `pattern`, carries its rule as `data-pattern` (one address per line).
 A list whose server field first takes invisible format characters (Unicode Cf) out, as Setup's lists of
 users do (#4335), also carries `data-strip-invisible`, so the page reads
-the value without them before it applies the pattern. An email address or
+the value without them before it applies the pattern. A one-line email
+address in the settings (`EmailRuleField`,
+[#4367](https://github.com/epiphany40223/parishkit/issues/4367)) carries it
+too: there the page takes them out of the box as they are entered, and the
+server out of the address. A saved address sent back as it was drawn
+stands as it is, so an untouched form is no change. An email address or
 a URL is a text box that asks phones for that keyboard
 (`inputmode`), not `type="email"` or `type="url"`: the browser's own check of
 those types admits values the server refuses (`a@b`) and refuses some it

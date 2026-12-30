@@ -56,6 +56,64 @@ def test_public_values_use_exact_yaml_types(target, values, expected):
 
 
 @pytest.mark.parametrize(
+    ("target", "name"),
+    [
+        ("google_workspace", "delegated_email"),
+        ("email", "sender"),
+        ("email", "reply_to"),
+    ],
+)
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "\u200boffice@example.org",
+        "off\u200bice@exam\u200bple.org",
+        "office@example.org\u200b",
+        " \u200b office@example.org \u200b ",
+    ],
+)
+def test_a_pasted_address_loses_what_nobody_sees(target, name, pasted):
+    """A zero-width space at the start, in the middle or at the end is not
+    kept or refused (#4367); the saved address pasted with one is no change."""
+    saved = {"delegated_email": "office@example.org"}
+    if target == "email":
+        saved = {"sender": "office@example.org", "reply_to": "office@example.org"}
+    data = {"base_digest": "a" * 64} | saved | {name: pasted}
+    form = IntegrationForm(target, data, stored=saved)
+    assert form.is_valid(), form.errors
+    assert form.public_settings() == saved
+    assert "data-strip-invisible" in form.fields[name].widget.attrs
+
+
+def test_a_saved_address_sent_back_as_drawn_stands():
+    """An address stored earlier with a zero-width space stays as it is while
+    another setting changes, and typed again it is stored clean (#4367)."""
+    saved = {"sender": "mail@example.org", "reply_to": "office@exam\u200bple.org"}
+    data = {"base_digest": "a" * 64} | saved
+    untouched = IntegrationForm("email", data, stored=saved)
+    assert untouched.is_valid(), untouched.errors
+    assert untouched.public_settings() == saved
+    changed = IntegrationForm(
+        "email", data | {"sender": "new@example.org"}, stored=saved
+    )
+    assert changed.is_valid(), changed.errors
+    assert changed.public_settings() == saved | {"sender": "new@example.org"}
+    again = IntegrationForm(
+        "email", data | {"reply_to": "Office@exam\u200bple.org"}, stored=saved
+    )
+    assert again.is_valid(), again.errors
+    assert again.public_settings() == saved | {"reply_to": "office@example.org"}
+
+
+def test_an_address_of_only_invisible_characters_is_empty():
+    """Nothing visible is no address: the required refusal, as for a blank."""
+    form = IntegrationForm(
+        "google_workspace", {"base_digest": "a" * 64, "delegated_email": "\u200b"}
+    )
+    assert form.errors.as_data()["delegated_email"][0].code == "required"
+
+
+@pytest.mark.parametrize(
     ("target", "values"),
     [
         ("slack", {"channel_id": "https://example.org/private"}),

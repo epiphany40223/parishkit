@@ -238,6 +238,41 @@ def test_a_stale_saved_key_must_be_entered_again(setup_http, google):
         assert b"Enter it again so it matches the current settings" in kept.content
 
 
+def test_an_untouched_address_keeps_the_saved_key(setup_http, google, monkeypatch):
+    """Addresses saved before invisible characters were taken out (#4367) stand
+    when their step is posted as it was drawn, so the Google key saved for them
+    stays current."""
+    from parishkit.stewardship.accounts import policy_schema
+    from parishkit.stewardship.accounts.setup_models import SetupDraftSection
+
+    publish("google_workspace")
+    workspace = "/admin/setup/credentials/google_workspace"
+    drawn = {
+        "mail": VALUES["mail"] | {"reply_to": "office@exam\u200bple.org"},
+        "testing": {"testing_recipient": "testing@exam\u200bple.org"},
+    }
+
+    def save(browser, path, values):
+        """Post ``values`` at the attempt's current version; it must succeed."""
+        version = str(SetupAttempt.objects.get().version)
+        answer = post(browser, path, values | {"version": version})
+        assert answer.status_code == 302, answer.content
+
+    with web_login():
+        browser = started()
+        with monkeypatch.context() as earlier:
+            # As the release before stored them.
+            earlier.setattr(policy_schema, "without_invisible", lambda value: value)
+            for step, values in drawn.items():
+                save(browser, f"/admin/setup/{step}", values)
+        save(browser, workspace, {"candidate": account().decode()})
+        for step, values in drawn.items():
+            save(browser, f"/admin/setup/{step}", values)
+            assert SetupDraftSection.objects.get(step=step).values == values
+        # An empty key keeps the saved one, which only a current one allows.
+        save(browser, workspace, {"candidate": ""})
+
+
 def test_the_slack_credential_page_is_gone(setup_http, google):
     """The Slack bot token is entered on the Slack notifications step
     (#1578): the old Slack connection address answers 404 to a read and to a

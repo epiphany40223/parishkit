@@ -28,11 +28,13 @@ def without_invisible(value):
     A zero-width space copied from a web page would otherwise be kept, and
     nobody could sign in with that address, or get mail there, or see why.
     Unicode category Cf, as users-v2.js takes out. Only addresses typed or
-    pasted use it (New user's Email field, Setup's lists of users, #4335, and a
-    Member's address on the Family form or in Edit value, #4365): addresses
-    chosen from a list must match what is stored, so ``clean_email`` leaves
-    them as they are. Other text keeps these characters, which emoji and some
-    scripts need; a Member's name only must hold something else too.
+    pasted use it (New user's Email field, Setup's lists of users, #4335, a
+    Member's address on the Family form or in Edit value, #4365, and the
+    settings' own addresses, ``EmailRuleField``, and a report's outside
+    recipients, #4367): addresses chosen from a list must match what is
+    stored, so ``clean_email`` leaves them as they are. Other text keeps these
+    characters, which emoji and some scripts need; a Member's name only must
+    hold something else too.
     """
     return "".join(char for char in value if unicodedata.category(char) != "Cf")
 

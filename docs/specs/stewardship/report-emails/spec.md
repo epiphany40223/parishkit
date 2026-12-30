@@ -1519,7 +1519,10 @@ portal account. It will receive the whole report, including any Family
 names and request text." Each chosen entry is a removable chip naming what
 it is ("All Staff (group)", "Pat Doe — Staff", "council@example.org —
 outside address"). The field rejects a duplicate entry and an invalid
-address at the field. The server makes the same check for the page and
+address at the field. Invisible format characters are taken out of a typed
+address, as from the settings' addresses
+([field errors and live checks](../ui-conventions/spec.md#field-errors-and-live-checks)).
+The server makes the same check for the page and
 any other change it builds (the campaign wizard's suggested reports): a
 user must be a current Administrator or
 Staff user, and an outside address that is a portal user's own address
