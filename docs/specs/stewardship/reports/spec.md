@@ -5352,7 +5352,10 @@ section is the page.
   ParishSoft."; a pledge's stage is derived from its checks, so such a
   pledge from before reads To review now, with these words). An
   Ignored row whose amount ParishSoft holds says "ParishSoft now holds the
-  Family's amount." under its stage (#4030). The bulk bar offers Accept, Ignore, Back
+  Family's amount." under its stage (#4030). A row whose Family is
+  [no longer in ParishSoft](../review-pipeline/spec.md#baseline-refresh-re-evaluation)
+  (rule 4) has none of these words and no ParishSoft now
+  ([#4429](https://github.com/epiphany40223/parishkit/issues/4429)). The bulk bar offers Accept, Ignore, Back
   to review and Entered by hand, so the Administrator's flow ("a handful of
   manual edits ... and then bulk approve all the financial pledges") is a few
   Edits, then select all and Accept, then Stage To enter by hand, export, type
@@ -5401,7 +5404,8 @@ section is the page.
   "to enter" columns are filled only for To enter by hand, Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
   nothing is to be entered. ParishSoft annual pledge is the latest refresh
   check's amount, or for a pledge Confirmed at the Family's submit the
-  amount ParishSoft held then (#1753), blank before any; a flagged row's
+  amount ParishSoft held then (#1753), blank before any and for a Family no
+  longer in ParishSoft (#4429); a flagged row's
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
   "The Family changed its pledge after the last decision."
