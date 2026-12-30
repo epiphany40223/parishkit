@@ -3396,8 +3396,8 @@ Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
 click starts a fresh review and nothing is saved in between. An editor whose
 form keeps what was typed gives words instead of the link, which would load the page
-again without it: "Nothing was saved, and the page still has anything you entered.
-Go back to it and review the changes again." These are the text editors, New and Edit
+again without it: "Nothing was saved this time, and the page still has anything you
+entered. Go back to it and review the changes again." These are the text editors, New and Edit
 scheduled email, Users and
 [the other editors of typed values](#pages-and-emails)
 ([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), which say that a
@@ -7456,7 +7456,13 @@ Reminder WorkGroup, and an integration's settings and its removal. Their direct
 save in Campaign setup does too. Their words are: "This page changed in another
 tab or session. Nothing was saved. Reloading the page discards anything you typed, so
 copy what you want to keep first. Then reload the page and make your change
-again." The line under a live campaign's end date has little room, and Save stays
+again." Where nothing is typed: "This page changed in another tab or session. Nothing
+was saved this time. Reload the page to see the latest version, then make your change
+again.", and of a review: "This preview is out of date. Nothing was saved this time.
+Review the changes again, then confirm."
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)). "This time", because
+an earlier try whose answer was lost can have worked.
+The line under a live campaign's end date has little room, and Save stays
 unavailable meanwhile, so it says: "This page changed in another tab or session.
 Copy what you typed, then reload the page." A **new key** of an integration is refused after
 any change, a user's too, in the same words: it is sealed, staged and checked in

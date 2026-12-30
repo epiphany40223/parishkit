@@ -243,7 +243,7 @@ def test_a_refused_apply_shows_in_the_dialog_without_a_redraw(page, component_or
         "confirm",
         409,
         "This preview is out of date.",
-        "Nothing was saved, and the page still has anything you entered. "
+        "Nothing was saved this time, and the page still has anything you entered. "
         "Go back to it and review the changes again.",
     )
     page.goto(component_origin + PARISH)

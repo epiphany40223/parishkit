@@ -44,7 +44,20 @@ def test_expired_preview_without_link_still_explains_the_fix():
     """Callers without a page to return to still give the plain fix sentence."""
     refusal = refusals.expired_preview().refusal.as_dict()
     assert refusal["link"] is None
-    assert refusal["fix"] == "Review the changes again, then confirm."
+    assert refusal["fix"] == (
+        "Nothing was saved this time. Review the changes again, then confirm."
+    )
+
+
+def test_an_out_of_date_page_says_first_that_nothing_was_saved():
+    """It answers an Apply too, so it can't leave that open (#4302). An earlier try
+    whose answer was lost can have worked, so it says "this time"."""
+    refusal = refusals.stale_page().refusal.as_dict()
+    assert refusal["message"] == "This page changed in another tab or session."
+    assert refusal["fix"] == (
+        "Nothing was saved this time. Reload the page to see the latest version, then "
+        "make your change again."
+    )
 
 
 def test_an_expired_preview_of_a_form_still_open_leads_back_in_words():
@@ -53,8 +66,8 @@ def test_an_expired_preview_of_a_form_still_open_leads_back_in_words():
     assert refusal["message"] == "This preview is out of date."
     assert refusal["link"] is None
     assert refusal["fix"] == (
-        "Nothing was saved, and the page still has anything you entered. Go back to "
-        "it and review the changes again."
+        "Nothing was saved this time, and the page still has anything you entered. Go "
+        "back to it and review the changes again."
     )
 
 
