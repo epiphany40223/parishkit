@@ -2137,20 +2137,21 @@
     const box = node("div", null, panel, {class: "question"}), id = "question-" + number;
     const answer = () => answers.questions[number];
     const keep = (value) => { if (value) answers.questions[number] = value; else delete answers.questions[number]; };
-    if (kind === "tick") return limitationBox(box, id, words, Boolean(answer()), keep);
+    if (kind === "tick") return limitationBox(box, id, words, answer(), keep);
     // "(required)" is in the question's own words, so its name has it. Its message
     // has room of its own from the start (UI-R-011) and describes the control that
     // takes focus, so it is read once. Its ID is not the one that fieldErrors gives
     // the server's words, so the two never answer to the same name.
-    const name = words + (mandatory ? " (required)" : ""), required = mandatory ? {required: ""} : {};
+    const name = words + (mandatory ? " (required)" : ""), errorId = id + "-inline-error";
+    const required = mandatory ? {required: "", "aria-describedby": errorId} : {};
     const missing = kind === "choice" ? "Choose an answer." : "Write an answer.";
     const check = (validate) => { if (mandatory) pages.at(-1).validators.push(validate); };
     if (kind === "choice") {
       const group = node("fieldset", null, box, {id, tabindex: "-1"});
       node("legend", name, group, {id: id + "-name"});
       const radios = answerBoxes(group, id, choices.map((choice) => [choice.id, choice.words]),
-        {...required, "data-group-check": "", ...(mandatory ? {"aria-describedby": id + "-inline-error"} : {})}, choose);
-      const error = mandatory && errorLine(group, id + "-inline-error", [missing]);
+        {...required, "data-group-check": ""}, choose);
+      const error = mandatory && errorLine(group, errorId, [missing]);
       // A radio button can't be unchosen, so an optional question has a button for
       // it, which keeps its room while there is nothing to clear.
       const clear = mandatory ? null : node("button", "Clear my answer", group,
@@ -2171,20 +2172,24 @@
       return;
     }
     node("label", name, box, {for: id});
-    const text = node("textarea", null, box, {id, rows: "3", maxlength: String(limit), autocomplete: "off",
-      "aria-describedby": id + "-inline-error " + id + "-left", ...required});
+    const text = node("textarea", null, box, {id, rows: "3", maxlength: limit, autocomplete: "off",
+      ...required, "aria-describedby": errorId + " " + id + "-left"});
     text.value = answer() || "";
     // The line under it says how much is left, as a Member field's says its status:
     // it gives way to the message, in the same room.
-    const error = errorLine(box, id + "-inline-error", mandatory ? [missing] : []), line = error.parentElement;
+    const error = errorLine(box, errorId, mandatory ? [missing] : []), line = error.parentElement;
     const left = node("p", "", line, {id: id + "-left", class: "muted family-status"});
     const mark = (refused) => {
       const message = refused ? missing : "";
       text.setCustomValidity(message);
-      text.setAttribute("aria-invalid", String(refused));
+      text.setAttribute("aria-invalid", refused);
       showError(error, message);
     };
-    const count = () => { left.textContent = "Characters left: " + (limit - text.value.length); };
+    // The browser cuts what is pasted past the limit without a word, so a full box
+    // says it (#4320). An invisible copy keeps the room its words need (UI-R-011).
+    const full = "0. Anything longer isn't kept.";
+    node("p", "Characters left: " + full, line, {class: "muted field-error-size", "aria-hidden": "true"});
+    const count = () => { left.textContent = "Characters left: " + (limit - text.value.length || full); };
     count();
     text.addEventListener("input", () => {
       keep(withoutControls(text.value));
@@ -2667,7 +2672,7 @@
         const id = "financial-shares-" + option.id;
         const details = node("div", null, shares);
         node("label", "Details for " + financialLabel(option), details, {for: id});
-        const extra = node("textarea", null, details, {id, required: "", maxlength: String(form.financial.share_text_limit), rows: "3", "aria-describedby": id + "-hint"});
+        const extra = node("textarea", null, details, {id, required: "", maxlength: form.financial.share_text_limit, rows: "3", "aria-describedby": id + "-hint"});
         const missing = "Provide details for this share method.";
         const error = errorLine(details, id + "-hint", [missing]);
         const validateText = () => {
@@ -3400,7 +3405,7 @@
       block("additional", additional.element, {system: () => {
         node("label", "Additional information (optional)", additional.element, {for: "additional-information"});
         const extra = node("textarea", null, additional.element, {id: "additional-information", rows: "5",
-          maxlength: String(form.additional_max_length), autocomplete: "off"});
+          maxlength: form.additional_max_length, autocomplete: "off"});
         extra.value = answers.additional_information;
         extra.addEventListener("input", () => { answers.additional_information = withoutControls(extra.value); });
       }});
