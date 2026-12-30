@@ -158,14 +158,15 @@ def summary(actor, configuration, now):
             # Families, the rule's ``portal_eligible`` rows: "eligible" and
             # "eligible_responded" (#2331). (The row's ``active`` column is
             # ParishSoft's active flag OR the rule, so it also holds Families
-            # the rule does not select.) The 24-hour tile counts Families
-            # with a response saved in the past 24 hours (#1673). Filters on
-            # this one statement, so they add no query; the submission index
-            # on (family, mode, submitted_at) serves both.
+            # the rule does not select.) The 24-hour tile counts those of them
+            # with a response saved in the past 24 hours (#1673, #4311).
+            # Filters on this one statement, so they add no query; the
+            # submission index on (family, mode, submitted_at) serves both.
             counts = FamilyCampaign.objects.filter(campaign=campaign).aggregate(
                 recent=Count(
                     "id",
-                    filter=Q(
+                    filter=Q(portal_eligible=True)
+                    & Q(
                         Exists(
                             answered.filter(submitted_at__gte=now - timedelta(hours=24))
                         )
@@ -324,7 +325,7 @@ def family_tiles(counts, *, recent=None, testing=False):
     ``eligible`` count, the Response dashboard's "In this campaign today",
     #2331): how many there are; how many of them have a response
     (``eligible_responded``), with its share bar; and, when ``recent`` is
-    given, the Families who responded in the past 24 hours. Both response
+    given, how many of them responded in the past 24 hours. Both response
     tiles count the answers that count now (#3151): the rehearsal's Testing
     answers while ``testing``, as each tile's explanation then says.
     """
@@ -353,8 +354,8 @@ def family_tiles(counts, *, recent=None, testing=False):
         tiles.append(
             tile(
                 "recent",
-                # Every Family with any submission in the rolling 24 hours,
-                # a resubmission too, so the label says submitted (#2331).
+                # The campaign Families with any submission in the rolling 24
+                # hours, a resubmission too, so the label says submitted (#2331).
                 _("Families who submitted in the past 24 hours"),
                 recent,
                 details=testing_note,

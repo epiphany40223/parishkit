@@ -2672,10 +2672,12 @@ the figure equals the Response dashboard's "In this campaign today";
 [one label, one set](../ui-conventions/spec.md#stat-tiles), #2331): the
 Campaign Families; the Campaign Families responded, as the count, "out of
 1,031 (40%)" and a share bar; and **Families who submitted in the past 24
-hours**: every Family with a submission in that rolling window, a
+hours**: the Campaign Families with a submission in that rolling window, a
 resubmission too, so it is not the daily chart's first responses since
 local midnight, and its label says submitted
-([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). The two
+([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). A Family
+that left the campaign after it submitted is in neither response tile
+([#4311](https://github.com/epiphany40223/parishkit/issues/4311)). The two
 response tiles count the
 [answers that count now](../reports/spec.md#answers-that-count-now)
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
