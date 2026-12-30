@@ -289,6 +289,32 @@ def test_memberships_that_end_too_early_lead_to_the_help(
     assert page.evaluate(AXE) == []
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_failed_tasks_lead_to_the_failed_emails_first(
+    page, component_origin, axe_source, width, scheme
+):
+    """Sent mail's Failed list, then the tasks (#4415); nothing scrolls
+    sideways, in either scheme."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(component_origin + PATH)
+    line = page.locator("[data-home-failed-tasks]")
+    expect(line).to_have_text(
+        "Error 3 background tasks failed in the past 24 hours. "
+        "See failed emails · See failed tasks"
+    )
+    for name, target in (
+        ("See failed emails", "/admin/mail/sent/?state=permanent_failure"),
+        ("See failed tasks", "/admin/system/background/?state=failed"),
+    ):
+        link = line.get_by_role("link", name=name)
+        expect(link).to_have_attribute("href", target)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
 def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):
     """At 390 px the count lines, strip, tiles and cards stack."""
     page.set_viewport_size({"width": 390, "height": 844})
