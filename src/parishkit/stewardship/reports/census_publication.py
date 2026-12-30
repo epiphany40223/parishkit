@@ -521,7 +521,9 @@ def plan_row(field, change, *, blocked, accepted, result=None):
     if outcome in NOT_KEPT:
         at_check, will_write = NOT_KEPT[outcome], ""
     elif outcome == Outcome.ALREADY_IN_PARISHSOFT.value:
-        at_check = will_write
+        # The same addresses with ParishSoft's comma are shown so (#4364).
+        comma = change.get("held_with_comma")
+        at_check = change["parishsoft_now"] if comma else will_write
     else:
         at_check = change["parishsoft_now"] if accepted else change["baseline"]
     label = None

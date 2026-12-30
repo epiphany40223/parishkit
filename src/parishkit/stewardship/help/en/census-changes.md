@@ -121,6 +121,11 @@ refresh doesn't check those again. Undo a wrong one.
 
 ## When ParishSoft doesn't match {#mismatch}
 
+If ParishSoft now shows a comma between two email addresses, put a semicolon
+there in ParishSoft. With the comma, neither address gets campaign email. A row
+at Confirmed or Updated in ParishSoft can have this fault too, but shows
+ParishSoft now only in a downloaded list.
+
 A refresh looks for what you entered, but it doesn't check a
 [change the parish added](help:census-changes#check-added). ParishSoft's codes
 for a gender are M for Male, F for Female and U for Unspecified.

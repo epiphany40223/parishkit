@@ -714,6 +714,8 @@ def added(**values):
             "step_by": None,
             "step_sequence": None,
             "current": None,
+            "now_emails": None,
+            "baseline_emails": None,
         }
         | values
     )
@@ -755,6 +757,43 @@ def test_an_addition_shows_what_parishsoft_now_holds(current, step, now, held):
     assert shown["stage"] == (
         "entered_by_hand" if step == "entered" else "to_enter_by_hand"
     )
+
+
+COMMA = "ann@example.org, bob@example.org"
+
+
+@pytest.mark.parametrize("held", [[COMMA], COMMA.split(", ")], ids=["comma", "two"])
+@pytest.mark.parametrize("kind", ["addition", "to_enter_by_hand", "ignored"])
+def test_addresses_held_with_a_comma_are_not_called_held(kind, held):
+    """They compare equal to the answer, but the line would say that there is
+    nothing to type (#4364). The row shows ParishSoft now instead."""
+    if kind == "addition":
+        change = added(
+            field="email",
+            value=json.dumps(COMMA),
+            baseline=None,
+            current=json.dumps({"available": True, "value": COMMA}),
+            now_emails=json.dumps(held),
+        )
+    else:
+        change = shaped(
+            field="email",
+            handling="manual",
+            decision="ignored" if kind == "ignored" else "approved",
+            baseline_value="old@example.org",
+            submitted_value=COMMA,
+            current_value=COMMA,
+            now_emails=held,
+        )
+        assert change["stage"] == kind
+    worklist, html = page([change], stage=change["stage"])
+    comma = held == [COMMA]
+    assert ("ParishSoft already holds this value" in html) is (
+        not comma and kind != "ignored"
+    )
+    assert ("ParishSoft now matches" in html) is (not comma and kind == "ignored")
+    assert worklist.rows[0]["shows_now"] is (comma or kind == "addition")
+    assert change["parishsoft_now"] == (COMMA if comma else COMMA.replace(",", ";"))
 
 
 BLANK_NOW = (

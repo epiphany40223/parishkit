@@ -3857,7 +3857,16 @@ badge), with its Family DUID on the line under it, then:
   Values appear in full (a long one under Show all): Staff need them
   to type into ParishSoft, and every view and download is audited. Several
   email addresses are separated by ";", as they must be in ParishSoft
-  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). An
+  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The
+  Baseline and ParishSoft now, here, on the Family's page and in the
+  downloads, keep a comma that ParishSoft has between two addresses, which
+  makes them one that is not valid
+  ([#4364](https://github.com/epiphany40223/parishkit/issues/4364)). The
+  stored value joins valid addresses with a comma too, so the ParishSoft
+  contact record says which it is. Where that record is gone, it shows
+  ";". A refresh still takes such a value for the answer, but a row that is not
+  entered yet, or is ignored, then shows ParishSoft now instead of saying that
+  ParishSoft holds the value or matches the answer. An
   address names its country, as
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
