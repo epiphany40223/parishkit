@@ -69,12 +69,14 @@ from .content_defaults import default_initial, drawn_values
 from .content_forms import (
     OFFERED_EMAIL_LABELS,
     OWN_TEXT_STAYS,
+    PLAIN_TEXT_LEFT,
     ContentForm,
     counts_now,
     goes_without_text,
     is_own_page,
     matches_default,
     page_slots,
+    plain_text_left,
     revision_patch,
     sample_banner,
     sample_render,
@@ -886,6 +888,8 @@ def review_change(
         ),
         "legend_email": form.kind == "email",
         "removing": values is None,
+        # Said once the change is applied (#4400).
+        "plain_left": plain_text_left(previous and previous["values"], values),
         # Said once above both samples (content-review.html, #3261).
         "counts_now": counts_now(previous["values"] if previous else None, values),
         "affected": upcoming,
@@ -971,6 +975,7 @@ def _preview(
             "legend_email": result["legend_email"],
             "email": result["legend_email"],
             "counts_now": result["counts_now"],
+            "plain_left": PLAIN_TEXT_LEFT if result["plain_left"] else "",
             "affected": result["affected"],
             "already_sent": result["already_sent"],
             "reminder_skips": _(LATER_REMINDER_SKIPS)

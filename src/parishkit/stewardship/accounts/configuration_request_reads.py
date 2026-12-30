@@ -29,6 +29,7 @@ from parishkit.stewardship.source.version_models import SnapshotMinistry
 
 from .campaign_preview import ministries_words
 from .configuration_requests import request_status
+from .content_forms import PLAIN_TEXT_LEFT, plain_text_left
 from .policy import Capability, allows
 from .request_models import ConfigurationChangeRequest
 from .sessions import authenticated_admin
@@ -159,3 +160,47 @@ def ministries_line(status):
         ]
 
     return ministries_words(names(before - after), names(after - before))
+
+
+def _email_values(request_id):
+    """An applied request's email before and after, or None unless it replaced one.
+
+    A saved email is a new record in place of the old one (``revision_patch``).
+    As in ``_ministry_lists``, only such a change loads the version it was made
+    on.
+    """
+    requests = ConfigurationChangeRequest.objects.filter(pk=request_id)
+    patch = requests.values_list("patch", flat=True).first()
+    rows = [
+        item
+        for item in (patch if isinstance(patch, list) else ())
+        if isinstance(item, dict) and item.get("section") == "content"
+    ]
+    added = [item["values"] for item in rows if item.get("operation") == "add"]
+    removed = {item["id"] for item in rows if item.get("operation") == "remove"}
+    if len(added) != 1 or added[0].get("kind") != "email" or not removed:
+        return None
+    document = requests.select_related("base").get().base.canonical_document
+    for row in document["sections"].get("content", []):
+        values = row["values"]
+        if row["id"] in removed and values["kind"] == "email":
+            return values, added[0]
+    return None
+
+
+def plain_text_line(status):
+    """That an applied change left an email's hand-written plain text, or None.
+
+    A draft's direct save shows no review, so its saved message reads this
+    sentence here (#4400). It only informs, so a read that fails leaves it out,
+    as ``ministries_line`` does.
+    """
+    if status.state != "applied":
+        return None
+    try:
+        with transaction.atomic():
+            values = _email_values(status.request_id)
+        return PLAIN_TEXT_LEFT if values and plain_text_left(*values) else None
+    except (DatabaseError, LookupError, ValueError):
+        debug_swallowed("Email plain text unavailable for an applied change")
+        return None

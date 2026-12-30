@@ -1577,3 +1577,41 @@ def test_each_tab_draws_its_own_list(auth_service, google):
     assert browser.get(catalog + "?tab=emails&page=2").status_code == 400
     editor = browser.get(catalog + "page/login_help/").content.decode()
     assert f'<a href="{catalog}?tab=outside">Pages and emails</a>' in editor
+
+
+def test_the_review_says_when_the_plain_text_stays(auth_service, google):
+    """Written by hand and not changed with the email's text (#4400): the message
+    after Apply adds one sentence, and Change status says it too. Changed in the
+    same save, or with only the subject changed, nothing is said."""
+    store = auth_service.store
+    campaign, catalog, _ = setup(store)
+    hand = "By hand: {{ family_code }} {{ family_url }}"
+    row = content(str(campaign.pk), kind="email", slot="initial", text=hand)
+    rows = [{"operation": "add", "section": "content", **row}]
+    assert change(store, store.active(), uuid4(), rows).state == "applied"
+    browser, _ = signed_in()
+    path = f"{catalog}email/initial/{row['id']}/"
+    said = "The email's plain-text version, written by hand, didn't change."
+    edit = {
+        "subject": row["values"]["subject"],
+        "html": "<p>On Sunday {{ family_code }} {{ family_url }}</p>",
+        "generate_text": "",
+        "text": hand,
+    }
+
+    def done(**changes):
+        """The preview, and the start of its message."""
+        preview = post(browser, path, values(store, **(edit | changes)))
+        assert preview.status_code == 200, preview.content
+        [found] = re.findall(r'data-review-done="([^"]*)"', preview.content.decode())
+        return preview, unescape(found)
+
+    changed = "Initial invitation changed."
+    assert done(text=hand + " now")[1] == changed
+    assert done(subject="Other", html=row["values"]["html"])[1] == changed
+    preview, words = done()
+    assert words == f"{changed} {said}"
+    accepted = post(browser, path, {"action": "confirm", "preview": token(preview)})
+    apply(store, accepted)
+    status = unescape(browser.get(accepted["Location"]).content.decode())
+    assert f"<p data-change-plain-text>{said}</p>" in status

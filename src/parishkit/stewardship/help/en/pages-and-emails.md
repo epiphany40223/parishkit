@@ -257,9 +257,12 @@ placeholder is wrong and what you probably meant. Choose the message to go to
 it.
 
 A few email programs show only plain text. The Plain-text version under the
-text is made for you; untick its box to write your own, and changes to the
-email text then no longer reach it. HTML source is for someone who knows HTML:
-you need it only to write HTML of your own.
+text is made for you; untick its box to write your own. Changes to the email text
+then no longer reach it, and the message after you save says so. Make the same
+change in your plain text, or tick its box again to replace yours.
+
+HTML source is for someone who knows HTML: you need it only to write HTML of
+your own.
 
 These keys work too, with Ctrl (Command on a Mac): B for Bold, I for Italic,
 K for Link, Z for Undo, Shift and Z for Redo, Shift and 8 for a bulleted list, and Shift

@@ -29,8 +29,10 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.models import ScheduleDefinition
 
+from ..content_factory import content
 from ..test_content_forms import fields
 from .auth_builders import signed_in
+from .campaign_builders import change
 from .test_campaign_setup_review_postgresql import web
 from .test_campaign_views_postgresql import apply, post, requested
 from .test_content_views_postgresql import setup as content_setup
@@ -292,3 +294,39 @@ def test_outside_the_wizard_the_sub_pages_keep_their_own_buttons(
             answer.content.decode()
         )
     assert ConfigurationChangeRequest.objects.count() == requests
+
+
+def test_a_direct_save_says_when_the_plain_text_stays(auth_service, google):
+    """Its status page, which the saved message reads, has the sentence for an
+    email's hand-written plain text left as it was, and for no page (#4400)."""
+    store = auth_service.store
+    campaign, _, _ = content_setup(store)
+    hand = "By hand: {{ family_code }} {{ family_url }}"
+    email = content(str(campaign.pk), kind="email", slot="initial", text=hand)
+    rows = [{"operation": "add", "section": "content", **email}]
+    assert change(store, store.active(), uuid4(), rows).state == "applied"
+    browser, _ = signed_in()
+
+    def saved(path, **changes):
+        """Save directly, apply it and read its status."""
+        with web():
+            body = browser.get(path).content.decode()
+            response = post(
+                browser,
+                path,
+                fields(base_digest=store.active().digest, **changes)
+                | {"action": "save", "request_key": str(drawn_key(body))},
+            )
+        apply(store, response)
+        with web():
+            return browser.get(response["Location"]).content.decode()
+
+    text = saved(
+        f"{CATALOG}email/initial/{email['id']}/",
+        subject=email["values"]["subject"],
+        html="<p>On Sunday {{ family_code }} {{ family_url }}</p>",
+        generate_text="",
+        text=hand,
+    )
+    assert "<p data-change-plain-text>" in text
+    assert "data-change-plain-text" not in saved(EDITOR, html="<p>Other</p>")

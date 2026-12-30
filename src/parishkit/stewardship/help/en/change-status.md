@@ -12,8 +12,11 @@ phase: any
 
 This page follows one settings change. Some pages link it as “See the change's
 status”. It updates by itself, and the change is not saved until the page says
-it is applied, usually within a few seconds. When a change to the campaign's
-Ministries is applied, the page names those it removed and added.
+it is applied, usually within a few seconds.
+
+When a change to the campaign's Ministries is applied, the page names those it
+removed and added. When a change to an email's text is applied, it says if a
+plain-text version written by hand didn't change.
 
 A change to a mail schedule, or to an email that one sends, waits while an email it
 affects is still being sent, or is marked
