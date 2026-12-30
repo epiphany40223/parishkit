@@ -215,7 +215,8 @@
   // address or a phone number (#4207). A browser that translates the page leaves
   // it as it is: "Rose" or "Bell Street" in other words would look like a mistake
   // of the form's. Ministry names are left out, since their meaning helps the
-  // Family choose, and so are sentences with a name in them.
+  // Family choose, and so are sentences with a name in them, except where the name
+  // is a part of its own (forWhom, #4303).
   const AS_WRITTEN = {translate: "no"};
   function asWritten(element, named) {
     // Set or clear that mark, for words that are a name only once one is given.
@@ -1791,6 +1792,32 @@
   function firstName(member, unnamed = "this person") {
     return String(memberValues(member).first_name || "").trim() || unnamed;
   }
+  function forWhom(member, parent) {
+    // "for Benedict" (#4303), on one line whose name alone is cut where it is
+    // too long. It follows the name as it is typed (nameWhom). Returns it.
+    const words = node("span", "for ", parent, {class: "for-whom", "data-for": member.id});
+    node("span", null, words);
+    node("span", null, words);
+    nameWhom(member)(words);
+    return words;
+  }
+  function nameWhom(member) {
+    // What writes the Member's name into forWhom()'s words. The first name
+    // alone, unless another person on the form has it too: then with what the
+    // page's heading tells them apart by (#4180), or else with the last name.
+    const first = firstName(member, ""), plain = first.toLowerCase(), addition = nameAddition(member);
+    const last = (memberValues(member).last_name || "").trim();
+    const shared = !addition && last &&
+      allMembers().filter((other) => firstName(other, "").toLowerCase() === plain).length > 1;
+    const name = first ? first + (shared ? " " + last : "") : member.display_name;
+    return (words) => {
+      // Found by their tag, since a browser that translates adds elements (#4207).
+      const [whose, apart] = words.querySelectorAll(":scope > span");
+      whose.textContent = name || "this person";
+      asWritten(whose, name);
+      apart.textContent = first && addition;
+    };
+  }
   function cannotParticipate(member) {
     // The "cannot participate" answer (#3090), on its box,
     // about this one person by first name. A form without census has only
@@ -1985,6 +2012,9 @@
       if (["first_name", "last_name", ...(member.told_apart || [])].includes(definition.name)) {
         retitle("member-" + member.id, memberName(member, index), nameAddition(member), hasName(member));
         renames.get(member.id)?.();
+        // Everyone's, since two people may now have one first name, or no longer.
+        allMembers().forEach((one) =>
+          root.querySelectorAll('[data-for="' + one.id + '"]').forEach(nameWhom(one)));
       }
       const about = document.getElementById("member-" + member.id + "-about-heading");
       if (definition.name === "first_name" && about) about.textContent = aboutTitle(member);
@@ -2228,7 +2258,9 @@
     // Member, whose box opens the panel.
     if (card && cannotServe(member)) return;
     const panel = node("section", null, card ? card.details : parent, {class: "panel ministry-panel"});
-    node("h2", card ? "Ministry choices" : "Ministry participation", panel);
+    // Behind a card the panel may be screens away from the name (#4303).
+    if (card) forWhom(member, node("h2", "Ministry choices ", panel, {class: "names-whom"}));
+    else node("h2", "Ministry participation", panel);
     if (!card && limitationEditor(member, panel)) return;
     const choices = ministryChoices(member), current = ministryCurrent(member);
     const choicesBox = node("div", null, panel, {class: "ministry-choices"});
@@ -2271,12 +2303,22 @@
     icon("plus", summary);
     summary.append(current.size ? "Join more ministries" : JOIN);
     let render = null;
-    const joining = node("div", null, panel, {class: "changed ministry-joining", "aria-live": "polite"});
-    const showJoining = () => {
+    // The list itself is no live region: its name follows each letter typed
+    // above. A change of the choices is said in a status of its own.
+    const sayJoining = unseenStatus(panel);
+    const joining = node("div", null, panel, {class: "changed ministry-joining"});
+    const showJoining = (changed) => {
       const names = ministryNames(choices.join);
       joining.replaceChildren();
-      if (names.length) nameList("Joining:", names, joining);
       joining.hidden = !names.length;
+      if (names.length) {
+        forWhom(member, node("p", "Joining ", joining, {class: "names-whom"})).append(":");
+        const list = node("ul", null, joining);
+        names.forEach((name) => node("li", name, list));
+      }
+      // As shown, since a browser may have translated the words (#4207).
+      if (changed) sayJoining(names.length ? () => [...joining.querySelectorAll("p, li")].map(
+        (line) => line.textContent).join(", ").replace(":,", ":") : null, ANNOUNCE_DELAY);
     };
     const populate = () => {
       if (render) return;
@@ -2289,8 +2331,15 @@
         const label = node("label", null, list);
         const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + id});
         label.append(" " + name);
-        input.addEventListener("change", () => { toggle("join", id, input.checked); showJoining(); });
-        return {id, name, label, input};
+        // The list is screens long, so a ticked row says for whom it is, in the
+        // space between it and the next: nothing moves (UI-R-011). Outside the
+        // label, so that neither the search nor the box's name takes it in,
+        // and unspoken, since the status says it.
+        const tag = forWhom(member, list);
+        tag.setAttribute("aria-hidden", "true");
+        input.addEventListener("change", () => {
+          toggle("join", id, input.checked); tag.hidden = !input.checked; showJoining(true); });
+        return {id, name, label, input, tag};
       });
       const none = node("p", "No matching ministries.", list);
       // Words as the search compares them: without capitals or accents, and with
@@ -2303,9 +2352,10 @@
         // Family searches in the language they see (#4207). A translation can
         // arrive at any time, so the words shown are read at each search.
         const query = plain(search.value).trim();
-        rows.forEach(({id, name, label, input}) => {
+        rows.forEach(({id, name, label, input, tag}) => {
           input.checked = choices.join.includes(id);
           label.hidden = ![name, label.textContent].some((words) => plain(words).includes(query));
+          tag.hidden = label.hidden || !input.checked;
         });
         none.hidden = rows.some(({label}) => !label.hidden);
       };
@@ -2336,18 +2386,12 @@
         if (value === "ok") setAside.set(key, choices.join); else setAside.delete(key);
         choices.join = kept;
         render?.();
-        showJoining();
+        showJoining(true);
       }
       if (value === "edit") { details.open = true; populate(); }
     }
     // A join already asked for is shown, never left behind an unanswered card.
     card?.settle({insist: true, open: !current.size && choices.join.length > 0});
-  }
-  function nameList(heading, names, parent) {
-    // One ministry per line: a heading, then a bulleted list.
-    node("p", heading, parent);
-    const list = node("ul", null, parent);
-    names.forEach((name) => node("li", name, list));
   }
   function ministryReview(member, joining, parent) {
     // A person's Ministries that this response leaves alone, among their

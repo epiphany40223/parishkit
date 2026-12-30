@@ -6,12 +6,18 @@ on a phone's screen all the same.
 """
 
 from copy import deepcopy
+from datetime import timedelta
 
 import pytest
 
-from .test_family_ministry import ministry_form
+from .conftest import NOW
+from .test_family_heard import HEAR, heard
+from .test_family_ministry import ministry_form, namesakes
 from .test_family_page_order import opened
-from .test_family_response import expect, member_field, review
+from .test_family_response import expect, member_field, review, show
+from .test_family_translated import translate
+from .test_member_requests import capture, fill_new
+from .waits import painted, same_place
 
 both_engines = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -87,4 +93,207 @@ def test_edit_opens_a_member_at_the_name(page, component_origin, phone):
     expect(page.locator("#member-4-card-ok")).to_be_checked()
     page.go_back()
     expect(page.get_by_role("heading", name="Review and submit")).to_be_focused()
+    assert not errors
+
+
+# ----- Choosing Ministries -----
+
+# Where the words of each row of the open list stand, and of the ticked rows'
+# "for Benedict": [kind, top, bottom] in the list's order.
+ROWS = """() => [...document.querySelectorAll(
+    "[data-page]:not([hidden]) .ministry-join > div > *")]
+  .filter((e) => e.getClientRects().length)
+  .map((e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    const words = range.getBoundingClientRect();
+    return [e.tagName, words.top, words.bottom];
+  })"""
+
+
+def choices(page, member):
+    """A Member's Ministry choices, shown, with the list to join open."""
+    details = page.locator(f"#member-{member}-ministry-details")
+    show(page, details)
+    if details.locator("details").get_attribute("open") is None:
+        details.locator("summary").click()
+    expect(details.get_by_label("Search ministries")).to_be_visible()
+    return details
+
+
+def centered(page, locator):
+    """Scroll ``locator`` to the middle of the window, as a thumb would."""
+    locator.evaluate("e => e.scrollIntoView({block: 'center'})")
+    painted(page)
+
+
+def heading(details):
+    """The heading of a Member's Ministry choices."""
+    return details.get_by_role("heading", level=2)
+
+
+@both_engines
+@phones
+def test_a_tick_says_for_whom(page, component_origin, phone):
+    """By scrolling and by search; no row moves, the words lie over none, and
+    what is sent holds the tick alone."""
+    sent = []
+    errors = on_phone(page, component_origin, phone, submit=capture(sent))
+    details = choices(page, "4")
+    expect(heading(details)).to_have_text("Ministry choices for Benedict")
+    centered(page, heading(details))
+    assert in_sight(heading(details), "Benedict")
+
+    box = details.locator("#ministry-4-join-130")
+    centered(page, box)
+    before = page.evaluate(ROWS)
+    box.click()
+    painted(page)
+    after = page.evaluate(ROWS)
+    assert same_place(
+        [row[1:] for row in after if row[0] != "SPAN"], [row[1:] for row in before]
+    )
+    [at] = [n for n, row in enumerate(after) if row[0] == "SPAN"]
+    assert after[at - 1][2] <= after[at][1] + 1
+    assert after[at][2] <= after[at + 1][1] + 1
+    assert in_sight(details.locator(".ministry-join > div"), "Benedict")
+    # The box keeps its own name, and the search does not find the words.
+    expect(box).to_have_accessible_name("Ministry 30")
+    search = details.get_by_label("Search ministries")
+    search.fill("Benedict")
+    assert [row[0] for row in page.evaluate(ROWS)] == ["P"]
+
+    search.fill("41")
+    row = details.locator("label:has(#ministry-4-join-141)")
+    row.click()
+    painted(page)
+    assert in_sight(details, "Benedict")
+    row.click()
+    assert [row[0] for row in page.evaluate(ROWS)] == ["LABEL"]
+    joining = details.locator(".ministry-joining")
+    expect(joining.locator("p")).to_have_text("Joining for Benedict:")
+    expect(joining.locator("li")).to_have_text(["Ministry 30"])
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!")).to_be_visible()
+    [answers] = sent
+    assert answers["ministries"]["members"]["4"] == {"join": [130], "leave": []}
+    assert not errors
+
+
+@both_engines
+@pytest.mark.parametrize("width", [320, 360, 1366])
+def test_the_words_follow_the_name_and_nothing_moves(page, component_origin, width):
+    """Typed, long, cleared, and one that another person has too."""
+    errors = on_phone(page, component_origin, (width, 844, 16))
+    details = choices(page, "4")
+    details.locator("#ministry-4-join-101").check()
+    first = show(page, page.locator("#member-4-first_name"))
+    first.focus()
+    painted(page)
+    line = details.locator(".ministry-joining p")
+    tag = details.locator(".ministry-join > div > .for-whom:visible")
+    height = "e => e.getBoundingClientRect().height"
+    before = [heading(details).evaluate(height), line.evaluate(height)]
+    place = first.bounding_box()
+    for typed, shown in (
+        ("Bo", "Bo"),
+        ("Alexandrina-Wilhelmina " * 4, ("Alexandrina-Wilhelmina " * 4).strip()),
+        ("", "this person"),
+        ("clare", "clare Sample"),
+        ("Rose", "Rose"),
+    ):
+        first.fill(typed)
+        painted(page)
+        expect(heading(details)).to_have_text(f"Ministry choices for {shown}")
+        expect(line).to_have_text(f"Joining for {shown}:")
+        expect(tag).to_have_text(f"for {shown}")
+        after = [heading(details).evaluate(height), line.evaluate(height)]
+        assert same_place(after, before), typed
+        assert same_place(first.bounding_box(), place), typed
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        named = line.locator("[translate=no]")
+        expect(named).to_have_text([shown] if typed else [])
+        # The other person of that name is told apart too, and no longer.
+        expect(page.locator("#member-5-ministry-details h2")).to_have_text(
+            "Ministry choices for Clare" + (" Sample" if typed == "clare" else "")
+        )
+    translate(page, {"Rose": "Rosa", "for ": "para "})
+    expect(line).to_have_text("Joining para Rose:")
+    first.fill("Ruth")
+    expect(line).to_have_text("Joining para Ruth:")
+    assert not errors
+
+
+@both_engines
+@pytest.mark.parametrize("census", [True, False])
+def test_two_people_with_one_name_are_told_apart(page, component_origin, census):
+    """A father and son: what tells them apart is never cut."""
+    form = ministry_form(census=census)
+    names = namesakes(form, "Montgomery")
+    if census:
+        names = ["Alex (born 1960)", "Alex Jr. (born 1990)"]
+    errors = on_phone(page, component_origin, (320, 640, 16), form)
+    for member, name in zip(("3", "5"), names, strict=True):
+        details = choices(page, member)
+        expect(heading(details)).to_have_text(f"Ministry choices for {name}")
+        details.locator(f"#ministry-{member}-join-9").check()
+        line = details.locator(".ministry-joining p")
+        expect(line).to_have_text(f"Joining for {name}:")
+        for words in (heading(details), details.locator("details"), line):
+            centered(page, words)
+            assert not census or in_sight(words, name.removeprefix("Alex"))
+    assert not errors
+
+
+@both_engines
+def test_a_new_person_without_a_name_yet(page, component_origin):
+    """ "This person" until there is a name."""
+    errors = on_phone(page, component_origin, (320, 640, 16))
+    added = fill_new(page)
+    details = page.locator(f'[data-page="member-{added}"] .ministry-panel')
+    details.locator("summary").click()
+    details.locator(f"#ministry-{added}-join-120").check()
+    first = page.locator(f"#member-{added}-first_name")
+    line = details.locator(".ministry-joining p")
+    for typed, shown in (("", "this person"), ("Rose", "Rose")):
+        first.fill(typed)
+        expect(line).to_have_text(f"Joining for {shown}:")
+        expect(details.locator(".ministry-join .for-whom:visible")).to_have_text(
+            f"for {shown}"
+        )
+    assert not errors
+
+
+@both_engines
+def test_a_change_of_the_choices_is_heard_once(page, component_origin):
+    """With the name; not while a name is typed, nor when the last tick goes."""
+    page.clock.install(time=NOW)
+    errors = on_phone(page, component_origin, (320, 640, 16))
+    details = choices(page, "4")
+    status = details.locator(".ministry-panel > [role=status]")
+    expect(details.locator("[aria-live]")).to_have_count(0)
+    status.evaluate(HEAR)
+    page.clock.pause_at(NOW + timedelta(minutes=2))
+    for number in (101, 102):
+        details.locator(f"#ministry-4-join-{number}").check()
+        page.clock.run_for(1_000)
+    page.clock.run_for(5_000)
+    expect(status).to_have_text("")
+    show(page, page.locator("#member-4-first_name")).fill("Rose")
+    page.clock.run_for(1_000)
+    for number in (101, 102):
+        details.locator(f"#ministry-4-join-{number}").uncheck()
+        page.clock.run_for(1_000)
+    # Where the browser translates the page, in the words shown (#4207).
+    details.locator("#ministry-4-join-103").check()
+    translate(page, {"Joining": "Se une", "for ": "para ", "Ministry 03": "Coro"})
+    page.clock.run_for(1_000)
+    assert heard(page) == [
+        "Joining for Benedict: Ministry 01",
+        "Joining for Benedict: Ministry 01, Ministry 02",
+        "Joining for Rose: Ministry 02",
+        "Se une para Rose: Coro",
+    ]
     assert not errors

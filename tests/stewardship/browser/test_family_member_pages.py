@@ -85,7 +85,7 @@ def test_a_member_page_is_four_panels(page, component_origin, axe_source, width)
             "About Alex",
             "Contact",
             "Ministry participation",
-            "Ministry choices",
+            "Ministry choices for Alex",
         ]
     )
     for panel, names in PANELS.items():

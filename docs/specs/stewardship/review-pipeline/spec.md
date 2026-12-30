@@ -1109,7 +1109,7 @@ when there is one, else the Family's.
 | Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a Family field ParishSoft has no value for, the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
 | Member moved, deceased, death date | the Member in that state, as the form shows it today, Entered by hand and Updated included | the Member as ParishSoft has them | the Member as ParishSoft has them |
 | Proposed Member | the Member's page with the carried-forward names and details, until Entered by hand; then a line that the person is on the way ([Proposed Members](../parishioner-portal/spec.md#proposed-members)) until a refresh lists the Member | not shown; its absence from the submit is rule 1 (it stays Ignored), and a Member added again has a new key, so it is a new item | a current Member, as ParishSoft has them |
-| Ministry join | the carried-forward Ministry selected and listed under "Joining:" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue"; a New Member's stays selected ([Refresh checks](#refresh-checks)) |
+| Ministry join | the carried-forward Ministry selected and listed under "[Joining for …:](../parishioner-portal/spec.md#whose-ministries-they-are)" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue"; a New Member's stays selected ([Refresh checks](#refresh-checks)) |
 | Ministry leave | "Stop" selected, in the attention colour (a leave added by the parish too, below) | "Continue" | not listed (no longer a current Ministry) |
 | Pledge | the carried-forward annual pledge, frequency and share methods (the reviewer's when the Edit changed them, [#2177](https://github.com/epiphany40223/parishkit/issues/2177)), with the Family's own Cannot contribute answer | the Family's own latest answer | the carried-forward answer (ParishSoft holds its amount) |
 | Cannot participate, cannot attend | the Family's own answer | the Family's own answer | (not confirmable) |
@@ -1161,7 +1161,7 @@ stream, as the table above says. Notes on the table:
   Member is not in, a join of one the Member is already in), the form shows the
   roster state, records no shown item for it, and it is not presented (rule 5).
 - **A Ministry join or leave added by the parish** is shown as any join
-  (selected and listed under "Joining:") or leave ("Stop"
+  (selected and listed under "Joining for …:") or leave ("Stop"
   selected), with the same marker. Undoing it on the form
   is not a withdrawal (rule 3 does not apply to an Added item): the request
   keeps its decision and its row says "Family unticked" (a join) or "Family

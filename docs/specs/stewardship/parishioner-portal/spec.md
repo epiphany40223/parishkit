@@ -1516,7 +1516,8 @@ Ministries being stopped and joined. The
 the heading and these facts, and while it is checked the rest of the card is
 hidden. The card asks "Are these ministries right?", answered **All
 correct** or **Change details**, the census card's labels word for word.
-Change details shows the Ministry choices, headed "Ministry choices",
+Change details shows the Ministry choices, headed "Ministry choices for
+Benedict" ([whose they are](#whose-ministries-they-are)),
 directly after the card; until then they are hidden.
 All correct hides them again and keeps every choice made, and the card
 then lists those choices. As on the census card, one of the two answers is
@@ -1571,7 +1572,7 @@ declined. Existing memberships are excluded from join choices.
 "Join more ministries" ("Join a ministry" for a Member in none), on every
 device, expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
-"Joining:", one per line, while it is collapsed. The search ignores capitals
+"Joining for Benedict:", one per line, while it is collapsed. The search ignores capitals
 and accents, takes a curly apostrophe for a straight one, and finds a Ministry
 by its name or by the words the page shows for it, which a browser may have
 [translated](../ui-conventions/spec.md#language-and-localization). While the
@@ -1588,6 +1589,28 @@ continues in among their unchanged details
 
 A repeat submission uses the latest effective requested state; removing an
 unresolved choice cancels/supersedes its workflow while retaining history.
+
+### Whose Ministries they are
+
+With its list open, a Member's page is many screens long on a phone, so the
+choices themselves say whose they are
+([#4303](https://github.com/epiphany40223/parishkit/issues/4303)): in their
+heading, above the chosen Ministries ("Joining for Benedict:") and, for as long
+as a Ministry in the list is ticked, under its name ("for Benedict"). The last
+stands in the empty space between two rows, so a tick moves nothing
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+- **The name** is the first name, as it is typed above, or "this person"
+  without one. When another person on the form has the same first name, the last
+  name follows it, or what
+  [tells the two apart](#existing-member-census) ("Alex Jr. (born 1990)"). A
+  form without the census has only the whole name.
+- **Its room** never depends on it. The name stays on one line and ends in an
+  ellipsis where it is too long, so typing it moves nothing.
+- **A screen reader** hears each change of the chosen Ministries once ("Joining
+  for Benedict: Greeters, Lectors"), in an unseen polite status that empties
+  five seconds later, and nothing while a name is typed. The words under a
+  ticked Ministry are for the eye only.
 
 ### Continue or Stop rows
 

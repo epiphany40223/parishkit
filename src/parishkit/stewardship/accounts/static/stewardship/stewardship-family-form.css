@@ -363,6 +363,20 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    border (no side stripe). A stop is the warning's. */
 .fam-form .changed { padding: var(--s2) var(--s3); border: 1px solid var(--accent-soft); border-radius: var(--radius); background: var(--accent-soft); }
 .fam-form .stopping { padding: var(--s2) var(--s3); border: 1px solid var(--warning-border); border-radius: var(--radius); background: var(--warning-soft); }
+/* "for Benedict" (#4303), after "Ministry choices" and "Joining": beside
+   them, or on a line of its own where less than 12rem would be left. That
+   never depends on the name, which is cut at the line's end if it is too
+   long, so typing it above re-wraps nothing (UI-R-011). What tells two
+   people with one name apart comes last and is not cut (#4180). */
+.names-whom { display: flex; flex-wrap: wrap; column-gap: .3em; }
+.names-whom .for-whom { flex: 1 1 12rem; }
+.for-whom { display: flex; min-width: 0; white-space: pre; }
+.for-whom > span { overflow: hidden; text-overflow: ellipsis; }
+.for-whom > span + span { flex: none; max-width: 70%; }
+/* Under a ticked Ministry, in the empty space between two rows: it takes no
+   room, and a tap goes through it to the row. */
+.ministry-join > div { position: relative; }
+.ministry-join .for-whom { position: absolute; inset-inline: 2.25rem 0; margin-top: -.5rem; color: var(--accent-text); font-size: var(--text-sm); line-height: 1.2; pointer-events: none; }
 .ministry-joining p { margin: 0 0 var(--s1); }
 .ministry-joining ul { margin: 0; padding-inline-start: var(--s5); }
 
