@@ -60,6 +60,13 @@
   });
   dialog.querySelector("[data-confirm-accept]").addEventListener("click", () => {
     dialog.close();
+    // A row redrawn, filtered away or replaced while the question was open
+    // leaves the clicked form out of the page, and a browser submits no such
+    // form: put it back, hidden, so that the Family clicked is the one opened.
+    if (!chosen.isConnected) {
+      chosen.hidden = true;
+      document.body.append(chosen);
+    }
     // Straight to the new tab: submit() is not asked about again.
     chosen.submit();
   });

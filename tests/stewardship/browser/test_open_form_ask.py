@@ -130,6 +130,40 @@ def test_it_asks_before_ending_a_form_with_unsent_answers(
     expect(page.get_by_label("Annual pledge in dollars")).to_have_value("120")
 
 
+@pytest.mark.parametrize(
+    "change",
+    {
+        # What an in-place redraw does to a row: the same markup, new elements.
+        "redrawn": "form.replaceWith(form.cloneNode(true))",
+        # A row filtered away.
+        "gone": "form.remove()",
+    }.items(),
+    ids=["redrawn", "gone"],
+)
+def test_a_row_changed_while_the_question_is_open_still_opens_its_form(
+    page, component_origin, change
+):
+    """The clicked form leaves the page, and a browser submits no such form
+    (#4392): the button still opens that Family's form, once."""
+    typed(page, component_origin)
+    admin, button, posts = admin_page(page, component_origin)
+    answered(admin, button)
+    action = admin.locator("form[data-open-form]").first.get_attribute("action")
+    button.click()
+    dialog = admin.locator("#open-form-ask")
+    visible(dialog)
+    admin.evaluate(
+        "() => document.querySelectorAll('form[data-open-form]')"
+        f".forEach((form) => {change[1]})"
+    )
+    with page.context.expect_page() as opened:
+        dialog.get_by_role("button", name="Open this form", exact=True).click()
+    expect(opened.value.get_by_text("Handed off")).to_be_visible()
+    hidden(dialog)
+    assert len(posts) == 1 and posts[0].method == "POST"
+    assert posts[0].url.endswith(action)
+
+
 def test_a_click_soon_after_loading_asks_too(page, component_origin):
     """The answer counts as soon as it comes, not at the end of the wait."""
     typed(page, component_origin)
