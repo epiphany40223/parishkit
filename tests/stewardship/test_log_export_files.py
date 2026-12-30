@@ -90,6 +90,55 @@ def test_log_csv_and_xlsx_carry_the_same_columns_and_cells():
         log_reads.export_choice("pdf", "UTC")
 
 
+def test_the_files_name_an_actor_that_is_no_portal_user():
+    """The CSV and XLSX say what the page's Actor column says (#4322); a program
+    reading JSON Lines gets an address or nothing, and the identifier."""
+    import csv
+    from zoneinfo import ZoneInfo
+
+    from openpyxl import load_workbook
+
+    from parishkit.stewardship.audit import log_reads
+
+    worker, other = UUID(int=1), UUID(int=2)
+    family = "A Family (using their code or link)"
+    expected = [
+        (worker, None, "Background worker"),
+        (None, family, family),
+        (other, None, "Service, or a former portal user"),
+        (None, None, "System"),
+    ]
+    rows = []
+    for identity, kind, _words in expected:
+        row = {
+            "created_at": datetime(2054, 10, 5, 14, 30, tzinfo=UTC),
+            "source": "audit",
+            "level": None,
+            "event": "system_logs_exported",
+            "actor": None,
+            "actor_id": identity,
+            "actor_kind_label": kind,
+            "correlation_id": None,
+            "campaign_id": None,
+            "subject_id": None,
+            "details": {},
+        }
+        rows.append(row | {"actor_words": log_reads.actor_words(row, {worker})})
+    words = [entry[2] for entry in expected]
+    zone, as_of = ZoneInfo("UTC"), datetime(2054, 10, 5, 15, tzinfo=UTC)
+    text = log_reads.export_body(rows, "csv", zone, as_of=as_of).decode("utf-8-sig")
+    assert [line["Actor"] for line in csv.DictReader(io.StringIO(text))] == words
+    book = load_workbook(
+        io.BytesIO(log_reads.export_body(rows, "xlsx", zone, as_of=as_of))
+    )
+    at = list(log_reads.EXPORT_COLUMNS).index("actor_email")
+    assert [line[at].value for line in book.active.iter_rows(min_row=2)] == words
+    body = log_reads.export_body(rows, "jsonl", zone, as_of=as_of)
+    records = [json.loads(line) for line in body.splitlines()]
+    assert [record["actor_email"] for record in records] == [""] * 4
+    assert records[0]["actor_id"] == str(worker)
+
+
 def test_log_xlsx_report_information_names_the_download():
     """The System logs workbook's "Report information" sheet (#926).
 

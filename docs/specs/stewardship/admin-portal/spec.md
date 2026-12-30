@@ -17965,7 +17965,10 @@ Source, Level, Type, Actor, Actor identifier, Correlation identifier,
 Campaign identifier, Subject identifier and Recorded detail (#966). JSON
 Lines keys each entry by the same fields in snake_case (`time`, `source`,
 `level`, `type`, `actor_email`, `actor_id`, `correlation_id`,
-`campaign_id`, `subject_id`, `details`), for programs. After its table
+`campaign_id`, `subject_id`, `details`), for programs. Where the actor is no portal
+user, Actor has the page's words, such as "Background worker" or "System", and
+`actor_email`, which is an address or nothing, is empty
+([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). After its table
 sheet the XLSX has the shared "Report information" sheet (#926): Report
 ("System logs"), Downloaded at (in the chosen zone), Display time zone,
 Entries in this file, Entry limit and Privacy. It names no Parish or

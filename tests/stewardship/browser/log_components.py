@@ -8,6 +8,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.actor_names import Actor
+from parishkit.stewardship.audit.log_reads import actor_words
 from parishkit.stewardship.audit.log_rows import (
     AUDIT_ONLY_MESSAGE,
     FIELD_MESSAGES,
@@ -142,7 +143,8 @@ def components(context, admin):
     # The first operational entry was recorded by a background worker whose
     # task is its subject, as task entries are; the view marks both.
     operational[0]["actor_id"] = UUID(int=900)
-    operational[0]["actor_worker"] = True
+    for row in [*operational, *audit]:
+        row["actor_words"] = actor_words(row, {UUID(int=900)})
     # Each entry's related icon shows only when another entry shares its
     # correlation (#1065); the bare login has none, so it shows its actor
     # icon alone. The dashboard view is drawn as a task entry, so it shows
