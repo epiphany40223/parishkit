@@ -2672,10 +2672,12 @@ the figure equals the Response dashboard's "In this campaign today";
 [one label, one set](../ui-conventions/spec.md#stat-tiles), #2331): the
 Campaign Families; the Campaign Families responded, as the count, "out of
 1,031 (40%)" and a share bar; and **Families who submitted in the past 24
-hours**: every Family with a submission in that rolling window, a
+hours**: the Campaign Families with a submission in that rolling window, a
 resubmission too, so it is not the daily chart's first responses since
 local midnight, and its label says submitted
-([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). The two
+([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). A Family
+that left the campaign after it submitted is in neither response tile
+([#4311](https://github.com/epiphany40223/parishkit/issues/4311)). The two
 response tiles count the
 [answers that count now](../reports/spec.md#answers-that-count-now)
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
@@ -10488,7 +10490,13 @@ its outbox message state, or, before preparation, by its occurrence:
   deliverable address (`no_deliverable_recipient`) or has left the campaign
   (`family_ineligible`). A Family whose email is made again once it can be
   emailed moves to remaining, then to sent: each Family's newest email of the
-  send counts.
+  send counts. Ordinary planning makes no email for a Family that has no email
+  address the campaign can use, so no count holds it, and 0 here doesn't mean
+  that every Family has one. Activation catch-up does make, and skip, one for
+  each such Family, so a send already due at go-live counts them here. The
+  help says so, and names the Campaign Family directory's
+  Campaign mail can reach filter, which lists such Families
+  ([#4311](https://github.com/epiphany40223/parishkit/issues/4311)).
 - **Skipped: in the ParishSoft No-reminders WorkGroup** (shown when non-zero; a
   column of the send history): a reminder skipped, or its unsent email
   cancelled, because the Family is in the campaign's No-reminders WorkGroup

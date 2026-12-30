@@ -30,6 +30,10 @@ Select a count to see those emails on [Sent mail](page:deliveries).
 - **Total**: the emails Sent, Failed or Not sure it arrived, and any
   still to send. The counts under **Not in the total**, such as Families that
   already responded or are in the No-reminders WorkGroup, aren't part of it.
+- **Sent**: includes Families that left the campaign since. So for the
+  invitation it can be higher than Invited on
+  [Response dashboard](page:response_dashboard), which at first counts only the
+  Families in the campaign today.
 
 [How campaign mail works](help:how-campaign-mail-works) says what Sent,
 Failed, Not sure it arrived, Cancelled, Not needed, Couldn't be emailed and
