@@ -943,8 +943,9 @@ retained.
 Valkey limiter storage is required for public routes that accept guessable
 credentials. If it is unavailable, the Admin login page, Admin OAuth
 initiation/callback and manual Family-code submission fail closed before
-credential evaluation with the same
-generic temporary-unavailability response and bounded `Retry-After`. Existing
+credential evaluation with a temporary-unavailability response and bounded
+`Retry-After`; a typed Family code's page has
+[its own words](../parishioner-portal/spec.md#availability-and-entry). Existing
 authenticated sessions, authorized Admin/Staff Family-code reports/search, and
 `/access/<token>` exchange remain available because they do not expose a public
 guessing oracle; token exchange uses the bounded per-process anti-flood fallback
