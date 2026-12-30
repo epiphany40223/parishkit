@@ -2535,9 +2535,9 @@ setup email tests fill Family placeholders with realistic but plainly
 fictional values (the "Sample" household, "Alex and Sam Sample", a code in the
 live format and links on the reserved `.invalid` domain). Every outgoing
 email's HTML alternative is wrapped, when the message is built, in one shared
-email-client-safe layout (a readable sans-serif font and a centered 600px
-column); test messages show one small notice line instead of a large TEST
-heading. Administrator report emails use a wider desktop column instead (see
+email-client-safe layout (a readable sans-serif font and a centered column of
+at most 600px, on a phone as wide as its window); test messages show one small
+notice line instead of a large TEST heading. Administrator report emails use a wider desktop column instead (see
 [shared email layout](../report-emails/spec.md#shared-email-layout)).
 The layout's colours and shapes follow the
 [shared visual style](../ui-conventions/spec.md#shared-visual-style).
