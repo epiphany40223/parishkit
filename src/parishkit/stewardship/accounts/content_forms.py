@@ -1162,6 +1162,23 @@ def plain_text_left(before, after):
     )
 
 
+def introduction_left(before, after):
+    """``plain_text_left`` for a report email's Introduction (#4406).
+
+    ``before`` and ``after`` are the report's saved values, None for none. A
+    blank plain text was never written, so nothing is said of it.
+    """
+
+    def email(values):
+        """The Introduction as an email's values, None without a plain text."""
+        if not values or not values["intro_text"].strip():
+            return None
+        html, text = values["intro_html"], values["intro_text"]
+        return {"kind": "email", "html": html, "text": text}
+
+    return plain_text_left(email(before), email(after))
+
+
 @dataclass(frozen=True)
 class StaleMarkup:
     """How today's sanitizer changes a saved revision's HTML (#832).

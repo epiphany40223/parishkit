@@ -330,3 +330,44 @@ def test_a_direct_save_says_when_the_plain_text_stays(auth_service, google):
     )
     assert "<p data-change-plain-text>" in text
     assert "data-change-plain-text" not in saved(EDITOR, html="<p>Other</p>")
+
+
+def test_a_schedules_own_email_says_when_its_plain_text_stays(auth_service, google):
+    """The change adds an email and doesn't hold which one it was copied from, so
+    the save remembers it for its status, a repeated save's too (#4406)."""
+    store = auth_service.store
+    campaign, _ = schedule_setup(store)
+    hand = "By hand: {{ family_code }} {{ family_url }}"
+    email = content(str(campaign.pk), kind="email", slot="reminder", text=hand)
+    rows = [{"operation": "add", "section": "content", **email}]
+    assert change(store, store.active(), uuid4(), rows).state == "applied"
+    browser, _ = signed_in()
+
+    def saved(day, text):
+        """Save a new reminder with an edited email twice; its status."""
+        with web():
+            body = browser.get(NEW).content.decode()
+        data = entry(
+            store,
+            kind="reminder",
+            date=day,
+            time="9am",
+            template_version=email["id"],
+        ) | {
+            "action": "save",
+            "request_key": str(drawn_key(body)),
+            "edit_email": "on",
+            "subject": "Last call",
+            "html": "<p>Still time. {{ family_code }} {{ family_url }}</p>",
+            "generate_text": "",
+            "text": text,
+        }
+        with web():
+            response = post(browser, NEW, data)
+        apply(store, response)
+        with web():
+            assert post(browser, NEW, data)["Location"] == response["Location"]
+            return browser.get(response["Location"]).content.decode()
+
+    assert "<p data-change-plain-text>" in saved("2054-10-15", hand)
+    assert "data-change-plain-text" not in saved("2054-10-16", hand + " now")

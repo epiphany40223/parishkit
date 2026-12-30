@@ -60,6 +60,10 @@ from parishkit.stewardship.accounts.admin_editing import (
     principal,
 )
 from parishkit.stewardship.accounts.authentication import runtime
+from parishkit.stewardship.accounts.content_forms import (
+    PLAIN_TEXT_LEFT,
+    introduction_left,
+)
 from parishkit.stewardship.accounts.limiting import LimiterUnavailable
 from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.accounts.sessions import authenticated_admin
@@ -537,6 +541,10 @@ def _review(request, service, actor, report_id, entries, *, kind):
             "releases": reviewed["releases"],
             "past": reviewed["past"],
             "after_campaign": change.get("after_campaign"),
+            # Said once the change is applied (#4406).
+            "plain_left": PLAIN_TEXT_LEFT
+            if introduction_left(change.get("before"), change.get("after"))
+            else "",
             "end_date": values["end_date"],
         },
     )

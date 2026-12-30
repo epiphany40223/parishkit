@@ -13,6 +13,7 @@ from parishkit.stewardship.accounts.content_forms import (
     ContentForm,
     applicable_slots,
     family_access_message,
+    introduction_left,
     page_slots,
     plain_text_left,
     revision_patch,
@@ -784,3 +785,22 @@ def test_only_a_changed_email_with_its_own_plain_text_is_said():
     assert not plain_text_left(None, after | {"text": "A"})
     assert not plain_text_left(before, None)
     assert not plain_text_left(before, after | {"text": "A", "kind": "page"})
+
+
+def test_a_report_emails_introduction_is_compared_the_same_way():
+    """Only one whose plain text somebody wrote (#4406): not a new report, a new
+    or blank one, or one made from the text."""
+
+    def report(html, text):
+        """A report's saved values, as far as its Introduction goes."""
+        return {"kind": "report", "intro_html": html, "intro_text": text}
+
+    before, after = report("<p>A</p>", "By hand"), report("<p>B</p>", "By hand")
+    assert introduction_left(before, after)
+    assert introduction_left(before, report("", "By hand"))
+    assert not introduction_left(before, before)
+    assert not introduction_left(before, report("<p>B</p>", "By hand too"))
+    assert not introduction_left(before, report("<p>B</p>", "B"))
+    assert not introduction_left(before, report("", ""))
+    assert not introduction_left(report("", ""), report("<p>B</p>", ""))
+    assert not introduction_left(None, after)

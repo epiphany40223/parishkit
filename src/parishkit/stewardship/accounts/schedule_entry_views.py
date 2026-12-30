@@ -124,7 +124,13 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
-from .content_forms import counts_now, sample_banner, sample_render
+from .content_forms import (
+    PLAIN_TEXT_LEFT,
+    counts_now,
+    plain_text_left,
+    sample_banner,
+    sample_render,
+)
 from .content_views import _records
 from .email_order import creation_order, latest_first
 from .limiting import LimiterUnavailable
@@ -2067,17 +2073,20 @@ def _entry(request, campaign_id, schedule_id=None):
                 "date", forms.ValidationError(MOVE_PASSED, code="move_time_passed")
             )
             return _entry_page(request, context, status=400)
+        # Every entry has the one mail type (a repeat's are reminders).
+        kind = schedule["values"]["kind"] if schedule else entries[0]["kind"]
+        copied = entry.cleaned_data["template_version"]
         added = (
             schedule_email.copy(
-                email,
-                records,
-                entry.cleaned_data["template_version"],
-                campaign_id=campaign.pk,
-                # Every entry has the one mail type (a repeat's are reminders).
-                kind=schedule["values"]["kind"] if schedule else entries[0]["kind"],
+                email, records, copied, campaign_id=campaign.pk, kind=kind
             )
             if email.is_bound
             else None
+        )
+        # Said once the change is applied (#4406): against the email whose text
+        # the page filled in, which stays saved as it was.
+        plain_left = added is not None and plain_text_left(
+            schedule_email.emails_of(records, kind).get(copied), added["values"]
         )
         series, series_changes, notes = [], [], None
         chosen = scope.cleaned_data["scope"] if scope is not None else "this"
@@ -2233,6 +2242,7 @@ def _entry(request, campaign_id, schedule_id=None):
                 reviewed
                 | {
                     "new": new,
+                    "plain_left": PLAIN_TEXT_LEFT if plain_left else "",
                     "confirmation": new
                     and added is None
                     and _sends_once(reviewed, repeat),
@@ -2257,6 +2267,7 @@ def _entry(request, campaign_id, schedule_id=None):
         current_scope=lambda service: confirm_scope(service, campaign_id, page=True),
         campaign_id=campaign_id,
         over_users=stale,
+        plain_left=plain_left,
     )
 
 

@@ -7766,15 +7766,19 @@ while shut:
 - **Plain-text version**: "Made from the email text" or "Written by hand". Its
   box, **Make the plain text from the email text**, is the one control for the
   choice; typing in the text unticks it. A page has no plain text. When a save
-  in the editor of Pages and emails changes the email's text but not its hand-written plain text, the saved
+  changes the email's text but not its hand-written plain text, the saved
   message adds "The email's plain-text version, written by hand, didn't
-  change.", after Preview changes and Apply as after a direct save, and
-  Change status says it too
+  change.", after a review and Apply as after a direct save
   ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). A change
   that would leave plain text made from the email text as it was, such as bold,
-  says nothing. Only that editor says it: not a report email's Introduction,
-  nor an email changed under New or Edit scheduled email. Nothing makes the
-  plain text again by itself, which would overwrite what a person wrote.
+  says nothing. Nothing makes the plain text again by itself, which would
+  overwrite what a person wrote. A report email's Introduction says the same,
+  and so does an email changed under New or Edit scheduled email, compared with
+  the email chosen there, whose text the page filled in
+  ([#4406](https://github.com/epiphany40223/parishkit/issues/4406)). Change
+  status says it too, except after the review of an email changed with its
+  schedule: that change adds an email and doesn't hold which one it was copied
+  from. For a direct save the sign-in remembers it.
 - **HTML source**, last: "If you know HTML". What the sanitizer is doing, or
   removed, is said on a line of its own under the box. Nothing above the box is
   added, and when the writing area is redrawn the page scrolls with it, so the

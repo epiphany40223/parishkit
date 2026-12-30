@@ -1465,6 +1465,7 @@ def save_step(
     current_scope,
     campaign_id,
     over_users=None,
+    plain_left=False,
 ):
     """Record a campaign wizard step's direct save (#1404 PR 4); its status.
 
@@ -1478,10 +1479,13 @@ def save_step(
     ``current_scope`` is wrapped so the save is refused (``setup_ended``)
     unless the stepper still applies to the page's campaign
     (``campaign_id``). ``over_users`` is ``admin_editing.record_intent``'s.
+    ``plain_left`` says that an email changed with its schedule kept its
+    hand-written plain text, which Change status then says (#4406).
     Returns the redirect to the change's Change status, which the page
     follows in place (ui-v1.js, form[data-direct-save]).
     """
     from .admin_editing import confirm_intent
+    from .configuration_request_reads import remember_plain_text
 
     def scope(service):
         """``current_scope``, refused once the wizard no longer applies."""
@@ -1503,6 +1507,8 @@ def save_step(
         direct=True,
         over_users=over_users,
     )
+    if plain_left:
+        remember_plain_text(request, receipt.request_id)
     return _status_redirect(request, receipt.request_id)
 
 

@@ -29,7 +29,7 @@ from parishkit.stewardship.source.version_models import SnapshotMinistry
 
 from .campaign_preview import ministries_words
 from .configuration_requests import request_status
-from .content_forms import PLAIN_TEXT_LEFT, plain_text_left
+from .content_forms import PLAIN_TEXT_LEFT, introduction_left, plain_text_left
 from .policy import Capability, allows
 from .request_models import ConfigurationChangeRequest
 from .sessions import authenticated_admin
@@ -162,18 +162,16 @@ def ministries_line(status):
     return ministries_words(names(before - after), names(after - before))
 
 
-def _email_values(request_id):
+def _email_values(requests, patch):
     """An applied request's email before and after, or None unless it replaced one.
 
     A saved email is a new record in place of the old one (``revision_patch``).
     As in ``_ministry_lists``, only such a change loads the version it was made
-    on.
+    on. ``requests`` is that one and ``patch`` its list of items.
     """
-    requests = ConfigurationChangeRequest.objects.filter(pk=request_id)
-    patch = requests.values_list("patch", flat=True).first()
     rows = [
         item
-        for item in (patch if isinstance(patch, list) else ())
+        for item in patch
         if isinstance(item, dict) and item.get("section") == "content"
     ]
     added = [item["values"] for item in rows if item.get("operation") == "add"]
@@ -188,7 +186,49 @@ def _email_values(request_id):
     return None
 
 
-def plain_text_line(status):
+def _introduction_values(requests, patch):
+    """An applied request's report email before and after, or None (#4406).
+
+    A report is changed in place, by the values that differ. Only a change of
+    its Introduction loads the version it was made on.
+    """
+    changed = {
+        item["id"]: item["values"]
+        for item in patch
+        if isinstance(item, dict)
+        and (item.get("section"), item.get("operation")) == ("schedules", "update")
+        and "intro_html" in item["values"]
+    }
+    if len(changed) != 1:
+        return None
+    ((report, values),) = changed.items()
+    document = requests.select_related("base").get().base.canonical_document
+    for row in document["sections"].get("schedules", []):
+        if row["id"] == report and row["values"]["kind"] == "report":
+            return row["values"], row["values"] | values
+    return None
+
+
+# The session's latest direct saves that left the plain text of an email changed
+# with its schedule. That email is a new record and the change doesn't say which
+# one it was copied from, so only the form that saved it knows (#4406).
+PLAIN_TEXT_KEY = "pk_admin_plain_text_left"
+PLAIN_TEXT_KEPT = 20
+
+
+def remember_plain_text(request, request_id):
+    """Remember that a direct save left the email's hand-written plain text."""
+    kept = [key for key in _remembered(request) if key != str(request_id)]
+    request.session[PLAIN_TEXT_KEY] = [*kept, str(request_id)][-PLAIN_TEXT_KEPT:]
+
+
+def _remembered(request):
+    """The changes ``remember_plain_text`` kept in this sign-in."""
+    session = getattr(request, "session", None)
+    return session.get(PLAIN_TEXT_KEY, []) if session else []
+
+
+def plain_text_line(request, status):
     """That an applied change left an email's hand-written plain text, or None.
 
     A draft's direct save shows no review, so its saved message reads this
@@ -197,10 +237,19 @@ def plain_text_line(status):
     """
     if status.state != "applied":
         return None
+    if str(status.request_id) in _remembered(request):
+        return PLAIN_TEXT_LEFT
     try:
         with transaction.atomic():
-            values = _email_values(status.request_id)
-        return PLAIN_TEXT_LEFT if values and plain_text_left(*values) else None
+            requests = ConfigurationChangeRequest.objects.filter(pk=status.request_id)
+            patch = requests.values_list("patch", flat=True).first()
+            patch = patch if isinstance(patch, list) else []
+            if values := _email_values(requests, patch):
+                left = plain_text_left(*values)
+            else:
+                values = _introduction_values(requests, patch)
+                left = values is not None and introduction_left(*values)
+        return PLAIN_TEXT_LEFT if left else None
     except (DatabaseError, LookupError, ValueError):
         debug_swallowed("Email plain text unavailable for an applied change")
         return None
