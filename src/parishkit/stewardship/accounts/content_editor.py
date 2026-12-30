@@ -178,19 +178,21 @@ def editor_tools(kind, slot, campaign=None, html=""):
         if (choices := tuple(Choice(*entry) for entry in entries if entry[0] in listed))
     )
     sheet = {"email": "email", "report": "report"}.get(kind, "page")
-    # A link to one of the parish's own pages is stored as its placeholder.
     accepted = _accepted(kind, slot)
     links = ["web", "mail"]
     if kind != "report":
         # A report email can't link the library's files either.
         links.append("file")
+    # A link to one of the parish's own pages is stored as its placeholder. A page
+    # lists no sign-in address (_listed), so only an email links it (#4400).
     links += [
         key
         for key, name in (
             ("giving", "online_giving_url"),
             ("website", "parish_website"),
+            ("signin", "generic_family_url"),
         )
-        if name in accepted
+        if name in listed
     ]
     return EditorTools(
         sheet="card" if kind == "page" and slot in SIGNED_OUT_PAGES else sheet,

@@ -61,12 +61,15 @@ def fold_parts(html, text, note_html, note_text):
     too, so the folded email stays content with generated plain text, and
     an Admin's later HTML edits carry into its plain text. Hand-written plain
     text is joined after a blank line instead, and kept word for word.
+
+    Receipts are joined as they are sent, so a typed sign-in address is written
+    as it was before #4400: a saved email's words never change by themselves.
     """
     joined = html + note_html
     if generated_text_matches(html, text) and generated_text_matches(
         note_html, note_text
     ):
-        return joined, prepare_content(joined).text
+        return joined, prepare_content(joined, once=False).text
     return joined, text + ("\n\n" + note_text if note_text else "")
 
 

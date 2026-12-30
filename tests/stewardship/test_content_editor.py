@@ -130,12 +130,14 @@ def test_the_image_sizes_fit_the_text_they_are_in():
 
 def test_a_link_can_lead_only_where_the_text_may_name():
     """The Link dialog's choices are what the server accepts: every text may
-    name the parish's two pages, and a report email no hosted file."""
+    name the parish's two pages, a Family email the sign-in page too (#4400),
+    and a report email no hosted file."""
     everywhere = ("web", "mail", "giving", "website")
     for kind, labels in (("page", PAGE_LABELS), ("email", EMAIL_LABELS)):
         for slot in labels:
             links = editor_tools(kind, slot).links
-            assert links == ("web", "mail", "file", "giving", "website")
+            own = ("signin",) if kind == "email" else ()
+            assert links == ("web", "mail", "file", "giving", "website", *own)
     assert editor_tools("report", None).links == everywhere
     validate_admin_digest_content(
         "",

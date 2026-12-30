@@ -7658,7 +7658,13 @@ and changes or removes one. Every text has it.
   Parish settings. For those the dialog shows the address it goes to now, and
   says when no giving page is set and the website is used. A report email's
   Introduction can't name hosted files, so it has no such choice. Files with
-  the same name and type are listed with their placeholder names too.
+  the same name and type are listed with their placeholder names too. In a
+  Family email there is also **Sign-in page**, stored as
+  `{{ generic_family_url }}`
+  ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). A page has
+  no such choice, as **Placeholder** lists no site address there. Where the
+  link's words are that placeholder or a typed address, the plain-text version
+  has the address once.
 - **What an address may be.** One without a scheme gets `https://`. Only what
   the sanitizer keeps is taken (`http`, `https`, `mailto` and `tel`); anything
   else is refused at the field, in words. An address already in the text that
