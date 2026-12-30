@@ -67,6 +67,7 @@ PAGES = {
     "/followup-error-400": ("Ministry requests unavailable", 1),
     "/followup-error-409": ("Ministry requests unavailable", 1),
     "/followup-error-503": ("Ministry requests unavailable", 1),
+    followup.UNSAVED: ("Ministry requests unavailable", 1),
     fixes.PATH: (FIXES, 0),
     fixes.STAFF_PATH: (FIXES, 0),
 }
@@ -89,6 +90,7 @@ SAYS = {
     followup.TICKED: "Entered by hand by",
     "/followup-error-409": "This request changed. Nothing was saved.",
     "/followup-error-503": "This information is temporarily unavailable.",
+    followup.UNSAVED: "Copy what you need before you leave this page.",
     fixes.PATH: "Open Refused addresses",
     fixes.STAFF_PATH: "Open Ministry requests",
 }

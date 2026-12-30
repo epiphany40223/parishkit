@@ -7,7 +7,12 @@ from django.db.backends.signals import connection_created
 
 from parishkit.config import ConfigError
 
-from ..database_provisioning import ISOLATION_DRIFT, SIGNATURE, excess_authority_checks
+from ..database_provisioning import (
+    ISOLATION_DRIFT,
+    SEQUENCES,
+    excess_authority_checks,
+    functions_held,
+)
 from .secret_models import SECRET_TARGETS
 
 # How long one connection's full grant admission stays trusted (#639). The
@@ -254,11 +259,7 @@ def admit_grants(
                     f"{'ownership' if owner else privilege} on {schema}.{table}."
                 )
         cursor.execute(
-            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n "
-            "ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef "
-            f"AND {SIGNATURE}=ANY(%s) "
-            "AND has_function_privilege(current_user,p.oid,'EXECUTE')",
-            [sorted(functions)],
+            "SELECT " + functions_held("current_user", "%s"), [sorted(functions)]
         )
         if cursor.fetchone()[0] != len(functions):
             raise ConfigError("Required database function grants are missing.")
@@ -274,7 +275,7 @@ def admit_grants(
 EXCESS_AUTHORITY = excess_authority_checks("current_user", "%s", "%s")
 
 
-def excess_authority(cursor, functions=frozenset(), *, sequences="USAGE,SELECT,UPDATE"):
+def excess_authority(cursor, functions=frozenset(), *, sequences=SEQUENCES):
     """The names of the authority the login holds that no declared grant gives.
 
     That is EXECUTE on a definer routine other than the public ``functions``

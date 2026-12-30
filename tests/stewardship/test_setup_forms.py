@@ -83,6 +83,36 @@ def test_setups_users_lose_invisible_characters():
     assert "data-strip-invisible" in form.fields["staff_addresses"].widget.attrs
 
 
+@pytest.mark.parametrize(
+    ("step", "name"),
+    [
+        ("mail", "delegated_email"),
+        ("mail", "sender"),
+        ("mail", "reply_to"),
+        ("testing", "testing_recipient"),
+    ],
+)
+@pytest.mark.parametrize("place", [0, 3, 10, None])
+def test_setups_mail_addresses_lose_invisible_characters(step, name, place):
+    """A zero-width space at the start, in the middle or at the end (#4367)."""
+    address = "office@example.org"
+    place = len(address) if place is None else place
+    pasted = f"{address[:place]}\u200b{address[place:]}"
+    form = FORMS[step](VALUES[step] | {name: pasted})
+    assert form.is_valid(), form.errors
+    assert form_values(form) == VALUES[step] | {name: address}
+    assert "data-strip-invisible" in form.fields[name].widget.attrs
+
+
+@pytest.mark.parametrize(
+    ("step", "name"), [("mail", "reply_to"), ("testing", "testing_recipient")]
+)
+def test_an_address_saved_earlier_stays_valid_as_it_is(step, name):
+    """A step saved before #4367 needs no new save, and its value is not changed."""
+    values = VALUES[step] | {name: "office@exam\u200bple.org"}
+    assert validate_values(step, values) == values
+
+
 def test_setup_tells_what_staff_see():
     """The Staff list's help says that Staff see every Family's details (#4335)."""
     form = FORMS["access"]()

@@ -348,6 +348,47 @@ def test_email_multiple_address_normalization_and_optional_clear():
         validate("email", "one@example.org;invalid")
 
 
+HIDDEN = "\u200b"
+
+
+def test_email_drops_what_nobody_sees_from_each_address():
+    """Several addresses stay several, and one repeated so is one (#4365)."""
+    raw = "\ufeffone@example.org\u200b, two@exam\u200dple.org; one@example.org"
+    assert validate("email", raw) == "one@example.org, two@example.org"
+    assert validate("email", HIDDEN) is None
+    # Composed again, as the database's guard asks.
+    split = f"ann@cafe{HIDDEN}\u0301.org"
+    assert validate("email", split) == "ann@caf\u00e9.org"
+    assert validate("email", HIDDEN, KnownValue(True, "one@example.org")) == ""
+    with pytest.raises(InvalidMemberValue):
+        validate("email", f"bob{HIDDEN}@gmail")
+
+
+def test_parishsofts_own_hidden_character_is_no_change_until_retyped():
+    """Sent back as it came it stands; any other answer is stored clean."""
+    for own in (f"a@example.org{HIDDEN}", f"{HIDDEN}a@example.org", HIDDEN):
+        source = KnownValue(True, own)
+        assert validate("email", own, source) == own
+        assert validate("email", "a@example.org", source) == "a@example.org"
+    own = f"bob@gmail{HIDDEN}"
+    with pytest.raises(InvalidMemberValue):
+        validate("email", own, KnownValue(True, own))
+
+
+@pytest.mark.parametrize("name", ["first_name", "last_name"])
+def test_a_name_of_nothing_visible_is_blank(name):
+    """A name that shows something keeps its joiners, which some scripts need."""
+    with pytest.raises(InvalidMemberValue, match="Complete this field"):
+        validate(name, f"{HIDDEN} \u2060")
+    assert validate(name, "\u0645\u06cc\u200c\u0646\u0627") == (
+        "\u0645\u06cc\u200c\u0646\u0627"
+    )
+    held = validate_member_value(
+        FIELDS[name], HIDDEN, KnownValue(True, HIDDEN), today=TODAY, held=True
+    )
+    assert held == HIDDEN
+
+
 @pytest.mark.parametrize("separator", ["\u0085", "\u2028", "\u2029"])
 @pytest.mark.parametrize(
     "name", ["first_name", "nickname", "language", "email", "home_phone"]

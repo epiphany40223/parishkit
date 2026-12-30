@@ -17,6 +17,7 @@ from parishkit.stewardship.web.field_rules import (
     RuleField,
     apply,
     email_lines_pattern,
+    keep_stored,
 )
 from parishkit.stewardship.web.refusals import UserFacingError
 from parishkit.stewardship.web.sender_name_field import SenderNameField
@@ -24,9 +25,8 @@ from parishkit.stewardship.web.sender_name_field import SenderNameField
 from . import field_tips, setup_help
 from .integration_forms import MISSING_HINTS, SLACK_CHANNEL
 from .parish_views import ParishForm
-from .policy_schema import normalized_email
+from .policy_schema import normalized_email, without_invisible
 from .timezone_field import browser_default
-from .user_changes import without_invisible
 
 
 class SetupParishForm(ParishForm):
@@ -516,6 +516,9 @@ def validate_values(step, values):
     ):
         raise ValueError("Invalid setup access list.")
     form = form_type(initial_values(step, values))
+    # An address saved before invisible characters were taken out (#4367) is
+    # still valid as it is; only one that is typed again is cleaned.
+    keep_stored(form, values)
     if not form.is_valid() or form_values(form) != values:
         raise ValueError("Invalid or noncanonical public setup values.")
     return deepcopy(values)

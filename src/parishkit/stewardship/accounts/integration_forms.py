@@ -12,6 +12,7 @@ from parishkit.stewardship.web.field_rules import (
     RuleField,
     apply,
     char_class,
+    keep_stored,
 )
 from parishkit.stewardship.web.sender_name_field import SenderNameField
 
@@ -183,6 +184,7 @@ class IntegrationForm(AdminForm):
             )
         else:
             raise ValueError("Unsupported integration form.")
+        keep_stored(self, self.stored)
         # The mail fields reuse the setup wizard's plain-language help, so
         # both pages explain them the same way; fields with their own help
         # (the From name) keep it.

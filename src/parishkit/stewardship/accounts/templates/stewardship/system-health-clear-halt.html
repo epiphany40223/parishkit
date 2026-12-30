@@ -13,7 +13,9 @@
   ``clear`` holds the step's result: ``preview`` (a
   mail_halt_clear.ClearPreview: when the halt began and its kind, the
   waiting and unsettled emails, whether delivery is also paused, a change to
-  the email that is not applied yet, and the signed binding), ``cleared`` (the clear signal just recorded, or the
+  the email that is not applied yet, and the signed binding; unless mail is
+  paused it says that waiting email then goes out, and to pause mail to hold it,
+  each only where the refusal's or the change's own words don't, #4372), ``cleared`` (the clear signal just recorded, or the
   first one when Confirm was repeated; its line carries the outcome marker
   data-pk-outcome="saved", since the answer is not a redirect,
   AUTO-R-018), or ``refused`` (``busy``: a check
@@ -31,7 +33,7 @@
 <p>{% translate "Sending halted at" %} <time datetime="{{ preview.halt.began_at|instant }}" data-local-instant>{{ preview.halt.began_at|instant }}</time>. {% if preview.halt.kind == "after_data" %}{% translate "The fault came after an email was handed to Gmail, so Gmail may have accepted it: it is marked Not sure it arrived and must be settled first." %}{% elif not preview.halt.refusal %}{% translate "The email provider refused the email before it was sent, so it was not sent: it is a failed delivery, which you can retry on Sent mail once sending works." %}{% endif %}</p>
 {% if preview.halt.refusal %}{% include 'stewardship/system-health-halt-refusal.html' with refusal=preview.halt.refusal %}{% endif %}
 <ul>
-<li>{% blocktranslate count count=preview.waiting trimmed %}{{ count }} email is waiting to be sent.{% plural %}{{ count }} emails are waiting to be sent.{% endblocktranslate %}</li>
+<li>{% blocktranslate count count=preview.waiting trimmed %}{{ count }} email is waiting to be sent.{% plural %}{{ count }} emails are waiting to be sent.{% endblocktranslate %}{% if preview.waiting and not preview.paused %}{% if not preview.halt.refusal %} {% translate "Waiting email that still applies goes out by itself once sending works." %}{% endif %}{% if not preview.change or preview.change.overdue %} {% translate "To hold it, pause mail first." %}{% endif %}{% endif %}</li>
 {% if preview.paused %}<li><strong>{% translate "Mail is also paused by an Administrator." %}</strong> {% translate "Clearing the halt does not resume it; use Pause and resume mail for that." %}</li>{% endif %}
 <li data-clear-unsettled="{{ preview.unsettled }}">{% if preview.unsettled %}{% blocktranslate count count=preview.unsettled trimmed %}{{ count }} email may have arrived and is not settled yet.{% plural %}{{ count }} emails may have arrived and are not settled yet.{% endblocktranslate %} <a href="{% url 'admin:deliveries' %}?state=delivery_unknown">{% translate "Settle them on Sent mail" %}</a>{% else %}{% translate "No email is waiting to be settled." %}{% endif %}</li>
 {% if preview.change %}<li data-clear-change>{% include 'stewardship/system-health-halt-change.html' with wait=preview.change %}</li>{% endif %}

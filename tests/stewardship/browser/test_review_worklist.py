@@ -34,6 +34,7 @@ from .review_worklist_components import (
     STALED,
     UNDONE,
     UNDONE_NOTICE,
+    WRONG_ENTRY,
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with
@@ -228,6 +229,33 @@ def test_a_row_decision_records_in_place(page, component_origin):
     assert page.evaluate(MARKED) == "kept"
 
 
+def test_a_long_name_wraps_in_the_dialogs_title(page, component_origin):
+    """The title names the row whole, its Family with it (#4347), on a phone too:
+    it wraps, a long word included, and nothing scrolls sideways."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.goto(component_origin + PATH)
+    long = (
+        "No longer in this household (taken back by the Family) for "
+        "Montgomery-Featherstonehaughworthington, Alexandrina and Bartholomew "
+        "(Family DUID 4123456)"
+    )
+    accept = icon(page, 0, "Accept")
+    accept.evaluate("(node, name) => { node.dataset.confirmName = name; }", long)
+    accept.click()
+    dialog = page.locator("#worklist-decide-dialog")
+    has_text(dialog.locator("h2"), f"Accept {long}?")
+    assert dialog.evaluate(
+        """node => {
+            const edge = node.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(node.querySelector("h2"));
+            return node.scrollWidth <= node.clientWidth
+                && [...range.getClientRects()].every((box) =>
+                    box.left >= edge.left && box.right <= edge.right);
+        }"""
+    )
+
+
 def test_bulk_buttons_wait_for_rows_that_all_offer_them(page, component_origin):
     """A bulk decision is available only while every ticked row offers it,
     the bar says why otherwise, and the dialog counts the rows it records,
@@ -301,7 +329,7 @@ def test_the_bulk_mark_speaks_of_one_row_or_of_several(page, component_origin):
     has_text(
         body,
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark.",
+        "choose Entered again to undo the mark.",
     )
     dialog.get_by_role("button", name="Cancel").click()
     hidden(dialog)
@@ -312,7 +340,7 @@ def test_the_bulk_mark_speaks_of_one_row_or_of_several(page, component_origin):
     has_text(
         body,
         "Record that you typed them into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again on a row to undo its mark. "
+        "choose Entered again on a row to undo its mark. "
         "If someone else changed one of them first, nothing is recorded.",
     )
 
@@ -647,6 +675,19 @@ def test_a_refused_bulk_notice_moves_nothing_and_leads_with_none(
     if width > 320:
         shown += " was changed by someone else."
     assert page.evaluate(DRAWN, len(shown))
+
+
+def test_what_to_do_about_a_wrong_entry_is_never_cut(page, component_origin):
+    """On a laptop the refused mark's notice shows what to do in ParishSoft whatever
+    the row's name, on the reserved line; a screen reader has it whole (#4358)."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + PATH)
+    empty = top(page.locator("#table"))
+    for path, (act, notice) in WRONG_ENTRY.items():
+        page.goto(component_origin + path)
+        has_text(page.locator("#worklist-notice"), notice)
+        assert top(page.locator("#table")) == empty, path
+        assert page.evaluate(DRAWN, notice.index(act) + len(act)), path
 
 
 def test_a_reload_keeps_the_applied_filters(page, component_origin):

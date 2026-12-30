@@ -43,7 +43,7 @@ pytestmark = pytest.mark.parametrize(
 
 def name(index):
     """How the page names row ``index``'s request."""
-    return f"the request from Family {index:02d}"
+    return f"the request from Family {index:02d} (Family DUID {2000 + index})"
 
 
 def row(page, index):

@@ -133,7 +133,7 @@ def test_checked_fields_are_the_confirmable_member_fields():
 
 def test_every_confirmable_field_is_checked_a_gender_as_its_word():
     """ParishSoft's "F" is the change's "Female" (#3717)."""
-    same = _same("gender", DEFINITIONS["gender"].kind)
+    same = _same("gender", DEFINITIONS["gender"].kind, KnownValue(False), None)
     assert same(KnownValue(True, "F"), KnownValue(True, "Female"))
     assert not same(KnownValue(True, "M"), KnownValue(True, "Female"))
     ministries = {"ministry_join", "ministry_leave"}
@@ -312,7 +312,7 @@ def test_a_home_address_reads_the_active_familys_primary_address():
 def test_an_address_compares_without_country_case_or_zip_plus_four():
     """The census compare rules, with the country and a ZIP+4 suffix left
     out, since no read returns them."""
-    same = _same("home_address", ValueKind.ADDRESS)
+    same = _same("home_address", ValueKind.ADDRESS, KnownValue(False), address())
     read = KnownValue(True, address(country=""))
     assert same(read, KnownValue(True, address(postal_code="40202-1234")))
     assert same(read, KnownValue(True, address(city="LOUISVILLE ")))
@@ -326,8 +326,8 @@ def test_an_address_compares_without_country_case_or_zip_plus_four():
 def test_a_home_address_never_reads_entered_incorrectly():
     """A different primary address is unchanged, since the Family's primary
     may be its mailing block: confirmed only when it holds the answer."""
-    same = _same("home_address", ValueKind.ADDRESS)
     answer = address()
+    same = _same("home_address", ValueKind.ADDRESS, KnownValue(False), answer)
     for refreshed, expected in (
         (address(country=""), RefreshOutcome.CONFIRMED),
         (address(line1="9 Elm St", country=""), RefreshOutcome.UNCHANGED),
@@ -358,6 +358,8 @@ def test_a_primary_address_holding_the_mailing_answer_is_no_evidence():
         admin_value_set=False,
         admin_value=None,
         submitted_value=address(),
+        baseline_available=False,
+        baseline_value=None,
         mailing_answer=mailing,
     )
     assert _mailing_primary(row, KnownValue(True, mailing | {"country": ""}))

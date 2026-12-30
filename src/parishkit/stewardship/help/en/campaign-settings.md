@@ -178,6 +178,9 @@ its end date, Ministries, Ministry leader roles and roles that count as active
 can change, and a Ministry change is reviewed on its own. Families see an added Ministry at their next
 visit. Once the campaign closes, only the two kinds of roles can change.
 
+If you choose an earlier end date, the campaign closes when that day ends and
+can't be reopened. Until then, you can choose a later date.
+
 You can't add back a Ministry that is no longer in ParishSoft unless ParishSoft
 lists it again.
 

@@ -40,7 +40,14 @@ from parishkit.stewardship.source.source_status import (
     NOT_IN_PARISHSOFT,
 )
 
-from .census_changes import LABELS, change_label, family_answer, field_text
+from .census_changes import (
+    LABELS,
+    change_label,
+    family_answer,
+    field_text,
+    source_emails,
+    source_text,
+)
 from .response_metrics import ResponseScope
 
 # The request fields that survive a later response which no longer shows
@@ -136,7 +143,7 @@ MARKS = {
 # is named from it. Takes %(family)s, %(campaign)s, %(response_mode)s and
 # %(epoch)s (``scope_values``), %(submission)s (a UUID) and %(terminal)s
 # (``TERMINAL``, a list).
-PROPOSALS = """
+PROPOSALS = f"""
 SELECT DISTINCT ON (p.entity_kind, p.entity_key, p.field)
     p.id::text, p.entity_kind, p.entity_key, p.field, p.baseline_available,
     p.baseline_value::text, p.submitted_value::text, p.admin_value_set,
@@ -149,7 +156,8 @@ SELECT DISTINCT ON (p.entity_kind, p.entity_key, p.field)
             AND o.rehearsal_epoch_id IS NOT DISTINCT FROM s.rehearsal_epoch_id
             AND o.family_version<s.family_version
             AND jsonb_exists(o.answers->'proposed_members', p.entity_key)
-        ORDER BY o.family_version DESC LIMIT 1) END AS person
+        ORDER BY o.family_version DESC LIMIT 1) END AS person,
+    {source_emails("p", "s.validation_source_id")}
 FROM stewardship_proposed_change p
 JOIN stewardship_submission s ON s.id=p.submission_id
 WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
@@ -294,8 +302,15 @@ COLUMNS = (
     "decision",
     "execution",
     "person",
+    "baseline_emails",
 )
-JSON_COLUMNS = ("baseline_value", "submitted_value", "admin_value", "person")
+JSON_COLUMNS = (
+    "baseline_value",
+    "submitted_value",
+    "admin_value",
+    "person",
+    "baseline_emails",
+)
 
 
 @dataclass(frozen=True)
@@ -618,7 +633,7 @@ def changed_row(row, placement):
         answer=family_answer(row),
         changed=True,
         baseline=(
-            field_text(row["field"], row["baseline_value"])
+            source_text(row["field"], row["baseline_value"], row.get("baseline_emails"))
             if row["baseline_available"]
             else ""
         ),

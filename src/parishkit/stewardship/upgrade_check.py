@@ -20,9 +20,11 @@ that answers `t` only when all of these hold at once:
 * every login already holds every privilege this image's registry grants it,
   and nothing beyond what `database-grants` would admit (for the backup
   login, also none of the authority its backup admission refuses);
+* every runtime login may EXECUTE exactly the definer routines this image's
+  registry gives it, and holds no sequence privilege, no CREATE and no TEMP,
+  by the SQL of its own admission at a start (#4345);
 * no operator exists outside `pg_catalog` except the `pg_trgm` extension's
-  own, and no runtime login may create one, in an application schema or the
-  database (#2166);
+  own (#2166);
 * the SELECT-only inspection login (#2148) exists exactly as provisioned and
   holds exactly the SELECT grants its catalog rule gives, so the first
   upgrade that carries it runs `database-grants`. When it owns objects
@@ -54,12 +56,15 @@ from .database_provisioning import (
     BUDGET_REFUSAL,
     ISOLATION_DRIFT,
     READER_MEMBERSHIP,
+    SEQUENCES,
     UNLIMITED_REFUSAL,
     _writer_guard_digest,
     excess_authority_checks,
     expected_limits,
+    functions_held,
     migration_exemption,
     role_limit,
+    temporary_authority,
 )
 from .deployment import ServiceRole
 from .runtime_identities import database_identities
@@ -268,6 +273,47 @@ def no_excess(login, tables, columns, *, reader):
     return result
 
 
+def authority_exact(login, functions):
+    """The login holds ``functions`` and nothing else that its start refuses.
+
+    That is every excess of ``excess_authority_checks`` (another definer
+    routine, a sequence privilege, CREATE) and a missing one of
+    ``functions``, in the SQL of each service's own admission
+    (``admit_grants``). So the check cannot let a release start that then
+    refuses its rights, or refuse rights it would start with (#4345). The
+    offline logins' admission tolerates a missing routine; here one is
+    missing for them too, since ``database-grants`` would grant it. PUBLIC's
+    rights count as the login's. Routines that run with the caller's rights
+    add no authority and are not looked at. The answer matters only once
+    the migrations match, so no routine still waits for its migration.
+
+    No runtime login may create anything, so none could add an operator
+    either (#2166).
+    """
+    names = text_array(sorted(functions))
+    excess = excess_authority_checks(literal(login), names, literal(SEQUENCES))
+    return f"{functions_held(literal(login), names)}={len(functions)}" + "".join(
+        f" AND NOT {check}" for check in excess.values()
+    )
+
+
+def rights_checks(login, tables, columns, functions, *, reader):
+    """Every check of one login's rights against what this image gives it.
+
+    The backup login (``reader``) gets no routine, and its ``no_excess``
+    holds the authority that its own admission refuses: reading every
+    sequence is its membership's. TEMP is refused by every login's start.
+    """
+    checks = [
+        grants_held(login, tables, columns),
+        no_excess(login, tables, columns, reader=reader),
+        f"NOT {temporary_authority(literal(login))}",
+    ]
+    if not reader:
+        checks.append(authority_exact(login, functions))
+    return checks
+
+
 def writer_guard_installed():
     """The same trigger and function body database_provisioning requires."""
     return (
@@ -279,10 +325,6 @@ def writer_guard_installed():
         "to_regprocedure('public.stewardship_operational_log_writer_v1()') "
         f"AND md5(p.prosrc)={literal(_writer_guard_digest())})"
     )
-
-
-# The ``excess_authority_checks`` that refuse creating objects, by name.
-CREATE_AUTHORITY = ("CREATE on a schema", "CREATE on the database")
 
 
 def no_foreign_operators():
@@ -304,18 +346,6 @@ def no_foreign_operators():
         "AND d.refclassid='pg_extension'::regclass AND d.deptype='e' "
         "AND e.extname='pg_trgm' AND e.extnamespace=n.oid))"
     )
-
-
-def no_create(login):
-    """The login may create nothing in an application schema or the database.
-
-    Every runtime login's admission refuses this at startup; checking it
-    here too means an upgrade onto such a catalog stops before its services
-    would, and that no runtime login could add an operator (#2166). The
-    backup login's ``no_excess`` already renders the same checks.
-    """
-    authority = excess_authority_checks(literal(login), text_array(()), "'USAGE'")
-    return " AND ".join(f"NOT {authority[name]}" for name in CREATE_AUTHORITY)
 
 
 def connection_capacity(operator_connections):
@@ -453,7 +483,7 @@ def upgrade_noop_query(configuration, deployment_id):
     every connection limit, exactly as database-grants reads them; the
     deployment UUID is the provisioning marker it confirms.
     """
-    from .runtime_grants import runtime_grants
+    from .runtime_grants import runtime_functions, runtime_grants
 
     code_settings()
     marker = "parishkit-stewardship:" + str(deployment_id)
@@ -482,10 +512,10 @@ def upgrade_noop_query(configuration, deployment_id):
         if role is not ServiceRole.MIGRATION:
             # The schema owner receives no runtime grants.
             tables, columns = runtime_grants(role, target=target)
-            login_checks.append(grants_held(login, tables, columns))
-            login_checks.append(no_excess(login, tables, columns, reader=reader))
-            if not reader:
-                login_checks.append(no_create(login))
+            functions = runtime_functions(role, target=target)
+            login_checks += rights_checks(
+                login, tables, columns, functions, reader=reader
+            )
         checks.append(login_present(login, login_checks))
     checks += [inspect_login.role_matches(marker), inspect_login.grants_exact()]
     proof = "\n AND ".join(f"({check})" for check in checks)

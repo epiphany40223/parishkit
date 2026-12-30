@@ -22,6 +22,7 @@ from parishkit.stewardship.observability import FailureKind
 from parishkit.stewardship.source.family_names import (
     family_heads_name,
     name_series,
+    street,
 )
 from parishkit.stewardship.source.snapshot_names import with_data_time
 from parishkit.stewardship.source.source_status import (
@@ -262,8 +263,6 @@ class DirectoryQuery:
                 {key: [value] for key, value in parameters.items()}
             )
         values = filters(parameters, allowed=set(cls.__dataclass_fields__))
-        # Only spaces are no search, so they must not count as a filter (#4045).
-        values["search"] = values.get("search", "").strip()
         values["page"] = parse_page(values.get("page", "1"))
         query = cls(**values)
         bounded_text(query.search)
@@ -442,12 +441,6 @@ def address_lines(address):
         )
     )
     return tuple(filter(None, lines))
-
-
-def street(address):
-    """The first nonblank street line, which tells two Families of one name apart."""
-    lines = (address.get(f"primaryAddress{index}") for index in (1, 2, 3))
-    return next(filter(None, ((line or "").strip() for line in lines)), "")
 
 
 def selection_parameters(campaign_id, query, *, postal, mac, rehearsal=None):
@@ -802,6 +795,9 @@ def directory_page(campaign_id, query, *, postal, general, mac, codes=True):
         report["rehearsal"] = parameters.get("epoch")
         add_codes(campaign_id, report["rows"], general=general, codes=codes)
         add_head_emails(report["metadata"]["source_id"], report["rows"])
+        # The page alone shows it under the name (#4378); no file has it.
+        for row in report["rows"]:
+            row["street"] = street(row["address"])
         report["metadata"] = metadata = with_data_time(report["metadata"])
         # When the response funnel was read: the page's "Counted at" (#933).
         if metadata.get("counted_at"):

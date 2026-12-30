@@ -68,6 +68,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingStale,
     expired_preview,
     stale_page,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -434,7 +435,9 @@ def _review(posted, change, service, actor, state, campaign_id, salt):
         or base.digest != digest
         or not same_but_users(posted.get("base_digest"), configuration)
     ):
-        raise stale_new() if change == "add" else stale_page()
+        # Nothing is typed to delete a page; a reload loses the rest (#4372).
+        stale = {"add": stale_new, "delete": stale_page}.get(change, stale_typed)
+        raise stale()
     values = campaign.active_configuration.values
     pages, _emails = catalog_entries(configuration, campaign)
     shown = shown_order(values, pages)

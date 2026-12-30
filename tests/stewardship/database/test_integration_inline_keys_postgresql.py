@@ -49,6 +49,7 @@ from ..schedule_rows import rows, shown
 from . import campaign_builders
 from .auth_builders import signed_in, stale_sign_in
 from .campaign_builders import change
+from .preview_builders import previews_aged
 from .test_configuration_service_postgresql import (  # noqa: F401
     as_config_installer,
     config_role,
@@ -431,6 +432,34 @@ def test_finish_switching_keeps_another_admins_newer_schedule(working):
     assert _record(working)["values"]["credential_fingerprint"] == (
         file_fingerprint(CANDIDATE)
     )
+
+
+def test_a_key_page_open_for_more_than_an_hour_says_so(working, monkeypatch):
+    """At Review and at Apply, instead of that the page sent something unexpected
+    (#4372). An altered request is still refused as before."""
+    browser = working["browser"]
+    page = browser.get(URL)
+    form = {
+        "action": "preview",
+        "base_digest": working["service"].store.active().digest,
+        "intent": hidden(page, "intent"),
+        "candidate": "",
+        "key_review": "yes",
+    }
+    with previews_aged(monkeypatch, 3601):
+        late = post(browser, URL, form)
+        form.pop("key_review")
+        saved = post(browser, URL, form | {"candidate": CANDIDATE.decode()})
+    for refused in (late, saved):
+        assert refused.status_code == 409, refused.content
+        refusal = refused.json()["refusal"]
+        assert refusal["message"] == (
+            "This page was open for more than an hour, so the key was not saved."
+        )
+        assert refusal["fix"] == "Reload the page, then paste the key again."
+    altered = form | {"intent": form["intent"] + "x", "key_review": "yes"}
+    assert post(browser, URL, altered).status_code == 400
+    assert not SecretReplacementRequest.objects.exists()
 
 
 def test_finish_switching_cannot_change_a_loaded_organization(working, monkeypatch):

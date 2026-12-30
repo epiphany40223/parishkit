@@ -24,6 +24,12 @@ choose **Save**, then choose Apply. It takes effect at the next ParishSoft
 refresh, or at once if the newest refresh already read that name. **Now** says
 how many Families the newest refresh found in it.
 
+Turned off by mistake, or the wrong name? Type the right name, choose **Save**,
+then Apply. Then choose **Refresh now** on [Refresh from
+ParishSoft](page:source_refresh), and check **Now**. Do this more than two hours
+before the next reminder, which can be prepared that early. A reminder that was
+skipped is not sent later.
+
 ## What changes for those Families {#effect}
 
 Only reminders stop. They still get the invitation, receipts and

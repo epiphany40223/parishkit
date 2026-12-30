@@ -32,7 +32,7 @@ from .test_directory_rendering import item as family
 ZONE = ZoneInfo("America/Chicago")
 NOW = datetime(2054, 10, 7, 3, 30, tzinfo=UTC)
 CONTEXT = {"parish": "Example Parish", "campaign": "Stewardship", "as_of": NOW}
-NOTE = LONG_TEXT.format("PDF") + "\n"
+NOTE = LONG_TEXT.format("PDF or the CSV") + "\n"
 
 
 def opened(body):

@@ -8,6 +8,7 @@ database/test_review_live_postgresql.py; the redraw in the browser is in
 browser/test_review_live.py.
 """
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from django.utils.translation import gettext_lazy
 from parishkit.stewardship.accounts.review_work import Card
 from parishkit.stewardship.pipeline import Decision, Placement, Stage
 from parishkit.stewardship.web import review_live
+from parishkit.stewardship.web.review_worklist import TYPED_TWICE
 from parishkit.stewardship.web.tables import paginate
 
 from .test_review_worklist import made, rows
@@ -186,6 +188,20 @@ def test_the_worklist_draws_its_region_items_tags_and_parts():
     # remembered view) names it instead.
     _, html = render_worklist(live_address="/review?queue=abc")
     assert 'data-live-items="/review?queue=abc"' in html
+
+
+def test_a_marked_row_brings_the_words_of_a_refused_second_mark():
+    """Its tag says to look for a second entry in ParishSoft, as the notice does, with
+    the plain words beside it for a row marked before (#4358); no other row's does."""
+    shown = rows()
+    shown[1]["marked"] = True
+    _, html = render_worklist(shown=shown)
+    (tag,) = re.findall(r"<span data-live-typed>(.*?)</span>", html)
+    assert tag == f"Already marked Entered. {TYPED_TWICE.act}."
+    assert html.count("<span data-live-plain hidden>Changed by someone else<") == 1
+    assert html.count("Changed by someone else") == 3
+    row = html.split('id="census-row-1"')[1].split("</tr>")[0]
+    assert tag in row
 
 
 def test_every_drawn_item_is_counted_by_changed_count():

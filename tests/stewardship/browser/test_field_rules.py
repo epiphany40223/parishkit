@@ -253,6 +253,30 @@ def test_a_pasted_invisible_character_is_no_reason_to_refuse_an_address(
     assert not failures
 
 
+def test_a_pasted_address_loses_its_invisible_characters(page, component_origin):
+    """Setup › Outgoing email: a zero-width space at the start, in the middle
+    or at the end leaves the box as it is entered (#4367), so Save and
+    continue is available and the address that is sent is the one seen."""
+    failures = watch(page)
+    page.goto(component_origin + "/setup-mail")
+    save = page.get_by_role("button", name="Save and continue")
+    for label, pasted in (
+        ("Delegated mailbox", "\u200bmail@example.org"),
+        ("From address", "ma\u200bil@exam\u200bple.org"),
+        ("Reply-to address", "mail@example.org\u200b"),
+    ):
+        box = page.get_by_label(label).first
+        box.fill(pasted)
+        assert box.input_value() == "mail@example.org"
+    assert save.is_enabled()
+    # Pasted into the middle, it leaves the caret after what was pasted.
+    box.evaluate("field => { field.focus(); field.setSelectionRange(4, 4); }")
+    page.keyboard.insert_text("\u200b.a\u200b")
+    page.keyboard.insert_text("b")
+    assert box.input_value() == "mail.ab@example.org"
+    assert not failures
+
+
 def test_a_financial_period_end_must_be_one_year_on(page, component_origin):
     """Campaign settings: a financial period's end may only be the day
     before its start's first anniversary; that day is its min and max."""

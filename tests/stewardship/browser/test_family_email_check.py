@@ -5,7 +5,7 @@ The same list goes through the server's rule in ``../test_family_email_check.py`
 
 import pytest
 
-from ..family_emails import REFUSED, TAKEN
+from ..family_emails import REFUSED, TAKEN, UNSEEN
 from .test_family_response import (
     expect,
     form_payload,
@@ -35,6 +35,68 @@ def test_the_form_takes_what_the_server_takes(page, component_origin):
         email.blur()
         expect(email).to_have_attribute("aria-invalid", "true")
         expect(error).to_have_text(WRONG)
+
+
+def test_an_address_is_checked_and_sent_without_what_nobody_sees(
+    page, component_origin
+):
+    """A copied zero-width space or direction mark stops nobody and is not sent;
+    alone, it is a blank, which an email address may be and a name may not."""
+    sent = []
+
+    def submit(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json={"accepted": True})
+
+    prepare(page, component_origin, submit=submit)
+    email = show(page, page.locator("#member-3-email"))
+    for address in (*UNSEEN, "\u200b"):
+        email.fill(address)
+        email.blur()
+        expect(email).to_have_attribute("aria-invalid", "false")
+    name = page.get_by_label("First name (required)")
+    typed = name.input_value()
+    name.fill("\u200b")
+    name.blur()
+    expect(name).to_have_attribute("aria-invalid", "true")
+    name.fill(typed)
+    email.fill(UNSEEN[0])
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    [body] = sent
+    assert body["answers"]["members"]["3"]["email"] == "bob@example.org"
+
+
+@pytest.mark.parametrize(
+    ("own", "typed", "expected"),
+    [
+        ("mary\u2010ann@example.org", "mary-ann@example.org", "mary-ann@example.org"),
+        ("bob@example.org\u200b", "bob@example.org", "bob@example.org"),
+        ("bob@example.org\u200b", None, "bob@example.org\u200b"),
+    ],
+    ids=["look-alike dash retyped", "unseen character retyped", "untouched"],
+)
+def test_only_an_untouched_address_is_sent_as_it_came(
+    page, component_origin, own, typed, expected
+):
+    """Retyped so that it looks the same, ParishSoft's address is put right."""
+    sent = []
+
+    def submit(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json={"accepted": True})
+
+    form = form_payload()
+    member_field(form, "email")["value"] = own
+    prepare(page, component_origin, form=form, submit=submit)
+    if typed:
+        show(page, page.locator("#member-3-email")).fill(typed)
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    [body] = sent
+    assert body["answers"]["members"]["3"]["email"] == expected
 
 
 def test_an_address_the_form_came_with_stops_nobody_at_next(page, component_origin):

@@ -20,10 +20,12 @@ Administrator has designated to see individual Family pledges.
 2. Choose the Family's name. Its Timeline shows whether it submitted, its code
    and Open form.
 
-- **Two with one name:** ask the caller for the street, and compare it with
-  **Contact details** on [Campaign Family directory](page:family_directory).
+- **Two with one name:** ask the caller for the street, and compare it with the
+  one beside each name. The Family's Timeline shows it too.
 - **Not listed:** check in ParishSoft that the Family is active, registered and
-  in a group the campaign uses.
+  in a group the campaign uses. A Family registered today appears after the next
+  refresh. A Member who died or is inactive isn't searched: use another Member's
+  name.
 
 ## Check who is calling {#caller}
 
@@ -31,8 +33,14 @@ The code opens the Family's birth dates, contact details and pledge. First have
 the caller tell you something the office knows, such as the Family's address.
 Never read it out yourself.
 
-If you aren't sure, send the code only to an email address or phone number under
-**Contact details** on [Campaign Family directory](page:family_directory).
+If you aren't sure, send the code only to the caller's own email address or phone
+number under **Contact details** on
+[Campaign Family directory](page:family_directory), never to a shared one or another
+person's.
+
+Do the same after a separation, since a former spouse knows the address too, and if the
+caller wants it sent somewhere new. Tell nobody else of the call. If neither there
+is theirs alone, ask an Administrator.
 
 ## Getting in {#getting-in}
 
@@ -40,19 +48,27 @@ If you aren't sure, send the code only to an email address or phone number under
   [Campaign Family directory](page:family_directory) and type what they tell
   you. Then look at **Contact details** there, and correct a wrong address
   in ParishSoft.
-- **"You wrote to a wrong address":** correct it in ParishSoft, and give the
-  code now: a delivered invitation isn't sent again. Reminders use the new
-  address after the next refresh.
+- **"I want to pledge by phone":** choose **Open form** there too, and go through
+  every page with them. Don't type the pledge only into ParishSoft: reminders would
+  still come, and the totals would miss it.
+- **"You wrote to a wrong address", or "my former husband got it":** first ask
+  whether that person may see the household's details. Whoever got the email can open
+  the form until the campaign ends: a code can't be changed.
+
+  If so, correct the address in ParishSoft, for the reminders, and give the code now: a
+  delivered invitation isn't sent again.
+
+  If not, change nothing in ParishSoft or on the form yet, and ask the caller not to
+  either. See [a new Family record](help:phone-calls-and-paper-forms#new-record).
 - **"I have no email":** give the code and this portal's address without
   `/admin/` and what follows it. They type the code there.
 - **"Is this email really from you?":** yes, if the Family's Timeline shows it.
   The form never asks for a card or bank number. If they are unsure, they can
   use the code and this portal's address, not the link.
 - **"Why do you have my data?", or a question about privacy:** it comes from the
-  parish's own membership records in ParishSoft. The Privacy policy says what the
-  site uses and who sees it: its link is at the foot of the sign-in page and
-  the Thank You page. If they want something removed, promise nothing yet, and
-  ask an Administrator.
+  parish's own records in ParishSoft. The Privacy policy, linked at the foot of the
+  sign-in page, says what the site uses and who sees it. If they want something
+  removed, promise nothing: ask an Administrator.
 - **"My code doesn't work":** read it out again. It has eight letters, never I,
   L or O. If the page says that codes are paused, the code is fine:
   [what to do then](help:families-and-codes#paused).
@@ -62,8 +78,12 @@ If you aren't sure, send the code only to an email address or phone number under
   or tap the button in the email again.
 - **"It says my browser is too old", or asks for JavaScript:** choose **Open
   form** and type what they tell you.
-- **"Did you get my answers?":** look at Submitted on the Timeline. If it says
-  Not yet, they still have to choose Submit on the form's last page.
+- **"Did you get my answers?", or "I got no confirmation email":** look at Submitted
+  on the Timeline. Yes means that they are saved. If it says Not yet, they still have
+  to choose Submit on the last page. If only the email is missing, check the address
+  under **Contact details**.
+- **"What did I answer?":** they sign in again: the form shows what counts now. Or, once
+  you know who is calling, read it from the tabs beside the Timeline.
 - **"It signed me out":** it does after Submit, an hour without activity, or
   four hours, and usually when they close the browser. They can sign in again.
   Only what they submitted is kept.
@@ -86,33 +106,39 @@ signed in to this portal: the form leads back here, to every Family's details.
   and submit again, until the campaign ends. After that, use Open form. If the
   old change is in ParishSoft already, a new row on
   [Census changes](page:census_changes) says
-  [what to put back](help:census-changes#taken-back-report).
-- **"Somebody else filled in our form", as after a forwarded email:** tell an
-  Administrator, since others saw this household's details. Then:
-
-  1. If a wrong change is in ParishSoft already, correct it there, and ask an
-     Administrator for a refresh.
-  2. On [Census changes](page:census_changes) and
-     [Ministry requests](page:ministry_report), choose **Ignore** on each wrong
-     row. If one was already accepted or entered,
-     [undo it](help:review-lists#undo) first, one step at a time, until you can
-     choose Ignore.
-  3. Use Open form to enter this household's own answers. Look at every page: the
-     pledge and some other answers still show what the other household sent.
-
-  The other household answers with its own link or code or, after the campaign
-  ends, through Open form.
+  [what to put back](help:census-changes#taken-back-report). A Ministry gets no such
+  row: see "I chose the wrong Ministry".
+- **"Delete what I wrote", as about an illness:** clear it with them on the form, and
+  never say that it is deleted. See
+  [how, and what to tell them](help:additional-information#remove).
+- **"Somebody else filled in our form", or "we filled in a neighbor's form":** tell an
+  Administrator, since others saw that household's details, as after a forwarded email.
+  Tell the caller nothing about the other household. Then
+  [take the wrong answers out](help:phone-calls-and-paper-forms#wrong-form).
+- **"Take us out", or "we don't want to take part":** if the Family hasn't answered,
+  do as for "Stop writing to me" below. If it has, its form can't be taken back: ask
+  which answers it no longer wants, and
+  [take those out](help:phone-calls-and-paper-forms#wrong-form), steps 2 to 4. It
+  still counts as having answered.
 - **"I pledged the wrong amount":** choose Edit on the Family's Financial
   stewardship tab. If the pledge was already decided, first choose the filled
   button until it is [back at To review](help:pledges#undo). If it is in
   ParishSoft already, correct it there too.
-- **"I can't give after all", or "now I can":** use Open form, not Edit.
+- **"I can't give after all", or "now I can":** use Open form, not Edit. If the old
+  pledge is in ParishSoft already, correct it there too.
+- **"I chose the wrong Ministry":** choose **Edit** on its row of
+  [Ministry requests](page:ministry_report), and pick the right one. If that has its
+  own row, **Accept** it and **Ignore** the wrong one. Was the wrong one already
+  accepted or entered? [Undo that](help:review-lists#undo) first, and correct
+  ParishSoft too. If they changed the form since,
+  [settle the old row](help:ministry-requests#taken-back).
 - **"I want to join or leave a Ministry":** if the Family has submitted, choose
   **Add** on [Ministry requests](page:ministry_report). It then waits at To
   enter by hand. If not, it says so on its form.
 - **"We moved":** if the Family has submitted, choose **Add** on
   [Census changes](page:census_changes), type the address into ParishSoft, then
-  choose **Entered** on its row. If not, only type it into ParishSoft.
+  choose **Entered** on its row. If not, only type it into ParishSoft. After a
+  separation, [wait with both](help:phone-calls-and-paper-forms#new-record).
 
 ## Changes in the household {#household}
 
@@ -126,15 +152,20 @@ that slows the mail: do it only if it can't wait, as after a death.
   invitation and receipts still come. ParishSoft's email opt-out doesn't stop
   campaign email.
 - **"My husband died" or "passed away", or another Member:** say you are sorry, and
-  don't ask them to fill in anything. Mark the Member deceased, and ask an
-  Administrator for **Refresh now**: until then an email can still carry the name.
-  Then check the email address (below). If nobody is left in the Family, its
-  campaign mail stops.
-- **"We separated", or "divorced":** they share one code, one form and every
-  email, and each sees the other's details. For two forms, move the Member to a
-  new Family. It gets its own code and emails. Then check the email address
-  (below). Tell the caller: whoever has the old code or link can still open the
-  first Family's form.
+  don't ask them to fill in anything.
+
+  If the Family has answered, first undo that person's
+  [Ministry requests](page:ministry_report) at To enter by hand, and choose
+  **Ignore**. After the refresh you can't: then tell whoever types the list to leave
+  them out.
+
+  Then mark the Member deceased, and ask an Administrator for **Refresh now**: until
+  then an email can still carry the name. Check the email address (below). If nobody
+  is left in the Family, its campaign mail stops.
+- **"We separated", or "divorced":** they share one code, one form and every email,
+  and each sees the other's details. For two forms, the caller needs
+  [a new Family record](help:phone-calls-and-paper-forms#new-record). Never tell one
+  what the other said, or that they called.
 - **"Our son moved out", or a daughter or another Member:** if they are about to
   fill in the form, they choose "Has moved out of this household" there.
 
@@ -154,12 +185,56 @@ not even a receipt.
 
 - After a death: if the household still uses that address, put it on the remaining
   spouse's record too.
-- After a separation: ask the caller for an address that only they read, and put
-  that on their record instead of a shared one. Never leave a shared address on
-  both records: each would get the other's link.
+- After a separation: never leave a shared address on both records, or each gets the
+  other's link.
 
 After the refresh, "Campaign email can reach this Family" on the Timeline should
 say Yes. If it says No, the reason is beside it.
+
+## When a household needs a new Family record {#new-record}
+
+An Administrator decides this. Until the caller is in the new Family and a refresh has
+finished, put nothing new on the old Family's records or form: whoever has the old code
+or link can read it there.
+
+1. If the old Family has answered, first decide the
+   [Census changes](page:census_changes) and
+   [Ministry requests](page:ministry_report) of the Members who leave it, and enter the
+   accepted ones in ParishSoft, but keep a new address or phone number for step 2.
+   After the refresh it is too late for the requests.
+2. In ParishSoft, make a new Family that is active, registered and in a group the
+   campaign uses, and move those Members to it. Only then put in a new address or phone
+   number, and an email address that only they read.
+3. If nobody uses the old Family any more, make it inactive.
+4. After the refresh, the old code and link have stopped only if "Campaign email can
+   reach this Family" on the old Family's Timeline says "No: not in this campaign".
+   Look before you tell anyone.
+5. Ask the caller to fill in the new form. It has its own code. The invitation and later
+   reminders come if the new Family's Head has a working email address.
+
+The whole earlier answer, the pledge too, stays on the old Family's form. When you know
+what each will give, correct the old pledge or [take it out](help:pledges#decide).
+
+## When you or another household filled in the wrong form {#wrong-form}
+
+A submitted form can't be taken back. Do this for the household whose form it is.
+Without Pledges in your menu, ask an Administrator to do steps 4 and 5.
+
+1. Phone the household, or write, for its own answers. It counts as having answered,
+   so it gets no reminder.
+2. If a wrong change or pledge is in ParishSoft already, correct it there, and ask an
+   Administrator for a refresh.
+3. On [Census changes](page:census_changes),
+   [Ministry requests](page:ministry_report),
+   [Additional information](page:information_queue) and
+   [Limitations](page:limitations_report), choose **Ignore** on each wrong row. If one
+   was already accepted or entered, [undo it](help:review-lists#undo) first.
+4. On [Pledges](page:pledges_to_enter), undo any decision too. Then **Edit** the wrong
+   pledge to $0 and choose **Entered**. Ignore would leave it in the totals.
+5. Enter the household's own answers with Open form. Look at every page: some still show
+   what the other household sent.
+
+The other household still has to answer, with its own code.
 
 ## Enter a paper form {#paper}
 
@@ -172,7 +247,8 @@ it too. See
 2. Choose Open form on its Timeline. The top of the form names the Family, and says
    when it last submitted, if it has.
 3. Enter what the paper says, page by page. For a blank, see below.
-4. Choose Submit, then "Return to Campaign Family directory" for the next one.
+4. Choose Submit, then "Return to Campaign Family directory" for the next one. Or close
+   the form's tab: the page you opened it from is still there.
 
 Submit one form before you open another. A new form, or an hour without
 activity, ends the first, and what you hadn't submitted is lost.

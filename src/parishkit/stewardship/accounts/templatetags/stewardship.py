@@ -509,7 +509,7 @@ def family_timeline_url(context, family_id):
 
 
 @register.simple_tag(takes_context=True)
-def family_link(context, family_id, name, active=None, clamp=False):
+def family_link(context, family_id, name, active=None, clamp=False, as_written=False):
     """A Family's name in an Admin table, linked to its Timeline (#1570).
 
     Usage: ``{% family_link row.family_id row.display_name active=row.active %}``.
@@ -525,13 +525,16 @@ def family_link(context, family_id, name, active=None, clamp=False):
     "No longer in this campaign" badge after a known name (#1393), outside the link
     (ui-conventions, #1216). ``clamp`` True wraps a known name to at most
     two lines, then clamps it, whole in its tip (a review work table's
-    names, #2124). The name links only when
+    names, #2124). ``as_written`` True keeps a browser from translating a
+    known name, never its badge (#4378). The name links only when
     ``family_timeline_url`` gives an address, so every table that names a
     Family links it the same way, for the same viewers.
     """
     shown = conditional_escape(name) if name else source_status("missing")
     if name and clamp:
         shown = clamp_name(name)
+    if name and as_written:
+        shown = format_html('<span translate="no">{}</span>', shown)
     href = family_timeline_url(context, family_id)
     if href:
         shown = format_html('<a href="{}">{}</a>', href, shown)
@@ -1580,17 +1583,19 @@ CLAMP_CHARS = 28
 
 
 @register.inclusion_tag("stewardship/components/clamped-value.html")
-def clamped_value(value, tip_id):
+def clamped_value(value, tip_id, what="", name=""):
     """A review work table's value clamped to two lines, with Show all.
 
     Show all (a toggletip, ``tip_id`` its bubble) is drawn only for a value
     longer than ``CLAMP_CHARS`` or of several lines, which two lines may
     not hold; its bubble floats over the page with the whole value, so
-    opening it moves nothing (#2124).
+    opening it moves nothing (#2124). Its button's name adds ``what`` the
+    value is and the row's ``name`` (UI-A-003, #4348).
     """
     text = strip_tags(str(value or "")).strip()
     return {
         "value": value,
         "tip_id": tip_id,
+        "label": f"{_('Show all')}: {what}, {name}" if what else None,
         "long": len(text) > CLAMP_CHARS or "\n" in text,
     }

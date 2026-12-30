@@ -383,8 +383,8 @@ def test_the_reviewed_form_draws_the_reviewers_share_methods_and_keeps_them(
     found = state(harness, response)
     assert (found.stage, found.in_force) == ("to_enter_by_hand", True)
 
-    # (Sending the Family's own first answer instead is unchanged too: the
-    # decision was made on it, rule 1.)
+    # (Sending the Family's own first answer instead is a change too, #4371:
+    # test_pledge_put_back_postgresql.py.)
     def other(answers):
         answers["financial"]["shares"] = {CHECK: "", OTHER: "Stock"}
 

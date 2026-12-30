@@ -146,6 +146,42 @@ def test_several_email_addresses_read_as_parishsoft_takes_them():
     )
 
 
+@pytest.mark.parametrize("held", [STORED, "a@example.org,b@example.org"])
+def test_a_comma_parishsoft_holds_between_two_addresses_is_shown(held):
+    """It makes them one address that is not valid (#4364). The Family's answer
+    and the Reviewer's value keep the ";" that must be typed."""
+    values = {
+        "field": "email",
+        "baseline_value": held,
+        "submitted_value": STORED,
+        "current_value": held,
+        "admin_value_set": True,
+        "admin_value": STORED,
+        "stored_emails": [held],
+        "baseline_emails": [held],
+    }
+    checked = CheckState("confirmed", {"available": True, "value": held})
+    for check in (None, checked):
+        shown = shape(row(**values, check=check))
+        assert (shown["baseline"], shown["parishsoft_now"]) == (held, held)
+        assert (shown["family_answer"], shown["edited"]) == (TYPED, TYPED)
+        (exported,) = export_rows({"rows": [shown]}, UTC)
+        assert exported[HEADINGS.index("ParishSoft now")] == held
+
+
+def test_a_corrected_comma_is_shown_as_parishsoft_has_it_now():
+    """The value reads the same as before, so no refresh stores it again: the
+    current record is asked first, and one with another value says nothing."""
+    values = {"field": "email", "current_value": STORED, "stored_emails": [STORED]}
+    two = ["b@example.org", "a@example.org"]
+    for now, expected in ((two, TYPED), (["c@example.org"], STORED), (None, STORED)):
+        shown = shape(row(**values, now_emails=now))
+        assert shown["parishsoft_now"] == expected
+    mixed = [STORED, "c@example.org"]
+    values = {"field": "email", "current_value": ", ".join(mixed), "now_emails": mixed}
+    assert shape(row(**values))["parishsoft_now"] == f"{STORED}; c@example.org"
+
+
 def test_an_entered_gender_shows_parishsofts_value():
     """As every other field does: the value stored at the mark, until a refresh
     check reads another (#3717). It is ParishSoft's own code (#1621)."""
@@ -500,7 +536,8 @@ def test_a_report_taken_back_is_named_for_that(field, name):
         about |= {"entity_kind": "proposed_member", "taken_value": person}
         about |= {"submitted_value": None}
     (back,) = worklist_rows([report(field, **about)])
-    assert (back["what"], back["name"]) == (name.split(")")[0] + ")", name)
+    assert back["what"] == name.split(")")[0] + ")"
+    assert back["name"] == f"{name} (Family DUID {back['family_duid']})"
     about |= {"submitted_value": person if new else True, "taken_change": None}
     (given,) = worklist_rows([report(field, **about)])
     assert given["what"] == name.split(" (")[0]

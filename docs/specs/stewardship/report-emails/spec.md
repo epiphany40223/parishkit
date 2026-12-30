@@ -1504,7 +1504,11 @@ makes the page stale too, unlike on
 [Pages and emails](../admin-portal/spec.md#pages-and-emails). The words are that
 editor's, which say to copy the text before a reload
 ([#3998](https://github.com/epiphany40223/parishkit/issues/3998)), and an
-out-of-date preview has no link, which would load the page again.
+out-of-date preview has no link, which would load the page again. A post of an
+Edit page whose report was deleted meanwhile (404), its Delete, Skip and Send
+selected sends included, says that, and to copy the text
+first; its address alone is an ordinary missing page
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)).
 
 ### Recipients field
 
@@ -1519,7 +1523,10 @@ portal account. It will receive the whole report, including any Family
 names and request text." Each chosen entry is a removable chip naming what
 it is ("All Staff (group)", "Pat Doe — Staff", "council@example.org —
 outside address"). The field rejects a duplicate entry and an invalid
-address at the field. The server makes the same check for the page and
+address at the field. Invisible format characters are taken out of a typed
+address, as from the settings' addresses
+([field errors and live checks](../ui-conventions/spec.md#field-errors-and-live-checks)).
+The server makes the same check for the page and
 any other change it builds (the campaign wizard's suggested reports): a
 user must be a current Administrator or
 Staff user, and an outside address that is a portal user's own address
@@ -2004,7 +2011,10 @@ once, in place ("Deleted Weekly report."). Edit's opens the review dialog,
 whose Apply removes it and returns to the list. Past sends, their saved
 copies and their Sent mail rows stay, listed under **Deleted report
 emails**, a collapsed [disclosure](../ui-conventions/spec.md#disclosures)
-under the table, so history is never lost.
+under the table, so history is never lost. Both say that a deleted report email
+can't be restored, in the family's caution (UI-R-024), and to pause it instead to
+stop it for a while
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)).
 
 ### Past sends
 

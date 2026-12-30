@@ -1092,7 +1092,9 @@
   }
   function validateField(input, definition) {
     input.setCustomValidity("");
-    const value = input.value.normalize("NFC").trim(), messages = fieldMessages(definition);
+    // Checked less what can't be seen: an email address or phone is sent so too,
+    // and a name of nothing else is a blank one (#4365).
+    const value = Phone.clean(input.value).normalize("NFC"), messages = fieldMessages(definition);
     // A half-typed or impossible date (February 31) reads as blank; the
     // browser refuses it, in our words.
     if (messages.invalid && input.validity.badInput) input.setCustomValidity(messages.invalid);
@@ -1100,12 +1102,12 @@
     else if (/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(value)) {
       input.setCustomValidity(messages.plain || messages.invalid);
     }
-    if (definition.name === "email" && value) {
+    if (messages.addresses && value) {
       // An address the form came with, left alone, keeps to the browser's
       // looser rule, so Next stops on none that it let by before (#4292).
       // A stray separator leaves a blank, which counts for nothing, as on the
       // server; separators alone are no address.
-      const addresses = value.split(/[,;]/).map((address) => address.trim()).filter(Boolean);
+      const addresses = value.split(/\s*[,;]\s*/).filter(Boolean);
       if (!addresses.length || !addresses.every((address) => EMAIL.test(address) || (input.value === definition.value &&
         node("input", null, null, {type: "email", value: address}).checkValidity()
       ))) input.setCustomValidity(messages.addresses);
@@ -1122,7 +1124,7 @@
     if (definition.kind === "phone" && value && !Phone.same(value, definition.value)) {
       // Formatting alone never needs re-validation; a new number must be
       // complete (+ country code outside the US). The server stays authoritative.
-      const key = phoneKey(Phone.clean(value));
+      const key = phoneKey(value);
       if (!key || key[0] !== "international" || !/^[1-9][0-9]{1,14}$/.test(key[1])) {
         input.setCustomValidity(messages.phone);
       }
@@ -1998,14 +2000,15 @@
     setValue(memberValues(member)[definition.name]);
     function update() {
       // A reformatted but unchanged phone keeps the parish record's exact
-      // value; a real change is sent as typed, less what can't be seen, and
-      // normalized by the server.
+      // value, and an email address only while the field holds exactly it, so
+      // that one with an unseen or look-alike character can be put right (#4365).
+      // A real change is sent as typed, less what can't be seen, and normalized
+      // by the server.
       const original = initialMember(member)[definition.name];
-      // A newly added person has no record to keep, so only a stored value
-      // (never undefined) can replace what was typed.
-      const value = unknown?.checked ? "unknown" :
-        definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
-          original : definition.kind === "phone" ? Phone.clean(input.value) : input.value;
+      // A newly added person has no record (undefined): the same as that is blank.
+      const same = definition.kind === "phone" ? Phone.same(input.value, original) : input.value === original;
+      const value = unknown?.checked ? "unknown" : same ? original ?? "" :
+        /phone|email/.test(definition.kind) ? Phone.clean(input.value) : input.value;
       memberValues(member)[definition.name] = value;
       if (language?.value === "other" && !value.trim()) languageTyping.add(path);
       else if (language) languageTyping.delete(path);

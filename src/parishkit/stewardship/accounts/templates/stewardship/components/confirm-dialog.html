@@ -65,7 +65,9 @@
     data-done-one, data-done-many and data-confirm-body, which replace the
     dialog's, so several bulk buttons share one dialog. Its
     data-confirm-body-many, when it has one, is the body for several rows
-    (#3759).
+    (#3759). Its data-confirm-body-reviewed follows the body while a ticked
+    row's box is marked data-confirm-reviewed: the row still holds a
+    Reviewer's value (#4374).
   - A button marked data-confirm-kind is available only while every ticked
     row is of that kind (rows marked data-confirm-kind too; ui-v1.js
     wireSelection, which says why in the bulk bar's reason line), so the

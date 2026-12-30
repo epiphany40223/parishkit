@@ -977,7 +977,10 @@
       matching?.setAttribute("aria-pressed", String(on));
       if (scopeField) scopeField.value = on ? "matching" : "page";
     };
-    const update = () => {
+    // ``said``: the reader's own tick, so that a reason why the ticked rows can't
+    // be decided together is announced as it comes up (#4348).
+    let stuck = "";
+    const update = (said = false) => {
       const all = rows();
       const chosen = all.filter((node) => node.checked).length;
       const every = chosen > 0 && chosen === all.length;
@@ -1030,6 +1033,11 @@
       if (hint) {
         const text = kindHint || (none ? noneHint : empty ? emptyHint : missingHint);
         if (hint.textContent !== text) hint.textContent = text;
+        // With one button left the buttons themselves say what can be done; with
+        // none, no button can have focus and nothing else reads the line.
+        const now = actions.some(fits) ? "" : kindHint;
+        if (said && now && now !== stuck) announce(now);
+        stuck = now;
       }
       hint?.toggleAttribute("data-cleared", !explain);
       actions.forEach((node) => {
@@ -1044,14 +1052,14 @@
     const choose = (checked) => {
       rows().forEach((node) => { node.checked = checked; });
       if (!checked) match(false);
-      update();
+      update(true);
     };
     header?.addEventListener("change", () => choose(header.checked));
     matching?.addEventListener("click", () => {
       const on = !matched();
       rows().forEach((node) => { node.checked = on; });
       match(on);
-      update();
+      update(true);
     });
     button?.addEventListener("click", () => {
       const all = rows();
@@ -1059,7 +1067,7 @@
     });
     scope.addEventListener("change", (event) => {
       if (event.target instanceof HTMLInputElement
-          && event.target.matches("[data-select-row]")) update();
+          && event.target.matches("[data-select-row]")) update(true);
     });
     // A table an in-place swap replaced no longer needs its re-check.
     selectionUpdates = selectionUpdates.filter((item) => item.scope.isConnected);
@@ -2933,14 +2941,18 @@
       target.setAttribute("tabindex", "-1");
     }
     if (target === swapped && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
-    target.focus({preventScroll: true});
+    // Someone who went on from the field where Enter was pressed may be typing:
+    // the rest would go into the wrong field, so focus stays where they are.
+    const wentOn = options.typed && target === control
+      && ![control, document.body, null].includes(document.activeElement);
+    if (!wentOn) target.focus({preventScroll: true});
     // Focus without scrolling kept the reader's place; if the control itself
     // is just outside the viewport, bring it into view, with no more than
     // its own scroll margin (a review card's decision brings its card's
     // first line, #2945). A table that took focus from its paging controls
     // is no control the reader looks for, and can be taller than the window,
     // so the page stays where it is (#3147).
-    if (target !== unpagedTable(swapped)) target.scrollIntoView({block: "nearest"});
+    if (!wentOn && target !== unpagedTable(swapped)) target.scrollIntoView({block: "nearest"});
     // A form marked data-in-place-spoken (Load ParishSoft data's button,
     // #1404 PR 5) says nothing on success: the region it changes reads out
     // its own new state through its live-status announcer, or its outcome line
@@ -3015,8 +3027,20 @@
   // is ignored above that point, so it never forgets an edit the running
   // request does not include.
   const editedSince = new Map();
+  // The field in which Enter is being pressed. The browser presses the form's
+  // button for it, so the submission alone can't tell the two apart (#4348).
+  let enteredIn = null;
+  document.addEventListener("keydown", (event) => {
+    enteredIn = event.key === "Enter" && !event.isComposing
+      && event.target instanceof HTMLInputElement
+      && !["submit", "button", "reset", "image"].includes(event.target.type) ? event.target : null;
+  }, true);
+  document.addEventListener("keyup", () => { enteredIn = null; }, true);
   document.addEventListener("submit", (event) => {
     const form = event.target;
+    // Read once, so a lost keyup can't lend it to a later press of the button.
+    const entered = enteredIn?.form === form ? enteredIn : null;
+    enteredIn = null;
     if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
     let region, control;
     let owner = null; // the form[data-in-place] behind the submission, if any
@@ -3035,9 +3059,11 @@
       pendingControls.delete(form);
     } else if (form.matches("form#table-filters[data-table-sync]:not([data-in-place])")) {
       // The first table on the page stands for them all: every region in
-      // the response is swapped, and focus stays on the filter button.
+      // the response is swapped, and focus stays on the filter button, or in
+      // the field where Enter was pressed, ready for the next search.
       region = document.querySelector("[data-table-region][id]");
-      control = event.submitter || form.querySelector("[type=submit]") || form;
+      control = entered || event.submitter
+        || form.querySelector("[type=submit]") || form;
     } else if (form.matches("form[data-in-place]")) {
       region = targetRegion(form, written);
       // A box that submits its form when it changes (see below) was noted
@@ -3124,7 +3150,7 @@
       reconcileBoxes();
     };
     refreshTable(region, control, action.href, init, load,
-      {owner, form: save ? form : null, cleared: clearing,
+      {owner, form: save ? form : null, cleared: clearing, typed: control === entered,
         // A form marked data-in-place-quiet is submitted by script, not by
         // the reader (Check parish data's automatic start, #2271): it keeps
         // the reader's focus, scroll and address fragment like any quiet
@@ -5209,9 +5235,21 @@
       enhanceSwapped(part);
     });
   };
-  const showTags = (node) => node.querySelectorAll("[data-live-tag]").forEach((tag) => {
-    tag.hidden = false;
-  });
+  // An item marked Entered by hand says to look for a second entry
+  // ([data-live-typed]), but the plain words if it was marked already as
+  // ``was``, the item before its redraw: nothing new was typed (#4358). A tag
+  // that shows the first goes on showing it.
+  const showTags = (node, was) => {
+    const before = was?.querySelector("[data-live-typed]");
+    const plain = Boolean(before) && (before.hidden || before.closest("[data-live-tag]").hidden);
+    node.querySelectorAll("[data-live-tag]").forEach((tag) => {
+      tag.hidden = false;
+      const typed = tag.querySelector("[data-live-typed]");
+      if (!typed || !plain) return;
+      typed.hidden = true;
+      tag.querySelector("[data-live-plain]").hidden = false;
+    });
+  };
   // What an item shows the reader: its data-live-seen, or its whole token
   // where it draws none (a Review work card shows all it is).
   const liveSeen = (node) => node.dataset.liveSeen ?? node.dataset.liveToken;
@@ -5237,7 +5275,7 @@
       .map((node) => node.dataset.liveItem);
     [...seen, ...tagged].forEach((key) => {
       const copy = whole.querySelector(liveKey(key));
-      if (copy) showTags(copy);
+      if (copy) showTags(copy, region.querySelector(liveKey(key)));
     });
     // So does a shown "not recorded" line, until the reader's own next redraw.
     region.querySelectorAll("[data-decision-notice]:not(:empty)").forEach((line) => {
@@ -5282,11 +5320,11 @@
       const copy = fresh.querySelector(liveKey(key));
       if (cellCount(item) !== cellCount(copy)) {
         item.dataset.liveToken = copy.dataset.liveToken;
-        if (seen.includes(key)) showTags(item);
+        if (seen.includes(key)) showTags(item, item);
         return;
       }
       // A tag already shown stays: an untagged redraw never takes it away.
-      if (seen.includes(key) || item.querySelector("[data-live-tag]:not([hidden])")) showTags(copy);
+      if (seen.includes(key) || item.querySelector("[data-live-tag]:not([hidden])")) showTags(copy, item);
       const redrawn = document.adoptNode(copy);
       item.replaceWith(redrawn);
       redrawParts(region, fresh, key);
@@ -6203,9 +6241,24 @@
   // Run as the page's first input listener (the document's capture phase),
   // so the field's own listeners (the field-error wiring, which clears a
   // mark once the value is valid) and the form's gate all see this input's
-  // verdict, not the previous one's.
+  // verdict, not the previous one's. A one-line address marked
+  // data-strip-invisible (the settings' addresses, #4367) first loses its
+  // invisible format characters, as on the server, so the field's pattern and
+  // the change gate read what the server will store; the caret stays in place.
   const patternCheck = new WeakMap(); // textarea -> its check
-  document.addEventListener("input", (event) => patternCheck.get(event.target)?.(), true);
+  document.addEventListener("input", (event) => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement && field.hasAttribute("data-strip-invisible")) {
+      const seen = (text) => text.replace(/\p{Cf}/gu, "");
+      const clean = seen(field.value);
+      if (clean !== field.value) {
+        const caret = seen(field.value.slice(0, field.selectionStart)).length;
+        field.value = clean;
+        field.setSelectionRange(caret, caret);
+      }
+    }
+    patternCheck.get(field)?.();
+  }, true);
   // The end of a financial period that starts on ``value`` (YYYY-MM-DD):
   // the day before its first anniversary, a Feb 29 anniversary falling on
   // Feb 28 (campaigns.intervals.financial_period_end). Dates stay text and
@@ -7307,7 +7360,8 @@
     const chosen = bulk
       ? [...form.elements].filter((box) => box.matches("input[data-select-row]:checked")
         && !box.disabled)
-        .map((box) => ({field: box.name, value: box.value, name: box.dataset.confirmName}))
+        .map((box) => ({field: box.name, value: box.value, name: box.dataset.confirmName,
+          row: box.closest("tr[id]")?.id}))
       : [{field: opener.name, value: opener.value, name: opener.dataset.confirmName}];
     if (!chosen.length || chosen.some((item) => !item.field || !item.value)) return;
     // The button's own text, else the dialog's.
@@ -7337,6 +7391,13 @@
       if (body.dataset.default === undefined) body.dataset.default = body.textContent;
       body.textContent = (chosen.length > 1 && opener.dataset.confirmBodyMany)
         || opener.dataset.confirmBody || body.dataset.default;
+      // Said only while a ticked row still holds a Reviewer's value (#4374).
+      const reviewed = opener.dataset.confirmBodyReviewed;
+      if (bulk && reviewed && [...form.elements].some((box) =>
+        box.matches("input[data-select-row]:checked") && !box.disabled
+          && box.hasAttribute("data-confirm-reviewed"))) {
+        body.textContent += ` ${reviewed}`;
+      }
     }
     // A consequence the opener says on its own (confirm-dialog.html warning):
     // its own error notice, hidden while this opener carries none (#2041).
@@ -7904,6 +7965,48 @@
     }
     shown.replaceChildren(...[levelIcon(REFUSAL_WARNING), text].filter(Boolean));
   };
+  // Where a review decision's row was (#4348), measured before the redraw: a
+  // function that gives, after it, the control to focus now. That is the row
+  // itself while it is listed, else the one that took its place (the next still
+  // listed, or one that a later page gave), else the one before it; in it the
+  // ``kind`` of button that was used, else its first action. Rows without one
+  // are passed over: such a button only opens a dialog, while a link (Limitations'
+  // Open in Pledges) would leave the page at the next Enter. Null for a table
+  // without decision buttons (a review list's, a Family hub's and Review one at a
+  // time's have them), and when no row is left. ``row`` is the first decided
+  // row's id.
+  const placeAfter = (row, region, kind) => {
+    const decided = row ? document.getElementById(row) : null;
+    const body = decided?.closest("tbody");
+    if (!body?.querySelector("[data-row-action]")) return () => null;
+    const listed = (table) => [...table.rows].filter((item) => item.id);
+    const ids = listed(body).map((item) => item.id);
+    const at = ids.indexOf(row);
+    const list = () => {
+      const found = document.getElementById(region?.id || "");
+      return found?.matches("[data-table-region]") ? found : null;
+    };
+    const paged = () => Number(list()?.querySelector("[data-page-number]")?.defaultValue) || 1;
+    const was = paged();
+    const find = (among) => among.map((id) => document.getElementById(id)).find(Boolean);
+    return () => {
+      const next = find(ids.slice(at));
+      const before = next ? null : find(ids.slice(0, at).reverse());
+      // Nothing of the page is left: a review list then shows the rows that
+      // followed, or, after its last page, the page before, from its end.
+      const table = (next || before)?.closest("tbody") || list()?.querySelector("tbody");
+      if (!table) return null;
+      const rows = listed(table);
+      const start = next ? rows.indexOf(next) : before ? rows.indexOf(before) + 1
+        : paged() < was ? rows.length : 0;
+      const order = [...rows.slice(start), ...rows.slice(0, start).reverse()];
+      const first = (pick) => order.map(pick).find(Boolean);
+      return first((item) =>
+        (kind && item.querySelector(`[data-confirm-open][data-row-action="${CSS.escape(kind)}"]`))
+          || item.querySelector("[data-row-action][data-confirm-open]"))
+        || first((item) => item.querySelector("[data-row-action], .table-actions a[href]")) || null;
+    };
+  };
   const acceptConfirm = async (state) => {
     const {dialog, form, chosen} = state;
     // The form's own fields (CSRF, base version), never its row boxes: the
@@ -7942,16 +8045,20 @@
     const region = form.closest(REGIONS) || state.opener.closest(REGIONS);
     // A row's control in a table whose rows have ids (Census changes, #879)
     // returns focus to that row's first action once it is redrawn, so the
-    // reader stays where they were; when the row is gone, the fallback. An
-    // item drawn on a line of its own rather than a table row (a Family
-    // hub tab's New Member addition, #2064) is marked data-action-row.
+    // reader stays where they were; when the row is gone, the row in its
+    // place (placeAfter), else the fallback. An item drawn on a line of its
+    // own rather than a table row (a Family hub tab's New Member addition,
+    // #2064) is marked data-action-row.
     const row = state.opener.closest("tr[id], [data-action-row][id]")?.id;
     // A review worklist icon (data-row-action, #1681) returns focus to the
     // same action's icon in the redrawn row, now drawn selected, so the
     // reader hears the decision in force (data-focus-action names another
     // when the decision is drawn on it: an Edit's is its Accept); otherwise
     // to the row's first action, as above.
-    const kind = state.opener.dataset.focusAction || state.opener.dataset.rowAction || "";
+    // Several rows decided together count from the first of them.
+    const bulk = state.opener.hasAttribute("data-bulk-action");
+    const kind = state.opener.dataset.focusAction || state.opener.dataset.rowAction
+      || (bulk && state.opener.dataset.confirmKind) || "";
     const fresh = dialog.hasAttribute("data-confirm-answer-page")
       ? new DOMParser().parseFromString(answer.text, "text/html")
       : await freshPage(region?.dataset.refreshUrl || window.location.href, state);
@@ -7969,12 +8076,14 @@
     const answered = new DOMParser().parseFromString(answer.text, "text/html")
       .querySelector("[data-confirm-announce]");
     const outcome = answered?.textContent.trim();
-    const line = outcome && answered.dataset.pkOutcome !== "saved"
-      ? noticeLine(region, state.opener) : null;
+    const stands = !outcome || answered.dataset.pkOutcome === "saved";
+    const line = stands ? null : noticeLine(region, state.opener);
     // Each named row before the redraw (Pages and emails): one left with
     // another name is a later copy that closed up after a deletion, which
     // the dialog's data-done-moved sentence then says (#3421).
     const named = [...document.querySelectorAll("tr[id][data-row-name]")];
+    // One that was not recorded keeps the notice line, which says why.
+    const place = stands ? placeAfter(bulk ? chosen[0].row : row, region, kind) : () => null;
     redrawFrom(fresh);
     // Before focus scrolls, which stops clear of the shown line.
     if (line) showNotRecorded(line, region, outcome);
@@ -7986,7 +8095,7 @@
     const target = (state.opener.isConnected && state.opener)
       || (kind && redrawn?.querySelector(`[data-row-action="${CSS.escape(kind)}"]`))
       || redrawn?.querySelector("[data-confirm-open]:not(:disabled)")
-      || document.getElementById(fallback) || document.querySelector("main h1");
+      || place() || document.getElementById(fallback) || document.querySelector("main h1");
     target?.focus({preventScroll: true});
     target?.scrollIntoView({block: "nearest"});
     const done = fillIn(chosen.length === 1 ? state.doneOne : state.doneMany, state.values);

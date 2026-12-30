@@ -136,7 +136,12 @@ class PageWindow:
 
 
 def filters(parameters, *, allowed):
-    """Reject repeated/unrecognized keys and bound searches before any ORM use."""
+    """Reject repeated/unrecognized keys and bound searches before any ORM use.
+
+    A ``search`` loses the spaces at its ends, which a paste or a phone's keyboard
+    leaves there. Every list, its exports and Review one at a time read it here,
+    so a page and its file find the same rows (#4378).
+    """
     if set(parameters) - set(allowed):
         raise ValueError("Unknown filter input.")
     result = {}
@@ -144,5 +149,5 @@ def filters(parameters, *, allowed):
         values = parameters.getlist(key)
         if len(values) != 1 or len(values[0]) > 200:
             raise ValueError("Filter inputs must be single bounded values.")
-        result[key] = values[0]
+        result[key] = values[0].strip() if key == "search" else values[0]
     return result

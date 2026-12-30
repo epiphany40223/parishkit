@@ -13,7 +13,7 @@ from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
 from .comparison import canonical_value, value_key
 from .diagnostics import record_unusable_source
-from .home_address import counted_value, mailing_answers
+from .home_address import counted_address, counted_value, mailing_answers
 from .inputs import (
     MEMBER_FIELDS,
     MemberSourceUnavailable,
@@ -129,21 +129,30 @@ def _household_value(field, row, corpus, addresses):
     return current if current.available else None
 
 
-def _form_conflict(row, kind):
+def _form_conflict(row, kind, mailing):
     """Whether ``row`` is a Conflict only because one value has two stored forms.
 
     Before #3327 a removed value stored as a blank and ParishSoft's null were
-    two values, and before #3717 a gender's word and ParishSoft's code were. Such
-    a change is compared again although ParishSoft's value is the same, and so
-    leaves Conflict at the next refresh. No other Conflict is: it waits for
-    another value. That includes one a refresh check made because ParishSoft no
-    longer holds an update (``_undone_update``).
+    two values, before #3717 a gender's word and ParishSoft's code were, and before
+    #4361 two spellings of one home address. Such a change is compared again
+    although ParishSoft's value is the same, and so leaves Conflict at the next
+    refresh. No other Conflict is: it waits for another value. That includes one a
+    refresh check made because ParishSoft no longer holds an update
+    (``_undone_update``).
+
+    A home address, which no refresh check makes a Conflict, also leaves it when
+    its value is no evidence of one: it is the ``mailing`` address the Family
+    answered, if any, or nobody knows the old value (``counted_address``).
     """
     if row.execution != "conflict" or not row.current_available:
         return False
     carried = row.admin_value if row.admin_value_set else row.submitted_value
-    known = [carried, *([row.baseline_value] if row.baseline_available else [])]
     stored = row.current_value
+    if row.entity_kind == "family" and row.field == "home_address":
+        current = KnownValue(True, stored)
+        baseline = KnownValue(row.baseline_available, row.baseline_value)
+        return counted_address(current, baseline, carried, mailing) != current
+    known = [carried, *([row.baseline_value] if row.baseline_available else [])]
     return any(
         value_key(kind, value) == value_key(kind, stored)
         and canonical_value(kind, value) != canonical_value(kind, stored)
@@ -279,7 +288,7 @@ def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
             # A formerly unusable value may become genuinely unavailable.
             # Re-run the merge to clear that block even though both carry null.
             and not (not row.current_available and row.execution == "conflict")
-            and not _form_conflict(row, field.kind)
+            and not _form_conflict(row, field.kind, mailings.get(row.submission_id))
             and (row.current_available, old_key)
             == (
                 current.available,

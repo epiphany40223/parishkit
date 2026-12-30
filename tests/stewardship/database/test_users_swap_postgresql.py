@@ -896,6 +896,16 @@ FAMILY_SEARCH = (
 # it runs again last.
 # 0300 (#4321) creates nothing: it replaces the requests' selection, which 0246's
 # rerun brings back older, so it runs again last.
+# 0301 (#4361) creates three functions (``ADDRESS_PLACE``) and replaces the refresh
+# check guard, which 0282's rerun brings back older: it runs again whole, last of
+# all, after its functions are dropped.
+# 0302 (#4371) creates nothing: it replaces the two pledge selections, which 0238's
+# rerun brings back older, so it runs again last.
+ADDRESS_PLACE = (
+    "public.stewardship_refresh_address_holds_v1(jsonb,jsonb,boolean,jsonb)",
+    "public.stewardship_refresh_address_place_v1(jsonb)",
+    "public.stewardship_refresh_address_words_v1(text)",
+)
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3230,9 +3240,10 @@ def swap_pending():
         # above.
         for function in (*BOX_FUNCTIONS, *QUESTION_FUNCTIONS):
             cursor.execute(f"DROP FUNCTION {function}")
-        # 0282's (#3714): the guard that calls it went with ``CLOSURE_CREATED``.
+        # 0282's (#3714) and 0301's (#4361): the guard that calls them went with
+        # ``CLOSURE_CREATED``.
         # 0286's (#4045) too: the directory selection goes back older.
-        for function in (*NEW_MEMBER_READS, *FAMILY_SEARCH):
+        for function in (*NEW_MEMBER_READS, *ADDRESS_PLACE, *FAMILY_SEARCH):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
@@ -3741,6 +3752,22 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_reports", "0075_information_decisions")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0301 (#4361): 0282's rerun compares an address by its spelling.
+            for function in ADDRESS_PLACE:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_responses", "0056_same_address")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0302 (#4371): 0238's rerun doesn't hear a pledge put back over an Edit.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0076_pledge_put_back")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

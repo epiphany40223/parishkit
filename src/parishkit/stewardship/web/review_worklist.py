@@ -235,12 +235,13 @@ KEPT_REASON = "it can no longer be changed here"
 # What a row's dialog says about each action. Choosing a decision's icon
 # again undoes it, and a mark or other terminal step after it (spec,
 # "Undoing a terminal stage", #1840; UX conventions, "Decision toggles",
-# #2131): nothing is final.
+# #2131): nothing is final. The mark is named by its row's button, "Entered"
+# (``Words.word``): "Entered by hand" is also a Stage (#4343).
 DECIDE_BODY = "Record this decision. Choose the same button again to undo it."
 BODIES = {
     Action.ENTERED_BY_HAND: (
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark."
+        "choose Entered again to undo the mark."
     ),
     Action.HANDLED: "Record that this was handled. Choose Handled again to undo it.",
     Action.WITHDRAW: (
@@ -306,7 +307,7 @@ BULK_MANY_BODIES = {
     for action, words in {
         Action.ENTERED_BY_HAND: (
             "Record that you typed them into ParishSoft. Check ParishSoft first; "
-            "choose Entered by hand again on a row to undo its mark."
+            "choose Entered again on a row to undo its mark."
         ),
         Action.HANDLED: (
             "Record that these were handled. Choose Handled again on a row to "
@@ -672,6 +673,14 @@ def clamp_name(name):
     return format_html(
         '<span class="cell-clamp name-clamp" data-clip-tip>{}</span>', name
     )
+
+
+def with_family(name, family_duid):
+    """``name`` as a row's buttons and dialogs say it: with its Family's DUID, by
+    which two rows of one name are told apart (UI-A-003, #4347), or that DUID
+    alone where the data has no name."""
+    family = f"Family DUID {family_duid}"
+    return f"{name} ({family})" if name else family
 
 
 @dataclass(frozen=True, slots=True)
@@ -1061,8 +1070,17 @@ class Worklist:
     # export_actions' ``empty`` (None draws no reason line); the other
     # streams' panes pass ``table.empty``.
     export_empty: bool | None = None
+    # Whether a filter besides the Stage is set, as the stream counts its own
+    # (the shared ``applied_filters``): an empty table then blames the filters,
+    # not the Stage (UI-R-031, #4378).
+    filtered: bool = False
 
     max_bulk = MAX_BULK
+
+    @property
+    def searched(self):
+        """Whether one of those filters is the search, which every stream has."""
+        return bool(self.fields.get("search"))
 
     @property
     def pages_label(self):
@@ -1209,7 +1227,9 @@ def build(
     (a ``Remark``: the row may make its Entered by hand mark again, in that
     dialog), ``withheld`` (actions this item cannot take) and
     ``shown_baseline`` (a Family that signs in again sees ParishSoft's value
-    for it once it is Ignored, #1705, which its Ignore dialog says) and
+    for it once it is Ignored, #1705, which its Ignore dialog says),
+    ``marked`` (it holds the Entered by hand mark, confirmed since or not,
+    which its live tag says to this reader, #4358) and
     ``unshown`` (the Family's form does not show the row, such as an earlier
     mailing change, so its dialogs do not promise the Family anything). ``roles``
     is the reader's role set. ``add_body`` is what Add's dialog says.
@@ -1221,7 +1241,8 @@ def build(
     note, and the stream's service refuses one. ``templates`` takes the
     stream's ``filters_template``, ``editor_template``, ``add_template``,
     ``export_template`` and ``testing_template``, and its ``note_readers`` and
-    ``undo_note_readers`` (who reads a note). ``testing`` says the rows
+    ``undo_note_readers`` (who reads a note), and ``filtered``, whether a
+    filter besides the Stage is set (#4378). ``testing`` says the rows
     are the current Testing rehearsal's answers (#3151), which the table
     says; the stream's decisions work on them as on live ones.
     """
@@ -1448,12 +1469,15 @@ class StaleDecision(Exception):
     ``name`` is how the notice names the item (None when the race is only
     known to have happened, as a database's unique violation says), and
     ``because`` what happened to it, where the service knows more than that it
-    changed.
+    changed: some words, or a ``Reason`` that also says what to do about it.
+    ``count`` is how many of the rows sent have that ``Reason``, ``name``'s the
+    first, and ``left`` whether a row is left that nobody changed.
     """
 
-    def __init__(self, name=None, *, because=None):
+    def __init__(self, name=None, *, because=None, count=1, left=True):
         super().__init__(name)
         self.name, self.because = name, because
+        self.count, self.left = count, left
 
 
 class DecisionService(Protocol):
@@ -1517,12 +1541,67 @@ class NotRecorded(str):
     refused = ErrorCode.STALE.value
 
 
+@dataclass(frozen=True, slots=True)
+class Reason:
+    """Why a decision was not recorded, where the reader must act on it (#4358).
+
+    ``one`` says it of the one row sent, ``among`` of one of several and ``some``
+    of more of them. ``act`` is what to do in ParishSoft about one and ``acts``
+    about more, before the row's name: the notice's one line cuts its end, and a
+    name can be long.
+    """
+
+    one: str
+    among: str
+    some: str
+    act: str
+    acts: str
+
+
+# Two people typed the same row into ParishSoft, or may have. Said only of a row
+# that holds the mark when Entered by hand is chosen again, a refresh having
+# confirmed it or not. ParishSoft decides whether there is a second entry, not
+# what the reader remembers: somebody may have marked what the reader typed. The
+# live check's tag (live-changed.html) and the refusal of a request's own page
+# (ministry-followup-error.html) say the same.
+TYPED_TWICE = Reason(
+    one="already marked Entered",
+    among="one is already marked Entered",
+    some="{count:,} are already marked Entered",
+    act="Look in ParishSoft: if it is there twice, remove one",
+    acts="Look in ParishSoft: if any is there twice, remove one",
+)
+# The Family changed its pledge while somebody typed the earlier one.
+ANSWERED_AGAIN = Reason(
+    one="the Family has answered again",
+    among="one Family has answered again",
+    some="{count:,} Families have answered again",
+    act="If you typed the earlier amount, correct it in ParishSoft",
+    acts="If you typed an earlier amount, correct it in ParishSoft",
+)
+
+
 def not_recorded(error, count=1):
     """The notice of a lost race (a ``StaleDecision``) on ``count`` rows sent.
 
     A decision is recorded on all its rows or none, so with several the notice
-    says first that none was, then which row stopped it and why (#4299).
+    says first that none was, then which row stopped it and why (#4299). A
+    ``Reason``'s row is named last, after what to do about it, with how many more
+    have it; the button is offered again only where a row is left for it.
     """
+    if isinstance(error.because, Reason):
+        reason, more = error.because, error.count - 1
+        named = f"{error.name} and {more:,} more" if more else error.name
+        named = f" ({named})" if error.name else ""
+        if count == 1:
+            return NotRecorded(f"Not recorded: {reason.one}. {reason.act}{named}.")
+        why = reason.some.format(count=error.count) if more else reason.among
+        act = reason.acts if more else reason.act
+        again = " Choose the button again for the others." if error.left else ""
+        return NotRecorded(
+            f"{NONE_RECORDED.format(count=count).removesuffix('.')}: {why}. "
+            f"{act}{named}.{again}"
+        )
     if count == 1:
         name = error.name or "A chosen item"
         if error.because:

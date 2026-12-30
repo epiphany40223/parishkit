@@ -39,6 +39,15 @@ def test_a_known_name_links_its_timeline():
     assert html == f"{LINK}Adams, Ann &amp; &lt;b&gt;</a>"
 
 
+def test_a_name_kept_as_written_leaves_its_badge_to_translate():
+    """A browser never translates the name, but may translate the mark (#4378)."""
+    tag = "{% family_link id name active=False as_written=True %}"
+    html = draw(tag, id=FAMILY, name="Rose & Hill")
+    assert html.startswith(f'{LINK}<span translate="no">Rose &amp; Hill</span></a> <')
+    assert html.count("translate=") == 1
+    assert "translate=" not in draw(tag, id=FAMILY, name=None)
+
+
 def test_marks_follow_the_shared_convention():
     """A missing Family is the badge alone; an inactive one adds its badge."""
     missing = draw("{% family_link id None %}", id=FAMILY)

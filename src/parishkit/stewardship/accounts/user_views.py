@@ -104,6 +104,7 @@ from .ministry_leaders import read_leader_list
 from .ministry_views import current_catalog
 from .policy import Capability
 from .policy_models import PortalUser
+from .policy_schema import without_invisible
 from .request_patch import build_candidate
 from .sessions import passive_read
 from .user_changes import (
@@ -121,7 +122,6 @@ from .user_changes import (
     pledges_shown,
     refuse_own_demotion,
     saved_users,
-    without_invisible,
 )
 from .user_meanwhile import added, changed, meanwhile, missing, since
 from .user_reads import USER_SORTING, applied_users, policy_identities, user_list

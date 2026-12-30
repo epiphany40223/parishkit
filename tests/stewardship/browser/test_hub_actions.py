@@ -109,13 +109,15 @@ def test_accept_from_the_family_tab_redraws_it_in_place(page, component_origin):
     visible(row.locator(".stage-chip", has_text="To review"))
     before = row.bounding_box()
     scrolled = page.evaluate("window.scrollY")
-    accept = row.get_by_role("button", name="Accept Home address for Family")
+    accept = row.get_by_role(
+        "button", name="Accept Home address for Sample (Family DUID 7001)"
+    )
     has_attribute(accept, "aria-pressed", "false")
     accept.click()
     dialog = page.locator("#hub-family-census-decide-dialog")
     visible(dialog)
     # The census page's own words and note, from the same shared dialog.
-    has_text(dialog.locator("h2"), "Accept Home address for Family?")
+    has_text(dialog.locator("h2"), "Accept Home address for Sample (Family DUID 7001)?")
     visible(dialog.get_by_label("Note (optional)"))
     dialog.get_by_role("button", name="Record").click()
     hidden(dialog)
@@ -127,7 +129,8 @@ def test_accept_from_the_family_tab_redraws_it_in_place(page, component_origin):
     has_attribute(
         accept,
         "aria-label",
-        "Accepted; select to send Home address for Family back to review",
+        "Accepted; select to send Home address for Sample (Family DUID 7001) "
+        "back to review",
     )
     focused(accept)
     # The answer's notice is said in the page's status line.
@@ -261,7 +264,9 @@ def test_edit_opens_the_census_value_editor(page, component_origin):
     """Edit opens the row's own Census changes editor, Save waiting for a
     complete value; Cancel changes nothing."""
     page.goto(component_origin + HUB_ACTIONS)
-    home(page).get_by_role("button", name="Edit Home address for Family").click()
+    home(page).get_by_role(
+        "button", name="Edit Home address for Sample (Family DUID 7001)"
+    ).click()
     editor = page.locator(
         "#hub-family-census-edit-dialog-11111111-0000-4000-8000-000000000001"
     )

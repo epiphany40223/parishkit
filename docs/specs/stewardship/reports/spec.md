@@ -173,7 +173,10 @@ of M". ([A Ministry leader's downloads](#a-ministry-leaders-downloads)
 leave out the privacy line and the display time zone's name.) Text is set in proportional DejaVu Sans with a DejaVu Serif title,
 fonts matplotlib already bundles. Wrapping measures the fonts' glyph widths
 and never drops a character of a value it draws, and characters the fonts
-cannot draw become visible escapes. A word, and a value read as one (an amount, a
+cannot draw become visible escapes. A tab becomes spaces and Unicode's own line and
+paragraph separators (U+2028, U+2029) a line break, neither a code
+([#4365](https://github.com/epiphany40223/parishkit/issues/4365)); XLSX and CSV
+keep them. A word, and a value read as one (an amount, a
 DUID, a telephone number with its extension, a date, a time, an email address),
 moves whole to the next line; it breaks only where it is wider than a whole
 line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff
@@ -298,8 +301,10 @@ the file, and a fixed height would stay in place when somebody sorts the rows, a
 the text that moves there. Excel's tallest row shows about 31 lines. A text that needs
 more makes its column wider where that helps, up to 120, so that the sheet still
 prints. If that isn't enough, the cell begins with a line of its own: "The end of this
-long text may not show here. Read all of it in the PDF." (the CSV, for System logs and
-Ministry leaders, which have no PDF). The whole text follows it. The lines are counted
+long text may not show here. Read all of it in the PDF or the CSV." The site makes no
+PDF of a very long list, so the line names both
+([#4343](https://github.com/epiphany40223/parishkit/issues/4343)); for System logs and
+Ministry leaders, which have no PDF, it names the CSV alone. The whole text follows it. The lines are counted
 generously, so that line may now and then stand on a text that just fits. It is the
 only thing a file adds to a value, and a cell too full to hold both (Excel allows
 32,767 characters) goes without it. *Rejected:* the rest of a text in a row of its
@@ -1870,16 +1875,21 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
   [#2198](https://github.com/epiphany40223/parishkit/issues/2198)) and in the
   PDF by its full label ("Pledge;
   Reviewer's value: $1,300.00, Quarterly; share methods: Online giving",
-  [#2177](https://github.com/epiphany40223/parishkit/issues/2177));
+  [#2177](https://github.com/epiphany40223/parishkit/issues/2177)). Where the
+  Family's answer that the Edit was made on differs, it follows, as Pledges words
+  it: "(Family's answer: $12,000.00, Monthly)", with its share methods when the
+  Edit replaced or cleared them. Once the Family sends the form again with the
+  reviewer's values left in it, no page but this line has that answer
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374));
 - a Limitations answer: the answer in [Limitations](#limitations)' words
   and whom it is about ("Cannot participate in any Ministries for Smith,
   Anne", "Cannot attend Mass or prayer services for the Family");
 - then "by" and the acting user's address ("Former portal user" when the
   user record is gone, as Ministry requests says). A line never shows a
   value the Family gave or a reviewer typed (the Member tabs show them),
-  except a pledge Edit's Reviewer's value, which only a reader of Pledges
-  sees (below), and shows no note, since notes can hold personal detail,
-  except on a Back to review line (below);
+  except a pledge Edit's Reviewer's value and the Family's answer it replaced,
+  which only a reader of Pledges sees (below), and shows no note, since notes
+  can hold personal detail, except on a Back to review line (below);
 - on a **Back to review** line, then "note:" and the note the step was
   recorded with, when it has one
   ([#1893](https://github.com/epiphany40223/parishkit/issues/1893)). The
@@ -2285,7 +2295,10 @@ own code, link or session.
   which stays a date in the XLSX; a Pledges PDF card, whose Stage is a chip,
   says them after its Submitted time
   ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). Ministry
-  requests' file has no Submitted column, and doesn't say it. The Timeline's and the
+  requests' file has no Submitted column, and doesn't say it. A
+  [census change that the parish added](#census-add) after the end
+  is no response, so neither the page nor a file marks it Late
+  ([#4343](https://github.com/epiphany40223/parishkit/issues/4343)). The Timeline's and the
   directory's help topics (`timeline`, `family-directory`; their About
   panels until #3196) say that Open form works after close and that such a
   response is marked Late.
@@ -2731,7 +2744,11 @@ name is the Family's
 surname followed by its heads of household, so same-surname Families can be
 told apart: "Smith, Anna and John" (three or more heads read "A, B and C"); a
 head whose surname differs from the Family's is shown in full ("Smith, Anna and
-John Jones"); without heads it is just the surname. The default order is
+John Jones"); without heads it is just the surname. Under the name, muted, is the
+first street line of the address that Contact details shows, so two Families of
+one name are told apart beside their codes
+([#4378](https://github.com/epiphany40223/parishkit/issues/4378)); a Family
+without one has no such line, and no file has it. The default order is
 surname, then that whole name, then DUID. Search follows
 [one rule](#finding-a-family). A Member match changes nothing in the row: it
 shows the same Family name, heads and columns as any other match, and never
@@ -3907,7 +3924,16 @@ badge), with its Family DUID on the line under it, then:
   Values appear in full (a long one under Show all): Staff need them
   to type into ParishSoft, and every view and download is audited. Several
   email addresses are separated by ";", as they must be in ParishSoft
-  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). An
+  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The
+  Baseline and ParishSoft now, here, on the Family's page and in the
+  downloads, keep a comma that ParishSoft has between two addresses, which
+  makes them one that is not valid
+  ([#4364](https://github.com/epiphany40223/parishkit/issues/4364)). The
+  stored value joins valid addresses with a comma too, so the ParishSoft
+  contact record says which it is. Where that record is gone, it shows
+  ";". A refresh still takes such a value for the answer, but a row that is not
+  entered yet, or is ignored, then shows ParishSoft now instead of saying that
+  ParishSoft holds the value or matches the answer. An
   address names its country, as
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
@@ -4161,7 +4187,15 @@ or the bulk bar, each decision with an optional note, acting
   on a change accepted over a Conflict puts it back to *Conflict*, and the
   accepted base no longer counts, so no later Accept can publish over
   ParishSoft's value without deciding the Conflict again. A reviewer's
-  value is kept (a later Accept keeps it too) until the next Edit.
+  value is kept (a later Accept keeps it too) until the next Edit. So on a To
+  review or Conflict change that has one, Accept's dialog adds "This accepts the
+  Reviewer's value. To accept the Family's answer, choose Edit and enter it."
+  (the first sentence alone where that answer is blank or Unknown, which Edit
+  can't take). While such a change is ticked, the bulk bar's adds "A ticked change
+  that has a Reviewer's value is accepted with that value, not with the Family's
+  answer."
+  ([#4374](https://github.com/epiphany40223/parishkit/issues/4374)). Accept on a
+  pledge in Conflict takes the Family's answer, so Pledges says no such thing.
 
 The address editor (Edit's, and [Add](#census-add)'s for a Family address)
 asks for the parts in the Family form's order, Country first ([Family
@@ -5223,7 +5257,12 @@ section is the page.
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
   "The Family changed its pledge after the last decision."
-  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). When any earlier
+  answer had been marked Entered by hand, even if that mark was undone, the page and
+  the files say instead "The Family changed its pledge after it was marked Entered.
+  If the old pledge is in ParishSoft, correct that one; don't add a second.", at To
+  review, Conflict and To enter by hand, so until the pledge is marked again
+  ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)); on a PDF card,
   whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,
@@ -5299,8 +5338,8 @@ Limitations item: it is decided once, on [Pledges](#pledges), so its Stage
 is its Pledges stage, its Last decision is Pledges' last decision, it has
 no box and no action icons, and its Actions cell is an "Open in Pledges"
 link that opens Pledges at that stage, named for screen readers by its row
-("Open in Pledges: the answer of" and the Family's name, which starts with the visible
-text, so voice control finds it). It is listed for viewers who may
+("Open in Pledges: the answer of" and the Family's name and DUID, which starts with
+the visible text, so voice control finds it). It is listed for viewers who may
 open Pledges (Administrators, and Staff with the [Family pledges designation](../spec.md#family-pledges-designation)) while the campaign has the
 financial module, only while Show is everything (the Show choices name the
 two Limitations answers only) and matching the search as Pledges' search

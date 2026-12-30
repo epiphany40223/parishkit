@@ -2765,8 +2765,13 @@ that fails too, do steps 1 to 3 before any rollback.
    - **Any line with `-`, `table` or `function`, or a login that isn't
      `pk_stewardship_web`, `_worker`, `_mail_dispatch` or `_scheduler`:**
      these steps do not fit, so stop. With
-     `function`, do not run the rollback either: its check does not see such a
-     right and lets it go on, but then the release before does not start.
+     `function`, do not run the rollback either: a release up to v1.61.0 lets
+     it go on and then does not start, and a later one may refuse it. This
+     prints a line if release `OLD` sees added function rights:
+
+     ```sh
+     git grep functions_held stewardship-vOLD -- src/parishkit/stewardship/upgrade_check.py
+     ```
 
 4. **Stop the services with those logins.** This usually takes some
    minutes, at most half an hour. From here the site is down, and stays down if
@@ -3580,12 +3585,12 @@ It never restores a database, and it decides which case it is in the way
 this section does: it renders the *previous* image's upgrade check and
 runs it as the advisory preflight before anything stops, and again,
 decisively, once `web` has stopped and before anything is retargeted.
-Only `t` (the schema and every table and column right already match the
-previous image) lets it continue; on anything else it refuses and names this
+Only `t` (the schema and every right already match the previous image) lets
+it continue; on anything else it refuses and names this
 section's database-restore rollback. (If the release added rights and no
-migration, first look at [which ones](#when-a-release-added-only-rights): the
-check does not see an added right to run a function, and some can be taken
-back without a restore.)
+migration, first look at [which ones](#when-a-release-added-only-rights): some
+can be taken back without a restore, and the check of v1.61.0 or older does
+not see an added right to run a function.)
 The first refusal, before anything
 stops, changes nothing; only the second, after `web` stopped, starts every
 online service again, since nothing was retargeted.
@@ -3665,8 +3670,9 @@ and, only if it ended well, `… all N online services healthy`.
 
 The rollback itself runs on the server, by a script that the image of the
 release you leave holds. So it can also be started there, with the same checks:
-it refuses, for one, if that release changed the schema or a right to a table
-or column, and then only a restore goes back. If that release may have added
+it refuses, for one, if that release changed the schema or a right, and then
+only a restore goes back. (Going back to v1.61.0 or older, it does not see an
+added right to run a function.) If that release may have added
 rights and no migration, first do [the steps for that](#when-a-release-added-only-rights).
 Only the removal of old images is left out. *Not tried by hand.*
 
@@ -3748,7 +3754,8 @@ off-site copy comes later.
 4. Run one of these, with your usual settings
    ([what `PROJECT` is](#commands-and-generated-paths)):
    - **Go back** to the release before, if the failed one changed neither the
-     schema nor a right (the script checks, and refuses otherwise, but
+     schema nor a right (the script checks, and refuses otherwise, but going
+     back to v1.61.0 or older it
      [does not see every right](#when-a-release-added-only-rights)):
 
      ```sh

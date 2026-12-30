@@ -16,8 +16,10 @@ covers:
 Each row is a Family, with its [Family code](help:glossary#family-code). The
 list starts with the Families in this campaign now. Protect this page, and
 share a code only with its own Family. Choose a Family's name to open its
-[Timeline](help:timeline). Family DUID has a column of its own, to sort or
-copy.
+[Timeline](help:timeline).
+
+The street under the name tells two Families of one name apart. Family DUID has
+a column of its own, to sort or copy.
 
 [Phone calls and paper forms](help:phone-calls-and-paper-forms) says what to do when a
 Family phones, or sends its answers on paper.
@@ -42,7 +44,8 @@ searches the same way.
   street.
 
 A Family that isn't found may not be in this campaign. To see it, look in
-ParishSoft.
+ParishSoft. If the Family has left but answered before, set **Response** to
+Submitted and search again, by its DUID if ParishSoft no longer has it.
 
 ## Fill in the form for a Family {#open-form}
 

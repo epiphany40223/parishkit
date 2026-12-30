@@ -281,6 +281,23 @@ def _review_words(**context):
     return " ".join(re.sub(r"<[^>]+>", " ", html).split()), unescape(done)
 
 
+def test_both_deletes_say_that_nothing_restores_the_report():
+    """And that a pause stops it for a while: on the list and on Edit (#4372)."""
+    said = "A deleted report email can't be restored. To stop it for a while, pause it"
+    html = render_to_string(
+        "stewardship/report-email-review.html",
+        {"kind": "delete", "change": {"name": "Weekly"}, "preview": "signed"},
+    )
+    caution = html.split("data-irreversible-caution", 1)[1]
+    assert f"{said} on Report emails instead." in unescape(caution)
+    page = Path(report_email_views.__file__).parents[1] / (
+        "accounts/templates/stewardship/report-emails.html"
+    )
+    text = page.read_text(encoding="utf-8")
+    assert f'{said} instead." as delete_caution' in text
+    assert "caution=delete_caution" in text
+
+
 def test_the_review_says_what_becomes_of_a_failed_email():
     """Before and after an edit: the email is cancelled, and a send still in
     the schedule is made again, so nobody chooses Send now too (#3734). With

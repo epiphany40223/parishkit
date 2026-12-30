@@ -4385,12 +4385,13 @@ def test_a_halt_for_refused_emails_says_so_where_it_is_cleared():
     from parishkit.stewardship.jobs.mail_halt import refusal_halt_id
     from parishkit.stewardship.mail_halt_clear import Halt
 
-    def words(halt_id):
+    def words(halt_id, **more_facts):
         """The offer, the preview and the problem's sentence for a halt."""
         halt = Halt(halt_id, "before_data", NOW)
         state = SimpleNamespace(halt=halt, phase=None, check=None, reason="ready")
         preview = SimpleNamespace(
-            halt=halt, waiting=5, paused=False, unsettled=0, token="signed"
+            **dict(halt=halt, waiting=5, paused=False, unsettled=0, token="signed")
+            | more_facts
         )
         problem = SimpleNamespace(
             kind="sender_halted", names="Mail senders", subjects=("a", "b"), at=NOW
@@ -4429,3 +4430,13 @@ def test_a_halt_for_refused_emails_says_so_where_it_is_cleared():
     assert "Nothing is resent, and failed emails stay failed until" in offer
     assert "The email provider refused the email before it was sent" in preview
     assert "Ask the server operator" in problem
+    # What waits then goes out by itself, and how to hold it: each said once, and
+    # only while something waits and mail isn't paused (#4372).
+    goes = "Waiting email that still applies goes out by itself once sending works."
+    hold = "To hold it, pause mail first."
+    assert f"5 emails are waiting to be sent. {goes} {hold}</li>" in preview
+    _, preview, _ = words(refusal_halt_id(3, "550 5.7.1"))
+    assert goes not in preview and f"waiting to be sent. {hold}</li>" in preview
+    for quiet in ({"paused": True}, {"waiting": 0}):
+        _, preview, _ = words(uuid4(), **quiet)
+        assert goes not in preview and hold not in preview

@@ -411,6 +411,32 @@ SIGNATURE = "p.proname||'('||oidvectortypes(p.proargtypes)||')'"
 # The sequence privileges the backup login must not hold. Its
 # pg_read_all_data membership gives SELECT on every sequence by design.
 BACKUP_SEQUENCES = "USAGE,UPDATE"
+# Those that no other login may hold.
+SEQUENCES = "USAGE,SELECT,UPDATE"
+
+
+def temporary_authority(role):
+    """SQL boolean: the login may create temporary objects, which none may.
+
+    ``role`` is a SQL expression, as in ``excess_authority_checks``.
+    ``database-roles`` takes the right from PUBLIC and gives it to no login.
+    """
+    return f"has_database_privilege({role},current_database(),'TEMP')"
+
+
+def functions_held(role, functions):
+    """SQL count: how many of the public definer ``functions`` a login may EXECUTE.
+
+    ``role`` and ``functions`` are SQL expressions as in
+    ``excess_authority_checks``, which finds what is held beyond them. One
+    definition serves admission and the upgrade check (#4345).
+    """
+    return (
+        "(SELECT count(*) FROM pg_proc p JOIN pg_namespace n "
+        "ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef "
+        f"AND {SIGNATURE}=ANY({functions}) "
+        f"AND has_function_privilege({role},p.oid,'EXECUTE'))"
+    )
 
 
 def excess_authority_checks(role, functions, sequences):

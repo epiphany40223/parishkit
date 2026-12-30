@@ -73,7 +73,7 @@ from parishkit.stewardship.workflows.models import (
 from .baselines import _pin_admission
 from .census import FAMILY_FIELDS
 from .comparison import ValueKind, value_key
-from .home_address import address_key, mailing_answers, mailing_primary
+from .home_address import answer_key, mailing_answers, mailing_primary
 from .inputs import (
     MEMBER_FIELDS,
     MemberSourceUnavailable,
@@ -415,10 +415,11 @@ def census_source(row, corpus):
     return current if current.available else None
 
 
-def _same(field, kind):
+def _same(field, kind, answered, carried):
     """The comparison of two ``KnownValue``s of one census field.
 
-    A home address compares by ``home_address.address_key``; a New Member's value is
+    A home address compares by ``home_address.answer_key`` of the change's old
+    value (``answered``) and its ``carried`` one (#4361); a New Member's value is
     whether the Member is listed, so plain equality; every other field by
     the census compare rules.
     """
@@ -426,12 +427,13 @@ def _same(field, kind):
         return lambda left, right: left == right
     if field != "home_address":
         return _census_same(kind)
+    key = answer_key(answered, carried)
 
     def same(left, right):
         """Equal when both are unavailable, or both read with one key."""
         if left.available != right.available:
             return False
-        return not left.available or address_key(left.value) == address_key(right.value)
+        return not left.available or key(left.value) == key(right.value)
 
     return same
 
@@ -470,7 +472,8 @@ def _mailing_primary(row, current):
     """Whether ParishSoft's primary address is evidently the mailing block,
     so that the home address has no evidence and gets no check (#1749)."""
     carried = row.admin_value if row.admin_value_set else row.submitted_value
-    return mailing_primary(current.value, carried, row.mailing_answer)
+    baseline = KnownValue(row.baseline_available, row.baseline_value)
+    return mailing_primary(current.value, baseline, carried, row.mailing_answer)
 
 
 def _census_checks(snapshot, corpus, campaign_id, full, start):
@@ -561,7 +564,7 @@ def _census_checks(snapshot, corpus, campaign_id, full, start):
             # A New Member's value is whether the data lists them: wanted
             # listed, answered against not listed (#1749).
             carried, answered = True, KnownValue(True, False)
-        same = _same(row.field, kind)
+        same = _same(row.field, kind, answered, carried)
         # The value recorded at the mark: ParishSoft's at a mark made again
         # (#1737), else the change's own, which the first mark froze. One
         # ParishSoft could not report then is no evidence the entry went

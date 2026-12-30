@@ -33,8 +33,9 @@ item's rows in order and words each from the state before and after it
 (``word``), in the review pipeline's words. A pledge or Limitations row
 records the step's own decision, so its word is that decision
 (``state_after``). A line never carries a value (the Member tabs show the
-values), except a pledge Edit's Reviewer's value, which only a reader of
-Pledges sees; and only a Back to review line carries its note, to a reader
+values), except a pledge Edit's Reviewer's value and the Family's answer it
+replaced (#4374), which only a reader of Pledges sees; and only a Back to
+review line carries its note, to a reader
 who may open that stream's work page, where the same note is on the item's
 row (``note_visible``, #1893): notes can hold personal detail, so every
 other line shows none.
@@ -75,6 +76,7 @@ from .census_changes import TURNED_DOWN_ENTERED, WITHDRAWN_ENTERED, field_label
 from .financial import (
     FREQUENCY_LABELS,
     UNAVAILABLE_SHARE,
+    answer_text,
     in_offered_order,
     share_cell,
     share_text,
@@ -123,6 +125,9 @@ SHARE_SHORTS = "share_shorts"
 # reviewed-form response (``reviewed_view``) never carries a decision, so
 # its new change with the same answer (one answered again over the value
 # the form showed for it) starts from no decision (#2028).
+#
+# A pledge row's ``seed_value`` is the Family's answer it was decided on
+# (``stewardship_pledge_answer_v1``'s object), for an Edit's line (#4374).
 #
 # A Limitations ``accepted`` row is either an Accept at To review or the
 # undo of a Handled answer (#1840), which records Accepted again; ``d``
@@ -227,7 +232,7 @@ WITH subs AS (
     SELECT 'pledge', g.family_id::text, g.sequence, g.created_at, g.actor_id,
         g.submission_id, NULL, NULL, g.reviewed_shares::text, g.action, g.decision,
         g.reviewed_annual_pledge::text, g.reviewed_frequency,
-        NULL, NULL, NULL, g.note, NULL
+        NULL, NULL, g.answer::text, g.note, NULL
     FROM subs JOIN stewardship_pledge_review g ON g.submission_id=subs.id
     UNION ALL
     SELECT 'limitation', l.kind || ':' || l.member_key, l.expected_version,
@@ -626,7 +631,8 @@ def item_words(row, names):
     (#2177). A census change
     names its field and Member (or the Family); a Ministry request its join
     or leave, Ministry and Member, plus a decided request's outcome; a
-    pledge only itself, plus an Edit's Reviewer's value (``pledge_words``);
+    pledge only itself, plus an Edit's Reviewer's value and the answer it
+    replaced (``pledge_words``);
     a Limitations answer the answer and its Member (or the Family).
     """
     stream = row["stream"]
@@ -695,8 +701,22 @@ def with_markup(text, html):
     return detail
 
 
+def replaced_shares(row):
+    """The Family's share methods a pledge Edit replaced or cleared, as stored.
+
+    An Edit replaces them when it stores its own (``subject``, #2177), and one
+    to $0.00 clears them; any other leaves them in force.
+    """
+    if row["a"] != "edit" or not row.get("seed_value"):
+        return {}
+    if not row.get("subject") and Decimal(row["c"]):
+        return {}
+    return json.loads(row["seed_value"])["shares"]
+
+
 def pledge_words(row, labels=None, shorts=None):
-    """A pledge line's item: "Pledge", and an Edit's Reviewer's value.
+    """A pledge line's item: "Pledge", an Edit's Reviewer's value and, where
+    it differs, the Family's answer the Edit replaced.
 
     The value reads as the Pledges page's Reviewer's value cell does
     (``pledge_review_views.reviewer_value``): the annual pledge, then the
@@ -709,6 +729,11 @@ def pledge_words(row, labels=None, shorts=None):
     (``share_labels_for``), with its Other text, in the configured order.
     The text is always in full labels; ``shorts`` (option id to short label)
     only adds the page's markup (``Detail``, #2198).
+
+    The Family's answer is the one the Edit was made on (``seed_value``),
+    worded as Pledges words it, with its share methods when the Edit replaced
+    them. Once the Family sends the form again with the reviewer's values left
+    in it, this line is the only place that still has that answer (#4374).
     """
     if row["a"] != "edit":
         return str(_("Pledge"))
@@ -716,29 +741,47 @@ def pledge_words(row, labels=None, shorts=None):
     frequency = FREQUENCY_LABELS[row["d"] or "none"]
     words = _("Pledge; Reviewer's value: %(amount)s, %(frequency)s")
     words = str(words % {"amount": amount, "frequency": frequency})
-    if not row.get("subject"):
-        return words
-    labels = labels or {}
-    shorts = shorts or {}
-    chosen = [
+    chosen = _shares(json.loads(row["subject"] or "{}"), labels, shorts)
+    given = _shares(replaced_shares(row), labels, shorts)
+    own = json.loads(row.get("seed_value") or "null")
+    value = (Decimal(row["c"]), row["d"] or "")
+    differs = own and (
+        given or value != (Decimal(own["annual_pledge"] or 0), own["frequency"])
+    )
+
+    def line(plain, named):
+        """The line, its plain words through ``plain`` and shares ``named``."""
+        said = plain(words)
+        if row["subject"]:
+            shares = {"words": said, "shares": named(chosen)}
+            said = str(_("%(words)s; share methods: %(shares)s")) % shares
+        if differs:
+            answer = plain(answer_text(own, []))
+            if given:
+                answer = f"{answer}; {named(given)}"
+            said = str(_("%(words)s (Family's answer: %(answer)s)")) % {
+                "words": said,
+                "answer": answer,
+            }
+        return said
+
+    html = None
+    if any(share["short"] != share["label"] for share in chosen + given):
+        html = mark_safe(line(escape, share_cell))
+    return with_markup(line(str, share_text), html)
+
+
+def _shares(stored, labels, shorts):
+    """Stored share methods (option id to Other text), worded and in order."""
+    labels, shorts = labels or {}, shorts or {}
+    return [
         {
             "label": labels.get(key, UNAVAILABLE_SHARE),
             "short": shorts.get(key) or labels.get(key, UNAVAILABLE_SHARE),
             "text": text,
         }
-        for key, text in in_offered_order(json.loads(row["subject"]), labels)
+        for key, text in in_offered_order(stored, labels)
     ]
-    shares = share_text(chosen)
-    text = str(
-        _("%(words)s; share methods: %(shares)s") % {"words": words, "shares": shares}
-    )
-    html = None
-    if any(share["short"] != share["label"] for share in chosen):
-        html = mark_safe(
-            str(_("%(words)s; share methods: %(shares)s"))
-            % {"words": escape(words), "shares": share_cell(chosen)}
-        )
-    return with_markup(text, html)
 
 
 def share_wording_for(campaign_id):
@@ -932,7 +975,10 @@ def read_reviews(values, reader=None):
         int(row["subject"]) for row in rows if row["stream"].startswith("ministry")
     }
     names = ministry_names(duids) if duids else {}
-    if any(row["stream"] == "pledge" and row["subject"] for row in rows):
+    if any(
+        row["stream"] == "pledge" and (row["subject"] or replaced_shares(row))
+        for row in rows
+    ):
         # An Edit's share methods (#2177) are worded from the campaign's
         # configuration: two more statements, only when a line needs them.
         wording = share_wording_for(values["campaign"])

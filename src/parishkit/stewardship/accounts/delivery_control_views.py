@@ -121,11 +121,13 @@ def _typed(request):
 def _refused(request, service, campaign_id, error, *, code="not_available", **refusal):
     """Draw the page again when a post met another change being applied (#4099),
     a resume or a release met something that has to be done first (#4111, #4122),
-    or the confirmed preview no longer holds (#4296), whose words come from the
-    page as it is drawn. ``code`` is the refusal's closed code.
+    the confirmed preview no longer holds (#4296), or no preview can be made now
+    (#4372), whose words come from the page as it is drawn. ``code`` is the
+    refusal's closed code.
 
     Nothing was done. The page says so (``refusal`` is the context of its words)
-    and its form, if it is still offered, keeps what was typed, but not the
+    and its form, if it is still offered, keeps what was typed (the ticked types
+    only while their decision is offered too), but not the
     preview: the change being applied may be one that a preview does not
     outlive. No page can be drawn while the settings file is ahead of the
     database, so the drawing (never the action) is tried again for at most
@@ -143,11 +145,16 @@ def _refused(request, service, campaign_id, error, *, code="not_available", **re
             )
         # By its action: another Administrator may have paused mail just now,
         # and a reason for pausing is none for resuming.
-        context["typed"] = {str(action).removeprefix("preview_"): typed}
+        action = str(action).removeprefix("preview_")
+        if action == "resolve" and not context["resolution"].get(typed["decision"]):
+            # The list then falls to another decision, such as a cancellation, which
+            # must not take over the ticks made for this one.
+            typed = typed | {"types": []}
+        context["typed"] = {action: typed}
         context.update(refusal)
         if isinstance(error, commands.PreviewOutdated):
             context["outdated"] = commands.outdated_words(
-                context, action, error.numbers
+                context, action, error.numbers, previewing=error.previewing
             )
         response = render(
             request, "stewardship/delivery-control.html", context, status=409

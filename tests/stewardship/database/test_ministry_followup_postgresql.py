@@ -969,6 +969,27 @@ def test_refused_save_resubmits_and_a_stale_refusal_is_a_conflict(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = search(browser, update, refused)
         assert response.status_code == 409 and b"This request changed" in body
+        # What A typed comes back to copy, from either way to a conflict, and
+        # is not cached (#4359); B's is not on it.
+        stale = {
+            "state": "in_progress",
+            "notes": "A's <b>notes",
+            "contact_channel": "phone",
+            "contact_date": "2026-01-02",
+            "contact_time": "10:00",
+            "contact_zone": "UTC",
+            "contact_notes": "No answer",
+        }
+        for sent, shown in (
+            (refused, [b"A&#x27;s notes"]),
+            (refused | stale, [b"A&#x27;s &lt;b&gt;notes", b"No answer"]),
+            (refused | {"notes": " "}, []),
+        ):
+            response, body = search(browser, update, sent)
+            assert response.status_code == 409
+            assert "no-store" in response["Cache-Control"]
+            assert re.findall(rb" readonly>\n([^<]*)</textarea>", body) == shown
+            assert b"B&#x27;s notes" not in body
     assert [row.notes for row in MinistryWorkflowRevision.objects.all()] == [
         "B's notes"
     ]
@@ -1688,6 +1709,9 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
         _, body = search(browser, route, {"stage": "all"})
         assert str(join.pk).encode() not in body and option not in body
         assert b"Nothing to review yet." in body
+        # With a search, the filters are to blame (#4378).
+        _, body = search(browser, route, {"stage": "all", "search": "Nobody"})
+        assert b"Nothing matches these filters. Search for one name only" in body
         crafted = search(browser, route, {"members": "gone"})[0]
         assert crafted.status_code == 400
         assert get(browser, detail)[0].status_code == 403

@@ -359,7 +359,7 @@ def test_administrator_page_shows_summary_and_timeline():
     assert "<title>" not in page or "Adams" not in page.split("</title>")[0]
     # The heading names the Family alone, above the hub's tabs (#1678); the
     # old page name is gone (#1570).
-    assert "<h1>Adams, Ann</h1>" in page
+    assert '<h1><span translate="no">Adams, Ann</span></h1>' in page
     assert "Family timeline" not in page
     # The header strip's Last portal action: the newest submission. On the
     # converted page (#2761) the strip's two lines are the heading's data
@@ -372,6 +372,14 @@ def test_administrator_page_shows_summary_and_timeline():
     assert "Registration date" not in page
     dated = render(TIMELINE, identity=replace(IDENTITY, registered=date(2001, 5, 6)))
     assert "Envelope number 101 · Registration date May 6, 2001 · Last portal" in dated
+    # The street leads the line, so the page with the code tells two Families of
+    # one name apart (#4378).
+    housed = render(TIMELINE, identity=replace(IDENTITY, street="9 <Elm> St"))
+    assert (
+        '<p class="data-line"><span class="family-street" translate="no">'
+        "9 &lt;Elm&gt; St</span> · Family DUID 1234 · "
+    ) in housed
+    assert "family-street" not in page
     strip = page.split('<p class="data-line">')[1].split("</p>")[0]
     assert "</time><br>" in strip and " · Counted at <time " in strip.split("<br>")[1]
     # One shared table region: the filter bar and the When heading both
@@ -1069,3 +1077,42 @@ def test_what_happened_keeps_its_words_whole_on_both_timelines():
     page = render(TIMELINE)
     assert '<table class="table timeline-table">' in page
     assert '<th scope="col" class="timeline-what">What happened</th>' in page
+
+
+def test_the_street_comes_from_the_loads_own_address_record(monkeypatch):
+    """A load keeps a Family's address in a record of its own (#4378); without
+    ``address`` it isn't read at all."""
+    from parishkit.stewardship.reports import timeline_views
+    from parishkit.stewardship.responses.source_inputs import primary_addresses
+    from parishkit.stewardship.source.corpus import normalize_core
+
+    from .source_samples import source
+
+    corpus = normalize_core(source(), as_of=date(2026, 9, 1))
+    reads = []
+
+    def addresses(snapshot, duids):
+        reads.append((snapshot, duids))
+        return primary_addresses(snapshot, duids, corpus)
+
+    monkeypatch.setattr(
+        timeline_views.SourceCurrent,
+        "objects",
+        SimpleNamespace(
+            values_list=lambda *names, **options: SimpleNamespace(first=lambda: "snap")
+        ),
+    )
+    monkeypatch.setattr(timeline_views, "snapshot_family_facts", lambda *given: {})
+    monkeypatch.setattr(timeline_views, "primary_addresses", addresses)
+
+    def street(duid, **options):
+        family = SimpleNamespace(
+            family_duid=duid, email_deliverable=True, deliverability_reason=""
+        )
+        return timeline_views.read_identity(family, codes=False, **options).street
+
+    assert street(1) == "" and reads == []
+    assert street(1, address=True) == "1 Example Street"
+    assert reads == [("snap", [1])]
+    # A Family without an address record.
+    assert street(999, address=True) == ""

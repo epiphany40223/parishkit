@@ -954,7 +954,31 @@ def test_the_workgroup_confirms_in_the_dialog():
         "stewardship/reminder-workgroup-review.html",
         {"review": {"clears": True, "preview": "signed"}},
     )
-    assert "gets the Reminders again" in cleared
+    assert "gets the later Reminders again" in cleared
+    # Correcting a wrong name makes up for no Reminder (#4372).
+    assert "A Reminder already skipped is not sent later." in cleared
+
+
+@pytest.mark.parametrize(
+    ("found", "families", "said"),
+    [
+        (True, [1, 2], " It found 2 Families in it."),
+        (True, [1], " It found 1 Family in it."),
+        (True, [], " It found 0 Families in it."),
+        # The Families are then those kept from the name before.
+        (False, [1, 2], ""),
+    ],
+)
+def test_the_workgroup_review_says_how_many_families_it_holds(found, families, said):
+    """When the newest refresh knows, a wrong name shows before Apply (#4372)."""
+    html = render_to_string(
+        "stewardship/reminder-workgroup-review.html",
+        {
+            "review": {"clears": False, "after": "Staff", "preview": "signed"},
+            "recorded": {"name": "Staff", "found": found, "family_duids": families},
+        },
+    )
+    assert f"get no Reminder emails.{said}</p>" in html
 
 
 @pytest.mark.parametrize(

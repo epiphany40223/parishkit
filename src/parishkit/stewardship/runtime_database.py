@@ -551,14 +551,14 @@ def admit_offline_database(
 
 def require_no_temporary_authority(database=None):
     """Operational roles cannot create temp objects that shadow legacy SQL names."""
+    from .database_provisioning import temporary_authority
+
     if database is None:
         from django.db import connection
 
         database = connection
     with database.cursor() as cursor:
-        cursor.execute(
-            "SELECT has_database_privilege(current_user,current_database(),'TEMP')"
-        )
+        cursor.execute("SELECT " + temporary_authority("current_user"))
         if cursor.fetchone() != (False,):
             raise ConfigError(
                 "Runtime database temporary-object authority is forbidden."

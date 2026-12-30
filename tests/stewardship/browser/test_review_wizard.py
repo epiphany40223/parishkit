@@ -610,7 +610,9 @@ def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_or
     row = section.get_by_role("table", name="Changed fields").get_by_role(
         "row", name="Home address"
     )
-    accept = row.get_by_role("button", name="Accept Home address for Family")
+    accept = row.get_by_role(
+        "button", name="Accept Home address for Sample (Family DUID 7001)"
+    )
     has_attribute(accept, "aria-pressed", "false")
     words = row.locator(".decision-buttons .decision-word").all_inner_texts()
     assert words[:3] == ["Accept", "Edit", "Ignore"], words
@@ -618,7 +620,7 @@ def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_or
     accept.click()
     dialog = page.locator("#review-family-census-decide-dialog")
     visible(dialog)
-    has_text(dialog.locator("h2"), "Accept Home address for Family?")
+    has_text(dialog.locator("h2"), "Accept Home address for Sample (Family DUID 7001)?")
     dialog.get_by_role("button", name="Record").click()
     hidden(dialog)
     row = section.get_by_role("table", name="Changed fields").get_by_role(

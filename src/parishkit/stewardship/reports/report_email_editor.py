@@ -39,7 +39,10 @@ from parishkit.stewardship.accounts import schedule_local
 from parishkit.stewardship.accounts.content_editor import editor_tools
 from parishkit.stewardship.accounts.content_forms import GENERATE_LABEL
 from parishkit.stewardship.accounts.content_refusals import placeholder_problems
-from parishkit.stewardship.accounts.policy_schema import normalized_email
+from parishkit.stewardship.accounts.policy_schema import (
+    normalized_email,
+    without_invisible,
+)
 from parishkit.stewardship.campaigns.intervals import resolve_local
 from parishkit.stewardship.campaigns.report_values import (
     ADDRESS_LIMIT,
@@ -261,17 +264,18 @@ def chip_label(value, choices):
     return str(_("A removed user"))
 
 
-def parse_recipients(posted, users):
+def parse_recipients(posted, users, saved=None):
     """The stored recipient entries of the posted ``recipient`` fields.
 
     Each field is ``KIND:VALUE``, read into ``{KIND: VALUE}`` and checked
-    by ``recipient_entries``. Raises a coded ``ValidationError``.
+    by ``recipient_entries`` (``saved`` as there). Raises a coded
+    ``ValidationError``.
     """
     entries = []
     for value in posted:
         kind, _sep, rest = value.partition(":")
         entries.append({kind: rest})
-    return recipient_entries(entries, users)
+    return recipient_entries(entries, users, saved)
 
 
 UNKNOWN_RECIPIENT = _(
@@ -296,7 +300,7 @@ def leader_addresses(users):
     )
 
 
-def recipient_entries(entries, users):
+def recipient_entries(entries, users, saved=None):
     """Check a report's recipient entries against the portal ``users`` now.
 
     The one recipient check of the page and the campaign wizard's suggested
@@ -305,10 +309,14 @@ def recipient_entries(entries, users):
     one valid address, stored in lower case. An address that is a current
     user's own (compared without regard to letter case) is that user's
     entry, so the user's role and removal still apply to it (a Ministry
-    leader's address is refused, as their entry is). Returns the
+    leader's address is refused, as their entry is). Invisible format
+    characters are taken out of an address (#4367), except of one that the
+    report has already (``saved``, its saved values; None for a new one):
+    that stands as it is, so an untouched list is no change. Returns the
     stored entries; raises a coded ``ValidationError`` naming the first
     problem. ``users`` are every portal user (``portal_users``).
     """
+    stored = (saved or {}).get("recipients", [])
     eligible = {user["id"] for user in users if user["role"] in ROLE_NAMES}
     owners = {
         normalized_email(user["email"]): user["id"] for user in users if user["email"]
@@ -323,6 +331,8 @@ def recipient_entries(entries, users):
         elif kind == "user" and rest in eligible:
             entry = {"user": rest}
         elif kind == "address":
+            if {"address": rest} not in stored:
+                rest = without_invisible(rest).strip()
             try:
                 forms.EmailField().clean(rest)
             except ValidationError:
@@ -669,7 +679,9 @@ class EditorForm(AdminForm):
         refused = bool(self.errors)
         name = " ".join((data.get("name") or "").split())
         try:
-            recipients = parse_recipients(self.data.getlist("recipient"), self.users)
+            recipients = parse_recipients(
+                self.data.getlist("recipient"), self.users, self.saved
+            )
         except ValidationError as error:
             self.add_error("recipient", error)
             recipients = None
@@ -955,7 +967,7 @@ def value_problems(values, *, saved, others, users, campaign, now, sent):
     """
     problems = []
     try:
-        values["recipients"] = recipient_entries(values.get("recipients"), users)
+        values["recipients"] = recipient_entries(values.get("recipients"), users, saved)
     except ValidationError as error:
         problems.append(("recipient", error))
     refused = refused_parts(values)

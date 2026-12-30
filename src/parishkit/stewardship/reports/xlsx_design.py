@@ -70,6 +70,9 @@ CELL_CHARACTERS = 32_767
 # What a cell begins with when no row is tall enough for its text (#4340).
 # "May": lines are counted generously, and LibreOffice has no tallest row.
 LONG_TEXT = "The end of this long text may not show here. Read all of it in the {}."
+# The files that it names, where a report has both: the site makes no PDF of a
+# very long list (#4343).
+PDF_OR_CSV = "PDF or the CSV"
 # The author every workbook's document properties name. It is the software,
 # not the parish or a person: the same in every deployment, and true of a
 # file whose request may have come from any Admin user.
@@ -188,7 +191,7 @@ def style_table(
     widths=None,
     freeze_first_column=False,
     title=None,
-    whole_in="PDF",
+    whole_in=PDF_OR_CSV,
 ):
     """Style one table whose headings are in ``header_row``; data below it.
 
@@ -385,7 +388,7 @@ def table_workbook(
     freeze_first_column=False,
     information=None,
     created=None,
-    whole_in="PDF",
+    whole_in=PDF_OR_CSV,
 ):
     """One styled sheet of ``headings`` over ``rows``, as XLSX bytes.
 

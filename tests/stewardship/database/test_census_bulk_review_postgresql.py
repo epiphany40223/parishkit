@@ -120,7 +120,7 @@ def test_bulk_review_is_all_or_none(response_service):
     review(harness, admin, second, "approved")
     with pytest.raises(BulkStale) as stale:
         bulk(harness, admin, names, "ignored")
-    assert stale.value.proposal_id == second.pk
+    assert (stale.value.stale, stale.value.marked) == ([second.pk], [])
     # The second is approved now: approving both cannot apply to it.
     with pytest.raises(ValueError):
         bulk(harness, admin, [first, fresh(second)], "approved")

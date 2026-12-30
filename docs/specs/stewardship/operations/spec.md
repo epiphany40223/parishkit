@@ -1582,12 +1582,21 @@ that every runtime login's admission refuses (see **Grant admission**
 above), and the backup login's definer, sequence and `CREATE` authority
 that its backup admission refuses, so an upgrade onto a drifted catalog
 stops before its services would all refuse to start or its next backup
-would fail. It also answers false on `CREATE` on an application schema or
-the database for any runtime login, and on any operator outside `pg_catalog`
+would fail. For every other runtime login it compares the right to run
+definer functions, in both directions, and refuses a sequence privilege and
+`CREATE`, with the SQL of that login's own admission. Only a missing function
+of an offline login is judged differently: its admission tolerates one, the
+check does not. Functions that run with the caller's rights add nothing and
+are not compared. `TEMP` on the database is refused for every runtime login,
+the backup login too. So a rollback to a release that would refuse to start
+over such a right is refused before anything stops
+([#4345](https://github.com/epiphany40223/parishkit/issues/4345)). The release
+that is asked judges by its own check, so this does not help a rollback to a
+release from before it. The check also answers false on any operator outside `pg_catalog`
 other than the `pg_trgm` extension's own (#2166), so a release with no
-schema change stops on either; a schema-change upgrade runs the commands
+schema change stops on any of these; a schema-change upgrade runs the commands
 anyway, and then only each runtime login's admission (which refuses
-`CREATE`, not operators) stands guard. The migration login has no runtime admission, so the
+those rights, not operators) stands guard. The migration login has no runtime admission, so the
 `database-roles` and `database-grants` commands' role check and the
 migration profile's own identity check refuse the same drift for it (#389).
 In those checks and in the upgrade check, the migration login owns the

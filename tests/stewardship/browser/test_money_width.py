@@ -27,7 +27,7 @@ PAGES = [
     # The review wizard's pledge page draws the same pledge table.
     ("/review-wizard-pledge-wide", "$99,999.99", 3),
     # The Timeline's Details column, on a pledge review line.
-    ("/timeline-wide", "$99,999.99", 1),
+    ("/timeline-wide", "$99,999.99", 2),
     # Pledges: Family's answer, Reviewer's value and ParishSoft's amount.
     ("/pledges-wide", "$99,999.99", 3),
     # Financial stewardship: Annual pledge and ParishSoft's two stacked sums,
