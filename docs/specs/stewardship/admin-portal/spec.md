@@ -12683,9 +12683,15 @@ fields:
 
 - **Email**, required on New: one address, trimmed and lowercased, which must
   be a valid address and not already a user's. The page checks both as the
-  Administrator leaves the field. On Edit it is read-only, because changing
-  the address is Delete and then New. When a recorded Google identity with
-  that address is disabled, one line under it says so.
+  Administrator leaves the field. Invisible format characters (Unicode
+  category Cf), such as a zero-width space pasted from a web page, are taken
+  out first, by the page and by the server
+  ([#4330](https://github.com/epiphany40223/parishkit/issues/4330)). An
+  address stored with one before that stays as it is: its user can be edited
+  and deleted, and the clean address can be added beside it. On Edit it is
+  read-only, because changing the address is Delete and then New. When a
+  recorded Google identity with that address is disabled, one line under it
+  says so.
 - **Name**, required: plain text, at most 200 characters, trimmed. Its
   default from ParishSoft is described below.
 - **Role**: three radio buttons, Ministry leader, Staff and Administrator,

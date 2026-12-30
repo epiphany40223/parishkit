@@ -122,6 +122,19 @@
       unfill();
     }
   };
+  // Take invisible format characters (a zero-width space copied from a web
+  // page) out of the address as it is entered, as the server does, so the
+  // live check never refuses an address for something nobody can see
+  // (#4330). The second event has the checks read the cleaned value.
+  email.addEventListener("input", () => {
+    const clean = email.value.replace(/\p{Cf}/gu, "");
+    if (clean === email.value) return;
+    email.value = clean;
+    // WebKit fires no "change" for a value a script set, so look it up as
+    // the field is left; lookUp skips an address already asked for.
+    email.addEventListener("blur", lookUp, {once: true});
+    email.dispatchEvent(new Event("input", {bubbles: true}));
+  });
   email.addEventListener("change", lookUp);
   // A page shown again (back and forward) looks the shown address up again.
   window.addEventListener("pageshow", () => {

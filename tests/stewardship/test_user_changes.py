@@ -342,6 +342,39 @@ def test_a_default_name_is_used_only_when_none_is_given():
     ] == ("name_required", "name")
 
 
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "ann@exam\u200bple.org",
+        "a\u200bnn@example.org",
+        "\ufeff ann@example.org\u200b",
+        "ann@example\u00ad.org\u2060",
+    ],
+)
+def test_new_users_email_loses_invisible_characters(typed):
+    """A pasted zero-width character isn't kept or refused (#4330)."""
+    from parishkit.stewardship.accounts.user_views import UserForm, _entries
+
+    form = UserForm({"email": typed, "name": "Doe, Ann", "role": "staff"})
+    assert form.is_valid()
+    (change,), _patch = plan_changes(RECORDS, _entries(form, None))
+    assert change.email == "ann@example.org"
+
+
+def test_an_address_stored_with_an_invisible_character_can_be_removed():
+    """Its user can be edited or deleted, and the clean address added (#4330)."""
+    odd = user("ann@exam\u200bple.org", "staff", "Doe, Ann")
+    records = [*RECORDS, odd]
+    (gone,), _patch = plan_changes(records, [{"id": odd["id"], "delete": True}])
+    assert gone.operation == "remove" and gone.email == odd["values"]["email"]
+    (edited,), _patch = plan_changes(records, [{"id": odd["id"], "name": "Doe, A."}])
+    assert edited.after["name"] == "Doe, A."
+    (added,), _patch = plan_changes(
+        records, [{"email": "ann@example.org", "name": "Doe, Ann", "role": "staff"}]
+    )
+    assert added.email == "ann@example.org"
+
+
 def test_documents_are_bounded():
     """An empty, oversized or malformed change document is refused."""
     assert refused([])[0] == "invalid"

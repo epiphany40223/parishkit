@@ -120,6 +120,7 @@ from .user_changes import (
     pledges_shown,
     refuse_own_demotion,
     saved_users,
+    without_invisible,
 )
 from .user_meanwhile import added, changed, meanwhile, missing, since
 from .user_reads import USER_SORTING, applied_users, policy_identities, user_list
@@ -266,6 +267,10 @@ class UserForm(AdminForm):
         super().__init__(*args, **kwargs)
         if not new:
             del self.fields["email"]
+
+    def clean_email(self):
+        """The typed address without invisible characters (#4330)."""
+        return without_invisible(self.cleaned_data["email"])
 
 
 def _users(service):
@@ -1057,7 +1062,7 @@ def user_name_suggestions(request):
             raise unexpected_fields(request.POST, request.FILES, allowed=allowed)
         error, names = None, []
         try:
-            email = clean_email(request.POST["email"])
+            email = clean_email(without_invisible(request.POST["email"]))
         except UserRefused as refused:
             error = refused.message
         if error is None:
