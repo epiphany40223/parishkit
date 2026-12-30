@@ -14,7 +14,7 @@ import pytest
 from .log_components import LIVE
 from .test_in_place import MARK, MARKED, VIEWPORT, count_requests, scroll_below
 from .test_system_logs import TABLE_TOP, posted
-from .waits import eventually, has_count, has_text, visible
+from .waits import eventually, has_count, has_text, painted, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -28,6 +28,10 @@ ON_SCREEN = """() => {
 }"""
 # How far below the viewport's top the element with an id sits.
 TOP = "(id) => document.getElementById(id).getBoundingClientRect().top"
+PARAGRAPH = "(selector) => document.querySelector(selector).getBoundingClientRect().top"
+# Low enough that the filtered page, with one entry, can still scroll as far
+# as it takes to keep the button in its place.
+LOW = {"width": 1280, "height": 400}
 # What each filtered answer's navigator says, read after the message.
 COUNT = "Showing 1–1 of 1"
 DEBUG = UUID(int=100)
@@ -70,6 +74,16 @@ def fixture_filters(page, origin, fixture):
     )
 
 
+def stays_in_place(page, id, before):
+    """Assert that the button ``id`` is still ``before`` px below the
+    viewport's top, now and once the browser could have scrolled by itself:
+    WebKit's scroll anchoring did about 50 ms after the swap (#4291)."""
+    assert same_place(page.evaluate(TOP, id), before, tolerance=2)
+    page.wait_for_timeout(300)
+    painted(page)
+    assert same_place(page.evaluate(TOP, id), before, tolerance=2)
+
+
 @pytest.mark.parametrize(
     "name, fixture, sent, message, address",
     [
@@ -93,12 +107,13 @@ def test_cross_link_filters_in_place(
     page, component_origin, name, fixture, sent, message, address
 ):
     """A cross-link sends its filter once in a POST body and swaps the list
-    in place: no reload, the reader's place kept, the address showing only
-    the filters a link may carry (#536, never the identifier), focus on the
-    same entry's button in the filtered list, the message and the new count
-    announced. The filter form then shows the filters applied, "Filter by
-    identifier" opened, so the next Apply keeps them."""
-    page.set_viewport_size(VIEWPORT)
+    in place: no reload, the address showing only the filters a link may
+    carry (#536, never the identifier), focus on the same entry's button in
+    the filtered list, the message and the new count announced. The filter
+    form then shows the filters applied, "Filter by identifier" opened, so
+    the next Apply keeps them. That opens above the list, yet the button
+    stays under the pointer (UI-R-011, #4291)."""
+    page.set_viewport_size(LOW)
     page.goto(component_origin + LIVE)
     page.evaluate(MARK)
     button = f"#log-audit-{AUDIT}-{name}"
@@ -111,15 +126,7 @@ def test_cross_link_filters_in_place(
     assert posted(request.value) == sent
     visible(page.locator("#table").get_by_text(COUNT).first)
     assert page.evaluate(MARKED) == "kept"
-    # The opened "Filter by identifier" adds about 242 px above the list, and
-    # the entry that stood above this one (about 189 px) is filtered away, so
-    # on this page the button ends about 54 px lower. The 80 px allow for what
-    # the page does today; they are no design. The focused button is on screen.
-    # Not the scroll offset: about 50 ms after the swap WebKit scrolls down by
-    # itself (scroll anchoring) to bring the button back towards its place,
-    # and a check of the offset passed or failed by when it was read (#4235).
-    assert page.evaluate("window.scrollY") > 0
-    assert -1 <= page.evaluate(TOP, button[1:]) - before <= 80
+    stays_in_place(page, button[1:], before)
     assert page.evaluate(ON_SCREEN)
     assert page.evaluate("document.activeElement.id") == button[1:]
     has_text(page.get_by_role("status").filter(has_text=message), f"{message} {COUNT}")
@@ -141,6 +148,53 @@ def test_cross_link_filters_in_place(
     fields = posted(answer.value.request)
     for key, value in sent.items():
         assert fields[key] == value
+
+
+def test_a_cross_link_holds_its_place_when_entries_above_it_go(page, component_origin):
+    """Three entries above the pressed button are filtered away, more than
+    "Filter by identifier" adds, so the page scrolls up and the button stays
+    under the pointer, focused (UI-R-011, #4291)."""
+    page.set_viewport_size(LOW)
+    page.goto(component_origin + LIVE)
+    page.evaluate(MARK)
+    button = f"log-audit-{UUID(int=310)}-actor"
+    offset = scroll_below(page, f"#{button}")
+    before = page.evaluate(TOP, button)
+    answer_with(page, component_origin, "/logs-login-actor")
+    page.locator(f"#{button}").click()
+    visible(page.locator("#table").get_by_text(COUNT).first)
+    assert page.evaluate(MARKED) == "kept"
+    stays_in_place(page, button, before)
+    assert 0 < page.evaluate("window.scrollY") < offset
+    assert page.evaluate("document.activeElement.id") == button
+    assert page.evaluate(ON_SCREEN)
+
+
+@pytest.mark.parametrize("below", [0, 10])
+def test_a_cross_link_holds_its_place_under_a_kept_paragraph(
+    page, component_origin, below
+):
+    """The paragraph between "Filter by identifier" and the list, which no
+    answer redraws, is the first thing in the window, so the browser's scroll
+    anchoring can hold on to it: it moves by all that opens above it. The
+    browser adds no second scroll to the page's own (UI-R-011, #4291)."""
+    page.set_viewport_size(LOW)
+    page.goto(component_origin + LIVE)
+    page.evaluate(MARK)
+    kept = ".log-filter-panel + p.help"
+    offset = scroll_below(page, kept, above=below)
+    painted(page)
+    button = f"log-debug-{DEBUG}-related"
+    before = page.evaluate(TOP, button)
+    top = page.evaluate(PARAGRAPH, kept)
+    assert -1 <= top <= below + 1 and before < LOW["height"] - 40
+    answer_with(page, component_origin, "/logs-first")
+    page.locator(f"#{button}").click()
+    visible(page.locator("#table").get_by_text(COUNT).first)
+    assert page.evaluate(MARKED) == "kept"
+    stays_in_place(page, button, before)
+    assert page.evaluate("window.scrollY") > offset
+    assert page.evaluate("document.activeElement.id") == button
 
 
 def test_cross_link_without_its_entry_focuses_the_list(page, component_origin):
