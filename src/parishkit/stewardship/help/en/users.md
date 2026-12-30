@@ -47,7 +47,8 @@ Ministries, the dialog says so. To add leaders, see
 
 Making someone an Administrator tells every other Administrator. Your own
 user, and the only Administrator, must stay an Administrator. To change an
-address, delete the user and add the new address.
+address, delete the user and add the new address. Then, in each
+[report email](page:report_emails) that named the old user, choose the new one.
 
 Two Administrators can work here at the same time. If somebody else changed the
 same user after you opened the page, a message says so and nothing is changed:
@@ -72,7 +73,9 @@ Google sign-in to make its user type External.
 ## Delete a user {#delete}
 
 A user's Delete icon asks first. The person can no longer sign in, and their
-open sessions end on their next request. You can't delete your own user.
+open sessions end on their next request. You can't delete your own user. A report
+email that names the person no longer goes to them, even if you add the address
+again: choose the new user there.
 
 If a Ministry leader stops leading, end their role in ParishSoft too.
 Otherwise Leaders to add lists them again after you delete them, and

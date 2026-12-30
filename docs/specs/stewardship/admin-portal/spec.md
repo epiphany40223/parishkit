@@ -12811,8 +12811,12 @@ the user to a Member afterwards.
 A row's Delete opens the shared confirmation dialog. It names the user's
 email, Name and role, and says that they can no longer sign in, that their
 open Admin sessions end on their next request, and that the address can be
-added again later as a new user. For a Ministry leader it says in place of
-the last "If they no longer lead a Ministry, end their role in ParishSoft
+added again later as a new user, and "If a report email names this person, it no
+longer goes to them. If you add them again, choose the new user there."
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)), since a report
+email names a user, not an address. Edit user says the same of a changed address.
+For a Ministry leader, whom no report email names, it says in place of
+the last two "If they no longer lead a Ministry, end their role in ParishSoft
 too: otherwise Import all adds them again.", since the
 [import](#parishsoft-ministry-leaders-without-a-user) adds whoever leads
 there and isn't a user
