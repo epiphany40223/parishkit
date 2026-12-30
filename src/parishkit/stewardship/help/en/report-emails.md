@@ -125,8 +125,8 @@ accept is To handle, and one you ignore or mark Handled is left out. A pledge
 a reviewer edited counts at the reviewer's value, as on Financial
 stewardship.
 
-While go-live is in progress, Send now and Send a test to me are refused. Try
-again once it has finished or been stopped.
+While go-live is in progress, Send now and Send a test to me are refused, and
+report emails can't change. Try again once it has finished or been stopped.
 
 **Compared with past campaigns** is left out, because it never counts Testing
 answers.

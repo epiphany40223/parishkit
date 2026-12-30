@@ -30,7 +30,7 @@ category, never a reason within it. The kinds and their callers:
 
 | Kind | Text | Callers |
 | --- | --- | --- |
-| `code` | This Family code cannot be found or used. | Manual code entry, 403 |
+| `code` | This Family code cannot be found or used. | Manual code entry, 403, or 429 when this failure itself reaches a limit ([#4305](https://github.com/epiphany40223/parishkit/issues/4305)) |
 | `link` | This secure Family link cannot be found or used. | `/access/<token>`, 403 |
 | `busy_link` | Many people are signing in at once. Wait a few seconds, then choose Try again. | `/access/<token>`, 429 with a wait of at most 5 seconds ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)) |
 | `wrong_codes` | Too many wrong codes were entered from this network, perhaps by other people. We didn't check your code. Then, under the notice: Wait ten minutes, then try again. If you got an invitation email, try the personal link in it now. | Manual code entry, 429 before the code is read ([#3753](https://github.com/epiphany40223/parishkit/issues/3753)) |
@@ -46,20 +46,20 @@ category, never a reason within it. The kinds and their callers:
 - On the phone, a Family reads out the heading first, and three rows share
   "Sign-in temporarily unavailable". The sentence under it tells them apart:
   "so we couldn't check your code" (or "your link") is an outage. "Please try
-  again later" with the parish's own text below it is a wrong code tried too
-  often; with the line to call the office it is an outage that the sign-in page
-  or the form met.
-- Family `denied()` maps any 429 or 503 to `unavailable`, except the
-  `wrong_codes` its caller names: manual entry's first limiter check, for a
-  network whose wrong-code allowance is spent (#3753), and `unchecked` and
+  again later" with the line to call the office is an outage that the sign-in
+  page or the form met; without that line it is an emailed link refused for
+  longer than a few seconds.
+- Family `denied()` maps any 429 or 503 to `unavailable`, except the kinds its
+  caller names: `wrong_codes`, manual entry's first limiter check, for a
+  network whose wrong-code allowance is spent (#3753); `code`, a refused code
+  that itself reaches either limit (#4305); and `unchecked` and
   `unchecked_link`, which `outage()` chooses for a posted code and an opened
   link (#4293). `unavailable`
-  covers the wrong code that reaches either limit, Open form's hand-off,
+  covers Open form's hand-off,
   and the outage handlers of the opened sign-in page, the portal shell,
   keepalive and presence.
 - The parish's access-denied text asks to check the code, so `denied()` adds
-  it only under a code or link that was looked up: `code`, `link`, and the
-  wrong code that reaches a limit. The page for paused codes, and an outage's
+  it only under `code` and `link`. The page for paused codes, and an outage's
   page that a Family sees, have the fixed line "If it
   keeps happening, call the parish office at +1 (202) 555-0100.", with the
   parish's own number, or without one when it can't be read (#4293). Open
@@ -130,14 +130,16 @@ number on them still reads the configuration.
   and inactive codes each return 403 with one identical code
   page and no session; an unknown link and a link invalidated with its
   rehearsal return 403 with one identical link page; the pair-limit 429 and a
-  repeat 429 render one identical temporary-unavailability page, and a limiter
+  repeat 429 render one identical page with a wrong code's words (#4305), after
+  which the right code still signs in, and a limiter
   outage 503 one identical `unchecked` page for a right and a wrong code, with
   no private diagnostic, while the link that it suggests signs in.
 - PostgreSQL, wrong codes from one network (#3753): once the allowance is
   spent, a right, a wrong and a malformed code get one identical 429 page and
   no session, while the emailed link, and the right code from another
-  network, sign in. Pure: that answer never reads the code, and a wrong code
-  that itself reaches a limit keeps the general words.
+  network, sign in. Pure: that answer never reads the code, and a wrong or a
+  malformed code that itself reaches a limit gets one page, with a wrong code's
+  words (#4305).
 - PostgreSQL, access gates: an invalid setup marker gives `/admin/`, `/`,
   `/family/` and `/access/` the temporary-unavailability text, with
   `Retry-After: 5` on the Family routes.

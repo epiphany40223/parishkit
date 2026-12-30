@@ -127,15 +127,24 @@ the campaign doesn't admit at that moment, and a refused Open form hand-off,
 count toward the allowance too.
 The refusal comes before the code is read, so a right, a wrong and a malformed
 code get the same answer. The sign-in page itself is never refused by this
-limit. Two other refusals for too many attempts keep the "Sign-in
-temporarily unavailable" page: a wrong code that itself reaches a limit (the
-network's, or the one for one code tried over and over), and
-[Open form](../reports/spec.md#open-form)'s hand-off, which shares the
-network's allowance.
+limit. [Open form](../reports/spec.md#open-form)'s hand-off, which shares the
+network's allowance, keeps the "Sign-in temporarily unavailable" page when it is
+refused for too many attempts.
+
+A refused code that itself reaches a limit (the one for one code tried over and
+over, or the network's) gets the words of any refused code, "This Family code
+cannot be found or used", with the parish's text and the retry link, but status
+`429` and `Retry-After`
+([#4305](https://github.com/epiphany40223/parishkit/issues/4305)). Waiting
+doesn't help a wrong code, and the page tells nothing that the tries before it
+didn't. An unknown, a malformed and a right code that the campaign doesn't admit
+at that moment get the same page there. A right code that the campaign admits
+signs in, however often a wrong one was tried, until the network's allowance is
+used up.
 
 The parish's access-denied text asks the Family to check its code, so it
-stands only under a code or link that was looked up and refused, a wrong code
-that itself reaches a limit included
+stands only under a refused code or link, a code that itself reaches a limit
+included
 ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). The page
 for paused codes, and the one for an outage, end instead with "If it keeps
 happening, call the parish office at +1 (202) 555-0100.", with the parish's

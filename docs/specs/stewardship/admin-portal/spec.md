@@ -3396,8 +3396,8 @@ Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
 click starts a fresh review and nothing is saved in between. An editor whose
 form keeps what was typed gives words instead of the link, which would load the page
-again without it: "Nothing was saved, and the page still has anything you entered.
-Go back to it and review the changes again." These are the text editors, New and Edit
+again without it: "Nothing was saved this time, and the page still has anything you
+entered. Go back to it and review the changes again." These are the text editors, New and Edit
 scheduled email, Users and
 [the other editors of typed values](#pages-and-emails)
 ([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), which say that a
@@ -3762,7 +3762,18 @@ directly instead, with Save and continue
 ([guided steps](#create-the-campaign), #1404 PR 4c); Remove this image keeps
 its confirmation there too.
 Artwork is presentation, not structure, so it stays editable while the campaign
-is live. Each Family email's editor (initial, reminder and confirmation) has a
+is live. It can change while going live is under way too, but Confirm Production then
+refuses ([changes while going live](#go-live-page)), and the review of an upload or a
+removal says so before Apply
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)): "Going live is
+under way. If you apply this, Confirm Production refuses until you stop go-live, send
+a new test email and start go-live again. Putting the old image back doesn't help.",
+since an image uploaded again is a new one. Of an upload to a slot that was empty at
+Start it says "until you remove this image again, or stop go-live, …", and of that
+image's removal nothing. Only this slot counts, whatever else changed since Start. A
+plain notice, it blocks nothing.
+
+Each Family email's editor (initial, reminder and confirmation) has a
 "Show the campaign banner at the top of this email" checkbox, on by default.
 
 No-reminders WorkGroup (Campaign navigation, #861) names the one
@@ -3916,9 +3927,23 @@ each page, because Apply closes the dialog and its links:
   arrives.", since an accepted test proves nothing about that address.
 
 The notice never holds Apply: a parish may have to change an address because
-the old mailbox stopped working. A changed From name has no notice, and
+the old mailbox stopped working. A changed From name has no such notice, and
 neither has any change before Go live, which itself needs a key check and an
 accepted test email made with the current addresses.
+
+While going live is under way, though, a changed mailbox, From name, From or
+Reply-to address makes Confirm Production refuse
+([changes while going live](#go-live-page)). The review says so before Apply
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)), in a plain
+notice that is part of the dialog's description and blocks nothing: "Going live is
+under way. If you apply this, Confirm Production refuses until you change this back,
+or stop go-live, send a new test email and start go-live again." It uses Confirm's
+own check, so it is there only for the change that makes it refuse: not when the old
+value is put back, not when it refuses already, and not once a stop was asked for.
+A new Google Workspace key has it too, in its own review and in Finish switching to
+the new key. A key's fingerprint is its file's, so Start's key pasted again puts it
+back; the server doesn't see the key in the review, so it says nothing of a key once
+Confirm refuses already.
 
 Save with a new key pasted (ParishSoft, Google Workspace mail and Slack) is
 a confirmation in the same dialog
@@ -7431,7 +7456,13 @@ Reminder WorkGroup, and an integration's settings and its removal. Their direct
 save in Campaign setup does too. Their words are: "This page changed in another
 tab or session. Nothing was saved. Reloading the page discards anything you typed, so
 copy what you want to keep first. Then reload the page and make your change
-again." The line under a live campaign's end date has little room, and Save stays
+again." Where nothing is typed: "This page changed in another tab or session. Nothing
+was saved this time. Reload the page to see the latest version, then make your change
+again.", and of a review: "This preview is out of date. Nothing was saved this time.
+Review the changes again, then confirm."
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)). "This time", because
+an earlier try whose answer was lost can have worked.
+The line under a live campaign's end date has little room, and Save stays
 unavailable meanwhile, so it says: "This page changed in another tab or session.
 Copy what you typed, then reload the page." A **new key** of an integration is refused after
 any change, a user's too, in the same words: it is sealed, staged and checked in
@@ -9490,6 +9521,28 @@ leaders can be added, changed and removed, and the Ministry leader roles, the
 roles that count as active, the No-reminders WorkGroup and the Parish settings
 changed.
 
+Share options, Dates and mail schedules (with its calendar, New and Edit), Pages
+and emails (with its editors) and every change of a report email are locked. Each
+refuses in one text
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)): "This can't
+change while going live is under way. Nothing was saved. To change it, stop go-live
+on the Go live page first, and wait until it has stopped.", with a link to Go live
+and what that page can change afterwards: "Once you confirm Production, …"
+
+- Share options: "only the short labels can change."
+- Dates and mail schedules: "the schedules and the end date can change again, but
+  not the start date or the time zone."
+- Pages and emails: "the pages and emails can change again, but not the “cannot”
+  boxes or your own questions."
+- Report emails: "report emails can change again."
+
+A Campaign setup step of one of these pages, still open from before Start, says the
+same. A test asked for on a schedule's page or in a report email's editor says what
+every other test says then. The refusal is `not_available` with the reason
+`go_live_running`. Any other campaign work that holds these pages, such as a purge,
+has its own words: the page can't be changed right now, nothing was saved, try again
+later.
+
 The exception is what Start's test email proved: the campaign's other values
 with its images, its mail schedules, its pages and emails, the Google Workspace
 account and key, and the From name, From address and Reply-to address. If any of
@@ -9501,8 +9554,10 @@ changed, you can put them back instead." No test can be sent while going live.
 Prepare and the going-live notice say it as soon as it is so, not only Confirm
 Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
 Putting back works for values only: a text or an image that is saved again is a
-new revision, even with the old content. The SQL confirmation guard asks the
-same.
+new revision, even with the old content. The images and the email account are not
+locked, so their reviews say before Apply that Confirm Production will refuse
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)). The SQL
+confirmation guard asks the same.
 
 Parish settings are not compared, although emails show some of them (name,
 phone, website, giving link, logo): a corrected phone number is no reason to
@@ -12764,8 +12819,12 @@ the user to a Member afterwards.
 A row's Delete opens the shared confirmation dialog. It names the user's
 email, Name and role, and says that they can no longer sign in, that their
 open Admin sessions end on their next request, and that the address can be
-added again later as a new user. For a Ministry leader it says in place of
-the last "If they no longer lead a Ministry, end their role in ParishSoft
+added again later as a new user, and "If a report email names this person, it no
+longer goes to them. If you add them again, choose the new user there."
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)), since a report
+email names a user, not an address. Edit user says the same of a changed address.
+For a Ministry leader, whom no report email names, it says in place of
+the last two "If they no longer lead a Ministry, end their role in ParishSoft
 too: otherwise Import all adds them again.", since the
 [import](#parishsoft-ministry-leaders-without-a-user) adds whoever leads
 there and isn't a user

@@ -68,7 +68,7 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 
-from . import admin_navigation, campaign_wizard
+from . import admin_navigation, campaign_wizard, going_live
 from .admin_editing import (
     confirm,
     direct_key,
@@ -335,6 +335,27 @@ def _check_candidate(service, configuration, patch, actor):
     validate_installation(candidate.candidate.document(), actor_id=actor.identity)
 
 
+def _confirm_notice(configuration, campaign, kind, slot):
+    """What the review says of Confirm Production while going live (#4302).
+
+    None, or the ``how`` of ``components/going-live-notice.html``. Only this slot at
+    Start counts, whatever else changed since: a slot that was empty can be emptied
+    again ("remove"), which is no harm by itself; an image that was there can't come
+    back, since one that is uploaded again is a new image ("kept").
+    """
+    begun = going_live.started(configuration)
+    if begun is None:
+        return None
+    [values] = [
+        row["values"]
+        for row in begun["sections"]["campaigns"]
+        if row["id"] == str(campaign.pk)
+    ]
+    if slot in values.get("artwork", {}).get("images", {}):
+        return "kept"
+    return "remove" if kind == "image" else None
+
+
 def _page(request, service, configuration, campaign, forms_by_slot, *, status=200):
     """Render every slot with its current image and upload form.
 
@@ -449,6 +470,7 @@ def _review(request, service, actor, configuration, campaign, change):
         "asset": asset,
         "label": SLOT_LABELS[slot],
         "preview": preview,
+        "going_live": _confirm_notice(configuration, campaign, kind, slot),
     }
 
 

@@ -22,7 +22,6 @@ from django.urls import reverse
 from django.utils.text import get_text_list
 from django.utils.translation import gettext_lazy as _
 
-from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
@@ -48,6 +47,7 @@ from .configuration_models import AppliedIntegration
 from .content_forms import counts_now, sample_banner, sample_render
 from .content_models import ContentVersion
 from .go_live_configuration import scheduled_family_emails
+from .going_live import under_way
 from .integration_selection import integration_records
 
 TASK_TYPE = "campaign_mail_test"
@@ -172,13 +172,6 @@ def go_live_refusal():
     )
 
 
-def _going_live(campaign_id):
-    """Whether the campaign's go-live gate is closed, as the SQL admission reads it."""
-    return CampaignCredentialState.objects.filter(
-        campaign_id=campaign_id, go_live_gate=True
-    ).exists()
-
-
 def sample_refusal(revision_id):
     """The sample test's refusal while the campaign is a Testing draft (#4168).
 
@@ -270,7 +263,7 @@ def prepare(request, service, campaign_id, revision_id, *, request_key=None, tex
             if not admits_test_mail(runtime.mode, campaign):
                 raise not_open_refusal()
             # Nor does it while go-live runs (#4186).
-            if _going_live(campaign_id):
+            if under_way(campaign_id):
                 raise go_live_refusal()
             raise StaleRecordError("Campaign test preview is not currently available.")
         options = {

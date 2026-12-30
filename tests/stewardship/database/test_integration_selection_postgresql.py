@@ -229,6 +229,30 @@ def test_select_acknowledged_fingerprint_via_real_web_and_config_roles(
     assert CANDIDATE not in page.content and CANDIDATE not in finished.content
 
 
+def test_finishing_says_what_it_does_to_confirm_production(replacement, monkeypatch):
+    """While going live, of the settings that the switch would leave (#4302). Only the
+    Google key counts there; this one stands in for it."""
+    from parishkit.stewardship.accounts import going_live
+
+    value = replacement
+    complete(value)
+    assert b"going-live-notice" not in review(value.browser).content
+
+    def outdates(_configuration, document):
+        """As if Start's key were the one in use."""
+        [record] = [
+            row["values"]
+            for row in document["sections"]["integrations"]
+            if row["values"]["kind"] == "parishsoft"
+        ]
+        return record["credential_fingerprint"] == file_fingerprint(CANDIDATE)
+
+    monkeypatch.setattr(going_live, "outdates", outdates)
+    said = review(value.browser).content
+    assert b'describedby="integration-review-summary going-live-notice"' in said
+    assert b"Confirm Production refuses until you change this back, or stop" in said
+
+
 @pytest.mark.parametrize("cadence_before", [False, True])
 def test_selection_parser_is_bound_to_preview_not_later_cadence(
     replacement, cadence_before

@@ -307,11 +307,15 @@ def gone_response(error):
 
 
 def stale_page():
-    """The standard refusal when a form's version is older than the saved data."""
+    """The standard refusal when a form's version is older than the saved data.
+
+    "This time": the newer data can be this same change, whose answer was lost.
+    """
     return UserFacingStale(
         _("This page changed in another tab or session."),
         fix=_(
-            "Reload the page to see the latest version, then make your change again."
+            "Nothing was saved this time. Reload the page to see the latest version, "
+            "then make your change again."
         ),
         reason="stale_page",
     )
@@ -414,20 +418,21 @@ def expired_preview(link=None):
 
     ``link`` returns the Admin to the page that builds the preview, so one click
     starts a fresh review; nothing is saved by following it. ``OPEN_FORM`` gives
-    words instead.
+    words instead. "This time", as in ``stale_page``: an Apply whose answer was lost
+    can have worked, and the repeat's preview is then too old.
     """
     if link is OPEN_FORM:
         return UserFacingStale(
             _("This preview is out of date."),
             fix=_(
-                "Nothing was saved, and the page still has anything you entered. "
-                "Go back to it and review the changes again."
+                "Nothing was saved this time, and the page still has anything you "
+                "entered. Go back to it and review the changes again."
             ),
             reason="expired_preview",
         )
     return UserFacingStale(
         _("This preview is out of date."),
-        fix=_("Review the changes again, then confirm."),
+        fix=_("Nothing was saved this time. Review the changes again, then confirm."),
         link=link,
         link_label=_("Review the changes again") if link else None,
         reason="expired_preview",

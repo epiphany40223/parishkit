@@ -11,6 +11,12 @@ phase: before
 Theme images are optional, and a new campaign starts with none. Leave a slot
 empty to show no image there. You can change them while the campaign runs.
 
+While going live is under way, leave the images alone. If you change one, [Confirm
+Production](help:go-live#confirm) refuses until you stop go-live, send a new test
+email and start again. Putting the old image back doesn't help, but an image you
+added to an empty slot can be removed again. The review says so before you choose
+Apply.
+
 - The banner shows only at the top of the invitation, reminder and
   confirmation emails. Each email's editor can turn it off. The Family pages
   never show it. A banner with a solid background is safest: dark lettering on
