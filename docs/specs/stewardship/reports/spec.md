@@ -3828,9 +3828,9 @@ a count like the other report downloads. The PDF has a
 [record card](#file-design) for each change, titled by its Family, its times in
 the parish's date format; the CSV gives them in ISO 8601 and the XLSX as native
 dates. A card gives, in this
-order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
-Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
-decision, then the ParishSoft statuses.
+order: Who and Member DUID, What changed, ParishSoft now and Baseline, Family's
+answer and Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the
+latest decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
 the PDF's page frame states: parish, campaign, "ParishSoft data as of" with
 the time of the data that ParishSoft now comes from
@@ -3852,14 +3852,16 @@ changed, ParishSoft now (blank where ParishSoft's value is not known, also on
 a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
-until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
+until a refresh has read ParishSoft since), Baseline ("(blank)" where the page says
+so), Family's answer, Reviewer's value,
 How it reaches ParishSoft, Stage (the page's stage word, with "Not seen in
-ParishSoft" where the page has that flag, then the page's lines: that value's
-note, "ParishSoft already holds this value." and "ParishSoft now matches the
-Family's answer."), Submitted, then Recorded by,
-Recorded at and Note, the latest review or mark
+ParishSoft" where the page has that flag, then every line that the page has under
+the stage, in its words and order), Submitted, then Recorded by,
+Recorded at and Note, the latest review or mark, or the Family's answer that
+reopened the change
 ([#932](https://github.com/epiphany40223/parishkit/issues/932),
-[#528](https://github.com/epiphany40223/parishkit/issues/528)). Until
+[#528](https://github.com/epiphany40223/parishkit/issues/528),
+[#4322](https://github.com/epiphany40223/parishkit/issues/4322)). Until
 [#1683](https://github.com/epiphany40223/parishkit/issues/1683) the Stage and
 Reviewer's value columns were Status (with the words *To do*, *Published*
 and so on) and Edited value; a spreadsheet that reads them by heading needs

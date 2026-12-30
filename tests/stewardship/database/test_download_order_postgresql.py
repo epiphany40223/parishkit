@@ -20,7 +20,12 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.limitations import ANSWERS
+from parishkit.stewardship.reports import census_changes, pledge_review_views
+from parishkit.stewardship.reports.limitations import (
+    ANSWERS,
+    FAMILY_HEADINGS,
+    MEMBER_HEADINGS,
+)
 
 from ..spreadsheet_rows import assert_same_rows
 from ..test_financial_answers import CHECK, OPTIONS
@@ -184,29 +189,36 @@ def old_tab(fields):
 
 def test_census_changes(browser):
     """Over two pages, the change the parish added among its Family's own."""
+    at = census_changes.HEADINGS.index
+    duid, what, answer, edited = map(
+        at, ("Family DUID", "What changed", "Family's answer", "Reviewer's value")
+    )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for sort in ({}, {"sort": "-family"}, {"sort": "what"}, {"sort": "-submitted"}):
             shown, fields = page_rows(browser, "admin:census_changes", sort)
             (table,) = file_rows(browser, "admin:census_changes_export", fields)
             assert len(shown) == len(table) == len(MEMBERS) * len(CHANGED) + 1
             for row, line in zip(shown, table, strict=True):
-                assert family_of(row) == line[2], sort
+                assert family_of(row) == line[duid], sort
                 # What changed, then the parish's value or the Family's.
-                assert line[6] in row and (line[9] or line[8]) in row, sort
+                assert line[what] in row, sort
+                assert (line[edited] or line[answer]) in row, sort
         (old,) = file_rows(browser, "admin:census_changes_export", old_tab(fields))
         response, _ = search(
             browser, reverse("admin:census_changes_export"), fields | {"sort": "id"}
         )
         assert response.status_code == 400
-    assert [int(line[2]) for line in old] == [
-        duid for duid in BY_NAME for _ in range(len(CHANGED) + (duid == 2))
+    assert [int(line[duid]) for line in old] == [
+        family for family in BY_NAME for _ in range(len(CHANGED) + (family == 2))
     ]
-    assert [line[2] for line in old if line[9] == "Widowed"] == ["2"]
+    assert [line[duid] for line in old if line[edited] == "Widowed"] == ["2"]
 
 
 def test_limitations(browser):
     """Each of the file's two tables lists its rows as the page's one table
     does, a Family's two answers together."""
+    of_member = MEMBER_HEADINGS.index("Family DUID")
+    duid, limitation = map(FAMILY_HEADINGS.index, ("Family DUID", "Limitation"))
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for sort in ({}, {"sort": "-family"}, {"sort": "-member_duid"}):
             shown, fields = page_rows(browser, "admin:limitations_report", sort)
@@ -214,21 +226,24 @@ def test_limitations(browser):
             # A Member's answer has words of its own; each row names its Family.
             given = [row for row in shown if ANSWERS["member"] in row]
             others = [row for row in shown if ANSWERS["member"] not in row]
-            assert [family_of(row) for row in given] == [line[4] for line in members]
+            assert [family_of(row) for row in given] == [
+                line[of_member] for line in members
+            ]
             assert len(given) == len(MEMBERS) and len(others) == len(MEMBERS) + 2
             for row, line in zip(others, families, strict=True):
-                assert family_of(row) == line[2] and line[3] in row, sort
+                assert family_of(row) == line[duid] and line[limitation] in row, sort
         _, old = file_rows(browser, "admin:limitations_export", old_tab(fields))
-    assert [int(line[2]) for line in old] == [5, 1, 2, 2, 6, 6]
+    assert [int(line[duid]) for line in old] == [5, 1, 2, 2, 6, 6]
 
 
 def test_pledges(browser):
     """The Families of one name by DUID, whichever way the name sorts."""
+    duid = pledge_review_views.HEADINGS.index("Family DUID")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for sort in ({}, {"sort": "-family"}, {"sort": "-duid"}):
             shown, fields = page_rows(browser, "admin:pledges_to_enter", sort)
             (table,) = file_rows(browser, "admin:pledges_to_enter_export", fields)
             assert len(shown) == len(MEMBERS)
-            assert [family_of(row) for row in shown] == [line[2] for line in table]
+            assert [family_of(row) for row in shown] == [line[duid] for line in table]
         (old,) = file_rows(browser, "admin:pledges_to_enter_export", old_tab(fields))
-    assert [int(line[2]) for line in old] == BY_NAME
+    assert [int(line[duid]) for line in old] == BY_NAME

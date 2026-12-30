@@ -19,7 +19,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.reports.census_changes import export_rows
+from parishkit.stewardship.reports.census_changes import HEADINGS, export_rows
 from parishkit.stewardship.reports.hub_actions import census_subject, census_worklist
 from parishkit.stewardship.reports.hub_census import read_hub_census
 from parishkit.stewardship.reports.response_dashboard import counted_now
@@ -890,17 +890,22 @@ def test_the_downloads_the_hub_and_the_timeline_say_so(response_service, kind, l
     home = Household(response_service).begin(live=live)
     if kind == "new":
         field, value, key = NEW, "Added Example", ("proposed_member", None)
+        entered = f"{ENTERED} ParishSoft Member DUID 77."
         removed_on_an_open_form(home)
     else:
         field, value, key = DECEASED, "Yes", ("member", MEMBER)
+        entered = ENTERED
         home.answer(died())
         home.enter(DECEASED)
         home.answer(here)
     first, back = home.changes(field)
     key = (key[0], back.entity_key)
     lines = export_rows({"rows": list(home.rows().values())}, ZoneInfo("UTC"))
-    assert sorted((line[11], line[7]) for line in lines) == [
-        (f"Entered by hand. {ENTERED}", ""),
+    assert sorted(
+        (line[HEADINGS.index("Stage")], line[HEADINGS.index("ParishSoft now")])
+        for line in lines
+    ) == [
+        (f"Entered by hand. Accepted. {entered}", ""),
         (f"To review. {note(value)}", ""),
     ]
     campaign, family = home.harness.campaign.pk, first.submission.family_id

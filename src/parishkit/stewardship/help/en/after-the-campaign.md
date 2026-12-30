@@ -132,8 +132,8 @@ stage leaves out what a later answer replaced: that is at History. Pledges and
 Limitations have no History, so they show only the latest answer.
 
 - [Census changes](page:census_changes): set **Stage** to **Every stage**, then
-  once more to **History**. What Families changed, a reviewer's value, the
-  decision and its last note.
+  once more to **History**. What Families changed, what ParishSoft had before, a
+  reviewer's value, the decision and its last note.
 - [Ministry requests](page:ministry_report): the same two. Who asked to join or
   leave which Ministry, what was decided, and the notes. It gives each Ministry's
   name; the archive has only a number. If **Members** has any at No longer in

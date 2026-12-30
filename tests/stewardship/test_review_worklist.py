@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from django.utils.translation import gettext_lazy
 
 from parishkit.stewardship.pipeline import Action, Decision, Placement, Stage
 from parishkit.stewardship.web import review_worklist as worklist
@@ -952,6 +953,13 @@ def test_a_withheld_action_is_left_out_of_one_row():
 def test_the_decision_line_words_held_and_failed_items(placement, expected):
     """The line under a row's stage (#1683)."""
     assert worklist.decision_label(placement) == expected
+
+
+def test_a_streams_note_may_be_translated_only_when_shown():
+    """As Additional information's note on a Testing request is."""
+    placement = Placement(Stage.READY_TO_UPDATE, Decision.ACCEPTED)
+    line = worklist.stage_line(placement, note=gettext_lazy("Sent in Testing."))
+    assert line == "Accepted. Sent in Testing."
 
 
 def test_every_icon_tooltip_is_one_phrase_without_a_full_stop():

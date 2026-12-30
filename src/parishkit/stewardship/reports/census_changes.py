@@ -86,10 +86,11 @@ from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell, csv_writer
+from parishkit.stewardship.web.presentation import duid
 from parishkit.stewardship.web.review_worklist import (
     ALREADY_HELD,
     NOT_SEEN,
-    NOW_MATCHES,
+    stage_line,
 )
 
 from . import testing_files
@@ -157,6 +158,19 @@ REOPENED = (
     "Reopened: the Family answered again, so the earlier Accept over"
     " ParishSoft's changed value no longer counts."
 )
+# The line under a row's stage (#1749): why a refresh put an Updated in
+# ParishSoft change back in Conflict, and the Member DUID a New Member's
+# mark named.
+REFRESH_CONFLICT = "ParishSoft no longer holds the update."
+MEMBER_DUID = "ParishSoft Member DUID {}."
+# The lines of an ignored change and of the one the parish added for it (#1710),
+# and of an addition whose field the Family has an open change of too.
+IN_PLACE = "Added in place of an ignored change."
+OVERLAP = (
+    "The Family has an open change of this field too: accepting that one "
+    "withdraws this one."
+)
+IN_ITS_PLACE = "Added in its place: {}"
 # What a Family's answer did to a value entered in ParishSoft (#3281), under the
 # stage of the entered change, and with that value under the stage of the change
 # that takes it back. A change the parish added is the parish's own, so the
@@ -212,7 +226,8 @@ KINDS = ("any", "contact", "moved", "deceased", "new_member")
 # Family, blank unless the data no longer has it: the page's badge beside the
 # name has a column of its own in a file (#1216). Member's ParishSoft status
 # follows Who in the same way, for the badge the page shows beside a Member
-# no longer active and living in the Family (rule 4, #1738; #1752). The
+# no longer active and living in the Family (rule 4, #1738; #1752). Baseline
+# stands before the answer that changes it, as on the page (#4322). The
 # latest Entered in ParishSoft, Ignore or Reopen (#528) follows Submitted, as
 # on the page: who, when and its note.
 HEADINGS = (
@@ -224,6 +239,7 @@ HEADINGS = (
     "Member DUID",
     "What changed",
     "ParishSoft now",
+    "Baseline",
     "Family's answer",
     "Reviewer's value",
     "How it reaches ParishSoft",
@@ -235,10 +251,11 @@ HEADINGS = (
 )
 # The PDF's card for one change (``pdf_design.CardLayout``, #4042), titled by its
 # Family: whose detail it is, then the change with its values together, then its
-# route and history. Sixteen columns can't keep a phone or an email whole.
+# route and history. Seventeen columns can't keep a phone or an email whole.
 PDF_LINES = (
     ("Who", "Member DUID"),
-    ("What changed", "ParishSoft now"),
+    ("What changed",),
+    ("ParishSoft now", "Baseline"),
     ("Family's answer", "Reviewer's value"),
     ("Stage", "How it reaches ParishSoft"),
     ("Submitted", "Recorded by", "Recorded at", "Note"),
@@ -1558,19 +1575,70 @@ def answer_cell(row):
     return answer if row["baseline_available"] else f"{answer}: {REMOVE_ANY}"
 
 
-def stage_cell(row):
-    """The Stage as a file words it: with the Not seen flag, then the page's lines
-    about an entered value the Family withdrew (#3281) and about what ParishSoft
-    already holds (#4277)."""
+def last_decision(row):
+    """(who, when, note) of the row's latest review or mark, for page and files.
+
+    A change the Family's same answer reopened over an accepted ParishSoft
+    value has none of its own: its history line says why it is back, with
+    the Family as actor, as the pipeline's audit rule words a resubmission.
+    """
+    if row.get("resolution_action"):
+        return row["resolution_by"], row["resolution_at"], row["resolution_note"]
+    if row.get("reopened") and row["decision"] == "unreviewed":
+        return "Family", row["submitted_at"], REOPENED
+    return "", None, ""
+
+
+def stage_note(row):
+    """The census line under a row's stage: what a Family's answer did to a
+    value entered in ParishSoft (``entry_note``, #3281), then ``_source_note``."""
+    return f"{row.get('entry_note', '')} {_source_note(row)}".strip()
+
+
+def _source_note(row):
+    """``REFRESH_CONFLICT``, ``ALREADY_HELD`` for a change ParishSoft already
+    holds before its step (#1890), or ``MEMBER_DUID``; else empty."""
+    if row.get("refresh_conflict"):
+        return REFRESH_CONFLICT
+    if row.get("already_held"):
+        return ALREADY_HELD
+    if row.get("resolution_member") and row.get("resolution_action") == "entered":
+        return MEMBER_DUID.format(duid(row["resolution_member"]))
+    return ""
+
+
+def added_lines(row, replacements):
+    """What the page and the files say, last under the stage, of a change the
+    parish added (#1710).
+
+    An addition says that it was made in place of an ignored change and that
+    the Family has an open change of its field too; an ignored change names the
+    ones added in its place (``replacements``, ``link_additions``'s).
+    """
+    if row.get("added"):
+        lines = (
+            IN_PLACE if row.get("in_place_of") else "",
+            OVERLAP if row.get("overlap") else "",
+        )
+        return [line for line in lines if line]
+    added = replacements.get(str(row["id"]))
+    return [IN_ITS_PLACE.format("; ".join(added))] if added else []
+
+
+def stage_cell(row, replacements=None):
+    """The Stage as a file words it: with the Not seen flag, then all that the
+    page says under it (#4322)."""
     label = row["stage_label"]
     if row.get("not_seen"):
         label = f"{label}, {TERMS[NOT_SEEN]}"
-    lines = (
-        row.get("entry_note"),
-        ALREADY_HELD if row.get("already_held") else "",
-        NOW_MATCHES if row.get("now_matches") else "",
+    line = stage_line(
+        row["placement"],
+        now_matches=bool(row.get("now_matches")),
+        note=stage_note(row),
     )
-    return ". ".join((label, " ".join(filter(None, lines)))) if any(lines) else label
+    lines = [line] if line else []
+    lines += added_lines(row, replacements or {})
+    return f"{label}. {' '.join(lines)}" if lines else label
 
 
 def filter_words(query):
@@ -1604,6 +1672,12 @@ def export_rows(result, zone, *, time_text=iso_time):
         local = value.astimezone(zone)
         return local if time_text is None else time_text(local)
 
+    def decided(row):
+        """The latest Entered in ParishSoft, Ignore or Reopen (#528)."""
+        by, at, note = last_decision(row)
+        return by or "", instant(at), note or ""
+
+    replacements = result.get("replacements")
     return [
         (
             # A Family the data no longer has: a blank name and the shared
@@ -1623,15 +1697,14 @@ def export_rows(result, zone, *, time_text=iso_time):
             export_member_duid(row),
             row["label"],
             row["parishsoft_now"],
+            # Never empty, as on the page: an empty cell would read as "not known".
+            row["baseline"] or BLANK,
             answer_cell(row),
             row["edited"],
             row["route_label"],
-            stage_cell(row),
+            stage_cell(row, replacements),
             instant(row["submitted_at"]),
-            # The latest Entered in ParishSoft, Ignore or Reopen (#528).
-            row.get("resolution_by") or "",
-            instant(row.get("resolution_at")),
-            row.get("resolution_note") or "",
+            *decided(row),
         )
         for row in result["rows"]
     ]

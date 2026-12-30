@@ -23,6 +23,7 @@ from django.test import RequestFactory
 from openpyxl import Workbook, load_workbook
 
 from parishkit.stewardship.accounts import branding_context
+from parishkit.stewardship.pipeline import Decision, Placement, Stage
 from parishkit.stewardship.reports import charts, pdf_design, xlsx_design
 from parishkit.stewardship.reports.census_changes import HEADINGS, census_xlsx
 from parishkit.stewardship.reports.directory_documents import TESTING_NOTE
@@ -194,10 +195,13 @@ def test_participation_census_and_limitations_workbooks_share_the_style():
         member_duid=101,
         field="email",
         label="Email",
+        id="1",
         parishsoft_now="old@example.org",
+        baseline="old@example.org",
         family_answer="new@example.org",
         edited="",
         route_label="Staff update",
+        placement=Placement(Stage.READY_TO_UPDATE, Decision.ACCEPTED),
         stage_label="Ready to update",
         submitted_at=datetime(2026, 10, 5, 14, tzinfo=UTC),
     )
