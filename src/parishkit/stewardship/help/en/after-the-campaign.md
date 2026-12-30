@@ -141,8 +141,8 @@ Limitations have no History, so they show only the latest answer.
 - [Pledges](page:pledges_to_enter): **Every stage**. Each pledge and how the
   Family gives it, a reviewer's value, the decision and its last note.
 - [Additional information](page:information_queue): **History**, with **Include
-  complete Staff workflow history** ticked. This one file holds every request, and
-  the notes.
+  complete Staff workflow history** ticked. This one file holds every request,
+  its stage, the last decision and the notes.
 - [Limitations](page:limitations_report): **Every stage**, with **Show** at
   **Everything**. Who can't take part in Ministries, come to Mass or contribute,
   and the decision's note.

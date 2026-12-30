@@ -2484,8 +2484,18 @@ It takes the worklist's view: the search and the sort, and the
 Stage as the stored follow-up choices it stands for (To handle: needed, not
 completed; Handled: completed; History: every request, current or not).
 To review and Ignored are both "not needed, not completed" there, so either
-exports both, and the pane says so. The exports have a ParishSoft status
-column right after Family (#1216). The name form is
+exports both, and the pane says so. Each row therefore says its own **Stage**,
+in the page's word, and its **Last decision** (the address of who made it) and
+**Last decision at**, as [Pledges](#pledges)' file does
+([#4321](https://github.com/epiphany40223/parishkit/issues/4321)). They are the
+request's latest Staff revision when the file was asked for, which the selection
+returns since frozen migration 0300 and the capture keeps: the worker that draws
+the file may not read who decided. Stage comes right after Disposition, since
+an ignored request is a current one too. A file drawn from an earlier capture
+leaves both decision columns blank, and its Stage is "To review or Ignored" where
+it can't tell them apart. The file lists the requests in the page's order for
+the chosen sort, by the names it shows, whatever order the capture has them in. The exports have a
+ParishSoft status column right after Family (#1216). The name form is
 chosen once for the whole file, in the same database read as the names: if
 compaction has begun on that snapshot by the time the file is rendered,
 every row keeps the captured surname instead, so one file never mixes the
@@ -2493,7 +2503,7 @@ two forms. The file's "Family names" report detail says which form it uses
 ("Surname, then heads of household", or "Surname only" with the reason). A
 late render (a retry) can therefore differ from an earlier render of the same
 capture only in that name form. A file captured before frozen migration 0246
-keeps its heads in Member DUID order, which its rows were sorted by; one
+keeps its heads in Member DUID order; one
 captured since has them in
 [household order](../ui-conventions/spec.md#order-of-a-familys-members)
 (#3300). Both hold for Financial stewardship's files too.
@@ -2501,11 +2511,15 @@ The CSV, XLSX and PDF share one set of columns and carry no internal
 references: no row type or row version column (the Administrator, 2026-10-09,
 and decision B1 on
 [#966](https://github.com/epiphany40223/parishkit/issues/966)). An item's
-row leaves Changed at and Changed by blank; its "Earlier workflow"
-revisions fill them, and the PDF nests them under the item. Earlier workflow
+row leaves Changed to, Changed at and Changed by blank; its "Earlier workflow"
+revisions fill them, leaving both decision columns blank, and the PDF nests
+them under the item. **Changed to** is the revision's decision in the words of the
+request's page (Accepted, Ignored, Handled, Back to review), and blank for one
+saved before migration 0126 or captured before 0300. Earlier workflow
 rows are listed directly under their item and repeat its Family name, Family
-DUID, Submitted time, disposition and submitted text, which identify the item
-to a reader even after the sheet is sorted or filtered. A superseded item's
+DUID, Submitted time, disposition, Stage (the item's now, not of that time) and
+submitted text, which keep them with the item even after the sheet is sorted or
+filtered. A superseded item's
 "Replaced by request submitted" value is the Submitted time of the later
 request that replaced it, which finds that request's row, or "Not in this
 export" when the export's filters left that request out. The weekly

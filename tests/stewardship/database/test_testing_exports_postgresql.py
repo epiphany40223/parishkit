@@ -1166,6 +1166,9 @@ def test_a_decision_on_a_testing_request_is_exported_as_a_live_ones_is(
         "current_actionable",
     )
     assert (row["follow_up_needed"], row["notes"], row["history"]) == (False, "", [])
+    # As a stored request without a decision (0300, #4321).
+    decided = ("review_decision", "decided_at", "decided_by")
+    assert [row[key] for key in decided] == [None, None, None]
 
     # The Family's next response makes the request, which Staff accept.
     again = whole_answer(found.harness)
@@ -1198,6 +1201,7 @@ def test_a_decision_on_a_testing_request_is_exported_as_a_live_ones_is(
     assert response.status_code == 200
     text = body.decode()
     assert NOTE in text and WRITTEN in text and "We will call" in text
+    assert ",To handle," in text and f",{row['decided_by']}," in text
     assert LIVE not in text and EARLIER not in text
 
 

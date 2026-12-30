@@ -524,3 +524,9 @@ number = 299
 issue = 4257
 branch = "pr/alerts-lead-to-cure"
 status = "reserved"
+
+[[reservation]]
+number = 300
+issue = 4321
+branch = "pr/information-file"
+status = "reserved"

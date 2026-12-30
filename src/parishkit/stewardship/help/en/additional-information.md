@@ -52,10 +52,17 @@ and its note. Decide the request on the list.
 
 ## Download the requests {#download}
 
-Choose an export button below the table. To review and Ignored are exported
+Choose an export button below the table. The file lists the requests in the
+table's order.
+
+It can hold more than the stage you chose. To review and Ignored are exported
 together, so the buttons stay available while either has a request. History
-exports every request, current or not. To add every Staff decision, tick
-**Include complete Staff workflow history**.
+exports every request, current or not.
+
+The file's **Stage** column tells them apart, so check it before you answer a
+Family from the file. The file also says who made the last decision, and when.
+
+To add every Staff decision, tick **Include complete Staff workflow history**.
 
 [Stages, in short](help:review-work#stages) explains the stages.
 
