@@ -2951,9 +2951,9 @@ Family hub tab and a review wizard page show it above the rows it is about
   redrawn section has no such line, because its rows no longer offer an
   action, the notice comes first in it. The page's live check keeps it in
   the same way.
-- Focus goes where it goes after a decision that stands. The page's status
-  line says the words to a screen reader, so the shown line is no live
-  region and takes no focus.
+- Focus goes back to the row's button, as after a decision that stands. The
+  page's status line says the words to a screen reader, so the shown line is
+  no live region and takes no focus.
 - A decision that stands shows no line there: the row shows it, and the
   status line says it.
 
