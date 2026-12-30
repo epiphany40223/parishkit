@@ -22,7 +22,15 @@ from parishkit.stewardship.runtime_identities import database_identities
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 
 from .backup_keys import OLD_STORED_KEY, private_key, private_pem, public_pem
-from .rights_only_release import ADDED, REVOKE
+from .rights_only_release import (
+    ADDED,
+    FUNCTION,
+    FUNCTION_ADDED,
+    FUNCTION_HELD,
+    FUNCTION_LOGIN,
+    FUNCTION_REVOKE,
+    REVOKE,
+)
 from .test_runtime_topology import configuration_at
 
 
@@ -54,17 +62,27 @@ def test_literals_are_quoted_and_empty_arrays_stay_typed():
     assert upgrade_check.text_array(["x", "y"]) == "ARRAY['x','y']::text[]"
 
 
-def test_the_runbook_takes_back_the_right_that_the_database_test_does():
-    """The runbook's one REVOKE for the operator is the tested one (#4342)."""
+def test_the_runbook_takes_back_the_rights_that_the_database_test_does():
+    """The runbook's SQL for the operator is the tested one, for a column
+    (#4342) and, once its form is filled in, for a function (#4403). The form
+    is that of the recorded rights' lines."""
     runbook = (
         Path(__file__).resolve().parents[2]
         / "docs/guides/stewardship-deployment-runbook.md"
     ).read_text()
     section = runbook.split("\n### When a release added only rights\n")[1]
     section = section.split("\n### ")[0]
-    assert section.count(' -c "') == 1
-    assert f' -c "{REVOKE}"\n' in section
-    assert f"\n     +{ADDED}\n" in section
+
+    def form(text):
+        """``text`` about the tested function as the runbook gives it."""
+        return text.replace(FUNCTION, "NAME(TYPES)").replace(FUNCTION_LOGIN, "LOGIN")
+
+    given = [line.split(' -c "')[1] for line in section.splitlines() if ' -c "' in line]
+    expected = (REVOKE, form(FUNCTION_REVOKE), form(FUNCTION_HELD))
+    assert given == [f'{sql}"' for sql in expected]
+    assert f"\n     +{ADDED}\n     +{form(FUNCTION_ADDED)}\n" in section
+    recorded = Path(__file__).with_name("fixtures") / "runtime-grants.txt"
+    assert {ADDED, FUNCTION_ADDED} <= set(recorded.read_text().splitlines())
 
 
 def test_the_query_names_every_login_and_migration(tmp_path):
