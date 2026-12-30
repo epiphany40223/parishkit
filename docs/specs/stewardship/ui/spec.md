@@ -84,8 +84,12 @@ decides by a page's base template:
     [refusal level](../../ui-conventions/spec.md#buttons-and-status)
     (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):
     sign-in unavailable for now, or too many attempts, is a warning, and
-    any other refusal an error. Open form's refusal is one page for every
-    reason, so it is always the error and its level reveals none.
+    any other refusal an error. A refused Family code that itself reaches a
+    limit is an error like any
+    [refused code](../parishioner-portal/spec.md#availability-and-entry)
+    ([#4305](https://github.com/epiphany40223/parishkit/issues/4305)).
+    Open form's refusal is one page for every reason, so it is always the
+    error and its level reveals none.
   - The words, the forms and where they post are the
     [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
     [Open form's](../reports/spec.md#open-form), as before.

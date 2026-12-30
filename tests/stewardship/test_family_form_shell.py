@@ -710,19 +710,27 @@ def test_a_paused_networks_answer_is_decided_before_the_code_is_read(
     assert 'href="/"' in html and "<script" not in html
 
 
-def test_a_wrong_code_that_reaches_a_limit_keeps_the_general_words(monkeypatch):
-    """#3753: that answer follows a look at the code, and the limit may be the
-    one for a single code, so it does not say the network is paused."""
+def test_a_wrong_code_that_reaches_a_limit_says_that_it_is_wrong(monkeypatch):
+    """#4305: the refused code's own words and the parish's text, as for the
+    tries before it; only the status and Retry-After tell of the limit. A
+    malformed code can reach the network's limit too, and gets the same page."""
     monkeypatch.setattr(family_authentication, "lookup", lambda *a, **k: None)
     monkeypatch.setattr(family_authentication, "record_login_rejection", lambda n: None)
-    limiter = _Counting(crossed=True)
-    response = _enter(monkeypatch, limiter, {"code": "ABCDEFGH"})
-    assert response.status_code == 429 and response["Retry-After"] == "30"
-    assert [failure for _, failure in limiter.asked] == [False, True]
+    answers = set()
+    for code, counted in (
+        ("ABCDEFGH", ["family_ip", "family_pair"]),
+        ("bad", ["family_ip"]),
+    ):
+        limiter = _Counting(crossed=True)
+        response = _enter(monkeypatch, limiter, {"code": code})
+        assert response.status_code == 429 and response["Retry-After"] == "30"
+        assert [failure for _, failure in limiter.asked] == [False, True]
+        assert [counter.name for counter in limiter.asked[1][0]] == counted
+        answers.add((response.content, str(sorted(response.items()))))
+    assert len(answers) == 1
     html = response.content.decode()
-    assert f"<h1>{UNAVAILABLE}</h1>" in html and "wrong codes" not in html
-    # The code was looked up, so the page is not the one for an outage, and
-    # keeps the parish's text for a refused code (#4293).
-    assert "Sign-in is temporarily unavailable. Please try again later." in html
-    assert UNCHECKED not in html and "If it keeps happening" not in html
-    assert html.count(HELP_MARKER) == 1
+    assert "<h1>Family code not accepted</h1>" in html
+    assert "<p>This Family code cannot be found or used.</p>" in html
+    assert "Try another Family code" in html and 'href="/"' in html
+    assert "unavailable" not in html and "wrong codes" not in html
+    assert "If it keeps happening" not in html and html.count(HELP_MARKER) == 1
