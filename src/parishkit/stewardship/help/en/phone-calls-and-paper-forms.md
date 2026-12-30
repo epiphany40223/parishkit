@@ -169,7 +169,8 @@ it too. See
 
 1. Find the Family. If it submitted online after it filled in the paper, ask it
    before you replace that answer.
-2. Choose Open form on its Timeline.
+2. Choose Open form on its Timeline. The top of the form names the Family, and says
+   when it last submitted, if it has.
 3. Enter what the paper says, page by page. For a blank, see below.
 4. Choose Submit, then "Return to Campaign Family directory" for the next one.
 

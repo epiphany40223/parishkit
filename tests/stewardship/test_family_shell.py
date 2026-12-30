@@ -55,6 +55,8 @@ FORM_SCRIPTS = [
     "stewardship/family-session-v1.js",
     "stewardship/family-v1.js",
 ]
+# What a session Open form started loads besides (#4352).
+ASSISTED_SCRIPT = "stewardship/family-assisted-v1.js"
 PAGE = (
     "{% extends 'stewardship/family-base.html' %}"
     "{% block content %}<h1>Test page</h1>{% endblock %}"
@@ -145,8 +147,11 @@ def test_a_converted_page_needs_no_script(name):
     text = source(name)
     scripts = re.findall(r"<script src=\"{% static '([^']+)' %}\" defer>", text)
     assert len(scripts) == text.count("<script")
-    expected = {"family-login.html": ["stewardship/family-login-v1.js"]}
-    assert scripts == expected.get(name, FORM_SCRIPTS if name == "family.html" else [])
+    expected = {
+        "family-login.html": ["stewardship/family-login-v1.js"],
+        "family.html": [*FORM_SCRIPTS[:-1], ASSISTED_SCRIPT, FORM_SCRIPTS[-1]],
+    }
+    assert scripts == expected.get(name, [])
     assert "ui-v1" not in text
     assert ("date-format" in text) == (name == "family.html")
 

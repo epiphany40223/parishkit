@@ -34,10 +34,12 @@ Production codes and links keep working exactly as before.
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
+from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import cache
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
@@ -68,6 +70,11 @@ from parishkit.stewardship.campaigns.lifecycle import (
     staff_entry_refusal,
 )
 from parishkit.stewardship.campaigns.runtime import _now, campaign_facts
+from parishkit.stewardship.observability import Event, emit_failure
+from parishkit.stewardship.source.snapshot_names import (
+    current_snapshot,
+    snapshot_family_facts,
+)
 from parishkit.stewardship.web.presentation import parish_date
 from parishkit.stewardship.web.refusals import with_status_code
 
@@ -495,6 +502,82 @@ def opener_may_open(user_id):
             [user_id, user_id],
         )
         return cursor.fetchone()[0] is True
+
+
+@dataclass(frozen=True)
+class FormFamily:
+    """Whose form an Open form session has open, for the notice at its top.
+
+    ``name`` is the Campaign Family directory's (None when the ParishSoft data
+    can't give one: no current data, a Family missing from it, or one without
+    a name), ``envelope`` the envelope number (None without one; 0 means none
+    too, and many Families can have it) and ``duid`` the Family DUID.
+    ``submitted_at`` is the Family's latest response before this page was
+    drawn, or None, and ``by_staff`` whether Staff entered that one.
+    """
+
+    duid: int
+    name: str | None = None
+    envelope: int | None = None
+    submitted_at: datetime | None = None
+    by_staff: bool = False
+
+
+def form_family(session):
+    """The ``FormFamily`` of ``session``, a Family session Open form started.
+
+    None for a Family's own session: its page names no Family this way, and
+    nothing is read for it (#4352). The notice is display only, so a read
+    that fails is logged, and None opens the form with the notice's fixed
+    words alone. In a caller's transaction it gets a savepoint, so that
+    transaction stays usable.
+    """
+    if session.assisted_by_id is None:
+        return None
+    isolate = transaction.atomic if connection.in_atomic_block else nullcontext
+    try:
+        with isolate():
+            return _read_form_family(session)
+    except Exception as error:
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        return None
+
+
+def _read_form_family(session):
+    """``form_family``'s four small reads.
+
+    The DUID, the current snapshot, that Family and its heads in it, and the
+    latest response of the session's own mode (in Testing, of its rehearsal),
+    which is the one the form starts from (``baselines.effective_submission``).
+    """
+    from parishkit.stewardship.responses.models import Submission
+
+    duid = FamilyCampaign.objects.values_list("family_duid", flat=True).get(
+        pk=session.family_id
+    )
+    known = snapshot_family_facts(current_snapshot(), [duid]).get(duid)
+    submitted_at, entered_by_id = (
+        Submission.objects.filter(
+            family_id=session.family_id,
+            mode="test" if session.mode == "testing" else "live",
+            rehearsal_epoch_id=session.rehearsal_epoch_id,
+        )
+        .order_by("-family_version")
+        .values_list("submitted_at", "entered_by_id")
+        .first()
+    ) or (None, None)
+    return FormFamily(
+        duid,
+        name=(known.name or None) if known else None,
+        envelope=(known.envelope or None) if known else None,
+        submitted_at=submitted_at,
+        by_staff=entered_by_id is not None,
+    )
 
 
 def _family_code(service, record):

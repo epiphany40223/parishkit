@@ -2219,10 +2219,12 @@ described by their words, top first and before any description of its own,
 so a screen reader hears them once
 ([UI-A-001](../../ui-conventions/spec.md#accessibility)). The description
 goes when the next heading takes focus: later pages, and a return to the
-same one, do not repeat it. No live region is added: they never change while
-the page is open (each keeps its `role="status"`, which says nothing on load),
-and a new live region would be silent on load in some screen readers and
-repeat in others
+same one, do not repeat it. No live region is added: they never say anything
+new while the page is open. The Testing banner, whose words never change,
+keeps its `role="status"`, which says nothing on load; the Open form notice
+has no live role, since its time is rewritten as the page loads and its last
+paragraph goes after Submit (#4352). A new live region would be silent on
+load in some screen readers and repeat in others
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)).
 
 The Testing Thank You page is identical to Production's (the same heading,

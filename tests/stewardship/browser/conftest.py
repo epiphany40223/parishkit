@@ -23,6 +23,7 @@ from parishkit.stewardship.accounts import setup_mail_views as mail_views
 from parishkit.stewardship.accounts import (
     setup_notification_views as notification_views,
 )
+from parishkit.stewardship.accounts.assisted_entry import FormFamily
 from parishkit.stewardship.accounts.backup_key import KeyStatus, page_context
 from parishkit.stewardship.accounts.branding_views import LogoUploadForm, logo_frames
 from parishkit.stewardship.accounts.campaign_create_views import any_zone
@@ -254,6 +255,23 @@ from .weekly_components import components as weekly_components
 # The default Ministry leader roles a new campaign starts with (#922).
 LEADER_ROLES = ["Chairperson", "Staff"]
 NOW = datetime(2026, 9, 10, 12, tzinfo=UTC)
+# Whose form an Open form session's notice names (#4352), by fixture page.
+FORM_FAMILIES = {
+    "named": FormFamily(12345, name="Example, Ann and Bo", envelope=1207),
+    "online": FormFamily(
+        12345,
+        name="Example, Ann and Bo",
+        envelope=1207,
+        submitted_at=NOW - timedelta(days=3),
+    ),
+    # A long name without a break, and no envelope number.
+    "staff": FormFamily(
+        12345,
+        name="Example-Montgomery-Featherstonehaugh / Exampleton, Ann / Bo",
+        submitted_at=NOW - timedelta(days=3),
+        by_staff=True,
+    ),
+}
 # Whose session the ordinary Admin component pages are drawn for (#4061).
 PAGE_USER = "00000000-0000-4000-8000-000000004061"
 # A scheduled full refresh two hours past due, with none running (#510).
@@ -781,6 +799,18 @@ def component_responses():
             "text/html",
             render_to_string("stewardship/family.html", context | {"assisted": True}),
         ),
+        # The same, as the real view names the Family, before and after it has
+        # answered (#4352).
+        **{
+            f"/family-assisted-{key}": (
+                "text/html",
+                render_to_string(
+                    "stewardship/family.html",
+                    context | {"assisted": True, "form_family": family},
+                ),
+            )
+            for key, family in FORM_FAMILIES.items()
+        },
         "/family-assisted-testing": (
             "text/html",
             render_to_string(
@@ -2644,6 +2674,7 @@ def component_responses():
         ("family-v1.js", "application/javascript"),
         ("family-support-v1.js", "application/javascript"),
         ("family-session-v1.js", "application/javascript"),
+        ("family-assisted-v1.js", "application/javascript"),
         ("family-login-v1.js", "application/javascript"),
         ("digest-v1.js", "application/javascript"),
         ("updates-v1.js", "application/javascript"),

@@ -18,6 +18,7 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from parishkit.stewardship.accounts import assisted_entry
 from parishkit.stewardship.accounts.models import PortalSession
@@ -30,6 +31,12 @@ from parishkit.stewardship.campaigns.credential_models import (
 from parishkit.stewardship.campaigns.engagement_models import FamilyEngagement
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import Submission
+from parishkit.stewardship.source.snapshot_names import (
+    FamilyFacts,
+    current_snapshot,
+    snapshot_family_facts,
+)
+from parishkit.stewardship.web.presentation import instant
 
 from .auth_builders import signed_in, unguarded
 from .earlier_guards import SUBMISSION_BEFORE_0277
@@ -46,6 +53,7 @@ RETURN = re.compile(rb'data-return="([^"]*)"')
 TOKEN = re.compile(rb'name="csrfmiddlewaretoken" value="([^"]+)"')
 # Open form's notice on the form, and the way back for Staff (#3096).
 MARK = b"Opened by parish staff with Open form."
+MARKED = MARK.decode() + " Responses submitted here are marked as entered by Staff."
 BACK = b'href="/admin/">Return to the Admin portal</a>'
 DIRECTORY = b">Return to Campaign Family directory</a>"
 
@@ -884,6 +892,188 @@ def two_family_service(monkeypatch, request):
 
     monkeypatch.setattr(response_builders, "response_source", two_families)
     return request.getfixturevalue("live_response_service")
+
+
+def family_page(browser):
+    """The Family form page ``browser`` is served, and the statements run."""
+    with CaptureQueriesContext(connection) as queries:
+        page = as_web(browser.get, "/family/")
+    assert page.status_code == 200
+    # Without the GRANTs that as_web's own login runs, which name every table.
+    statements = [q["sql"] for q in queries.captured_queries]
+    return page.content.decode(), [s for s in statements if "GRANT " not in s]
+
+
+def form_notice(page):
+    """The words of the page's Open form notice, one paragraph a line."""
+    notice = page[page.index("data-assisted>") : page.index("</section>")]
+    return [
+        " ".join(html.unescape(re.sub(r"<[^>]+>", "", words)).split())
+        for words in re.findall(r"<p id=[^>]*>(.*?)</p>", notice, re.S)
+    ]
+
+
+def test_the_open_form_notice_names_the_family_and_its_earlier_answer(
+    two_family_service, google
+):
+    """#4352: Staff read whose form it is, as the directory names the Family,
+    and that it already answered, when, and whether online or by Staff. Each
+    page load says what is true then; the Family's own page has none of it
+    and reads nothing for it, whatever its browser asks."""
+    harness = two_family_service
+    families = {
+        duid: FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=duid)
+        for duid in (1, 4)
+    }
+    facts = snapshot_family_facts(current_snapshot(), [1, 4])
+    assert facts[1].name != facts[4].name and "Second" in facts[4].name
+    who = {
+        duid: f"{fact.name} · "
+        + (
+            f"Envelope number {fact.envelope}"
+            if fact.envelope
+            else f"Family DUID {duid}"
+        )
+        for duid, fact in facts.items()
+    }
+    admin, _ = signed_in()
+
+    def opened(duid):
+        """Open the Family's form in Staff's browser; its request."""
+        _, secret = open_form(admin, families[duid].pk)
+        redeemed = redeem(admin, secret)
+        assert redeemed.status_code == 302
+        return redeemed.wsgi_request
+
+    opened(1)
+    page, _ = family_page(admin)
+    assert form_notice(page) == [who[1], MARKED]
+    assert '"notice notice-info" data-assisted>' in page
+
+    # The Family answers online while no form of Staff's is open.
+    respond(harness)
+    online = Submission.objects.get(family=families[1])
+    request = opened(1)
+    page, statements = family_page(admin)
+    assert form_notice(page) == [
+        who[1],
+        MARKED,
+        f"This Family already submitted on {instant(online.submitted_at)}, online. "
+        "If you are entering an older paper form, ask the Family first.",
+    ]
+    # A browser opening the page reads that time in words from the start, in
+    # the parish's zone, before the script writes its own (#3840).
+    opened_page = as_web(admin.get, "/family/", headers={"Sec-Fetch-Dest": "document"})
+    [first] = re.findall(
+        rf'<time datetime="{re.escape(instant(online.submitted_at))}"'
+        r" data-local-instant>([^<]+)</time>",
+        opened_page.content.decode(),
+    )
+    assert re.search(r"\d{4} at \d{1,2}:\d{2} [AP]M [A-Z]{3}$", first), first
+    assert f'<strong translate="no">{html.escape(facts[1].name)}</strong>' in page
+    # The DUID, the snapshot, the Family in it and the latest response.
+    read = [sql for sql in statements if "stewardship_submission" in sql]
+    named = [sql for sql in statements if "stewardship_snapshot_family" in sql]
+    assert len(read) == len(named) == 1
+
+    # Staff's Submit is the later one: the next page load says so.
+    respond(replace(harness, client=admin, request=request))
+    entered = Submission.objects.filter(family=families[1]).latest("family_version")
+    assert entered.entered_by_id is not None
+    opened(1)
+    page, _ = family_page(admin)
+    assert form_notice(page)[2].startswith(
+        f"This Family already submitted on {instant(entered.submitted_at)}, "
+        "entered by Staff. "
+    )
+
+    # Another Family's form in the same browser: a tab restored later is drawn
+    # again for the session it now has, so name and form are the same Family's.
+    opened(4)
+    page, _ = family_page(admin)
+    assert form_notice(page) == [who[4], MARKED]
+    assert facts[1].name not in html.unescape(page)
+
+    # The Family's own page, after it signs in again.
+    own, _ = as_web(login, harness.code)
+    page, statements = family_page(own)
+    assert "data-assisted" not in page and "already submitted" not in page
+    assert html.escape(facts[1].name) not in page and "Family DUID" not in page
+    assert not [
+        sql
+        for sql in statements
+        if "stewardship_submission" in sql or "stewardship_snapshot_family" in sql
+    ]
+
+
+def test_the_open_form_notice_follows_the_testing_rehearsal(response_service, google):
+    """#4352: in Testing the earlier answer is the current rehearsal's, as the
+    form's is, never an earlier rehearsal's."""
+    from .test_member_request_authority_postgresql import restart_rehearsal
+
+    harness = response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    respond(harness)
+    assert Submission.objects.get(family=family).mode == "test"
+    admin, _ = signed_in()
+
+    def noticed():
+        """Open the form anew; the notice's paragraphs."""
+        _, secret = open_form(admin, family.pk)
+        assert redeem(admin, secret).status_code == 302
+        return form_notice(family_page(admin)[0])
+
+    assert ", online. If you are entering an older paper form" in noticed()[2]
+    restart_rehearsal(harness)
+    assert Submission.objects.filter(family=family).count() == 1
+    assert len(noticed()) == 2
+
+
+def test_the_open_form_notice_without_a_name_or_an_envelope_number(
+    live_response_service, google, monkeypatch, caplog
+):
+    """#4352: no current ParishSoft data, a Family missing from it, one
+    without a name, and envelope number 0 (none) still show which Family it
+    is. A database error in these reads is logged, and the form opens with
+    the notice's fixed words."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
+    current = assisted_entry.current_snapshot
+    read = assisted_entry.snapshot_family_facts
+    for snapshot in (None, uuid4()):
+        monkeypatch.setattr(assisted_entry, "current_snapshot", lambda s=snapshot: s)
+        assert form_notice(family_page(admin)[0]) == ["Family DUID 1", MARKED]
+    monkeypatch.setattr(assisted_entry, "current_snapshot", current)
+    monkeypatch.setattr(
+        assisted_entry, "snapshot_family_facts", lambda snapshot, _: read(snapshot, [9])
+    )
+    assert form_notice(family_page(admin)[0]) == ["Family DUID 1", MARKED]
+    monkeypatch.setattr(
+        assisted_entry,
+        "snapshot_family_facts",
+        lambda *_: {1: FamilyFacts("", 0, "")},
+    )
+    assert form_notice(family_page(admin)[0]) == ["Family DUID 1", MARKED]
+
+    def broken(*_):
+        """A statement the database refuses."""
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1/0")
+
+    monkeypatch.setattr(assisted_entry, "snapshot_family_facts", broken)
+    caplog.clear()
+    assert form_notice(family_page(admin)[0]) == [MARKED]
+    assert [
+        r.levelname for r in caplog.records if r.msg == "report_shaping_failed"
+    ] == ["WARNING"]
+    # In a caller's transaction, that transaction goes on.
+    session = FamilySession.objects.get(assisted_by_id__isnull=False)
+    with transaction.atomic():
+        assert assisted_entry.form_family(session) is None
+        assert FamilyCampaign.objects.filter(pk=family.pk).exists()
 
 
 def test_open_form_enters_a_familys_first_response_after_close(
