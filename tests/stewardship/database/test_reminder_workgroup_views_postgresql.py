@@ -94,7 +94,7 @@ def test_save_confirms_in_the_dialog_and_apply_follows_the_change(auth_service, 
     cleared = post(
         browser, URL, {"action": "preview", "name": "", "base_digest": digest(applied)}
     )
-    assert "gets the Reminders again" in unescape(cleared.content.decode())
+    assert "gets the later Reminders again" in unescape(cleared.content.decode())
 
 
 def test_refusals_keep_the_readers_version(auth_service, google):
@@ -189,6 +189,7 @@ def test_now_and_review_say_which_families_are_skipped(
         shown
     )
     assert "next ParishSoft refresh" not in shown
+    assert "It found 2 Families in it." in shown
     patch = [
         {
             "operation": "update",

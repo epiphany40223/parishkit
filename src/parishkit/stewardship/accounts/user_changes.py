@@ -148,6 +148,14 @@ class UserChange:
         ).get("role") != "administrator"
 
     @property
+    def ends_reports(self):
+        """True when an Administrator or Staff user becomes a Ministry leader, whom
+        no report email goes to (``report_email_cohort``, #4372)."""
+        return (self.after or {}).get("role") == "ministry_leader" and (
+            self.before or {}
+        ).get("role") in {"administrator", "staff"}
+
+    @property
     def grants_pledges(self):
         """True when a Staff user newly sees pledges (#3018): Review says so.
 

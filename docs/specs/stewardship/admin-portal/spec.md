@@ -3805,9 +3805,12 @@ saved through the [review dialog](../ui-conventions/spec.md#review-dialog)
 WorkGroup?", which repeats neither the typed name nor the current one shown
 under "Now" and says that Families in this WorkGroup get no Reminder emails
 (or, when it is cleared, that every eligible Family that has not responded
-gets them again), and when that starts: from the next ParishSoft refresh, or
+gets the later ones again, and that a Reminder already skipped is not sent
+later), and when that starts: from the next ParishSoft refresh, or
 at once when the newest refresh already read the name
-([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)), then with how
+many Families it found in it, so that a wrong name shows before Apply
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). It is
 editable while the campaign is live because staff mark Families in ParishSoft
 during the campaign. Below that, the page says what the
 newest refresh found: no WorkGroup set, the name not read yet (it takes
@@ -3976,7 +3979,9 @@ new key is already being installed"), since its Apply could not be staged.
 A refusal at a field (a key with a schedule change, shown at the key
 field) keeps the dialog shut and the key in its field;
 another refusal (an out-of-date page, a request older than an hour or
-another Administrator's) is shown in the dialog. The dialog, "Replace the
+another Administrator's) is shown in the dialog; of a request older than an hour it
+says that the page was open for more than an hour and to paste the key again
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). The dialog, "Replace the
 ParishSoft key?" (or the Google Workspace service-account key, or the Slack
 bot token), names the new key by its last four characters ("ending in
 1234"), which the browser reads from the field the Administrator pasted
@@ -3986,7 +3991,8 @@ other setting saved with it, old → new, and says what happens next: "The
 new key is checked with ParishSoft in the background. This usually takes a
 minute. If the check fails, the current key stays in use." (for Google
 Workspace and Slack, "the current key and settings" and "the current token
-and settings"). Cancel changes nothing and keeps the key in its field. Apply
+and settings"), and, unless it sets Slack up, that going back needs the current
+key pasted again, since no page shows or restores it. Cancel changes nothing and keeps the key in its field. Apply
 posts the page's own form, key included, to the same key save as before,
 without a page load: the key is sealed for its installer and staged under the
 database's intake guard, and its selection is queued, exactly as before. A
@@ -4466,7 +4472,10 @@ X25519 key. This page's part:
   backups already made still need the old private key. A wrong code is the
   code field's refusal, with the same challenge; so is a code checked after
   the challenge's 15 minutes, which says the code expired and to choose
-  **Start over** and paste the public key again. Either is said in the
+  **Start over** and paste the public key again. Once any setting or user changed
+  after the paste, the dialog says so, and to reload and paste the same public key
+  again ([#4372](https://github.com/epiphany40223/parishkit/issues/4372)).
+  A refused code is said in the
   code field's reserved error line, directly under the field, where the
   reader is: the line describes the field and takes focus without
   scrolling, never a summary above the page heading, and it keeps the room
@@ -7461,7 +7470,8 @@ another text's too, and so does a version that is not known. The words are:
 this page. Nothing was saved. Copy your text first, because reloading the page
 discards it. Then reload the page and make your change again." Apply says the same
 when such a change came after the review. The Family pages list and **Add a page**
-follow the same rule, with their own words. The installer still applies a
+follow the same rule: the list with the words of typed values below (a page's Delete
+with those where nothing is typed), and Add a page with its own. The installer still applies a
 change only over the configuration that it was recorded on: a leader whose
 change is installed between Apply and the installer's work fails it, and
 Preview changes on the page that is still open then goes on.
@@ -10086,6 +10096,15 @@ is still being prepared or its preparation failed, which would refuse the new
 preview, it says to wait for it or try it again on Background work; and when the
 campaign closed or opened again meanwhile, it gives no advice, since the page
 offers another action.
+
+A Preview that can't be made now is refused on the page in the same way, with the
+same code and reason, and keeps what was typed (the ticked types only while the
+chosen resolution is still offered)
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). It says that mail
+is already paused, or no longer paused; or that mail is still paused, that no preview
+was made, and why: the campaign has ended or is no longer closed, a report is not ready
+yet (on a page just opened too), or the held messages changed after the page was
+opened. It never speaks of a Confirm, nor of a preview that is out of date.
 
 If the page can't be read or drawn, the error page (409 still) says only that
 nothing was done, never whether mail is paused.
@@ -12764,7 +12783,9 @@ is a [compact review](../ui-conventions/spec.md#review-dialog) (#1356): one
 line per changed field, such as "Role: Staff → Ministry leader", since the
 old value is the one thing the page no longer shows (the Email never
 changes, and the page shows it), with a warning notice when the change makes
-the person an Administrator, or a plain note when they are no longer one. A
+the person an Administrator, or a plain note when they are no longer one, and one
+that report emails no longer go, as a user, to somebody who becomes a Ministry leader
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). A
 change of the designation is its own line, "Family pledges: No → Yes" (or
 "Yes → No"), and a role change that drops it shows that line too; an
 Administrator's line reads "Always"
@@ -17178,7 +17199,9 @@ those.
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an
 Administrator (clearing does not resume a paused send), and the mailbox
-check. It also lists the emails in `delivery_unknown` that are not settled
+check. While mail is not paused, in Testing too, it says that waiting email that
+still applies then goes out by itself, and to pause mail first to hold it
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)). It also lists the emails in `delivery_unknown` that are not settled
 yet, with a link to settle them on Sent mail. While mail is not paused it names a
 change to the campaign's email that is not applied yet, with who made it and when,
 and Change status linked for who may see it: to wait for it, or to pause mail so

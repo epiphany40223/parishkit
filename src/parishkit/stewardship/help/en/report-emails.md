@@ -47,7 +47,8 @@ a report:
 - Pause stops its sends until you resume it. Sends missed meanwhile aren't
   made later. A send still owed from before the pause goes out when you
   resume, to those who didn't get it, and Resume says so first.
-- Delete stops its sends for good. Its past sends stay listed.
+- Delete stops its sends for good, and can't be undone: to stop it for a
+  while, pause it. Its past sends stay listed.
 - Send a test to me sends one copy, as it would be sent now, only to you (in
   Testing, to the Testing recipient). It isn't a send of the report.
 

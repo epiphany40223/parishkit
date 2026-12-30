@@ -78,6 +78,13 @@ COVERAGE_LABELS = {
     "items": _("Follow-up items covered"),
     "daily_ranges": _("Daily report ranges covered"),
 }
+# Why held messages can't be resolved yet. Only the preview itself checks this, so
+# the page says it when it refuses one, or a confirmation.
+REPORT_NOT_READY = _(
+    "A report is not ready yet. Wait until Background work shows it as done, "
+    "or try it again there if it failed, then choose Preview held-message "
+    "resolution again."
+)
 # The longest delivery-control reason, in characters.
 REASON_LIMIT = 1024
 # The count-only inventory, and by type how many of its queued emails failed
@@ -190,7 +197,8 @@ class ResumeRefused(UserFacingUnavailable):
 
 
 class PreviewOutdated(UserFacingStale):
-    """A confirmation whose preview no longer holds, which did nothing (#4296).
+    """A confirmation whose preview no longer holds (#4296), or a preview that can't
+    be made now (``previewing``, #4372). It did nothing.
 
     ``numbers`` is whether the emails it counted changed; otherwise it is too old,
     or something else changed. The Pause and resume mail page catches this and
@@ -200,22 +208,58 @@ class PreviewOutdated(UserFacingStale):
 
     default_reason = "expired_preview"
 
-    def __init__(self, link=None, *, numbers=False):
+    def __init__(self, link=None, *, numbers=False, previewing=False):
         """Keep what changed beside the plain words."""
         super().__init__(
-            _("Nothing was done: the preview is out of date."),
+            _("Nothing was done: no preview could be made.")
+            if previewing
+            else _("Nothing was done: the preview is out of date."),
             fix=_(
                 "Open Pause and resume mail to see how it stands, then preview again."
             ),
             link=link,
             link_label=_("Open Pause and resume mail") if link else None,
-            title=_("This preview is out of date"),
+            title=_("No preview could be made")
+            if previewing
+            else _("This preview is out of date"),
         )
         self.numbers = numbers
+        self.previewing = previewing
 
 
-def outdated_words(shown, action, numbers):
-    """What a refused confirmation of ``action`` says, from the page as it is now.
+def _unpreviewed_words(shown, action):
+    """What a refused preview of ``action`` says while mail is still paused (#4372).
+
+    No preview was made, so it never speaks of one that is out of date, nor of a
+    Confirm. ``shown`` is as in ``outdated_words``.
+    """
+    done = _("Mail is still paused, and no preview was made.")
+    if action == "resume":
+        if not (shown["resume_available"] or shown["resume_waits"]):
+            return done, _("The campaign has ended, so mail can't be resumed.")
+        if (
+            shown["resume_available"]
+            and shown["health"]["ready"]
+            and not shown["resume_blocks"]
+        ):
+            return done, _("Choose Preview resume again.")
+        return done, _("The page says below what has to be done first.")
+    if not shown["resolve_available"]:
+        return done, _("The campaign is no longer closed.")
+    if not any(shown["resolution"][key] for key in ("release", "cancel", "clear")):
+        return done, _("The page says below what has to be done first.")
+    if shown["reports_preparing"]:
+        return done, REPORT_NOT_READY
+    return (
+        done,
+        _("The held messages changed after you opened this page."),
+        _("Check your choices, then choose Preview held-message resolution again."),
+    )
+
+
+def outdated_words(shown, action, numbers, *, previewing=False):
+    """What a refused confirmation of ``action`` says, from the page as it is now,
+    or, with ``previewing``, a refused preview.
 
     ``shown`` is that page's context, read after the refusal: another Administrator
     may have paused or resumed mail meanwhile. ``numbers`` is
@@ -226,17 +270,19 @@ def outdated_words(shown, action, numbers):
     if not shown["available"]:
         return _("Nothing was changed.")
     if action == "pause":
-        return (
-            _("Mail is already paused.")
-            if paused
-            else _("Mail was not paused. Choose Preview pause again, then confirm.")
-        )
+        if paused:
+            return _("Mail is already paused.")
+        if previewing:
+            return _("Mail was not paused. Choose Preview pause again.")
+        return _("Mail was not paused. Choose Preview pause again, then confirm.")
     if not paused:
         return (
             _("Mail is no longer paused, so there is nothing to resume.")
             if action == "resume"
             else _("Mail is no longer paused, so nothing is left to resolve.")
         )
+    if previewing:
+        return " ".join(str(part) for part in _unpreviewed_words(shown, action))
     if action == "resume":
         # Only this Confirm: others may have resumed and paused meanwhile (#4332).
         done = _("Mail is still paused, and your Confirm sent nothing.")
@@ -274,12 +320,7 @@ def outdated_words(shown, action, numbers):
     elif not ready:
         advice = _("The page says below what has to be done first.")
     elif action != "resume" and shown["reports_preparing"]:
-        # Only the preview itself checks this, so the page doesn't say it.
-        advice = _(
-            "A report is not ready yet. Wait until Background work shows it as done, "
-            "or try it again there if it failed, then choose Preview held-message "
-            "resolution again."
-        )
+        advice = REPORT_NOT_READY
     return " ".join(str(part) for part in (done, cause, advice) if part)
 
 
@@ -885,7 +926,8 @@ def _preview(
         if action == "resume" and _resume_waits(campaign):
             raise ResumeRefused([{"kind": "catchup"}])
         if not _available(campaign, runtime) or not _action_available(campaign, action):
-            raise StaleRecordError("This delivery control is not currently available.")
+            # Another Administrator was first, or the campaign ended (#4372).
+            raise PreviewOutdated(return_link(request), previewing=True)
         selected = {}
         current = inventory(campaign_id)
         if action == "resume":
@@ -900,9 +942,14 @@ def _preview(
             if not _testing(campaign) and not selected["health"]["ready"]:
                 raise SenderCheckRequired("Send a test email first.")
         elif action == "resolve":
-            selected = _closed_selection(
-                campaign, current, decision=decision, types=types
-            )
+            try:
+                selected = _closed_selection(
+                    campaign, current, decision=decision, types=types
+                )
+            except SenderCheckRequired:
+                raise
+            except StaleRecordError:
+                raise PreviewOutdated(return_link(request), previewing=True) from None
             if decision == "release":
                 _refuse_blocked(_release_blocks(campaign, actor.identity)[0])
         now = _now()

@@ -309,6 +309,33 @@ def test_new_user_says_that_no_email_goes_and_where_to_sign_in(settings):
     assert "tell them to sign in to this portal with" in drawn(new)
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "ends"),
+    [
+        ("staff", "ministry_leader", True),
+        ("administrator", "ministry_leader", True),
+        ("administrator", "staff", False),
+        ("ministry_leader", "staff", False),
+        (None, "ministry_leader", False),
+    ],
+)
+def test_a_user_made_a_ministry_leader_leaves_the_report_emails(before, after, ends):
+    """No report email goes to a Ministry leader, so the review says so (#4372)."""
+    records = [user()]
+    if before:
+        records.append(user("ann@example.org", before, "Smith, Ann"))
+        entry = {"id": records[1]["id"], "role": after}
+    else:
+        entry = {"email": "ann@example.org", "name": "Smith, Ann", "role": after}
+    (change,), _patch = plan_changes(records, [entry])
+    text = render_to_string(
+        "stewardship/user-review.html",
+        {"change": change, "lines": review_lines(change), "preview": "signed"},
+    )
+    said = "Report emails no longer go to this person as a user.</p>"
+    assert (said in text) is ends
+
+
 def test_edit_user_is_a_compact_review_of_each_changed_field():
     """Edit user (class A2, #1356): one "Field: old → new" line per changed
     field, the lines describing the dialog; no table and no email heading.
@@ -1065,9 +1092,16 @@ def test_a_pasted_key_is_a_confirmation_without_any_field():
         assert "data-review-key " in text and "<input" not in text
         assert ("{tail}" in text) is tail
         assert "This usually takes a minute." in text
+        # No page brings the replaced key back (#4372).
+        name = "token" if target == "slack" else "key"
+        assert (
+            f"To go back to the current {name}, you would have to paste it again: "
+            "this site never shows it."
+        ) in text
     setup = _key_confirmation("slack", setup=True)
     assert 'data-review-title="Set up Slack?"' in setup
     assert "Slack is set up once the check passes" in setup
+    assert "To go back" not in setup
     script = (TEMPLATES.parents[1] / "static/stewardship/ui-v1.js").read_text()
     # The key is left out of the Review, and Apply posts the form itself.
     assert "data.delete(form.dataset.reviewKey);" in script

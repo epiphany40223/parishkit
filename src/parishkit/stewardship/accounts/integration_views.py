@@ -1022,17 +1022,24 @@ def key_intent(configuration, actor, target, form, credential):
     forms. A version other than the applied one is refused, even when only
     the users changed (unlike ``review_settings``): the new key is sealed,
     staged and checked in the database for that one version;
-    an intent older than an hour, altered or signed for another
-    Administrator or integration is refused (``BadSignature`` or
-    ``PermissionError``).
+    an intent older than an hour is refused in its own words (#4372), and one
+    altered or signed for another Administrator or integration too
+    (``BadSignature`` or ``PermissionError``).
     """
     if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
         raise stale_typed()
-    intent = signing.loads(
-        credential.cleaned_data["intent"],
-        salt=CREDENTIAL_SALT,
-        max_age=INLINE_INTENT_SECONDS,
-    )
+    try:
+        intent = signing.loads(
+            credential.cleaned_data["intent"],
+            salt=CREDENTIAL_SALT,
+            max_age=INLINE_INTENT_SECONDS,
+        )
+    except signing.SignatureExpired:
+        raise UserFacingStale(
+            _("This page was open for more than an hour, so the key was not saved."),
+            fix=_("Reload the page, then paste the key again."),
+            reason="stale_page",
+        ) from None
     if intent["actor"] != str(actor.identity) or intent["target"] != target:
         raise PermissionError("Credential intent does not belong to this session.")
     if intent["base"] != configuration.active_configuration.digest:

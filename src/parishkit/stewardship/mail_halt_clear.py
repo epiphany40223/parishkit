@@ -222,13 +222,14 @@ def _waiting():
 
 
 def _paused(store):
-    """Whether an Administrator paused Production delivery (clearing a halt
-    does not resume it)."""
+    """Whether an Administrator paused the current campaign's mail, in Testing
+    too (#531): clearing a halt does not resume it. Only the preview's words
+    read this; it never decides whether the halt can be cleared."""
     from .accounts.configuration_installation import coherent_configuration
     from .campaigns.models import Campaign
 
     configuration = coherent_configuration(store)
-    if configuration.mode != "production" or configuration.current_campaign_id is None:
+    if configuration.current_campaign_id is None:
         return False
     return bool(
         Campaign.objects.filter(pk=configuration.current_campaign_id)

@@ -35,7 +35,8 @@ old value"):
   four characters, which the page script fills in from the field ({tail});
   the server never draws any part of a key. Google Workspace's key is a
   service-account key file, whose last characters are the same in every
-  file, so it is named without them. An earlier change that still waits is
+  file, so it is named without them. Unless it sets the integration up, it says
+  that going back needs the current key (#4372): no page restores it. An earlier change that still waits is
   said as every other review says it (#4103).
 - "finish": Finish switching to the new key (#1568), a confirmation, with
   the signed preview and the key change's id (request_id) that Apply posts.
@@ -46,7 +47,8 @@ old value"):
 {% endcomment %}{% if kind == "key" %}{% if target == "parishsoft" %}{% translate "Replace the ParishSoft key?" as question %}{% translate "New ParishSoft key saved; it is being checked." as done %}{% translate "The new key is checked with ParishSoft in the background. This usually takes a minute. If the check fails, the current key stays in use." as next %}{% elif target == "google_workspace" %}{% translate "Replace the Google Workspace key?" as question %}{% translate "New Google Workspace key saved; it is being checked." as done %}{% translate "The new key is checked with Google in the background. This usually takes a minute. If the check fails, the current key and settings stay in use." as next %}{% elif setup %}{% translate "Set up Slack?" as question %}{% translate "Slack bot token saved; it is being checked." as done %}{% translate "The bot token is checked with Slack in the background. This usually takes a minute. Slack is set up once the check passes; if it fails, nothing changes." as next %}{% else %}{% translate "Replace the Slack bot token?" as question %}{% translate "New Slack bot token saved; it is being checked." as done %}{% translate "The new bot token is checked with Slack in the background. This usually takes a minute. If the check fails, the current token and settings stay in use." as next %}{% endif %}<div data-review-answer data-review-key data-review-done="{{ done }}" data-review-title="{{ question }}" data-review-describedby="integration-review-summary{% if going_live %} going-live-notice{% endif %}">
 <div id="integration-review-summary">{% if target == "google_workspace" %}<p>{% translate "The service-account key you pasted replaces the current one." %}</p>{% elif target == "slack" %}<p data-review-key-tail="{% translate 'The bot token you pasted, ending in {tail}, is used from now on.' %}">{% translate "The bot token you pasted is used from now on." %}</p>{% else %}<p data-review-key-tail="{% translate 'The key you pasted, ending in {tail}, replaces the current one.' %}">{% translate "The key you pasted replaces the current one." %}</p>{% endif %}
 {% if changes %}{% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-lines" %}{% endif %}
-<p>{{ next }}</p></div>
+<p>{{ next }}</p>
+{% if not setup %}<p>{% if target == "slack" %}{% translate "To go back to the current token, you would have to paste it again: this site never shows it." %}{% else %}{% translate "To go back to the current key, you would have to paste it again: this site never shows it." %}{% endif %}</p>{% endif %}</div>
 {% if going_live %}{% include 'stewardship/components/going-live-notice.html' with how=going_live %}{% endif %}
 {% earlierchange %}</div>
 {% elif kind == "finish" %}{% blocktranslate asvar done %}{{ label }} switched to its new key.{% endblocktranslate %}<div data-review-answer data-review-done="{{ done }}" data-review-title="{% translate 'Finish switching to the new key?' %}" data-review-describedby="integration-review-summary{% if going_live %} going-live-notice{% endif %}">

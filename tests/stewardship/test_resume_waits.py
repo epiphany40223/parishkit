@@ -348,6 +348,47 @@ def test_a_refused_confirm_advises_only_what_is_possible_now(page, action, words
     assert commands.outdated_words(shown | page, action, True) == words
 
 
+UNMADE = "Mail is still paused, and no preview was made. "
+
+
+@pytest.mark.parametrize(
+    ("page", "action", "words"),
+    [
+        ({}, "resume", "Choose Preview resume again."),
+        ({"resume_blocks": ["x"]}, "resume", BELOW[1:]),
+        ({"health": {"ready": False}}, "resume", BELOW[1:]),
+        ({"resume_available": False, "resume_waits": True}, "resume", BELOW[1:]),
+        (CLOSED, "resume", "The campaign has ended, so mail can't be resumed."),
+        (CLOSED, "resolve", BELOW[1:]),
+        ({}, "resolve", "The campaign is no longer closed."),
+    ],
+)
+def test_a_refused_preview_never_speaks_of_a_confirm(page, action, words):
+    """Nor of a preview that is out of date: none was made (#4372). The answers with
+    held messages are read in ``test_delivery_closed_postgresql.py``."""
+    shown = {
+        "campaign": SimpleNamespace(delivery_paused=True),
+        "available": True,
+        "resume_available": True,
+        "resume_waits": False,
+        "resume_blocks": [],
+        "health": {"ready": True},
+        "resolve_available": False,
+        "resolution": dict.fromkeys(("release", "cancel", "clear"), False),
+        "reports_preparing": False,
+    }
+    said = commands.outdated_words(shown | page, action, False, previewing=True)
+    assert said == UNMADE + words
+    # Resumed again between the refusal and the drawing.
+    shown["campaign"] = SimpleNamespace(delivery_paused=False)
+    said = commands.outdated_words(shown, "pause", False, previewing=True)
+    assert said == "Mail was not paused. Choose Preview pause again."
+    # The words of the error page, when the page itself can't be drawn.
+    refusal = commands.PreviewOutdated(previewing=True).refusal
+    assert refusal.message == "Nothing was done: no preview could be made."
+    assert refusal.title == "No preview could be made"
+
+
 def test_the_preview_of_a_resume_says_to_confirm_soon():
     """While Families can answer: not before the start (#4296)."""
     said = "Confirm soon: each Family that answers changes these numbers"

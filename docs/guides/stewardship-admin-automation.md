@@ -1981,6 +1981,12 @@ automation session named.
   have: its page draws that answer unavailable, Sent mail gives it no box, and a
   `post` of it is refused (`stale_version`, with the new reason
   `later_reminder`).
+- `pk-page/1` (#4372): additive. A preview that Pause and resume mail can't make now
+  is still `stale_version`, now with the reason `expired_preview`: the answer is the
+  page itself, which says why.
+- `pk-page/1` (#4372): a change of meaning, kept on version 1. A key page's `post`
+  more than an hour after the page was read is refused as `stale_version`, with the
+  reason `stale_page`, where it was `invalid`: read the page again.
 - `pk-page/1` (#4296): additive. A Confirm on Pause and resume mail whose preview
   no longer holds is still `stale_version`, now with the reason
   `expired_preview`: read the page again, which says whether to preview again.
