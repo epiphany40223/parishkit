@@ -159,6 +159,8 @@ def test_get_then_preview_and_confirm_through_from_and_form(
     assert landed["outcome"]["status"] == 302 and landed["status"] == 200
     assert landed["page"]["name"] == "delivery_control"
     assert any("paused" in notice["text"] for notice in landed["notices"])
+    # The outcome says it; the web page's own line is left out (#4422).
+    assert not any("Mail is paused." in notice["text"] for notice in landed["notices"])
     item.campaign.refresh_from_db()
     assert item.campaign.delivery_paused
     assert item.campaign.pause_reason == "Wrong reminder"

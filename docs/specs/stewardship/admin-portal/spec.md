@@ -10244,6 +10244,18 @@ through; if no answer comes within ten seconds, the edit then withdraws the
 preview. Drawn with its preview, Resolve held messages keeps the decision and
 types that were previewed.
 
+After a confirmed pause or resume the page says so once, in a success notice
+under the heading ([#4422](https://github.com/epiphany40223/parishkit/issues/4422)):
+"Mail is paused.", or "Mail is resumed. Mail queue shows what is still waiting to
+go out.", with a link. It doesn't say that email goes out now: the mail senders
+may be halted, a send stopped, an email's time still to come, or nothing
+waiting. The mark
+travels in the address (`mail=paused`, `mail=resumed`), is said to a screen
+reader and leaves the address as that of the
+[still signed in notice](#login-and-denial-behavior) does, so a reload says
+nothing. The page draws the notice only while mail still is as it says. The
+command line's answer has no such notice.
+
 #### Pause and resume in Testing
 
 In Testing, Pause and resume mail works on the current draft campaign's

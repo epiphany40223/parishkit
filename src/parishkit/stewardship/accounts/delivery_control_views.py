@@ -7,6 +7,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from parishkit.automation.requests import is_automation_request
 from parishkit.config import ConfigError
 from parishkit.stewardship.activation_hold import (
     WEB_HOLD_SECONDS,
@@ -28,6 +29,11 @@ from .integration_views import ERRORS, _checked
 from .limiting import LimiterUnavailable
 from .setup_views import _closed, error_response
 
+# The fixed query of the page that opens after a confirmed pause or resume, by
+# the command's action (#4422), as ``STILL_SIGNED_IN`` is Home's. ui-v1.js takes
+# it out of the address, so a reload says nothing.
+DONE = {"pause": "mail=paused", "resume": "mail=resumed"}
+
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def control(request, campaign_id):
@@ -40,25 +46,22 @@ def control(request, campaign_id):
             fields = {"action", "preview"}
         elif action == "preview_resolve":
             fields |= {"decision", *commands.RESOLVABLE_TYPES}
-        _closed(
-            request,
-            fields,
-        )
+        marked = request.META.get("QUERY_STRING") in DONE.values()
+        _closed(request, fields, request.GET if marked else ())
         if action == "confirm":
             with refuse_while_changing():
-                commands.confirm(
+                command = commands.confirm(
                     request, service, campaign_id, token=request.POST.get("preview", "")
                 )
             return _checked(
-                request,
-                service,
-                HttpResponseRedirect(reverse("admin:delivery_control")),
+                request, service, HttpResponseRedirect(_landing(request, command))
             )
         if request.method == "POST":
             with refuse_while_changing():
                 context = _previewed(request, service, campaign_id, action)
         else:
             context = commands.page(request, service, campaign_id)
+            context["done"] = _done(request, context["campaign"])
         if "preview" in context:
             context["preview"] = commands.shown_preview(campaign_id, context["preview"])
         return _checked(
@@ -80,6 +83,29 @@ def control(request, campaign_id):
         return error_response(LookupError("Delivery controls are unavailable."))
     except ERRORS as error:
         return error_response(error)
+
+
+def _landing(request, command):
+    """Where a confirmation leads: this page, which says once what was done (#4422).
+
+    pk-admin's outcome says it already, so its page has no such line; nor has a
+    resolution of held messages, which may leave mail paused.
+    """
+    address = reverse("admin:delivery_control")
+    mark = DONE.get(command.action)
+    return (
+        f"{address}?{mark}" if mark and not is_automation_request(request) else address
+    )
+
+
+def _done(request, campaign):
+    """The confirmed action the page's address names, while it is still so.
+
+    None on any other address, and once mail was resumed or paused again
+    meanwhile, so the line is never untrue.
+    """
+    now = "pause" if campaign.delivery_paused else "resume"
+    return now if request.META.get("QUERY_STRING") == DONE[now] else None
 
 
 def _previewed(request, service, campaign_id, action):

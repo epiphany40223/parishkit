@@ -3,8 +3,17 @@
 import pytest
 
 from .conftest import NOW
+from .test_components import axe_violations
 from .test_signed_out_page import pass_time
-from .waits import has_attribute, hidden, painted, recorded, same_place, visible
+from .waits import (
+    eventually,
+    has_attribute,
+    hidden,
+    painted,
+    recorded,
+    same_place,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -214,6 +223,76 @@ def test_a_withdrawn_preview_at_the_foot_moves_nothing(page, component_origin):
     hidden(page.get_by_role("button", name="Confirm pause of live delivery"))
     painted(page)
     assert same_place(reason.evaluate(top), before)
+
+
+# The words about mail that the page's live regions hold now.
+SAID = """() => [...document.querySelectorAll('[role=status]')]
+  .map((region) => region.textContent.trim())
+  .filter((text) => /^Mail is /.test(text))"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    "done,mark,words",
+    [
+        ("pause", "?mail=paused", "Mail is paused."),
+        (
+            "resume",
+            "?mail=resumed",
+            "Mail is resumed. Mail queue shows what is still waiting to go out.",
+        ),
+    ],
+)
+def test_a_confirmed_pause_or_resume_is_said_once(
+    page, component_origin, axe_source, width, done, mark, words
+):
+    """#4422: the page that opens after the confirmation says what was done, a
+    live region says it once, nothing moves and no focus is taken when the
+    script runs, and a reload says nothing."""
+    path = f"/delivery-after-{done}"
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 900})
+    notice = page.locator("[data-mail-done]")
+    panel = page.locator(".mail-page > .panel").first
+    reason = page.locator("textarea[name=reason]")
+
+    def places():
+        """Where the notice and the panel below it stand, fonts loaded.
+
+        Not the form: the inventory's local time may wrap at 320 px.
+        """
+        eventually(page, "document.fonts.status", "loaded")
+        return [
+            node.evaluate("node => node.getBoundingClientRect().top + scrollY")
+            for node in (notice, panel)
+        ]
+
+    # Where they stand before the script has run.
+    page.route("**/ui-v1.js", lambda route: route.abort())
+    page.goto(component_origin + path + mark)
+    before = places()
+    assert page.evaluate("location.search") == mark
+    page.unroute("**/ui-v1.js")
+
+    page.goto(component_origin + path + mark)
+    visible(notice)
+    assert " ".join(notice.inner_text().split()) == words
+    eventually(page, SAID, [words])
+    eventually(page, "location.pathname + location.search", path)
+    assert same_place(places(), before)
+    box = notice.bounding_box()
+    assert panel.bounding_box()["y"] - box["y"] - box["height"] >= 8
+    # As after any page load: Tab starts at the top, and no role says it twice.
+    assert page.evaluate("document.activeElement === document.body")
+    assert notice.get_attribute("role") is None
+    assert notice.get_by_role("link", name="Mail queue").count() == (done == "resume")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
+    page.reload()
+    visible(reason)
+    assert notice.count() == 0
+    assert failures == []
 
 
 RESTORE = "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
