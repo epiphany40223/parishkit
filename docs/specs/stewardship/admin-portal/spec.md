@@ -3460,9 +3460,11 @@ Administrators have two always-visible indicators:
   link disappears without moving the other under the pointer
   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)).
 
-Family clients heartbeat while a form is actively visible, at no more than one
-request every 30 seconds. Expired/closed/ineligible sessions disappear. Worker
-heartbeats identify abandoned runs; recovery behavior is task-specific.
+Family clients heartbeat while a form is actively visible, every 30 seconds and
+when its tab
+[comes back into view](../parishioner-portal/spec.md#form-state-and-navigation);
+the server records at most one every 30 seconds.
+Expired/closed/ineligible sessions disappear. Worker heartbeats identify abandoned runs; recovery behavior is task-specific.
 The Background work poll also carries what the
 [notice of a new critical problem](#new-critical-problem-on-an-open-page)
 needs. Family heartbeat and Admin background-indicator polling are presence-only

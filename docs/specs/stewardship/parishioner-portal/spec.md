@@ -541,12 +541,16 @@ session the server ends early, such as one
 [Open form](../reports/spec.md#open-form) started whose opener has lost Open
 form, ends within about 30 seconds even while the Family is only typing. A
 tab that a later sign-in in the same browser has replaced gets the same
-refusal, since its CSRF token is no longer the browser's. A
-refusal within a minute of a deadline is read as that deadline passing,
-since the tab's clock trails the server's by the time the page took to load
-and start, which on a slow phone can be many seconds. A page whose deadlines
-cannot be read gives the server's reason. A question the form was asking
-closes unanswered and changes nothing.
+refusal, since its CSRF token is no longer the browser's. A tab also sends a
+beat at once when it comes back into view, unless one is still on its way, so
+whoever returns to a replaced tab doesn't go on reading the first household's
+form ([#4331](https://github.com/epiphany40223/parishkit/issues/4331)). That
+beat is no activity either, and one that fails, as without a connection,
+changes nothing. A refusal within a minute of a deadline is read as that
+deadline passing, since the tab's clock trails the server's by the time the
+page took to load and start, which on a slow phone can be many seconds. A page
+whose deadlines cannot be read gives the server's reason. A question the form
+was asking closes unanswered and changes nothing.
 
 The server may have renewed the session although the page doesn't know it: a
 keepalive's answer can be lost, or still be out, when the page's timer reaches the
