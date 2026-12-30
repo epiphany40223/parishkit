@@ -3762,7 +3762,18 @@ directly instead, with Save and continue
 ([guided steps](#create-the-campaign), #1404 PR 4c); Remove this image keeps
 its confirmation there too.
 Artwork is presentation, not structure, so it stays editable while the campaign
-is live. Each Family email's editor (initial, reminder and confirmation) has a
+is live. It can change while going live is under way too, but Confirm Production then
+refuses ([changes while going live](#go-live-page)), and the review of an upload or a
+removal says so before Apply
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)): "Going live is
+under way. If you apply this, Confirm Production refuses until you stop go-live, send
+a new test email and start go-live again. Putting the old image back doesn't help.",
+since an image uploaded again is a new one. Of an upload to a slot that was empty at
+Start it says "until you remove this image again, or stop go-live, …", and of that
+image's removal nothing. Only this slot counts, whatever else changed since Start. A
+plain notice, it blocks nothing.
+
+Each Family email's editor (initial, reminder and confirmation) has a
 "Show the campaign banner at the top of this email" checkbox, on by default.
 
 No-reminders WorkGroup (Campaign navigation, #861) names the one
@@ -3916,9 +3927,23 @@ each page, because Apply closes the dialog and its links:
   arrives.", since an accepted test proves nothing about that address.
 
 The notice never holds Apply: a parish may have to change an address because
-the old mailbox stopped working. A changed From name has no notice, and
+the old mailbox stopped working. A changed From name has no such notice, and
 neither has any change before Go live, which itself needs a key check and an
 accepted test email made with the current addresses.
+
+While going live is under way, though, a changed mailbox, From name, From or
+Reply-to address makes Confirm Production refuse
+([changes while going live](#go-live-page)). The review says so before Apply
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)), in a plain
+notice that is part of the dialog's description and blocks nothing: "Going live is
+under way. If you apply this, Confirm Production refuses until you change this back,
+or stop go-live, send a new test email and start go-live again." It uses Confirm's
+own check, so it is there only for the change that makes it refuse: not when the old
+value is put back, not when it refuses already, and not once a stop was asked for.
+A new Google Workspace key has it too, in its own review and in Finish switching to
+the new key. A key's fingerprint is its file's, so Start's key pasted again puts it
+back; the server doesn't see the key in the review, so it says nothing of a key once
+Confirm refuses already.
 
 Save with a new key pasted (ParishSoft, Google Workspace mail and Slack) is
 a confirmation in the same dialog
@@ -9521,8 +9546,10 @@ changed, you can put them back instead." No test can be sent while going live.
 Prepare and the going-live notice say it as soon as it is so, not only Confirm
 Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
 Putting back works for values only: a text or an image that is saved again is a
-new revision, even with the old content. The SQL confirmation guard asks the
-same.
+new revision, even with the old content. The images and the email account are not
+locked, so their reviews say before Apply that Confirm Production will refuse
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)). The SQL
+confirmation guard asks the same.
 
 Parish settings are not compared, although emails show some of them (name,
 phone, website, giving link, logo): a corrected phone number is no reason to

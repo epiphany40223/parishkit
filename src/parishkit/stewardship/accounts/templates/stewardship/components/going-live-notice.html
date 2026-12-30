@@ -1,0 +1,14 @@
+{% load i18n %}{% comment %}
+What a review of a campaign image or of the email account says while going live is
+under way (#4302, accounts/going_live.py): Confirm Production refuses once the change
+is applied. ``how`` is what ends that beside a new start: "remove" (this image taken
+out again), "back" (the old value) or "kept" (nothing: Start's image can't come back).
+Information, so Apply stays available. The review adds "going-live-notice" to its
+data-review-describedby.
+{% endcomment %}<p class="notice" role="note" id="going-live-notice">{% if how == "remove" %}{% blocktranslate trimmed %}
+Going live is under way. If you apply this, Confirm Production refuses until you remove this image again, or stop go-live, send a new test email and start go-live again.
+{% endblocktranslate %}{% elif how == "back" %}{% blocktranslate trimmed %}
+Going live is under way. If you apply this, Confirm Production refuses until you change this back, or stop go-live, send a new test email and start go-live again.
+{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}
+Going live is under way. If you apply this, Confirm Production refuses until you stop go-live, send a new test email and start go-live again.
+{% endblocktranslate %} {% translate "Putting the old image back doesn't help." %}{% endif %}</p>

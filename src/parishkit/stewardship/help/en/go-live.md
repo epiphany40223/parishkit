@@ -94,10 +94,10 @@ the refresh and deletion finish, and for three hours at most. If the hold
 ends before you confirm, choose Refresh and check again.
 
 If this step says that the test email no longer shows what goes out, a
-campaign image, the email account, or the From or Reply-to address changed
-after you started. Don't wait for the step to finish: [Confirm
+campaign image, the email account, or the From name, From address or Reply-to
+address changed after you started. Don't wait for the step to finish: [Confirm
 Production](help:go-live#confirm) would refuse. Stop go-live, or put the email
-account or address back. Every page says it too.
+account, name or address back. Every page says it too.
 
 ## Confirm Production {#confirm}
 
@@ -115,12 +115,12 @@ refuses if anything shown changed. It also refuses if any Testing data was
 made after the deletion: stop go-live and start it again, which deletes that
 too.
 
-If a campaign image, the email account, or the From or Reply-to address changed
-after you started, the test email no longer shows what goes out. No test can
-be sent while going live, so stop go-live, send a new test email and start
-again. Prepare and the notice on every page say so at once.
+If a campaign image, the email account, or the From name, From address or
+Reply-to address changed after you started, the test email no longer shows
+what goes out. No test can be sent while going live, so stop go-live, send a
+new test email and start again. Prepare and the notice on every page say so at once.
 
-An email account or address can also be put back as it was; an image can't.
+An email account, name or address can also be put back as it was; an image can't.
 Once it is, the message goes and going live continues.
 
 From the campaign's start, Families can open the form and emails go out.

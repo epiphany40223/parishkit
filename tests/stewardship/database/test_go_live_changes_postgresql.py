@@ -11,6 +11,7 @@ new sample is sent and go-live is started again.
 
 import json
 import logging
+import re
 from datetime import timedelta
 from html import unescape
 from uuid import uuid4
@@ -26,6 +27,7 @@ from parishkit.stewardship.accounts import (
     go_live_commands,
     go_live_confirm_views,
     go_live_prepare,
+    going_live,
 )
 from parishkit.stewardship.accounts.confirmation_readiness import (
     sample_outdated,
@@ -830,6 +832,13 @@ def test_an_image_from_a_setup_step_is_not_locked(confirmable, tmp_path, setting
     applied(browser, store, image_review(browser, store))
 
 
+# --------------------------------------- what a review says before Apply (#4302)
+
+
+REFUSES = "Going live is under way. If you apply this, Confirm Production refuses until"
+AGAIN = "stop go-live, send a new test email and start go-live again."
+
+
 def media_root(tmp_path):
     """A private folder for uploads."""
     root = tmp_path / "uploads"
@@ -856,6 +865,189 @@ def applied(browser, store, review):
     with web_login():
         accepted = confirmed(browser, reverse("admin:artwork_settings"), review)
     install_change(store, accepted)
+
+
+def words(answer):
+    """The review's text on one line, without its markup."""
+    return " ".join(re.sub(r"<[^>]+>", " ", unescape(answer.content.decode())).split())
+
+
+def test_an_images_review_says_what_it_does_to_confirm(
+    confirmable, tmp_path, settings, monkeypatch
+):
+    """Before Apply, and true: Confirm Production then refuses. A slot that was
+    empty at Start can be emptied again; an image put back is another image."""
+    browser, _, arguments, _ = confirmable
+    settings.STEWARDSHIP_MEDIA_ROOT = media_root(tmp_path)
+    store = arguments[1].store
+    first = image_review(browser, store)
+    assert f"{REFUSES} you remove this image again, or {AGAIN}" in words(first)
+    assert shown(browser)[1].state == "ready"
+    applied(browser, store, first)
+    assert "go_live_settings_changed" in shown(browser)[1].preview.problems
+    # Emptying it again is Start's own state, so there is nothing to say.
+    emptied = image_review(browser, store, remove=True)
+    assert "Going live" not in words(emptied)
+    # As if that image had been there at Start: another one, or none.
+    with monkeypatch.context() as earlier_start:
+        earlier_start.setattr(
+            going_live, "started", lambda _: store.active().document()
+        )
+        for remove in (False, True):
+            answer = words(image_review(browser, store, remove=remove))
+            assert (
+                f"{REFUSES} you {AGAIN} Putting the old image back doesn't help."
+                in answer
+            )
+    applied(browser, store, emptied)
+    assert shown(browser)[1].state == "ready"
+    # Once a stop was asked for, going live is no longer what the change harms.
+    control = shown(browser)[1].prepare.controls["stop"]
+    with web_login():
+        post(browser, PREPARE, {"action": "stop", "control": control})
+    assert "Going live" not in words(image_review(browser, store))
+
+
+def test_an_images_review_goes_by_its_own_slot(confirmable, tmp_path, settings):
+    """Something else changed too, so Confirm refuses either way: an image added to
+    an empty slot can still be taken out again, which is half of the repair."""
+    browser, _, arguments, _ = confirmable
+    settings.STEWARDSHIP_MEDIA_ROOT = media_root(tmp_path)
+    store = arguments[1].store
+    reply_to(store, "another@example.org")
+    added = image_review(browser, store)
+    assert f"{REFUSES} you remove this image again, or {AGAIN}" in words(added)
+    applied(browser, store, added)
+    assert "Going live" not in words(image_review(browser, store, remove=True))
+
+
+@pytest.mark.parametrize(
+    "target, field",
+    [
+        ("google_workspace", "delegated_email"),
+        ("email", "sender_name"),
+        ("email", "sender"),
+        ("email", "reply_to"),
+    ],
+)
+def test_a_senders_review_says_what_it_does_to_confirm(confirmable, target, field):
+    """The mailbox, the From name and both addresses: Confirm Production then
+    refuses until the old value is back, which works."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    path = reverse("admin:integration_settings", args=[target])
+
+    def reviewed(value):
+        """The review of ``field`` changed to ``value``."""
+        [now] = [
+            record["values"]["settings"]
+            for record in store.active().document()["sections"]["integrations"]
+            if record["values"]["kind"] == target
+        ]
+        values = {name: now.get(name, "") for name in now} | {field: value}
+        answer = fetched(
+            browser,
+            path,
+            values | {"action": "preview", "base_digest": store.active().digest},
+        )
+        assert answer.status_code == 200, answer.content
+        return answer, now.get(field, "")
+
+    def install_it(answer):
+        """Apply the review."""
+        token = re.search(r'name="preview" value="([^"]+)"', answer.content.decode())
+        accepted = fetched(
+            browser, path, {"action": "confirm", "preview": unescape(token[1])}
+        )
+        assert accepted.status_code == 302, accepted.content
+        install_change(store, accepted)
+
+    changed, old = reviewed("Parish office" if "name" in field else "a@example.org")
+    assert f"{REFUSES} you change this back, or {AGAIN}" in words(changed)
+    install_it(changed)
+    assert "go_live_settings_changed" in shown(browser)[1].preview.problems
+    back, _ = reviewed(old)
+    assert "Going live" not in words(back)
+    install_it(back)
+    assert shown(browser)[1].state == "ready"
+
+
+def key_review(browser, store, target):
+    """The review of a new key pasted on ``target``'s page, which never has the key."""
+    path = reverse("admin:integration_settings", args=[target])
+    page = fetched(browser, path).content.decode()
+    now = [
+        record["values"]["settings"]
+        for record in store.active().document()["sections"]["integrations"]
+        if record["values"]["kind"] == target
+    ]
+    form = {
+        name: unescape(re.search(rf'name="{name}" value="([^"]+)"', page)[1])
+        for name in ("base_digest", "intent")
+    }
+    asked = {"action": "preview", "key_review": "yes"}
+    if target != "parishsoft" and now:
+        form |= now[0]
+    answer = fetched(browser, path, form | asked)
+    assert answer.status_code == 200, answer.content
+    assert "data-review-key " in answer.content.decode()
+    return words(answer)
+
+
+def test_a_new_mail_keys_review_says_what_it_does_to_confirm(confirmable):
+    """Start's key can be pasted again, which puts it back: its fingerprint is the
+    file's own. So once Confirm refuses already, the review says nothing."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    said = key_review(browser, store, "google_workspace")
+    assert f"{REFUSES} you change this back, or {AGAIN}" in said
+    [record] = [
+        row
+        for row in store.active().document()["sections"]["integrations"]
+        if row["values"]["kind"] == "google_workspace"
+    ]
+    old = record["values"]["credential_fingerprint"]
+    begun = store.active().document()
+
+    def with_key(fingerprint):
+        """Start's document, had it been this key's."""
+        document = json.loads(json.dumps(begun))
+        for row in document["sections"]["integrations"]:
+            if row["id"] == record["id"]:
+                row["values"]["credential_fingerprint"] = fingerprint
+        return document
+
+    configuration = SystemConfiguration.objects.get()
+    assert going_live.outdates(configuration, with_key("b" * 64))
+    assert not going_live.outdates(configuration, with_key(old))
+    reply_to(store, "another@example.org")
+    assert "Going live" not in key_review(browser, store, "google_workspace")
+
+
+@pytest.mark.parametrize("target", ["parishsoft", "backup"])
+def test_a_review_of_another_integration_says_nothing_of_going_live(
+    confirmable, target
+):
+    """Start's test email shows nothing of them, so Confirm doesn't compare them: a
+    new key (Slack's takes the same way) and other settings."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    if target == "backup":
+        answer = fetched(
+            browser,
+            reverse("admin:integration_settings", args=[target]),
+            {
+                "action": "preview",
+                "base_digest": store.active().digest,
+                "target": "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv",
+            },
+        )
+        assert answer.status_code == 200, answer.content
+        said = words(answer)
+        assert "data-review-answer" in answer.content.decode()
+    else:
+        said = key_review(browser, store, target)
+    assert "Going live" not in said
 
 
 @pytest.mark.parametrize("attempts, ended", [(1, "retry_wait"), (5, "failed")])

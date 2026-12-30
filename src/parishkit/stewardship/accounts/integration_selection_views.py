@@ -173,7 +173,7 @@ def review_finish(request, service, actor, target):
     preview and the key change's id, which Apply posts back
     (``confirm_finish``). Changes nothing.
     """
-    from .integration_views import key_summary
+    from .integration_views import confirm_notice, key_summary
 
     allowed = {"action", "csrfmiddlewaretoken"}
     if set(request.POST) - allowed or any(
@@ -207,7 +207,7 @@ def review_finish(request, service, actor, target):
     # Preview work uses the captured immutable inputs without blocking task
     # claims or source promotion. Apply rechecks the current receipt and
     # base under the owning work lock.
-    build_candidate(
+    built = build_candidate(
         base,
         patch,
         candidate_id=uuid4(),
@@ -229,6 +229,7 @@ def review_finish(request, service, actor, target):
                 for row in _changes(configuration, patch)
             ],
             "request_id": receipt.pk,
+            "going_live": confirm_notice(configuration, built.candidate.document()),
             "preview": sign_preview(
                 actor=actor,
                 configuration=configuration,

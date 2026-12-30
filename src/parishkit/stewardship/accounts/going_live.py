@@ -1,9 +1,13 @@
-"""What a locked page says while going live is under way (#4302).
+"""What a locked page and a review say while going live is under way (#4302).
 
 From Start go-live until Production is confirmed, or a stop has finished, the
 campaign's gate is closed and most of its settings are locked. A refused change
 then says so in one text (``refusal``), with what the page can change once
 Production is confirmed. Another hold keeps words of its own (``held``).
+
+The images and the email account aren't locked, but Confirm Production refuses once
+they change. Their reviews say so before Apply (``outdates``), in
+``components/going-live-notice.html``.
 
 Nothing here locks or unlocks anything: the pages do.
 """
@@ -12,6 +16,11 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
+from parishkit.stewardship.campaigns.go_live_sequencing import OPEN_STATES
+from parishkit.stewardship.campaigns.production_models import (
+    ProductionCleanupCancellation,
+    ProductionTransitionRequest,
+)
 from parishkit.stewardship.web.refusals import UserFacingStale, UserFacingUnavailable
 
 # What each page can change once Production is confirmed. The installer's
@@ -70,6 +79,42 @@ def held(message):
         ),
         title=_("This can't change right now"),
     )
+
+
+def started(configuration):
+    """The configuration document that going live started with, or None.
+
+    None too once a stop was asked for: a change then harms nothing any more.
+    """
+    campaign = configuration.current_campaign
+    if campaign is None or not under_way(campaign.pk):
+        return None
+    row = (
+        ProductionTransitionRequest.objects.select_related("configuration")
+        .filter(campaign_id=campaign.pk)
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    if (
+        row is None
+        or row.state not in OPEN_STATES
+        or ProductionCleanupCancellation.objects.filter(request=row).exists()
+    ):
+        return None
+    return row.configuration.canonical_document
+
+
+def outdates(configuration, document):
+    """Whether Confirm Production would refuse ``document``, were it applied now.
+
+    The check is Confirm's own (``confirmation_readiness.sample_settings``): the
+    document must still have what Start's test email showed.
+    """
+    # That module imports the image pages, which ask this.
+    from .confirmation_readiness import sample_settings
+
+    begun = started(configuration)
+    return begun is not None and sample_settings(document) != sample_settings(begun)
 
 
 def refuse_held(state, campaign, message, then):

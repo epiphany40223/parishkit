@@ -78,7 +78,8 @@ address you typed yourself in a page or email stays as it is.
 
 An address changed without pasting a key isn't checked. A changed **Delegated
 mailbox**, **From address** or **Reply-to address** is used for the next email
-sent. While going live, leave them alone: see [Confirm
+sent. While going live, leave them and the **From name** alone, or Confirm
+Production refuses, as the review says before you choose Apply: see [Confirm
 Production](help:go-live#confirm).
 
 If the old mailbox has stopped working, apply the change at once. If sending
