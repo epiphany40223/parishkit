@@ -56,10 +56,11 @@
   the notices above are.{% endcomment %}
   <div class="family-closing" data-campaign-closing data-text="{% translate "You can submit until {time}. Nothing is saved until you submit." %}" data-midnight-text="{% translate "midnight tonight" %}"{% if closes_at %} data-closing data-closes-at="{{ closes_at|instant }}"{% else %} hidden{% endif %}><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body"><p id="family-closing-text">{% if closes_at %}{% translate "You can submit until midnight tonight. Nothing is saved until you submit." %}{% endif %}</p></div></div></div>
   {% comment %}The way on for a device that can't run the form (#4048), at the
-  end of the two notices below: plain words with the parish's number, only
+  end of the two notices below: plain words with the parish's number, a
+  link that starts a call wherever this page gives it (#4388), only
   when it has one, and not for Staff in an Open form session, who are the
   parish office.{% endcomment %}
-  {% if parish_phone and not assisted %}{% blocktranslate with number=parish_phone|phone asvar call_office %}Or call the parish office at {{ number }}, and they can fill in the form with you.{% endblocktranslate %}{% endif %}
+  {% if parish_phone and not assisted %}{% blocktranslate with number=parish_phone|call_link asvar call_office %}Or call the parish office at {{ number }}, and they can fill in the form with you.{% endblocktranslate %}{% endif %}
   <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "This form needs JavaScript. Turn it on in your browser’s settings, then reload this page." %}</p>{% if call_office %}<p>{{ call_office }}</p>{% endif %}</div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
@@ -73,7 +74,7 @@
   below, when the form's own script never arrived or stopped at its start
   (#4199), as it does without the phone or the session script (#4217). The
   words are those of family-v1.js for a load that failed (#4295).{% endcomment %}
-  <div id="family-not-loaded" class="notice notice-warning" role="status" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% if assisted %}{% translate "Check that you are online, then try again in a few minutes. If it keeps happening, tell an Administrator." %}{% elif parish_phone|phone %}{% blocktranslate with number=parish_phone|phone %}Check that you are online, then try again in a few minutes. If it keeps happening, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "Check that you are online, then try again in a few minutes. If it keeps happening, contact the parish office." %}{% endif %}</p></div></div>
+  <div id="family-not-loaded" class="notice notice-warning" role="status" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% if assisted %}{% translate "Check that you are online, then try again in a few minutes. If it keeps happening, tell an Administrator." %}{% elif parish_phone|phone %}{% blocktranslate with number=parish_phone|call_link %}Check that you are online, then try again in a few minutes. If it keeps happening, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "Check that you are online, then try again in a few minutes. If it keeps happening, contact the parish office." %}{% endif %}</p></div></div>
   {% comment %}The session-ended screen (#3086): under the h1 above, a notice
   with the reason family-session-v1.js found (one data-session-ended
   paragraph shows) and what happened to unsubmitted answers (family-v1.js
@@ -96,18 +97,23 @@
       <p data-session-uncertain data-closed-text="{% translate "If you just submitted, your response may have been received. The parish office can check." %}" hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
     </div></div>
     <div data-closed-content hidden></div>
-    <p data-closed-contact hidden>{% if parish_phone %}{% blocktranslate with number=parish_phone|phone %}If you have questions, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "If you have questions, contact the parish office." %}{% endif %}</p>
+    <p data-closed-contact hidden>{% if parish_phone %}{% blocktranslate with number=parish_phone|call_link %}If you have questions, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "If you have questions, contact the parish office." %}{% endif %}</p>
     {% if assisted %}<p data-session-again>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
     {% url 'admin:family_directory' as directory %}<p>{% button variant="primary" href=directory class="fam-block" %}{% translate "Return to Campaign Family directory" %}{% endbutton %}</p>
     {% url 'admin:index' as admin_home %}<p>{% button variant="secondary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
     {% else %}<p data-session-again>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
     <p data-session-again>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>
+  {% comment %}Whom to tell, for the messages family-v1.js draws (its tellWhom):
+  Staff, who are the parish office, an Administrator.{% endcomment %}
+  <template id="family-whom">{% if assisted %}{% translate "tell an Administrator" %}{% elif parish_phone|phone %}{% blocktranslate with number=parish_phone|call_link %}call the parish office at {{ number }}{% endblocktranslate %}{% else %}{% translate "contact the parish office" %}{% endif %}</template>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
   {% comment %}The stops texts are the Ministry card's line under a ticked
   "cannot participate" box (#3459): one Ministry, and more than one, which
-  other languages word differently.{% endcomment %}
-  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}" data-parish-phone="{{ parish_phone|phone }}" data-stops-one-text="{% translate "{ministries} will stop." context "one ministry" %}" data-stops-more-text="{% translate "{ministries} will stop." context "more than one ministry" %}">
+  other languages word differently. The unsaved texts are the thank-you
+  page's when the response was kept without its Ministry changes (#3307), with
+  the Administrators told, and not; {whom} is the template above.{% endcomment %}
+  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}"{% if assisted %} data-unsaved-told-text="{% translate "Your response was submitted, but your changes to ministries were not saved. The site's Administrators have been told. Make those changes in Ministry requests or, for a New Member, by opening this form again. You are now signed out." %}" data-unsaved-text="{% translate "Your response was submitted, but your changes to ministries were not saved. The site's Administrators could not be told, so please tell them. Make those changes in Ministry requests or, for a New Member, by opening this form again. You are now signed out." %}"{% else %} data-unsaved-told-text="{% translate "Your response was submitted, but your changes to ministries were not saved. The parish has been told, and you don't need to submit again. If nobody is in touch, {whom}. You are now signed out." %}" data-unsaved-text="{% translate "Your response was submitted, but your changes to ministries were not saved. The parish doesn't know yet, so please {whom} and say which ministries you want to join or leave. You don't need to submit again. You are now signed out." %}"{% endif %} data-stops-one-text="{% translate "{ministries} will stop." context "one ministry" %}" data-stops-more-text="{% translate "{ministries} will stop." context "more than one ministry" %}">
     {% comment %}There is no entry page in either mode: family-v1.js loads the
     form as soon as the page opens (#466). This panel is only the fallback it
     reveals when that load fails or the site is closed for maintenance: the

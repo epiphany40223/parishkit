@@ -203,6 +203,13 @@ def test_the_closing_notice_is_in_a_page_that_can_live_into_the_close(closes_at)
     assert html.index(slot) < html.index('id="family-title"')
 
 
+# The parish's number as the pages draw it, a link that starts a call (#4388).
+NUMBER = (
+    '<a class="call-link" href="tel:+12025550100" translate="no">'
+    "+1\u00a0(202)\u00a0555-0100</a>"
+)
+
+
 @pytest.mark.parametrize(
     ("phone", "assisted", "shown"),
     [("+12025550100", False, True), ("", False, False), ("+12025550100", True, False)],
@@ -212,7 +219,7 @@ def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted,
     Staff, who are the parish office. No empty paragraph is left."""
     html = page(parish_phone=phone, assisted=assisted)
     call = (
-        "<p>Or call the parish office at +1 (202) 555-0100, and they can fill in "
+        f"<p>Or call the parish office at {NUMBER}, and they can fill in "
         "the form with you.</p>"
     )
     script = html[html.index("<noscript>") : html.index("</noscript>")]
@@ -228,7 +235,7 @@ def test_a_device_that_cannot_run_the_form_is_told_whom_to_call(phone, assisted,
 @pytest.mark.parametrize(
     ("phone", "assisted", "whom"),
     [
-        ("+12025550100", False, "call the parish office at +1 (202) 555-0100."),
+        ("+12025550100", False, f"call the parish office at {NUMBER}."),
         ("", False, "contact the parish office."),
         ("+12025550100", True, "tell an Administrator."),
         ("", True, "tell an Administrator."),
@@ -245,7 +252,33 @@ def test_a_form_whose_script_is_missing_says_what_its_own_message_would(
     advice = "Check that you are online, then try again in a few minutes."
     assert body == f"<p>{advice} If it keeps happening, {whom}</p>"
     script = read(STATIC / "family-v1.js")
-    assert advice in script and "If it keeps happening, ${tellWhom}." in script
+    assert advice in script and "If it keeps happening, {whom}." in script
+    # What the script puts in the place of {whom} is the server's too.
+    assert f'<template id="family-whom">{whom.removesuffix(".")}</template>' in html
+
+
+@pytest.mark.parametrize("assisted", [False, True])
+def test_the_words_for_a_response_kept_without_its_ministry_changes(assisted):
+    """#3307: the server's, for the reader it knows; family-v1.js puts whom to
+    tell in the place of {whom}, which Staff's words don't have."""
+    html = page(parish_phone="+12025550100", assisted=assisted)
+    root = re.search(r'<div id="family-flow" [^>]*>', html)[0]
+    told, untold = (
+        re.search(rf'data-unsaved-{name}="([^"]*)"', root)[1]
+        for name in ("told-text", "text")
+    )
+    for words in (told, untold):
+        assert words.startswith(
+            "Your response was submitted, but your changes to ministries were not "
+            "saved. The "
+        )
+        assert words.endswith(" You are now signed out.")
+        assert words.count("{whom}") == (0 if assisted else 1)
+        assert ("Make those changes in Ministry requests" in words) is assisted
+    assert "been told" in told and "been told" not in untold
+
+
+NO_NUMBER = "contact the parish office."
 
 
 @pytest.mark.parametrize("assisted", [False, True])
@@ -254,7 +287,7 @@ def test_the_ended_screens_words_when_the_campaign_has_closed(phone, assisted):
     """#3732: the heading, the reason, what became of the answers, how to
     reach the parish without after-close content, and what goes away."""
     html = page(parish_phone=phone, assisted=assisted)
-    contact = "call the parish office at " if phone else "contact the parish office."
+    contact = f"call the parish office at {NUMBER}." if phone else NO_NUMBER
     for words in (
         'data-closed-text="Sorry, the campaign is over"',
         '<p data-session-ended="closed" hidden>The campaign has closed, so this '
@@ -611,7 +644,7 @@ def parish_numbers(monkeypatch):
     )
 
 
-CALL = "If it keeps happening, call the parish office at +1 (202) 555-0100."
+CALL = f"If it keeps happening, call the parish office at {NUMBER}."
 
 
 @pytest.mark.parametrize(

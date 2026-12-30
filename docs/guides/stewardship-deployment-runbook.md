@@ -2755,8 +2755,10 @@ that fails too, do steps 1 to 3 before any rollback.
    stop. In the second, look at the lines that start with `+pk_` or `-pk_`:
 
    - **None:** no right is in the way. Run the rollback as usual.
-   - **Only lines like this one,** with `+` and `column`: go on. The release
-     after v1.61.0 added this one, if no later change joined it:
+   - **Only lines like this one,** with `+` and `column`: go on. This is
+     only an example of the form. The release after v1.61.0 added this line
+     but also has migrations (0301 and later), so these steps do not fit that
+     release:
 
      ```text
      +pk_stewardship_worker column stewardship_submission.entered_by_id SELECT

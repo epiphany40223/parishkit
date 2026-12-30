@@ -1732,7 +1732,12 @@ BRANDING = {
         "menu_height": 64,
     }
 }
-CONTACT = "<p>If it keeps happening, call the parish office at +1 (202) 555-0100.</p>"
+# The number is a link that starts a call (#4388).
+CONTACT = (
+    "<p>If it keeps happening, call the parish office at "
+    '<a class="call-link" href="tel:+12025550100" translate="no">'
+    "+1\u00a0(202)\u00a0555-0100</a>.</p>"
+)
 OFFICE = "If it keeps happening, call the parish office"
 
 

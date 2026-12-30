@@ -2176,8 +2176,10 @@ form opened, in another tab of the same browser, would itself warn before
 being left: typed and not submitted, or a Submit without an answer yet. The
 Admin page asks the tabs when it is shown or focused and when the pointer or
 the focus reaches the button, not at the click, so that the click (or the
-dialog's button) opens the new tab itself and no pop-up blocker stops it. A
-tab that doesn't answer within 0.3 seconds, because it is closed or the
+dialog's button) opens the new tab itself and no pop-up blocker stops it. The
+button opens the form of the Family whose Open form was clicked, even if the
+page redrew, filtered away or replaced that row while the question was open.
+A tab that doesn't answer within 0.3 seconds, because it is closed or the
 browser put it to sleep, counts as none, and the form opens as before; so does
 a browser without `BroadcastChannel`. A form that Open form opens says so to
 the other tabs, and one there with answers not submitted then checks its own

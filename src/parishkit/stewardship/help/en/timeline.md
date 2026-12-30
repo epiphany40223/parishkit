@@ -128,6 +128,9 @@ new tab, signed in as the Family. It shows only for those who may see
 [Family codes](help:families-and-codes#codes). Without them, the summary says
 what an Administrator can give you.
 
+If you can open the form, and a form you opened this way has answers you
+haven't submitted, you are asked first when another **Open form** would end it.
+
 You stay signed in to this portal, so never hand over the device: see
 [When a parishioner uses it](help:phone-calls-and-paper-forms#shared-device).
 

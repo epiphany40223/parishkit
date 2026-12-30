@@ -149,7 +149,9 @@ included
 for paused codes, and the one for an outage, end instead with "If it keeps
 happening, call the parish office at +1 (202) 555-0100.", with the parish's
 own number, or without one when it can't be read. So does the
-[Family error page](../ui/spec.md#family-error-pages) for a denial.
+[Family error page](../ui/spec.md#family-error-pages) for a denial. Here and in
+the form's messages the number is
+[a call link](../ui-conventions/spec.md#accessibility-and-client-behavior).
 
 During an outage (status `503`) the "Sign-in temporarily unavailable" page
 says what the outage stopped. A right and a wrong code or link get the same
@@ -916,7 +918,15 @@ spaces ParishSoft or an earlier answer has there; the home address, and a New
 Member, count as one field. The same holds for what Staff type in the Census
 changes list's **Edit** and **Add**: a value left as Edit drew it is stored as
 it was. Stored answers are never rewritten, and notes and
-additional information keep their spaces. Emails
+additional information keep their spaces. In the same fields, and by the same
+rules, a curly apostrophe (’ or ‘), which a phone can type and which looks like
+the straight one (') on those lists, becomes the straight one. So a value that
+differs from ParishSoft's only by a curly one is no change. Where ParishSoft
+itself has a curly one in the field, or in that part of the address, what is
+typed on the form or in Edit keeps its own sign: a straight one typed there is a
+change, as any other correction is. An Add, which no refresh checks, always gets
+the straight one
+([#4391](https://github.com/epiphany40223/parishkit/issues/4391)). Emails
 use syntax validation and case-insensitive normalized comparison. The page checks
 an address by nearly the server's rule, never a stricter one, so Next stops at one
 without an ending (`bob@gmail`) or with a misplaced dot, not Submit. One the form

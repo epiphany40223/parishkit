@@ -14321,7 +14321,8 @@ same cell rather than a column of their own, so the table gets no wider,
 every reader (Ministry leaders, Staff and Administrators) sees the
 requesting Member's email addresses and phone numbers, one short line
 each: an email as a mail link, a phone as a call link after its kind
-(Mobile, Home, Work), so a leader on a phone can tap to write or call. An
+(Mobile, Home, Work), so a leader on a phone can tap to write or call. Text
+that is not a number, or a number without its area code, has no link. An
 empty value has no line; a value the reader may not see reads "Email: Not
 published" or "Phones: Not published". A Member whose details were read
 and hold no email and no phone (none on record in ParishSoft, or a Member

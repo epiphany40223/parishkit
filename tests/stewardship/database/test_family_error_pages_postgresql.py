@@ -58,11 +58,14 @@ def parish_name(harness):
 
 
 def office_line(harness):
-    """The line to call the office, with the fixture parish's own number."""
+    """The line to call the office, with the fixture parish's own number, a
+    link that starts a call (#4388)."""
     root = coherent_configuration(harness.service.store)
     number = root.active_configuration.parish.phone
     assert number
-    return f"<p>{OFFICE} at {phone(number)}.</p>"
+    link = f'<a class="call-link" href="tel:{number}" translate="no">'
+    shown = phone(number).replace(" ", "\u00a0")
+    return f"<p>{OFFICE} at {link}{shown}</a>.</p>"
 
 
 def denied():

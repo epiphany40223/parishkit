@@ -713,7 +713,12 @@ def test_the_page_for_a_file_gives_the_number_and_never_says_it_is_gone(phone):
         "stewardship/hosted-file-unavailable.html", {"parish": parish}
     )
     assert "<h1>This file isn't available</h1>" in html
-    number = " at +1 (202) 555-0100" if phone else ""
+    # A link that starts a call (#4388).
+    link = (
+        '<a class="call-link" href="tel:+12025550100" translate="no">'
+        "+1\u00a0(202)\u00a0555-0100</a>"
+    )
+    number = f" at {link}" if phone else ""
     assert (
         "<p>The parish may have removed or replaced it. Try again in a few minutes, "
         f"or call the parish office{number} if you need it.</p>"

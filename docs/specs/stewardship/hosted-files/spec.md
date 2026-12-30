@@ -275,7 +275,8 @@ as while the database is away, gets the same page, so its words don't say that
 the file is gone ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)).
 Under the heading "This file isn't available" it says "The parish may have
 removed or replaced it. Try again in a few minutes, or call the parish office
-at +1 (202) 555-0100 if you need it.", with the parish's own number. It names
+at +1 (202) 555-0100 if you need it.", with the parish's own number,
+[a call link](../ui-conventions/spec.md#accessibility-and-client-behavior). It names
 the parish and links its website. When the parish isn't configured or can't be
 read, the name, number and website are left out. It uses the application stylesheet
 only, with no scripts. An `<img>` whose file is gone simply shows its `alt`

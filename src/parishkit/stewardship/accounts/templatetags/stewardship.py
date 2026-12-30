@@ -55,6 +55,27 @@ for name in (
     register.filter(name, getattr(presentation, name))
 
 
+@register.filter
+def call_link(value):
+    """A stored phone number as a link that starts a call (#4388).
+
+    It reads as ``|phone`` shows it, so that is also what a screen reader
+    says, and it may stand in a translated sentence: only this link is marked
+    safe, with the number escaped, and its spaces don't break. Text that is
+    not a number is returned plain, for the template to escape. A browser that
+    translates the page leaves the number as it is.
+    """
+    shown = presentation.phone(value)
+    target = presentation.call_target(value)
+    if not target:
+        return shown
+    return format_html(
+        '<a class="call-link" href="{}" translate="no">{}</a>',
+        target,
+        shown.replace(" ", "\u00a0"),
+    )
+
+
 @register.simple_tag
 def accent_sheet():
     """The address of the one accent sheet a page loads: the parish's palette's.

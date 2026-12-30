@@ -721,7 +721,9 @@ this is the Family page's own shape.
   page** button. The parish's access-denied text never shows here: it asks
   to check the code, and
   [it stands only under a code or link that was looked up](../parishioner-portal/spec.md#availability-and-entry).
-  No other link, so the page needs no menu and no account.
+  No other link except the number
+  ([a call link](../ui-conventions/spec.md#accessibility-and-client-behavior)),
+  so the page needs no menu and no account.
 - **Its level** follows the
   [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
   (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):

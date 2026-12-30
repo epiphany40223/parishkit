@@ -305,7 +305,9 @@ it too. See
    the form's tab: the page you opened it from is still there.
 
 Submit one form before you open another. A new form, or an hour without
-activity, ends the first, and what you hadn't submitted is lost.
+activity, ends the first, and what you hadn't submitted is lost. Opening
+another form from the same browser asks first if the open form has answers you
+haven't submitted; an hour without activity doesn't ask.
 
 ## When the paper has a blank {#blank}
 

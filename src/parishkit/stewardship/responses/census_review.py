@@ -66,6 +66,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import check_version
 from parishkit.stewardship.web.tables import PAGE_SIZES
+from parishkit.stewardship.workflows.models import RefreshCheck
 
 from .accepted_base import has_active_base
 from .capabilities import Handling, capability
@@ -290,7 +291,9 @@ def edited_address(raw):
     return value
 
 
-def edited_value(field, raw, *, today, handling="api", entity="member", drawn=None):
+def edited_value(
+    field, raw, *, today, handling="api", entity="member", drawn=None, held=()
+):
     """The census form of a reviewer's edited value for ``field``.
 
     The value is read as the Family form reads its own answer
@@ -298,9 +301,10 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
     1900 to ``today``; a Family address by ``census.validate_address``),
     so it is stored in the same shape as the Family's answer: a phone keeps
     its display and comparison number, email addresses are joined as the
-    form joins them. Plain text and a home address get single spaces, unless
-    the value is ``drawn``, the stored one that the dialog started with
-    (``reviewed.staff_single_spaced``, #3717). For an Automatic change
+    form joins them. Plain text and a home address get single spaces, and
+    straight apostrophes unless ``held``, ParishSoft's values, have a curly one
+    there. Not if the value is ``drawn``, the stored one that the dialog started
+    with (``reviewed.staff_single_spaced``, #3717, #4391). For an Automatic change
     (``handling`` api) it must then encode for ParishSoft exactly as
     publication will send it and fit the recorded request schema, checked as
     the smoke tool checks a value (``contact_schema.sendable``), so an edit
@@ -310,7 +314,7 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
     ``InvalidEdit`` with a static message.
     """
     if entity == "family" and field in ADDRESS_FIELDS:
-        return staff_single_spaced(field, edited_address(raw), drawn)
+        return staff_single_spaced(field, edited_address(raw), drawn, held)
     definition = FIELDS.get(field)
     automatic = handling == "api"
     if (
@@ -330,7 +334,7 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
         raise InvalidEdit(EDIT_WORDING.get(str(error), str(error))) from None
     if value in (None, ""):
         raise InvalidEdit(BLANK_EDIT)
-    value = staff_single_spaced(field, value, drawn)
+    value = staff_single_spaced(field, value, drawn, held)
     if automatic and not definition.choices:
         (provider,) = capability("member", field).provider_fields
         encoded = encode_member_value(field, value)
@@ -640,6 +644,19 @@ def _authorize(store, actor_id):
         raise PermissionError("Census change review is unavailable.")
 
 
+def _held_by_parishsoft(proposal):
+    """The values of ``proposal``'s field that ParishSoft is known to have or have
+    had: the change's own, and the one its latest refresh check read, which a
+    change sent back from Entered incorrectly does not take over (#4391)."""
+    seen = (
+        RefreshCheck.objects.filter(proposal=proposal, observed__isnull=False)
+        .order_by("-created_at", "-id")
+        .values_list("observed", flat=True)
+        .first()
+    )
+    return (proposal.current_value, seen and seen.get("value"))
+
+
 def _edit_for(proposal, value, campaign, held):
     """The edit fields an edited ``value`` gives the locked proposal.
 
@@ -658,6 +675,7 @@ def _edit_for(proposal, value, campaign, held):
         handling=proposal.handling,
         entity=proposal.entity_kind,
         drawn=held.admin_value if held.admin_value_set else proposal.submitted_value,
+        held=_held_by_parishsoft(proposal),
     )
     if _same_as_family(proposal, edited):
         return (False, None)

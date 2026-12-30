@@ -171,8 +171,9 @@ def _value(add, campaign, drawn=None):
     By the handling registry's own handling for the field, so a value
     publication could not send is never stored, and dates against the
     campaign's today. ``drawn`` is as in ``edited_value``: None for a new Add,
-    whose dialog starts blank. A refusal names the dialog's field (an address:
-    each part with a reason).
+    whose dialog starts blank. No refresh checks an Add, so it passes no ``held``:
+    its apostrophes are always straight (#4391). A refusal names the dialog's
+    field (an address: each part with a reason).
     """
     field, entity = add["field"], add["entity_kind"]
     try:

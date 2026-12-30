@@ -41,7 +41,7 @@ the filters.
 
 Edit keeps the Family's answer as they gave it, and shows yours beside it as
 the Reviewer's value. If you would type a value another way, such as Mary for
-mary, Jr. for Jr or St. for Street, **Edit** it here first.
+mary or Jr. for Jr, **Edit** it here first.
 
 Undoing an Edit keeps the Reviewer's value on the row, and **Accept** accepts that
 value again. To accept the Family's answer, choose **Edit** and enter it.
@@ -149,22 +149,24 @@ for a gender are M for Male, F for Female and U for Unspecified.
 - **Entered incorrectly**: if ParishSoft is wrong, correct it, then choose
   **Entered** again. If it is right and only the spelling differs,
   [keep ParishSoft's spelling](help:census-changes#spelling).
-
-  If the two values look the same, one may have an extra space: type the whole
-  value again in ParishSoft, with single spaces. If that doesn't help, the
-  change itself may hold the space: **Edit** it to single spaces,
-  [in the same way](help:census-changes#spelling).
 - **Not seen in ParishSoft**: check that it was typed for the right Family or
-  Member. A Member who moved out must be inactive or in another Family. If
-  ParishSoft already shows the same name, it may have an extra space: type the
-  whole name again, with single spaces.
+  Member. A Member who moved out must be inactive or in another Family.
 
-  If it already shows the same email address, clear the box and type the
+  If ParishSoft already shows the same email address, clear the box and type the
   address; don't paste it.
 
   A home address also stays here where a mailing address was typed as the Home
   address in ParishSoft. If the right name or home address is there, written
   another way, [keep ParishSoft's spelling](help:census-changes#spelling).
+
+At both stages, two names or addresses can look the same. One may then have a
+curly apostrophe (’) or an extra space:
+
+1. Type the whole value again in ParishSoft, with a straight apostrophe (') and
+   single spaces.
+2. If that doesn't help, the change itself may hold it. **Edit** it
+   [in the same way](help:census-changes#spelling), but clear the box and type
+   the value again, even if it looks right.
 
 ## When only the spelling differs {#spelling}
 
