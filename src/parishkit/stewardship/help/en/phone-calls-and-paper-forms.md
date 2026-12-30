@@ -42,25 +42,6 @@ Do the same after a separation, since a former spouse knows the address too, and
 caller wants it sent somewhere new. Tell nobody else of the call. If neither there
 is theirs alone, ask an Administrator.
 
-## When a Family writes an email {#email}
-
-Do as for a caller who says the same, and also:
-
-- **Who wrote it:** look for the sender's address under **Contact details** on
-  [Campaign Family directory](page:family_directory). If it isn't there, first phone
-  the sender, on a number there that is theirs alone. If there is none, ask an
-  Administrator.
-- **Answers for the form:** they count once you type them with **Open form**, as from a
-  [paper form](help:phone-calls-and-paper-forms#paper). First ask for what is missing,
-  such as how often they will give.
-- **Your answer:** choose Reply, not Reply all, which can reach the other spouse. First
-  delete the quoted invitation: it holds the Family's code and link.
-- **Never forward it:** write a new email with only what the other person needs. If one
-  was forwarded, have it deleted, and tell an Administrator.
-- **Automatic replies:** ignore "out of office". For "no longer monitored", or "prove
-  that you are human", click nothing: phone the Family and give it the code. If nobody
-  reads that address any more, correct it in ParishSoft.
-
 ## Getting in {#getting-in}
 
 - **"I got no email":** first [check who is
@@ -289,6 +270,25 @@ Without Pledges in your menu, ask an Administrator to do steps 4 and 5.
    what the other household sent.
 
 The other household still has to answer, with its own code.
+
+## When a Family writes an email {#email}
+
+Do as for a caller who says the same, and also:
+
+- **Who wrote it:** look for the sender's address under **Contact details** on
+  [Campaign Family directory](page:family_directory). If it isn't there, first phone
+  the sender, on a number there that is theirs alone. If there is none, ask an
+  Administrator.
+- **Answers for the form:** they count once you type them with **Open form**, as from a
+  [paper form](help:phone-calls-and-paper-forms#paper). First ask for what is missing,
+  such as how often they will give.
+- **Your answer:** choose Reply, not Reply all, which can reach the other spouse. First
+  delete the quoted invitation: it holds the Family's code and link.
+- **Never forward it:** write a new email with only what the other person needs. If one
+  was forwarded, have it deleted, and tell an Administrator.
+- **Automatic replies:** ignore "out of office". For "no longer monitored", or "prove
+  that you are human", click nothing: phone the Family and give it the code. If nobody
+  reads that address any more, correct it in ParishSoft.
 
 ## Enter a paper form {#paper}
 

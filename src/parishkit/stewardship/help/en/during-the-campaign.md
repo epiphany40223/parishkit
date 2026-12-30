@@ -149,17 +149,20 @@ Then, the day before:
 2. In ParishSoft, enter the deaths, departures and new email addresses you know
    of. After a death or separation, check the
    [household's email address](help:phone-calls-and-paper-forms#household).
-3. Ask an Administrator to [stop the reminders](help:no-reminders-workgroup) to
-   each Family that wants none.
+3. In ParishSoft, add each Family that wants no reminders to the WorkGroup that
+   [stops them](help:no-reminders-workgroup). An Administrator can tell you its name.
 4. Ask an Administrator to choose **Refresh now** on
    [Refresh from ParishSoft](page:source_refresh), and wait until it has finished.
    The lists below, and the reminder, then follow what you changed.
-5. [Send a letter](help:family-directory#postal) to the Families that get no
-   email. To list them, open
+5. Post a letter to each Family that still
+   [needs a first one](help:family-directory#letters), such as a new Family. If your
+   parish also sends reminders by post, write to every Family that gets no email. To
+   list them, open
    [Campaign Family directory](page:family_directory), set **Response** to Not
    submitted, tick **Include mailing columns** and choose **Apply filters**.
-6. Phone those that mail can't reach either: untick that box, set **Campaign mail
-   can reach** to Neither email nor postal mail, and choose **Apply filters** again.
+6. Phone those that mail can't reach either. On the same page, set **Response** to Not
+   submitted, leave **Include mailing columns** unticked, set **Campaign mail can
+   reach** to Neither email nor postal mail, and choose **Apply filters**.
 
 Leave out the Families in the No-reminders WorkGroup, in the letters too: the lists
 still show them, and only their Timeline says "Reminders skipped".
@@ -176,8 +179,8 @@ you merge the records.
 Merge them before the campaign opens if you can. Otherwise wait until it ends
 and every answer of both is decided and entered. If your Ministry memberships
 end each year, also renew both records' memberships before you merge. Meanwhile,
-an Administrator can [stop the reminders](help:no-reminders-workgroup) to one of
-them.
+you can add one of them to the WorkGroup that
+[stops the reminders](help:no-reminders-workgroup).
 
 If you must merge them during the campaign:
 
@@ -305,8 +308,8 @@ The reminder may have been on its way when the Family submitted: its
 [Timeline](help:timeline) shows both times. If not, find the household on
 [Campaign Family directory](page:family_directory), by name and by address. It
 may have [a second record](help:during-the-campaign#two-records), which hasn't
-answered. An Administrator can
-[stop the reminders](help:no-reminders-workgroup) to that one.
+answered. You can add that one to the WorkGroup that
+[stops the reminders](help:no-reminders-workgroup).
 
 If there is only one record and it hasn't submitted, the Family didn't finish
 the form: it needs to choose Submit.
@@ -314,8 +317,8 @@ the form: it needs to choose Submit.
 ### A Family opted out of parish email but got one {#opted-out}
 
 The opt-out in ParishSoft is for regular parish emails, such as the bulletin.
-The campaign's invitation and reminders still go to the Family. An
-Administrator can [stop its reminders](help:no-reminders-workgroup).
+The campaign's invitation and reminders still go to the Family. You can
+add it to the WorkGroup that [stops the reminders](help:no-reminders-workgroup).
 
 ### A Family can't open the form {#cant-open}
 
