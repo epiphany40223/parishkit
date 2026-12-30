@@ -238,6 +238,9 @@ def test_each_state_says_what_comes_next_and_what_to_do(state, said, code):
         assert ("Correct the address in ParishSoft" in text) is (
             not deliverable and state not in {"closed", "left"}
         )
+        # The code first: the correction takes the Family off the list (#4380).
+        if code and not deliverable:
+            assert text.index("Give the Family") < text.index("Correct the address")
 
 
 def test_the_next_reminder_names_its_time_and_waits_for_an_address():

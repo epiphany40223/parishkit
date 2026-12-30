@@ -44,10 +44,20 @@ is theirs alone, ask an Administrator.
 
 ## Getting in {#getting-in}
 
-- **"I got no email":** give the code, or choose **Open form** on
-  [Campaign Family directory](page:family_directory) and type what they tell
-  you. Then look at **Contact details** there, and correct a wrong address
-  in ParishSoft.
+- **"I got no email":** first [check who is
+  calling](help:phone-calls-and-paper-forms#caller): an email address alone proves
+  nothing. Then ask which address they use, and compare it with **Contact details**
+  on [Campaign Family directory](page:family_directory).
+
+  If it is there, or no address is, give the code, or choose **Open form** there and
+  type what they tell you. Add a missing address in ParishSoft.
+
+  If only other addresses are there, ask an Administrator whether the email came back
+  from every one. If it did, nobody has it: give the code, then correct the address in
+  ParishSoft.
+
+  If not, somebody else may have the email. Before you type anything, go on with
+  "You wrote to a wrong address" below.
 - **"I want to pledge by phone":** choose **Open form** there too, and go through
   every page with them. Don't type the pledge only into ParishSoft: reminders would
   still come, and the totals would miss it.

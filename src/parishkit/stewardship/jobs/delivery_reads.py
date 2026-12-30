@@ -738,6 +738,13 @@ BOUNCE_UNAVAILABLE = {
         "Not available right now. It needs a current campaign that accepts "
         "changes and up-to-date ParishSoft data."
     ),
+    # One refusal per attempt and address is kept for good, so an address whose
+    # refusal was resolved is not set aside, yet can't be reported here (#4380).
+    "resolved": _(
+        "An address of this email was already refused or reported as bounced, and "
+        "has been cleared or corrected since, so it can't be reported here again. "
+        "If a later email to it bounces, report that on the later email's page."
+    ),
     "none_left": _("Every address of this email is already set aside."),
 }
 
@@ -816,17 +823,20 @@ def bounce_panel(delivery, recipients, *, can_change):
         .values_list("id", flat=True)
         .first()
     )
-    taken = set(
+    aside = set(
         unresolved_refusals()
         .filter(family_duid=delivery["family__family_duid"])
         .values_list("address", flat=True)
-    ) | set(
+    )
+    recorded = set(
         RecipientRefusal.objects.filter(event_id=delivered).values_list(
             "address", flat=True
         )
     )
     shown = (recipients or {}).get("intended", [])
-    addresses = [address for address in dict.fromkeys(shown) if address not in taken]
+    addresses = [
+        address for address in dict.fromkeys(shown) if address not in aside | recorded
+    ]
     current = current_recipients(delivery["family_id"])
     last = current[0] if len(current) == 1 and current[0] in addresses else None
     if delivery["state"] != "delivered" or delivered is None:
@@ -834,7 +844,8 @@ def bounce_panel(delivery, recipients, *, can_change):
     elif not can_change:
         reason = "closed"
     elif not addresses:
-        reason = "none_left"
+        # With none offered, an address not set aside has a resolved refusal.
+        reason = "resolved" if set(shown) - aside else "none_left"
     else:
         reason = None
     return dict(

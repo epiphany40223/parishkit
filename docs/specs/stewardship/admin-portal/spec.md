@@ -11864,8 +11864,8 @@ from Sent mail's Recipient link; this page is about one email.
 6. **Latest background task**, linking its page, with its state.
 7. **Did this email bounce?**, a closed disclosure holding Report a bounced address, on a Production Family email only
    ([#806](https://github.com/epiphany40223/parishkit/issues/806) slice 4).
-   When a delivered email later bounces (a non-delivery report arrives in
-   the sending mailbox, which the system never reads), an Administrator
+   When a delivered email later bounces (a non-delivery report arrives at
+   the From address, whose mail the system never reads), an Administrator
    reports it here. The form's first line says which bounces to report: only
    one that says the address doesn't exist or is closed, not a full mailbox,
    which may work again, nor one that says blocked, spam or policy, which is
@@ -11889,6 +11889,11 @@ from Sent mail's Recipient link; this page is about one email.
    the Family has no unresolved refusal of are offered. While the email is
    not delivered, the campaign accepts no Admin changes, or every address
    is already set aside, the button is shown unavailable with that reason.
+   An address whose refusal was recorded for this email and cleared or
+   corrected since can't be reported here again. When none is left to report
+   and there is such an address, the reason says so, and that a later bounce
+   is reported on the later email's page
+   ([#4380](https://github.com/epiphany40223/parishkit/issues/4380)).
    The form acts [in place](../ui-conventions/spec.md#in-place-controls)
    and replaces only its own region, so nothing above its button moves;
    the bounces already reported for the email are listed after the form,
@@ -12000,9 +12005,11 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     keeps the reminders back, and the panel links where it is settled.
   - Another email counts as having reached the Family only at an address
     that no refusal or report on any email speaks against.
-  - While no address works it says how to correct or clear one, and while
-    the Family may lack its code, to give it the code, for example by phone.
-    When an earlier email reached the Family, it says that instead.
+  - While the Family may lack its code, it says to give it the code, for
+    example by phone. When an earlier email reached the Family, it says that
+    instead. Then, while no address works, it says how to correct or clear
+    one: a correction takes the Family off Refused addresses, so the code
+    comes first ([#4380](https://github.com/epiphany40223/parishkit/issues/4380)).
 - **Not sent (cancelled)** (`cancelled`): the email was cancelled before it
   was sent; nothing is left to do.
   - **A report email** says why

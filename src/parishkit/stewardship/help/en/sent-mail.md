@@ -227,9 +227,17 @@ shows as Failed at once.
 
 ## Report a bounce {#bounced}
 
-A delivered Production Family email can still bounce: a "delivery failed" reply
-reaches the sending mailbox. Read its reason first. Report an address only if
-the bounce says that it doesn't exist or is closed.
+A delivered Production Family email can still bounce: a "delivery failed" message
+arrives at the **From address** set on
+[Outgoing email addresses](page:integration_settings/email), not at the Reply-to
+address. Don't forward it: it can hold the Family's code and link.
+
+Read its reason first. Report an address only if the bounce says that it doesn't
+exist or is closed. If the domain, the part after the @, wasn't found, the address
+doesn't exist either.
+
+If the message says that delivery is delayed or will be tried again, wait: the
+email may still arrive. Report nothing unless a later message says that it failed.
 
 Don't report a full mailbox: it may work again, and a reminder may arrive. Don't
 report blocked, spam or policy either: that is about the sender or the text, and
@@ -247,10 +255,16 @@ the next time you open the page.
 If every address bounced, nobody in the Family has the email, and it isn't
 sent again, even once an address is corrected or cleared. When you next open
 the page, its top says so, what comes next, and whether to give the Family
-its code, for example by phone.
+its code, for example by phone. Do that
+[before you correct the address](help:refused-addresses#correct).
 
-Report a bounce once, on any email to that address. The Family's other emails
-to it may not have arrived either, and their pages say so.
+Report a bounce once for each Family, on any of its emails to that address. The
+Family's other emails to it may not have arrived either, and their pages say so.
+
+Two Families can share an address. To see whether another one has it, type the
+address under **Recipient** at the top of [Sent mail](page:deliveries) and choose
+**Apply filters**. Report it on an email of each Family, and correct it for each in
+ParishSoft.
 
 ## Related {#related}
 

@@ -45,6 +45,11 @@ While the invitation goes out:
   sent. An email being sent could end as
   [Not sure it arrived](help:glossary#not-sure).
 
+Later that day, and on the next three days, read the "delivery failed" messages.
+The site can't see them, and still shows those emails as Delivered.
+[Emails come back](help:when-something-goes-wrong#bounces) says where they arrive
+and what to do.
+
 If something looks wrong, read
 [When something goes wrong](help:when-something-goes-wrong). Print it the day
 before. In short:
@@ -125,12 +130,13 @@ First an Administrator, a few days earlier if possible:
   **Apply filters**, and settle each invitation or earlier reminder that is Failed
   or [Not sure it arrived](help:glossary#not-sure). Until then the Family may get no
   reminder.
-- Read the "delivery failed" replies in the mailbox that sends the campaign's
-  email, and [report each address](help:sent-mail#bounced) that doesn't exist or is
-  closed.
+- Read the "delivery failed" messages
+  ([where they arrive](help:when-something-goes-wrong#bounces)), and
+  [report each address](help:sent-mail#bounced) that doesn't exist or is closed.
 - Look at [Refused addresses](page:delivery_refusals). No reminder goes to an
   address listed there until it is corrected in ParishSoft or, once its mailbox
-  works again, cleared.
+  works again, cleared. Before you correct one, see
+  [whether the Family has its code](help:refused-addresses#correct).
 
 Then, the day before:
 
@@ -279,7 +285,12 @@ email, a letter or neither.
 [Why a Family gets no email](help:how-campaign-mail-works#none) lists the
 other reasons, such as an address the mail service refused.
 
-If the email was sent, ask the Family to look in its spam folder. If several
+If the email was sent, ask the Family which address it uses, and compare it with
+**Contact details** on [Campaign Family directory](page:family_directory). If the
+address isn't the Family's,
+[somebody else may have the email](help:phone-calls-and-paper-forms#getting-in).
+
+If the address is right, ask the Family to look in its spam folder. If several
 Families find it there, tell your IT person: a setting of the parish's domain may
 be missing.
 

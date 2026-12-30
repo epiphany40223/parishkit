@@ -14,10 +14,10 @@ sending limit, sets no address aside: the email is
 [tried again](help:sent-mail#one). An address marked **Bounce reported** was
 reported on an email's page instead, and is set aside the same way.
 
-Report a bounce only if it says that the address doesn't exist or is closed,
-not for a full mailbox, nor if it says blocked, spam or policy:
-[Report a bounce](help:sent-mail#bounced) says why. If one was reported for such
-a reason, [clear it](help:refused-addresses#clear) and say so there.
+Report a bounce only if it says that the address or its domain doesn't exist, or
+that the address is closed, not for a full mailbox, nor if it says blocked, spam
+or policy: [Report a bounce](help:sent-mail#bounced) says why. If one was reported
+for such a reason, [clear it](help:refused-addresses#clear) and say so there.
 
 On [Sent mail](page:deliveries), **Review refused addresses** opens this list
 and counts the unresolved ones, and an email's "address refused" mark opens
@@ -35,6 +35,23 @@ last.
 - **Open email** shows the email that recorded the refusal. It can still show
   Delivered: another address of the Family accepted it, or every address
   accepted it and then bounced. Its page says when nobody in the Family has it.
+
+## Correct an address {#correct}
+
+Choose **Open email** and read the top of the page. If it is an invitation that
+shows Failed, because the mail service refused every address, correct the address
+at once. A new one then goes out by itself while the campaign is open, unless the
+Family has answered.
+
+For any other email, note that the next refresh after a correction takes the
+address off this list. Nothing here then shows that the Family may still lack its
+code. So go in this order:
+
+1. If the page doesn't say to give the Family its code, only correct the address.
+   If it does, write the Family down: this email isn't sent again.
+2. Give the Family its code, by phone or by letter, and ask for the right address.
+3. Correct the address in ParishSoft. If you haven't reached the Family yet, keep
+   it on your own list. Don't let this wait past the next reminder.
 
 ## Clear a refusal {#clear}
 

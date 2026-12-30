@@ -137,12 +137,25 @@ choose **Send again**, or those Families get no invitation and no reminder.
 
 ## Emails come back {#bounces}
 
-"Delivery failed" messages arrive in the sending mailbox. Read the reason:
+"Delivery failed" messages arrive at the **From address** set on
+[Outgoing email addresses](page:integration_settings/email), not at the Reply-to
+address. The site can't see them, so somebody has to read them.
 
-- **The address doesn't exist or is closed:** correct it in ParishSoft, and
-  [report the bounce](help:sent-mail#bounced) on the email's page. This email
-  isn't sent again. If the Family has no other address that works, give it its
-  [code by phone](help:phone-calls-and-paper-forms#getting-in).
+Don't forward them: they can hold the Family's code and link. Pass on only the
+Family's name and the address.
+
+Read the reason:
+
+- **The address doesn't exist or is closed:** [report the
+  bounce](help:sent-mail#bounced) on the email's page, for each Family that has
+  this address. This email isn't sent again. If a Family has no other address that
+  works, write it down and give it its
+  [code by phone](help:phone-calls-and-paper-forms#getting-in). Then
+  [correct the address](help:refused-addresses#correct) in ParishSoft.
+- **The domain wasn't found:** the part after the @ is wrong. Do the same as for an
+  address that doesn't exist.
+- **Delivery is delayed, or will be tried again:** wait, and don't report it. The
+  email may still arrive. If it doesn't, a later message says that it failed.
 - **The mailbox is full:** don't report it. The Family doesn't have this email:
   give it its code by phone.
 - **"Blocked", "spam" or "policy":** the address is fine, so don't report it. If

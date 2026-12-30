@@ -10,6 +10,7 @@ grants, the definer, the guard, the Family deliverability trigger and the
 audit event, and prove that no Family credential changes.
 """
 
+import html
 from uuid import uuid4
 
 import pytest
@@ -38,11 +39,11 @@ from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import signed_in
 from .outbox_builders import change
-from .response_builders import activate_response_service
+from .response_builders import activate_response_service, response_source
 from .task_logins import task_login
 from .test_outbox_postgresql import provider_evidence, submit
 from .test_policy_postgresql import user
-from .test_recipient_suppressions_postgresql import email
+from .test_recipient_suppressions_postgresql import email, refresh
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -404,6 +405,47 @@ def test_a_cleared_report_on_the_same_email_answers_409(scenario, google):
     page = path.removesuffix("bounce-report/")
     assert f'<a href="{page}">Open the email</a>' in answer.content.decode()
     assert RecipientRefusal.objects.count() == 1
+
+
+@pytest.mark.parametrize("way", ["cleared", "corrected"])
+def test_a_resolved_refusal_is_not_called_set_aside(scenario, google, way):
+    """Once a report is cleared, or ParishSoft corrected, the address is not
+    set aside: the page says why it can't be reported there again (#4380),
+    also beside an address that still is set aside."""
+    harness, status, principal = scenario
+    refusal = report(scenario)
+    if way == "cleared":
+        current = SourceCurrent.objects.get()
+        with task_login(ServiceRole.WEB, exact=True):
+            clear_recipient_refusal(
+                harness.service.store,
+                principal.pk,
+                refusal_id=refusal.pk,
+                command_id=uuid4(),
+                source_snapshot_id=current.snapshot_id,
+                source_generation=current.generation,
+                note="Reported in error; the mailbox works.",
+                verified=True,
+            )
+    else:
+        data = response_source()
+        data.members[3]["emailAddress"] = "corrected@example.org"
+        refresh(harness, data)
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        page = browser.get(f"/admin/mail/sent/{status.message_id}/")
+    assert page.status_code == 200
+    words = html.unescape(page.content.decode())
+    assert str(BOUNCE_UNAVAILABLE["resolved"]) in words
+    assert str(BOUNCE_UNAVAILABLE["none_left"]) not in words
+    # Another address of the email, set aside by a report on another email.
+    other = delivered(harness, address="old@example.org")
+    report(scenario, message_id=other.message_id, address="old@example.org")
+    message = page_row(status.message_id)
+    panel = panel_for(message, [ADDRESS, "old@example.org"])
+    assert panel["unavailable"] == BOUNCE_UNAVAILABLE["resolved"]
+    panel = panel_for(message, ["old@example.org"])
+    assert panel["unavailable"] == BOUNCE_UNAVAILABLE["none_left"]
 
 
 def test_the_page_reports_in_place_with_csrf(scenario, google):
