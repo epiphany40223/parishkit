@@ -522,8 +522,9 @@ changed after you opened it." What comes next depends on where it shows:
   Reload would send the same refused form again, it adds "Open the page
   again, then try again." with a **Return to the previous page** link to the
   form's page, when the browser sent a same-origin referrer (on the
-  delivery pages, always). The page is titled **This page is
-  out of date**, never "Check your entries".
+  delivery pages, always; for a form about one email the link is
+  [Open the email](../admin-portal/spec.md#resolution-questions)). The page is
+  titled **This page is out of date**, never "Check your entries".
 
 An in-place control or dialog whose refusal has no explanation of its own
 names what its status means (#1400): a bare 400 says the page sent something

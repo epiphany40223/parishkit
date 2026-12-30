@@ -148,8 +148,9 @@ class SendAgainUnavailable(UserFacingDenied):
         """The one refusal, with its closed reason."""
         super().__init__(
             _(
-                "This email can't be sent again right now, so nothing was sent. "
-                "Open the email again to see why."
+                # Not "nothing was sent": an earlier try may have arrived (#4332).
+                "This email can't be sent again right now, so it was not sent again. "
+                "Open the email to see why."
             ),
             reason="send_again_unavailable",
         )

@@ -695,7 +695,9 @@ def assert_email_page_refusal(answer, message, words, reason):
     text = answer.content.decode()
     assert answer.status_code == 409, text
     assert words in plain(text)
-    assert f'href="{reverse("admin:delivery", args=[message.pk])}"' in text
+    page = reverse("admin:delivery", args=[message.pk])
+    assert f'<a href="{page}">Open the email</a>' in text
+    assert "Return to the previous page" not in text
     assert answer.stewardship_reason == reason
 
 
@@ -709,8 +711,8 @@ def test_a_failed_email_that_cannot_be_sent_again_now_says_so(send):
     assert_email_page_refusal(
         refused,
         failed,
-        "This email can't be sent again right now, so nothing was sent. Open the "
-        "email again to see why.",
+        "This email can't be sent again right now, so it was not sent again. Open "
+        "the email to see why.",
         "send_again_unavailable",
     )
     failed.refresh_from_db()
@@ -743,7 +745,7 @@ def test_an_email_whose_family_answered_says_that_it_was_not_sent_again(
         patch.setattr(delivery_resolution, "retry_failed", lost)
         outage = answered(send, failed, "retry_failed")
     assert outage.status_code == 503
-    assert "nothing was sent" not in plain(outage.content.decode())
+    assert "was not sent again" not in plain(outage.content.decode())
 
     with unguarded():
         FamilyCampaign.objects.filter(pk=failed.family_id).update(
@@ -752,7 +754,7 @@ def test_an_email_whose_family_answered_says_that_it_was_not_sent_again(
     assert_email_page_refusal(
         answered(send, failed, "retry_failed"),
         failed,
-        "This email can't be sent again right now, so nothing was sent.",
+        "This email can't be sent again right now, so it was not sent again.",
         "send_again_unavailable",
     )
     failed.refresh_from_db()
@@ -766,15 +768,28 @@ def test_the_second_answer_about_an_email_says_that_it_was_not_recorded(send):
     note, which is not called an answer (#4296)."""
     seen = send.unsure.version
     send.settle()
-    for action, lost in (
-        ("accept", "your answer was not recorded"),
-        ("note", "your note was not saved"),
+    for action, words in (
+        (
+            "accept",
+            "Somebody already answered this, the email changed, or its result is "
+            "still being recorded, so your answer was not recorded.",
+        ),
+        # These two never wait for the email's result (#4332).
+        (
+            "count_delivered",
+            "Somebody already answered this, or the email changed, so your answer "
+            "was not recorded.",
+        ),
+        (
+            "note",
+            "Somebody already answered this, or the email changed, so your note was "
+            "not saved.",
+        ),
     ):
         assert_email_page_refusal(
             answered(send, send.unsure, action, seen),
             send.unsure,
-            f"Somebody already answered this, or the email changed, so {lost}. Open "
-            "the email again to see how it stands.",
+            f"{words} Open the email to see how it stands.",
             "stale_page",
         )
     send.unsure.refresh_from_db()
