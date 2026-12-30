@@ -230,8 +230,8 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   file holds). Filters and sort read as words ("Search: none · Sort: newest").
   The note on escaped characters appears only when the file contains one. A PDF
   without this card (Pledges, Census changes, Limitations, Memberships to renew,
-  Answers to your questions, the Family-code directory and the mail merge) has it
-  under the title of each page (`pdf_design.escape_note`,
+  Answers to your questions, Ministry requests' List for typing, the Family-code
+  directory and the mail merge) has it under the title of each page (`pdf_design.escape_note`,
   [#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
   Here, and in every PDF and XLSX that has the note, it shows the codes as the
   file prints them, with one backslash.

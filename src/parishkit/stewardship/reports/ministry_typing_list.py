@@ -27,7 +27,14 @@ from .ministries import NOT_IN_CAMPAIGN
 from .ministry_contacts import current_ministry
 from .ministry_documents import new_member_labels
 from .ministry_worklist import ministry_to_enter, undone_line
-from .pdf_design import TICK_BOX, PdfFrame, Table, draw_table, table_pages
+from .pdf_design import (
+    TICK_BOX,
+    PdfFrame,
+    Table,
+    draw_table,
+    escape_note,
+    table_pages,
+)
 from .renewals import GONE_WORDS
 
 TITLE = "List for typing: Ministry requests"
@@ -270,7 +277,12 @@ def typing_pdf(
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(f"{count} {filters}", *rest, *data_lines(data_as_of, zone)),
+        details=(
+            f"{count} {filters}",
+            *rest,
+            *data_lines(data_as_of, zone),
+            *escape_note((parish, campaign, filters), *cells),
+        ),
         notice=privacy,
         note=testing_files.note(testing),
     )

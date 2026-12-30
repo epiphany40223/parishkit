@@ -373,6 +373,17 @@ def test_long_names_wrap_and_nothing_is_cut(monkeypatch, drawn):
     assert len(tops) == 2
 
 
+def test_a_letter_the_pdf_cannot_draw_is_explained(monkeypatch, drawn):
+    """Its code is typed as the letter it stands for (#4340); the box to tick is no
+    such letter, so an ordinary list has no such line."""
+    body(monkeypatch, [accepted("Example, Pat")])
+    assert "Text representation" not in words(drawn.pages[0])
+    drawn.pages.clear()
+    body(monkeypatch, [accepted("Example, \u6c34")])
+    text = words(drawn.pages[0])
+    assert "Text representation: " in text and "\\u6c34" in text
+
+
 def test_an_empty_list_and_a_testing_one_are_still_files(monkeypatch, drawn):
     """A stale page may post for nothing; a rehearsal's file says that it is one."""
     scope = ResponseScope(uuid4(), "testing", uuid4())
