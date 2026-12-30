@@ -216,7 +216,7 @@ def load_document(request, *, general=None, store=None):
             timezone=request.browser_timezone,
         )
     if request.report in {"family_directory", "postal_outreach"}:
-        from .directories import add_codes, add_head_emails
+        from .directories import add_codes, add_head_emails, add_staff_entered
         from .directory_documents import directory_document
 
         if general is None:
@@ -232,6 +232,13 @@ def load_document(request, *, general=None, store=None):
         emails_as_of = add_head_emails(
             snapshot.source_id, payload["rows"], current=True
         )
+        if request.report == "family_directory":
+            # Not in the capture either: the page's Staff mark (#4326).
+            add_staff_entered(
+                request.campaign_id,
+                payload["rows"],
+                captured_at=snapshot.created_at,
+            )
         return directory_document(
             payload,
             request.parameters,

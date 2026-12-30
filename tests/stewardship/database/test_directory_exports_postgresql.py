@@ -328,7 +328,7 @@ def test_native_directory_exports_render_and_download(
                     "csv": (
                         BOM_UTF8
                         + b"Family,ParishSoft status,Family DUID,Envelope number,"
-                        b"Family code,Family head emails\r\n"
+                        b"Family code,Entered by Staff,Family head emails\r\n"
                     ),
                     "xlsx": b"PK",
                     "pdf": b"%PDF",

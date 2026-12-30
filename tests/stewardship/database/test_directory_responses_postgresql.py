@@ -66,9 +66,10 @@ from parishkit.stewardship.reports.export_models import (
     ExportRequest,
 )
 from parishkit.stewardship.reports.export_services import TASK_TYPE, retry_export
-from parishkit.stewardship.reports.export_tasks import export_handler
+from parishkit.stewardship.reports.export_tasks import export_handler, load_document
 from parishkit.stewardship.reports.response_dashboard import read_metrics
 from parishkit.stewardship.reports.response_metrics import MODES
+from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.leases import release_source
 from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.web.dates import display_text
@@ -84,6 +85,7 @@ from .source_builders import permit, prepare, promote
 from .task_logins import task_login
 from .test_directories_postgresql import page
 from .test_export_views_postgresql import post, restricted_download_pool
+from .test_financial_exports_postgresql import staff_entered
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read as read_page
@@ -782,6 +784,73 @@ def test_directory_testing_mode_reads_the_rehearsal(
         )
 
 
+def test_a_file_says_whether_staff_entered_the_response(funnel, google):  # noqa: F811
+    """The file's Entered by Staff is the mark of the page (#4326).
+
+    The latest live response counts: Family 1 answered itself, Family 11 did
+    after Staff had, and Staff did after Family 14 had. The others have none.
+    A response after the capture changes a file made later in nothing. Read as
+    the export worker's own login, which needs its column grant for it.
+    """
+    harness = activate_response_service(funnel[0])
+    complete_empty_catchup(harness.campaign, uuid4())
+    site_mode("production")
+    actor = user("admin@example.org").pk
+
+    def answer(duid, *, staff):
+        """One more live response of a Family, by itself or by Staff."""
+        respond(live_login(harness, duid))
+        if staff:
+            latest = Submission.objects.filter(mode="live", family__family_duid=duid)
+            staff_entered(latest.latest("campaign_sequence").pk, actor)
+
+    answer(1, staff=False)
+    answer(11, staff=True)
+    answer(11, staff=False)
+    answer(14, staff=False)
+    answer(14, staff=True)
+
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        body = read_page(browser, reverse("admin:family_directory"))[1].decode()
+        requests = {
+            postal: create_directory_export(
+                harness.service.store,
+                actor,
+                campaign_id=harness.campaign.pk,
+                query=DirectoryQuery(sort="duid"),
+                postal=postal,
+                mac=harness.rings.mac,
+                format="csv",
+                browser_timezone="UTC",
+                request_key=uuid4(),
+            ).pk
+            for postal in (False, True)
+        }
+    assert body.count("(entered by Staff)") == 1
+
+    def document(postal=False):
+        """The file's content, as the export worker loads it."""
+        with (
+            task_login(ServiceRole.WORKER, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            request = ExportRequest.objects.get(pk=requests[postal])
+            return load_document(request, general=harness.rings.general)
+
+    def marks(found):
+        """Each Family's cell, by DUID."""
+        duid, mark = map(found.headings.index, ("Family DUID", "Entered by Staff"))
+        return {row[duid]: row[mark] for row in found.rows}
+
+    expected = {"1": "No", "11": "No", "12": "", "13": "", "14": "Yes"}
+    assert marks(document()) == expected
+    answer(14, staff=False)
+    answer(12, staff=True)
+    assert marks(document()) == expected
+    assert "Entered by Staff" not in document(postal=True).headings
+
+
 @pytest.mark.parametrize("mode", ["testing", "production"])
 def test_a_download_has_the_response_dates_of_the_page(
     mode,
@@ -884,6 +953,8 @@ def test_a_download_has_the_response_dates_of_the_page(
         return {str(row[key]): [row[place] for place in places] for row in rows}
 
     text = download("csv").decode("utf-8-sig")
+    # The mark of a live response (#4326), which a rehearsal's isn't.
+    assert ("Entered by Staff" in text) is (mode == "production")
     assert cells(list(csv.reader(io.StringIO(text)))) == {
         duid: [
             value.isoformat(sep=" ", timespec="seconds") if value else ""

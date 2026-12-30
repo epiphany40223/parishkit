@@ -29,6 +29,7 @@ from .information_rendering import information_xlsx
 # column's width, is what it was before that column.
 # The response columns (#933) are only in the file when the page shows them;
 # a compact time ("Sep 30, 2026 12:04 PM") wraps onto two lines at its weight.
+# Phone numbers grew with Entered by Staff (#4326), to keep its share.
 COLUMN_WEIGHTS = {
     "Family": 14,
     "ParishSoft status": 8,
@@ -42,8 +43,9 @@ COLUMN_WEIGHTS = {
     "Got past the first step": 10,
     "First submitted": 10,
     "Last submitted": 10,
+    "Entered by Staff": 7,
     "Family code": 8,
-    "Phone numbers": 31,
+    "Phone numbers": 35,
     "Family head emails": 26,
 }
 # List cells whose entries ("; "-separated) each start a new line in the PDF.

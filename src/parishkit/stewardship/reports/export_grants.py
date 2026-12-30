@@ -75,6 +75,12 @@ def add_export_grants(tables, columns, *, role):
     if role == "worker":
         for name in ("attempt", "publication", "cleanup"):
             tables["stewardship_export_" + name].add("INSERT")
+        # Whether Staff entered a Family's response, for the Campaign Family
+        # directory's file (#4326). Applied by the upgrade's database-grants
+        # step; no migration.
+        columns.setdefault("stewardship_submission", {}).setdefault(
+            "SELECT", set()
+        ).add("entered_by_id")
         for name in ("daily_fact_set", "daily_fact", "fact_pin", "assignment_overlay"):
             tables.setdefault("stewardship_" + name, set()).add("SELECT")
     if role == "download":
