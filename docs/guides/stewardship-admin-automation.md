@@ -1391,7 +1391,8 @@ pk-admin post --from failures.json --form table-export --submit format=jsonl \
 - **Download.** `table-export` posts the filters the page was drawn with;
   its submitters are the formats (`xlsx`, `csv` or `jsonl`; CSV and XLSX
   have the same columns, under plain headings, while JSON Lines keeps keys
-  such as `correlation_id`) and `timezone` the file's times. The view
+  such as `correlation_id` and leaves `actor_email` empty where CSV and XLSX
+  say "System" or "Background worker") and `timezone` the file's times. The view
   answers with the file itself, the newest 10,000 matching entries at most,
   which `--out` writes owner-only, checked against its size and SHA-256.
   Every CSV starts with UTF-8's byte-order mark

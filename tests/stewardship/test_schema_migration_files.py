@@ -932,6 +932,9 @@ FROZEN = {
     "0299_alerts_cure.sql": (
         "1468ae88b9befc9fb1582eef00dde99eb9bd488e271a403a6d97f3eaa1324337"
     ),
+    "0300_information_decisions.sql": (
+        "6ef16d3d6c3ced238839990c9e8e1fcfc01e4049eadfc64e289de5ff587bae95"
+    ),
 }
 
 

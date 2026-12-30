@@ -729,6 +729,16 @@ def decision_label(placement):
     return " ".join(parts)
 
 
+def stage_line(placement, *, now_matches=False, note=""):
+    """All a row says under its stage, for its page and for a file (#4322).
+
+    ``decision_label``, that ParishSoft now matches an ignored answer, then the
+    stream's own ``note``, which may be translated only when shown.
+    """
+    parts = (decision_label(placement), NOW_MATCHES if now_matches else "", note)
+    return " ".join(str(part) for part in parts if part)
+
+
 @dataclass(frozen=True, slots=True)
 class Remark:
     """How a row words making its Entered by hand mark again (``remark``).
@@ -942,13 +952,13 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     ]
     row["stage_label"] = placement.stage.label
     row["stage_look"] = STAGE_LOOK.get(placement.stage, "")
-    row["decision_label"] = decision_label(placement)
-    if row.get("now_matches"):
-        row["decision_label"] = f"{row['decision_label']} {NOW_MATCHES}".strip()
-    # A stream's own line about the row's stage (a census change a refresh
-    # put back in Conflict says why, #1749).
-    if row.get("stage_note"):
-        row["decision_label"] = f"{row['decision_label']} {row['stage_note']}".strip()
+    # With the stream's own line about the row's stage (a census change a
+    # refresh put back in Conflict says why, #1749).
+    row["decision_label"] = stage_line(
+        placement,
+        now_matches=bool(row.get("now_matches")),
+        note=row.get("stage_note") or "",
+    )
     row["edit_form"] = f"{prefix}-edit-{row['id']}"
     row["edit_dialog"] = f"{prefix}-edit-dialog-{row['id']}"
     row["edit_hint"] = f"{prefix}-edit-hint-{row['id']}"

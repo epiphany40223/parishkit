@@ -97,6 +97,7 @@ from .information_worklist import (
     InformationDecisions,
     RowItem,
     WorklistQuery,
+    decision_label,
     requests,
     worklist_page,
 )
@@ -214,23 +215,6 @@ def _mutable(campaign_id):
     except PermissionError:
         return False
     return True
-
-
-def decision_label(revision):
-    """One history entry's decision, in the pipeline's words.
-
-    A revision saved before migration 0126 has no decision; the page words
-    it by its follow-up choices instead (None here). An accepted revision
-    that confirmed clearing a completion is Handled's undo (#1840), Back to
-    review.
-    """
-    if revision.review_decision == "accepted":
-        if revision.followed_up:
-            return "Handled"
-        return "Back to review" if revision.confirm_clear else "Accepted"
-    return {"ignored": "Ignored", "none": "Back to review"}.get(
-        revision.review_decision
-    )
 
 
 def _list_context(campaign_id, query, paging, principal, scope, live=None):

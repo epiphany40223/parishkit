@@ -18,6 +18,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 from openpyxl import load_workbook
 
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.schemas import (
     Action,
@@ -29,6 +30,7 @@ from parishkit.stewardship.pipeline import Decision, Placement, Stage
 from parishkit.stewardship.reports import (
     ministry_contacts,
     ministry_followup_exports,
+    ministry_worklist,
     pdf_design,
 )
 from parishkit.stewardship.reports.file_filters import NARROWED
@@ -55,6 +57,7 @@ from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.tables import report_table
 
+from .test_empty_worklist_exports import stub_reads
 from .test_ministry_table_columns import ministry_page
 
 SUBMITTED = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
@@ -193,7 +196,7 @@ def test_each_note_is_on_a_line_with_its_day(monkeypatch):
         "Oct 7, 2054: =Wants to start after Easter\nor later\nOct 7, 2054: Called"
     )
     built = document(notes={JOIN: cell})
-    lines = [dict(zip(HEADINGS, line, strict=True)) for line in built.rows]
+    lines = [dict(zip(built.headings, line, strict=True)) for line in built.rows]
     assert [line["Notes"] for line in lines] == [cell, "", "", ""]
     drawn, draw = [], pdf_design.Canvas.text
 
@@ -209,7 +212,7 @@ def test_each_note_is_on_a_line_with_its_day(monkeypatch):
         render_information(built, output, format=fmt)
         files[fmt] = output.getvalue()
     text = files["csv"].decode("utf-8-sig")
-    notes_at = HEADINGS.index("Notes")
+    notes_at = built.headings.index("Notes")
     assert cell in [row[notes_at] for row in csv.reader(io.StringIO(text))]
     sheet = load_workbook(io.BytesIO(files["xlsx"])).worksheets[0]
     assert cell in [line[notes_at].value for line in sheet.iter_rows()]
@@ -237,8 +240,11 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
     (``test_export_columns``).
     """
     built = document()
-    assert built.headings == HEADINGS
-    assert HEADINGS[:16] == (
+    # A leader's file has neither who decided last nor when (#4322).
+    last = ("Last decision", "Last decision at")
+    assert HEADINGS[15:17] == last
+    assert built.headings == tuple(name for name in HEADINGS if name not in last)
+    assert built.headings[:16] == (
         "Member",
         "Member DUID",
         "ParishSoft status",
@@ -259,7 +265,7 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
     assert HEADINGS[-1] == "Current Ministry role"
     assert "Submitted" not in HEADINGS
     joined, left, bare, proposed = (
-        dict(zip(HEADINGS, line, strict=True)) for line in built.rows
+        dict(zip(built.headings, line, strict=True)) for line in built.rows
     )
     assert joined["Email"] == "pat@example.org"
     # A leader's view of an unpublished value never shows it.
@@ -321,7 +327,7 @@ def test_a_staff_file_carries_the_roster_entry_columns():
         source_mark=("Deceased in ParishSoft", "reason"),
     )
     joined, _left, bare, _proposed = (
-        dict(zip(HEADINGS, line, strict=True)) for line in built.rows
+        dict(zip(built.headings, line, strict=True)) for line in built.rows
     )
     assert (bare["Family"], bare["Family DUID"]) == ("Gone, Old and Ann", "4321")
     assert bare["ParishSoft status"] == "Deceased in ParishSoft"
@@ -343,7 +349,7 @@ def test_a_leader_file_blanks_the_roster_entry_cells_the_rows_carry():
         roster_by="staff@example.org",
         roster_at=datetime(2054, 10, 9, 15, 0, tzinfo=UTC),
     )
-    bare = dict(zip(HEADINGS, built.rows[2], strict=True))
+    bare = dict(zip(built.headings, built.rows[2], strict=True))
     assert bare["Stage"] == "To enter by hand"
     for name in (
         "Family",
@@ -562,7 +568,7 @@ def test_an_unreadable_leave_leaves_the_join_cells_blank():
         requested_at=SUBMITTED,
         zone=CHICAGO,
     )
-    (line,) = (dict(zip(HEADINGS, line, strict=True)) for line in built.rows)
+    (line,) = (dict(zip(built.headings, line, strict=True)) for line in built.rows)
     assert line["Email"] == line["Phones"] == "Unavailable"
     assert line["Current Ministry role"] == "Unavailable"
     assert line["Gender"] == line["Age"] == line["Known primary Family address"] == ""
@@ -625,12 +631,76 @@ def test_two_new_members_with_one_name_are_numbered():
     assert [line[1] for line in built.rows] == ["New Member 2", "New Member 1"]
 
 
+def test_only_a_staff_file_says_who_decided_last():
+    """Last decision and Last decision at, by address, blank where nobody decided;
+    a leader's file has no such column or card line, whatever it is given (#4322)."""
+    actor = Actor(label="Pat Staff", email="staff@example.org")
+    decisions = {BARE: (actor, CONTACTED, "Their note")}
+    rows = [row(JOIN), row(BARE)]
+    staff, lead = (
+        requests_file(WorklistQuery(stage="all"), rows, decisions=decisions, **reader)
+        for reader in ({"roster": True}, {"lean": True})
+    )
+    lines = [dict(zip(staff.headings, line, strict=True)) for line in staff.rows]
+    assert [(line["Last decision"], line["Last decision at"]) for line in lines] == [
+        ("", ""),
+        ("staff@example.org", CONTACTED.astimezone(CHICAGO)),
+    ]
+    plain = requests_file(WorklistQuery(stage="all"), rows, lean=True)
+    assert (lead.headings, lead.rows) == (plain.headings, plain.rows)
+    assert "staff@example.org" not in str(lead)
+    names = {name for line in lead.card_lines for name in line}
+    assert names | {"Member", "Member DUID"} == set(lead.headings)
+
+
+@pytest.mark.parametrize("role", ["staff", "ministry_leader"])
+def test_a_staff_file_names_the_request_added_in_place_of_an_ignored_one(
+    monkeypatch, role
+):
+    """As the page does, also while its Stage lists only the ignored one; a leader's
+    file stays as it was (#4322). One in History took no request's place."""
+    ignored = {"placement": Placement(Stage.IGNORED, Decision.IGNORED)}
+    ignored |= {"stage": "ignored", "stage_label": "Ignored", "now_matches": True}
+    added = {"ministry_name": "Food pantry", "stage": "to_enter_by_hand"}
+    rows = [
+        row(JOIN, **ignored),
+        row(LEAVE, added_in_place_of_id=JOIN, **added),
+        row(BARE, **ignored),
+        row(PROPOSED, added_in_place_of_id=BARE, **added | {"stage": "history"}),
+    ]
+    built = []
+
+    def capture(*args, **options):
+        """Keep the lines beside each Stage and stop the export there."""
+        built.append(options["states"])
+        raise LookupError("stop here")
+
+    patch = monkeypatch.setattr
+    patch(ministry_followup_exports, "read_rows", lambda *args: result(rows))
+    patch(ministry_followup_exports, "request_contacts", lambda *args: {})
+    patch(ministry_followup_exports, "request_notes", lambda *args, **options: {})
+    patch(ministry_followup_exports, "asked_again", lambda rows: {})
+    patch(ministry_followup_exports, "family_keys", lambda rows: None)
+    patch(ministry_worklist, "last_decisions", lambda rows, leader: {})
+    stub_reads(monkeypatch, ministry_followup_exports)
+    patch(ministry_followup_exports, "queue_document", capture)
+    principal = Principal(uuid4(), frozenset({role}), frozenset({9}))
+    query = WorklistQuery(stage="ignored")
+    with pytest.raises(LookupError):
+        ministry_followup_exports.export_body(
+            uuid4(), query, principal, "csv", CHICAGO, {}
+        )
+    matches = "ParishSoft now matches the Family's answer."
+    place = ["Added in its place: Join Food pantry."] if role == "staff" else []
+    assert built == [{JOIN: [matches, *place], BARE: [matches]}]
+
+
 def test_the_csv_is_exactly_the_table():
     """One header row, then one row a request, as every export's CSV."""
     output = io.BytesIO()
     render_information(document(), output, format="csv")
     lines = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
-    assert lines[0] == list(HEADINGS) and len(lines) == 5
+    assert lines[0] == list(document().headings) and len(lines) == 5
     # No cell holds a request's submission time (2026-10-13).
     assert not any("2054-10-05" in cell for line in lines[1:] for cell in line)
 
@@ -1061,7 +1131,7 @@ def test_the_ministry_to_enter_comes_first(monkeypatch):
     the Family chose, which stays beside it (#4277). With nothing to enter it is
     blank, and the PDF's card, which else opens with it, has no such line."""
     built = document(roster=True)
-    lines = [dict(zip(HEADINGS, line, strict=True)) for line in built.rows]
+    lines = [dict(zip(built.headings, line, strict=True)) for line in built.rows]
     assert [(line["Ministry to enter"], line["Ministry"]) for line in lines] == [
         ("", "Choir"),
         ("", "Choir"),

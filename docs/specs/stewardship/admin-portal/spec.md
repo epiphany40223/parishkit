@@ -14031,7 +14031,8 @@ request nobody has decided yet, the Stage's own words, in every format and
 for every role:
 [#2412](https://github.com/epiphany40223/parishkit/issues/2412), the
 Administrator, 2026-11-09), Reviewer's value,
-Replaced by a later response, Entered by, Entered at, Last contact and Notes
+Replaced by a later response, Entered by, Entered at, Last contact, Last decision,
+Last decision at and Notes
 (the roster-entry columns are blank in a Ministry leader's file;
 [roster entry](#roster-entry-on-ministry-requests)), in the
 [pipeline's words](../review-pipeline/spec.md#pipeline-vocabulary) (#1684;
@@ -14060,6 +14061,13 @@ name, "ParishSoft already holds this value.", "ParishSoft now matches the Family
 answer.", and "Family asked again", "Family unticked", "Family chose to continue" or
 "Family removed this New Member" with its date. So nobody types what ParishSoft
 already has. As on the page, a request in History has only the first of these.
+A Staff or Administrator's file also has "Added in its place" with the request that the
+parish added for an ignored one, and in Last decision and Last decision at who decided
+last (by email address) and when, as the page does
+([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). A Ministry leader's
+file has neither those two columns nor that line: it stays lean
+([#2406](https://github.com/epiphany40223/parishkit/issues/2406)), and doesn't show who
+among Staff decided.
 
 Notes
 ([#4244](https://github.com/epiphany40223/parishkit/issues/4244)) holds every
@@ -18024,7 +18032,10 @@ Source, Level, Type, Actor, Actor identifier, Correlation identifier,
 Campaign identifier, Subject identifier and Recorded detail (#966). JSON
 Lines keys each entry by the same fields in snake_case (`time`, `source`,
 `level`, `type`, `actor_email`, `actor_id`, `correlation_id`,
-`campaign_id`, `subject_id`, `details`), for programs. After its table
+`campaign_id`, `subject_id`, `details`), for programs. Where the actor is no portal
+user, Actor has the page's words, such as "Background worker" or "System", and
+`actor_email`, which is an address or nothing, is empty
+([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). After its table
 sheet the XLSX has the shared "Report information" sheet (#926): Report
 ("System logs"), Downloaded at (in the chosen zone), Display time zone,
 Entries in this file, Entry limit and Privacy. It names no Parish or

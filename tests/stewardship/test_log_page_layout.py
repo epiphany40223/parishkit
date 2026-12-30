@@ -43,7 +43,8 @@ def _operational(level, index):
             "context": {"outcome": "failed"},
         }
     )
-    row.update(actor=None, actor_worker=True, task_subject=False, has_related=True)
+    row.update(actor=None, task_subject=False, has_related=True)
+    row["actor_words"] = log_reads.actor_words(row, {row["actor_id"]})
     return row
 
 
@@ -63,7 +64,6 @@ def _audit():
     )
     row.update(
         actor="admin@example.org",
-        actor_worker=False,
         task_subject=True,
         has_related=True,
     )
@@ -733,7 +733,6 @@ def _cancelled_entry(names):
     )
     row.update(
         actor=Actor("Jones, Bob", "bob@example.org", UUID(int=305)),
-        actor_worker=False,
         task_subject=False,
         change_subject=True,
         has_related=False,

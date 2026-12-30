@@ -103,11 +103,14 @@ def answers():
 def limitation():
     """Limitations: both tables."""
     raw = limitations_result()
-    raw["members"][0] |= IDS | {"member_duid": 654321, "submitted_at": str(WHEN)}
-    raw["families"][0] |= IDS | {"submitted_at": str(WHEN)}
+    decided = {"decision": "accepted", "in_force": True, "note": "Called"}
+    decided |= {"decided_by": EMAIL, "decided_at": str(WHEN)}
+    common = IDS | decided | {"submitted_at": str(WHEN)}
+    raw["members"][0] |= common | {"member_duid": 654321}
+    raw["families"][0] |= common
     shaped = limitations.shape_result(raw)
     body = limitations.limitations_pdf(shaped, ZONE, **CONTEXT)
-    return body, ("123456", "654321", DAY, TIME, "Featherstonehaugh,")
+    return body, ("123456", "654321", DAY, TIME, EMAIL, "Featherstonehaugh,")
 
 
 def ministry():

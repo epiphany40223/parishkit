@@ -237,7 +237,7 @@ def test_census_change_times_are_dates():
     }
     body = census_changes.census_xlsx(result, ZONE, **CONTEXT)
     first, second = table(load_workbook(io.BytesIO(body))[census_changes.TITLE])
-    submitted, recorded = (census_changes.HEADINGS[index] for index in (12, 14))
+    submitted, recorded = (census_changes.HEADINGS[index] for index in (13, 15))
     assert_date(first[submitted], CHANGED)
     assert first[recorded].value is None
     assert_date(second[recorded], decided)

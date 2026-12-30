@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
 
 from parishkit.stewardship.accounts.actor_names import (
     actor_names,
@@ -254,6 +255,21 @@ def _named(row, actors):
     ]
 
 
+def actor_words(row, workers):
+    """What the page and the CSV and XLSX call an actor that is no portal user.
+
+    ``workers`` holds the ids of background worker processes. An audit entry may
+    have recorded what kind of actor it was (``actor_kind_label``).
+    """
+    if row["actor_id"] in workers:
+        return _("Background worker")
+    if row["actor_kind_label"]:
+        return str(row["actor_kind_label"])
+    if row["actor_id"]:
+        return _("Service, or a former portal user")
+    return _("System")
+
+
 def _annotate(page):
     """Add display-only actor names, task and change links to one page's rows."""
     # Shown on screen only, for the actors on this page; never audited or logged.
@@ -279,7 +295,7 @@ def _annotate(page):
     )
     for row in page:
         row["actor"] = actors.get(str(row["actor_id"]))
-        row["actor_worker"] = row["actor_id"] in workers
+        row["actor_words"] = actor_words(row, workers)
         row["task_subject"] = task_subject(row)
         row["change_subject"] = change_subject(row)
         row["detail_rows"] = _named(row, actors)
@@ -452,8 +468,10 @@ def export_body(rows, fmt, zone, *, as_of):
 
     CSV and XLSX carry the same ``EXPORT_COLUMNS`` under their plain
     ``EXPORT_HEADINGS``, with the details flattened to one
-    ``key=value; ...`` cell; JSON Lines keys each record by
-    ``EXPORT_COLUMNS`` and keeps the details as an object. The cross-link
+    ``key=value; ...`` cell, and an actor that is no portal user in the
+    page's words (``actor_words``, #4322); JSON Lines keys each record by
+    ``EXPORT_COLUMNS``, keeps the details as an object and leaves such an
+    actor's address, which it has none of, empty. The cross-link
     identifiers stay in every format, the recorded exception to leaving
     internal identifiers out of downloads (UX conventions spec,
     "Downloaded files"). ``as_of`` is the download time: the XLSX's
@@ -478,6 +496,8 @@ def export_body(rows, fmt, zone, *, as_of):
     ]
     if fmt == "jsonl":
         return "".join(json.dumps(record) + "\n" for record in records).encode("utf-8")
+    for row, record in zip(rows, records, strict=True):
+        record["actor_email"] = record["actor_email"] or row["actor_words"]
     table = [
         [
             (

@@ -2486,8 +2486,18 @@ It takes the worklist's view: the search and the sort, and the
 Stage as the stored follow-up choices it stands for (To handle: needed, not
 completed; Handled: completed; History: every request, current or not).
 To review and Ignored are both "not needed, not completed" there, so either
-exports both, and the pane says so. The exports have a ParishSoft status
-column right after Family (#1216). The name form is
+exports both, and the pane says so. Each row therefore says its own **Stage**,
+in the page's word, and its **Last decision** (the address of who made it) and
+**Last decision at**, as [Pledges](#pledges)' file does
+([#4321](https://github.com/epiphany40223/parishkit/issues/4321)). They are the
+request's latest Staff revision when the file was asked for, which the selection
+returns since frozen migration 0300 and the capture keeps: the worker that draws
+the file may not read who decided. Stage comes right after Disposition, since
+an ignored request is a current one too. A file drawn from an earlier capture
+leaves both decision columns blank, and its Stage is "To review or Ignored" where
+it can't tell them apart. The file lists the requests in the page's order for
+the chosen sort, by the names it shows, whatever order the capture has them in. The exports have a
+ParishSoft status column right after Family (#1216). The name form is
 chosen once for the whole file, in the same database read as the names: if
 compaction has begun on that snapshot by the time the file is rendered,
 every row keeps the captured surname instead, so one file never mixes the
@@ -2495,7 +2505,7 @@ two forms. The file's "Family names" report detail says which form it uses
 ("Surname, then heads of household", or "Surname only" with the reason). A
 late render (a retry) can therefore differ from an earlier render of the same
 capture only in that name form. A file captured before frozen migration 0246
-keeps its heads in Member DUID order, which its rows were sorted by; one
+keeps its heads in Member DUID order; one
 captured since has them in
 [household order](../ui-conventions/spec.md#order-of-a-familys-members)
 (#3300). Both hold for Financial stewardship's files too.
@@ -2503,11 +2513,15 @@ The CSV, XLSX and PDF share one set of columns and carry no internal
 references: no row type or row version column (the Administrator, 2026-10-09,
 and decision B1 on
 [#966](https://github.com/epiphany40223/parishkit/issues/966)). An item's
-row leaves Changed at and Changed by blank; its "Earlier workflow"
-revisions fill them, and the PDF nests them under the item. Earlier workflow
+row leaves Changed to, Changed at and Changed by blank; its "Earlier workflow"
+revisions fill them, leaving both decision columns blank, and the PDF nests
+them under the item. **Changed to** is the revision's decision in the words of the
+request's page (Accepted, Ignored, Handled, Back to review), and blank for one
+saved before migration 0126 or captured before 0300. Earlier workflow
 rows are listed directly under their item and repeat its Family name, Family
-DUID, Submitted time, disposition and submitted text, which identify the item
-to a reader even after the sheet is sorted or filtered. A superseded item's
+DUID, Submitted time, disposition, Stage (the item's now, not of that time) and
+submitted text, which keep them with the item even after the sheet is sorted or
+filtered. A superseded item's
 "Replaced by request submitted" value is the Submitted time of the later
 request that replaced it, which finds that request's row, or "Not in this
 export" when the export's filters left that request out. The weekly
@@ -3830,9 +3844,9 @@ a count like the other report downloads. The PDF has a
 [record card](#file-design) for each change, titled by its Family, its times in
 the parish's date format; the CSV gives them in ISO 8601 and the XLSX as native
 dates. A card gives, in this
-order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
-Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
-decision, then the ParishSoft statuses.
+order: Who and Member DUID, What changed, ParishSoft now and Baseline, Family's
+answer and Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the
+latest decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
 the PDF's page frame states: parish, campaign, "ParishSoft data as of" with
 the time of the data that ParishSoft now comes from
@@ -3854,14 +3868,16 @@ changed, ParishSoft now (blank where ParishSoft's value is not known, also on
 a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
-until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
+until a refresh has read ParishSoft since), Baseline ("(blank)" where the page says
+so), Family's answer, Reviewer's value,
 How it reaches ParishSoft, Stage (the page's stage word, with "Not seen in
-ParishSoft" where the page has that flag, then the page's lines: that value's
-note, "ParishSoft already holds this value." and "ParishSoft now matches the
-Family's answer."), Submitted, then Recorded by,
-Recorded at and Note, the latest review or mark
+ParishSoft" where the page has that flag, then every line that the page has under
+the stage, in its words and order), Submitted, then Recorded by,
+Recorded at and Note, the latest review or mark, or the Family's answer that
+reopened the change
 ([#932](https://github.com/epiphany40223/parishkit/issues/932),
-[#528](https://github.com/epiphany40223/parishkit/issues/528)). Until
+[#528](https://github.com/epiphany40223/parishkit/issues/528),
+[#4322](https://github.com/epiphany40223/parishkit/issues/4322)). Until
 [#1683](https://github.com/epiphany40223/parishkit/issues/1683) the Stage and
 Reviewer's value columns were Status (with the words *To do*, *Published*
 and so on) and Edited value; a spreadsheet that reads them by heading needs
@@ -5089,7 +5105,10 @@ section is the page.
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's
   Stage reads "Entered by
-  hand, Not seen in ParishSoft". The PDF has a [record card](#file-design) for
+  hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
+  "The Family changed its pledge after the last decision."
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,
   then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
@@ -5285,12 +5304,16 @@ Stage filter too. Each table lists its rows in the
 table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
-Stage and Note for Members, and Family, ParishSoft status, Family DUID,
-Limitation, Submitted, Stage and Note for Families, whose rows include the
+Stage, Last decision, Last decision at and Note for Members, and Family, ParishSoft
+status, Family DUID, Limitation, Submitted, Stage, Last decision, Last decision at and
+Note for Families, whose rows include the
 Cannot contribute financially answers the table lists, each with its
-Pledges stage. Note is the note under the row's decision on the page, blank
-where the page shows none, as when the answer changed since
-([#4244](https://github.com/epiphany40223/parishkit/issues/4244)). Limitation names the Family's limitation in the page's
+Pledges stage. Stage adds what the page says under it: "Accepted." and "From an
+earlier response." Last decision (who
+decided, by email address), its time and Note are those under the row's decision on the
+page, blank where the page shows none, as when the answer changed since
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244),
+[#4322](https://github.com/epiphany40223/parishkit/issues/4322)). Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
@@ -5302,7 +5325,8 @@ ParishSoft status splits out the page's
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)); the PDF
-words Submitted in the parish's date format. A download is rendered in memory on the web
+words the times in the parish's date format. Its tables' type is a little
+smaller than body text, so that eleven columns fit. A download is rendered in memory on the web
 connection under the interactive campaign read guard, not through the
 dedicated download pool, whose login cannot read the response and source
 data the report needs.

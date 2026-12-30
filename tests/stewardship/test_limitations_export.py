@@ -8,11 +8,11 @@ the download's choice check, its file name and its rows. #2780 retired
 """
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from parishkit.stewardship.pipeline import Placement, Stage
 from parishkit.stewardship.reports import limitation_views
 
 
@@ -42,7 +42,7 @@ def test_the_download_says_a_family_left_the_campaign(monkeypatch):
     """Every format reads the in-campaign flag of every table's rows in one
     read, so both tables' ParishSoft status cells say "No longer in this
     campaign" where the page draws that badge (#2331)."""
-    placement = SimpleNamespace(stage=SimpleNamespace(label="To review"))
+    placement = Placement(Stage.TO_REVIEW)
     common = {
         "family_name": "Example, Pat",
         "family_duid": 1234,

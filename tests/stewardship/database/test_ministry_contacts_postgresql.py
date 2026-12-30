@@ -377,6 +377,12 @@ def test_the_file_has_the_notes_that_each_readers_page_shows(response_service, g
                 if row["Ministry"] == "Food pantry"
             ]
             assert cell == rows["Food pantry"]["Notes"]
+            # Only Staff's file says who decided last, and when (#4322).
+            row, office_file = rows["Food pantry"], browser is office
+            assert ("Last decision" in row) == office_file
+            assert ("Last decision at" in row) == office_file
+            if office_file:
+                assert "@" in row["Last decision"] and row["Last decision at"]
         # Nobody wrote a note on the other request.
         assert rows["Choir"]["Notes"] == ""
         with CaptureQueriesContext(connection) as queries:

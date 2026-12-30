@@ -154,8 +154,8 @@ SORTING = Sorting.by_column(
     descending_first={"submitted"},
     then=lambda row: name_order(row["family_name"], row["family_duid"], str(row["id"])),
 )
-# The queued complete export's own sort for each table sort, so the file
-# lists the requests in the table's order.
+# The queued complete export's own sort for each table sort. The file is drawn in
+# the table's order from it (``information_documents``, #4321).
 EXPORT_SORTS = {
     "family": "name",
     "-family": "name_desc",
@@ -167,7 +167,7 @@ EXPORT_SORTS = {
 # What the queued export's follow-up filters can say for each Stage choice
 # (disposition, needed, completed): To review and Ignored are both "not
 # needed, not completed" there, and History is every request, current or
-# not; the export pane says so.
+# not; the export pane says so, and the file's Stage column tells them apart.
 EXPORT_FILTERS = {
     Stage.TO_REVIEW.value: ("current_actionable", "no", "no"),
     Stage.IGNORED.value: ("current_actionable", "no", "no"),
@@ -269,6 +269,23 @@ def requests(campaign_id, query, *, history=False, scope=None):
         ):
             shown.append(row)
     return result["metadata"], shown, counts
+
+
+def decision_label(revision):
+    """One history entry's decision, in the pipeline's words.
+
+    A revision saved before migration 0126 has no decision; the page words
+    it by its follow-up choices instead (None here). An accepted revision
+    that confirmed clearing a completion is Handled's undo (#1840), Back to
+    review.
+    """
+    if revision.review_decision == "accepted":
+        if revision.followed_up:
+            return "Handled"
+        return "Back to review" if revision.confirm_clear else "Accepted"
+    return {"ignored": "Ignored", "none": "Back to review"}.get(
+        revision.review_decision
+    )
 
 
 @dataclass(frozen=True, slots=True)

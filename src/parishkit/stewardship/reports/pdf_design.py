@@ -806,7 +806,7 @@ TAG_FIELDS = ("Disposition", "State", "Status", "Family status", "Activity")
 # internal reference) are already on the card above it.
 CHANGE_FIELDS = ("Changed at", "Changed by")
 REPEATED_FIELDS = frozenset(
-    {"Submitted", "Replaced by request submitted", "Submitted text"}
+    {"Submitted", "Replaced by request submitted", "Submitted text", "Stage"}
 )
 FORMAT_LABEL = "Text representation"
 

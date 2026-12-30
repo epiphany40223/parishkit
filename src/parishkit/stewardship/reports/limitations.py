@@ -26,6 +26,7 @@ from datetime import datetime
 from django.db import connection
 from django.utils.datastructures import MultiValueDict
 
+from parishkit.stewardship.accounts.actor_names import actor_text
 from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
@@ -38,6 +39,7 @@ from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell, csv_writer
+from parishkit.stewardship.web.review_worklist import stage_line
 
 from . import testing_files
 from .family_links import family_cells
@@ -59,6 +61,10 @@ ANSWERS = {
     # beside the Limitations answers, but decided on Pledges.
     "cannot_give": "Cannot contribute financially",
 }
+# Under the stage of an answer that the Family's later responses say nothing about
+# (#3497), on the list, the Family's page and Review one at a time, and in the
+# files' Stage (#4322).
+EARLIER = "From an earlier response."
 
 
 def proposed_label(name, proposed):
@@ -77,7 +83,8 @@ def proposed_label(name, proposed):
 # table's Cannot participate column does. ParishSoft status follows the
 # Family's name, as the page's badge
 # sits beside it: "Not in ParishSoft" with the name blank when the data no
-# longer has the Family, otherwise blank (#1216).
+# longer has the Family, otherwise blank (#1216). Who decided, and when, stand
+# before the decision's note, named as in the Pledges files (#4322).
 MEMBER_HEADINGS = (
     "Member",
     "Member DUID",
@@ -87,6 +94,8 @@ MEMBER_HEADINGS = (
     "Cannot participate in Ministries",
     "Submitted",
     "Stage",
+    "Last decision",
+    "Last decision at",
     "Note",
 )
 FAMILY_HEADINGS = (
@@ -96,6 +105,8 @@ FAMILY_HEADINGS = (
     "Limitation",
     "Submitted",
     "Stage",
+    "Last decision",
+    "Last decision at",
     "Note",
 )
 # The heading the PDF prints above each table, on every page. The Families
@@ -104,7 +115,7 @@ FAMILY_HEADINGS = (
 MEMBER_CAPTION = "Members who cannot participate in Ministries"
 FAMILY_CAPTION = "Families that cannot attend Mass or prayer services"
 FAMILY_GIVE_CAPTION = f"{FAMILY_CAPTION}, or cannot contribute financially"
-# Relative PDF column widths, by heading: names and the response time get the
+# Relative PDF column widths, by heading: names, the times and the note get the
 # room; the Yes columns and DUIDs are short.
 PDF_WEIGHTS = {
     "Family": 10,
@@ -116,8 +127,14 @@ PDF_WEIGHTS = {
     "Limitation": 9,
     "Submitted": 8,
     "Stage": 6,
+    "Last decision": 9,
+    "Last decision at": 8,
     "Note": 12,
 }
+# The PDF tables' type, a little smaller than body text: eleven columns fit the
+# landscape page with room for the notes and no address of up to about 45
+# characters broken; the few longer ones break and leave a note little (#4322).
+TABLE_SCALE = 0.8
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 # The report's name in its files: the PDF title, XLSX headers and properties.
 TITLE = "Limitations"
@@ -385,25 +402,42 @@ def iso_time(moment):
     return moment.isoformat(timespec="seconds")
 
 
-def _note(row):
-    """The note of a row's decision while it is in force, as the page shows it
-    (``limitation_worklist.worklist_rows``, #4244)."""
-    return (row["note"] or "") if row["in_force"] else ""
+def last_decision(row):
+    """(who, when, note) of a row's decision while it is in force, for the page
+    and its files (#4244, #4322); blank once a later answer broke it."""
+    if not row["in_force"]:
+        return "", None, ""
+    return row["decided_by"] or "", row["decided_at"], row["note"] or ""
 
 
 def export_tables(result, zone, *, time_text=iso_time):
     """Two plain tables (Members, then Families) with localized timestamps.
 
-    ``time_text`` words each Submitted time already placed in
+    ``time_text`` words each time already placed in
     ``zone``: ISO 8601 for the CSV, the parish's compact date format for the
     PDF. None (the XLSX) keeps it a time, which ``xlsx_cell`` writes as a date
     cell (#4067). Every format reads these same rows (#966).
     """
 
     def instant(value):
-        """Show each response time in the requested display timezone."""
+        """Show each time in the requested display timezone; none is blank."""
+        if value is None:
+            return ""
         local = value.astimezone(zone)
         return local if time_text is None else time_text(local)
+
+    def reviewed(row):
+        """Stage, with all that the page says under it, Last decision, Last
+        decision at and Note, in both tables."""
+        stage = row["placement"].stage.label
+        line = stage_line(row["placement"], note=EARLIER if row.get("earlier") else "")
+        by, at, note = last_decision(row)
+        return (
+            f"{stage}. {line}" if line else stage,
+            actor_text(by),
+            instant(at),
+            note,
+        )
 
     members = [
         (
@@ -414,8 +448,7 @@ def export_tables(result, zone, *, time_text=iso_time):
             str(row["family_duid"]),
             "Yes",
             instant(row["submitted_at"]),
-            row["placement"].stage.label,
-            _note(row),
+            *reviewed(row),
         )
         for row in result["members"]
     ]
@@ -428,8 +461,7 @@ def export_tables(result, zone, *, time_text=iso_time):
             str(row["family_duid"]),
             ANSWERS[row["kind"]],
             instant(row["submitted_at"]),
-            row["placement"].stage.label,
-            _note(row),
+            *reviewed(row),
         )
         for row in result.get(
             "family_table", result["families"] + result.get("contributions", [])
@@ -486,7 +518,7 @@ def report_information(
 def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
     """A sheet each for Members and Families, then report information.
 
-    Text is literal and Submitted a date cell.
+    Text is literal and each time a date cell.
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
     as for ``limitations_pdf``; the "Report information" sheet and the
@@ -539,7 +571,7 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     """The Members table, then the Families table, as shared framed PDF tables.
 
     Each table is its CSV/XLSX headings over ``export_tables``' rows, so the
-    three files never disagree (#966); only Submitted reads in the
+    three files never disagree (#966); only the times read in the
     parish's compact date format. The Families table starts on a new page,
     and every page names its table by what it lists. The page
     frame names the parish and campaign, the download time ``as_of`` in
@@ -600,7 +632,7 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
         tables.insert(0, (MEMBER_CAPTION, MEMBER_HEADINGS, members))
     for caption, headings, rows in tables:
         weights = [PDF_WEIGHTS[name] for name in headings]
-        table = Table.fitted(headings, rows, weights)
+        table = Table.fitted(headings, rows, weights, scale=TABLE_SCALE)
         draw = drawer(caption, table)
         pages += [(draw, page) for page in table_pages(table, rows, body)]
     output = io.BytesIO()

@@ -775,6 +775,8 @@ def test_export_downloads_filtered_entries_as_csv_or_json_lines(auth_service, go
     sheet = list(load_workbook(io.BytesIO(workbook.content)).active.values)
     assert ",".join(sheet[0]) == lines[0] and len(sheet) == 1 + len(records)
     assert sheet[1][2] == "CRITICAL"
+    # No portal user did it: the page's words, but no address (#4322).
+    assert sheet[1][4] == "System" and records[0]["actor_email"] == ""
     assert sheet[1][-1] == "count=8; failure=alert_mail; outcome=failed"
     assert records[0]["details"] == {
         "count": "8",

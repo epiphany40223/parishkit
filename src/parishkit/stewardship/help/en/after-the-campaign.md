@@ -132,20 +132,20 @@ stage leaves out what a later answer replaced: that is at History. Pledges and
 Limitations have no History, so they show only the latest answer.
 
 - [Census changes](page:census_changes): set **Stage** to **Every stage**, then
-  once more to **History**. What Families changed, a reviewer's value, the
-  decision and its last note.
+  once more to **History**. What Families changed, what ParishSoft had before, a
+  reviewer's value, the decision and its last note.
 - [Ministry requests](page:ministry_report): the same two. Who asked to join or
-  leave which Ministry, what was decided, and the notes. It gives each Ministry's
-  name; the archive has only a number. If **Members** has any at No longer in
+  leave which Ministry, what was decided, by whom, and the notes. It gives each
+  Ministry's name; the archive has only a number. If **Members** has any at No longer in
   ParishSoft, they can't be downloaded: write those down.
 - [Pledges](page:pledges_to_enter): **Every stage**. Each pledge and how the
   Family gives it, a reviewer's value, the decision and its last note.
 - [Additional information](page:information_queue): **History**, with **Include
-  complete Staff workflow history** ticked. This one file holds every request, and
-  the notes.
+  complete Staff workflow history** ticked. This one file holds every request,
+  its stage, the last decision and the notes.
 - [Limitations](page:limitations_report): **Every stage**, with **Show** at
   **Everything**. Who can't take part in Ministries, come to Mass or contribute,
-  and the decision's note.
+  who decided what to do and when, and the note.
 - [Answers to your questions](page:question_answers): **Every question**. It is in
   the menu only if you asked any.
 - [Memberships to renew](page:memberships_to_renew): set **Status** to **Every
