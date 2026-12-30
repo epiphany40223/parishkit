@@ -213,8 +213,10 @@ def test_other_roles_get_none_of_the_users_routes(auth_service, google, role):
     assert contexts("user_names_looked_up") == []
 
 
-def test_new_user_defaults_to_ministry_leader_and_applies_audited(converted):
+def test_new_user_defaults_to_ministry_leader_and_applies_audited(converted, settings):
     """New user's form, review and Apply: one request, its audit, then a user."""
+    # The dialog's address is the configured one, never the request's host.
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
     store, browser = converted
     form = page(browser, NEW)
     assert 'value="ministry_leader" id="id_role_0"' in form
@@ -229,6 +231,7 @@ def test_new_user_defaults_to_ministry_leader_and_applies_audited(converted):
     # A confirmation (#1356): the sentence, none of the form's values, and
     # no Administrator warning for Staff.
     assert '<p id="user-review-summary">This adds the user' in text
+    assert ">https://stewardship.parish.example/admin/</strong>" in text
     assert "new.person@example.org" not in text and "Person, New" not in text
     assert "Staff" not in text and "Administrator, who can see" not in text
     request = user_change(

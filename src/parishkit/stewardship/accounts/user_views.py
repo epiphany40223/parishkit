@@ -92,6 +92,7 @@ from .admin_editing import (
     sign_preview,
 )
 from .authentication import runtime
+from .hosted_files import public_origin
 from .leader_email_views import PREFIX as EMAIL_PREFIX
 from .leader_email_views import emails_context
 from .leader_import import imported_ids
@@ -786,10 +787,21 @@ def _review(service, actor, configuration, changes, patch):
     return {
         "change": change,
         "lines": review_lines(change),
+        "sign_in_address": sign_in_address(),
         "preview": sign_preview(
             actor=actor, configuration=configuration, patch=patch, salt=SALT
         ),
     }
+
+
+def sign_in_address():
+    """Where to tell a new user to sign in: this portal's Home (#4330).
+
+    Built on the deployment's configured origin, never on the request's
+    host; "" while none is configured, and the dialog then names no address.
+    """
+    origin = public_origin().rstrip("/")
+    return origin + reverse("admin:index") if origin else ""
 
 
 def _entry(request, service, actor, user_id=None):

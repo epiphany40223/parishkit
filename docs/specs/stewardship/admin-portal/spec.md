@@ -57,7 +57,11 @@ has one fixed page; the reason within a kind is never shown:
    Administration portal.", then "If the parish gave access to a different
    address, sign in with that one. It doesn't have to be a Gmail address,
    but it needs a Google Account." and "Need access? Ask the parish staff
-   member who manages access to this portal." Its actions are **Sign in with
+   member who manages access to this portal. Tell them the address above."
+   (the last sentence since
+   [#4330](https://github.com/epiphany40223/parishkit/issues/4330): an alias,
+   or a Gmail address with other dots, is refused, and the address shown is
+   the one to add). Its actions are **Sign in with
    a different account**, which posts the ordinary sign-in form and so asks
    Google for its account chooser (`prompt=select_account`), and the
    **Family campaign portal** link. Never added and removed read the same;
@@ -12542,9 +12546,11 @@ the record. The roles are levels, and each includes everything below it:
    ParishSoft ([#922](https://github.com/epiphany40223/parishkit/issues/922)).
    A Ministry leader who leads none signs in to
    [My review work](../review-pipeline/spec.md#role-views), which says in a
-   plain sentence that nothing is waiting for them.
-2. **Staff** has everything a Ministry leader has, sees every Ministry, and
-   has the Staff capabilities of the
+   plain sentence why nothing is waiting for them
+   ([#4227](https://github.com/epiphany40223/parishkit/issues/4227)).
+2. **Staff** has everything a Ministry leader has, sees every Ministry and
+   every Family's contact details and answers, and has the Staff capabilities
+   of the
    [overview](../spec.md#actors-and-authorization).
 3. **Administrator** has everything Staff has and can see and change
    everything.
@@ -12695,16 +12701,20 @@ fields:
 - **Name**, required: plain text, at most 200 characters, trimmed. Its
   default from ParishSoft is described below.
 - **Role**: three radio buttons, Ministry leader, Staff and Administrator,
-  each with one plain-language line saying what that role can see. New starts
+  each with one plain-language line saying what that role can see. Staff's says
+  that it opens every household, not only every Ministry
+  ([#4330](https://github.com/epiphany40223/parishkit/issues/4330)): "Sees
+  every Family's contact details and answers, and reviews every Ministry's
+  requests. A Family's pledge needs the box below." New starts
   with Ministry leader chosen. On the signed-in Administrator's own Edit
   page (and the only Administrator's) the lower roles are unavailable, with
   the reason in a line under the roles that is reserved while empty (#563);
   the server refuses that change anyway.
 - **Family pledges**, under the roles, one checkbox, "Can see individual
-  Family pledges", with the help line "Their amounts, frequencies and share
-  methods, and the Pledges review work. Campaign totals stay visible to all
-  Staff." It is offered only while Staff is chosen
-  ([conditional fields](../ui-conventions/spec.md#conditional-fields)); New
+  Family pledges", with the help line "Needed to give out a Family's code or
+  fill in its form by phone. Also shows each Family's pledge and the Pledges
+  review work. All Staff see campaign totals." It is offered only while Staff
+  is chosen ([conditional fields](../ui-conventions/spec.md#conditional-fields)); New
   starts with it unticked. While Administrator is chosen the same place
   says "Family pledges: always (Administrator)", and while Ministry leader
   is chosen it says "Family pledges: not offered to Ministry leaders", so
@@ -12727,9 +12737,14 @@ it adds one warning notice: the person will see each Family's pledge
 amounts, frequencies and share methods, Family codes and Open form. On New,
 the button reads **Add the user** and its dialog, "Add this user?", is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), since every
-value is on the form behind it: one sentence says the user is added and can
-then sign in with the account of that address, and the dialog adds only the
-same warning notice when the new user is an Administrator or a designated
+value is on the form behind it: "This adds the user. They get no invitation by
+email: tell them to sign in at _address_ with the Google Account for the address
+you entered." The _address_ is this portal's Home, ending in `/admin/`, built on
+the site's configured public address and never on the request's host, as text to
+select ([#4330](https://github.com/epiphany40223/parishkit/issues/4330); an
+automatic email was rejected on
+[#1592](https://github.com/epiphany40223/parishkit/issues/1592)). The dialog
+adds only the same warning notice when the new user is an Administrator or a designated
 Staff user, or a plain note when a new Ministry leader leads nothing (below). On
 both, the notice that says what access is given has the
 warning icon (a [recorded exception](../ui/spec.md#exceptions)) and is part
@@ -12748,8 +12763,9 @@ link.
 makes nobody a leader: ParishSoft does. When New user's role is Ministry leader
 and the address leads none of the campaign's Ministries, the confirmation adds:
 "In the latest ParishSoft data, this address leads none of this campaign's
-Ministries, so this person would see no requests. ParishSoft says who leads: give
-them a leader role there, with this address, then refresh." It only informs, and
+Ministries, so this person would see no requests. If they should see every
+Ministry's requests, choose Cancel, then Staff. If they lead a Ministry, give them
+a leader role in ParishSoft, with this address, then refresh." It only informs, and
 is part of the dialog's description. The answer comes from the same read as
 [Leaders by Ministry](#ministry-leaders-tabs)
 (`stewardship_ministry_leader_list_v1`, which records

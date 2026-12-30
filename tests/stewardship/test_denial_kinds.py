@@ -610,6 +610,8 @@ def test_no_access_names_only_the_verified_address(rf):
     assert 'name="csrfmiddlewaretoken"' in body
     assert '<form method="post" action="/admin/login">' in body
     assert "Sign in with a different account" in body
+    # What to pass on, after whom to ask (#4330).
+    assert "access to this portal. Tell them the address above.</p>" in body
     assert '<a href="/">Family campaign portal</a>' in body
     assert "Try signing in again" not in body
     assert "a<b>" not in str(dict(response.items()))

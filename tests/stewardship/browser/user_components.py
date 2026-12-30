@@ -165,6 +165,9 @@ NAMES_TAKEN = "/user-names-taken"
 REVIEW_POST = "/user-new/review"
 REVIEW_LEADS_NONE = "/user-new/review-leads-none"
 NEW_LEADS_NONE = "/user-new-leads-none"
+# The portal's address in New user's dialog (#4330), long enough to break on
+# a phone.
+SIGN_IN_ADDRESS = "https://stewardship.a-long-parish-name.example.org/admin/"
 REVIEW_BEHIND = "/user-new/review-behind"
 NEW_BEHIND = "/user-new-behind"
 NO_CAMPAIGN_LIST = "/users-no-campaign"
@@ -566,7 +569,12 @@ def components(context, admin):
     )
     review = render_to_string(
         "stewardship/user-review.html",
-        {"change": change, "lines": [], "preview": "synthetic-preview"},
+        {
+            "change": change,
+            "lines": [],
+            "preview": "synthetic-preview",
+            "sign_in_address": SIGN_IN_ADDRESS,
+        },
     )
     # The notice as the review's Apply form draws it for a signed-in reader.
     waiting = MailWait(
@@ -591,6 +599,7 @@ def components(context, admin):
             "lines": [],
             "preview": "synthetic-preview",
             "leads_none": True,
+            "sign_in_address": SIGN_IN_ADDRESS,
         },
     )
     (edited,), _patch = plan_changes(

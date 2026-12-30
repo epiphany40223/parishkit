@@ -33,6 +33,7 @@ from .user_components import (
     NEW_REFUSED,
     NEW_STALE,
     REVIEW_POST,
+    SIGN_IN_ADDRESS,
     STALE_REFUSAL,
 )
 from .waits import eventually, hidden, visible
@@ -90,6 +91,20 @@ def test_the_dialog_opens_on_its_title_and_fits(
     # none of the values the form behind it already shows.
     summary = dialog.locator("#user-review-summary")
     assert summary.inner_text().startswith("This adds the user")
+    # The portal's address to pass on, whole, as text a reader can select.
+    address = summary.locator(".portal-address")
+    assert address.inner_text() == SIGN_IN_ADDRESS
+    assert (
+        address.evaluate(
+            "node => { getSelection().selectAllChildren(node);"
+            " return getSelection().toString(); }"
+        )
+        == SIGN_IN_ADDRESS
+    )
+    assert address.evaluate(
+        "node => node.getBoundingClientRect().right"
+        " <= node.closest('dialog').getBoundingClientRect().right"
+    )
     assert dialog.get_attribute("aria-describedby") == "user-review-summary"
     assert "new@example.org" not in dialog.inner_text()
     assert "Smith, Ann" not in dialog.inner_text()

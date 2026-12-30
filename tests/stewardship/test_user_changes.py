@@ -399,3 +399,28 @@ def test_role_words_are_listed_highest_first_with_help():
         "Administrator",
         "Ministry leader",
     ]
+
+
+def test_the_lines_say_what_staff_and_the_pledges_box_open():
+    """#4330: each line against what the code really lets that user do."""
+    from uuid import uuid4
+
+    from parishkit.stewardship.accounts.policy import Capability, Principal, allows
+    from parishkit.stewardship.accounts.user_rows import PLEDGES_HELP
+
+    staff = Principal(uuid4(), frozenset({"staff"}))
+    designated = Principal(uuid4(), frozenset({"staff"}), pledges=True)
+    line, box = str(ROLE_HELP["staff"]), str(PLEDGES_HELP)
+    assert "every Family's contact details and answers" in line
+    for capability in (
+        Capability.FAMILY_DIRECTORY,
+        Capability.VIEW_CENSUS,
+        Capability.ADDITIONAL_FOLLOWUP,
+        Capability.CAMPAIGN_REPORT,
+    ):
+        assert allows(staff, capability), capability
+    assert allows(staff, Capability.MINISTRY_FOLLOWUP, ministry_id=1)
+    assert "A Family's pledge needs the box below." in line
+    assert "a Family's code or fill in its form by phone" in box
+    for capability in (Capability.FINANCIAL_DETAIL, Capability.FAMILY_CODES):
+        assert not allows(staff, capability) and allows(designated, capability)
