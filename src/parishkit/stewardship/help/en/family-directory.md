@@ -38,6 +38,10 @@ searches the same way.
 
 - The order of the words doesn't matter, nor do accents, apostrophes and full
   stops. Each word must be found, so fewer words find more.
+- Any active Member's name counts: first, middle, last and maiden name, nickname
+  and suffix. The list doesn't say which name matched, so a Family can appear for
+  a child's name or a maiden name.
+- "Delacruz" finds de la Cruz. Words such as "family", "The" and "Mrs." may stay.
 - Short and long street words are the same, such as St and Street.
 - Type a whole phone number, or at least its last seven digits.
 - The spelling must be right. If nothing is found, try only the surname or the

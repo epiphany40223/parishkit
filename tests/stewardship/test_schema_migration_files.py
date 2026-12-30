@@ -941,6 +941,9 @@ FROZEN = {
     "0302_pledge_put_back.sql": (
         "b791835f30e639f8596305ca081c9f2fd0bf47324f621f783186eda20ecd0657"
     ),
+    "0303_find_names.sql": (
+        "3fb31b67e68455281d1fe6aa9d5237d351ae7b35128444b0e6b70cec2c9f69c1"
+    ),
 }
 
 
