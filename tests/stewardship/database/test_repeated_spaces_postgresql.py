@@ -1,5 +1,6 @@
-"""Repeated spaces that a Family or Staff type, up to the refresh (#3717), and
-the characters nobody sees in an email address (#4365).
+"""Repeated spaces that a Family or Staff type, up to the refresh (#3717), the
+curly apostrophes that phones type (#4391), and the characters nobody sees in an
+email address (#4365).
 
 A second space can't be seen on the lists that Staff type from, so they type one.
 Every step is a real one, with the database's guards: submits and decisions on the
@@ -78,7 +79,7 @@ def earlier(monkeypatch):
                 submission, "typed_single_spaced", lambda answers, _: answers
             )
             before.setattr(
-                census_review, "staff_single_spaced", lambda name, value, _: value
+                census_review, "staff_single_spaced", lambda name, value, *_: value
             )
             return act()
 
@@ -406,23 +407,175 @@ def test_a_new_member(response_service, earlier):
 
 def test_a_form_that_is_out_of_date(live_response_service):
     """A refresh came while it was open. ParishSoft's newer value keeps its two
-    spaces where the page left the field alone; what was typed has one."""
+    spaces where the page left the field alone; what was typed has one, and a
+    straight apostrophe (#4391)."""
     harness = live_response_service
     device = Device.open(harness)
     data = ministry_source()
     data.members[3].update(middleName="Mary  Ann", birthdate=date(1961, 1, 1))
     case = Case(harness, *PREFIX)
     case.finish(prepare(data))
-    device.answers["members"]["3"]["nickname"] = "Al  B"
+    device.answers["members"]["3"]["nickname"] = "Al  O\N{RIGHT SINGLE QUOTATION MARK}B"
     device.answers["family"]["home_address"] = with_spaces(ADDRESS[2])
     row, _ = device.submit()
     member = row.answers["members"]["3"]
-    assert (member["middle_name"], member["nickname"]) == ("Mary  Ann", "Al B")
+    assert (member["middle_name"], member["nickname"]) == ("Mary  Ann", "Al O'B")
     assert row.answers["family"]["home_address"] == ADDRESS[2]
     assert set(ProposedChange.objects.values_list("field", flat=True)) == {
         "nickname",
         "home_address",
     }
+
+
+# --- A curly apostrophe (#4391) ------------------------------------------------
+
+NAME = ("prefix", "Mr.", "D'Arcy", "O'Neil")
+LANE = (
+    "home_address",
+    address(line1="1 Elm St", **HOME),
+    address(line1="2 St. Mary's Lane", **HOME),
+    address(line1="3 King's Road", **HOME),
+)
+both = pytest.mark.parametrize("name", [NAME, LANE], ids=["prefix", "address"])
+
+
+def curly(value, sign="\N{RIGHT SINGLE QUOTATION MARK}"):
+    """``value`` as a phone types it."""
+    if isinstance(value, dict):
+        return value | {"line1": value["line1"].replace("'", sign)}
+    return value.replace("'", sign)
+
+
+def given(case):
+    """What the newest response holds for the case's field."""
+    answers = latest()
+    return (answers["members"]["3"] if case.member else answers["family"])[case.field]
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["live", "testing"])
+@both
+def test_a_curly_apostrophe_typed_straight_is_confirmed(response_service, name, live):
+    """Submitted twice it is one change, also once the form draws it straight."""
+    case = Case(response_service, *name)
+    begin(response_service, case, live=live)
+    change = case.answer(curly(case.new))
+    assert change.submitted_value == case.new
+    assert case.answer(curly(case.new)) == change
+    case.leave()
+    assert case.changes() == [change]
+    case.enter(change)
+    case.refresh(case.new)
+    assert checks(proposal=change) == ["confirmed"]
+    case.answer(curly(case.new))
+    assert case.changes() == [change]
+
+
+@both
+def test_only_the_sign_differs_from_parishsoft(response_service, name):
+    """There is nothing to type, so it is no change."""
+    case = Case(response_service, name[0], name[2], None, None)
+    begin(response_service, case)
+    again(case.harness, case.answering(curly(case.old)))
+    assert case.changes() == []
+    assert given(case) == case.old
+
+
+@both
+def test_parishsofts_own_curly_apostrophe(response_service, name):
+    """Left as drawn, or typed the same, it is no change, alone or beside another
+    edit. A straight one typed over it is a change, which Staff can enter."""
+    case = Case(response_service, name[0], curly(name[2]), None, None)
+    begin(response_service, case)
+    case.leave()
+    again(case.harness, nicknamed)
+    again(case.harness, case.answering(case.old))
+    assert [row.field for row in ProposedChange.objects.all()] == ["nickname"]
+    assert given(case) == case.old
+    change = case.answer(name[2])
+    assert change.submitted_value == name[2]
+    case.enter(change)
+    case.refresh(name[2])
+    assert checks(proposal=change) == ["confirmed"]
+
+
+def test_another_part_of_an_address_that_parishsoft_writes_curly(response_service):
+    """Staff type the new city alone: the street there looks right as it is."""
+    case = Case(response_service, "home_address", curly(LANE[2]), None, None)
+    begin(response_service, case)
+    moved = case.old | {"city": "O\N{RIGHT SINGLE QUOTATION MARK}Fallon"}
+    change = case.answer(moved)
+    entered = case.old | {"city": "O'Fallon"}
+    assert change.submitted_value == entered
+    case.enter(change)
+    case.refresh(entered)
+    assert checks(proposal=change) == ["confirmed"]
+
+
+@both
+def test_an_earlier_answer_with_a_curly_apostrophe_stays(
+    response_service, earlier, name
+):
+    """Left as drawn, the change keeps its value, version and decision."""
+    case = Case(response_service, *name)
+    begin(response_service, case)
+    change = earlier(lambda: case.answer(curly(case.new)))
+    decide(case.harness, case.staff, [change], "accept")
+    accepted = fresh(change)
+    case.leave()
+    again(case.harness, nicknamed)
+    assert case.changes() == [change]
+    now = fresh(change)
+    assert (now.submitted_value, now.version, now.decision) == (
+        curly(case.new),
+        accepted.version,
+        "approved",
+    )
+    # Staff's Edit to the straight one cures it.
+    decide(case.harness, case.staff, [now], "back_to_review")
+    decide(case.harness, case.staff, [fresh(change)], "edit", value=case.new)
+    case.enter(fresh(change))
+    case.refresh(case.new)
+    assert checks(proposal=change) == ["confirmed"]
+
+
+@both
+def test_a_curly_apostrophe_in_an_edit(response_service, name):
+    """Straight as well, and one that is then the Family's answer is a plain
+    Accept. The same post again is the first one."""
+    case = Case(response_service, *name)
+    begin(response_service, case)
+    change, key = case.answer(case.third), uuid4()
+    posts = [
+        decide(
+            case.harness, case.staff, [change], "edit", value=curly(case.new), key=key
+        )
+        for _ in range(2)
+    ]
+    assert posts[0] == posts[1]
+    assert fresh(change).admin_value == case.new
+    decide(case.harness, case.staff, [fresh(change)], "back_to_review")
+    decide(case.harness, case.staff, [fresh(change)], "edit", value=curly(case.third))
+    now = fresh(change)
+    assert (now.decision, now.admin_value_set) == ("approved", False)
+
+
+@both
+def test_an_edit_can_keep_parishsofts_curly_apostrophe(response_service, name):
+    """The help's steps for a value that ParishSoft spells its own way: undo the
+    mark and the decision, and Edit the change to what ParishSoft has."""
+    case = Case(response_service, *name)
+    begin(response_service, case)
+    change = case.answer(case.new)
+    case.enter(change)
+    case.refresh(curly(case.new))
+    assert "confirmed" not in checks(proposal=change)
+    for _ in range(2):
+        decide(case.harness, case.staff, [fresh(change)], "back_to_review", note="Undo")
+    decide(case.harness, case.staff, [fresh(change)], "edit", value=curly(case.new))
+    assert fresh(change).admin_value == curly(case.new)
+    case.enter(change)
+    case.refresh(curly(case.new))
+    assert checks(proposal=change)[-1] == "confirmed"
 
 
 # --- What nobody sees in an email address (#4365) ------------------------------

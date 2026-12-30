@@ -688,10 +688,30 @@ def census_fields(inputs, entries, additions=None):
     return tuple(result)
 
 
-def _tidied(values, names):
-    """``values`` with the text of each of ``names`` it has in single spaces."""
+# The curly apostrophes that phones type, as the one of the office's keyboards.
+STRAIGHT = str.maketrans(
+    dict.fromkeys("\N{LEFT SINGLE QUOTATION MARK}\N{RIGHT SINGLE QUOTATION MARK}", "'")
+)
+
+
+def _typed(text, *held):
+    """``text`` in single spaces and with straight apostrophes (#4391).
+
+    ``held`` are ParishSoft's values of the same field. If one has a curly
+    apostrophe, those of ``text`` stay: the two look alike on the lists, so an
+    entry that leaves ParishSoft's own sign in place must still be the answer.
+    """
+    text = one_spaced(text)
+    if any(known and known != known.translate(STRAIGHT) for known in held):
+        return text
+    return text.translate(STRAIGHT)
+
+
+def _tidied(values, names, *held):
+    """``values`` with the text of each of ``names`` it has as ``_typed`` gives it.
+    ``held`` are ParishSoft's values, by the same names; a missing one is None."""
     return values | {
-        name: one_spaced(values[name])
+        name: _typed(values[name], *(known.get(name) for known in held if known))
         for name in names
         if type(values.get(name)) is str
     }
@@ -705,6 +725,9 @@ def typed_single_spaced(answers, validated):
     refresh called their right entry wrong (#3717). This covers a Member's
     ``TEXT_FIELDS``, a New Member's and the home address. Email addresses,
     phones, dates, choices, notes and additional information are left alone.
+    A curly apostrophe, which looks like the office's straight one, becomes that
+    one too (#4391), unless ParishSoft has a curly one in that field or part of
+    the address (``_typed``): everything there is as the Family typed it.
 
     An answer left as the form drew it stays exactly as it is, whoever put the
     spaces there (ParishSoft, an earlier answer, Staff): tidied, it would be a
@@ -716,14 +739,23 @@ def typed_single_spaced(answers, validated):
     new. A Submit with nothing to tidy, nearly every one, makes no query.
     """
     home = answers["family"]["home_address"]
+    # What ParishSoft has: its home address, and each Member's fields by DUID.
+    held_home, held = None, {}
+    for field in validated.current.fields:
+        if (field.entity, field.field) == ("family", "home_address"):
+            held_home = field.source.value
+        elif field.entity == "member":
+            held.setdefault(str(field.identity), {})[field.field] = field.source.value
     tidy = answers | {
-        "family": answers["family"] | {"home_address": home and _tidied(home, home)},
-        **{
-            group: {
-                key: _tidied(values, TEXT_FIELDS)
-                for key, values in answers[group].items()
-            }
-            for group in ("members", "proposed_members")
+        "family": answers["family"]
+        | {"home_address": home and _tidied(home, home, held_home)},
+        "members": {
+            key: _tidied(values, TEXT_FIELDS, held.get(key))
+            for key, values in answers["members"].items()
+        },
+        "proposed_members": {
+            key: _tidied(values, TEXT_FIELDS)
+            for key, values in answers["proposed_members"].items()
         },
     }
     if tidy == answers:
@@ -748,8 +780,9 @@ def typed_single_spaced(answers, validated):
     return tidy
 
 
-def staff_single_spaced(field, value, drawn):
-    """Staff's validated ``value`` of a census ``field``, with single spaces.
+def staff_single_spaced(field, value, drawn, held=()):
+    """Staff's validated ``value`` of a census ``field``, with single spaces and
+    straight apostrophes.
 
     ``typed_single_spaced`` for the worklist's Edit and Add, of the same fields.
     ``drawn`` is the stored value the dialog started with, or None for an Add,
@@ -757,12 +790,14 @@ def staff_single_spaced(field, value, drawn):
     that changes nothing stays a plain Accept. A stored value passes validation
     unchanged, so the two are compared exactly. An address is one value, tidied
     whole; not a mailing address, which no form asks for and no refresh reads.
+    ``held`` are the values that ParishSoft is known to have or have had: Staff
+    who keep its spelling with an Edit may need its curly apostrophe (``_typed``).
     """
     if value == drawn:
         return value
     if field == "home_address":
-        return _tidied(value, value)
-    return one_spaced(value) if field in TEXT_FIELDS else value
+        return _tidied(value, value, *held)
+    return _typed(value, *held) if field in TEXT_FIELDS else value
 
 
 def carried_mailing(validated, home):

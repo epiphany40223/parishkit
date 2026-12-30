@@ -915,7 +915,15 @@ spaces ParishSoft or an earlier answer has there; the home address, and a New
 Member, count as one field. The same holds for what Staff type in the Census
 changes list's **Edit** and **Add**: a value left as Edit drew it is stored as
 it was. Stored answers are never rewritten, and notes and
-additional information keep their spaces. Emails
+additional information keep their spaces. In the same fields, and by the same
+rules, a curly apostrophe (’ or ‘), which a phone can type and which looks like
+the straight one (') on those lists, becomes the straight one. So a value that
+differs from ParishSoft's only by a curly one is no change. Where ParishSoft
+itself has a curly one in the field, or in that part of the address, what is
+typed on the form or in Edit keeps its own sign: a straight one typed there is a
+change, as any other correction is. An Add, which no refresh checks, always gets
+the straight one
+([#4391](https://github.com/epiphany40223/parishkit/issues/4391)). Emails
 use syntax validation and case-insensitive normalized comparison. The page checks
 an address by nearly the server's rule, never a stricter one, so Next stops at one
 without an ending (`bob@gmail`) or with a misplaced dot, not Submit. One the form

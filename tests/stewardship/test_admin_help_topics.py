@@ -1971,8 +1971,12 @@ def test_the_help_says_how_to_type_what_a_refresh_recognises(every):
     mismatch = section_words(census, "mismatch")
     assert "if ParishSoft is wrong, correct it" in mismatch
     assert "A Member who moved out must be inactive or in another Family" in mismatch
-    # Once for a name, once for an extra space, once for a home address.
-    assert mismatch.count("in the same way") == 1
+    # The change itself may hold what nobody sees (#4391). Saved as the Edit window
+    # drew it, it would stay.
+    assert "At both stages, two names or addresses can look the same" in mismatch
+    cure = "Edit it in the same way, but clear the box and type the value again"
+    assert cure in mismatch
+    # Once for a name, once for a home address.
     assert mismatch.count("keep ParishSoft's spelling") == 2
     pledges = every["pledges"]
     typing = section_words(pledges, "enter")

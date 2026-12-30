@@ -1,4 +1,5 @@
-"""One space for each run that a Family types, without a database (#3717)."""
+"""One space for each run that a Family types (#3717), and a straight apostrophe for
+a curly one (#4391), without a database."""
 
 from copy import deepcopy
 from types import SimpleNamespace
@@ -7,7 +8,9 @@ import pytest
 
 from parishkit.stewardship.responses import reviewed
 from parishkit.stewardship.responses.census import clean_text
+from parishkit.stewardship.responses.comparison import ValueKind
 from parishkit.stewardship.responses.effective import EffectiveField
+from parishkit.stewardship.responses.inputs import FieldInput
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.responses.merge import (
     EffectiveValue,
@@ -19,7 +22,30 @@ from .census_factory import address, member
 
 NO_BREAK = "\N{NO-BREAK SPACE}"
 RUNS = ("  ", "   ", NO_BREAK, f" {NO_BREAK}", "\N{EM SPACE}", "\N{IDEOGRAPHIC SPACE}")
-VALIDATED = SimpleNamespace(baseline=SimpleNamespace(shown_items=[]), current=None)
+CURLY = "\N{RIGHT SINGLE QUOTATION MARK}"
+
+
+def validated(**held):
+    """A Submit's check, where ParishSoft has ``held`` for Member 3, or as the home
+    address, and nothing it can give for a nickname."""
+    fields = [FieldInput("member", 3, "nickname", ValueKind.TEXT, KnownValue(False))]
+    for name, value in held.items():
+        home = name == "home_address"
+        fields.append(
+            FieldInput(
+                "family" if home else "member",
+                3,
+                name,
+                ValueKind.ADDRESS if home else ValueKind.TEXT,
+                KnownValue(True, value),
+            )
+        )
+    return SimpleNamespace(
+        baseline=SimpleNamespace(shown_items=[]), current=SimpleNamespace(fields=fields)
+    )
+
+
+VALIDATED = validated()
 
 
 def answers(home=None, people=None, new=None):
@@ -142,6 +168,64 @@ def test_an_edited_address_or_new_member_is_tidied_whole(drawn):
     )
     assert result["proposed_members"]["new"] == member(
         first_name="Mary Ann", nickname="May"
+    )
+
+
+@pytest.mark.parametrize("sign", [CURLY, "\N{LEFT SINGLE QUOTATION MARK}"], ids=ascii)
+def test_a_curly_apostrophe_becomes_straight(drawn, sign):
+    """In the same fields, also over the straight one that ParishSoft has. An email
+    address and a message keep theirs."""
+    typed = f"O{sign}Brien"
+    sent = answers(
+        address(line1=f"2 St. Mary{sign}s Lane", city=typed),
+        {"3": member(last_name=typed, nickname=typed, email=f"{typed}@example.org")},
+        {"new": member(last_name=typed)},
+    ) | {"additional_information": f"It{sign}s new"}
+    result = reviewed.typed_single_spaced(sent, validated(last_name="O'Brien"))
+    assert result == answers(
+        address(line1="2 St. Mary's Lane", city="O'Brien"),
+        {
+            "3": member(
+                last_name="O'Brien", nickname="O'Brien", email=f"{typed}@example.org"
+            )
+        },
+        {"new": member(last_name="O'Brien")},
+    ) | {"additional_information": f"It{sign}s new"}
+
+
+def test_an_earlier_curly_apostrophe_left_as_drawn_stays(drawn):
+    """Drawn from an answer given before, where ParishSoft has something else."""
+    held, home = f"O{CURLY}Brien", address(line1=f"2 St. Mary{CURLY}s Lane")
+    drawn.fields.update(
+        {("member", 3, "last_name"): held, ("family", 3, "home_address"): home}
+    )
+    drawn.new["new"] = member(last_name=held)
+    sent = answers(home, {"3": member(last_name=held)}, {"new": drawn.new["new"]})
+    assert reviewed.typed_single_spaced(sent, validated(last_name="Brien")) == sent
+
+
+def test_where_parishsoft_has_a_curly_apostrophe_the_typed_one_stays(monkeypatch):
+    """For that field, and that part of the address, alone: Staff who add to what
+    is there see no difference. Nothing is asked of the database for it."""
+    monkeypatch.delattr(reviewed, "census_fields")
+    street, held = f"2 St. Mary{CURLY}s Lane", f"O{CURLY}Brien"
+    check = validated(home_address=address(line1=street), last_name=held)
+    for name in (held, "O'Brien", f"{held}-Smith"):
+        sent = answers(address(line1=street, city="Elm"), {"3": member(last_name=name)})
+        assert reviewed.typed_single_spaced(sent, check) is sent
+
+
+def test_another_field_or_part_beside_parishsofts_curly_apostrophe(drawn):
+    """It becomes straight."""
+    street, held = f"2 St. Mary{CURLY}s Lane", f"O{CURLY}Brien"
+    check = validated(home_address=address(line1=street), last_name=held)
+    sent = answers(
+        address(line1=street, city=f"O{CURLY}Fallon"),
+        {"3": member(last_name=held, first_name=f"D{CURLY}Arcy")},
+    )
+    assert reviewed.typed_single_spaced(sent, check) == answers(
+        address(line1=street, city="O'Fallon"),
+        {"3": member(last_name=held, first_name="D'Arcy")},
     )
 
 

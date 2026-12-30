@@ -144,6 +144,25 @@ def test_what_the_edit_dialog_drew_stays():
     assert edited_value("home_address", home, drawn=home, **HOME) == home
 
 
+def test_a_curly_apostrophe_that_staff_type():
+    """Straight (#4391), unless the dialog drew it, or ParishSoft has one there."""
+    typed, plain = "O\N{RIGHT SINGLE QUOTATION MARK}Brien", "O'Brien"
+
+    def name(**known):
+        """The last name as Save reads it."""
+        return edited_value("last_name", typed, today=TODAY, **known)
+
+    for known in ({}, {"drawn": "Brien"}, {"drawn": plain}, {"held": (plain, None)}):
+        assert name(**known) == plain
+    assert name(drawn=typed) == typed
+    assert name(drawn=plain, held=(None, typed)) == typed
+    home = address(line1=f"2 {typed} St", city=typed)
+    held = (None, address(line1=f"1 {typed} St", city="Elm"))
+    assert edited_value("home_address", home, held=held, **HOME) == home | {
+        "city": plain
+    }
+
+
 def test_other_values_keep_their_own_rules():
     """A phone's display and a mailing address, which no form asks for."""
     phone = edited_value("work_phone", "(317)  555-0199", today=TODAY)
