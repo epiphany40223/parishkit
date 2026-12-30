@@ -595,10 +595,12 @@ STALE = {
 
 @pytest.mark.parametrize("stale", STALE)
 def test_the_closing_check_refuses_a_stale_install(stale):
-    """It passes on the installed schema and refuses each other state."""
+    """It passes on what the file installs and refuses each other state. A later
+    file (0301, #4361) replaces the guard, so 0282's own is put back first."""
     record, check = parts()
     statement, message = STALE[stale]
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(definition_before("0283", GUARD))
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(statement)
