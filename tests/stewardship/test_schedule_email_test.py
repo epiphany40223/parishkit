@@ -167,6 +167,7 @@ def test_configuration_gone_while_sending_is_unavailable_not_an_error(monkeypatc
         "runtime": lambda: None,
         "principal": lambda *args, **kwargs: None,
         "read_transaction": nullcontext,
+        "under_way": lambda campaign_id: False,
         "schedule_state": lambda service, campaign_id, page=False: (
             (None,),
             campaign,

@@ -1514,8 +1514,10 @@ The view's answer maps in this order, and the first match wins:
   [#4111](https://github.com/epiphany40223/parishkit/issues/4111)), or a sample
   test asked for in Testing, which has another test (`sample_in_testing`,
   [#4168](https://github.com/epiphany40223/parishkit/issues/4168)), or any test
-  email asked for while go-live runs (`go_live_running`,
-  [#4186](https://github.com/epiphany40223/parishkit/issues/4186)), or a failed
+  email asked for, or a page or change that is locked, while go-live runs
+  (`go_live_running`,
+  [#4186](https://github.com/epiphany40223/parishkit/issues/4186),
+  [#4302](https://github.com/epiphany40223/parishkit/issues/4302)), or a failed
   email sent again while a change to the campaign's email waits to be applied
   (`change_waiting`,
   [#4122](https://github.com/epiphany40223/parishkit/issues/4122)), as are a report's
@@ -1531,13 +1533,15 @@ The view's answer maps in this order, and the first match wins:
   `expired_preview` for a Confirm on Pause and resume mail whose preview no longer
   holds ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)). A
   refused `get` takes its code from its status, as a `post` does (400
-  `invalid`, 409 `stale_version`), but four pages that are unavailable
+  `invalid`, 409 `stale_version`), but some pages that are unavailable
   rather than out of date, also a 409, are `not_available`: one the menu
   greys out right now, Create the campaign when no first campaign can be
   created, an export whose Testing rehearsal has ended
-  ([#3762](https://github.com/epiphany40223/parishkit/issues/3762)), and Preview
-  and test email while go-live runs
-  ([#4186](https://github.com/epiphany40223/parishkit/issues/4186));
+  ([#3762](https://github.com/epiphany40223/parishkit/issues/3762)), and, while
+  go-live runs, Preview and test email
+  ([#4186](https://github.com/epiphany40223/parishkit/issues/4186)) and the
+  [pages locked then](../admin-portal/spec.md#go-live-page)
+  ([#4302](https://github.com/epiphany40223/parishkit/issues/4302));
 - any 5xx answer to a `get` is 3 (`unavailable`); for a `post` see below;
 - an exception that leaves the view uncaught is classified before it
   becomes a 500: a database guard's refusal (SQLSTATE class 23, 42501 or

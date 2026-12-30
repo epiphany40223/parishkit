@@ -63,9 +63,11 @@ Apply ends every Testing sign-in and starts deleting the Testing data, which
 can't be restored, even if you stop. Family codes and links keep working, so a
 code or link in a Testing email then opens that Family's real form.
 
-While going live, most campaign settings, the mail schedules, and Pages and
-emails are locked. Users, Ministry leaders, Ministry roles, the No-reminders
-WorkGroup and the parish settings can still change: that stops nothing.
+While going live, most campaign settings, Share options, Dates and mail
+schedules, Pages and emails, and Report emails are locked. Each says what can
+change once you confirm. To change something before that, stop go-live. Users,
+Ministry leaders, Ministry roles, the No-reminders WorkGroup and the parish
+settings can still change: that stops nothing.
 
 Leave the campaign images and the email account alone until you have confirmed.
 

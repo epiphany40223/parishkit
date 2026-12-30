@@ -851,9 +851,11 @@ own tab only.
 Each change is a configuration request: Apply (or the direct save)
 follows it to Change status, which `get configuration_request
 request_id=ID --watch 5` follows while the installer applies it. A
-change the page refuses because the campaign moved on or background work
+change the page refuses because the campaign moved on or other campaign work
 holds it is the page's refusal (exit 1, `stale_version`): read the page
-again. Posting the same saved Apply again returns the same request.
+again. While go-live runs, the page and its changes are refused as
+`not_available` (`error.reason` `go_live_running`), and reading again doesn't
+help. Posting the same saved Apply again returns the same request.
 
 ## Campaign images
 
@@ -1987,6 +1989,10 @@ automation session named.
   it was `denied`.
 - `pk-page/1` (#4296): additive. An answer about an email that changed is still
   `stale_version`, always with the reason `stale_page`.
+- `pk-page/1` (#4302): a change of meaning, kept on version 1. While go-live runs,
+  a `get` or `post` of Share options, Dates and mail schedules, Pages and emails or a
+  report email's change is refused as `not_available`, with the reason
+  `go_live_running`, where it was `stale_version`.
 - `pk-page/1` (#4186): a change of meaning, kept on version 1. While go-live runs,
   a `get` of Preview and test email (`campaign_mail`) is refused as `not_available`
   where it was `stale_version`: reading it again doesn't help until go-live is

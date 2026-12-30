@@ -38,7 +38,6 @@ from parishkit.stewardship.web.content import (
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
-    UserFacingStale,
     stale_text,
     with_default_code,
 )
@@ -47,6 +46,7 @@ from . import (
     admin_editing,
     admin_navigation,
     campaign_wizard,
+    going_live,
     schedule_local,
     setup_help,
 )
@@ -125,24 +125,23 @@ def _content_campaign(state, campaign_id):
     configuration, campaigns = state[0], state[1]
     campaign = next((row for row in campaigns if row.pk == campaign_id), None)
     admin_navigation.refuse_greyed("content_catalog", configuration, campaign)
-    return _campaign(state, campaign_id)
+    return _campaign(
+        state,
+        campaign_id,
+        _("This campaign's pages and emails can't be edited right now."),
+        going_live.CONTENT,
+    )
 
 
-def _campaign(state, campaign_id):
-    """Allow content edits after structural lock, only for the current campaign."""
-    configuration, campaigns, held = state[0], state[1], state[3]
-    campaign = next((row for row in campaigns if row.pk == campaign_id), None)
+def _campaign(state, campaign_id, message, then):
+    """Allow edits after structural lock, only for the current campaign.
+
+    ``message`` and ``then`` are the page's own words (``going_live.refuse_held``).
+    """
+    campaign = next((row for row in state[1] if row.pk == campaign_id), None)
     if campaign is None:
         raise LookupError("Campaign is unavailable.")
-    if held or configuration.current_campaign_id != campaign.pk:
-        raise UserFacingStale(
-            _("This campaign's pages and emails can't be edited right now."),
-            fix=_(
-                "Only the current campaign's content can be edited, and not "
-                "while mail delivery or other background work is running. "
-                "Try again later."
-            ),
-        )
+    going_live.refuse_held(state, campaign, message, then)
     return campaign
 
 

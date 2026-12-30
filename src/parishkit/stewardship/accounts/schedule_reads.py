@@ -7,7 +7,9 @@ applied configuration. Nothing here takes a request or checks authority; the cal
 runs it inside its own snapshot or work lock.
 """
 
-from . import admin_navigation
+from django.utils.translation import gettext_lazy as _
+
+from . import admin_navigation, going_live
 from .campaign_views import _state, _target
 from .content_views import _campaign
 
@@ -33,17 +35,22 @@ def schedule_state(service, campaign_id, *, page=False):
     Returns ``(state, campaign, editable)``: ``state`` is
     ``campaign_views._state`` (its first item the system configuration),
     and ``editable`` whether the campaign's dates may still change. Raises
-    ``LookupError`` for an unknown campaign and ``UserFacingStale`` when the
-    campaign is not the current one or background work holds it, as the
-    page does. A ``page`` (an Admin page, not the command line) first
-    refuses an archived campaign (``refuse_archived``), before the held or
-    non-current refusal, since archiving is permanent.
+    ``LookupError`` for an unknown campaign, ``UserFacingUnavailable`` while going
+    live (#4302), and ``UserFacingStale`` when the campaign is not the current one
+    or other work holds it, as the page does. A ``page`` (an Admin page, not the
+    command line) first refuses an archived campaign (``refuse_archived``), before
+    the held or non-current refusal, since archiving is permanent.
     """
     state = _state(service)
     if page:
         refuse_archived(state, campaign_id)
-    campaign = _campaign(state, campaign_id)
-    _, editable = _target(state[0], state[1], state[3], campaign_id)
+    campaign = _campaign(
+        state,
+        campaign_id,
+        _("This campaign's dates and mail schedules can't be changed right now."),
+        going_live.SCHEDULES,
+    )
+    editable = _target(state[0], state[1], state[3], campaign_id)[1]
     return state, campaign, editable
 
 

@@ -37,6 +37,7 @@ from uuid import UUID, uuid4
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.accounts import going_live
 from parishkit.stewardship.accounts.admin_editing import database_now, sign_preview
 from parishkit.stewardship.accounts.campaign_views import _state
 from parishkit.stewardship.accounts.past_sends import report_past
@@ -48,7 +49,6 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
     UserFacingDenied,
     UserFacingError,
-    UserFacingStale,
     stale_page,
     unexpected_fields,
 )
@@ -133,24 +133,15 @@ def change_state(service, campaign_id):
 
     Returns ``(state, campaign)``, ``state`` being ``campaign_views._state``.
     An unknown campaign is a ``LookupError``; one that is not current, or
-    that background work holds (a mail send or Testing cleanup), is
-    refused as the Dates and mail schedules page refuses it.
+    that going live or other campaign work holds, is refused as the Dates and
+    mail schedules page refuses it.
     """
     state = _state(service)
-    configuration, held = state[0], state[3]
     campaign = next((row for row in state[1] if row.pk == campaign_id), None)
     if campaign is None:
         raise LookupError("Campaign is unavailable.")
     refuse_archived(campaign)
-    if held or configuration.current_campaign_id != campaign.pk:
-        raise UserFacingStale(
-            HELD,
-            fix=_(
-                "Only the current campaign's report emails can change, and not "
-                "while mail delivery or other background work is running. Try "
-                "again later."
-            ),
-        )
+    going_live.refuse_held(state, campaign, HELD, going_live.REPORT_EMAILS)
     return state, campaign
 
 

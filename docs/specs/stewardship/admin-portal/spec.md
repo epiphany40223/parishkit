@@ -9488,6 +9488,28 @@ leaders can be added, changed and removed, and the Ministry leader roles, the
 roles that count as active, the No-reminders WorkGroup and the Parish settings
 changed.
 
+Share options, Dates and mail schedules (with its calendar, New and Edit), Pages
+and emails (with its editors) and every change of a report email are locked. Each
+refuses in one text
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)): "This can't
+change while going live is under way. Nothing was saved. To change it, stop go-live
+on the Go live page first, and wait until it has stopped.", with a link to Go live
+and what that page can change afterwards: "Once you confirm Production, …"
+
+- Share options: "only the short labels can change."
+- Dates and mail schedules: "the schedules and the end date can change again, but
+  not the start date or the time zone."
+- Pages and emails: "the pages and emails can change again, but not the “cannot”
+  boxes or your own questions."
+- Report emails: "report emails can change again."
+
+A Campaign setup step of one of these pages, still open from before Start, says the
+same. A test asked for on a schedule's page or in a report email's editor says what
+every other test says then. The refusal is `not_available` with the reason
+`go_live_running`. Any other campaign work that holds these pages, such as a purge,
+has its own words: the page can't be changed right now, nothing was saved, try again
+later.
+
 The exception is what Start's test email proved: the campaign's other values
 with its images, its mail schedules, its pages and emails, the Google Workspace
 account and key, and the From name, From address and Reply-to address. If any of
