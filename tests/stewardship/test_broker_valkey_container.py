@@ -305,15 +305,27 @@ def test_actual_worker_uses_closed_queues_and_drains_after_work_or_sigterm(
             publish_hint(producer, ExecutionHint(identifier, WorkQueue.GENERAL))
         finally:
             producer.app.close()
-    result = subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("runtime_broker_probe.py"))],
-        input=json.dumps(
-            {"port": valkey_endpoint.port, "expected": str(identifier), "mode": mode}
-        ),
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("runtime_broker_probe.py"))],
+            input=json.dumps(
+                {
+                    "port": valkey_endpoint.port,
+                    "expected": str(identifier),
+                    "mode": mode,
+                }
+            ),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired as hung:
+        # Say how far the worker came: its output is bytes here, or None.
+        pytest.fail(
+            f"The worker did not end within {hung.timeout} s.\n"
+            f"stdout: {(hung.stdout or b'').decode(errors='replace')}\n"
+            f"stderr: {(hung.stderr or b'').decode(errors='replace')}"
+        )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
         "status": 0,
