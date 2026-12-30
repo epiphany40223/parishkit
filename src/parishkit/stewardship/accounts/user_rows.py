@@ -17,7 +17,11 @@ ROLE_HELP = {
     "ministry_leader": _(
         "Signs in and sees only the Ministries they lead in ParishSoft."
     ),
-    "staff": _("Everything a Ministry leader can do, and sees every Ministry."),
+    # Says that Staff see every household (#4330), not only every Ministry.
+    "staff": _(
+        "Sees every Family's contact details and answers, and reviews every "
+        "Ministry's requests. A Family's pledge needs the box below."
+    ),
     "administrator": _(
         "Everything Staff can do, and can see and change everything, including users."
     ),
@@ -29,8 +33,9 @@ ROLE_HELP = {
 # roles, so it keeps one height whatever the role.
 PLEDGES_LABEL = _("Can see individual Family pledges")
 PLEDGES_HELP = _(
-    "Their amounts, frequencies and share methods, and the Pledges review "
-    "work. Campaign totals stay visible to all Staff."
+    "Needed to give out a Family's code or fill in its form by phone. Also "
+    "shows each Family's pledge and the Pledges review work. All Staff see "
+    "campaign totals."
 )
 PLEDGES_ALWAYS = _("Family pledges: always (Administrator)")
 PLEDGES_NOT_OFFERED = _("Family pledges: not offered to Ministry leaders")

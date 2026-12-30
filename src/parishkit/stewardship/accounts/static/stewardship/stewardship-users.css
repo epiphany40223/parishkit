@@ -98,6 +98,9 @@
 .users-page .user-entry-save { flex-direction: column; align-items: flex-start; gap: var(--s2); }
 .users-page .user-entry-save > p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: 0; font-size: var(--text-md); }
 .users-page .user-entry-save > .help { max-width: none; margin: 0; }
+/* The portal's address in New user's dialog, to select and pass on: a long
+   one breaks within the dialog on a phone (#4330). */
+.users-page .portal-address { overflow-wrap: anywhere; }
 /* Edit user's Sign-in activity and a user's Timeline summary: one quiet
    button per recorded account, a list with no bullets. */
 .users-page :is(#user-sign-in-activity ul, ul.timeline-accounts) { margin: 0; padding: 0; list-style: none; }

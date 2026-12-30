@@ -38,6 +38,8 @@ FAMILY = [
 TOP = [
     ("admin/oauth/callback", "google_callback"),
     ("admin/oauth/start", "google_login"),
+    # Home without its slash (#4330): an added route; nothing moved.
+    ("admin", "index_slashless"),
 ]
 
 

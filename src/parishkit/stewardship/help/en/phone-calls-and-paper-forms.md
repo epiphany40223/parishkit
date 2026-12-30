@@ -43,8 +43,8 @@ If you aren't sure, send the code only to an email address or phone number under
 - **"You wrote to a wrong address":** correct it in ParishSoft, and give the
   code now: a delivered invitation isn't sent again. Reminders use the new
   address after the next refresh.
-- **"I have no email":** give the code and the start of this portal's address,
-  up to `/admin`. They type the code there.
+- **"I have no email":** give the code and this portal's address without
+  `/admin/` and what follows it. They type the code there.
 - **"Is this email really from you?":** yes, if the Family's Timeline shows it.
   The form never asks for a card or bank number. If they are unsure, they can
   use the code and this portal's address, not the link.
