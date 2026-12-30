@@ -5,11 +5,13 @@ from types import SimpleNamespace
 import pytest
 from django.http import HttpResponse
 from django.test import RequestFactory, override_settings
+from django.urls import reverse
 
 from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.web.security import (
     CSP,
     CSP_BLOB_IMAGES,
+    SEARCHABLE_PATHS,
     SecurityBoundaryMiddleware,
     browser_settings,
     resolve_client,
@@ -65,6 +67,52 @@ def test_security_headers_cover_success_and_errors(client, url):
     assert response["X-Content-Type-Options"] == "nosniff"
     assert "default-src 'none'" in response["Content-Security-Policy"]
     assert "unsafe-inline" not in response["Content-Security-Policy"]
+
+
+def _answer(path, **changes):
+    """The middleware's answer at ``path`` to a view's response of this kind."""
+    return SecurityBoundaryMiddleware(lambda _: own_cached(**changes))(
+        RequestFactory().get(path)
+    )
+
+
+def test_search_engines_may_keep_only_the_public_pages():
+    """#4404: noindex on every address but the sign-in page and the three
+    information pages, whose addresses are the ones the site really serves."""
+    pages = {reverse(f"public:{name}") for name in ("about", "privacy", "terms")}
+    assert {"/"} | pages == SEARCHABLE_PATHS
+    for path in SEARCHABLE_PATHS:
+        assert not _answer(path).has_header("X-Robots-Tag"), path
+        assert not _answer(path + "?fbclid=x").has_header("X-Robots-Tag"), path
+    for path in (
+        "/access/private-token",
+        "/admin/",
+        "/admin/login",
+        "/family/",
+        "/files/token",
+        "/branding/x.png",
+        "/static/stewardship/ui-v1.js",
+        "/about",
+        "/about/more",
+    ):
+        for status in (200, 302, 304, 400, 403, 404, 429, 500, 503):
+            found = _answer(path, status=status)
+            assert found["X-Robots-Tag"] == "noindex, nofollow", (path, status)
+
+
+def test_an_answer_before_any_view_is_noindex_too(client):
+    """A refused host, an internal route and an unknown address are answered by
+    the middleware itself or by Django, and leave with the same header."""
+    refused = client.get("/admin/", HTTP_HOST="private-invalid.example")
+    internal = client.get("/metrics", REMOTE_ADDR="203.0.113.1")
+    unknown = client.get("/wp-login.php")
+    assert [refused.status_code, internal.status_code, unknown.status_code] == [
+        400,
+        404,
+        404,
+    ]
+    for response in (refused, internal, unknown):
+        assert response["X-Robots-Tag"] == "noindex, nofollow"
 
 
 @pytest.mark.parametrize("debug", [False, True])

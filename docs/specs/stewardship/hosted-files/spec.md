@@ -232,6 +232,7 @@ Every successful response carries:
 | `X-Content-Type-Options` | `nosniff` |
 | `Content-Security-Policy` | `default-src 'none'; sandbox; frame-ancestors 'none'` |
 | `Referrer-Policy` | `no-referrer` |
+| `X-Robots-Tag` | `noindex, nofollow`, as at [nearly every address](../architecture/spec.md#family-credential-security) |
 | `Cache-Control` | `no-cache` |
 | `ETag` | `"<sha256>"`; a matching `If-None-Match` gets `304 Not Modified`. |
 

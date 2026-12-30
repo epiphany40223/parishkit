@@ -865,6 +865,22 @@ Every other response from the application uses `Referrer-Policy: same-origin`:
 nothing is sent to another site, and browsers keep sending the real `Origin`
 with same-site form POSTs, which the CSRF check requires (under `no-referrer`
 they send `Origin: null`).
+The security middleware also sends `X-Robots-Tag: noindex, nofollow` on every
+answer of the application, errors and files included, except at `/`, `/about/`,
+`/privacy/` and `/terms/`
+([#4404](https://github.com/epiphany40223/parishkit/issues/4404)). It asks search
+engines not to keep the Admin sign-in page, or a file's or a refused personal
+link that somebody posts in public. A valid personal link sends an engine, which
+keeps no cookies, on to `/`; whether engines obey the header on those redirects
+isn't known. So the page at `/` also names its own address in a
+`<link rel="canonical">`, built from the deployment's public address and never
+from the request: an engine is told to list that address, not the link it came
+by. There is no `robots.txt` that forbids addresses: an engine that may not read
+a page can't see its `noindex`. What Caddy answers by itself has no such header
+and needs none: its redirect from http to https leads to an answer that has it
+where it is due; its maintenance page (503), its page for a body that is too
+large (413) and its 404 for internal routes are errors; and the static files are
+the application's own stylesheets, scripts and icons, with no parish's data.
 Family pages and responses use `Cache-Control: no-store`.
 The security middleware sets `Cache-Control: no-store` on every response
 except static assets and two public, anonymous byte routes whose views choose

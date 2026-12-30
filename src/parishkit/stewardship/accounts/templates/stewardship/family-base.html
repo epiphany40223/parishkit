@@ -36,7 +36,9 @@
   shows for a shared link (#4404). Only the view of / passes it, so a refused
   link's page and the form have none. A reader without cookies is sent on from
   a valid personal link to /, and sees the preview of /, which names no Family.
-  There is no og:url to name an address.
+  There is no og:url to name an address. canonical_url, also only for /, tells a
+  search engine that followed such a link, or /?fbclid=, that the page's address
+  is / itself; it is never built from the request.
 
   Blocks: title, head, layout, body_attributes, brand_after, content.
 {% endcomment %}<!doctype html>
@@ -45,6 +47,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
+  {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
   {% if link_preview %}<meta name="description" content="{{ link_preview.description }}">
   <meta property="og:title" content="{{ link_preview.title }}">
   <meta property="og:description" content="{{ link_preview.description }}">

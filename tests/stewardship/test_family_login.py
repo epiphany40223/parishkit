@@ -198,10 +198,43 @@ def test_the_page_opens_without_a_preview_when_it_cannot_be_read(monkeypatch, lo
     assert 'id="family-code"' in page and not PREVIEW.findall(page)
 
 
+CANONICAL = re.compile(r'<link rel="canonical" href="(.*?)">')
+
+
+@pytest.mark.parametrize("state", STATES)
+@pytest.mark.parametrize(
+    "origin,address",
+    [("https://renewal.example.org", "https://renewal.example.org/"), ("", "/")],
+)
+@pytest.mark.parametrize("readable", [True, False])
+def test_the_front_page_names_its_own_address(
+    monkeypatch, settings, state, origin, address, readable
+):
+    """#4404: always the site's own /, for a search engine that came by another
+    address; never the request's host, query or token, and also when there is
+    no preview."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = origin
+    settings.ALLOWED_HOSTS = ["*"]
+    _site(monkeypatch)
+    if not readable:
+        monkeypatch.setattr(branding_context, "coherent_configuration", _fails)
+    monkeypatch.setattr(availability, "unavailable_page", lambda _: STATES[state])
+    request = RequestFactory().get(
+        "/?fbclid=x&token=private-token",
+        HTTP_HOST="other.example",
+        HTTP_REFERER="https://testserver/access/private-token",
+    )
+    page = family_authentication.entry(request).content.decode()
+    assert CANONICAL.findall(page) == [address]
+    assert bool(PREVIEW.findall(page)) is readable
+    for private in ("private-token", "fbclid", "other.example"):
+        assert private not in page
+
+
 @pytest.mark.parametrize("state", ["during", "after"])
 def test_a_refused_links_page_has_no_preview(monkeypatch, state):
     """#4404: the page of a refused link, the ended one included, previews
-    nothing and doesn't hold the link."""
+    nothing, names no address and doesn't hold the link."""
     service = _site(monkeypatch)
     monkeypatch.setattr(availability, "unavailable_page", lambda _: STATES[state])
     request = RequestFactory().get("/access/private-token")
@@ -209,6 +242,7 @@ def test_a_refused_links_page_has_no_preview(monkeypatch, state):
     page = response.content.decode()
     assert response.status_code == 403
     assert not PREVIEW.findall(page) and "private-token" not in page
+    assert not CANONICAL.findall(page)
 
 
 def _availability(content="", **flags):

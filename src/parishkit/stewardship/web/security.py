@@ -39,6 +39,14 @@ FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'"
 # Public byte routes whose views may choose their own caching; see
 # keeps_own_caching().
 OWN_CACHING_PREFIXES = ("/branding/", "/files/")
+# The only addresses a search engine may keep (#4404): the sign-in page and the
+# public information pages. Every other answer asks engines not to keep it, such
+# as a hosted file or the page of a refused personal link that somebody posts in
+# public. A valid personal link sends an engine, which keeps no cookies, on to /.
+# Whether engines obey the header on those redirects isn't known, so / also names
+# its own address (canonical_url in family-base.html). There is no robots.txt
+# that forbids addresses: an engine that may not read a page can't see its noindex.
+SEARCHABLE_PATHS = frozenset({"/", "/about/", "/privacy/", "/terms/"})
 FORWARDED = (
     "HTTP_FORWARDED",
     "HTTP_X_FORWARDED_FOR",
@@ -429,6 +437,8 @@ class SecurityBoundaryMiddleware:
             else "same-origin"
         )
         response["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.path_info not in SEARCHABLE_PATHS:
+            response["X-Robots-Tag"] = "noindex, nofollow"
         if request.is_secure() and settings.SECURE_HSTS_SECONDS:
             response["Strict-Transport-Security"] = (
                 f"max-age={settings.SECURE_HSTS_SECONDS}"

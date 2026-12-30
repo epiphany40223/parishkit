@@ -246,10 +246,19 @@ def _branding(request):
 
 
 def _head_of_front(request):
-    """What only the page at ``/`` has in its head (#4404): its link's preview."""
-    from .branding_context import link_preview
+    """What only the page at ``/`` has in its head (#4404).
 
-    return {"link_preview": link_preview(request)}
+    Its link's preview, and its own address for search engines. That comes from
+    the deployment's settings, never from the request, and needs no read, so it
+    is there whether or not there is a preview.
+    """
+    from .branding_context import link_preview
+    from .hosted_files import public_origin
+
+    return {
+        "link_preview": link_preview(request),
+        "canonical_url": public_origin().rstrip("/") + "/",
+    }
 
 
 def _availability(request, page, *, status=200, head=None):

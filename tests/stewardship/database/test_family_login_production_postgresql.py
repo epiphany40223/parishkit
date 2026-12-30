@@ -148,7 +148,8 @@ def test_production_link_and_code_after_close_show_one_ended_page(production):
     """#1793: a persisted Production close gives every credential the ended page.
 
     The live link and code, and an unknown link and code, all get one
-    byte-identical 403 body, the page / shows, and no session.
+    byte-identical 403 answer, which shows what / shows, and no session. Only
+    / itself has a link's preview and its own address in its head (#4404).
     """
     from datetime import timedelta
 
@@ -171,5 +172,10 @@ def test_production_link_and_code_after_close_show_one_ended_page(production):
     assert root.status_code == 200
     assert b"<h1>Sorry, the campaign is over</h1>" in root.content
     assert {response.status_code for response in responses} == {403}
-    assert {response.content for response in responses} == {root.content}
+    [refused] = {response.content for response in responses}
+    head, _, shown = refused.partition(b"</head>")
+    front, _, expected = root.content.partition(b"</head>")
+    assert shown and shown == expected
+    for tag in (b"og:title", b'name="description"', b'rel="canonical"'):
+        assert tag in front and tag not in head
     assert not FamilySession.objects.exists()
