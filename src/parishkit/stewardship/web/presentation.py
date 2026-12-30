@@ -145,19 +145,20 @@ def phone(value):
 PHONE_KINDS = {"mobile": "Mobile", "home": "Home", "work": "Work"}
 
 
-def _call_target(value):
+def call_target(value):
     """A call link's ``tel:`` target for one stored number, or "".
 
     Only a number phonenumbers reads as possible gets a link, in E.164 with
-    any extension; text that is not a number is shown without one rather
-    than dialled as a guess.
+    any extension; text that is not a number, or a number without its area
+    code, is shown without one rather than dialled as a guess.
     """
     number, extension = _split_extension(str(_stored_phone(value) or "").strip())
     try:
         parsed = phonenumbers.parse(number, "US")
     except phonenumbers.NumberParseException:
         return ""
-    if not phonenumbers.is_possible_number(parsed):
+    possible = phonenumbers.is_possible_number_with_reason(parsed)
+    if possible != phonenumbers.ValidationResult.IS_POSSIBLE:
         return ""
     extension = extension or parsed.extension or ""
     parsed.extension = None
@@ -175,7 +176,8 @@ def phone_lines(phones):
     name; an empty number is skipped. The number is shown as ``phone``
     shows it, any "ext. 12" apart, so a narrow cell can wrap before the
     extension and keep the number itself on one line; the target is
-    ``tel:`` in E.164, or "" for text that is not a number (#2398).
+    ``tel:`` in E.164, or "" for text that is not a number or a number
+    without its area code (#2398, #4388).
     """
     phones = phones or {}
     kinds = [kind for kind in PHONE_KINDS if kind in phones]
@@ -187,7 +189,7 @@ def phone_lines(phones):
             label = _(PHONE_KINDS[kind]) if kind in PHONE_KINDS else kind.capitalize()
             number, marker, extension = shown.partition(" ext. ")
             extension = f"ext. {extension}" if marker else ""
-            lines.append((label, number, extension, _call_target(phones[kind])))
+            lines.append((label, number, extension, call_target(phones[kind])))
     return lines
 
 

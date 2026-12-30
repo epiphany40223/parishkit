@@ -189,12 +189,15 @@ def test_phone_lines_label_order_and_call_links():
             "work": "502-555-0103 ext. 12",
             "home": "",
             "other": "call the office",
+            "pager": "555-0100",
             "mobile": RECORD,
         }
     ) == [
         ("Mobile", "+1 (502) 555-1212", "", "tel:+15025551212"),
         ("Work", "+1 (502) 555-0103", "ext. 12", "tel:+15025550103;ext=12"),
         ("Other", "call the office", "", ""),
+        # Without its area code it can't be dialled from everywhere.
+        ("Pager", "555-0100", "", ""),
     ]
     assert phone_lines({}) == phone_lines(None) == []
     assert phone_lines({"home": "+442071838750"}) == [
