@@ -11,6 +11,7 @@ from parishkit.stewardship.accounts.delivery_control_commands import (
     COVERAGE_LABELS,
     resolution_choices,
 )
+from parishkit.stewardship.accounts.delivery_control_views import DONE
 from parishkit.stewardship.help import rendering
 
 HELP_PAGE = "/page-help/delivery-control"
@@ -163,6 +164,28 @@ def components(context, admin):
                 render_to_string(
                     "stewardship/delivery-control.html",
                     shown | {"admin_chrome": helped},
+                ),
+            )
+    # The page after a confirmed pause or resume (#4422): its address's mark
+    # draws the line, and the address without it, which a reload asks for, none.
+    for done in ("pause", "resume"):
+        campaign = Value(
+            pk=UUID(int=62),
+            active_configuration=Value(name="Annual campaign"),
+            delivery_paused=done == "pause",
+            pause_reason="Review sender settings",
+            paused_at=context["server_now"],
+        )
+        after = (
+            values
+            | variants["resume"]
+            | {"campaign": campaign, "resume_available": done == "pause"}
+        )
+        for query, said in ((f"?{DONE[done]}", done), ("", None)):
+            responses[f"/delivery-after-{done}{query}"] = (
+                "text/html",
+                render_to_string(
+                    "stewardship/delivery-control.html", after | {"done": said}
                 ),
             )
     return responses

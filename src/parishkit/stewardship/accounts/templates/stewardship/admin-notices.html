@@ -13,7 +13,7 @@
   read: ui-v1.js says its words and takes the mark out of the address, so a
   reload doesn't show it again. Its Sign out is the sidebar's, which a phone
   hides.
-{% endcomment %}<div class="page-notices" data-admin-chrome>{% if admin_chrome.still_signed_in %}<aside data-admin-chrome class="notice notice-info page-notice" aria-labelledby="still-signed-in-title" data-still-signed-in>
+{% endcomment %}<div class="page-notices" data-admin-chrome>{% if admin_chrome.still_signed_in %}<aside data-admin-chrome class="notice notice-info page-notice" aria-labelledby="still-signed-in-title" data-say-once data-still-signed-in>
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg>
   <div class="notice-body">
     <p class="notice-title" id="still-signed-in-title">{% if admin_chrome.account %}{% blocktranslate with name=admin_chrome.account.name %}You are still signed in as {{ name }}{% endblocktranslate %}{% else %}{% translate "You are still signed in" %}{% endif %}</p>
