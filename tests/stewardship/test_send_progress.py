@@ -447,7 +447,14 @@ def test_reminder_buckets_and_preparation_failures_are_named():
     assert "Reminder email" in html
     held = "Held: earlier email not sent yet, failed, stopped or not sure it arrived"
     assert f"<dt>{held}</dt><dd>3</dd>" in html
-    assert "<dd>4</dd>" in html and "<dd>5</dd>" in html
+    # Examples only: it doesn't count the Families without an address, except
+    # after a late go-live, so 0 must not read as "all have one" (#4332).
+    unreachable = (
+        "Couldn't be emailed (for example, addresses refused or lost, "
+        "or no longer in this campaign)"
+    )
+    assert f"<dt>{unreachable}</dt><dd>4</dd>" in html
+    assert "<dd>5</dd>" in html
     assert "Not needed (already responded or replaced)" in html
     # Held reminders point at the emails that hold them.
     assert "state=delivery_unknown" in html and "state=permanent_failure" in html

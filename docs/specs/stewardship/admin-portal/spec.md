@@ -10493,7 +10493,11 @@ its outbox message state, or, before preparation, by its occurrence:
   send counts. Ordinary planning makes no email for a Family that has no email
   address the campaign can use, so no count holds it, and 0 here doesn't mean
   that every Family has one. Activation catch-up does make, and skip, one for
-  each such Family, so a send already due at go-live counts them here. The
+  each such Family, so a send already due at go-live counts them here. So the
+  panel's label gives only examples, "(for example, addresses refused or lost, or
+  no longer in this campaign)", and doesn't read as a count of the Families
+  without an address
+  ([#4332](https://github.com/epiphany40223/parishkit/issues/4332)). The
   help says so, and names the Campaign Family directory's
   Campaign mail can reach filter, which lists such Families
   ([#4311](https://github.com/epiphany40223/parishkit/issues/4311)).
