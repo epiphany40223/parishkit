@@ -34,7 +34,10 @@ from parishkit.stewardship.inspect_login import (
     REVIEWED_VIEWS,
     expected_selects,
 )
-from parishkit.stewardship.runtime_grants import BACKUP_RUN_INSERT_COLUMNS
+from parishkit.stewardship.runtime_grants import (
+    BACKUP_RUN_INSERT_COLUMNS,
+    FAMILY_LOGIN_FUNCTION,
+)
 from parishkit.stewardship.runtime_identities import database_identities
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 from parishkit.stewardship.runtime_topology import POSTGRES_IMAGE
@@ -765,6 +768,32 @@ def test_upgrade_check_proves_migration_and_grants_are_no_ops(
             "GRANT USAGE ON SEQUENCE public.upgrade_check_sequence "
             "TO pk_stewardship_backup_worker",
             "DROP SEQUENCE public.upgrade_check_sequence",
+        ),
+        # A function right that this release does not give, and one that it
+        # does (#4345): the service would refuse to start with either.
+        (
+            f"GRANT EXECUTE ON FUNCTION public.{FAMILY_LOGIN_FUNCTION} "
+            "TO pk_stewardship_scheduler",
+            f"REVOKE EXECUTE ON FUNCTION public.{FAMILY_LOGIN_FUNCTION} "
+            "FROM pk_stewardship_scheduler",
+        ),
+        (
+            f"REVOKE EXECUTE ON FUNCTION public.{FAMILY_LOGIN_FUNCTION} "
+            "FROM pk_stewardship_web",
+            f"GRANT EXECUTE ON FUNCTION public.{FAMILY_LOGIN_FUNCTION} "
+            "TO pk_stewardship_web",
+        ),
+        # The other two that every start refuses: a sequence and TEMP.
+        (
+            "CREATE SEQUENCE public.upgrade_check_sequence; "
+            "GRANT USAGE ON SEQUENCE public.upgrade_check_sequence "
+            "TO pk_stewardship_web",
+            "DROP SEQUENCE public.upgrade_check_sequence",
+        ),
+        (
+            "GRANT TEMP ON DATABASE stewardship_provision_tests TO pk_stewardship_web",
+            "REVOKE TEMP ON DATABASE stewardship_provision_tests "
+            "FROM pk_stewardship_web",
         ),
         (
             "ALTER ROLE pk_stewardship_web BYPASSRLS",

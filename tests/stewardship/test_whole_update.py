@@ -54,7 +54,8 @@ the third test's run is then the same one.
 One update fails, its new web never healthy and no migration made, and goes
 back by itself (P-7, #3214): the host half runs once more, as a rollback. Its
 12 looks at the web are 5 s apart, which would take a run's whole limit, so in
-that test alone those waits are short.
+that test those waits are short. So they are in one more, which goes back though
+the backup it makes for that cannot be copied off-site (#4116).
 
 Not covered, though a server's update has it or may come to it:
 
@@ -108,7 +109,7 @@ from pathlib import Path
 import pytest
 
 from parishkit.hosttools import build, cosign, layout, locks, releases, selfupdate
-from parishkit.stewardship.host import docker, paths, release, tools
+from parishkit.stewardship.host import change, docker, paths, release, tools
 
 # It replaces programs in /usr/bin and ends a process, so it runs only
 # isolated (tests/conftest.py, #2743).
@@ -611,6 +612,7 @@ def server(tmp_path):
         pytest.fail(f"nothing was touched: {why}")
     for old in (SITE, STATE_DIR, CONFIG_DIR, LIB_DIR, WORK_DIR):
         shutil.rmtree(old, ignore_errors=True)
+    Path(paths.UPDATE_LOG).unlink(missing_ok=True)
     for log in Path("/var/log").glob("stewardship-*.log"):  # the run before's
         log.unlink()
     for file in INSTALLED.parent.glob(f"*{INSTALLED.name}*"):
@@ -919,14 +921,19 @@ def short_waits(server):
         shutil.copy2(real, sleep)
 
 
-def test_an_update_that_fails_before_it_began_goes_back_by_itself(short_waits):
-    """P-7: the new web is never healthy, and no migration was to be made. The
+def the_update_goes_back(**switches):
+    """Run one update that goes back by itself (P-7), and fail unless it does:
+    the new web is never healthy, and no migration was to be made. The
     updater has the same host half put the release before back, starts that
-    one's scheduler, marks the new release failed and holds nothing."""
+    one's scheduler, marks the new release failed and holds nothing. The host
+    half's stand-in has ``switches`` too, from the retarget to the new release
+    until the one back, so for the going back's backup, not the change's."""
     compose = ROOT / "config" / "services" / "compose.json"
+    late = {"FAKE_WEB_FAIL": "1", **switches}
+    late = " ".join(f"{name}={shlex.quote(value)}" for name, value in late.items())
     with (SITE / "host-half.env").open("a") as env:
         env.write("export FAKE_NOOP=t\n")
-        env.write(f"! grep -qF {NEXT} {compose} || export FAKE_WEB_FAIL=1\n")
+        env.write(f"! grep -qF {NEXT} {compose} || export {late}\n")
     with update() as process:
         assert ended(process) == 2, said()
     unknown = SITE / "unknown.log"
@@ -946,8 +953,8 @@ def test_an_update_that_fails_before_it_began_goes_back_by_itself(short_waits):
         " 900 worker mail-dispatch",
     )
     assert " --rm -T migration" not in (SITE / "docker.log").read_text(), said()
-    change, back = (STATE_DIR / f"{name}-progress" for name in ("change", "back"))
-    assert change.read_text().endswith("phase=offline\noutcome=failed\n"), said()
+    made, back = (STATE_DIR / f"{name}-progress" for name in ("change", "back"))
+    assert made.read_text().endswith("phase=offline\noutcome=failed\n"), said()
     assert back.read_text().endswith("\noutcome=done\n"), said()
     assert list(Path("/var/log").glob("stewardship-rollback-*.log")), said()
     # The old release runs whole, its scheduler too, and nothing is held.
@@ -962,6 +969,60 @@ def test_an_update_that_fails_before_it_began_goes_back_by_itself(short_waits):
     assert (status["running"], status["held_for_person"]) == (old, False), said()
     said_of_it = ("goes back to", f"runs {old} again", "Rolled back", "Nothing needs")
     in_order(SITE / "terminal.log", *said_of_it)
+
+
+def copy_missing_in():
+    """Which of a going back's records say that its backup has no off-site
+    copy (#4116): its progress, the update log, the terminal, the host half's
+    transcript and the backup log."""
+    (transcript,) = Path("/var/log").glob("stewardship-rollback-*.log")
+    events = map(json.loads, Path(paths.UPDATE_LOG).read_text().splitlines())
+    notes = [each["message"] for each in events if each["event"] == "note"]
+    backups = Path("/var/log/stewardship-backup.log").read_text()
+    says = {
+        "progress": "\ncopy=missing\n" in (STATE_DIR / "back-progress").read_text(),
+        "log": change.NOT_COPIED in notes,
+        "terminal": change.NOT_COPIED in (SITE / "terminal.log").read_text(),
+        "transcript": host_half.ONLY_HERE in transcript.read_text(),
+        "backups": host_half.ONLY_HERE in backups,
+    }
+    return [name for name, said_so in says.items() if said_so]
+
+
+def test_an_update_that_fails_before_it_began_goes_back_by_itself(short_waits):
+    """``the_update_goes_back``, its backup copied off-site as ever."""
+    the_update_goes_back()
+    assert copy_missing_in() == [], said()
+
+
+def test_an_update_goes_back_without_its_off_site_copy(short_waits):
+    """#4116: the same, but the link fails after the change's own copy, so the
+    uploader cannot copy the backup made for going back. That backup is whole
+    on the server, and each record says that it is not off-site.
+
+    The status file says nothing of it, by design (host-tooling spec,
+    "Without the copy"): it stays until a newer release runs."""
+    host_half.with_a_backup_set(ROOT)
+    settings = {
+        # The Compose file has the uploader, also once it is rendered anew.
+        "FAKE_RENDER_LAYOUT": "split",
+        "FAKE_COMPOSE_SPLIT": (ROOT / "config/services/compose.json").read_text(),
+        "FAKE_BACKUP_DIGEST": sha256_of(host_half.SET_MANIFEST),
+    }
+    with (SITE / "host-half.env").open("a") as env:
+        env.writelines(f"export {k}={shlex.quote(v)}\n" for k, v in settings.items())
+    the_update_goes_back(FAKE_UPLOAD=host_half.FAILED_COPY)
+    # The uploader ran for either backup; its first copy was made.
+    upload = " -T backup-uploader upload "
+    in_order(SITE / "docker.log", upload, " stop web", " -T backup-worker", upload)
+    assert "copy=" not in (STATE_DIR / "change-progress").read_text(), said()
+    answers = Path("/var/log/stewardship-backup.log").read_text().splitlines()
+    answers = [line.partition(" uploader: ")[2] for line in answers]
+    first, second = [json.loads(answer) for answer in answers if answer]
+    assert first["required_copy"] == "uploaded", said()
+    assert second == json.loads(host_half.FAILED_COPY), said()
+    everywhere = ["progress", "log", "terminal", "transcript", "backups"]
+    assert copy_missing_in() == everywhere, said()
 
 
 @pytest.mark.parametrize("whose", ["running", "target"])

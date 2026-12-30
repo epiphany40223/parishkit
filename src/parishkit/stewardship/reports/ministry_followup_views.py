@@ -23,7 +23,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from parishkit.stewardship import pipeline
 from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
-from parishkit.stewardship.accounts.admin_navigation import page_label
+from parishkit.stewardship.accounts.admin_navigation import page_label, place
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -516,6 +516,9 @@ def _page_response(
             # view) is not echoed into this page's links and form.
             if token and recall_queue(request, QUEUE, campaign_id, token) is None:
                 token = ""
+            if token:
+                # The breadcrumb keeps the view, as "Return to" does (#4354).
+                place(request, queries={"ministry_report": f"queue={token}"})
             queue_view = _recalled(request, campaign_id, token)
             # An in-place history page swaps only the history (its links
             # are data-in-place-only), so it skips the scan; a reload of

@@ -107,7 +107,8 @@ def test_a_ministry_link_opens_the_queue_by_get_and_the_filter_survives(
             f'<a href="{route}?queue={token}">Return to Review in bulk</a>'.encode()
             in detail
         )
-        assert f'<a href="{route}">Review in bulk</a>'.encode() in detail
+        # The breadcrumb keeps the view too (#4354).
+        assert f'<a href="{route}?queue={token}">Review in bulk</a>'.encode() in detail
         assert b"Ministry requests" not in detail.split(b"<main", 1)[-1]
         response, back = get(browser, f"{route}?queue={token}")
         assert response.status_code == 200

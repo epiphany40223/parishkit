@@ -261,7 +261,7 @@
     // A window timer, not AbortSignal.timeout, so a test's fake clock can
     // run it out.
     const stop = new AbortController(), sent = Date.now();
-    const timer = window.setTimeout(() => {
+    const timer = setTimeout(() => {
       console.warn("Stewardship: ended the presence beat: no whole answer, " +
         `limit ${BEAT_MS} ms, elapsed ${Date.now() - sent} ms.`);
       stop.abort();
@@ -280,12 +280,12 @@
     } catch {
       // Presence failure neither renews the session nor replays any form values.
     } finally {
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       familyPresencePending = false;
     }
   }
   familyPresence();
-  window.setInterval(familyPresence, 30000);
+  setInterval(familyPresence, 30000);
 
   // A hung or slow keepalive must not stop the next (#3785). After LIMIT_MS
   // the page stops waiting for one, but it runs on: a slow server may have
@@ -344,13 +344,13 @@
     unsure.add(one);
     lastAttempt = one.sent;
     let done;
-    const timer = window.setTimeout(() => {
+    const timer = setTimeout(() => {
       console.warn("Stewardship: ended the wait for a keepalive: no whole answer, " +
         `limit ${LIMIT_MS} ms, elapsed ${Date.now() - one.sent} ms.`);
       done(false);
     }, LIMIT_MS);
     waiting = new Promise((resolve) => { done = endWait = resolve; }).then((ok) => {
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       waiting = null;
       if (!ok) retrySoon();
       return ok;
@@ -505,7 +505,7 @@
     showLast();
   });
   tick();
-  window.setInterval(tick, 15000);
+  setInterval(tick, 15000);
 })();
 // The mark that this script ran without a fault (#4217), without which
 // family-v1.js doesn't start. Out here, it also stands for a page whose

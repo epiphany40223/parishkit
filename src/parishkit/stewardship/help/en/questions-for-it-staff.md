@@ -58,6 +58,13 @@ that is filling up but not yet nearly full.
 On the day of a send, also watch the send's progress: “ok” means that the
 services run, not that emails arrive.
 
+## What if the site is slow but everything is running? {#one-visitor}
+
+While emails go out that is usual. Otherwise one visitor may be keeping the site
+busy. The server operator can see this on the server and block the address: the
+launch runbooks, among ParishKit's guides, have the steps under “One visitor
+overloads the site”.
+
 ## What if no Administrator can sign in? {#locked-out}
 
 If another Administrator still can, they correct the user on

@@ -1367,8 +1367,8 @@ Three more guards on every drill host:
   sudo ip6tables -I DOCKER-USER -o "$out" -j DROP  # where Docker uses IPv6
   ```
 
-  The rule does not survive a reboot or a Docker restart: after either,
-  add it again before anything starts.
+  The rule outlasts a Docker restart but not a reboot: after a reboot, add
+  it again before anything starts.
 
 On a drill host,
 [`pk-restore --drill`](#scripted-replacement-and-drill-restore) runs

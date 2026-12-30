@@ -20,10 +20,9 @@ set -euo pipefail
 
 test_file=${1:?usage: $0 TEST_FILE [BASE]}
 base=${2:-parishkit-stewardship:development-tests}
-# Seconds. In CI the tests took 110 without the update from an older release and
-# the one that goes back (#3214), which should add about 30 and 25, and the two
-# with a changed deployment YAML (#4181), about 35 together: on a faster machine
-# all of them took 143, the first two 22 and 19. A run that hangs fails by
+# Seconds. In CI the tests took up to 178, with the update from an older release
+# (27) and the one that goes back (#3214, 24); the one that goes back without
+# its backup's off-site copy (#4336) should add 24 more. A run that hangs fails by
 # the test's own limits, with its logs, at most some 80 seconds later than it
 # would have ended: `limit` leaves one of them room for that. It is for what
 # those miss: the test is interrupted, which prints where it was, and killed a

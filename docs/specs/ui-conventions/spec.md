@@ -153,6 +153,16 @@ that changed in the move says so. The rules not carried over are listed in
   ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)), from
   the Administrator's outline; he approved the details that were proposed
   there on 2026-12-14 (#3196).
+- **UI-R-026 A printed page is whole.** Printed with the browser's own
+  Print, a page shows its title, every column and every text whole.
+  Paper cannot be scrolled, so no scroll box, text box or two-line cut
+  holds anything back; a table takes smaller type, and its dates may wrap
+  there ([UI-R-030](#tables) is for the screen). A table's row stays on one
+  page where it fits one. An open dialog is left out, except the notice
+  that the person is signed out, which prints alone. What the reader left
+  closed stays closed, unless the product says otherwise. Sync adopts the
+  rule when its work resumes. Added 2026-12-30
+  ([#4338](https://github.com/epiphany40223/parishkit/issues/4338)).
 
 ### Help topics
 
