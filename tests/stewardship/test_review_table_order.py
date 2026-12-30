@@ -27,7 +27,7 @@ from parishkit.stewardship.reports import (
 )
 from parishkit.stewardship.reports.limitations import export_tables
 from parishkit.stewardship.source.household import FAMILY_PLACE, entity_order
-from parishkit.stewardship.web.tables import Sorting, name_order, paginate
+from parishkit.stewardship.web.tables import Sorting, fold, name_order, paginate
 
 # One submission time for every row, so a Submitted sort leaves them all
 # tied and must fall back to the default order.
@@ -114,6 +114,15 @@ def test_name_order_sorts_an_accented_name_with_its_base_letter():
     assert ordered == ["Adam", "Étienne", "Eve", "Zed"]
     assert name_order("Étienne", 1, "1") == name_order("etienne", 1, "1")
     assert name_order("A", 1, "Éa", "1") < name_order("A", 1, "Eb", "1")
+
+
+def test_name_order_sorts_letters_that_have_no_accent_to_drop():
+    """Đ, Ł and Ø among D, L and O, not after Z, in both cases (#4365)."""
+    names = ["Zimmer", "Østby", "Oz", "Đặng", "Dunn", "Łukasz", "Lee", "Dan"]
+    ordered = sorted(names, key=lambda name: name_order(name, 1, "1"))
+    assert ordered == ["Dan", "Đặng", "Dunn", "Lee", "Łukasz", "Østby", "Oz", "Zimmer"]
+    assert fold("ØŁĐÐÆŒÞ") == fold("øłđðæœþ") == "olddaeoeth"
+    assert fold("ıİẞß") == "iissss"
 
 
 def test_name_order_compares_ids_numerically_and_deterministically():

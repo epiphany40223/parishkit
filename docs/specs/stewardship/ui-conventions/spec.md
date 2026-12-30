@@ -7132,7 +7132,10 @@ changes, Ministry requests, Pledges, Additional information and
 Limitations, and the same rows on the Family hub's Census, Additional
 information and Limitations tabs) lists its rows by default in name order: the name shown in
 its first identity column (accents dropped and casefolded, so "Étienne"
-sorts beside "Etienne"; a row with no name last), then that name's DUID (so every
+sorts beside "Etienne", and "Đặng" beside "Dang": ø, ł, đ, ð, ı, æ, œ and þ sort as
+the plain letters that the
+[directory's search](../reports/spec.md#finding-a-family) reads them as,
+[#4365](https://github.com/epiphany40223/parishkit/issues/4365); a row with no name last), then that name's DUID (so every
 row of one Family or Member stays together, even beside another with the
 same name), then the table's finer parts, ending with the row's own unique
 id (compared as a number when it is one). Rows with the same names therefore always come out in the same order,

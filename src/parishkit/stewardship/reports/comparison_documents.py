@@ -472,7 +472,8 @@ def draw_legend(canvas, charts, top):
     for role in LEGEND:
         if role not in names:
             continue
-        name = safe(names[role])
+        # A campaign's name can hold a line break, which has no width (#4365).
+        name = safe(names[role]).replace("\n", " ")
         color, weight, dash = LINE_STYLES[role]
         canvas.figure.add_artist(
             Line2D(
