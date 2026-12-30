@@ -62,7 +62,8 @@ of them.
 
 Where Staff corrected a pledge, the file holds the corrected one, not the
 Family's own. Its sheet `metadata` says for how many Families. The file from
-[Pledges](page:pledges_to_enter) has both.
+[Pledges](page:pledges_to_enter) has the Family's latest answer beside what
+Staff entered.
 
 Don't count joins from the sheet `ministry_responses`. It holds only each
 Family's last answer, which leaves out a join once the Member is in the

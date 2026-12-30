@@ -470,7 +470,8 @@ def archive_metadata(
             "staff entered, even where the Family had answered otherwise, so "
             "that the totals agree with the parish's reports. Where the Family "
             "had checked Cannot contribute and staff entered an amount, "
-            "cannot_give is FALSE. A file downloaded from Pledges has both."
+            "cannot_give is FALSE. A file downloaded from Pledges has the "
+            "Family's latest answer beside what staff entered."
         )
     if source.outside_cohort:
         notes.append(
