@@ -1,0 +1,7 @@
+{% load i18n %}{% comment %}
+The question before another Open form ends one with answers not submitted
+(#4353; reports spec, "Open form"): the shared confirmation dialog, which
+posts nothing itself. open-form-ask-v1.js opens it, and only while a form in
+another tab says that it has some. Drawn once by each page that offers Open
+form, outside any region that is redrawn in place.
+{% endcomment %}{% translate "Open this form?" as ask_title %}{% translate "A form that isn't finished is open in another tab. Opening this one ends it, and answers not yet submitted there are lost." as ask_body %}{% translate "Open this form" as ask_accept %}{% include "stewardship/components/confirm-dialog.html" with dialog_id="open-form-ask" form_id="" fallback="" title_one=ask_title title_many=ask_title body=ask_body caution="" accept=ask_accept done_one="" done_many="" only %}

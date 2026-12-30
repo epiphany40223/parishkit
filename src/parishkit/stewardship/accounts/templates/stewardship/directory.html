@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# A converted page (#2760, A5 of #2420): family notices, fields and tables on admin-page.html; the shared partials it draws (the Filters panel and its fields, toggletips, chips, the table navigator and export row) keep their markup, drawn by stewardship-reports.css. The heading is the base's, with its Help control, which opens the family-directory topic (#3196, batch 3: no About panel). #}
 {% block title %}{% translate "Campaign Family directory" %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% if show_codes %}<script src="{% static 'stewardship/open-form-ask-v1.js' %}" defer></script>{% endif %}{% endblock %}
 {% block heading %}{% translate "Campaign Family directory" %}{% endblock %}
 {% block content %}
 <p id="directory-population" data-table-sync>{% if query.active_only %}{% translate "Campaign Families from ParishSoft data as of" %}{% else %}{% translate "Families from ParishSoft data as of" %}{% endif %} <time datetime="{{ metadata.source_as_of|date:'c' }}" data-local-instant>{{ metadata.source_as_of|date:'c' }}</time>.</p>
@@ -57,4 +57,5 @@
 <input type="hidden" name="request_key" value="{{ request_key }}">
 {% translate "Head emails in a retried file may be newer than the rest of it. The private email-link part of each Family's link is not included. A mail-merge CSV has one header row and then one row per Family, ready for a word processor's mail merge." as tip %}{% export_actions "csv" "xlsx" "pdf" name="directory" label=_("Export complete results") tip=tip enabled=mutable describedby=mutable|yesno:",directory-export-locked" %}</form></div>{% else %}<p class="help" id="directory-downloads-codes">{% translate "Downloads hold Family codes, so they are offered only to people designated to see individual Family pledges." %}</p>{% endif %}
 {% if link_email_dialog %}{% include "stewardship/components/family-link-email-dialog.html" with fallback="directory-results" outcome_id="directory-outcome" %}{% endif %}
+{% if show_codes %}{% include "stewardship/open-form-ask.html" %}{% endif %}
 {% endblock %}

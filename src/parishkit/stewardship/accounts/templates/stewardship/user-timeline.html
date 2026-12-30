@@ -1,7 +1,7 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n stewardship static %}{# One Admin portal user's Timeline (#1866; admin-portal spec "User timeline"): a summary, then every line of the user's timeline in the Family Timeline's shared table, paged. accounts/user_timeline_views.py builds the context and accounts/user_timelines.py reads the records. Data first; the heading's Help control opens the users topic at its timeline section (#3196: no About panel). The heading names the user, but the browser title leaves the Name out, so browser history does not keep it. Administrators only. A user who is a ParishSoft Family member gets one panel per Family below the summary, with that Family's Timeline summary fields (timeline-family-fields.html), and the Family's lines join the table with a tag naming the Family (#1867). A converted page (#3073, A7 of #2420): the heading on admin-page.html's heading line, with Edit user and Counted at as its data line; the summary, each Family panel and the timeline are family panels in .users-page. stewardship-reports.css draws the summary's fields (.timeline-summary), the filter bar and the table as on a Family's Timeline; stewardship-users.css the rest. #}
 {% block title %}{% translate "Timeline" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">
-<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% endblock %}
+<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% if families %}<script src="{% static 'stewardship/open-form-ask-v1.js' %}" defer></script>{% endif %}{% endblock %}
 {# display always has a value (the Name, else the address); the fallback keeps the page name in the heading for the page-name check. #}
 {% block heading %}{% if person.display %}{{ person.display }}{% else %}{% translate "Timeline" %}{% endif %}{% endblock %}
 {% block data_line %}{% if edit_url %}<a href="{{ edit_url }}">{% translate "Edit user" %}</a> · {% endif %}{% translate "Counted at" %} <time datetime="{{ as_of|instant }}" data-local-instant>{{ as_of|instant }}</time>{% endblock %}
@@ -59,4 +59,4 @@
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
 </div>
 </div></section>
-</div>{% endblock %}
+</div>{% if families %}{% include "stewardship/open-form-ask.html" %}{% endif %}{% endblock %}
