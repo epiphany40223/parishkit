@@ -12,7 +12,9 @@ import pytest
 from django.http import QueryDict
 from django.template.loader import render_to_string
 
+from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.reports import ministry_followup_views as views
 from parishkit.stewardship.reports.ministries import STATE_LABELS
 from parishkit.stewardship.reports.ministries import STATES as REPORT_STATES
 from parishkit.stewardship.reports.ministry_followup import (
@@ -34,6 +36,7 @@ from parishkit.stewardship.reports.ministry_followup_views import (
     change_values,
     refusal_fields,
 )
+from parishkit.stewardship.web.review_worklist import NotRecorded, Recorded
 from parishkit.stewardship.workflows import followup
 from parishkit.stewardship.workflows.followup import (
     MAX_CONTACT_NOTES,
@@ -47,6 +50,53 @@ from parishkit.stewardship.workflows.models import STAFF_STATES
 
 WHO, WHEN = uuid4(), datetime(2026, 9, 20, 12, tzinfo=UTC)
 BASE = dict(state="in_progress", outcome=None, notes="")
+
+
+@pytest.mark.parametrize("decided", [True, False], ids=["decision", "filters"])
+def test_an_outage_after_a_decision_is_no_refusal(monkeypatch, rf, decided):
+    """A decision is recorded, then the page can't be read: the answer is a
+    page, which the dialog's script takes for an unknown outcome ("Reload the
+    page to check"), not JSON, which it takes for a refusal (#4299). Filters
+    record nothing, so they keep the report's typed 503."""
+
+    def unavailable():
+        """The page's read fails."""
+        raise ConfigError("synthetic private detail")
+
+    monkeypatch.setattr(views, "_decide", lambda *_: Recorded("Smith accepted."))
+    monkeypatch.setattr(views, "runtime", unavailable)
+    form = {"stage": "to_review"}
+    if decided:
+        form |= {"decide": "accept", "item": str(uuid4()), "version": "1"}
+        form |= {"request_key": str(uuid4()), "note": ""}
+    response = views.queue(rf.post("/admin/", form), uuid4())
+    assert response.status_code == 503 and response["Retry-After"] == "5"
+    assert b"synthetic private detail" not in response.content
+    if decided:
+        assert response["Content-Type"].startswith("text/html")
+        # The two marks by which the script knows a refusal of the page's own.
+        assert b"data-review-refusal" not in response.content
+        assert response.stewardship_safe_error
+    else:
+        assert response["Content-Type"] == "application/json"
+
+
+@pytest.mark.parametrize(
+    ("notice", "status"),
+    [(Recorded("Smith accepted."), 503), (NotRecorded("Smith: not recorded."), 400)],
+    ids=["recorded", "refused"],
+)
+def test_a_view_refused_after_a_decision(monkeypatch, rf, notice, status):
+    """The view is read after the decision: a malformed one answers 400, "This
+    was not done", only when nothing was recorded (#4299)."""
+    monkeypatch.setattr(views, "_decide", lambda *_: notice)
+    monkeypatch.setattr(views, "runtime", lambda: SimpleNamespace(store=None))
+    monkeypatch.setattr(views, "_principal", lambda *_: None)
+    form = {"stage": "unknown", "decide": "accept", "item": str(uuid4())}
+    form |= {"version": "1", "request_key": str(uuid4()), "note": ""}
+    response = views.queue(rf.post("/admin/", form), uuid4())
+    assert response.status_code == status
+    assert b"data-review-refusal" not in response.content
 
 
 @pytest.mark.parametrize(

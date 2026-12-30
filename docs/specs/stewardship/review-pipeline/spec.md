@@ -2913,7 +2913,9 @@ was recorded. Smith was changed by someone else. Choose the button again for the
 others." It does not say where the changed row is, which may have left the Stage
 shown. Rows that did not change stay ticked. A row refused for a reason of its own
 may be one of those, and no longer offer the action, so that notice says to untick
-it if it is still listed. A pledge's
+it if it is still listed. When a decision was recorded
+but its page can't be drawn, the answer is a 503 page, never a typed refusal: the
+dialog then says to reload the page and check whether it was done. A pledge's
 version also advances with every refresh check of it
 ([Financial stream](#financial-stream)), so a decision is never applied over
 a Confirmed or Conflict the reader was not shown.
