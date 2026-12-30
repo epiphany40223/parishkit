@@ -14,9 +14,9 @@ mailing columns are turned off; the audit records the reach applied.
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, TooManyFieldsSent
 from django.db import DatabaseError, transaction
-from django.http import HttpResponse
+from django.http import HttpResponse, QueryDict
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
@@ -152,6 +152,23 @@ def mailing_option(parameters):
     if len(values) != 1 or values[0] not in {"yes", "no"}:
         raise ValueError("Invalid mailing-columns choice.")
     return values[0] == "yes"
+
+
+def link_opens(query):
+    """Whether the directory's own GET accepts ``query``, a link's query string.
+
+    Only ``LINK_PRESETS`` fields, each once and with a value its filter knows;
+    so no private value, whatever field it is put in (#4354).
+    """
+    try:
+        parameters = QueryDict(query, mutable=True)
+        if not set(parameters) <= LINK_PRESETS:
+            return False
+        mailing_option(parameters)
+        DirectoryQuery.parse(parameters)
+    except (TooManyFieldsSent, ValueError):
+        return False
+    return True
 
 
 def _audit(principal, campaign_id, *, postal, outcome, count, total, query):
@@ -392,6 +409,7 @@ def directory(request, campaign_id):
                 )
                 testing = testing_codes_context(campaign_id, principal, refused=refused)
             report_url = reverse("admin:family_directory")
+            address = page_address(report_url, query, postal=postal)
             # The response columns the Response choice shows (#933):
             # Submissions follows the envelope number and the dates follow
             # What to check (Family first, #932).
@@ -416,7 +434,7 @@ def directory(request, campaign_id):
                     "query_fields": query.form_values()
                     | {"mailing": "yes" if postal else "no"},
                     "report_url": report_url,
-                    "page_address": page_address(report_url, query, postal=postal),
+                    "page_address": address,
                     "table": report_table(
                         report["rows"],
                         number=query.page,
@@ -457,8 +475,9 @@ def directory(request, campaign_id):
                     "link_email": link_emails is not None,
                     "link_email_dialog": link_email_dialog,
                     # Where Back from an Open form tab returns (#529): this
-                    # page, with its filters, sort and page.
-                    "page_path": request.get_full_path(),
+                    # view's address, since the filters are POST state and
+                    # so not in the request's own (#4354).
+                    "page_path": address,
                     # Responses Staff entered through Open form (#529).
                     "staff_entered": staff_entered(
                         campaign_id, [row["family_id"] for row in report["rows"]]

@@ -14019,7 +14019,9 @@ scope, and one outside it is refused. The queue then remembers that view
 under a token like any other. A link the queue cannot use (a malformed or
 out-of-date address) says so in plain words and links back to the queue,
 without asking the reader to reload it. An item opened from the queue carries the token, so its "Return to"
-link reopens the same filters, sort and page. A token the session no longer
+link and its breadcrumb's link to the list
+([#4354](https://github.com/epiphany40223/parishkit/issues/4354)) reopen the
+same filters, sort and page. A token the session no longer
 holds opens the default queue. Beside Save follow-up, **Save and next** saves
 the same way (the same optimistic version check, history and audit event) and
 then opens the next open item after this one in that view. The item just saved
