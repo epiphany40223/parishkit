@@ -145,7 +145,7 @@ Limitations have no History, so they show only the latest answer.
   the notes.
 - [Limitations](page:limitations_report): **Every stage**, with **Show** at
   **Everything**. Who can't take part in Ministries, come to Mass or contribute,
-  and the decision's note.
+  who decided what to do and when, and the note.
 - [Answers to your questions](page:question_answers): **Every question**. It is in
   the menu only if you asked any.
 - [Memberships to renew](page:memberships_to_renew): set **Status** to **Every

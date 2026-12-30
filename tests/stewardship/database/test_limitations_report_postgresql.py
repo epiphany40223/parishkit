@@ -7,6 +7,7 @@ recreates one), and the report must neither list nor count them.
 """
 
 import io
+import re
 from codecs import BOM_UTF8
 from uuid import uuid4
 
@@ -252,22 +253,26 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert "stewardship-limitations-" in response["Content-Disposition"]
         assert b"Organ" not in body
         # The Families table names each row's limitation (R39 finding 11),
-        # with each row's Stage and its decision's note last (#4244).
+        # with each row's Stage and its decision's note last (#4244), after
+        # who decided and when (#4322).
         # ParishSoft status follows each Family name (#1216).
         assert (
             b"\r\nFamily,ParishSoft status,Family DUID,Limitation,"
-            b"Submitted,Stage,Note\r\n" in body
+            b"Submitted,Stage,Last decision,Last decision at,Note\r\n" in body
         )
         assert body.startswith(
             BOM_UTF8 + b"Member,Member DUID,Family,ParishSoft status,Family DUID,"
-            b"Cannot participate in Ministries,Submitted,Stage,Note\r\n"
+            b"Cannot participate in Ministries,Submitted,Stage,"
+            b"Last decision,Last decision at,Note\r\n"
         )
-        assert b",Ignored,Seen\r\n" in body and b",To handle,\r\n" in body
+        ignored = rb",Ignored,[^,\r]+@[^,\r]+,20[^,\r]+,Seen\r\n"
+        assert re.search(ignored, body)
+        assert re.search(rb",To handle. Accepted.,[^,\r]+@[^,\r]+,20[^,\r]+,\r\n", body)
         # The download applies the page's Stage.
         response, body = search(
             browser, export, {"format": "csv", "timezone": "UTC", "stage": "ignored"}
         )
-        assert b",To handle," not in body and b",Ignored,Seen\r\n" in body
+        assert b",To handle" not in body and re.search(ignored, body)
         assert (
             search(browser, export, {"format": "csv", "stage": "x"})[0].status_code
             == 400
@@ -292,6 +297,8 @@ def test_native_page_and_downloads(response_service, google, settings):
             "Cannot participate in Ministries",
             "Submitted",
             "Stage",
+            "Last decision",
+            "Last decision at",
             "Note",
         ]
         assert book["Members"]["B2"].value == "3"

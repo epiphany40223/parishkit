@@ -45,7 +45,13 @@ from parishkit.stewardship.web.review_worklist import (
 )
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 
-from .limitations import ANSWERS, STAGES, LimitationsQuery
+from .limitations import (
+    ANSWERS,
+    EARLIER,
+    STAGES,
+    LimitationsQuery,
+    last_decision,
+)
 
 STAGE_CHOICES = frozenset({*(stage.value for stage in STAGES), EVERY_STAGE})
 # A Cannot contribute row's link to Pledges, where it is decided.
@@ -118,9 +124,6 @@ COLUMNS = (
 # PostgreSQL's SQLSTATE for a unique violation: a racing second decision of
 # the same version, which reads as the stale notice.
 UNIQUE_VIOLATION = "23505"
-# Under the stage of an answer that the Family's later responses say nothing about
-# (#3497), on the list, the Family's page and Review one at a time.
-EARLIER = "From an earlier response."
 
 
 def _text(value):
@@ -294,7 +297,7 @@ def worklist_rows(rows):
         if isinstance(row.get("decided_by"), str) and row["decided_by"] != FORMER
     )
     for row in rows:
-        current = row["in_force"]
+        decided_by, decided_at, note = last_decision(row)
         earlier = EARLIER if row.get("earlier") else ""
         found.append(
             row
@@ -309,11 +312,9 @@ def worklist_rows(rows):
                 "family_answer": ANSWERS[row["kind"]],
                 "stage_note": earlier,
                 "entry_note": earlier,
-                "decided_by": (actors.get(row["decided_by"], row["decided_by"]) or "")
-                if current
-                else "",
-                "decided_at": row["decided_at"] if current else None,
-                "note": (row["note"] or "") if current else "",
+                "decided_by": actors.get(decided_by, decided_by),
+                "decided_at": decided_at,
+                "note": note,
                 # A Cannot contribute financially row is decided on Pledges:
                 # no box and no icons, only a link there (R39 finding 11).
                 "elsewhere": (

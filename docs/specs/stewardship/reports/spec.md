@@ -5284,12 +5284,16 @@ Stage filter too. Each table lists its rows in the
 table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
-Stage and Note for Members, and Family, ParishSoft status, Family DUID,
-Limitation, Submitted, Stage and Note for Families, whose rows include the
+Stage, Last decision, Last decision at and Note for Members, and Family, ParishSoft
+status, Family DUID, Limitation, Submitted, Stage, Last decision, Last decision at and
+Note for Families, whose rows include the
 Cannot contribute financially answers the table lists, each with its
-Pledges stage. Note is the note under the row's decision on the page, blank
-where the page shows none, as when the answer changed since
-([#4244](https://github.com/epiphany40223/parishkit/issues/4244)). Limitation names the Family's limitation in the page's
+Pledges stage. Stage adds what the page says under it: "Accepted." and "From an
+earlier response." Last decision (who
+decided, by email address), its time and Note are those under the row's decision on the
+page, blank where the page shows none, as when the answer changed since
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244),
+[#4322](https://github.com/epiphany40223/parishkit/issues/4322)). Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
@@ -5301,7 +5305,8 @@ ParishSoft status splits out the page's
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)); the PDF
-words Submitted in the parish's date format. A download is rendered in memory on the web
+words the times in the parish's date format. Its tables' type is a little
+smaller than body text, so that eleven columns fit. A download is rendered in memory on the web
 connection under the interactive campaign read guard, not through the
 dedicated download pool, whose login cannot read the response and source
 data the report needs.
