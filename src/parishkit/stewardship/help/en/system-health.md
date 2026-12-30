@@ -81,7 +81,9 @@ sending mailbox, its key, or the SMTP relay rule.
 2. Fix the cause. Before anybody replaces the key, ask the server operator to
    check the server's date and time: if they are wrong, Google can refuse a good
    key. If you can't find the cause, ask the server operator.
-3. Then confirm. If the cause is still there, sending stops again.
+3. Then confirm. The waiting emails that still apply go out by themselves: to hold
+   them, [pause mail](page:delivery_control) before you confirm. If the cause is
+   still there, sending stops again.
 
 While the alert "Email sending failed" is open, waiting emails are tried again
 by themselves, unless a sender is halted, none is running, or mail is

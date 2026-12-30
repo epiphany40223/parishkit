@@ -354,6 +354,10 @@ def test_a_proof_is_bound_to_its_administrator_and_settings(auth_service, google
     )
     stale = post(browser, URL, {"action": "preview", "intent": intent, "code": code})
     assert stale.status_code == 409
+    refusal = stale.json()["refusal"]
+    assert "changed after you pasted the public key" in refusal["message"]
+    assert refusal["message"].endswith("was not changed this time.")
+    assert refusal["fix"].endswith("paste the same public key again.")
     # Only the parish-name change above was ever requested.
     assert ConfigurationChangeRequest.objects.count() == 1
 

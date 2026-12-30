@@ -208,13 +208,14 @@ def test_inflight_retries_acquire_hold_atomically_and_keep_uncertainty(scheduled
                 decision="clear",
                 types=[],
             )
-        with pytest.raises(StaleRecordError, match="uncertain"):
+        with pytest.raises(commands.PreviewOutdated) as refused:
             commands.preview_resolution(
                 *item.arguments,
                 reason="Not safely cancellable",
                 decision="cancel",
                 types=["admin_report"],
             )
+        assert "uncertain" in str(refused.value.__context__)
 
 
 def submit_while_paused(item, settings, *, text="Please contact us"):
@@ -1231,6 +1232,93 @@ def test_a_refused_pause_or_resume_says_how_mail_stands(scheduled, monkeypatch):
             offered = {"pause": "resume-reason", "resume": "pause-reason"}[action]
             answer = post(item.browser, CONTROLS, mine)
             assert_outdated(answer, first, offered)
+            # So does a Preview on a page that was open since before (#4372).
+            old = {"action": f"preview_{action}", "reason": kept}
+            assert_outdated(post(item.browser, CONTROLS, old), first, offered)
+
+
+def test_a_refused_preview_of_held_messages_says_why_and_keeps_the_form(
+    scheduled, monkeypatch
+):
+    """While a report is being prepared, on a fresh page too, or once the ticked types
+    are no longer held (#4372): the reason, the decision and the ticks stay. An old
+    page's Preview resume says that the campaign has ended."""
+    item = scheduled
+    harness = SimpleNamespace(campaign=item.campaign, service=item.arguments[1])
+    configuration = item.campaign.active_configuration
+    with campaign_clock(configuration.starts_at + timedelta(days=2, hours=12)):
+        allocated(harness)
+        with web_login():
+            _, token = commands.preview_pause(*item.arguments, reason="Hold mail")
+            commands.confirm(*item.arguments, token=token)
+        close_campaign(item.campaign, uuid4())
+    form = {
+        "action": "preview_resolve",
+        "reason": "Fixed & ready",
+        "decision": "cancel",
+        "admin_report": "yes",
+    }
+    done = "Mail is still paused, and no preview was made."
+    sends = ReportEmailPreparation.objects.filter(campaign_id=item.campaign.pk)
+
+    def assert_kept(answer, words):
+        """The page itself, with the form as it was sent."""
+        assert_outdated(answer, words, "resolution-reason", "Fixed & ready")
+        text = answer.content.decode()
+        assert 'name="admin_report" value="yes" checked' in text
+        assert '<option value="cancel" selected>' in text
+
+    with unguarded():
+        assert sends.update(phase="fanout")
+    with campaign_clock(configuration.ends_at + timedelta(hours=1)), web_login():
+        assert item.browser.get(CONTROLS).status_code == 200
+        assert_kept(
+            post(item.browser, CONTROLS, form),
+            f"{done} A report is not ready yet. Wait until Background work shows it "
+            "as done, or try it again there if it failed, then choose Preview "
+            "held-message resolution again.",
+        )
+        # A release keeps its ticks only while Release is offered: else the list
+        # falls to Cancel, which must not take them over.
+        release = form | {"decision": "release"}
+        ticked = 'name="admin_report" value="yes" checked'
+        assert ticked in post(item.browser, CONTROLS, release).content.decode()
+        choices = commands.resolution_choices
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                commands,
+                "resolution_choices",
+                lambda *args: choices(*args) | {"release": False},
+            )
+            answer = post(item.browser, CONTROLS, release)
+        assert answer.status_code == 409
+        text = answer.content.decode()
+        assert 'name="admin_report" value="yes"' in text and ticked not in text
+        assert '<option value="release">' not in text and "Fixed &amp; ready" in text
+    with unguarded():
+        sends.update(phase="complete")
+    with campaign_clock(configuration.ends_at + timedelta(hours=1)), web_login():
+        # Receipts were ticked on a page that still listed some.
+        gone = {name: form[name] for name in ("action", "reason", "decision")}
+        answer = post(item.browser, CONTROLS, gone | {"receipt": "yes"})
+        words = (
+            f"{done} The held messages changed after you opened this page. Check your "
+            "choices, then choose Preview held-message resolution again."
+        )
+        assert_outdated(answer, words, "resolution-reason", "Fixed & ready")
+        assert '<option value="cancel" selected>' in answer.content.decode()
+        answer = post(
+            item.browser, CONTROLS, {"action": "preview_resume", "reason": "Go on"}
+        )
+        words = f"{done} The campaign has ended, so mail can't be resumed."
+        assert_outdated(answer, words, "resolution-reason")
+        chosen = {name: form[name] for name in ("decision", "admin_report")}
+        other = previewed(item, "preview_resolve", "Other", **chosen)
+        assert post(item.browser, CONTROLS, other).status_code == 302
+        assert_outdated(
+            post(item.browser, CONTROLS, form),
+            "Mail is no longer paused, so nothing is left to resolve.",
+        )
 
 
 def test_a_refused_resolution_says_that_nothing_was_released(scheduled, monkeypatch):

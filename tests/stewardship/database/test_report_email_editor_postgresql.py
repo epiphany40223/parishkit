@@ -279,11 +279,27 @@ def test_edit_skip_and_delete(live_response_service, google):
         assert second in skips and first not in skips
         answer = post(admin, path, {"action": "delete_preview"})
         assert answer.status_code == 200, answer.content
+        assert b"A deleted report email can't be restored" in answer.content
         assert confirm(admin, path, answer).status_code == 302
         apply_requests(harness.service.store)
         assert report_values(identifier) is None
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             assert admin.get(path).status_code == 404
+        # A page still open is told so, not that there is no such page (#4372).
+        for values in (
+            fields(),
+            {"action": "delete_preview"},
+            {"action": "skip_preview", "send": first},
+            {"action": "unskip_preview", "send": second},
+        ):
+            refused = post(admin, path, values)
+            assert refused.status_code == 404, refused.content
+            refusal = refused.json()["refusal"]
+            assert refusal["message"] == (
+                "This report email was deleted after you opened this page."
+            )
+            assert "Copy your text first" in refusal["fix"]
+            assert refusal["link"] is None
 
 
 def page_slots(browser, path):

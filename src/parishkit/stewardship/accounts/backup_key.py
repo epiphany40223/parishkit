@@ -63,6 +63,7 @@ from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.version import VERSION
 from parishkit.stewardship.web.refusals import (
+    UserFacingStale,
     unexpected_fields,
     with_default_code,
 )
@@ -557,7 +558,14 @@ def load_intent(actor, configuration, intent, *, expiring=True):
     if value["actor"] != str(actor.identity):
         raise PermissionError("The key check belongs to another Administrator.")
     if value["base"] != configuration.active_configuration.digest:
-        raise StaleRecordError("The settings changed; start the key change again.")
+        raise UserFacingStale(
+            _(
+                "The settings or the users changed after you pasted the public key, "
+                "so the backup key was not changed this time."
+            ),
+            fix=_("Reload the page, then paste the same public key again."),
+            reason="stale_page",
+        )
     return value
 
 

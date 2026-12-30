@@ -1504,7 +1504,11 @@ makes the page stale too, unlike on
 [Pages and emails](../admin-portal/spec.md#pages-and-emails). The words are that
 editor's, which say to copy the text before a reload
 ([#3998](https://github.com/epiphany40223/parishkit/issues/3998)), and an
-out-of-date preview has no link, which would load the page again.
+out-of-date preview has no link, which would load the page again. A post of an
+Edit page whose report was deleted meanwhile (404), its Delete, Skip and Send
+selected sends included, says that, and to copy the text
+first; its address alone is an ordinary missing page
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)).
 
 ### Recipients field
 
@@ -2007,7 +2011,10 @@ once, in place ("Deleted Weekly report."). Edit's opens the review dialog,
 whose Apply removes it and returns to the list. Past sends, their saved
 copies and their Sent mail rows stay, listed under **Deleted report
 emails**, a collapsed [disclosure](../ui-conventions/spec.md#disclosures)
-under the table, so history is never lost.
+under the table, so history is never lost. Both say that a deleted report email
+can't be restored, in the family's caution (UI-R-024), and to pause it instead to
+stop it for a while
+([#4372](https://github.com/epiphany40223/parishkit/issues/4372)).
 
 ### Past sends
 

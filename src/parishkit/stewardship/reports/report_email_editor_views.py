@@ -73,6 +73,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.error_pages import page_request
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
+    UserFacingMissing,
     stale_text,
     unexpected_fields,
     with_default_code,
@@ -154,11 +155,12 @@ def _recheck(request, service):
         raise PermissionError("Report email access was revoked.")
 
 
-def _saved(state, campaign, report_id):
+def _saved(state, campaign, report_id, *, typed=False):
     """The saved report ``report_id`` names (None for New), and the others.
 
     An id that is no report of the campaign is a 404: a deleted report's
-    Edit page is gone with it.
+    Edit page is gone with it. ``typed`` is for a post of an Edit page that is
+    still open, with what was typed: it says so in its own words (#4372).
     """
     records = {
         row["id"]: row["values"] for row in report_records(state[0], campaign.pk)
@@ -167,6 +169,14 @@ def _saved(state, campaign, report_id):
         return None, list(records.values())
     saved = records.get(str(report_id))
     if saved is None:
+        if typed:
+            raise UserFacingMissing(
+                _("This report email was deleted after you opened this page."),
+                fix=_(
+                    "Nothing was saved. Copy your text first if you want to keep it, "
+                    "then open Report emails."
+                ),
+            )
         raise Http404("No such report email.")
     others = [values for key, values in records.items() if key != str(report_id)]
     return saved, others
@@ -491,6 +501,8 @@ def _review(request, service, actor, report_id, entries, *, kind):
 
     with work_transaction():
         state, campaign = change_state(service, request.campaign_id)
+        # Delete, Skip and Send selected sends of a deleted report say so (#4372).
+        _saved(state, campaign, report_id, typed=True)
         if (
             kind == "write"
             and request.POST.get("base_digest") != state[0].active_configuration.digest
@@ -629,7 +641,9 @@ def _editor(request, campaign_id, report_id=None):
             # A test changes nothing, so it says what every other test says (#4302).
             refuse_during_go_live(campaign_id, GOING_LIVE)
         state, campaign = change_state(service, campaign_id)
-        saved, others = _saved(state, campaign, report_id)
+        saved, others = _saved(
+            state, campaign, report_id, typed=request.method == "POST"
+        )
         start = (
             _start(request, report_id, campaign_id)
             if request.method != "POST"

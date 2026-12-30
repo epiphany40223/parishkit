@@ -27,6 +27,7 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 
+from parishkit.stewardship import mail_halt_clear
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts import go_live_commands
 from parishkit.stewardship.accounts.sessions import sign_in_instant
@@ -42,7 +43,10 @@ from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleOccurrence,
 )
-from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.campaigns.work_locks import (
+    read_transaction,
+    work_transaction,
+)
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
@@ -150,6 +154,9 @@ def test_a_testing_pause_holds_testing_mail_until_resumed(ready_cleanup):
     after = message(campaign)
     assert held(before, after, live) == [True, True, False]
     with web_login():
+        # Clear the halt then says that mail is paused, not that it goes out (#4372).
+        with read_transaction():
+            assert mail_halt_clear._paused(service.store)
         page = commands.page(request, service, campaign.pk)
     assert page["resume_available"] and page["health"]["ready"]
     assert not page["health"]["required"]
@@ -166,6 +173,8 @@ def test_a_testing_pause_holds_testing_mail_until_resumed(ready_cleanup):
     binding = control(request, service, campaign, "resume", "Rehearsal checked")
     assert binding["selection"] == {"plan": "testing"}
     assert not campaign.delivery_paused
+    with web_login(), read_transaction():
+        assert not mail_halt_clear._paused(service.store)
     assert held(before, after, live) == [False, False, False]
 
 
