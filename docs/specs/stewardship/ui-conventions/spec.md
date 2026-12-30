@@ -7874,7 +7874,10 @@ phone), and it shows at most two sentences, so nothing moves
   export was cancelled or ended before it was downloaded, the sign-in
   ended, or no answer came, whether time ran out or the connection failed
   (the export may still have been started; a finished export whose download
-  is cut off says to check the connection instead). When
+  is cut off says to check the connection instead). A server error answered
+  in plain text (a status of 500 or more) says that the file could not be
+  created and what to do
+  ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)). When
   the answer is a sign-in refusal's page, its words are about signing in,
   so the line says that the sign-in may have ended, or that the server
   can't do it right now, instead. The line has the icon and colour of the

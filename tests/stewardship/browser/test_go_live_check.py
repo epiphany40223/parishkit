@@ -277,7 +277,10 @@ def test_start_go_live_reviews_in_the_dialog_then_opens_the_step(
         (
             "/go-live-review-origin",
             409,
-            "The public web address check failed or timed out",
+            "The public web address check failed or timed out, so go-live was not "
+            "started. Close this, wait a minute, then select Check readiness and "
+            "public web address again. If it fails again, ask your IT person to "
+            "check the site's URL and its DNS record.",
         ),
     ],
 )

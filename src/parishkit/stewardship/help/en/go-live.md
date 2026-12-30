@@ -69,8 +69,9 @@ WorkGroup and the parish settings can still change: that stops nothing.
 
 Leave the campaign images and the email account alone until you have confirmed.
 
-> **Ask IT:** If the public web address check fails, ask your IT person to
-> check the site's URL and its DNS record.
+> **Ask IT:** If the public web address check fails, wait a minute and try
+> again. If it fails again, ask your IT person to check the site's URL and its
+> DNS record.
 
 ## Prepare {#prepare}
 

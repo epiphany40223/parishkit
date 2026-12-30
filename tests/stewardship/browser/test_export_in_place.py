@@ -459,6 +459,41 @@ def test_an_admin_banner_is_not_the_refusal(page, component_origin):
     )
 
 
+@pytest.mark.parametrize(
+    ("status", "body", "said"),
+    [
+        (
+            500,
+            "The request could not be completed.\n",
+            "The file could not be created. Try again; if it keeps happening, an "
+            "Administrator can check System logs.",
+        ),
+        (409, "This export was already used.\n", "This export was already used."),
+    ],
+)
+def test_a_plain_text_failure_says_what_to_do(
+    page, component_origin, status, body, said
+):
+    """The server's plain answer to an error of its own names no way on (#4296);
+    a refusal's plain text still speaks for itself."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/financial-report")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    _answer_export(
+        page,
+        component_origin,
+        _action(button),
+        queued=True,
+        status=status,
+        body=body,
+        kind="text/plain",
+    )
+    button.click()
+    expect(page.locator("#financial-export-status")).to_have_text(said)
+
+
 # What the line says when a sign-in refusal answers an export: the status's
 # own default, never the page's words to someone signing in (#3076).
 ENDED = (

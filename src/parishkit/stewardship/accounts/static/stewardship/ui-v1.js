@@ -4306,16 +4306,20 @@
   // written for a whole page, and the row's line keeps room for two lines.
   const twoSentences = (text) => squeeze(text).split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
   // The sentence a refusal gives: a JSON refusal's message; a plain-text
-  // answer's text; for the page drawn again (the campaign archive's 409),
-  // the reason its copy of ``form`` names on a button; for an error page,
-  // its notice's first paragraph; else the status's default.
+  // answer's text, or that the file could not be created when the server
+  // failed, whose text gives no way on (#4296); for the page drawn again
+  // (the campaign archive's 409), the reason its copy of ``form`` names on a
+  // button; for an error page, its notice's first paragraph; else the
+  // status's default.
   const exportRefusal = (response, text, form) => {
     const status = response.status;
     const type = response.headers.get("Content-Type") || "";
     try {
       if (JSON.parse(text)?.refusal) return refusalText(status, text);
     } catch { /* not JSON: a page or plain text */ }
-    if (/^text\/plain\b/i.test(type)) return twoSentences(text) || refusalText(status, "");
+    if (/^text\/plain\b/i.test(type)) {
+      return status >= 500 ? EXPORT_TEXT.failed : twoSentences(text) || refusalText(status, "");
+    }
     const parsed = new DOMParser().parseFromString(text || "", "text/html");
     const same = form?.id ? parsed.getElementById(form.id) : null;
     if (same) {

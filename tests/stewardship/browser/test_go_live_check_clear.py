@@ -99,7 +99,9 @@ def test_everything_ready_explains_a_draft_that_cannot_be_sent(
         (
             "/go-live-failed",
             "i-error",
-            "The public web address check failed or timed out.",
+            "The public web address check failed or timed out. Wait a minute, then "
+            "select Check readiness and public web address again. If it fails again, "
+            "ask your IT person to check the site's URL and its DNS record.",
         ),
     ],
 )

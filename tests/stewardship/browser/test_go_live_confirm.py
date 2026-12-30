@@ -89,7 +89,9 @@ REFUSALS = (
     ),
     (
         "/go-live-confirm-review-origin",
-        "The public web address check failed or timed out",
+        "The public web address check failed or timed out, so nothing was confirmed. "
+        "Close this, wait a minute, then select Confirm Production again. If it "
+        "fails again, ask your IT person to check the site's URL and its DNS record.",
     ),
 )
 

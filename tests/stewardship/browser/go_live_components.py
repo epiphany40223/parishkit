@@ -245,6 +245,10 @@ def production_pages(context, admin, campaign):
     paused["campaign"].delivery_paused = True
     states = (
         (PRODUCTION, production_shown(context, campaign, "failed")),
+        (
+            "/production-failed-no-retry",
+            production_shown(context, campaign, "failed", control=None),
+        ),
         (PRODUCTION_RETRIED, production_shown(context, campaign, "prepared")),
         (PRODUCTION_PREPARING, production_shown(context, campaign, "preparing")),
         # The longest step bar: all four Go live steps, Activation current.

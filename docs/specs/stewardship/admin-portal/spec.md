@@ -9174,7 +9174,12 @@ outcome.
      readiness at Apply and runs the public web address check again; if
      that check fails, Apply is refused inside the dialog with the check's
      reason ("The public web address check failed or timed out, so go-live
-     was not started."). Every problem still blocks except one: a full
+     was not started."). Wherever that check fails (here, on the Check step and at
+     Confirm Production), the words say to wait a minute and select the step's own
+     button again, in a dialog after closing it, and to ask the IT person only if
+     it fails again
+     ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+     Every problem still blocks except one: a full
      refresh that is merely older than `source_stale_seconds`
      (`full_refresh_stale`), which Start waives because it queues the
      go-live's own full refresh in the same transaction; Check does not
@@ -9381,6 +9386,9 @@ outcome.
      campaign is scheduled, it is the ordinary Production activation menu
      page, with no step bar
      ([wizard rule 12](../ui-conventions/spec.md#wizards)).
+   - A failed preparation that offers no Retry links System logs and says to call
+     the IT person now, since no invitation goes out until it is fixed
+     ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
    - The page updates itself in place (no Refresh link): closely while
      preparation runs, every 30 seconds while a Retry waits or the campaign
      is scheduled (so its start, or a cancellation, shows), and not at all
