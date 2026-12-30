@@ -83,6 +83,10 @@ and its note. Decide the request on the list.
 Choose an export button below the table. The file lists the requests in the
 table's order.
 
+The file has each Family's phone numbers and emails from ParishSoft, so you can
+call from it. That includes numbers that the Family doesn't share in the parish
+directory. Keep the file private, and delete it when the calls are done.
+
 It can hold more than the stage you chose. To review and Ignored are exported
 together, so the buttons stay available while either has a request. History
 exports every request, current or not.

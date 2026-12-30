@@ -234,19 +234,18 @@ def test_notes_too_long_for_a_cell_say_where_the_rest_is():
 def test_the_file_holds_the_queue_columns_then_the_contact_details():
     """The worklist's columns in the pipeline's words (Stage, Decision and
     Reviewer's value, #1684) with the roster-entry columns (R39 finding 2),
-    then contacts; no Submitted.
+    then contacts.
 
-    The Administrator asked for the file without the Submitted time
-    (2026-10-13), as the queue has no such column; the request page still
-    shows it. Every format carries exactly these headings
-    (``test_export_columns``).
+    Submitted follows Request (#4386): the file is what stays of the campaign
+    once its site is gone, and nothing else in it says when a Family asked.
+    Every format carries exactly these headings (``test_export_columns``).
     """
     built = document()
     # A leader's file has neither who decided last nor when (#4322).
     last = ("Last decision", "Last decision at")
-    assert HEADINGS[15:17] == last
+    assert HEADINGS[16:18] == last
     assert built.headings == tuple(name for name in HEADINGS if name not in last)
-    assert built.headings[:16] == (
+    assert built.headings[:17] == (
         "Member",
         "Member DUID",
         "ParishSoft status",
@@ -255,6 +254,7 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
         "Ministry to enter",
         "Ministry",
         "Request",
+        "Submitted",
         "Stage",
         "Decision",
         "Reviewer's value",
@@ -265,10 +265,10 @@ def test_the_file_holds_the_queue_columns_then_the_contact_details():
         "Notes",
     )
     assert HEADINGS[-1] == "Current Ministry role"
-    assert "Submitted" not in HEADINGS
     joined, left, bare, proposed = (
         dict(zip(built.headings, line, strict=True)) for line in built.rows
     )
+    assert joined["Submitted"] == SUBMITTED.astimezone(CHICAGO)
     assert joined["Email"] == "pat@example.org"
     # A leader's view of an unpublished value never shows it.
     assert joined["Phones"] == "Not published"
@@ -676,6 +676,7 @@ def test_a_staff_file_names_the_request_added_in_place_of_an_ignored_one(
     def capture(*args, **options):
         """Keep the lines beside each Stage and stop the export there."""
         built.append(options["states"])
+        assert all(each["late"] for each in args[0]["rows"])
         raise LookupError("stop here")
 
     patch = monkeypatch.setattr
@@ -686,6 +687,13 @@ def test_a_staff_file_names_the_request_added_in_place_of_an_ignored_one(
     patch(ministry_followup_exports, "family_keys", lambda rows: None)
     patch(ministry_worklist, "last_decisions", lambda rows, leader: {})
     stub_reads(monkeypatch, ministry_followup_exports)
+    # Every request came after the close (#4329).
+    late = {"late": True}
+    patch(
+        ministry_followup_exports,
+        "mark_late",
+        lambda campaign, rows: [each.update(late) for each in rows],
+    )
     patch(ministry_followup_exports, "queue_document", capture)
     principal = Principal(uuid4(), frozenset({role}), frozenset({9}))
     query = WorklistQuery(stage="ignored")
@@ -704,8 +712,9 @@ def test_the_csv_is_exactly_the_table():
     render_information(document(), output, format="csv")
     lines = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert lines[0] == list(document().headings) and len(lines) == 5
-    # No cell holds a request's submission time (2026-10-13).
-    assert not any("2054-10-05" in cell for line in lines[1:] for cell in line)
+    # The submission time reads as in the other review files (#4386).
+    at = lines[0].index("Submitted")
+    assert {line[at] for line in lines[1:]} == {"2054-10-05 09:30:00-05:00"}
 
 
 @pytest.mark.parametrize(
@@ -1238,6 +1247,20 @@ def test_the_stage_cell_holds_the_lines_and_the_flag():
         "To review",
         "To review. ParishSoft already holds this value. Family unticked Oct 7.",
         "Entered by hand, Not seen in ParishSoft",
+    ]
+
+
+def test_a_late_request_says_so_last_in_its_stage():
+    """As its page's chip and every other file with a Submitted column (#4329)."""
+    states = {JOIN: ["ParishSoft already holds this value."]}
+    built = requests_file(
+        WorklistQuery(stage="all"), [row(JOIN, late=True), row(BARE)], states=states
+    )
+    at = HEADINGS.index("Stage")
+    assert [line[at] for line in built.rows] == [
+        "To review. ParishSoft already holds this value. "
+        "Late: after the campaign closed.",
+        "To review",
     ]
 
 

@@ -247,6 +247,7 @@ def stubbed(monkeypatch, name):
         ("database_now", lambda: NOW),
         ("link_families", Mock()),
         ("mark_late", Mock()),
+        ("add_contacts", Mock()),
     ):
         patch(views, attribute, value, raising=False)
     if name == "census_changes":
@@ -255,6 +256,7 @@ def stubbed(monkeypatch, name):
         patch(views, "current_data_time", lambda: NOW)
     elif name == "limitations_report":
         found = limitations.shape_result(limitations.result())
+        found["metadata"] = {"source_id": None}
         patch(views, "limitations_report", lambda *a, **k: found)
     elif name == "memberships_to_renew":
         patch(views, "read_rows", lambda *a: ([renewal.row()], [], None))

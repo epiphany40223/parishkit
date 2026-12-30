@@ -466,8 +466,8 @@ def case_limitations(monkeypatch):
     """The Limitations report: a Members table, then a Families table.
 
     Its CSV holds both tables, one after the other, its XLSX one sheet
-    each and its PDF one table each; each table's columns are checked on
-    their own.
+    each and its PDF each one's cards (#4386); each table's columns are
+    checked on their own.
     """
     zone = ZoneInfo("America/Chicago")
     result = limitations.shape_result(limitations_result())
@@ -479,12 +479,25 @@ def case_limitations(monkeypatch):
             result, zone, parish="P", campaign="C", as_of=SUBMITTED
         )
     )
-    members, families = pdf_capture(
-        monkeypatch,
-        lambda: limitations.limitations_pdf(
-            result, zone, parish="P", campaign="C", as_of=SUBMITTED
-        ),
-    )["tables"]
+    parts, paginate = [], pdf_design.record_pages
+
+    def record_pages(cards, frame):
+        """Keep each part's cards, then lay them out."""
+        parts.append(list(cards))
+        return paginate(parts[-1], frame)
+
+    monkeypatch.setattr(pdf_design, "record_pages", record_pages)
+    limitations.limitations_pdf(result, zone, parish="P", campaign="C", as_of=SUBMITTED)
+    (members, extra), (families, others) = (
+        card_columns(cards, headings, pdf_design.CardLayout(title=title))
+        for cards, headings, title in zip(
+            parts,
+            (limitations.MEMBER_HEADINGS, limitations.FAMILY_HEADINGS),
+            ("Member", "Family"),
+            strict=True,
+        )
+    )
+    assert not extra | others
     return [
         (limitations.MEMBER_HEADINGS, [rows[0]], sheets[:1], members, labels),
         (limitations.FAMILY_HEADINGS, [rows[blank + 1]], sheets[1:], families, labels),

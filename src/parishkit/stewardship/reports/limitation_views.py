@@ -70,6 +70,7 @@ from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
+from .information_contacts import add_contacts
 from .late_answers import mark_late
 from .limitation_worklist import (
     SORTING,
@@ -412,10 +413,14 @@ def export_file_name(fmt, now, *, testing=False):
 
 def mark_rows(campaign_id, result):
     """Set ``family_active`` (#2331) and ``late`` (#4329) on every row of
-    ``result``, in one read each."""
+    ``result``, and the Families' phones and emails (#4386), in one read each."""
     rows = result["members"] + result["families"] + result.get("contributions", [])
     link_families(campaign_id, rows)
     mark_late(campaign_id, rows)
+    if rows:
+        # Read a moment after the rows: data compacted in between differs by one
+        # refresh at most, so the file doesn't say as of when.
+        add_contacts(result["metadata"]["source_id"], rows)
 
 
 def export_body(campaign_id, result, fmt, zone, *, testing=False):
@@ -428,7 +433,8 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
     parish's date format, lent explicitly, as the Census changes download
     does. The CSV is only the two tables, so it reads none of them. Every
     format marks the Families no longer in this campaign, as the page does
-    (#2331), and the Late answers (#4329): one read each for all the rows.
+    (#2331), and the Late answers (#4329), and has the Families' phones and
+    emails (#4386): one read each for all the rows.
     ``testing`` says the answers are a Testing rehearsal's, which the file then
     says (``testing_files``, #3151).
     """

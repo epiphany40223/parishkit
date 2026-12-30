@@ -160,7 +160,8 @@ def test_the_files_hold_one_table(answered, google):
         response, _ = search(browser, export, {"format": "pdf", "timezone": "UTC"})
     assert response.status_code == 200
     table = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
-    assert table[0][0] == "Family" and [row[3] for row in table[1:]] == [
+    limitation = table[0].index("Limitation")
+    assert table[0][0] == "Family" and [row[limitation] for row in table[1:]] == [
         "Cannot attend Mass or prayer services",
         "Cannot contribute financially",
     ]

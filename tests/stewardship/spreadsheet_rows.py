@@ -1,7 +1,7 @@
 """Compare a review list's XLSX rows with its CSV's (#4067).
 
-The two files hold the same rows, but a time and an amount are text in the CSV
-and a date cell and a number cell in the XLSX.
+The two files hold the same rows, but a time, an amount and an age are text in
+the CSV and a date cell or a number cell in the XLSX.
 """
 
 from datetime import datetime, timedelta
@@ -24,7 +24,9 @@ def _as_in_csv(value, text, zone):
             later = None
         same = later is not None and timedelta(0) <= later <= timedelta(seconds=1)
         return text if same else value.isoformat()
-    return f"${value:,.2f}" if isinstance(value, int | float) else value
+    if isinstance(value, int | float) and str(value) != text:
+        return f"${value:,.2f}"
+    return str(value)
 
 
 def assert_same_rows(sheet, table, zone):

@@ -14117,7 +14117,7 @@ No line says how many requests the file holds
 hidden filters follow an in-place Apply, sort or page change. The rows are the follow-up selection's
 own, so a Ministry leader gets only the Ministries they lead, exactly as on
 the worklist. The file's columns are Member, Member DUID, ParishSoft status,
-Family, Family DUID, Ministry to enter, Ministry, Request, Stage, Decision (with a Ministry
+Family, Family DUID, Ministry to enter, Ministry, Request, Submitted, Stage, Decision (with a Ministry
 request's outcome, "Ignored: Stayed in the Ministry"; "To review" for a
 request nobody has decided yet, the Stage's own words, in every format and
 for every role:
@@ -14143,7 +14143,8 @@ filter goes by the one in force. At every other stage, and where ParishSoft alre
 holds the request, it is blank, and a PDF card has no such line, because a name there
 reads as an order; the Stage cell gives the reason. A card opens with it and Request,
 then the Family and the current
-role; the Family's Ministry, the review, the notes and the contact details follow. The
+role; the Family's Ministry with Submitted, the review, the notes and the contact
+details follow. The
 card has no heading between them, as a pledge's has: on most cards the two
 Ministries are the same, and the heading would take a third card off each page.
 Staff and Administrators can also download only the requests that have a Ministry to
@@ -14155,6 +14156,9 @@ name, "ParishSoft already holds this value.", "ParishSoft now matches the Family
 answer.", and "Family asked again", "Family unticked", "Family chose to continue" or
 "Family removed this New Member" with its date. So nobody types what ParishSoft
 already has. As on the page, a request in History has only the first of these.
+Last comes
+["Late: after the campaign closed."](../reports/spec.md#open-form-after-the-campaign-closes)
+where the page has that chip.
 A Staff or Administrator's file also has "Added in its place" with the request that the
 parish added for an ignored one, and in Last decision and Last decision at who decided
 last (by email address) and when, as the page does
@@ -14171,10 +14175,19 @@ date, which may be earlier): each on a line of its own after its date, and one
 that later changes carried forward only once. So a leader's file has no note that
 Staff wrote on undoing an entry, as their page has none. One query reads the
 notes of the whole file. Past 27,000 characters, since a spreadsheet cell holds
-32,767, the cell ends with "Earlier notes are only on the request's page." It
-has no Submitted column (Administrator decision, 2026-10-13, on
-[#1157](https://github.com/epiphany40223/parishkit/issues/1157)); the request
-page still shows when a request was submitted. Its Report information sheet
+32,767, the cell ends with "Earlier notes are only on the request's page."
+
+Submitted is when the request came in, in every reader's file, as the page shows
+it to all of them: the time of the Family's response, and for a request that the
+parish added, of the Family's latest response before that ([#4386](https://github.com/epiphany40223/parishkit/issues/4386);
+Administrator decision, 2026-12-30). It replaces the decision of 2026-10-13, on
+[#1157](https://github.com/epiphany40223/parishkit/issues/1157), to leave it out
+as the worklist's table then had no such column. Since then this file has become the
+record that a parish keeps after a campaign: once the site is gone, no page can say when a
+Family asked. The List for typing still has no such column, as typing doesn't need
+it.
+
+The file's Report information sheet
 and PDF card
 hold the parish, campaign, data date, request time, display time zone, age
 reference date, count, [filters and commitment period](../reports/spec.md#file-design)

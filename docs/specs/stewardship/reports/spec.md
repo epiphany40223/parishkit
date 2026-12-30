@@ -183,7 +183,7 @@ line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff
 type from these files, and half an amount reads as another amount. Inside the
 frame, the Family-code directory is a zebra-striped table whose heading row
 repeats on every page, with each phone number and each head's emails on its own
-line; Limitations, Memberships to renew, Answers to your questions and Ministry
+line; Memberships to renew, Answers to your questions and Ministry
 requests' [List for typing](#list-for-typing) are the same table. A table's
 column is at least as wide as its longest word or value
 (`pdf_design.Table.fitted`); where the page can't hold them all, a column whose
@@ -219,8 +219,8 @@ a long note, goes on over the next pages, where its words are marked
 "(continued)" and it has no second time or marker
 ([#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
 
-A field/value report (additional information, Ministry requests, Pledges,
-Census changes, financial, Family test names) prints one card per record. Which columns each format
+A field/value report (additional information, Limitations, Ministry requests,
+Pledges, Census changes, financial, Family test names) prints one card per record. Which columns each format
 carries follows the
 [downloaded files rule](../ui-conventions/spec.md#downloaded-files): every
 format the same columns, with internal references left out; a card shows
@@ -2269,12 +2269,13 @@ own code, link or session.
   from it carries a **Late** chip beside its Submitted time (the shared
   `status-badge`, read as "Late: after the campaign closed"), as Financial
   stewardship's date carries its Staff chip. The files of the lists with a
-  Submitted column (Census changes, Limitations, Pledges and Additional
-  information) say the same words last in the row's Stage, not beside the time,
+  Submitted column (Census changes, Limitations, Pledges, Additional
+  information and, since [#4386](https://github.com/epiphany40223/parishkit/issues/4386), Ministry
+  requests) say the same words last in the row's Stage, not beside the time,
   which stays a date in the XLSX; a Pledges PDF card, whose Stage is a chip,
   says them after its Submitted time
   ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). Ministry
-  requests' file has no Submitted column, and doesn't say it. A
+  requests' List for typing has no such column, and doesn't say it. A
   [census change that the parish added](#census-add) after the end
   is no response, so neither the page nor a file marks it Late
   ([#4343](https://github.com/epiphany40223/parishkit/issues/4343)). The Timeline's and the
@@ -2569,10 +2570,10 @@ once, in place and marked automatic, which records one
 the newer data. Who sees the section is exactly who may
 open the page, Administrators and Staff (`ADDITIONAL_FOLLOWUP`), checked
 again by the contact read itself; Ministry leaders still cannot open the
-page. Only the request page reads the details, never the worklist, its
-exports or report emails, and the page's
-`information_viewed` access audit covers them; the audit records no contact
-values. The section reads the snapshot's Family, head Member and contact
+page. The worklist and report emails never have the details. The request page and
+[the files that people call from](#phones-and-emails-in-the-files-for-calling)
+do, and the page's `information_viewed` access audit, or the file's own,
+covers them; no audit records contact values. The section reads the snapshot's Family, head Member and contact
 rows directly, as the directory's Family head emails do, so it needed no
 schema change.
 
@@ -2617,7 +2618,7 @@ them under the item. **Changed to** is the revision's decision in the words of t
 request's page (Accepted, Ignored, Handled, Back to review), and blank for one
 saved before migration 0126 or captured before 0300. Earlier workflow
 rows are listed directly under their item and repeat its Family name, Family
-DUID, Submitted time, disposition, Stage (the item's now, not of that time) and
+DUID, phones and emails, Submitted time, disposition, Stage (the item's now, not of that time) and
 submitted text, which keep them with the item even after the sheet is sorted or
 filtered. A superseded item's
 "Replaced by request submitted" value is the Submitted time of the later
@@ -2649,6 +2650,35 @@ request someone else changed first is left as it is and the notice says so
 ([Concurrency](../review-pipeline/spec.md#concurrency)). This report is also
 the source for report emails'
 [open additional information requests block](../report-emails/spec.md#open-additional-information-requests-block).
+
+### Phones and emails in the files for calling
+
+The files of Additional information and Limitations, in every format, have the
+columns **Phones** and **Emails** right after Family DUID
+([#4386](https://github.com/epiphany40223/parishkit/issues/4386); Administrator
+decision, 2026-12-30), so that people can call from the list without opening
+each Family's page for its number. The values are
+those of the request page's Contact details, a line for each with whose it is:
+"Pat Example (Mobile): +1 (555) 555-0100", "Family record: home@example.org".
+As there, ParishSoft's publish flags hide nothing, and an address that is not
+valid says so. A Family without a value, or one that ParishSoft no longer has,
+has empty cells, and its PDF card no such line. An earlier workflow row repeats
+them; its part of the PDF card does not.
+
+They come from the ParishSoft data that the file's rows were read from. If that
+data was compacted before the file was made, as an Additional information file
+made long after its capture can find, they come from the current data, and that
+file's report details say so: "Phones and emails as of", with the time the
+refresh started, as the [directory](#campaign-family-directory) says of its head
+emails. A Family that left ParishSoft in between reads "(Not in ParishSoft)"
+there, since its row was read while ParishSoft had it. The capture doesn't store them, so no schema change was needed. Without
+any ParishSoft data the file fails: empty cells would read as Families that have
+no phone.
+
+The files' readers don't change. Only Administrators and Staff may download
+either, the same people who may open the request page; a Ministry leader can
+get neither. Postal addresses were considered and left out: calling doesn't need
+them, and the directory has them.
 
 ## Campaign Family directory
 
@@ -5497,17 +5527,20 @@ The export pane below the table downloads the filtered list immediately as
 CSV (Members, then Families),
 XLSX (one sheet each, then a "Report information" sheet stating what the
 PDF's page frame states: parish, campaign, download time and zone, both
-counts and the privacy line) or PDF (one table each under a heading that
-says what it lists, the Families table starting on a new page, in the shared
-page frame with both counts), with times in the browser's zone
+counts and the privacy line) or PDF (a card for each row under a heading, on
+every page, that says what is listed, the Families starting on a new page, in the
+shared page frame with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
 Stage filter too. Each table lists its rows in the
 [order](../ui-conventions/spec.md#default-row-order) of the page's one
 table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
-ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
+ParishSoft status, Family DUID,
+[Phones, Emails](#phones-and-emails-in-the-files-for-calling), Cannot participate
+in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
 Stage, Last decision, Last decision at and Note for Members, and Family, ParishSoft
-status, Family DUID, Limitation, Submitted, Stage, Last decision, Last decision at and
+status, Family DUID, Phones, Emails, Limitation, Submitted, Stage, Last decision,
+Last decision at and
 Note for Families, whose rows include the
 Cannot contribute financially answers the table lists, each with its
 Pledges stage. Stage adds what the page says under it: "Accepted." and "From an
@@ -5527,8 +5560,9 @@ ParishSoft status splits out the page's
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)); the PDF
-words the times in the parish's date format. Its tables' type is a little
-smaller than body text, so that eleven columns fit. A download is rendered in memory on the web
+words the times in the parish's date format. It printed tables until
+[#4386](https://github.com/epiphany40223/parishkit/issues/4386): with the phones and
+emails, thirteen columns don't fit a letter page without breaking addresses. A download is rendered in memory on the web
 connection under the interactive campaign read guard, not through the
 dedicated download pool, whose login cannot read the response and source
 data the report needs.

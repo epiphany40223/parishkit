@@ -10,7 +10,10 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.information_contacts import family_contacts
+from parishkit.stewardship.reports.information_contacts import (
+    add_contacts,
+    family_contacts,
+)
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from ..policy_factory import address
@@ -149,6 +152,34 @@ def test_contact_read_states_and_capability(live_response_service):
             ):
                 family_contacts(reader, snapshot, 1)
             assert len(queries) == 0
+
+
+@pytest.mark.parametrize("login", [ServiceRole.WEB, ServiceRole.WORKER])
+def test_a_files_rows_have_the_pages_values(live_response_service, login):
+    """In one statement for all of them, on each login that makes a file (#4386).
+
+    A Family that ParishSoft doesn't have is blank. Data that was compacted, for
+    which a random id stands in as above, gives way to the current data, and the
+    caller learns as of when that is.
+    """
+    snapshot = live_response_service.snapshot
+    rows = [{"family_duid": duid} for duid in (1, 2, 999)]
+    later = [dict(row) for row in rows]
+    with task_login(login, exact=True, reconnect=True):
+        with CaptureQueriesContext(connection) as queries:
+            assert add_contacts(str(snapshot.pk), rows) is None
+        assert len(queries) == 1
+        assert add_contacts(uuid4(), later) == snapshot.started_at
+    assert [(row["phones"], row["emails"]) for row in rows] == [
+        (
+            "Member Example (Home): +1 (202) 555-0123",
+            "Family record: family@example.org\nMember Example: valid@example.org",
+        ),
+        ("", ""),
+        ("", ""),
+    ]
+    # A Family that left before the newer data is marked.
+    assert later[:2] == rows[:2] and later[2]["phones"] == "(Not in ParishSoft)"
 
 
 @pytest.fixture
