@@ -638,7 +638,8 @@ PAGES = MappingProxyType(
         ),
         IncidentKind.SEND_EMAILS_FAILED: (
             "Sent mail",
-            "/admin/mail/sent/?state=needs_attention",
+            # Not Needs attention, which also holds refused emails (#4420).
+            "/admin/mail/sent/?state=stuck",
         ),
         IncidentKind.UPDATE_FAILED: _HOME,
         IncidentKind.UPDATE_CHECKS_STOPPED: _HOME,

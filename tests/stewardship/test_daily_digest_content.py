@@ -876,7 +876,7 @@ def test_a_production_digest_shows_the_response_funnel():
         assert "Submitted" in body and "401" in body and "40%" in body
         # "Link followed" is left out of the digest (#1016).
         assert "Link followed" not in body and "640" not in body
-        assert "mail-scanner" not in body
+        assert "mail scanner" not in body
         assert "::" not in body
         # Trimmed by the Administrator (#969, #1532): no caption and none of
         # the figures the dashboard reports beside the funnel.

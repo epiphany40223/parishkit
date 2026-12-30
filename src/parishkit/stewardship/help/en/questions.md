@@ -41,7 +41,8 @@ can count more Families than Invited does.
 A [mail scanner](help:glossary#mail-scanner) may have checked the Family's
 personal link. It signs in and opens the form as the Family would. So a
 [Timeline](help:timeline)'s Last portal action counts only what a scanner
-can't do. On Response dashboard, Link followed includes these checks.
+can't do. On Response dashboard, Link followed includes these checks, and a
+sign-in by Family code.
 
 ## Does watching a page keep me signed in? {#signed-in roles=administrator}
 

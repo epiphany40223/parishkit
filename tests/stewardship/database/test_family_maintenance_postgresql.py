@@ -117,10 +117,27 @@ def test_close_shows_maintenance_to_families_and_reopen_restores(auth_service, g
 
 
 def test_repeating_the_current_state_changes_nothing(auth_service, google):
-    """Reopening an open portal is refused, and nothing is audited."""
+    """A second click returns to the page, which shows the state, and nothing is
+    audited (#4420). A Close whose own message would be lost is refused, and so is
+    pk-admin's (``test_admin_generic_campaign_postgresql``)."""
     browser, _ = signed_in()
-    assert change(browser, "open").status_code == 400
+
+    def again(action, message, shows):
+        """Post ``action`` again; the page it returns to shows ``shows``."""
+        response = change(browser, action, message)
+        assert response.status_code == 302 and response["Location"] == ROUTE
+        with web():
+            page = browser.get(response["Location"])
+        assert page.status_code == 200 and shows in page.content
+
+    again("open", "", b"The Family portal is open")
     assert events() == []
+    assert change(browser, "close", "Back by 3 PM.").status_code == 302
+    again("close", " Back by  3 PM. ", b"Back by 3 PM.")
+    again("close", "", b"Back by 3 PM.")
+    assert change(browser, "close", "Back by 5 PM.").status_code == 400
+    assert events() == ["family_maintenance_started"]
+    assert family_maintenance.current_state(cached=False).message == "Back by 3 PM."
 
 
 def test_a_message_with_an_email_address_is_refused(auth_service, google):

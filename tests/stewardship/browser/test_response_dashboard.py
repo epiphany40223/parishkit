@@ -88,7 +88,7 @@ def test_dashboard_renders_one_summary_and_the_daily_chart_cleanly(
         "3",
     ]
     link = page.locator(STAGES + ' [data-stat="link_followed"]').inner_text()
-    assert "Includes mail-scanner prefetches" in link
+    assert "By link or Family code, mail scanners too" in link
     # Row 1 over row 2, then "Data as of", then the daily chart.
     population = page.locator(POPULATION).bounding_box()
     stages = page.locator(STAGES).bounding_box()

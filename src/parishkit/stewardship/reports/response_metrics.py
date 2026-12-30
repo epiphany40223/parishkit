@@ -64,10 +64,11 @@ from parishkit.stewardship.jobs.send_history import (
 # Funnel order. ``skipped_responded``, ``submitted_uninvited`` and
 # ``submitted_again`` are reported beside the funnel, not as stages of it.
 STAGES = ("invited", "link_followed", "form_opened", "progressed", "submitted")
-# A mail scanner that follows a personal link signs the Family in exactly as
-# the Family would, so "link followed" cannot tell the two apart; every
-# rendering of that stage says so.
-LINK_FOLLOWED_NOTE = "Includes mail-scanner prefetches"
+# "Link followed" is the Family's first sign-in, by link or by typing its
+# Family code (#4421). A mail scanner that follows a personal link signs in
+# exactly as the Family would, so the figure cannot tell these apart; every
+# rendering of that stage says so (data spec, Family engagement).
+LINK_FOLLOWED_NOTE = "By link or Family code, mail scanners too"
 GRAINS = ("hour", "day")
 # System mode -> (how responses and engagement spell it, how mail spells it).
 MODES = {"production": ("live", "production"), "testing": ("test", "testing")}

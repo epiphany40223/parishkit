@@ -86,7 +86,10 @@ def test_charts_render_under_the_csp_without_a_single_violation(
     # The funnel's bars and labels come from the embedded spec.
     funnel = page.locator("[data-chart='response-funnel-spec']")
     assert funnel.locator("svg g.mark-rect path").count() == 5
-    assert "Link followed (includes mail-scanner prefetches)" in funnel.inner_text()
+    assert (
+        "Link followed (by link or Family code, mail scanners too)"
+        in funnel.inner_text()
+    )
     # The view is the figure's image: named, described by the summary, focusable.
     view = funnel.locator("[data-chart-view]")
     assert view.get_attribute("role") == "graphics-document"

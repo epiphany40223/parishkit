@@ -4644,9 +4644,9 @@ where mail is prepared or sent, and neither needs a log entry.
     opens a new incident.
   - It ends at once when the campaign goes live or back to Testing, so that a
     failure of the new mode has an alert of its own.
-  - It links Sent mail's Needs attention, whose emails offer Try again now.
-    The System health row links the emails that failed before they were sent,
-    where [many are tried again at
+  - It links Sent mail's emails that failed before they were sent, which offer
+    Try again now; its words name Needs attention, which lists them too. The
+    System health row links the same list, where [many are tried again at
     once](../admin-portal/spec.md#sent-mail-bulk-actions). Its words, and the
     System health row, also name Background work: an email that was never made
     is not on Sent mail, and its failed task has the Retry.

@@ -16,7 +16,7 @@ from django.db.models import (
     TextField,
     Value,
 )
-from django.db.models.functions import Cast, Lower
+from django.db.models.functions import Cast, Coalesce, Lower
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.source.snapshot_name_sql import SnapshotFamilyName
@@ -623,17 +623,18 @@ def actionable(selected):
 def needs_attention(selected):
     """Narrow ``selected`` to Sent mail's Needs attention (#1562).
 
-    Only emails a person can still act on: Not sure it arrived, or Failed
-    unless its latest decision (a resolution other than a note) was to
-    record it as not sent, which settles it ("Confirm not sent", or the
-    bulk "Record as not sent" on Sent mail's row selection). Either must
-    be one whose page offers resolutions (``actionable``: a notice or
-    Ministry leader email only while Not sure it arrived, never an archived
-    campaign's email). A stuck email (``stuck_mail``, #3734) is Failed too:
-    its page offers Try again now. One
-    correlated lookup per candidate email, through the resolutions' history
-    index, and one of a waiting email's newest delivery task; no per-row
-    admission read.
+    Not sure it arrived, or Failed unless its latest decision (a resolution
+    other than a note) was to record it as not sent, which settles it
+    ("Confirm not sent", or the bulk "Record as not sent" on Sent mail's row
+    selection). An email that the mail service refused has no decision, or
+    only a note, until a person sends it again: it is listed (#4420), even
+    when it can't be sent again, such as after its Family answered. Either
+    must be of a kind whose page offers resolutions (``actionable``: a
+    notice or Ministry leader email only while Not sure it arrived, never
+    an archived campaign's email). A stuck email (``stuck_mail``, #3734) is
+    Failed too: its page offers Try again now. One correlated lookup per
+    candidate email, through the resolutions' history index, and one of a
+    waiting email's newest delivery task; no per-row admission read.
     """
     from .delivery_resolution_models import DeliveryResolution
 
@@ -646,7 +647,13 @@ def needs_attention(selected):
     return (
         actionable(selected)
         .filter(state__in=(*STATE_GROUPS["needs_attention"], *WAITING_STATES))
-        .annotate(last_decision=Subquery(decided))
+        # Coalesce, so that an email without a decision is "not settled" rather
+        # than unknown, which the negated filter would drop (#4420).
+        .annotate(
+            last_decision=Coalesce(
+                Subquery(decided), Value(""), output_field=TextField()
+            )
+        )
         .filter(
             Q(state="delivery_unknown")
             | (Q(state="permanent_failure") & ~Q(last_decision="confirm_unsent"))

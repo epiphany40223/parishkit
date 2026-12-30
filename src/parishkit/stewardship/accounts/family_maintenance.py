@@ -103,8 +103,9 @@ def current_state(*, cached=True):
 class AlreadySet(ValueError):
     """The switch is already in the requested state; nothing was recorded.
 
-    A ``ValueError``, so the page refuses it as before; the command line
-    reports it as a stale read (ADM-11 PR 7a).
+    A person's post then returns to the page, which shows that state (#4420),
+    unless its message differs from the kept one. A ``ValueError``, so that
+    post, and any of pk-admin's, is refused.
     """
 
 

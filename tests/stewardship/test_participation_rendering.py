@@ -87,7 +87,7 @@ def summary():
                 {
                     "label": "Link followed",
                     "count": 600,
-                    "note": "Includes mail-scanner prefetches.",
+                    "note": "By link or Family code, mail scanners too.",
                 },
                 {"label": "Form opened", "count": 500, "note": ""},
                 {"label": "Progressed past the first step", "count": 450, "note": ""},

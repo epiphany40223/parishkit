@@ -259,7 +259,7 @@ def test_the_saved_report_shows_the_response_funnel(
     text = funnel.inner_text()
     assert "Email invites sent" in text and "40%" in text
     assert "Compared with email invites sent" in text
-    assert "Link followed" not in text and "mail-scanner" not in text
+    assert "Link followed" not in text and "mail scanner" not in text
     # No side figures (#1532).
     assert "more than once" not in text and "of Submitted" not in text
     expect(funnel.locator("dl")).to_have_count(0)

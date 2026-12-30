@@ -33,11 +33,14 @@ to Submitted. Each share is compared with Invited. A Family can follow its
 link or submit without a delivered invitation, so a share can
 [pass 100%](help:questions#over-100).
 
-Link followed includes [mail scanners](help:glossary#mail-scanner) that open
-a Family's link. A Family that submitted also counts as having opened the
-form and moved past its first step: moving past it is recorded only since
-ParishKit 1.2.0, so before that only a submission shows it. Sending the form
-again doesn't count twice.
+Link followed is a Family's first sign-in, whether by its link or by typing
+its Family code, and includes [mail scanners](help:glossary#mail-scanner)
+that open a Family's link.
+
+A Family that submitted also counts as having opened the form and moved past
+its first step: moving past it is recorded only since ParishKit 1.2.0, so
+before that only a submission shows it. Sending the form again doesn't count
+twice.
 
 ## Last year's pledges {#last-year}
 

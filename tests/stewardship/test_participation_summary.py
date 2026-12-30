@@ -33,7 +33,7 @@ from .test_participation_rendering import csv_table, summary
 
 STAGES = (
     Stage("invited", 10),
-    Stage("link_followed", 6, "Includes mail-scanner prefetches."),
+    Stage("link_followed", 6, "By link or Family code, mail scanners too."),
     Stage("form_opened", 5),
     Stage("progressed", 4),
     Stage("submitted", 3),
@@ -85,7 +85,7 @@ def test_the_capture_is_the_pages_summary_as_plain_json():
     assert payload["stages"][1] == {
         "label": "Link followed",
         "count": 6,
-        "note": "Includes mail-scanner prefetches.",
+        "note": "By link or Family code, mail scanners too.",
     }
     text = json.dumps(payload)
     assert str(statistics.campaign_id) not in text
@@ -197,7 +197,10 @@ def test_csv_leads_with_the_summary_rows_under_the_section_column():
     assert by_figure["Data as of"]["Value"] == "2026-11-01 21:30:00-08:00"
     assert by_figure["Invited"]["Share compared with Invited"] == ""
     assert by_figure["Submitted"]["Share compared with Invited"] == "41%"
-    assert by_figure["Link followed"]["Note"] == "Includes mail-scanner prefetches."
+    assert (
+        by_figure["Link followed"]["Note"]
+        == "By link or Family code, mail scanners too."
+    )
     assert all(row["Campaign date"] == "" for row in rows[:11])
     assert all(row["Group"] == "" and row["Campaign date"] for row in rows[11:])
 

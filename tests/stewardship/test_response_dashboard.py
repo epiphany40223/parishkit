@@ -58,7 +58,7 @@ def test_tiles_carry_every_stage_count():
         (
             "link_followed",
             "5",
-            ("125% compared with invited", "Includes mail-scanner prefetches"),
+            ("125% compared with invited", "By link or Family code, mail scanners too"),
             (5, 4),
         ),
         ("form_opened", "4", ("100% compared with invited",), (4, 4)),
@@ -123,7 +123,10 @@ def test_page_shows_one_summary_then_the_chart_and_export():
     assert stages == ["4", "5", "4", "3", "3"]
     assert "125% compared with invited" in page
     # Link followed keeps its note as a tile detail line.
-    assert '<span class="stat-detail">Includes mail-scanner prefetches</span>' in page
+    assert (
+        '<span class="stat-detail">By link or Family code, mail scanners too</span>'
+        in page
+    )
     # No "Also counted" figures, no Lists of Families, no activity chart.
     for gone in ("Also counted", "Submitted more than once", "Lists of Families"):
         assert gone not in page

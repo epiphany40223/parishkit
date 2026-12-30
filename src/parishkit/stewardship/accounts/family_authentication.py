@@ -648,6 +648,8 @@ def _issue_family(
             mark(request, row_id, assisted_by)
         # "Link followed" for the response funnel (#477): durable, unlike the
         # session row, which cleanup removes an hour after the last activity.
+        # Every Family sign-in is recorded, by link or by typed Family code,
+        # so the figure counts both (#4421).
         # An Open form sign-in (#529) is Staff, not the Family following its
         # link, so it records no engagement here; the form it then opens is
         # still recorded as opened, as any form issuance is.

@@ -1639,7 +1639,8 @@ presence column is the current form step, not the furthest one reached.
 The row stores:
 
 - the first sign-in instant (`first_link_at`, "link followed"; this includes a
-  mail scanner following a personal link, but not a Staff sign-in for the
+  sign-in by typing the Family code and a mail scanner following a personal
+  link, but not a Staff sign-in for the
   Family through [Open form](../reports/spec.md#open-form), which is
   not the Family following its link);
 - the first form issuance instant (`first_form_at`, "form opened");
