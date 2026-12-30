@@ -474,9 +474,9 @@ def test_the_refused_page_leads_back_to_the_admin_portal(
     page, component_origin, axe_source, refusal, width
 ):
     """Open form not available, or its hand-off throttled or unavailable
-    (#3114): one full-width button, under the words, and no way to the
-    Family sign-in. ``test_family_shell.py`` runs axe on the refused page in
-    both schemes; this runs it on the other."""
+    (#3114): two full-width buttons under the words, the directory's first
+    (#4403), and no way to the Family sign-in. ``test_family_shell.py`` runs
+    axe on the refused page in both schemes; this runs it on the other."""
     page.set_viewport_size({"width": width, "height": 844})
     if refusal == "refused":
         page.goto(component_origin + "/family-assist-refused")
@@ -490,8 +490,15 @@ def test_the_refused_page_leads_back_to_the_admin_portal(
         expect(page.get_by_role("link", name="Try signing in again")).to_have_count(0)
         assert axe_violations(page, axe_source) == []
     # The card's full width, as its heading's.
-    link = back_button(page, page.get_by_role("heading", level=1))
-    assert box(link)["y"] > box(words)["y"] + box(words)["height"]
+    heading = page.get_by_role("heading", level=1)
+    home = back_button(page, heading)
+    directory = page.get_by_role("link", name="Return to Campaign Family directory")
+    expect(directory).to_have_attribute("href", "/admin/reports/families/")
+    assert directory.evaluate(WORDS_INSIDE)
+    assert abs(box(directory)["width"] - box(heading)["width"]) <= 1
+    assert box(directory)["height"] >= 44
+    assert box(directory)["y"] > box(words)["y"] + box(words)["height"]
+    assert box(home)["y"] >= box(directory)["y"] + box(directory)["height"] + 8
     assert fits(page)
 
 

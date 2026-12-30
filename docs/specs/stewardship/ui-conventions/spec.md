@@ -4149,11 +4149,12 @@ registry and the rendered pages.
    a different page for different roles and is read outside the Admin
    portal, so their button says "Return to the Admin portal"
    ([#3096](https://github.com/epiphany40223/parishkit/issues/3096),
-   [#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The
-   thank-you page and the page of an ended session also have "Return to Campaign
-   Family directory", which everybody who may use Open form can open
+   [#3114](https://github.com/epiphany40223/parishkit/issues/3114)). Above it,
+   each of these screens has "Return to Campaign Family directory", which
+   everybody who may use Open form can open
    ([#4046](https://github.com/epiphany40223/parishkit/issues/4046),
-   [#4332](https://github.com/epiphany40223/parishkit/issues/4332)).
+   [#4332](https://github.com/epiphany40223/parishkit/issues/4332),
+   [#4403](https://github.com/epiphany40223/parishkit/issues/4403)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from

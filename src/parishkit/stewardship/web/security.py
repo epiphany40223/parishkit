@@ -201,9 +201,10 @@ def login_denial(
     right after a mailing, and the page that sheds that load reads nothing.
 
     ``admin_return`` is for Open form's hand-off (``/family/assisted``),
-    which only Staff ever post (#3114): its Family page then offers
-    "Return to the Admin portal" instead of the Family sign-in, as the
-    hand-off's refused page does. No Family credential route passes it.
+    which only Staff ever post (#3114): its Family page then offers the
+    Campaign Family directory and the Admin portal instead of the Family
+    sign-in, as the hand-off's refused page does (#4403). No Family
+    credential route passes it.
     """
     if kind not in DENIAL_KINDS:
         raise ValueError("Unsupported denial kind.")

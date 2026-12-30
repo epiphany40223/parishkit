@@ -134,6 +134,7 @@ def test_open_form_marks_the_response_as_entered_by_staff(
     stranger = Client()
     refused = redeem(stranger, secret)
     assert refused.status_code == 403 and refused.content.count(BACK) == 1
+    assert refused.content.count(DIRECTORY) == 1
     assert redeem(admin, secret).status_code == 403
     # Another site's page cannot post one; that refusal reads nothing, so the
     # Admin's own tab can still use it.
@@ -352,6 +353,7 @@ def test_a_throttled_hand_off_leads_back_to_the_admin_portal(
     throttled = redeem(admin, secret)
     assert throttled.status_code == 429
     assert throttled.content.count(BACK) == 1
+    assert throttled.content.count(DIRECTORY) == 1
     assert b"Sign-in temporarily unavailable" in throttled.content
     assert b'href="/"' not in throttled.content
     assert FamilySession.objects.count() == sessions

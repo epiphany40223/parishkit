@@ -323,18 +323,19 @@ OWN = (
     "To continue, use the personal link in your invitation email, or your Family code.",
     "Sign in again",
 )
-BACK = (
-    '<a class="button fam-block btn btn-primary" href="/admin/">'
-    "Return to the Admin portal</a>"
-)
-# The thank-you page's two ways on (#4046), which family-v1.js draws, and the
-# ended screen's (#4332).
+# The thank-you page's two ways on (#4046), which family-v1.js draws, the
+# ended screen's (#4332) and the refused hand-off's (#4403).
 NEXT = (
     '<p><a class="button fam-block btn btn-primary" '
     'href="/admin/reports/families/">Return to Campaign Family directory</a></p>',
     '<p><a class="button button-secondary fam-block btn" href="/admin/">'
     "Return to the Admin portal</a></p>",
 )
+
+
+def ways_back(html):
+    """The full-width link buttons of a page, in order."""
+    return tuple(re.findall(r'<p><a class="button[^"]* fam-block.*?</p>', html))
 
 
 def test_a_familys_own_page_never_names_open_form_or_the_admin_portal():
@@ -486,9 +487,11 @@ def test_the_standing_notices_share_one_labelled_region():
 
 
 def test_open_form_refused_leads_back_to_the_admin_portal():
-    """#3096: the Family-side refusal's one action, never the Family's."""
+    """#3096, #4403: the Family-side refusal has the ended screen's two ways
+    back, the directory first, never the Family's."""
     html = render_to_string("stewardship/family-assist-refused.html")
-    assert html.count(BACK) == 1 and 'href="/"' not in html
+    assert ways_back(html) == NEXT
+    assert html.count("/admin") == 2 and 'href="/"' not in html
 
 
 def test_the_family_session_moved_out_of_the_admin_script():
@@ -551,8 +554,8 @@ UNAVAILABLE = "Sign-in temporarily unavailable"
 def test_open_forms_throttled_or_unavailable_hand_off_leads_back(
     monkeypatch, throttled
 ):
-    """#3114: the hand-off's 429 and 503 have the refused page's way back to
-    the Admin portal, never the Family sign-in or the Family's help."""
+    """#3114: the hand-off's 429 and 503 have the refused page's two ways back
+    (#4403), never the Family sign-in or the Family's help."""
     if throttled:
         service = SimpleNamespace(limiter=_Throttled())
         monkeypatch.setattr(family_authentication, "runtime", lambda: service)
@@ -566,7 +569,7 @@ def test_open_forms_throttled_or_unavailable_hand_off_leads_back(
     assert response.status_code == (429 if throttled else 503)
     html = response.content.decode()
     assert "Sign-in temporarily unavailable" in html
-    assert html.count(BACK) == 1 and html.count("/admin") == 1
+    assert ways_back(html) == NEXT and html.count("/admin") == 2
     assert 'href="/"' not in html and "Try signing in again" not in html
     assert HELP_MARKER not in html
     # Staff are the parish office, so nothing tells them to call it (#4293).
@@ -738,7 +741,8 @@ def test_an_outage_before_the_view_has_the_same_words(
     else:
         assert "couldn't check" not in html
     office = "<p>If it keeps happening, call the parish office.</p>"
-    assert (office in html) is (sent != "staff") and (BACK in html) is (sent == "staff")
+    assert (office in html) is (sent != "staff")
+    assert (ways_back(html) == NEXT) is (sent == "staff")
 
 
 @pytest.mark.parametrize("view", ["entry", "portal"])

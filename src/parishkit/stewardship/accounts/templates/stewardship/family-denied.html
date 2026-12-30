@@ -27,9 +27,9 @@
   looked up has it; the others have the line to call the parish office
   (``call_office``). Open form's hand-off
   (``admin_return``, #3114) is posted only by Staff, so its "too many
-  attempts" and "unavailable" answers lead back to the Admin portal, as its
-  refused page does (family-assist-refused.html), never to the Family code
-  page.
+  attempts" and "unavailable" answers lead back to the Admin portal by the
+  two buttons of its refused page (family-assist-refused.html), never to the
+  Family code page.
 {% endcomment %}
 {% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "busy_link" %}{% translate "Sign-in is busy right now" %}{% elif kind == "wrong_codes" %}{% translate "Family codes are paused for now" %}{% elif kind == "unavailable" or kind == "unchecked" or kind == "unchecked_link" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" or kind == "clock" %}{% translate "Sign-in didn't finish" %}{% elif kind == "busy" %}{% translate "Sign-in is busy right now" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
 {% block content %}
@@ -71,6 +71,7 @@
   {% endif %}
   {% if public_content %}<div class="content-block">{{ public_content|safe }}</div>{% endif %}
   {% include 'stewardship/components/call-office.html' %}
-  {% if admin_return %}{% url 'admin:index' as admin_home %}<p>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
+  {% if admin_return %}{% url 'admin:family_directory' as directory %}<p>{% button variant="primary" href=directory class="fam-block" %}{% translate "Return to Campaign Family directory" %}{% endbutton %}</p>
+  {% url 'admin:index' as admin_home %}<p>{% button variant="secondary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
   {% else %}<p>{% button href=retry_path class="fam-block" %}{% if kind == "code" %}{% translate "Try another Family code" %}{% elif kind == "link" or kind == "unchecked_link" %}{% translate "Enter your Family code instead" %}{% elif kind == "busy_link" %}{% translate "Try again" %}{% else %}{% translate "Try signing in again" %}{% endif %}{% endbutton %}</p>{% endif %}
 {% endblock %}

@@ -6,12 +6,14 @@
   serve), so it reveals none. It names no reason, so it cannot mislead: the
   campaign's end is not one, since Open form works after the campaign closes
   (#2294). The Family's Timeline says when Open form is unavailable for it.
-  Only Staff post a hand-off, so the page's one action is the way back to the
-  Admin portal (#3096), never the Family code page.
+  Only Staff post a hand-off, so the page leads back to the Admin portal
+  (#3096), never to the Family code page: the directory first, where Open form
+  is, as on the ended session's screen (#4332, #4403).
 {% endcomment %}
 {% block title %}{% translate "Open form not available" %}{% endblock %}
 {% block content %}
   <h1>{% translate "Open form not available" %}</h1>
   <p>{% translate "This Open form request did not work. Choose Open form again in the Admin portal." %}</p>
-  {% url 'admin:index' as admin_home %}<p>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
+  {% url 'admin:family_directory' as directory %}<p>{% button variant="primary" href=directory class="fam-block" %}{% translate "Return to Campaign Family directory" %}{% endbutton %}</p>
+  {% url 'admin:index' as admin_home %}<p>{% button variant="secondary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
 {% endblock %}
