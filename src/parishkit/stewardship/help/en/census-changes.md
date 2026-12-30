@@ -190,6 +190,9 @@ Go through the steps from there, in order:
    Ready to update has nothing to mark: it waits until an Administrator checks
    ParishSoft.
 
+  An address may be written another way, such as “St.” for “Street” or “#4” for
+  “Apt 4”, unless that spelling is all the Family changed.
+
 ## When a Family takes back an entered change {#taken-back}
 
 A Family may change its mind after you type its answer into ParishSoft. Its
