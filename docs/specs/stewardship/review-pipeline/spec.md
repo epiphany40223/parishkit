@@ -1311,9 +1311,14 @@ each item:
 - the pledge stage's selection treats a later response as unchanged, in
   every stage (Confirmed included), when its `shown_items` entry says the
   pledge was shown and its answer equals the shown value (an edited pledge
-  sent back as shown), as well as when it equals the decided response's
-  answer, as today; #1753's submit-time placement applies only to a pledge
-  that is changed by this test;
+  sent back as shown). When the form showed no reviewer's value, a response
+  that equals the decided response's answer is unchanged too. After a form that
+  showed one, that answer is the Family putting its own pledge back, and it
+  reopens the pledge as any other change does, whichever Edit the form showed;
+  only an accepted pledge stands, since it is that answer
+  ([#4371](https://github.com/epiphany40223/parishkit/issues/4371)). A decision
+  made on such a response is in force. #1753's submit-time placement applies only
+  to a pledge that is changed by this test;
 - cannot participate, cannot attend and Additional information show the
   Family's own answer in every stage, so their earlier comparison is
   already the reviewed one and they change nothing.
@@ -1332,7 +1337,11 @@ form again as it was drawn and issues a fresh baseline, and the response is
 judged against the fresh baseline's shown items by rules 1 and 2. For a Ministry
 request those record what the submitted page itself showed, whatever Staff
 decided since (`reviewed.page_entry`); one the Family made on another device
-since the page was drawn counts as shown with the Family's own choice.
+since the page was drawn counts as shown with the Family's own choice. If the
+Family's giving changed too, or another device submitted, the fresh form shows an
+Edit made since the page was drawn, so the Family's own pledge, left alone on that
+page, goes To review once: a needless look rather than a Family that is not heard
+([#4371](https://github.com/epiphany40223/parishkit/issues/4371)).
 Nobody sees that baseline, so it has the creation time of the form it replaces
 and the Timeline shows one opening.
 
@@ -2359,6 +2368,8 @@ selection the page, the counts and the row guard share:
 rule](#resubmission-before-the-reviewed-form): a live response that answers
 the financial questions after the decided one with a different pledge answer
 reopens the item, even if a later response returns to the decided answer.
+So does the decided answer itself, sent from a form that showed a reviewer's value
+([shown items](#shown-items)).
 Pledge answers are compared as typed values: money exactly, and the share
 methods as a set with their Other text, as the Family form stores them (a
 form change that stored share methods differently would need the comparison
@@ -2423,7 +2434,8 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   that snapshot's own sum; the proof itself is checked by the application,
   as for the mark. An unchanged resubmission keeps A (rule 1), so A
   is the amount recorded at the response where the Family's current pledge
-  answer began; a response that recorded none reads as $0.00, as every
+  answer began, or began again when the Family put it back over an Edit
+  ([#4371](https://github.com/epiphany40223/parishkit/issues/4371)); a response that recorded none reads as $0.00, as every
   response did before
   ([#1753](https://github.com/epiphany40223/parishkit/issues/1753)). A
   decision taken on a Conflict records that Conflict's R as the item's new

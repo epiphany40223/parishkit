@@ -91,7 +91,8 @@ marked the pledge. Here is [what to check](help:after-the-campaign#not-seen).
 
 The pledge goes back to **To review** with the new answer. Your earlier
 decision stays on record, but no longer counts. A Family that sends the same
-pledge again keeps your decision.
+pledge again keeps your decision. If you edited the pledge, a Family that puts its
+own back has changed it.
 
 Look in ParishSoft before you type the new one. If the pledge entered earlier for
 this campaign is there, correct that one: don't add a second, since ParishSoft

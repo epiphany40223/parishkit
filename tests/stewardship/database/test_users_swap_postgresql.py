@@ -899,6 +899,8 @@ FAMILY_SEARCH = (
 # 0301 (#4361) creates three functions (``ADDRESS_PLACE``) and replaces the refresh
 # check guard, which 0282's rerun brings back older: it runs again whole, last of
 # all, after its functions are dropped.
+# 0302 (#4371) creates nothing: it replaces the two pledge selections, which 0238's
+# rerun brings back older, so it runs again last.
 ADDRESS_PLACE = (
     "public.stewardship_refresh_address_holds_v1(jsonb,jsonb,boolean,jsonb)",
     "public.stewardship_refresh_address_place_v1(jsonb)",
@@ -3759,6 +3761,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_responses", "0056_same_address")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0302 (#4371): 0238's rerun doesn't hear a pledge put back over an Edit.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0076_pledge_put_back")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

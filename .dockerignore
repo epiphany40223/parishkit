@@ -331,6 +331,7 @@
 !src/parishkit/stewardship/schema/migrations/0299_alerts_cure.sql
 !src/parishkit/stewardship/schema/migrations/0300_information_decisions.sql
 !src/parishkit/stewardship/schema/migrations/0301_same_address.sql
+!src/parishkit/stewardship/schema/migrations/0302_pledge_put_back.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

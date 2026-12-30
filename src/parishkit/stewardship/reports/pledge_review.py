@@ -5,7 +5,8 @@ Each Family's current pledge answer is one item ([review pipeline spec,
 history is ``PledgeReview`` (one immutable row per decision), and its stage
 is derived from its latest row and its latest refresh check by the SQL
 selection ``stewardship_pledge_stages_v2`` (frozen migration 0238, over its
-``stewardship_pledge_review_states_v2``), of live pledges or of one Testing
+``stewardship_pledge_review_states_v2``, both as 0302 has them), of live pledges
+or of one Testing
 rehearsal's (#3151), which the page, the counts and the row guard all read,
 so none of them can disagree about whether a Family's new answer reopened
 its pledge or a refresh Confirmed it or found a Conflict.
@@ -31,7 +32,7 @@ from decimal import Decimal
 from uuid import UUID, uuid5
 
 from django.db import IntegrityError, connection
-from django.db.models import F
+from django.db.models import F, Func, JSONField
 
 from parishkit.stewardship.accounts.policy import Capability, allows, current_principal
 from parishkit.stewardship.audit.schemas import Action as AuditAction
@@ -212,8 +213,8 @@ def changed_after_mark(items):
     second one (#4358). Any mark counts, one undone since or made on an older
     answer too, as long as the Family's answer changed after it (not when it sent
     back the edited pledge that was marked); and it counts until the pledge is
-    marked again, so through its Accept. One read, and none when no such pledge
-    has a decision.
+    marked again, so through its Accept. One read, none when no such pledge has a
+    decision, and a second for one decided on the marked answer again (``_put_back``).
     """
     open_items = {
         item.family_id: item
@@ -224,28 +225,81 @@ def changed_after_mark(items):
         return frozenset()
     rows = list(
         PledgeReview.objects.filter(family_id__in=list(open_items))
-        .annotate(epoch=F("submission__rehearsal_epoch_id"))
+        .annotate(
+            epoch=F("submission__rehearsal_epoch_id"),
+            answered=F("submission__campaign_sequence"),
+        )
         .order_by("family_id", "sequence")
     )
     # Only decisions of the item's own answers: live, or its one rehearsal's.
     epochs = {row.pk: row.epoch for row in rows}
-    marks, changed = {}, set()
+    marks, changed, same = {}, set(), []
     for row in rows:
         family = row.family_id
         if row.epoch != epochs.get(open_items[family].review.pk):
             continue
-        if any(
-            row.answer != mark.answer and to_enter(row) != to_enter(mark)
-            for mark in marks.get(family, ())
-        ):
-            changed.add(family)
+        for mark in marks.get(family, ()):
+            if to_enter(row) == to_enter(mark):
+                continue
+            if row.answer != mark.answer:
+                changed.add(family)
+            elif row.answered > mark.answered:
+                same.append((mark, row))
         if row.entered:
             marks.setdefault(family, []).append(row)
+    changed |= _put_back(same)
     return frozenset(
         item.submission_id
         for family, item in open_items.items()
         if family in changed or (family in marks and not item.in_force)
     )
+
+
+def _put_back(pairs):
+    """The Families that changed the marked pledge and then sent its answer again.
+
+    ``pairs`` are a mark and a later decision on the same answer that leaves another
+    pledge to enter. The Family did it if, after the marked response and up to the
+    decided one, it sent another pledge than both the one marked and its own, or its
+    own over a reviewer's value its form showed (#4371), as the selection reads it
+    (0302). Otherwise only Staff changed what to enter. One read, or none.
+    """
+    if not pairs:
+        return set()
+    responses = {}
+    for response in (
+        Submission.objects.filter(
+            family_id__in={row.family_id for _, row in pairs},
+            answers__has_key="financial",
+        )
+        .annotate(
+            pledge=Func(
+                "answers",
+                "annual_pledge",
+                function="stewardship_pledge_answer_v1",
+                output_field=JSONField(),
+            )
+        )
+        .only("family_id", "rehearsal_epoch_id", "campaign_sequence", "shown_items")
+    ):
+        key = response.family_id, response.rehearsal_epoch_id
+        responses.setdefault(key, []).append(response)
+
+    def saw_edit(response):
+        """Whether the response's form showed a reviewer's pledge."""
+        return any(
+            (entry["stream"], entry["shown"]) == ("financial", "reviewer")
+            for entry in response.shown_items or ()
+        )
+
+    return {
+        row.family_id
+        for mark, row in pairs
+        for sent in responses.get((row.family_id, row.epoch), ())
+        if mark.answered < sent.campaign_sequence <= row.answered
+        and sent.pledge != to_enter(mark)
+        and (sent.pledge != mark.answer or saw_edit(sent))
+    }
 
 
 def placement(item):
