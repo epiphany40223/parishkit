@@ -111,11 +111,14 @@ DATABASE_INPUTS = (
 # no heavy group, although the rest of tools/ci is in ALWAYS_RUN.
 # tools/ci/affected.py's COMMIT_CHECK spares Sync's jobs the same way.
 # The whole-install test's two files (#3688) likewise: a workflow of their own
-# runs them, and validate has their unit test.
+# runs them, and validate has their unit test. So too the two files of the run
+# by hand of chosen test files (#4408).
 COMMIT_CHECK = (
     "tools/ci/commitlint/*",
     ".github/workflows/stewardship-install.yml",
     "tools/ci/stewardship_install_e2e.py",
+    ".github/workflows/stewardship-chosen-tests.yml",
+    "tools/ci/chosen_tests.py",
 )
 
 # A Release Please pull request's version files (#3241), which

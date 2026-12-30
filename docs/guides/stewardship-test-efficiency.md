@@ -651,6 +651,30 @@ therefore accept only a full run as release evidence: `CI (jobs: all)` or
 `CI (stewardship: all)` for Stewardship, and `CI (jobs: all)` or
 `CI (sync: all)` for Sync.
 
+### Chosen test files
+
+To run a few database or browser test files of a branch before it has a pull
+request ([#4408](https://github.com/epiphany40223/parishkit/issues/4408)), push
+the branch and start the `Stewardship chosen tests` workflow:
+
+```sh
+gh workflow run stewardship-chosen-tests.yml --ref BRANCH \
+  -f database="tests/stewardship/database/test_A.py tests/stewardship/database/test_B.py" \
+  -f browser="tests/stewardship/browser/test_C.py"
+```
+
+Give either list or both; each gets one runner and 20 minutes for its tests.
+Browser tests run in Chromium unless you add `-f engine=all`; a test that names
+no engine is then only counted as "deselected". The branch must
+hold the workflow's file, so rebase an older one on `main` first. A newer run of
+the same branch cancels the one before it. The repository is public, and so is
+a branch once it is pushed.
+
+Such a run is **never evidence** for a merge or a release, whatever its result:
+it says nothing of the tests that were not named, and it tests the branch as
+pushed, while a pull request's run tests it merged with `main`. The pull
+request's own run stays required.
+
 ### Database test selection
 
 When an `affected` dispatch runs the `postgresql` group, it also narrows the

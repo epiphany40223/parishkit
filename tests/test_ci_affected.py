@@ -781,12 +781,21 @@ def test_the_commit_message_check_runs_only_validate():
     assert {affected.product_of(path) for path in changed} == {"infrastructure"}
 
 
-def test_the_whole_install_test_runs_no_heavy_group_but_compose():
-    """A change to Stewardship's whole-install test (#3688) runs validate,
-    which has its unit test. Its workflow file also runs compose, whose test
-    service mounts the workflows. An installer module still runs its own."""
-    driver = "tools/ci/stewardship_install_e2e.py"
-    workflow = ".github/workflows/stewardship-install.yml"
+@pytest.mark.parametrize(
+    ("driver", "workflow"),
+    [
+        (
+            "tools/ci/stewardship_install_e2e.py",
+            ".github/workflows/stewardship-install.yml",
+        ),
+        ("tools/ci/chosen_tests.py", ".github/workflows/stewardship-chosen-tests.yml"),
+    ],
+)
+def test_a_workflow_of_its_own_runs_no_heavy_group_but_compose(driver, workflow):
+    """A change to Stewardship's whole-install test (#3688), or to the run by
+    hand of chosen test files (#4408), runs validate, which has its unit test.
+    Its workflow file also runs compose, whose test service mounts the
+    workflows. An installer module still runs its own."""
     light = {
         **pinned.NONE,
         "stewardship": True,
