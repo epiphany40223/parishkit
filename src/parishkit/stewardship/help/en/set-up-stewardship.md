@@ -191,6 +191,11 @@ role it is listed under, and nobody else gets in: access is by address,
 never by a whole domain. The sign-in that runs setup keeps its
 Administrator access.
 
+Staff see every Family's contact details and answers and review every
+Ministry's requests, but cannot change settings. A Family's pledge needs its own
+right, given on Users. Invisible characters pasted with an address are taken
+out.
+
 Everyone signs in with a Google Account for their address. A Ministry leader
 sees only the Ministries where they hold one of the ParishSoft Ministry
 roles listed in Campaign settings. The lists take effect when setup

@@ -392,6 +392,9 @@ then Parish logos and Administrative access. ParishSoft connection and Check
 parish data come next, then Off-site backups (optional), just before Finish
 setup
 ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+Administrative access's three lists take invisible format characters (Unicode
+category Cf) out of each address, as New user's Email does
+([#4335](https://github.com/epiphany40223/parishkit/issues/4335)).
 ParishSoft connection and Check parish data sit next to each other
 ([#1353](https://github.com/epiphany40223/parishkit/issues/1353),
 [#2201](https://github.com/epiphany40223/parishkit/issues/2201)): a check

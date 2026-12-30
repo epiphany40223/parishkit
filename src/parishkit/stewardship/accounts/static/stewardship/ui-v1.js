@@ -6049,10 +6049,15 @@
       const refusals = JSON.parse(field.dataset.refusals || "[]")
         .map(([pattern, words]) => ({pattern: whole(pattern), words}));
       const atOnce = field.hasAttribute("data-refuse-at-once");
+      // data-strip-invisible (Setup's lists of users, #4335): the server takes
+      // invisible format characters (a zero-width space pasted from a web
+      // page) out of the addresses, so the pattern reads the list without them.
+      const strip = field.hasAttribute("data-strip-invisible");
       const check = () => {
         const refused = refusals.find(({pattern}) => pattern.test(field.value));
+        const text = strip ? field.value.replace(/\p{Cf}/gu, "") : field.value;
         field.setCustomValidity(overLimit(field) || (refused ? refused.words
-          : !rule || rule.test(field.value) ? ""
+          : !rule || rule.test(text) ? ""
             : unknownWord(field) || field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
         if (atOnce) sayAtOnce(field);
       };

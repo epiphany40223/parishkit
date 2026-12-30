@@ -197,9 +197,10 @@ def without_invisible(value):
 
     A zero-width space copied from a web page would otherwise be kept, and
     nobody could sign in with that address or see why. Unicode category Cf,
-    as users-v2.js takes out. Only New user's Email field uses it: addresses
-    chosen from a list must match what is stored, so ``clean_email`` leaves
-    them as they are.
+    as users-v2.js takes out. Only addresses typed or pasted use it (New
+    user's Email field and Setup's lists of users, #4335): addresses chosen
+    from a list must match what is stored, so ``clean_email`` leaves them as
+    they are.
     """
     return "".join(char for char in value if unicodedata.category(char) != "Cf")
 

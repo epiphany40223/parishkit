@@ -2244,8 +2244,11 @@ and continue waits, with the same words as its reason, while any field is
 invalid. Each rule has accepted and refused examples in one shared table
 (`tests/stewardship/fixtures/field_rule_cases.json`), run through the
 server's form field and through every browser engine. A textarea, which has
-no `pattern`, carries its rule as `data-pattern` (one address per line). An
-email address or a URL is a text box that asks phones for that keyboard
+no `pattern`, carries its rule as `data-pattern` (one address per line).
+A list whose server field first takes invisible format characters (Unicode Cf) out, as Setup's lists of
+users do (#4335), also carries `data-strip-invisible`, so the page reads
+the value without them before it applies the pattern. An email address or
+a URL is a text box that asks phones for that keyboard
 (`inputmode`), not `type="email"` or `type="url"`: the browser's own check of
 those types admits values the server refuses (`a@b`) and refuses some it
 admits (a quoted user name, a padded value), so the rule is the one check
