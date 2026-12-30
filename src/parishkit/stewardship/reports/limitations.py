@@ -427,10 +427,14 @@ def export_tables(result, zone, *, time_text=iso_time):
         return local if time_text is None else time_text(local)
 
     def reviewed(row):
-        """Stage, with all that the page says under it, Last decision, Last
-        decision at and Note, in both tables."""
+        """Stage, with all that the page says under it and whether the answer is
+        Late (#4329), Last decision, Last decision at and Note, in both tables."""
         stage = row["placement"].stage.label
-        line = stage_line(row["placement"], note=EARLIER if row.get("earlier") else "")
+        line = stage_line(
+            row["placement"],
+            note=EARLIER if row.get("earlier") else "",
+            late=bool(row.get("late")),
+        )
         by, at, note = last_decision(row)
         return (
             f"{stage}. {line}" if line else stage,

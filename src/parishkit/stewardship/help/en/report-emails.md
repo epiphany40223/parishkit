@@ -19,9 +19,16 @@ No report email has what Families answered to your parish's own questions.
 Administrators and Staff read those answers on
 [Answers to your questions](page:question_answers).
 
-Report emails keep sending after the campaign ends, as their schedules say,
-until the site is taken down. Times of day are your computer's, and the list
-updates itself every 30 seconds.
+Each repeating report says in the list until when it is sent. The ready-made
+Daily counts up to the end of the day before, so its last email covers the
+campaign's last day. The Weekly's last email is the first one after the end.
+
+Answers that Staff enter from paper later are in neither. To report them, an
+Administrator edits the report so that it repeats until the site is taken
+down, or chooses Send now: for the Daily, the day after the answers were
+entered.
+
+Times of day are your computer's, and the list updates itself every 30 seconds.
 
 The campaign's mail to Families is on
 [Dates and mail schedules](page:schedule_settings). Alerts and receipts

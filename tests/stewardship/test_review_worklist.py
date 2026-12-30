@@ -390,7 +390,7 @@ def test_a_row_submitted_at_or_after_the_end_is_marked_late(ends_at, late):
     )
     chip = (
         '<span class="status-badge"><span aria-hidden="true">Late</span>'
-        '<span class="visually-hidden">Late: after the campaign closed</span></span>'
+        f'<span class="visually-hidden">{worklist.LATE}</span></span>'
     )
     assert html.count(chip) == (3 if late else 0)
 
@@ -960,6 +960,9 @@ def test_a_streams_note_may_be_translated_only_when_shown():
     placement = Placement(Stage.READY_TO_UPDATE, Decision.ACCEPTED)
     line = worklist.stage_line(placement, note=gettext_lazy("Sent in Testing."))
     assert line == "Accepted. Sent in Testing."
+    # A file adds that the answer is Late (#4329), after all the page says.
+    line = worklist.stage_line(placement, note="Sent.", late=True)
+    assert line == "Accepted. Sent. Late: after the campaign closed."
 
 
 def test_every_icon_tooltip_is_one_phrase_without_a_full_stop():

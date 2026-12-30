@@ -168,8 +168,8 @@ row stays listed, which does no harm.
 The Email leaders tab sends each chosen Ministry leader user one email: that
 they can sign in, with which address, and how many requests are open in each
 Ministry they lead. It names no parishioner. Tick leaders, choose **Email
-selected** and apply the review. Nothing is ever sent automatically, on
-import or on a schedule.
+selected**, read the review and choose its Send button. Nothing is ever sent
+automatically, on import or on a schedule.
 
 **Select all** ticks only the rows shown. With more than 50 leaders, set
 **Rows per page** to 100 first. One review emails up to 100 leaders.

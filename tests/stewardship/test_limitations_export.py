@@ -61,11 +61,19 @@ def test_the_download_says_a_family_left_the_campaign(monkeypatch):
         for each in rows:
             each["family_active"] = False
 
+    def late(campaign_id, rows):
+        """A ``mark_late`` stand-in: every answer came after the close."""
+        read.append((campaign_id, len(rows)))
+        for each in rows:
+            each["late"] = True
+
     monkeypatch.setattr(limitation_views, "link_families", left)
+    monkeypatch.setattr(limitation_views, "mark_late", late)
     result = {"members": [member], "families": [family], "contributions": [giving]}
     lines = limitation_views.export_body(7, result, "csv", ZoneInfo("UTC"))
     lines = lines.decode("utf-8-sig").splitlines()
-    assert read == [(7, 3)]
+    assert read == [(7, 3)] * 2
     found = [line for line in lines if line.startswith(("Pat,", '"Example, Pat"'))]
     assert len(found) == 3
     assert all("No longer in this campaign" in line for line in found)
+    assert all("Late: after the campaign closed." in line for line in found)

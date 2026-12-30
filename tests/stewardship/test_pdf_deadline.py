@@ -239,11 +239,14 @@ def stubbed(monkeypatch, name):
     patch(views, "SystemConfiguration", configuration)
     campaign = Mock()
     campaign.objects.get.return_value = SimpleNamespace(name="Renewal")
+    found = campaign.objects.select_related.return_value.get.return_value
+    found.active_configuration.values = {}
     for attribute, value in (
         ("Campaign", campaign),
         ("current_snapshot", lambda: None),
         ("database_now", lambda: NOW),
         ("link_families", Mock()),
+        ("mark_late", Mock()),
     ):
         patch(views, attribute, value, raising=False)
     if name == "census_changes":

@@ -392,6 +392,9 @@ then Parish logos and Administrative access. ParishSoft connection and Check
 parish data come next, then Off-site backups (optional), just before Finish
 setup
 ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+Administrative access's three lists take invisible format characters (Unicode
+category Cf) out of each address, as New user's Email does
+([#4335](https://github.com/epiphany40223/parishkit/issues/4335)).
 ParishSoft connection and Check parish data sit next to each other
 ([#1353](https://github.com/epiphany40223/parishkit/issues/1353),
 [#2201](https://github.com/epiphany40223/parishkit/issues/2201)): a check
@@ -10060,14 +10063,17 @@ reason and the choices, and says how mail stands at that moment, which another
 Administrator may have changed
 ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)):
 
-- a resume: that mail is still paused and nothing was sent, that the numbers
-  changed (or the preview is out of date), and to preview again and confirm soon;
-  or that mail is no longer paused. In Testing the numbers change while a send
+- a resume: that mail is still paused and this Confirm sent nothing (another
+  Administrator's resume may have, before a new pause), that the numbers changed
+  (or the preview is out of date), and to preview again and confirm soon; or that
+  mail is no longer paused. In Testing the numbers change while a send
   prepares its emails, so there it says to wait until the send has finished;
-- a pause: that mail was not paused, so emails keep going out; or that it is
-  already paused;
-- a resolution of held messages: that nothing was released or cancelled, and to
-  preview again; or that mail is no longer paused.
+- a pause: that mail was not paused, but not that emails go out, which they don't
+  before the start or while the mail senders are halted; or that it is already
+  paused;
+- a resolution of held messages: that this Confirm released and cancelled nothing
+  (another Administrator's may have), and to preview again; or that mail is no
+  longer paused.
 
 It says to preview again only when that is possible at that moment. While the
 preview is unavailable, it points to the page's own reason below; while a report
@@ -10502,7 +10508,11 @@ its outbox message state, or, before preparation, by its occurrence:
   send counts. Ordinary planning makes no email for a Family that has no email
   address the campaign can use, so no count holds it, and 0 here doesn't mean
   that every Family has one. Activation catch-up does make, and skip, one for
-  each such Family, so a send already due at go-live counts them here. The
+  each such Family, so a send already due at go-live counts them here. So the
+  panel's label gives only examples, "(for example, addresses refused or lost, or
+  no longer in this campaign)", and doesn't read as a count of the Families
+  without an address
+  ([#4332](https://github.com/epiphany40223/parishkit/issues/4332)). The
   help says so, and names the Campaign Family directory's
   Campaign mail can reach filter, which lists such Families
   ([#4311](https://github.com/epiphany40223/parishkit/issues/4311)).
@@ -12163,13 +12173,21 @@ A page opened before a reason applied can still send the answer. An email that
 the resend admission then refuses gets a 409 (`not_available` with the reason
 `send_again_unavailable` on the command line), not the page about permission,
 which stays for an Administrator who lost access: it says that the email can't be
-sent again right now, that nothing was sent, and to open the email again, with the
-link, to see why ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+sent again right now, that it was not sent again, and to open the email to see why
+([#4296](https://github.com/epiphany40223/parishkit/issues/4296)). It never says
+that nothing was sent: an email that is Not sure it arrived may have arrived.
 
-An answer about an email that somebody else settled first, or that changed, is
-refused as out of date (409, `stale_version` with the reason `stale_page`): it says
-that the answer was not recorded, or the note not saved, with the same link
-([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+An answer about an email that somebody else settled first, that changed, or whose
+result the delivery worker is still recording, is refused as out of date (409,
+`stale_version` with the reason `stale_page`): it says that the answer was not
+recorded, or the note not saved, and names these causes (for a note or a count,
+which wait for no result, only the first two).
+
+The error page of a refused answer, note or bounce report about one email links to
+that email as **Open the email**, also when the database refuses it for a cause of
+its own ([#4332](https://github.com/epiphany40223/parishkit/issues/4332)). The
+pages about lost access or an action that the email's kind never takes (403), a
+missing email and an outage have no such link.
 
 From `later_reminder` on they apply only to the send-again answers.
 `later_reminder` is read before `send_stopped`, since Send to the rest, which the
@@ -14110,8 +14128,8 @@ has no Submitted column (Administrator decision, 2026-10-13, on
 page still shows when a request was submitted. Its Report information sheet
 and PDF card
 hold the parish, campaign, data date, request time, display time zone, age
-reference date, count, [filters](../reports/spec.md#file-design)
-(under every page's title in the PDF, not on the card) and the privacy line, the
+reference date, count, [filters and commitment period](../reports/spec.md#file-design)
+(both under every page's title in the PDF, not on the card) and the privacy line, the
 retired export's sensitivity notice. A Ministry leader's file leaves most of them out, the
 privacy line and time zone included, and is also My review work's download
 of every stage ([#2406](https://github.com/epiphany40223/parishkit/issues/2406);

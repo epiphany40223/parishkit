@@ -289,6 +289,19 @@ this list too.", so a part is never taken for the whole. The CSV is the table al
 and a [Ministry leader's file](#a-ministry-leaders-downloads) leaves the line out. One
 function words it (`reports/file_filters.py`).
 
+**The dates to type** ([#4334](https://github.com/epiphany40223/parishkit/issues/4334)).
+Every entry that Staff type from Ministry requests or Pledges takes its dates from
+the campaign's [commitment period](../data/spec.md#commitment-period), so both files
+name it: "Commitment period: January 1, 2027 – December 31, 2027", in the parish's
+date format, as a row of the XLSX's "Report information" sheet and on every PDF
+page, on the line under the title, after the filters. It has no line of its own
+there, which would move the page breaks; only a line too long for the page's width, with a
+long Ministry name, takes a second one. The period is the one of the configuration
+in force when the file is made; a campaign without one has no such row or words. The
+CSV is the table alone, and a
+[Ministry leader's file](#a-ministry-leaders-downloads) leaves it out, because a leader
+enters nothing in ParishSoft. One module words it (`reports/file_commitment.py`).
+
 A report whose page has the
 [Families counted](../ui-conventions/spec.md#population-of-report-figures)
 choice (the Response dashboard's participation export and Financial
@@ -425,7 +438,7 @@ week by day, and a Families axis labelled only 0) rather than from empty
 data, which Vega warns about on every draw
 ([#1327](https://github.com/epiphany40223/parishkit/issues/1327)); its
 Families axis labels whole numbers only, never one twice. In an email the
-PNG carries the summary as its alt text and the table follows it. Times on
+PNG carries the summary as its alt text. Times on
 an axis are the campaign's wall clock whatever time zone draws the chart, and
 the axis names the campaign's zone.
 
@@ -1046,8 +1059,9 @@ figures already emailed never change
   When responses were entered after the close, the page adds a late entries
   line under its heading: how many Families first responded after the
   campaign closed and, with giving enabled, how much the effective annual
-  pledge total has changed since the end date. Its downloads and a report
-  email's comparison section are unchanged.
+  pledge total has changed since the end date. Its
+  [XLSX and PDF](../campaign-history/spec.md#downloads-and-sharing) say how
+  many Families; a report email's comparison section is unchanged.
 
 ## Campaign statistics
 
@@ -2048,8 +2062,8 @@ link keep their own pages. Staff's other ways out of the session lead back
 too: **Cancel and sign out** goes to the
 [Campaign Family directory](#campaign-family-directory) (in a tab whose
 session has ended, or that another Family's Open form has since replaced, it
-ends nothing and shows the ended screen, whose button goes to the Admin
-portal's Home, per
+ends nothing and shows the ended screen, whose buttons go to the directory and
+to the Admin portal's Home, per
 [Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
 and the thank-you
 page leads to the directory or to Home
@@ -2183,7 +2197,13 @@ own code, link or session.
   every [review worklist](../review-pipeline/spec.md#review-worklist) row
   from it carries a **Late** chip beside its Submitted time (the shared
   `status-badge`, read as "Late: after the campaign closed"), as Financial
-  stewardship's date carries its Staff chip. The Timeline's and the
+  stewardship's date carries its Staff chip. The files of the lists with a
+  Submitted column (Census changes, Limitations, Pledges and Additional
+  information) say the same words last in the row's Stage, not beside the time,
+  which stays a date in the XLSX; a Pledges PDF card, whose Stage is a chip,
+  says them after its Submitted time
+  ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). Ministry
+  requests' file has no Submitted column, and doesn't say it. The Timeline's and the
   directory's help topics (`timeline`, `family-directory`; their About
   panels until #3196) say that Open form works after close and that such a
   response is marked Late.
@@ -2299,7 +2319,11 @@ oldest first; the Family's identity line and the Summary panel are its report
 information, with the page's words in the page's order (Family, Family DUID,
 Envelope number, the mode, Counted at, Submitted, Last email, Family code,
 Reminders, Campaign email can reach this Family, Furthest step reached, Last
-seen). The file leaves out the identity line's Registration date
+seen). The Submitted detail ends as the page's line does, with "Entered by Staff" or
+how many of the responses Staff entered
+([#4329](https://github.com/epiphany40223/parishkit/issues/4329)), counted
+from the captured lines, so a retried file says the same.
+The file leaves out the identity line's Registration date
 ([#3306](https://github.com/epiphany40223/parishkit/issues/3306)). The mode
 detail is there only for a Testing capture; a Production file states no mode, as the directory exports (#1841). The report
 information also names the campaign, from the request's configuration, so
@@ -3632,7 +3656,7 @@ what a leader needs (Administrator decision, 2026-11-09,
 and columns are the ones
 [follow-up workflows](../admin-portal/spec.md#follow-up-workflows) lists,
 but its report details leave out the display time zone, the age reference
-date, the matching results count, the filters, the privacy line,
+date, the matching results count, the filters, the commitment period, the privacy line,
 the contacts and addresses notes and the note on escaped characters
 (Text representation). What remains is the report, parish, campaign,
 ParishSoft data time and request time, with Request history when the file

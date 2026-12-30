@@ -43,7 +43,7 @@
 <div><dt>{% translate "Failed" %}</dt><dd>{{ send.counts.failed|number }}</dd></div>
 <div><dt>{% translate "Not sure it arrived" %}</dt><dd>{{ send.counts.uncertain|number }}</dd></div>
 {% if send.counts.waiting %}<div><dt>{% translate "Held: earlier email not sent yet, failed, stopped or not sure it arrived" %}</dt><dd>{{ send.counts.waiting|number }}</dd></div>{% endif %}
-<div><dt>{% translate "Couldn't be emailed (no deliverable address or not in this campaign)" %}</dt><dd>{{ send.counts.unreachable|number }}</dd></div>
+<div><dt>{% translate "Couldn't be emailed (for example, addresses refused or lost, or no longer in this campaign)" %}</dt><dd>{{ send.counts.unreachable|number }}</dd></div>
 {% if send.counts.stopped %}<div><dt>{% translate "Stopped" %}</dt><dd>{{ send.counts.stopped|number }}</dd></div>{% endif %}
 {% if send.counts.not_needed %}<div><dt>{% translate "Not needed (already responded or replaced)" %}</dt><dd>{{ send.counts.not_needed|number }}</dd></div>{% endif %}
 {% if send.counts.workgroup %}<div><dt>{% reminder_workgroup_name as workgroup %}{% blocktranslate %}Skipped: in the ParishSoft {{ workgroup }}{% endblocktranslate %}</dt><dd>{{ send.counts.workgroup|number }}</dd></div>{% endif %}

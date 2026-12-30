@@ -182,8 +182,7 @@ def chart_alt(document):
     )
     return (
         f"Daily participation chart, {format_date(chart.first_date)} to "
-        f"{format_date(chart.last_date)}. {totals} Exact values follow in the "
-        "table."
+        f"{format_date(chart.last_date)}. {totals}"
     )
 
 

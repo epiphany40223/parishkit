@@ -90,6 +90,7 @@ from parishkit.stewardship.web.refusals import Refusal, only_reads, with_status_
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
     DECISION_FIELDS,
+    LATE,
     NOT_SEEN,
     Column,
     build,
@@ -108,6 +109,7 @@ from parishkit.stewardship.web.tables import (
 from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
+from .file_commitment import commitment_period, period_details, with_period
 from .file_filters import filter_line
 from .financial import (
     CANNOT_GIVE,
@@ -124,6 +126,7 @@ from .financial import (
     share_wording,
 )
 from .information_rendering import plain
+from .late_answers import mark_late
 from .money import MoneyAmount
 from .pledge_refresh import display, pledge_check_states
 from .pledge_review import (
@@ -614,6 +617,13 @@ def changed_words(row):
     return CHANGED if row["item"].review and not row["item"].in_force else ""
 
 
+def stage_words(row):
+    """What a file says after a pledge's stage: ``changed_words``, then that it
+    is Late (#4329), which the page's chip says beside the Submitted time."""
+    late = f"{LATE}." if row.get("late") else ""
+    return " ".join(filter(None, (changed_words(row), late)))
+
+
 def iso_time(moment):
     """A file's machine-readable time: ISO 8601 to the second, with offset."""
     return moment.isoformat(timespec="seconds")
@@ -665,7 +675,7 @@ def export_rows(rows, zone, *, time_text=iso_time):
                 entering,
                 *(to_enter(row)[1:] if row["stage"] in ENTERING else ("", "")),
                 held,
-                ". ".join(filter(None, (stage_text(row), changed_words(row)))),
+                ". ".join(filter(None, (stage_text(row), stage_words(row)))),
                 decision.label if decision else "",
                 actor_text(entered_by),
                 instant(entered_at),
@@ -690,12 +700,15 @@ def pledges_csv(rows, zone, *, testing=False):
     return buffer.getvalue()
 
 
-def pledges_xlsx(rows, zone, *, parish, campaign, as_of, filters="", testing=False):
+def pledges_xlsx(
+    rows, zone, *, parish, campaign, as_of, filters="", testing=False, period=""
+):
     """A workbook of the list, then its "Report information" sheet.
 
     Its amounts are number cells and its times date cells (#4067), whose
     time zone a cell can't hold, so the second sheet states it, with what the
-    PDF's page frame says, the ``filters`` in words among it.
+    PDF's page frame says, the ``filters`` in words and the
+    ``commitment_period`` among it.
     """
     # Imported here, like the other export writers, to keep web startup light.
     from .xlsx_design import table_workbook
@@ -709,6 +722,7 @@ def pledges_xlsx(rows, zone, *, parish, campaign, as_of, filters="", testing=Fal
             ("Report", "Pledges"),
             ("Parish", parish),
             ("Campaign", campaign),
+            *period_details(period),
             ("Downloaded at", as_of.astimezone(zone)),
             ("Display time zone", zone.key),
             *((("Filters", filters),) if filters else ()),
@@ -728,12 +742,14 @@ def card_cells(rows, lines):
     stands: a card leaves a blank field out, so the Family's own amount would
     come first and could be typed in its place. And the page's words about an
     amount ParishSoft already holds (``found_words``) follow that amount.
-    The Stage is the card's chip, which has no room for ``changed_words``: they
-    stand at Decision (#4322).
+    The Stage is the card's chip, which has no room for ``stage_words``:
+    ``changed_words`` stand at Decision (#4322), and Late at Submitted, which a
+    card has as text (#4329).
     """
     amount = HEADINGS.index("Annual pledge to enter")
     held = HEADINGS.index("ParishSoft annual pledge")
     stage_at, decision = HEADINGS.index("Stage"), HEADINGS.index("Decision")
+    submitted = HEADINGS.index("Submitted")
     cells = []
     for row, line in zip(rows, lines, strict=True):
         line = list(line)
@@ -743,21 +759,26 @@ def card_cells(rows, lines):
             line[amount] = f"{none}: {stage.label}"
         if words := found_words(row):
             line[held] = f"{line[held]}. {words}" if line[held] else words
+        line[stage_at] = stage_text(row)
+        if row.get("late"):
+            line[submitted] = f"{line[submitted]}. {LATE}."
         if words := changed_words(row):
-            line[stage_at] = stage_text(row)
             line[decision] = f"{line[decision]}. {words}" if line[decision] else words
         cells.append(line)
     return cells
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of, filters="", testing=False):
+def pledges_pdf(
+    rows, zone, *, parish, campaign, as_of, filters="", testing=False, period=""
+):
     """The list as one record card for each pledge (``pdf_design``).
 
     A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
     columns and values (#966), but the times read in the
     parish's compact date format, which the caller lends (``dates.using``),
     and a few cells are worded for a card (``card_cells``). Every page
-    says the ``filters`` in words under its title.
+    says the ``filters`` in words and the ``commitment_period`` under its
+    title.
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
@@ -767,8 +788,11 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, filters="", testing=Fals
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(
-            f"{count:,} {'pledge' if count == 1 else 'pledges'} in this file."
-            f" {filters}".rstrip(),
+            with_period(
+                f"{count:,} {'pledge' if count == 1 else 'pledges'}"
+                f" in this file. {filters}".rstrip(),
+                period,
+            ),
         ),
         notice=PRIVACY,
         note=testing_files.note(testing),
@@ -810,8 +834,10 @@ def export_body(campaign_id, rows, fmt, zone, *, filters="", testing=False):
     The XLSX and the PDF name the parish and campaign and state the ``filters``
     in words and the download time, the PDF in the parish's date format, lent
     explicitly. ``testing`` says the rows are a Testing rehearsal's, which the file
-    then says (``testing_files``).
+    then says (``testing_files``). Every format says which pledges are Late, from
+    one read (``mark_late``).
     """
+    mark_late(campaign_id, rows)
     if fmt == "csv":
         return pledges_csv(rows, zone, testing=testing)
     parish = (
@@ -828,6 +854,9 @@ def export_body(campaign_id, rows, fmt, zone, *, filters="", testing=False):
         "as_of": dates.download_instant(database_now()),
         "filters": filters,
         "testing": testing,
+        "period": commitment_period(
+            campaign.active_configuration.values, parish.date_format
+        ),
     }
     if fmt == "xlsx":
         return pledges_xlsx(rows, zone, **details)

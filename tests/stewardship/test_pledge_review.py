@@ -8,6 +8,7 @@ are in ``database/test_pledge_review_postgresql.py``.
 
 import io
 from decimal import Decimal
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -36,6 +37,7 @@ from parishkit.stewardship.responses.reviewed import pledge_shown
 from parishkit.stewardship.web.review_worklist import build
 
 from .pledge_samples import ONLINE, OTHER, SUBMITTED, item, pledge_row, review
+from .test_empty_worklist_exports import stub_reads
 
 STAFF = frozenset({"staff"})
 
@@ -370,6 +372,37 @@ def test_a_changed_pledge_shows_no_edit_or_last_decision():
     assert (cells["Stage"], cells["Decision"]) == (label, views.CHANGED)
 
 
+def test_a_late_pledges_file_says_so():
+    """In the Stage, whose words may say more, or on a card, whose Stage is its
+    chip, after the Submitted time (#4329)."""
+    zone, late = ZoneInfo("UTC"), "Late: after the campaign closed."
+
+    def said(row):
+        """Stage and Submitted in the CSV's cells, then on the PDF's card."""
+        lines = views.export_rows([row], zone)
+        cells = (*lines, *views.card_cells([row], lines))
+        return [
+            tuple(line[views.HEADINGS.index(name)] for name in ("Stage", "Submitted"))
+            for line in cells
+        ]
+
+    row = pledge_row(item("to_review"))
+    label = row["placement"].stage.label
+    ((stage, submitted), card) = said(row)
+    assert stage == label and card == (label, submitted)
+    assert said(row | {"late": True}) == [
+        (f"{label}. {late}", submitted),
+        (label, f"{submitted}. {late}"),
+    ]
+    changed = item(
+        "to_review",
+        review("accepted_edited", amount=Decimal("5.00"), frequency="annual"),
+        in_force=False,
+    )
+    ((stage, _), _card) = said(pledge_row(changed) | {"late": True})
+    assert stage == f"{label}. {views.CHANGED} {late}"
+
+
 def test_rows_post_their_response_and_version():
     """The row's id is the Family's current response; its version the item's."""
     row = pledge_row()
@@ -582,6 +615,20 @@ def test_a_terminal_pledges_back_to_review_needs_a_note(found, body):
     assert back["decide"] == "back_to_review"
     assert back["choice"] == "reopen" and back["body"] == body
     assert row["choice"] == "reopen"
+
+
+@pytest.mark.parametrize("fmt", ["xlsx", "pdf"])
+def test_a_download_is_given_the_commitment_period(monkeypatch, fmt):
+    """The campaign's own, in the parish's date format (#4334)."""
+    given = []
+    stub_reads(monkeypatch, views, date_format="iso")
+    monkeypatch.setattr(
+        views,
+        f"pledges_{fmt}",
+        lambda rows, zone, **details: given.append(details),
+    )
+    views.export_body(uuid4(), [], fmt, ZoneInfo("UTC"))
+    assert [each["period"] for each in given] == ["2055-01-01 – 2055-12-31"]
 
 
 def test_the_files_say_which_stage_they_are(monkeypatch):

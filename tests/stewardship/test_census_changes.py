@@ -754,6 +754,20 @@ def test_csv_follows_the_page_column_order_in_the_chosen_zone():
     assert len(table) == 4
 
 
+def test_the_stage_of_a_late_change_says_so():
+    """After the stage and what the page says under it (#4329); Submitted stays a
+    time, and a change that isn't late reads as before."""
+    zone, at = ZoneInfo("UTC"), HEADINGS.index
+    own = shape(row(id="done", execution="published", decision="approved"))
+    late = own | {"late": True}
+    lines = export_rows({"rows": [own, late]}, zone, time_text=None)
+    plain, said = (line[at("Stage")] for line in lines)
+    assert said.startswith(plain) and said.endswith("Late: after the campaign closed.")
+    assert "Late" not in plain
+    assert lines[0][at("Submitted")] == lines[1][at("Submitted")]
+    assert lines[1][at("Submitted")].tzinfo is zone
+
+
 def test_downloads_put_a_missing_family_s_status_in_its_own_column():
     """A Family the data no longer has: a blank Family cell and the shared
     words in ParishSoft status, never the words in place of a name (#1216)."""

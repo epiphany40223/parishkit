@@ -194,7 +194,7 @@ or if the records are already merged:
 - If both have one, also take the old pledge out of the totals. On
   [Pledges](page:pledges_to_enter), look at every stage for the old record's
   DUID. [Undo](help:pledges#undo) any decision until it is at To review. Then
-  **Edit** it to $0 and choose **Entered by hand**; type nothing. Don't
+  **Edit** it to $0 and choose **Entered**; type nothing. Don't
   choose Ignore, which keeps its money in the totals.
 - If your Ministry memberships end each year, the Members who came over may
   still have some to renew. Unless the record you kept has answered for them

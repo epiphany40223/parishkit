@@ -66,6 +66,9 @@ beside the Family's code on
 and the Family gets its usual receipt unless mail is paused. Enter answers
 before memberships end: the form doesn't show one that has ended.
 
+The ready-made report emails stop soon after the end, so they miss most late
+answers. [How to report those too](help:report-emails).
+
 What the Family kept in an earlier answer stays on
 [Memberships to renew](help:memberships-to-renew#which) until somebody renews it.
 

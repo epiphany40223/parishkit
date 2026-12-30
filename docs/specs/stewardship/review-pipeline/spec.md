@@ -114,7 +114,8 @@ Family's answers through Open form create Submitted items like the Family's
 own, also after the campaign closes
 ([Open form after the campaign closes](../reports/spec.md#open-form-after-the-campaign-closes),
 [#2294](https://github.com/epiphany40223/parishkit/issues/2294)). An item from a response submitted at or after the campaign's end
-is marked **Late** beside its Submitted time in every review worklist; it is
+is marked **Late** beside its Submitted time in every review worklist, and
+[in the files with a Submitted column](../reports/spec.md#open-form-after-the-campaign-closes); it is
 otherwise reviewed exactly like any other item.
 
 ### Reviewed stage

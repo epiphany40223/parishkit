@@ -229,10 +229,7 @@ def outdated_words(shown, action, numbers):
         return (
             _("Mail is already paused.")
             if paused
-            else _(
-                "Mail was not paused, so emails keep going out. Choose Preview "
-                "pause again, then confirm."
-            )
+            else _("Mail was not paused. Choose Preview pause again, then confirm.")
         )
     if not paused:
         return (
@@ -241,7 +238,8 @@ def outdated_words(shown, action, numbers):
             else _("Mail is no longer paused, so nothing is left to resolve.")
         )
     if action == "resume":
-        done = _("Mail is still paused, and nothing was sent.")
+        # Only this Confirm: others may have resumed and paused meanwhile (#4332).
+        done = _("Mail is still paused, and your Confirm sent nothing.")
         offered = shown["resume_available"] or shown["resume_waits"]
         ready = (
             shown["resume_available"]
@@ -250,7 +248,8 @@ def outdated_words(shown, action, numbers):
         )
         advice = _("Choose Preview resume again, then confirm soon.")
     else:
-        done = _("Nothing was released or cancelled.")
+        # As above: another person may have settled some of them first.
+        done = _("Your Confirm released and cancelled nothing.")
         offered = shown["resolve_available"]
         ready = any(shown["resolution"][key] for key in ("release", "cancel", "clear"))
         advice = _("Choose Preview held-message resolution again, then confirm.")

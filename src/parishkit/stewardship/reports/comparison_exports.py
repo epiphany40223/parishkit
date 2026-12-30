@@ -24,7 +24,10 @@ whose SQL capture guard checks who may capture it, the campaign, the
 configuration and the document's closed shape. The shared export lifecycle
 then renders it (``comparison_documents``) and publishes, downloads,
 cancels and retries it like every other export. A retried file renders the
-same capture: it never reads newer figures.
+same capture: it never reads newer figures. The document's shape is closed, so
+the page's line on responses entered after the close (#2298) is not in it: the
+request pins the fact generation the page read, and the worker counts them from
+that (``comparison_documents.late_responses``, #4329).
 
 The capture's table is the page's **Every number** table: the same
 columns, names and order (UX conventions, "Downloaded files"), counts as
@@ -62,6 +65,7 @@ from .export_services import (
     audit,
     authorize,
 )
+from .retention import pin_facts
 
 REPORT = "campaign_comparison"
 FORMATS = ("csv", "xlsx", "pdf")
@@ -268,7 +272,9 @@ def read_capture(store, user_id, campaign_id, *, day=None):
     own transaction opens. Inside the guard the reader is admitted again
     (a role change ends the read), as the page's view does. ``day`` is the
     Compare on day value; ``comparison_reads.DayOutOfRange`` refuses one
-    outside 1 to the comparison day. Returns (day shown, capture).
+    outside 1 to the comparison day. Returns (day shown, capture, fact
+    generation): the last only when the page has its line on responses
+    entered after the close, for ``create_comparison_export`` to pin.
     """
     from parishkit.stewardship.campaigns.read_guards import (
         CampaignReadGuard,
@@ -288,7 +294,11 @@ def read_capture(store, user_id, campaign_id, *, day=None):
     def content():
         """The page's read, reduced at once to the protected capture."""
         comparison = read_comparison(guard, campaign_id, day=day)
-        holder["result"] = (comparison.day, capture(comparison))
+        holder["result"] = (
+            comparison.day,
+            capture(comparison),
+            comparison.fact_set_id if comparison.late else None,
+        )
         guard.check()
         return iter(())
 
@@ -314,6 +324,7 @@ def create_comparison_export(
     browser_timezone,
     request_key,
     document,
+    late_facts=None,
 ):
     """Store a comparison capture and queue its file, as the page's form does.
 
@@ -322,7 +333,8 @@ def create_comparison_export(
     as both see the page (``CAMPAIGN_REPORT``). A request key already used
     for the same export returns it; for another it is ``ExportRequestBound``
     (the page's 409). Records ``campaign_comparison_exported`` with the day
-    as ``count``, no figure.
+    as ``count``, no figure. ``late_facts`` (from ``read_capture`` too) is
+    pinned until the export ends, so a retry counts the same late responses.
     """
     if any(
         not isinstance(value, UUID) for value in (user_id, campaign_id, request_key)
@@ -396,6 +408,12 @@ def create_comparison_export(
             actor_id=user_id,
             correlation_id=correlation_id,
         )
+        # Gone since the read, when a refresh removed it: the request fails, and a
+        # second try works, never a file without its sentence.
+        if late_facts is not None:
+            pin_facts(
+                late_facts, parent_kind="export", parent_id=request.pk, admit=admit
+            )
         audit(
             Action.CAMPAIGN_COMPARISON_EXPORTED,
             request,

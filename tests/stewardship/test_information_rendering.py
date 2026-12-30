@@ -333,7 +333,7 @@ def test_empty_reports_still_include_source_and_request_provenance():
     assert report.item_count == 0 and not report.rows
 
 
-def filed(rows, sort, *, history=False, timezone="UTC"):
+def filed(rows, sort, *, history=False, timezone="UTC", ends_at=None):
     """The document made of these captured requests."""
     return information_document(
         dict(metadata=document_metadata(), total=len(rows), rows=rows),
@@ -341,6 +341,7 @@ def filed(rows, sort, *, history=False, timezone="UTC"):
         parish_name="Sample Parish",
         requested_at=datetime(2026, 10, 2, 13, tzinfo=UTC),
         timezone=timezone,
+        ends_at=ends_at,
     )
 
 
@@ -489,6 +490,21 @@ def entry(when, decision, **changes):
         )
         | changes
     )
+
+
+def test_a_late_requests_stage_says_so():
+    """A request submitted at or after the campaign's end (#4329), on each of its
+    rows; one before it, or a file that knows no end, reads as before."""
+    ends_at = datetime(2026, 10, 1, 12, tzinfo=UTC)
+    early = request(1, "A", submitted_at="2026-10-01T11:59:59+00:00")
+    late = request(2, "B", history=[entry(2, None)])
+    stage = HEADINGS.index("Stage")
+    report = filed([early, late], "name", history=True, ends_at=ends_at)
+    said = "To review. Late: after the campaign closed."
+    assert [row[stage] for row in report.rows] == ["To review", said, said]
+    assert report.rows[1][HEADINGS.index("Submitted")] == ends_at
+    without = filed([early, late], "name", history=True)
+    assert [row[stage] for row in without.rows] == ["To review"] * 3
 
 
 def test_each_earlier_row_follows_its_request_and_says_the_decision():

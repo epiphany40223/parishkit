@@ -26,6 +26,7 @@ from .integration_forms import MISSING_HINTS, SLACK_CHANNEL
 from .parish_views import ParishForm
 from .policy_schema import normalized_email
 from .timezone_field import browser_default
+from .user_changes import without_invisible
 
 
 class SetupParishForm(ParishForm):
@@ -85,14 +86,20 @@ class IdentityLines(forms.CharField):
             **kwargs,
         )
         apply(self, IDENTITY_LINES)
+        # The page's check reads the list without invisible characters, as
+        # ``clean`` does, so a pasted address is not refused for them (#4335).
+        self.widget.attrs["data-strip-invisible"] = ""
 
     def clean(self, value):
         """No malformed or duplicate address.
 
-        The shared rule refuses a malformed line or more than fifty first,
-        in its words; the checks after it are what the rule mirrors.
+        Invisible characters (a zero-width space pasted from a web page) are
+        taken out first, as New user does (#4330, #4335): kept, they would
+        make an address nobody can sign in with. The shared rule then
+        refuses a malformed line or more than fifty, in its words; the
+        checks after it are what the rule mirrors.
         """
-        value = super().clean(value)
+        value = without_invisible(super().clean(value))
         if value:
             IDENTITY_LINES.check(value)
         lines = [line.strip() for line in value.splitlines() if line.strip()]

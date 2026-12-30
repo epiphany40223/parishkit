@@ -112,7 +112,7 @@ signed in to this portal: the form leads back here, to every Family's details.
   enter by hand. If not, it says so on its form.
 - **"We moved":** if the Family has submitted, choose **Add** on
   [Census changes](page:census_changes), type the address into ParishSoft, then
-  choose **Entered by hand** on its row. If not, only type it into ParishSoft.
+  choose **Entered** on its row. If not, only type it into ParishSoft.
 
 ## Changes in the household {#household}
 

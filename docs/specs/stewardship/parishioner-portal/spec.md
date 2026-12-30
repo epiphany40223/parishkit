@@ -516,11 +516,16 @@ is the same but for these words:
 - after an uncertain submission: "If you just submitted, choose Open form
   again to check the last submission time.";
 - how to go on: "To continue, choose Open form again in the Admin portal.",
-  above a full-width **Return to the Admin portal** button to the Admin
-  portal's Home.
+  above two full-width buttons, as on the
+  [thank-you page](#review-and-submission): **Return to Campaign Family
+  directory**, the primary, where Open form is, then **Return to the Admin
+  portal**, to the Admin portal's Home
+  ([#4332](https://github.com/epiphany40223/parishkit/issues/4332)). A reader who
+  has lost access meanwhile is refused at the directory or signed in again first,
+  as for any Admin page.
 
 Reloading a tab whose Open form session has ended, or pressing Back to it
-after **Return to the Admin portal**, opens `/family/` with no live session,
+after either button, opens `/family/` with no live session,
 which leads to the Family code page as for any ended session
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). This is
 deliberate. The server knows that Staff opened a session only from that
@@ -530,8 +535,8 @@ sign-in in the same browser (another Family's form), or one already purged,
 so the page treats every ended session alike rather than guess. A mark the
 browser kept (a query parameter, a cookie or stored state) is never used: a
 Family sent such a link, or using a browser that kept the mark, would be
-shown Staff's words and a link to the Admin portal. Staff's way back is the
-ended screen's button.
+shown Staff's words and a link to the Admin portal. Staff's ways back are the
+ended screen's buttons.
 
 The tab shows the screen when its own timer runs out, or as soon as
 the server answers one of its requests (a form load, Submit, keepalive,

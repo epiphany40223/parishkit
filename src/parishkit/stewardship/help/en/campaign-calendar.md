@@ -24,7 +24,8 @@ months or weeks. **Every email by date** below lists the same emails. Choose
   also is. While the campaign is set up, delete it on
   [Dates and mail schedules](page:schedule_settings) instead.
 - Choose + on a day of the campaign to add a scheduled email on that date.
-  You come back here once it is added.
+  You come back here once it is added. While the campaign is set up, you come
+  to Dates and mail schedules instead.
 - Use the move button beside an Initial invitation or reminder, or drag it with
   a mouse, to move it to another day of the campaign at the same time of day,
   while that time is still to come. You review the move before anything

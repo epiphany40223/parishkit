@@ -96,6 +96,9 @@ and the reasons for a missing figure. This campaign's quartiles, and a partial
 year's, show On the page only. A figure that could single out fewer than 5
 pledging Families shows Withheld.
 
+After the campaign closes, the PDF and the XLSX say how many Families were
+entered late, but not how much that changed the pledges.
+
 The file downloads on this page, and a line under the buttons explains a delay
 or a refusal.
 

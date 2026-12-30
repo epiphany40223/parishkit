@@ -15,9 +15,11 @@ from parishkit.stewardship.source.source_status import (
     family_status,
     source_status_label,
 )
+from parishkit.stewardship.web.review_worklist import LATE
 
 from . import testing_files
 from .information_worklist import EXPORT_SORTS, SORTING, decision_label
+from .late_answers import is_late
 from .weekly_presentation import DISPOSITIONS
 
 # Rows carry no internal references, in any format (Administrator,
@@ -105,12 +107,15 @@ def changed_to(revision):
     return decision_label(entry) or ""
 
 
-def information_document(payload, parameters, *, parish_name, requested_at, timezone):
+def information_document(
+    payload, parameters, *, parish_name, requested_at, timezone, ends_at=None
+):
     """Localize instants and preserve every submitted/history character verbatim.
 
     The requests are in the page's own order (``information_worklist.SORTING``) by
     the names as the file shows them, not in the capture's, so that the two can be
-    ticked off side by side (#4321).
+    ticked off side by side (#4321). Stage also says that a request is Late: it was
+    submitted at or after ``ends_at``, the campaign's end (#4329).
     """
     zone = ZoneInfo(timezone)
 
@@ -184,6 +189,9 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
     for item in items:
         # Every row of an item repeats its identity, so a sorted or filtered
         # spreadsheet still says which item an earlier workflow belongs to.
+        stage = stage_word(item)
+        if is_late(item["submitted_at"], ends_at):
+            stage = f"{stage}. {LATE}."
         common = (
             item["family_name"] or "",
             # A capture made before migration 0094 has no active flag, and
@@ -196,7 +204,7 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
             str(item["family_duid"]),
             submitted[item["id"]],
             DISPOSITIONS[item["disposition"]],
-            stage_word(item),
+            stage,
             replaced_by(item),
             item["text"],
         )

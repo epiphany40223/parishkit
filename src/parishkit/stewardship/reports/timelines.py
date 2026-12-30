@@ -55,6 +55,8 @@ from parishkit.stewardship.jobs.delivery_metadata import OUTCOMES
 from parishkit.stewardship.jobs.send_history import reminder_numbers
 from parishkit.stewardship.jobs.stuck_mail import SHOWN_STATE_SQL
 from parishkit.stewardship.responses.models import FamilyFormBaseline
+from parishkit.stewardship.web.presentation import number
+from parishkit.stewardship.web.review_worklist import LATE
 from parishkit.stewardship.web.tables import Sorting
 
 from .response_metrics import MODES
@@ -236,6 +238,13 @@ class Email:
         return OUTCOMES.get(self.state, _("Unknown status"))
 
 
+# A submission's line, and the detail of one that Staff entered (#529). The
+# Timeline's file counts those by these words (``timeline_documents``).
+SUBMITTED = _("Submitted a response")
+BY_STAFF = _("Entered by Staff")
+DETAILS = "; "
+
+
 @dataclass(frozen=True)
 class Submitted:
     """One submission and its receipt.
@@ -342,6 +351,24 @@ class Summary:
     def by_staff(self):
         """How many of the submissions Staff entered for the Family (#529)."""
         return sum(1 for submission in self.submissions if submission.by_staff)
+
+    @property
+    def staff_text(self):
+        """How the Submitted line ends (``staff_words``)."""
+        return staff_words(self.by_staff, self.count)
+
+
+def staff_words(by_staff, count):
+    """The end of the Submitted line, on the page and in its file (#4329).
+
+    "Entered by Staff" when Staff entered all ``count`` submissions, how many
+    when only some, nothing when none.
+    """
+    if not by_staff:
+        return ""
+    if by_staff == count:
+        return str(BY_STAFF)
+    return _("%(number)s entered by Staff") % {"number": number(by_staff)}
 
 
 def email_name(purpose, number=None):
@@ -534,9 +561,9 @@ def events(
     for submission in submissions:
         details = []
         if submission.by_staff:
-            details.append(str(_("Entered by Staff")))
+            details.append(str(BY_STAFF))
         if submission.late:
-            details.append(str(_("Late: after the campaign closed")))
+            details.append(str(LATE))
         if submission.no_receipt:
             details.append(str(_("No receipt: no email address")))
         # A response Staff entered through Open form is not the Family's
@@ -544,8 +571,8 @@ def events(
         lines.append(
             Event(
                 submission.at,
-                _("Submitted a response"),
-                "; ".join(details),
+                SUBMITTED,
+                DETAILS.join(details),
                 portal=not submission.by_staff,
             )
         )

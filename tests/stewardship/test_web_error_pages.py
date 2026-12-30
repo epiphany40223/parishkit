@@ -793,7 +793,7 @@ def _assert_no_page(response, *, admin=True):
     assert (
         "Check the address, or use a button below to continue."
         if admin
-        else "Check the address, or go to the sign-in page to continue."
+        else "Check the address, or go to the sign-in page and use your Family code."
     ) in body
     assert "private" not in body
     assert "Check this value." not in body

@@ -6,7 +6,7 @@
 <div class="background-page">
 {% include 'stewardship/components/refusal-notice.html' with message=message %}
 <p>{% translate "Review the latest status before trying again; what you submitted is not shown here." %}</p>
-{% if back %}<p><a href="{{ back }}">{% translate "Return to the previous page" %}</a></p>{% endif %}
+{% if back %}<p><a href="{{ back }}">{% if to_email %}{% translate "Open the email" %}{% else %}{% translate "Return to the previous page" %}{% endif %}</a></p>{% endif %}
 <p><a href="{% url 'admin:deliveries' %}">{% translate "Review sent mail" %}</a></p>
 <p><a href="{% url 'admin:background' %}">{% translate "Review background work" %}</a></p>
 <p><a href="{% url 'admin:login' %}">{% translate "Sign in again" %}</a></p>

@@ -290,8 +290,8 @@ def test_a_refused_change_fails_before_it_is_overdue():
     assert change_waits.OVERDUE_SECONDS >= REFUSED_SECONDS + 2 * 60
 
 
-HELD = "Mail is still paused, and nothing was sent. "
-KEPT = "Nothing was released or cancelled. "
+HELD = "Mail is still paused, and your Confirm sent nothing. "
+KEPT = "Your Confirm released and cancelled nothing. "
 CHANGED = "The numbers changed after the preview"
 ANSWERED = f"{CHANGED}, for example because a Family answered."
 BELOW = " The page says below what has to be done first."

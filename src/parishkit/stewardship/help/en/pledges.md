@@ -29,7 +29,7 @@ Times are in your computer's time zone.
    frequency or the [share methods](help:glossary#share-method).
 
 **Ignore** leaves the Family's pledge in every total. To take out a duplicate,
-**Edit** it to $0 instead, then choose **Entered by hand**: there is nothing to
+**Edit** it to $0 instead, then choose **Entered**: there is nothing to
 type.
 
 The Family's answer stays beside your value.
@@ -46,8 +46,7 @@ again.
 - Undoing **Accept**, **Edit** or **Ignore** sends the pledge back to
   **To review**.
 - Undoing **Entered by hand**, or a pledge shown Entered incorrectly or
-  Confirmed, sends it back to **To enter by hand**, with its decision kept. A
-  pledge ParishSoft already held goes back to **To review** instead.
+  Confirmed, sends it back to **To enter by hand**, with its decision kept.
 
 Undoing a mark or a confirmation needs a note that says why. Any other
 decision takes a note if you like.
@@ -59,10 +58,11 @@ decision takes a note if you like.
    export button below the table. The PDF has a card for each pledge, with the
    pledge to enter at its top. If a list is too long for a PDF, the site
    says so: choose XLSX or CSV, or narrow the filters.
-3. Choose **Entered by hand** on its row.
+3. Choose **Entered** on its row.
 
 A pledge counts only on one of the campaign's pledge funds and with a start
-date inside the [commitment period](help:glossary#commitment-period).
+date inside the [commitment period](help:glossary#commitment-period). The XLSX
+and the PDF give its first and last day.
 
 If a row says “ParishSoft already holds this amount”, check the frequency in
 ParishSoft before you mark it. **Confirmed** means that ParishSoft holds the

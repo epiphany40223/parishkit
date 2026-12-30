@@ -46,6 +46,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import TERMS, Stage
 from parishkit.stewardship.schema_primitives import timezone_names
@@ -75,6 +76,12 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 
 from . import ministry_worklist, testing_files
 from .export_views import SAFE_FAILURES
+from .file_commitment import (
+    COMMITMENT_PERIOD,
+    commitment_period,
+    period_details,
+    with_period,
+)
 from .file_filters import filter_line
 from .information_rendering import render_information
 from .ministries import reads_every_ministry
@@ -182,9 +189,11 @@ PRIVACY = "Sensitive parish information. Share only with authorized recipients."
 # what a leader needs, while Staff and Administrators keep them to audit a
 # file. "Text representation" is the renderers' own note on escaped
 # characters (``information_rendering.FORMAT_NOTE``), which the document's
-# ``format_note`` turns off.
+# ``format_note`` turns off. The commitment period (#4334) is for whoever
+# types into ParishSoft, which a leader doesn't (#1160).
 LEADER_LEAVES_OUT = frozenset(
     {
+        COMMITMENT_PERIOD,
         "Display time zone",
         "Age reference date",
         "Matching results",
@@ -409,6 +418,7 @@ def queue_document(
     roster=False,
     lean=False,
     testing=False,
+    period="",
 ):
     """The file's one detached document: report details and one row a request.
 
@@ -423,7 +433,8 @@ def queue_document(
     ``lean`` is a Ministry leader's
     file, whose report details leave out ``LEADER_LEAVES_OUT`` (#2406).
     ``testing`` says the requests are a Testing rehearsal's, which every
-    file then says (``testing_files``, #3151).
+    file then says (``testing_files``, #3151). ``period`` is the
+    campaign's ``commitment_period``.
     Every value is text, an age or an aware time placed in ``zone``, so the
     CSV, XLSX and PDF writers render the same cells.
     """
@@ -497,6 +508,7 @@ def queue_document(
         ("Report", TITLE),
         ("Parish", parish_name),
         ("Campaign", result["metadata"]["name"]),
+        *period_details(period),
         ("Source as of", instant(result["metadata"]["source_as_of"])),
         ("Requested at", instant(requested_at)),
         ("Display time zone", zone.key),
@@ -565,7 +577,9 @@ def queue_document(
         if roster
         else tuple(line for line in CARD_LINES if line != LAST_DECISION),
         # Under every page's title, so that one page of a pile says it too.
-        frame_details=() if "Filters" in leaves_out else (filtered,),
+        frame_details=()
+        if "Filters" in leaves_out
+        else (with_period(filtered, period),),
     )
 
 
@@ -698,6 +712,16 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         .get()
         .active_configuration.parish
     )
+    # Of the configuration in force in this guarded read, as the rows are. A
+    # leader's file leaves it out, so it isn't read for one.
+    period = ""
+    if roster:
+        campaign = Campaign.objects.select_related("active_configuration").get(
+            pk=campaign_id
+        )
+        period = commitment_period(
+            campaign.active_configuration.values, parish.date_format
+        )
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
     asked = asked_again(result["rows"])
@@ -729,6 +753,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,
         testing=testing_files.is_testing(scope),
+        period=period,
     )
     output = io.BytesIO()
     # The PDF dates itself in the parish's date format, lent explicitly, as
