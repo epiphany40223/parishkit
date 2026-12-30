@@ -7619,7 +7619,9 @@ which asks for the **Words on the button** and then where it goes, with Link's
 choices and refusals.
 
 - **Its words** may be any. A line of help suggests saying where the button
-  goes; nothing checks it. The dialog starts with the words chosen in the text,
+  goes; nothing checks it. The help topic says not to use an address as the
+  words, since a long one can't break in an email's button
+  ([#4304](https://github.com/epiphany40223/parishkit/issues/4304)). The dialog starts with the words chosen in the text,
   and with their address if they are one link. Kept, they move onto the button
   and leave the text; with other words typed in their place, the text stays as
   it was. Over several paragraphs, or with an image among the words,
