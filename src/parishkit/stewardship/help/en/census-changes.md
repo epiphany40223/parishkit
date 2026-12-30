@@ -41,7 +41,7 @@ the filters.
 
 Edit keeps the Family's answer as they gave it, and shows yours beside it as
 the Reviewer's value. If you would type a value another way, such as Mary for
-mary, Jr. for Jr or St. for Street, **Edit** it here first.
+mary or Jr. for Jr, **Edit** it here first.
 
 Undoing an Edit keeps the Reviewer's value on the row, and **Accept** accepts that
 value again. To accept the Family's answer, choose **Edit** and enter it.
