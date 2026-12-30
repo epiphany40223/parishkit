@@ -79,7 +79,8 @@ stage. So find it first:
      incorrectly.
 2. Choose the filled button in the row again, such as Accept or Ignore. If two
    are filled, choose the mark: Entered (for Entered by hand) or Handled.
-3. Choose **Record**. The item goes back one step.
+3. Choose **Record**. The item goes back one step. For an Edit on Census
+   changes, see [what happens to your value](help:census-changes#decide).
 
 To undo several at once, tick them there and choose **Back to review** above the
 table. To find your own, look at the rows: each row names who decided it last, and

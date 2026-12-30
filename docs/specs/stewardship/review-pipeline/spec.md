@@ -138,7 +138,9 @@ shown as **Added by the parish**, and goes through the rest of the pipeline
 like any other item; it may name the item it was added in place of, so the
 history reads "Ignored; Added in its place: …". **Back to review** undoes a
 decision while the item has not started its update, and undoes a terminal
-step after it ([undoing a terminal stage](#undoing-a-terminal-stage)). An
+step after it ([undoing a terminal stage](#undoing-a-terminal-stage)). A
+census change keeps the reviewer's value through it, with
+[one exception](../reports/spec.md#automatic-census-review). An
 Added item behaves exactly like a submitted one: undoing its decision
 returns it to To review, where it stays listed, and staff drop it with
 **Ignore**, which keeps it, marked Added by the parish, as Ignored; choosing

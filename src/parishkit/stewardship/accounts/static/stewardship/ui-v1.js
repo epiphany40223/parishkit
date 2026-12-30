@@ -7391,7 +7391,7 @@
       if (body.dataset.default === undefined) body.dataset.default = body.textContent;
       body.textContent = (chosen.length > 1 && opener.dataset.confirmBodyMany)
         || opener.dataset.confirmBody || body.dataset.default;
-      // Said only while a ticked row still holds a Reviewer's value (#4374).
+      // Said only while a ticked row's Reviewer's value is concerned (#4374).
       const reviewed = opener.dataset.confirmBodyReviewed;
       if (bulk && reviewed && [...form.elements].some((box) =>
         box.matches("input[data-select-row]:checked") && !box.disabled

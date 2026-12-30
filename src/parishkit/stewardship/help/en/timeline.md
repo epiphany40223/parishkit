@@ -70,8 +70,9 @@ and who took it. A Back to review line also gives its note, the reason it was
 sent back, if you may open that list. Lines show no values: the tabs and the
 review pages have them.
 
-Only a pledge Edit's line does: the Reviewer's value and the Family's answer that
-it replaced.
+Only two kinds of line do. A pledge Edit's line has the Reviewer's value and the
+Family's answer that it replaced. A census change's Edit cleared line has the
+Reviewer's value that was removed.
 
 ## See the answers {#answers}
 

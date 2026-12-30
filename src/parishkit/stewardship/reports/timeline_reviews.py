@@ -34,7 +34,9 @@ item's rows in order and words each from the state before and after it
 records the step's own decision, so its word is that decision
 (``state_after``). A line never carries a value (the Member tabs show the
 values), except a pledge Edit's Reviewer's value and the Family's answer it
-replaced (#4374), which only a reader of Pledges sees; and only a Back to
+replaced (#4374), which only a reader of Pledges sees, and the value a census
+change's Edit cleared line removed (#4376), which only a reader of Census
+changes sees; and only a Back to
 review line carries its note, to a reader
 who may open that stream's work page, where the same note is on the item's
 row (``note_visible``, #1893): notes can hold personal detail, so every
@@ -72,7 +74,12 @@ from parishkit.stewardship.pipeline import (
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.household import entity_order
 
-from .census_changes import TURNED_DOWN_ENTERED, WITHDRAWN_ENTERED, field_label
+from .census_changes import (
+    TURNED_DOWN_ENTERED,
+    WITHDRAWN_ENTERED,
+    field_label,
+    field_text,
+)
 from .financial import (
     FREQUENCY_LABELS,
     UNAVAILABLE_SHARE,
@@ -414,6 +421,7 @@ UPDATED = _("Follow-up updated")
 # A reviewer-created item's first step, and a census addition taken back.
 ADDED = DECISION_LABELS[Decision.ADDED]
 WITHDRAWN = _("Withdrawn")
+EDIT_CLEARED = _("Edit cleared")
 # The request lines' words, by ``_HISTORY`` stream (#2023).
 ASKED = {
     "census_asked": _("Asked for a census change"),
@@ -452,7 +460,7 @@ WORDS = frozenset(
         BACK_TO_REVIEW,
         WITHDRAWN,
         _("Edited"),
-        _("Edit cleared"),
+        EDIT_CLEARED,
         UPDATED,
     )
 )
@@ -466,7 +474,7 @@ class State:
     ``IGNORED``; None while none is), ``done`` a finishing mark ("entered"
     or "handled", ``DONE``'s keys; None without one) and ``edit`` a census
     change's Reviewer's value as stored text (None without one). The value
-    is only compared, never shown. ``forced`` is a step's own word when the
+    is shown only by the line that clears it. ``forced`` is a step's own word when the
     states alone cannot tell it (Use the Family's value anyway keeps an
     accepted decision accepted).
     """
@@ -604,7 +612,7 @@ def word(before, after):
     if before.done and not after.done:
         return CLEARED[before.done]
     if after.edit != before.edit:
-        return _("Edited") if after.edit is not None else _("Edit cleared")
+        return _("Edited") if after.edit is not None else EDIT_CLEARED
     return UPDATED
 
 
@@ -856,7 +864,8 @@ def steps(rows, names=None, reader=None):
     rows are replayed from its first state (``first_state``), so each line
     is worded from the state before and after its step. A Back to review
     line's detail ends with its note, when it has one and ``reader`` may
-    read it (``note_visible``); no other line carries one. A pledge line is
+    read it (``note_visible``); no other line carries one. An Edit cleared line
+    names the value it removed to the same reader (#4376). A pledge line is
     listed only for a ``reader`` who may open Pledges (financial detail,
     #2071), as that page requires; a caller that names no reader sees no
     pledge line.
@@ -900,13 +909,20 @@ def steps(rows, names=None, reader=None):
             row["actor"], row.get("actor_user"), row.get("actor_name"), FORMER_USER
         )
         item = item_words(row, names)
+        what = word(before, after)
+        if str(what) == str(EDIT_CLEARED) and note_visible(reader, row):
+            # No page has this value once the change lost it (#4376).
+            value = field_text(row["subject"], json.loads(before.edit))
+            item = str(
+                _("%(item)s; Reviewer's value removed: %(value)s")
+                % {"item": item, "value": value}
+            )
         detail = str(_("%(item)s; by %(who)s") % {"item": item, "who": WHO})
         html = getattr(item, "html", None)
         if html:
             html = mark_safe(
                 str(_("%(item)s; by %(who)s")) % {"item": html, "who": WHO}
             )
-        what = word(before, after)
         if row["stream"] == "census_review" and str(what) == str(UPDATED):
             # A census review always decides, but reconciliation may have
             # reset the decision with no history row (ParishSoft's value
