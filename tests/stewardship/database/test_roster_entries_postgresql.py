@@ -719,6 +719,33 @@ def test_a_change_for_a_member_no_longer_in_parishsoft_stays_listed(
     assert MinistryRosterEntry.objects.filter(request=join, entered=True).exists()
 
 
+def test_a_refused_bulk_undo_leaves_a_gone_members_row_ticked(response_service, google):
+    """Back to review of two entered-by-hand rows, one of whose Member ParishSoft
+    dropped meanwhile: none is recorded, and the notice says to untick that row,
+    since the list still holds it with the same box value, which the page ticks
+    again, while it offers Entered by hand alone (#4299)."""
+    harness, admin, join, leave = resolved(response_service)
+    edit(harness, admin, leave, state="resolved", outcome="leave_confirmed")
+    leave.refresh_from_db()
+    member_gone(harness, "moved")
+    browser, login = signed_in()
+    assert login.status_code == 302
+    boxes = [f"{row.pk}:{row.version}:to_enter_by_hand" for row in (join, leave)]
+    before = MinistryWorkflowRevision.objects.count()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = search(
+            browser, ROUTE, bulk_form(*boxes, bulk="back_to_review")
+        )
+    assert response.status_code == 200
+    assert b"None of the 2 was recorded. " in body
+    assert (
+        b": ParishSoft no longer lists this Member as active in the Family. "
+        b"Untick it if it is still listed, then choose the button again"
+    ) in body
+    assert f'value="{boxes[0]}" form="requests-bulk"'.encode() in body
+    assert MinistryWorkflowRevision.objects.count() == before
+
+
 def test_a_leader_cannot_mark_a_gone_members_change(response_service, google):
     """The roster work of a Member no longer in ParishSoft stays Staff's: a
     Ministry leader's forged Entered by hand on it, single or bulk, is
