@@ -124,7 +124,8 @@ Choose an export button below the table. The file holds the items your
 filters show, in the order of the list. While they show none, the buttons are
 unavailable and say “Nothing to export yet.”
 [Additional information](help:additional-information#download) has one
-difference.
+difference. The [list for typing](help:ministry-requests#typing) holds only the
+requests still to be typed.
 
 Opening a list and each download are
 [recorded](help:questions#recorded).
