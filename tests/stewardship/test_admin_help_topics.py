@@ -1945,6 +1945,47 @@ def test_the_help_says_what_to_do_before_a_bounced_address_is_corrected(every):
     assert "somebody else may have the email. Before you type anything" in call
 
 
+def test_the_help_says_when_to_post_a_letter_and_what_it_must_say(every):
+    """#4383: a letter posted while the site is in Testing costs a Family its
+    answers, and nothing on the site knows who got one."""
+    directory = every["family-directory"]
+    postal = section_words(directory, "postal")
+    # Before anything about the file: print at any time, post later.
+    steps = (
+        "Print the letters at any time, in Testing too",
+        "post them only after an Administrator has confirmed Production",
+        "is deleted",
+        "Only while going live is under way are downloads locked",
+        "Include mailing columns",
+        "A surname alone as the Addressee",
+        "An address abroad",
+    )
+    places = [postal.index(step) for step in steps]
+    assert places == sorted(places)
+    letters = section_words(directory, "letters")
+    for words in (
+        "word processor's own mail merge",
+        "this portal's address without /admin/ and what follows it",
+        "first and last day",
+        "phone number",
+        "this site doesn't record who got a letter",
+        # Printed early, the list can be old by the time they are posted.
+        "take out the Families that are no longer in it",
+        # The refused and the new alike; no filter finds just these.
+        "Write to each Family that is only in the new file",
+    ):
+        assert words in letters, words
+    before = section_words(every["before-the-campaign"], "dates")
+    assert "post it once you have confirmed Production" in before
+    live = section_words(every["before-the-campaign"], "go-live")
+    assert live.index("confirm Production") < live.index("post the letters")
+    phone = section_words(every["phone-calls-and-paper-forms"], "getting-in")
+    assert "or opened the letter, can open the form" in phone
+    assert phone.index("You wrote to a wrong address") < phone.index(
+        "A letter came back unopened"
+    )
+
+
 def test_the_help_says_how_to_type_what_a_refresh_recognises(every):
     """Somebody typing row after row learns there what a refresh compares (#4360)."""
     census = every["census-changes"]

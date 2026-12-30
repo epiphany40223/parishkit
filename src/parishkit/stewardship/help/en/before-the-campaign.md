@@ -96,6 +96,10 @@ reminder goes out after the invitation.
 If you started from last year's file, that page
 [suggests last year's schedules and report emails](help:mail-schedules#last-year).
 
+Families without email get a letter that your office writes. Prepare it now, and post
+it once you have confirmed Production: see
+[Prepare postal mail](help:family-directory#postal).
+
 [Report emails](page:report_emails) go to Administrators, Staff and others
 you choose. Set up the ones you want here too, with
 [New report email](page:report_email_new).
@@ -119,8 +123,8 @@ because most of them lock.
 [Go live](page:go_live) takes four steps: Check, Prepare, Confirm Production
 and Activation. Starting deletes the Testing data for good. Nothing reaches
 Families until you confirm Production. Confirm before the campaign's start date: [Go live](help:go-live#confirm)
-says why. Follow the rest on
-[Production activation](page:production_progress), then read
+says why. Then [post the letters](help:family-directory#letters) to Families without
+email. Follow the rest on [Production activation](page:production_progress), then read
 [On the opening day](help:during-the-campaign#opening-day).
 
 ## Common problems {#problems}

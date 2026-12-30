@@ -70,8 +70,8 @@ filled in with sample data there, use
 **Reset to the default text** fills in the default, asking first if you have
 typed something. Nothing changes until you apply it.
 
-An update can bring better default texts. Your campaign's emails keep the text
-they have, also those you never changed. To get the newer text, choose Reset to
+An update can bring better default texts. Your campaign's pages and emails keep
+the text they have, also those you never changed. To get the newer text, choose Reset to
 the default text there.
 
 To take an email away, choose Delete this email at the end of its page; on a

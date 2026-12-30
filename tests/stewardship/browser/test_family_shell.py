@@ -353,6 +353,27 @@ def test_the_page_action_is_a_comfortable_target(page, component_origin, path):
     assert action.bounding_box()["height"] >= 44
 
 
+def test_where_the_code_is_stays_short_on_a_small_phone(page, component_origin):
+    """#4383: naming the letter too costs no line at 320 px: one under the
+    field, and under Continue no more than the earlier sentence took. That is
+    measured in the same font, since the number of lines depends on it."""
+    open_page(page, component_origin, "/family-login", 320)
+    hint = page.locator("#family-code-help")
+    where = page.locator("main > p.help")
+    visible(where)
+    assert "email or letter" in where.inner_text()
+    lines = """e => Math.round(e.getBoundingClientRect().height
+        / parseFloat(getComputedStyle(e).lineHeight))"""
+    assert hint.evaluate(lines) == 1
+    now = where.evaluate(lines)
+    where.evaluate(
+        "(e, words) => { e.textContent = words; }",
+        "Can't find your code? It's in your invitation email. "
+        "Or use the personal link in that email.",
+    )
+    assert now <= where.evaluate(lines)
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_an_uploaded_image_gets_a_light_plate_in_dark(page, component_origin, scheme):
     """The parish's logo and an image in its content were drawn for light

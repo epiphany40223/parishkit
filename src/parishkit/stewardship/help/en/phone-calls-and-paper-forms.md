@@ -62,14 +62,18 @@ is theirs alone, ask an Administrator.
   every page with them. Don't type the pledge only into ParishSoft: reminders would
   still come, and the totals would miss it.
 - **"You wrote to a wrong address", or "my former husband got it":** first ask
-  whether that person may see the household's details. Whoever got the email can open
-  the form until the campaign ends: a code can't be changed.
+  whether that person may see the household's details. Whoever got the email, or
+  opened the letter, can open the form until the campaign ends: a code can't be
+  changed.
 
   If so, correct the address in ParishSoft, for the reminders, and give the code now: a
   delivered invitation isn't sent again.
 
   If not, change nothing in ParishSoft or on the form yet, and ask the caller not to
   either. See [a new Family record](help:phone-calls-and-paper-forms#new-record).
+- **A letter came back unopened:** phone the Family for its address, and correct it in
+  ParishSoft. After the next refresh,
+  [print that letter again](help:family-directory#postal). The code hasn't changed.
 - **"I have no email":** give the code and this portal's address without
   `/admin/` and what follows it. They type the code there.
 - **"Is this email really from you?":** yes, if the Family's Timeline shows it.

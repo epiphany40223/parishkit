@@ -278,7 +278,8 @@ def test_family_emails_greet_the_heads_by_the_current_placeholder_name(slot):
 @pytest.mark.parametrize(
     "slot,now,before,shown",
     [
-        # "the parish office", not "the <parish name> parish office".
+        # "the parish office", not "the <parish name> parish office". What it
+        # draws is the text before #4383 (REDRAWN_AS), not today's.
         (
             "access_denied",
             "contact the parish office at",
@@ -300,7 +301,7 @@ def test_sign_in_and_denial_defaults_redraw_their_untouched_earlier_text(
 ):
     """The sign-in and access-denied defaults changed in #3089. A copy saved
     untouched from the earlier default still counts as default and, as the
-    Ministry text does (#2998), is drawn as today's default, on the Family
+    Ministry text does (#2998), is drawn as the default that replaced it, on the Family
     pages (render_pages) and in Admin samples; an edited copy keeps its
     words, and the stored copy is never rewritten."""
     from types import SimpleNamespace
@@ -319,13 +320,18 @@ def test_sign_in_and_denial_defaults_redraw_their_untouched_earlier_text(
     from parishkit.stewardship.responses import page_content
 
     assert now in PAGES[slot] and before not in PAGES[slot]
-    (data,) = retired_data("page", slot)
+    data, *later = retired_data("page", slot)
     assert before in data["html"]
     form = _DefaultForm(data, kind="page", slot=slot)
     assert form.is_valid()
     owner = str(uuid4())
     old = form.values(campaign_id=owner, slot=slot)
     current = default_values("page", slot, campaign_id=owner)
+    if later:
+        (replaced,) = later
+        form = _DefaultForm(replaced, kind="page", slot=slot)
+        assert form.is_valid()
+        current = form.values(campaign_id=owner, slot=slot)
     edited = old | {"html": old["html"].replace("<p>", "<p>Please. ", 1)}
     assert matches_default(old) and not matches_default(edited)
     assert drawn_values(old) == current
@@ -349,6 +355,71 @@ def test_sign_in_and_denial_defaults_redraw_their_untouched_earlier_text(
     assert "Please." in kept and shown in kept
     sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
     assert now in sample["html"] and shown not in sample["html"]
+
+
+@pytest.mark.parametrize(
+    "slot,digest,shown",
+    [
+        (
+            "pre_start",
+            "9fb0629ca300e0256c9c01456a80a477e19e0ba848f5b7515a2e0af345d8a453",
+            "Your household will receive an email invitation",
+        ),
+        (
+            "access_denied",
+            "a81163ec37eb83c09247d649c254b44e8691792cd8ff240477784de3a96bdf97",
+            "exactly as it appears in your invitation email, or use",
+        ),
+    ],
+)
+def test_a_running_site_keeps_its_texts_that_name_only_an_email(
+    monkeypatch, slot, digest, shown
+):
+    """#4383: a Family without email gets a letter, so today's defaults don't
+    promise an email. A copy saved from the earlier default keeps its words, on
+    the Family pages (render_pages) and in Admin samples, and still reads as
+    Default text, though the access-denied slot is redrawn."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import hosted_file_content, hosted_files
+    from parishkit.stewardship.accounts.content_defaults import (
+        drawn_values,
+        retired_data,
+    )
+    from parishkit.stewardship.accounts.content_forms import (
+        _DefaultForm,
+        default_values,
+        matches_default,
+    )
+    from parishkit.stewardship.responses import page_content
+
+    # Frozen: exactly the text shipped before #4383.
+    data = retired_data("page", slot)[-1]
+    assert hashlib.sha256(data["html"].encode()).hexdigest() == digest
+    form = _DefaultForm(data, kind="page", slot=slot)
+    assert form.is_valid()
+    owner = str(uuid4())
+    old = form.values(campaign_id=owner, slot=slot)
+    current = default_values("page", slot, campaign_id=owner)
+    assert matches_default(old) and old != current
+    assert drawn_values(old) == old and drawn_values(current) == current
+    assert shown not in current["html"] and "invitation" in current["html"]
+
+    rows = [SimpleNamespace(slot=slot, html=old["html"], text=old["text"])]
+    fake = SimpleNamespace(objects=SimpleNamespace(filter=lambda *a, **k: rows))
+    monkeypatch.setattr(page_content, "ContentVersion", fake)
+    monkeypatch.setattr(hosted_file_content, "links_for", lambda *a, **k: {})
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "")
+    family = SimpleNamespace(record_id=owner, values={"content_versions": {}})
+    fill = {
+        "parish_name": "Sample Parish",
+        "parish_phone": "555-0100",
+        "parish_email": "office@example.org",
+        "campaign_year": "2055",
+        "campaign_start": "January 5, 2055",
+    }
+    assert shown in page_content.render_pages(1, family, {slot}, fill)[slot]
+    assert shown in sample_render(old, parish=PARISH, campaign=CAMPAIGN)["html"]
 
 
 def test_welcome_and_financial_defaults_are_short_and_repeat_nothing():
@@ -632,7 +703,7 @@ def test_content_saved_from_a_retired_default_still_matches_the_default():
         old_ministry = ministry_form.values(campaign_id=owner, slot="ministry")
         assert old_ministry != default_values("page", "ministry", campaign_id=owner)
         assert matches_default(old_ministry)
-    assert retired_data("page", "pre_start") == []
+    assert retired_data("page", "post_end") == []
 
 
 def _old_ministry(owner, index=0):
