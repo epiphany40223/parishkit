@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from openpyxl import load_workbook
 
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.reports import (
     limitation_worklist,
     limitations,
@@ -52,6 +53,8 @@ MEMBER_HEADINGS = [
     "Cannot participate in Ministries",
     "Submitted",
     "Stage",
+    "Last decision",
+    "Last decision at",
     "Note",
 ]
 FAMILY_HEADINGS = [
@@ -61,6 +64,8 @@ FAMILY_HEADINGS = [
     "Limitation",
     "Submitted",
     "Stage",
+    "Last decision",
+    "Last decision at",
     "Note",
 ]
 # The writers read ``zone.key``, so tests pass a ZoneInfo, as the view does.
@@ -164,7 +169,8 @@ def test_downloads_match_the_page_columns():
         csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
     )
     assert rows[0] == MEMBER_HEADINGS
-    member = ["Alex Example", "3", "Example", "", "10", "Yes", WHEN, "To review", ""]
+    member = ["Alex Example", "3", "Example", "", "10", "Yes", WHEN, "To review"]
+    member += ["", "", ""]
     assert rows[1] == member
     assert rows[2] == ["New Example (proposed)", "", *member[2:]]
     rows.pop(2)
@@ -176,7 +182,9 @@ def test_downloads_match_the_page_columns():
         "10",
         "Cannot attend Mass or prayer services",
         WHEN,
-        "To handle",
+        "To handle. Accepted.",
+        "staff@example.org",
+        WHEN,
         "",
     ]
     book = workbook(shaped)
@@ -198,8 +206,8 @@ def test_every_file_has_the_notes_that_the_page_shows(monkeypatch):
     rows = list(csv.reader(io.StringIO(text)))
     assert (rows[1][-1], rows[4][-1]) == ("", "'" + shown["family"])
     book = workbook(shaped)
-    assert book["Members"]["I2"].value in (None, "")
-    note = book["Families"]["G2"]
+    assert book["Members"]["K2"].value in (None, "")
+    note = book["Families"]["I2"]
     assert note.data_type == "s" and note.value == shown["family"]
     assert note.alignment.wrap_text
     _, drawn, _ = captured_pdf(monkeypatch, shaped)
@@ -207,6 +215,47 @@ def test_every_file_has_the_notes_that_the_page_shows(monkeypatch):
     pages = pdf_design.table_pages(table, families, frame)
     lines = [line for page in pages for _, cells in page for line in cells[-1]]
     assert " ".join(lines).split() == shown["family"].split()
+
+
+def test_the_files_say_who_decided_and_that_an_answer_is_an_earlier_one():
+    """Last decision and Last decision at while the decision holds, and the
+    page's words under the stage of an earlier response's answer (#4322)."""
+    raw = result()
+    raw["members"][0] |= {"earlier": True, "decision": "ignored"}
+    raw["members"][0] |= {"decided_by": "past@example.org", "decided_at": WHEN}
+    shaped = shape_result(raw)
+    # Pledges' answers carry an actor, whose files give the address.
+    actor = Actor(label="Pat Staff", email="pat@example.org")
+    shaped["contributions"] = [
+        shaped["families"][0] | {"kind": "cannot_give", "decided_by": actor}
+    ]
+    ((member,), (attend, give)) = limitations.export_tables(shaped, UTC)
+    assert member[7:] == ("To review. From an earlier response.", "", "", "")
+    assert attend[5:] == ("To handle. Accepted.", "staff@example.org", WHEN, "")
+    assert give[6:8] == ("pat@example.org", WHEN)
+    # Both lines, in the page's order.
+    shaped["families"][0]["earlier"] = True
+    _, (both, _) = limitations.export_tables(shaped, UTC)
+    assert both[5] == "To handle. Accepted. From an earlier response."
+    # The page's row says the same.
+    (shown,) = worklist_rows([shaped["members"][0] | {"id": "m"}])
+    assert shown["stage_note"] == limitations.EARLIER
+    assert (shown["decided_by"], shown["decided_at"]) == ("", None)
+    sheet = workbook(shaped)["Families"]
+    assert sheet["H2"].is_date and sheet["H2"].value == datetime(2026, 10, 5, 14)
+
+
+def test_the_files_say_which_answers_are_late():
+    """In the Stage of both tables, after the page's own words (#4329)."""
+    shaped = shape_result(result())
+    ((plain,), (accepted,)) = limitations.export_tables(shaped, UTC)
+    for row in shaped["members"] + shaped["families"]:
+        row["late"] = True
+    ((member,), (family,)) = limitations.export_tables(shaped, UTC)
+    assert member[7] == "To review. Late: after the campaign closed."
+    assert family[5] == "To handle. Accepted. Late: after the campaign closed."
+    assert (plain[7], accepted[5]) == ("To review", "To handle. Accepted.")
+    assert member[:7] == plain[:7] and family[:5] == accepted[:5]
 
 
 def test_pdf_prints_both_tables_with_the_csv_columns_and_rows(monkeypatch):
@@ -568,7 +617,7 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
         "Cannot attend Mass or prayer services",
         "Cannot contribute financially",
     ]
-    assert rows[5][-2:] == ["To enter by hand", ""]
+    assert rows[5][-4:] == ["To enter by hand", "", "", ""]
     book = workbook(shaped)
     assert [cell.value for cell in book["Families"]["D"]][1:] == [
         "Cannot attend Mass or prayer services",

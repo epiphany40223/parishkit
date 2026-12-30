@@ -405,3 +405,91 @@ def test_the_invitation_never_grows_wider_than_the_phone(page, browser_engine, t
     page.set_content(html)
     assert site in page.locator("body").inner_text()
     assert fits(page)
+    page.set_content(as_gmail(html))
+    assert site in page.locator("body").inner_text()
+    assert fits(page)
+
+
+def without_wrap(html):
+    """An email in a program that ignores ``overflow-wrap`` (#4304).
+
+    The style block goes too, as in Gmail's app for an account of another
+    provider: the card's sides are then 32 pixels and not 16, the harder case.
+    """
+    html = re.sub(r"<style>.*?</style>|<!--.*?-->", "", html, flags=re.S)
+    assert html.count("overflow-wrap:anywhere;")
+    return html.replace("overflow-wrap:anywhere;", "")
+
+
+def as_gmail(html):
+    """An email as Gmail draws it: by "Can I email" it also gives everything
+    ``word-wrap``, which breaks a long word but makes no table narrower."""
+    return without_wrap(html).replace(
+        "</head>", "<style>*{word-wrap:break-word}</style></head>"
+    )
+
+
+@pytest.mark.parametrize("times", [1, 2])
+@pytest.mark.parametrize("width", [320, 390, 700])
+@pytest.mark.parametrize("program", [as_gmail, without_wrap])
+def test_every_part_of_a_parish_text_fits_without_overflow_wrap(
+    page, browser_engine, times, width, program
+):
+    """The banner, pictures with and without a width, a list, a quotation, a
+    heading and a paragraph of one long address stay inside the window; the
+    button is whole and the code on one line."""
+    from parishkit.stewardship.mail_layout import email_document
+    from parishkit.stewardship.web.content import email_banner, sanitize_html
+
+    site = "https://stewardship.parish.example"
+    long = f"{site}/ministries/{'frequently-asked-questions-' * 3}about.html"
+    picture = f'<img src="{site}/files/{"f" * 43}" alt="Picnic"'
+    text = (
+        f'<p><strong><a href="{site}/">Begin your household’s renewal</a></strong></p>'
+        "<p>Your code: <strong>QHWMVNKX</strong></p>"
+        f'<p>{picture}></p><p>{picture} width="534"></p><p>{picture} width="96"></p>'
+        f'<h2>{long}</h2><p><a href="{long}">{long}</a></p><ul><li>{long}</li></ul>'
+        f"<blockquote>{long}</blockquote>"
+    )
+    banner = {"url": f"{site}/branding/a.png", "width": 1600, "height": 400}
+    html = email_document(
+        email_banner(banner, "Our campaign") + sanitize_html(text, origin=site),
+        family=True,
+    )
+    html = re.sub(
+        r"(font-size|line-height):(\d+)px",
+        lambda match: f"{match[1]}:{int(match[2]) * times}px",
+        program(html),
+    )
+    drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400"/>'
+    page.route(
+        f"{site}/**",
+        lambda route: route.fulfill(body=drawing, content_type="image/svg+xml"),
+    )
+    page.set_viewport_size({"width": width, "height": 844})
+    page.set_content(html, wait_until="load")
+    found = page.evaluate(
+        """() => { const card = document.querySelector(".pk-card");
+          const inside = card.getBoundingClientRect(), side = 32;
+          const code = document.createRange();
+          code.selectNodeContents([...document.querySelectorAll("strong")].at(-1));
+          return {pictures: [...document.images].map((e) => [e.naturalWidth,
+              Math.round(e.getBoundingClientRect().width)]),
+            room: Math.round(inside.width - 2 * side),
+            out: [...card.querySelectorAll("*")].filter((e) =>
+              e.getBoundingClientRect().right > inside.right)
+              .map((e) => e.outerHTML.slice(0, 60)),
+            code: code.toString(), lines: code.getClientRects().length}; }"""
+    )
+    assert fits(page)
+    assert not found["out"]
+    assert found["code"] == "QHWMVNKX" and found["lines"] == 1
+    assert all(natural == 1600 for natural, _ in found["pictures"])
+    room = found["room"]
+    # The card's border is one pixel on each side.
+    for drawn, wanted in zip(
+        (shown for _, shown in found["pictures"]),
+        (min(room, 600), room, min(room, 534), 96),
+        strict=True,
+    ):
+        assert abs(drawn - wanted) <= 2

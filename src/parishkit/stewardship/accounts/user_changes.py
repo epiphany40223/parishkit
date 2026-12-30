@@ -28,6 +28,7 @@ the early, readable refusal, not the only one.
 """
 
 import json
+import unicodedata
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -189,6 +190,19 @@ def saved_users(records):
 def administrator_ids(users):
     """The IDs of the users who are Administrators."""
     return {key for key, values in users.items() if values["role"] == "administrator"}
+
+
+def without_invisible(value):
+    """A typed or pasted address without invisible format characters (#4330).
+
+    A zero-width space copied from a web page would otherwise be kept, and
+    nobody could sign in with that address or see why. Unicode category Cf,
+    as users-v2.js takes out. Only addresses typed or pasted use it (New
+    user's Email field and Setup's lists of users, #4335): addresses chosen
+    from a list must match what is stored, so ``clean_email`` leaves them as
+    they are.
+    """
+    return "".join(char for char in value if unicodedata.category(char) != "Cf")
 
 
 def clean_email(value, index=0):

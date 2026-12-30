@@ -274,10 +274,10 @@ def test_the_last_week_costs_home_no_query(response_service):
 def test_campaign_families_with_a_response_leave_out_a_family_that_left(
     response_service,
 ):
-    """Home's "Campaign Families responded" tile (#1673) counts only
-    campaign Families: a Family that left the campaign (no longer eligible,
-    and here inactive too) keeps its response in the all-Families count but
-    leaves this one."""
+    """Home's "Campaign Families responded" tile (#1673) and its 24-hour tile
+    (#4311) count only campaign Families: a Family that left the campaign (no
+    longer eligible, and here inactive too) keeps its response in the
+    all-Families count but leaves both."""
     from django.db.models import F
 
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
@@ -292,20 +292,24 @@ def test_campaign_families_with_a_response_leave_out_a_family_that_left(
     answered = rows.filter(portal_eligible=True, first_live_submission_id__isnull=False)
     before = answered.count()
     assert before >= 1
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        home = summary(principal, configuration, database_now())
+    # Every answer is from the past 24 hours, so the one that leaves counted.
+    assert home["families"]["recent"] == before
     rows.filter(pk=answered.values("pk")[:1]).update(
         active=False, portal_eligible=False, version=F("version") + 1
     )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         home = summary(principal, configuration, database_now())
     families = home["families"]
-    assert families["eligible_responded"] == before - 1
+    assert families["eligible_responded"] == families["recent"] == before - 1
     # The Family that left keeps its response.
     assert (
         rows.filter(first_live_submission_id__isnull=False).count()
         == families["eligible_responded"] + 1
     )
-    tile = next(t for t in home["family_tiles"] if t.key == "responded")
-    assert tile.text == str(before - 1)
+    shown = {tile.key: tile.text for tile in home["family_tiles"]}
+    assert shown["responded"] == shown["recent"] == str(before - 1)
 
 
 def test_home_and_go_live_count_the_rules_families_as_the_dashboard_does(

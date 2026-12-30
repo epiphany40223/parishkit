@@ -121,6 +121,8 @@ def test_daily_digest_keeps_exact_values_and_accessible_inline_chart():
     assert (
         'alt="Daily participation chart, October 31, 2026 to November 2, 2026.' in html
     )
+    # It promises no table: a report may have none, or the last days only (#4329).
+    assert "Exact values follow" not in html
     with Image.open(BytesIO(result.chart.data)) as image:
         assert image.format == "PNG" and image.size == (1440, 840)
         image.verify()

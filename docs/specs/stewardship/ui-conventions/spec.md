@@ -522,8 +522,9 @@ changed after you opened it." What comes next depends on where it shows:
   Reload would send the same refused form again, it adds "Open the page
   again, then try again." with a **Return to the previous page** link to the
   form's page, when the browser sent a same-origin referrer (on the
-  delivery pages, always). The page is titled **This page is
-  out of date**, never "Check your entries".
+  delivery pages, always; for a form about one email the link is
+  [Open the email](../admin-portal/spec.md#resolution-questions)). The page is
+  titled **This page is out of date**, never "Check your entries".
 
 An in-place control or dialog whose refusal has no explanation of its own
 names what its status means (#1400): a bare 400 says the page sent something
@@ -548,8 +549,9 @@ card with the same words, status 404 and no redirect
 ([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). Scanners ask
 for many such addresses, so the page reads no database, parish setting or
 session, and its header is neutral. Static assets, images, hosted files, health
-probes, `/admin` without its slash and every script's request keep the plain
-not-found response.
+probes and every script's request keep the plain not-found response. `/admin`
+without its slash redirects to Home, like
+[every Admin page](../admin-portal/spec.md#url-scheme).
 
 Dragging is only a pointer convenience. Every drag has a single-pointer,
 keyboard-operable equivalent that does the same thing, such as a **Move…**
@@ -2242,8 +2244,11 @@ and continue waits, with the same words as its reason, while any field is
 invalid. Each rule has accepted and refused examples in one shared table
 (`tests/stewardship/fixtures/field_rule_cases.json`), run through the
 server's form field and through every browser engine. A textarea, which has
-no `pattern`, carries its rule as `data-pattern` (one address per line). An
-email address or a URL is a text box that asks phones for that keyboard
+no `pattern`, carries its rule as `data-pattern` (one address per line).
+A list whose server field first takes invisible format characters (Unicode Cf) out, as Setup's lists of
+users do (#4335), also carries `data-strip-invisible`, so the page reads
+the value without them before it applies the pattern. An email address or
+a URL is a text box that asks phones for that keyboard
 (`inputmode`), not `type="email"` or `type="url"`: the browser's own check of
 those types admits values the server refuses (`a@b`) and refuses some it
 admits (a quoted user name, a padded value), so the rule is the one check
@@ -4119,9 +4124,10 @@ registry and the rendered pages.
    portal, so their button says "Return to the Admin portal"
    ([#3096](https://github.com/epiphany40223/parishkit/issues/3096),
    [#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The
-   thank-you page also has "Return to Campaign Family directory", which
-   everybody who may use Open form can open
-   ([#4046](https://github.com/epiphany40223/parishkit/issues/4046)).
+   thank-you page and the page of an ended session also have "Return to Campaign
+   Family directory", which everybody who may use Open form can open
+   ([#4046](https://github.com/epiphany40223/parishkit/issues/4046),
+   [#4332](https://github.com/epiphany40223/parishkit/issues/4332)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
@@ -4980,7 +4986,22 @@ The portals and the emails share one visual style
   screen, such as the sign-in address in a mail program that enlarges its
   text, breaks rather than widening the email
   ([#4199](https://github.com/epiphany40223/parishkit/issues/4199)):
-  in paragraphs and lists only, so no report's table breaks a word. Content, links and codes never
+  in paragraphs and lists only, so no report's table breaks a word. By
+  [Can I email](https://www.caniemail.com/features/css-overflow-wrap/), Gmail,
+  Outlook.com, Outlook's phone apps and Yahoo ignore that rule
+  (`overflow-wrap`). So Family mail's card is also a table of fixed columns, as
+  wide as the window up to 600 pixels, and everything in it has the older
+  `word-wrap: break-word`
+  ([#4304](https://github.com/epiphany40223/parishkit/issues/4304)).
+  [By the same source](https://www.caniemail.com/features/css-word-wrap/),
+  Gmail on the web and on Android sets that by itself, and Outlook.com,
+  Outlook for iPhone, Yahoo on the web and Apple Mail know it. Outlook for
+  Android doesn't, so there such a word can still make the email too wide;
+  Gmail for iPhone and Yahoo's apps are not listed. In every program a button
+  can still be too wide if its words hold one very long word, such as an
+  address. Outlook for Windows gets the card without these rules, inside its
+  own table of 600 pixels, and Admin mail never has them, since a report's
+  columns need the width of their words. Content, links and codes never
   change for styling, and the plain-text alternative is unaffected. Every
   sender says whether it sends Family mail; there is no default. A change
   to Family mail's look ships after a Testing send to real mail programs,
@@ -7096,9 +7117,9 @@ same name), then the table's finer parts, ending with the row's own unique
 id (compared as a number when it is one). Rows with the same names therefore always come out in the same order,
 on every page and refresh of the same view. A worklist's download lists the
 table's rows, every page of them, in the table's order, a sort the reader chose included, so that Staff can work
-through the file beside the page ([#4033](https://github.com/epiphany40223/parishkit/issues/4033)); Additional information's
-queued file takes the same sort in SQL, whose name order does not drop accents,
-and which lists a row with no name first when the names go Z to A. Per stream:
+through the file beside the page ([#4033](https://github.com/epiphany40223/parishkit/issues/4033)). Additional information's
+queued file is put in that order when it is drawn
+([#4321](https://github.com/epiphany40223/parishkit/issues/4321)). Per stream:
 
 | Table | Default order |
 | --- | --- |

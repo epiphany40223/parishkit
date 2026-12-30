@@ -29,6 +29,7 @@ from .information_rendering import information_xlsx
 # column's width, is what it was before that column.
 # The response columns (#933) are only in the file when the page shows them;
 # a compact time ("Sep 30, 2026 12:04 PM") wraps onto two lines at its weight.
+# Phone numbers grew with Entered by Staff (#4326), to keep its share.
 COLUMN_WEIGHTS = {
     "Family": 14,
     "ParishSoft status": 8,
@@ -42,8 +43,9 @@ COLUMN_WEIGHTS = {
     "Got past the first step": 10,
     "First submitted": 10,
     "Last submitted": 10,
+    "Entered by Staff": 7,
     "Family code": 8,
-    "Phone numbers": 31,
+    "Phone numbers": 35,
     "Family head emails": 26,
 }
 # List cells whose entries ("; "-separated) each start a new line in the PDF.
@@ -128,7 +130,7 @@ def address_blocks(document):
 def directory_frame(document):
     """The shared page frame with the directory's counts and filters, and, on
     the postal file, which address it holds."""
-    from .pdf_design import PdfFrame
+    from .pdf_design import PdfFrame, escape_note
 
     details = dict(document.metadata)
     counts = f"{details['Families in this file']} Families in this file"
@@ -147,6 +149,13 @@ def directory_frame(document):
     for key in (HEAD_EMAILS_DETAIL, COUNTED_DETAIL):
         if key in details:
             lines.append(f"{key} {dates.display_text(details[key])}")
+    # An address card leaves out some of its row's columns.
+    printed = (
+        [[text for text, _ in block] for block in address_blocks(document)]
+        if document.postal
+        else document.rows
+    )
+    lines.extend(escape_note(details.values(), *printed))
     return PdfFrame.for_document(document, details=lines, stamp_key="Captured at")
 
 

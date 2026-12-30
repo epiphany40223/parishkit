@@ -50,6 +50,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import TERMS, Stage
 from parishkit.stewardship.schema_primitives import timezone_names
@@ -77,8 +78,14 @@ from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 from parishkit.stewardship.workflows.models import MinistryRequest
 
-from . import testing_files
+from . import ministry_worklist, testing_files
 from .export_views import SAFE_FAILURES
+from .file_commitment import (
+    COMMITMENT_PERIOD,
+    commitment_period,
+    period_details,
+    with_period,
+)
 from .file_filters import filter_line
 from .information_rendering import render_information
 from .ministries import reads_every_ministry
@@ -116,6 +123,8 @@ FORMATS = {
     "typing": "application/pdf",
 }
 TITLE = "Ministry follow-up requests"
+# Named as in the Pledges files.
+LAST_DECISION = ("Last decision", "Last decision at")
 # The queue's columns in its order (Member, Member DUID, Ministry, Request,
 # Status, Last contact), with Status split into Status and Outcome as the
 # page's one cell shows them, then each request's contact details from its
@@ -131,6 +140,8 @@ TITLE = "Ministry follow-up requests"
 # #4244): once the site is gone, no other file has them.
 # Ministry to enter stands before Ministry, the Family's own wish, which an Edit
 # leaves as it was: whoever types from a file must not enter that one (#4277).
+# Who decided last, and when (``LAST_DECISION``, #4322), stand among the columns that
+# a volunteer's copy leaves out, from Last contact on. A leader's file has neither.
 HEADINGS = (
     "Member",
     "Member DUID",
@@ -147,6 +158,7 @@ HEADINGS = (
     "Entered by",
     "Entered at",
     "Last contact",
+    *LAST_DECISION,
     "Notes",
     "Email",
     "Phones",
@@ -164,6 +176,7 @@ CARD_LINES = (
     ("Family", "Family DUID", "Current Ministry role", "ParishSoft status"),
     ("Ministry", "Reviewer's value", "Last contact"),
     ("Stage", "Decision"),
+    LAST_DECISION,
     ("Entered by", "Entered at"),
     ("Replaced by a later response", "Notes"),
     ("Email", "Phones", "Known primary Family address", "Gender", "Age"),
@@ -184,9 +197,11 @@ PRIVACY = "Sensitive parish information. Share only with authorized recipients."
 # what a leader needs, while Staff and Administrators keep them to audit a
 # file. "Text representation" is the renderers' own note on escaped
 # characters (``information_rendering.FORMAT_NOTE``), which the document's
-# ``format_note`` turns off.
+# ``format_note`` turns off. The commitment period (#4334) is for whoever
+# types into ParishSoft, which a leader doesn't (#1160).
 LEADER_LEAVES_OUT = frozenset(
     {
+        COMMITMENT_PERIOD,
         "Display time zone",
         "Age reference date",
         "Matching results",
@@ -394,22 +409,27 @@ def queue_document(
     zone,
     notes=None,
     states=None,
+    decisions=None,
     roster=False,
     lean=False,
     testing=False,
+    period="",
 ):
     """The file's one detached document: report details and one row a request.
 
     ``result`` is the queue's whole filtered selection (``followup_page``),
     ``contacts`` the details by request id (``request_contacts``),
     ``notes`` the Notes cells by request id (``notes_cell``), ``states`` the
-    lines beside each Stage by request id (``state_lines``) and
+    lines beside each Stage by request id (``state_lines``),
+    ``decisions`` the last decisions by request id (``last_decisions``) and
     ``zone`` the chosen display ``ZoneInfo``. ``roster`` fills the
     roster-entry columns (Staff and Administrators; the rows then carry
-    their Family keys, ``family_keys``). ``lean`` is a Ministry leader's
+    their Family keys, ``family_keys``) and adds ``LAST_DECISION``'s.
+    ``lean`` is a Ministry leader's
     file, whose report details leave out ``LEADER_LEAVES_OUT`` (#2406).
     ``testing`` says the requests are a Testing rehearsal's, which every
-    file then says (``testing_files``, #3151).
+    file then says (``testing_files``, #3151). ``period`` is the
+    campaign's ``commitment_period``.
     Every value is text, an age or an aware time placed in ``zone``, so the
     CSV, XLSX and PDF writers render the same cells.
     """
@@ -417,6 +437,13 @@ def queue_document(
     def instant(value):
         """An aware time in the display zone, or blank."""
         return value.astimezone(zone) if value else ""
+
+    def decided(row):
+        """The ``LAST_DECISION`` cells, which a leader's file doesn't have."""
+        if not roster:
+            return ()
+        by, at, _note = (decisions or {}).get(str(row["id"]), ("", None, ""))
+        return actor_text(by), instant(at)
 
     rows = result["rows"]
     new_members = new_member_labels(
@@ -463,6 +490,7 @@ def queue_document(
                 else "",
                 instant(row["roster_at"]) if entered else "",
                 instant(row["last_contact_at"]) or NO_CONTACT,
+                *decided(row),
                 (notes or {}).get(row["id"], ""),
             )
             + _contact_values(details, row["action"])
@@ -475,6 +503,7 @@ def queue_document(
         ("Report", TITLE),
         ("Parish", parish_name),
         ("Campaign", result["metadata"]["name"]),
+        *period_details(period),
         ("Source as of", instant(result["metadata"]["source_as_of"])),
         ("Requested at", instant(requested_at)),
         ("Display time zone", zone.key),
@@ -532,14 +561,20 @@ def queue_document(
         tuple(lines),
         len(lines),
         requested_at,
-        HEADINGS,
+        HEADINGS
+        if roster
+        else tuple(name for name in HEADINGS if name not in LAST_DECISION),
         TITLE,
         sheet_name="Ministry requests",
         format_note=FORMAT_LABEL not in leaves_out,
         header_rows=testing_files.details(testing),
-        card_lines=CARD_LINES,
+        card_lines=CARD_LINES
+        if roster
+        else tuple(line for line in CARD_LINES if line != LAST_DECISION),
         # Under every page's title, so that one page of a pile says it too.
-        frame_details=() if "Filters" in leaves_out else (filtered,),
+        frame_details=()
+        if "Filters" in leaves_out
+        else (with_period(filtered, period),),
     )
 
 
@@ -654,6 +689,11 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
     # queue (#1217, Administrator, 2026-10-13).
     if isinstance(query, WorklistQuery):
         result = read_rows(campaign_id, query, principal, **scoped(scope))
+        if not is_leader(principal):
+            # From every stage, as on the page: the one added is at another (#4322).
+            added = ministry_worklist.replacements(result["rows"])
+            for row in result["rows"]:
+                row["replaced_by"] = added.get(str(row["id"]))
         result["rows"] = chosen(result["rows"], query.stage)
     else:
         result = place(
@@ -712,6 +752,16 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
                 privacy=PRIVACY,
                 testing=testing,
             )
+    # Of the configuration in force in this guarded read, as the rows are. A
+    # leader's file leaves it out, so it isn't read for one.
+    period = ""
+    if roster:
+        campaign = Campaign.objects.select_related("active_configuration").get(
+            pk=campaign_id
+        )
+        period = commitment_period(
+            campaign.active_configuration.values, parish.date_format
+        )
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
     with dates.using(parish.date_format):
@@ -730,10 +780,14 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         zone=zone,
         notes=notes,
         states=states,
+        decisions=ministry_worklist.last_decisions(result["rows"], leader=False)
+        if roster
+        else None,
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,
         testing=testing,
+        period=period,
     )
     output = io.BytesIO()
     # The PDF dates itself in the parish's date format, lent explicitly, as

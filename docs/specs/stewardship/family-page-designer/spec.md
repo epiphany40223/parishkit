@@ -273,8 +273,10 @@ is placed as a [form part](#form-parts-in-the-text). The list is a panel of the
   [list of answers](#reports-and-downloads) say "Not ticked".
 - **On the page,** questions that follow each other share one panel. Under a short
   answer the form says how much is left ("Characters left: 500"), in the room where
-  its message shows. An optional Choose one gets **Clear my answer** once it has an
-  answer, in room kept for it.
+  its message shows. A browser cuts a longer pasted text without a word, so a full
+  box says there "Characters left: 0. Anything longer isn't kept.", in room kept for
+  it. An optional Choose one gets **Clear my answer** once it has an answer, in room
+  kept for it.
 - **Review shows each question** with its answer, or "No answer", in its page's
   section, after what else that section holds, under "Questions from the parish" and
   with an Edit of their own. Welcome, Closing and own pages get a section, named as

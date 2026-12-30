@@ -200,6 +200,37 @@ def test_the_body_stays_between_the_header_and_the_footer(count):
     assert_inside(frame, recorder.extents)
 
 
+@pytest.mark.parametrize("before", [0, 1, 25])
+def test_a_line_taller_than_a_page_goes_on_over_pages(monkeypatch, before):
+    """A long note once ran over the footer and off the paper (#4340)."""
+    words = [f"word{number}" for number in range(1500)]
+    lines = [
+        {"at": START.isoformat(), "what": "Signed in", "detail": ""}
+        for _ in range(before)
+    ]
+    at = START + timedelta(hours=1)
+    note = {"at": at.isoformat(), "what": "Back to review", "detail": " ".join(words)}
+    after = {"at": at.isoformat(), "what": "Withdrawn", "detail": "After it"}
+    report = document(events=[*lines, note, after])
+    pages = drawn_pages(monkeypatch, report)
+    drawn = [text for page in pages for text in page]
+    # Every word once and in order, and the line after it still follows.
+    found = " ".join(drawn).split()
+    assert [text for text in found if text.startswith("word")] == words
+    assert drawn.index("After it") > drawn.index("Back to review")
+    # One time and marker; each later page says what goes on, and its day.
+    assert drawn.count("Back to review") == 1
+    parts = [page for page in pages if "Back to review (continued)" in page]
+    assert len(parts) >= 2
+    assert all(any(t.endswith("2054 (continued)") for t in page) for page in parts)
+    frame = timeline_pdf.timeline_frame(report)
+    recorder = MarkerRecorder()
+    blocks = timeline_pdf.timeline_blocks(report)
+    for page in timeline_pdf.timeline_pages(blocks, frame):
+        timeline_pdf.draw_page(recorder, page, frame)
+    assert_inside(frame, recorder.extents)
+
+
 def test_every_line_the_page_builds_has_a_known_marker():
     """Each kind of line ``timelines.events`` makes maps to a marker.
 

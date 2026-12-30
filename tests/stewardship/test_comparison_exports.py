@@ -26,6 +26,7 @@ from parishkit.stewardship.reports.comparison import (
     PAGE_ONLY,
     WITHHELD,
     Distribution,
+    LateEntries,
     tiles,
 )
 from parishkit.stewardship.reports.comparison_documents import (
@@ -45,7 +46,7 @@ from .test_file_design import assert_framed, frames
 REQUESTED = datetime(2054, 10, 20, 14, 5, tzinfo=UTC)
 
 
-def document(found=None, **options):
+def document(found=None, late=None, **options):
     """The worker's document for a capture, after a JSON round trip.
 
     The capture is stored as JSON, so it must survive one unchanged.
@@ -56,6 +57,7 @@ def document(found=None, **options):
         parish_name="Sample Parish",
         requested_at=REQUESTED,
         timezone="America/New_York",
+        late=late,
     )
 
 
@@ -242,6 +244,41 @@ def test_xlsx_cells_are_typed_and_its_information_names_the_notes():
         assert NOTE not in str(list(book["Report information"].values))
     finally:
         book.close()
+
+
+@pytest.mark.parametrize(
+    ("families", "said"),
+    [
+        (2, "Entered after the campaign closed on {}: 2 more Families responded."),
+        (
+            0,
+            "Responses were entered after the campaign closed on {}, but no more "
+            "Families responded.",
+        ),
+    ],
+)
+def test_the_files_say_what_was_entered_after_the_close(monkeypatch, families, said):
+    """The page's sentence is the first note of the XLSX and the PDF (#4329),
+    without the change in pledges, which can be one Family's. The figures, and so
+    the CSV, are the same; a file without late responses has no such note."""
+    late = LateEntries(date(2054, 11, 2), families, Decimal("400.50"))
+    found, plain = document(late=late), document()
+    note = (
+        said.format("November 2, 2054")
+        + " The figures compare every year up to its end date, so they leave "
+        "these out."
+    )
+    assert found.notes == (note, *plain.notes)
+    assert not any("after the campaign closed" in line for line in plain.notes)
+    book = load_workbook(io.BytesIO(render(found, "xlsx")))
+    details = list(book["Report information"].iter_rows(values_only=True))
+    assert [row[1] for row in details if row[0] == "Note"][0] == note
+    assert "400.50" not in str(details)
+    summary, *_ = frames(
+        monkeypatch, lambda output: render_comparison(found, output, format="pdf")
+    )
+    assert note in " ".join(summary) and "400.50" not in " ".join(summary)
+    assert render(found, "csv") == render(plain, "csv")
 
 
 def test_pdf_is_the_summary_then_the_charts_then_the_table(monkeypatch):

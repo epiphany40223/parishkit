@@ -107,8 +107,9 @@ REASONS = frozenset(
         # A sample test asked for in Testing, where an email is tried with real
         # Families (#4168): INFO, the refusal names that test.
         "sample_in_testing",
-        # A test email, or its page, asked for while go-live runs (#4186): INFO,
-        # the refusal says to stop go-live first.
+        # A test email, or its page, asked for while go-live runs (#4186), or a
+        # page or change that is locked then (#4302): INFO, the refusal says to
+        # stop go-live first.
         "go_live_running",
         # Sent mail's retry of a failed email while a change to the campaign's
         # email waits to be applied (#4122): INFO, the page names the change.

@@ -92,6 +92,7 @@ from .admin_editing import (
     sign_preview,
 )
 from .authentication import runtime
+from .hosted_files import public_origin
 from .leader_email_views import PREFIX as EMAIL_PREFIX
 from .leader_email_views import emails_context
 from .leader_import import imported_ids
@@ -120,6 +121,7 @@ from .user_changes import (
     pledges_shown,
     refuse_own_demotion,
     saved_users,
+    without_invisible,
 )
 from .user_meanwhile import added, changed, meanwhile, missing, since
 from .user_reads import USER_SORTING, applied_users, policy_identities, user_list
@@ -180,11 +182,13 @@ OWN_DELETE = _(
 # What the Delete dialog says, and what it says of a Ministry leader: deleting
 # one ends no role in ParishSoft, so the next import would add them (#4227).
 # Only for one who stops leading: a leader's address is changed by a deletion
-# too, and they keep their role.
+# too, and they keep their role. A report email names a user, not an address, so
+# one added again isn't in it (#4302); no report email names a Ministry leader.
 DELETE_BODY = _(
     "This person can no longer sign in to the Admin portal, and their open "
     "sessions end on their next request. The address can be added again later "
-    "as a new user."
+    "as a new user. If a report email names this person, it no longer goes to "
+    "them. If you add them again, choose the new user there."
 )
 DELETE_LEADER_BODY = _(
     "This person can no longer sign in to the Admin portal, and their open "
@@ -264,6 +268,10 @@ class UserForm(AdminForm):
         super().__init__(*args, **kwargs)
         if not new:
             del self.fields["email"]
+
+    def clean_email(self):
+        """The typed address without invisible characters (#4330)."""
+        return without_invisible(self.cleaned_data["email"])
 
 
 def _users(service):
@@ -779,10 +787,21 @@ def _review(service, actor, configuration, changes, patch):
     return {
         "change": change,
         "lines": review_lines(change),
+        "sign_in_address": sign_in_address(),
         "preview": sign_preview(
             actor=actor, configuration=configuration, patch=patch, salt=SALT
         ),
     }
+
+
+def sign_in_address():
+    """Where to tell a new user to sign in: this portal's Home (#4330).
+
+    Built on the deployment's configured origin, never on the request's
+    host; "" while none is configured, and the dialog then names no address.
+    """
+    origin = public_origin().rstrip("/")
+    return origin + reverse("admin:index") if origin else ""
 
 
 def _entry(request, service, actor, user_id=None):
@@ -1055,7 +1074,7 @@ def user_name_suggestions(request):
             raise unexpected_fields(request.POST, request.FILES, allowed=allowed)
         error, names = None, []
         try:
-            email = clean_email(request.POST["email"])
+            email = clean_email(without_invisible(request.POST["email"]))
         except UserRefused as refused:
             error = refused.message
         if error is None:

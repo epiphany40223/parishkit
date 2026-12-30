@@ -581,16 +581,17 @@ def add_responses(rows):
     not read the funnel or the Family had not reached the stage); captures
     made before #933 have none of these keys, and read as nothing reached.
     ``checks`` lists what to check in the ParishSoft record, in words.
+    Repeating it changes nothing: a download's rows come here from
+    ``add_codes`` and again from ``directory_document`` (#4314).
     """
     for row in rows:
         for column in RESPONSE_COLUMNS.values():
             value = row.get(column.field)
             if column.count:
-                row[column.field] = value or 0
+                value = value or 0
             elif isinstance(value, str):
-                row[column.field] = datetime.fromisoformat(value)
-            else:
-                row[column.field] = None
+                value = datetime.fromisoformat(value)
+            row[column.field] = value
         row["active"] = row.get("active", True)
         row["checks"] = [label for flag, label in CHECK_FLAGS if row.get(flag)]
 
@@ -980,3 +981,34 @@ def staff_entered(campaign_id, family_ids):
             pk__in=effective, mode="live", entered_by_id__isnull=False
         ).values_list("family_id", flat=True)
     )
+
+
+def add_staff_entered(campaign_id, rows, *, captured_at):
+    """Give each captured row the page's Staff mark, for its file (#4326).
+
+    ``staff_entered`` is True or False for a Family the capture shows as
+    Responded, else None. The capture's SQL document doesn't hold the mark, so
+    the export worker reads it when it makes the file. Responses never change,
+    so the latest one up to ``captured_at`` is the capture's own, but for an
+    answer being saved at that moment: a retried file says the same, whatever
+    the Family has submitted since.
+    """
+    from parishkit.stewardship.responses.models import Submission
+
+    answered = [row["family_id"] for row in rows if row.get("responded")]
+    latest = {
+        str(family): entered_by is not None
+        for family, entered_by in Submission.objects.filter(
+            campaign_id=campaign_id,
+            mode="live",
+            family_id__in=answered,
+            submitted_at__lte=captured_at,
+        )
+        .order_by("family_id", "-campaign_sequence")
+        .distinct("family_id")
+        .values_list("family_id", "entered_by_id")
+    }
+    for row in rows:
+        row["staff_entered"] = (
+            latest.get(str(row["family_id"])) if row.get("responded") else None
+        )

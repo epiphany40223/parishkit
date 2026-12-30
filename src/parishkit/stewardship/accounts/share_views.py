@@ -7,6 +7,7 @@ The editor is ``option_editing``'s, reviewed and applied in the review dialog
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
+from .going_live import SHARE_OPTIONS
 from .option_editing import OptionEditor, option_settings
 
 EDITOR = OptionEditor(
@@ -17,7 +18,8 @@ EDITOR = OptionEditor(
     review_template="stewardship/share-options-review.html",
     salt="stewardship-share-options-preview-v1",
     unchanged=_("No share options have changed."),
-    unavailable="Financial share options are not currently editable.",
+    unavailable=_("This campaign's share options can't be changed right now."),
+    going_live=SHARE_OPTIONS,
     current=lambda campaign: campaign.active_configuration.values["share_options"],
 )
 

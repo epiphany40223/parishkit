@@ -328,6 +328,8 @@ def export_body(
     time, the ParishSoft data's (``data_as_of``) and the filters. The PDF
     dates itself in the parish's date format.
     """
+    # Marks each Family that left the campaign, as on the page: one read.
+    link_families(campaign_id, rows)
     if fmt == "csv":
         return renewals_csv(rows, zone, testing=testing)
     parish = (

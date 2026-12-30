@@ -70,7 +70,9 @@ typed: it stays at **To renew** until the next refresh, and somebody else could
 type it again.
 
 A Family's rows are together, so you can do a Family at a time. You can also
-[work from a downloaded list](help:review-lists#paper).
+[work from a downloaded list](help:review-lists#paper). Its ParishSoft status column
+marks a [Family that left the campaign](help:glossary#left-campaign), as the mark
+beside the name does here.
 
 If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
 the filters.
@@ -120,8 +122,8 @@ because a change of many end dates also extended a membership you had ended.
 
 Ask the Family, send the request back to To review, then decide it again. An
 entered or confirmed one goes back to To enter by hand first: send it back once
-more. If the Member leaves, end the membership in ParishSoft again too, and mark
-the request **Entered by hand**.
+more. If the Member leaves, end the membership in ParishSoft again too, and
+choose **Entered** on the request's row.
 
 If there is no request, ask the Family. Then add the leave on
 [Ministry requests](page:ministry_report): the row goes away. If the Member
@@ -176,8 +178,8 @@ in ParishSoft as usual.
 
 If you ended it on purpose, choose **Add** on
 [Ministry requests](page:ministry_report), add a leave for that Member and
-Ministry, and mark it **Entered by hand**. The row goes away, so nobody renews it
-by mistake.
+Ministry, and choose **Entered** on its row. The membership's row here goes away,
+so nobody renews it by mistake.
 
 If many memberships end on one day, the refresh of the next day may be refused.
 This list then keeps the old end dates, and what you type isn't shown as

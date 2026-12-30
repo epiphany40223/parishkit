@@ -603,7 +603,8 @@ def test_an_outages_refusal_reads_nothing():
             page = login_denial(admin=admin, status=503, kind="unavailable")
             assert b"stewardship-accent.css" in page.content
         link = {"kind": "busy_link", "link_address": "/access/synthetic"}
-        for kind in (link, {"kind": "unavailable"}, {"kind": "wrong_codes"}):
+        named = [{"kind": kind} for kind in ("unavailable", "wrong_codes", "code")]
+        for kind in (link, *named):
             page = login_denial(status=429, **kind)
             assert b"stewardship-accent.css" in page.content
         assert asked == []

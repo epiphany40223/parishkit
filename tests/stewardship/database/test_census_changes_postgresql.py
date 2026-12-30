@@ -15,7 +15,11 @@ from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.census_changes import CensusQuery, census_changes
+from parishkit.stewardship.reports.census_changes import (
+    HEADINGS,
+    CensusQuery,
+    census_changes,
+)
 from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.web.dates import format_instant, parish_zone
@@ -221,11 +225,18 @@ def test_native_page_and_downloads(response_service, google, settings):
         # Submitted and the latest resolution's three columns (#528).
         assert table[0][:2] == ["Family", "ParishSoft status"]
         assert table[0][3:6] == ["Who", "Member's ParishSoft status", "Member DUID"]
-        assert table[0][12:] == ["Submitted", "Recorded by", "Recorded at", "Note"]
-        assert any(values[5] == "3" for values in table[1:])
+        assert table[0][13:] == ["Submitted", "Recorded by", "Recorded at", "Note"]
+        # What ParishSoft had before the answer (#4322), never an empty cell.
+        assert table[0][8] == "Baseline"
+        assert all(values[HEADINGS.index("Baseline")] for values in table[1:])
+        assert any(values[HEADINGS.index("Member DUID")] == "3" for values in table[1:])
         # Every Family and Member is current: no status to mark.
-        assert {values[1] for values in table[1:]} == {""}
-        assert {values[4] for values in table[1:]} == {""}
+        assert {
+            values[HEADINGS.index("ParishSoft status")] for values in table[1:]
+        } == {""}
+        assert {
+            values[HEADINGS.index("Member's ParishSoft status")] for values in table[1:]
+        } == {""}
         response, body = search(
             browser, export, {"format": "xlsx", "timezone": "UTC", "stage": "all"}
         )
@@ -274,7 +285,9 @@ def test_native_page_and_downloads(response_service, google, settings):
         )
         # One column set and the same rows in both files (#966).
         assert_same_rows(book["Census changes"], table, UTC)
-        assert "Requested" in [values[8] for values in table[1:]]
+        assert "Requested" in [
+            values[HEADINGS.index("Family's answer")] for values in table[1:]
+        ]
         response, body = search(
             browser, export, {"format": "pdf", "timezone": "UTC", "stage": "all"}
         )

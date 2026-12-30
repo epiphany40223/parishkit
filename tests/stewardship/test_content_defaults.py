@@ -30,6 +30,7 @@ from parishkit.stewardship.jobs.outbox_validation import DeliveryIdentity
 from parishkit.stewardship.mail_layout import email_document
 from parishkit.stewardship.web.content import (
     PLACEHOLDER,
+    prepare_content,
     sanitize_html,
     validate_admin_digest_content,
     validate_family_email,
@@ -103,6 +104,25 @@ def test_default_passes_every_content_validator(kind, slot):
     if slot in {"daily_digest", "weekly_digest"}:
         validate_admin_digest_content(value["subject"], value["html"], value["text"])
         DigestTemplate(value["subject"], value["html"], value["text"])
+
+
+def test_every_saved_default_old_or_new_stays_as_it_is():
+    """What a site saved from a default, today's or a retired one, holds no table
+    and comes out of the sanitizer as it went in, so no improvement of it marks
+    that text as changed (#4304)."""
+    from parishkit.stewardship.accounts.content_defaults import (
+        RETIRED_EMAILS,
+        RETIRED_PAGES,
+    )
+
+    texts = [*PAGES.values(), *(email.html for email in EMAILS.values())]
+    texts += [html for old in RETIRED_PAGES.values() for html in old]
+    texts += [email.html for old in RETIRED_EMAILS.values() for email in old]
+    assert len(texts) > len(SLOTS)
+    for source in texts:
+        assert "<table" not in source
+        stored = prepare_content(source)
+        assert prepare_content(stored.html) == stored
 
 
 @pytest.mark.parametrize("kind,slot", SLOTS)

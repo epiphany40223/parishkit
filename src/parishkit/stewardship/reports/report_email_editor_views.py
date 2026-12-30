@@ -96,6 +96,8 @@ from .report_email_changes import (
     send_worked,
 )
 from .report_email_list import paged_sends, report_records, sends_prefix
+from .report_email_ownership import refuse_during_go_live
+from .report_email_test import GOING_LIVE
 
 ERRORS = (
     ConfigError,
@@ -621,7 +623,11 @@ def _editor(request, campaign_id, report_id=None):
         drawn = {"start"} if report_id is None else set()
         filters(request.GET, allowed={"send", CALENDAR} | paging | drawn)
         _calendar_place(request)
+    testing = request.method == "POST" and request.POST.get("test") == "yes"
     with read_transaction() if request.method == "GET" else work_transaction():
+        if testing:
+            # A test changes nothing, so it says what every other test says (#4302).
+            refuse_during_go_live(campaign_id, GOING_LIVE)
         state, campaign = change_state(service, campaign_id)
         saved, others = _saved(state, campaign, report_id)
         start = (
@@ -632,7 +638,6 @@ def _editor(request, campaign_id, report_id=None):
         form = _form(
             request, state, campaign, saved, others, report_id, started=start[1]
         )
-        testing = request.method == "POST" and request.POST.get("test") == "yes"
         if testing and not form.is_valid() and not page_request(request):
             from .report_email_test_views import form_errors
 

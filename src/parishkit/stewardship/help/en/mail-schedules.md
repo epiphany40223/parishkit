@@ -29,14 +29,16 @@ the schedules: see [Change the campaign dates](help:mail-schedules#dates).
 
 Choose **New scheduled email**, then the mail type, date, time and email. A
 reminder can also repeat. Edit changes a schedule that has not run yet. Both
-show a review, and nothing changes until you choose Apply and it says
-Applied. You then return to the list, or to the calendar if you came from
-it.
+show a review, and nothing changes until you choose Apply (or Apply and
+send) and it says Applied. You then return to the list, or to the calendar if
+you came from it.
 
 A send time that has already passed is allowed: it is the way to send a missed
-email now. The review then says when the email goes out. While the campaign is
-sending, that is right after you apply the change, to every Family still owed
-it, and it cannot be recalled.
+email now. The review then says when the email goes out, and if that is at
+once, its button is Apply and send.
+
+While the campaign is sending, that is right after you apply the change, to
+every Family still owed it, and it cannot be recalled.
 
 A reminder doesn't go to a Family that a later reminder has reached, or may
 have. To send it to them too, give it a time that is still ahead.
@@ -45,8 +47,9 @@ If you typed the email's text here and a message says that it or other settings
 changed, copy your text before you reload the page. A user or Ministry leader added
 meanwhile doesn't matter.
 
-While you set up the campaign in Testing, New and Edit save without a review;
-the email then goes only to the Testing recipient.
+While you set up the campaign in Testing, New and Edit save without a review,
+and you always return to the list; the email then goes only to the Testing
+recipient.
 
 **Delete selected** asks first, then cancels the sends that have not started.
 Email already sent is never recalled.

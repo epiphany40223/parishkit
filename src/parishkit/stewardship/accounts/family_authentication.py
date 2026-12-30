@@ -167,18 +167,18 @@ def denied(
     ``kind`` names only the denial category ("code" or "link"), never the
     reason, so every rejected credential of one category renders identically.
     Rate limiting (429) and outages (503) use the generic temporary
-    unavailability text instead: the status already distinguishes them, and a
-    Family that is merely throttled must not be told its code is wrong. The
-    exceptions are "wrong_codes" (#3753), the 429 of a network whose
-    wrong-code allowance is spent, decided before the code is read, and
-    "unchecked" and "unchecked_link" (#4293), an outage's 503 for a posted
+    unavailability text instead, with these exceptions. "code" with a 429 is a
+    refused code whose own failure reached a limit (#4305): waiting doesn't
+    help it, and its words tell nothing that the tries before it didn't.
+    "wrong_codes" (#3753) is the 429 of a network whose wrong-code allowance is
+    spent, decided before the code is read, so it must not call the code wrong.
+    "unchecked" and "unchecked_link" (#4293) are an outage's 503 for a posted
     code and for an opened link (``outage`` chooses). "Unchecked" is not exact
     for a wrong code whose failure could not be counted: it was looked up, but
     a page of its own would tell it from an unread one.
 
     The parish's access-denied text asks to check the code, so it stands only
-    under a code or link that was looked up and refused, a code whose failure
-    reached a limit (the 429 without "wrong_codes") included. Any other page
+    under a refused code or link ("code" and "link"). Any other page
     that a Family sees gets a fixed line to call the office instead, with the
     number in ``office_phone``, or without one when that is empty. None leaves
     the line out: an answer that only a script gets, or Open form's hand-off.
@@ -189,11 +189,10 @@ def denied(
     parish's help for Families, which tells a Family how to sign in.
     """
     if (status == 503 and kind not in {"unchecked", "unchecked_link"}) or (
-        status == 429 and kind != "wrong_codes"
+        status == 429 and kind not in {"code", "wrong_codes"}
     ):
         kind = "unavailable"
-    looked_up = kind in {"code", "link"} or (status == 429 and kind == "unavailable")
-    parish_text = looked_up and not assisted
+    parish_text = kind in {"code", "link"} and not assisted
     response = login_denial(
         status=status,
         public_content=optional_public_help("access_denied") if parish_text else "",
@@ -825,8 +824,11 @@ def entry(request):
         service.limiter.failed("family", request.client_address, candidate=fingerprint)
         record_login_rejection("family_login_failed")
         if delay:
-            # A wrong code, over either limit: the general words (#3753).
-            return denied(status=429, retry=delay)
+            # This failure reached the limit for one code or used up the
+            # network's allowance. Every refused code gets a wrong code's words
+            # here, a malformed one too (#4305). ``_rejected`` isn't used: a
+            # 429 reads neither the header nor whether the campaign has ended.
+            return denied("code", status=429, retry=delay)
         return _rejected(request, service, "code")
     except (LimiterUnavailable, CryptographicError, ConfigError) as error:
         # ``access`` needs no limiter, so only its outage leaves links working.

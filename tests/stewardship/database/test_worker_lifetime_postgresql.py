@@ -205,8 +205,9 @@ def test_renewal_stopped_by_its_lock_limit_is_retried_then_ends_the_task(
     ERROR entry is written and new work is refused, the task still running.
 
     The lease is shortened so the margin runs out after one retry: claim at
-    0, first renewal times out at about 2 s (retry decided at 2 + 2 <= 5),
-    the second at about 6 s (not retried).
+    0, first renewal times out at about 2 s (retry decided at 2 + 2 <= 7,
+    which leaves 3 s for a slow machine), the second at about 6 s (6 + 2 > 7,
+    not retried).
     """
     from django.db import connections
 
@@ -214,7 +215,7 @@ def test_renewal_stopped_by_its_lock_limit_is_retried_then_ends_the_task(
 
     task = queued()
     monkeypatch.setattr(lifetime, "PULSE_SECONDS", 0.02)
-    monkeypatch.setattr(lifetime, "LEASE_SECONDS", 25)
+    monkeypatch.setattr(lifetime, "LEASE_SECONDS", 27)
     blocker = connections["default"].copy(alias="renewal-blocker")
     logged_first = []
 

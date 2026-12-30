@@ -956,7 +956,8 @@ class StewardshipAdapter(SessionAdapter):
         and any other email that can't be sent again now
         (``send_again_unavailable``, #4296),
         and a sample test in Testing, which has another test (``sample_in_testing``,
-        #4168), or any test email while go-live runs (``go_live_running``, #4186).
+        #4168), or any test email or locked change while go-live runs
+        (``go_live_running``, #4186, #4302).
         """
         codes = {
             "stale_page": "stale_version",

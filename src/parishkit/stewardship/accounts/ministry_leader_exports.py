@@ -123,7 +123,7 @@ def export_body(tab, rows, fmt, zone, *, parish, campaign, as_of):
         lines,
         sheet_title=TITLES[tab],
         freeze_first_column=True,
-        wrap_lines=True,
+        whole_in="CSV",  # it has no PDF
         information=(
             ("Report", TITLES[tab]),
             ("Parish", parish),

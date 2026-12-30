@@ -164,12 +164,15 @@ _SIGN_IN_PAGE = _("Go to the sign-in page")
 # portal has no menu, no Administrator and no mode, so the page never shows
 # an Admin refusal's own text (scripts still get it in the JSON). The one
 # button is "Go to the sign-in page", so a next step may name it.
+# A cut-off emailed link lands here, so it names the Family code (#4332). It says
+# what to try, not that it will work: outside /family/ the page reads nothing, and
+# the sign-in page itself says when the campaign isn't open.
 _FAMILY_NO_PAGE = (
     _("Page not found"),
     _("There is no page at this address."),
     _(
         "The link may be incomplete or out of date. Check the address, or go "
-        "to the sign-in page to continue."
+        "to the sign-in page and use your Family code."
     ),
 )
 # An internal error, on any page outside the Admin portal (#4293).

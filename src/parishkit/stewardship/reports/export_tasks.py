@@ -8,6 +8,7 @@ from django.db import connection
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_keys import key_set_lock
+from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.campaigns.read_guards import (
     BACKGROUND_LIMITS,
     CampaignReadGuard,
@@ -216,7 +217,7 @@ def load_document(request, *, general=None, store=None):
             timezone=request.browser_timezone,
         )
     if request.report in {"family_directory", "postal_outreach"}:
-        from .directories import add_codes, add_head_emails
+        from .directories import add_codes, add_head_emails, add_staff_entered
         from .directory_documents import directory_document
 
         if general is None:
@@ -232,6 +233,13 @@ def load_document(request, *, general=None, store=None):
         emails_as_of = add_head_emails(
             snapshot.source_id, payload["rows"], current=True
         )
+        if request.report == "family_directory":
+            # Not in the capture either: the page's Staff mark (#4326).
+            add_staff_entered(
+                request.campaign_id,
+                payload["rows"],
+                captured_at=snapshot.created_at,
+            )
         return directory_document(
             payload,
             request.parameters,
@@ -247,12 +255,19 @@ def load_document(request, *, general=None, store=None):
         from .information_documents import information_document
 
         payload = name_families(request.information_snapshot.document)
+        # The end in the request's own configuration, so a retry says the same
+        # requests are Late (#4329).
+        ends_at = CampaignConfiguration.objects.values_list("ends_at", flat=True).get(
+            configuration_id=request.configuration_id,
+            record_id=request.campaign_id,
+        )
         return information_document(
             payload | {"metadata": with_data_time(payload["metadata"])},
             request.parameters,
             parish_name=request.configuration.parish.name,
             requested_at=request.created_at,
             timezone=request.browser_timezone,
+            ends_at=ends_at,
         )
     if request.report == "financial":
         from .financial_exports import export_document

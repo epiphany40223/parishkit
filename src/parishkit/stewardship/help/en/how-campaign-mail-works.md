@@ -65,9 +65,10 @@ The email's page on Sent mail says whether it can be sent again.
 
 - Not needed: the Family already responded, a later email replaced this one, a
   later reminder reached it first, the schedule changed, or the campaign closed.
-- Couldn't be emailed: the Family has no address that can get email, or has
-  left the campaign. Once it can be emailed again, its invitation goes out by
-  itself, or the reminder it missed does, unless a later one takes its place.
+- Couldn't be emailed: the mail service refused the Family's addresses for
+  good, or the Family lost its address or left the campaign after its email was
+  planned. Once it can be emailed again, its invitation goes out by itself, or
+  the reminder it missed does, unless a later one takes its place.
 - Held: a reminder waits while the Family's invitation hasn't reached it:
   not sent yet, failed, not sure it arrived, or stopped. If the reminder's
   time passes first, it is skipped for that Family. It also waits for an
@@ -76,6 +77,16 @@ The email's page on Sent mail says whether it can be sent again.
   schedule changed or the Family responded. The Family also counts as Not
   needed, Couldn't be emailed or Stopped.
 - Stopped: an Administrator stopped the send before the Family's email went.
+
+A Family that has no email address the campaign can use is usually in none of
+these counts. Only if you went live after a send's time does Couldn't be emailed
+count it for that send. So 0 at Couldn't be emailed doesn't mean that every
+Family has an address.
+
+To list the Families that email can't reach, open
+[Campaign Family directory](page:family_directory), set **Campaign mail can
+reach** to By postal mail only and choose **Apply filters**. Then do the same
+with Neither email nor postal mail.
 
 Families in the [No-reminders WorkGroup](page:reminder_workgroup) get no
 reminders. An address the mail service refuses for good gets no more campaign

@@ -23,6 +23,7 @@ from django.test import RequestFactory
 from openpyxl import Workbook, load_workbook
 
 from parishkit.stewardship.accounts import branding_context
+from parishkit.stewardship.pipeline import Decision, Placement, Stage
 from parishkit.stewardship.reports import charts, pdf_design, xlsx_design
 from parishkit.stewardship.reports.census_changes import HEADINGS, census_xlsx
 from parishkit.stewardship.reports.directory_documents import TESTING_NOTE
@@ -106,7 +107,8 @@ def test_style_table_fits_widths_wraps_long_text_and_keeps_values():
     assert_styled_table(sheet, first_column=True)
     assert sheet.column_dimensions["A"].width == xlsx_design.MIN_WIDTH
     assert sheet.column_dimensions["B"].width == xlsx_design.MAX_WIDTH
-    assert sheet["B2"].alignment.wrap_text and not sheet["A2"].alignment.wrap_text
+    assert sheet["B2"].alignment.wrap_text and sheet["A2"].alignment.wrap_text
+    assert not sheet["C2"].alignment.wrap_text
     assert 19 <= sheet.column_dimensions["C"].width < xlsx_design.MAX_WIDTH
     assert sheet.auto_filter.ref == "A1:C3"
     # A literal ampersand in a title cannot become a header control code.
@@ -138,11 +140,11 @@ def saved(writer, *arguments):
 
 def test_information_and_directory_workbooks_share_the_style():
     """Information and a directory both lead with, and freeze, their Family."""
-    book = saved(information_xlsx, information(count=3))
+    book = saved(information_xlsx, information(count=3, text="Short"))
     assert_styled_table(book["Information"], first_column=True)
-    # Submitted text (column G, after ParishSoft status, #1216) gets the wide
+    # Submitted text (column H, after Stage, #4321) gets the wide
     # free-text column.
-    assert book["Information"].column_dimensions["G"].width == 70
+    assert book["Information"].column_dimensions["H"].width == 70
     assert_information_sheet(book["Report information"])
     output = io.BytesIO()
     render_directory(directory([family()]), output, format="xlsx")
@@ -194,10 +196,13 @@ def test_participation_census_and_limitations_workbooks_share_the_style():
         member_duid=101,
         field="email",
         label="Email",
+        id="1",
         parishsoft_now="old@example.org",
+        baseline="old@example.org",
         family_answer="new@example.org",
         edited="",
         route_label="Staff update",
+        placement=Placement(Stage.READY_TO_UPDATE, Decision.ACCEPTED),
         stage_label="Ready to update",
         submitted_at=datetime(2026, 10, 5, 14, tzinfo=UTC),
     )

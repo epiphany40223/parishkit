@@ -75,6 +75,7 @@ from .delivery_metadata import (
 from .delivery_reach import cancelled_next, refusal_unreached, unreached
 from .delivery_reads import (
     CHANGE_WAITING_TEXT,
+    COUNT_ACTIONS,
     LISTING_FILTERS,
     REFUSAL_SORTING,
     UNAVAILABLE_REASONS,
@@ -127,16 +128,18 @@ MISSING_TARGET = (
 )
 
 
-def _database_error(error):
-    """Distinguish rejected state from outages without disclosing SQL or values."""
+def _database_error(error, email=None):
+    """Distinguish rejected state from outages without disclosing SQL or values.
+
+    ``email`` is as for ``_error``, for a rejected state."""
     if isinstance(error, IntegrityError) and getattr(
         error.__cause__, "sqlstate", None
     ) in {"23514", "23505"}:
-        return _error(ErrorCode.STALE, 409)
+        return _error(ErrorCode.STALE, 409, email=email)
     return _error(ErrorCode.UNAVAILABLE, 503)
 
 
-def _error(code, status, error=None, back=None):
+def _error(code, status, error=None, back=None, email=None):
     """Render fixed, accessible recovery without submitted evidence or DB chrome.
 
     In particular, an unavailable database must not be queried a second time
@@ -144,15 +147,24 @@ def _error(code, status, error=None, back=None):
     user-facing refusal (``error``, such as an unexpected-fields refusal)
     shows its own reviewed full-page text instead of the closed message
     (#1401). ``back`` is the server-owned path of the page the refused form
-    came from, which the page links to so that it can be opened again. The
+    came from, which the page links to so that it can be opened again.
+    ``email`` is instead the id of the one email that a refusal is about: the
+    link goes to its page and says so (#4332). The
     refusal log records ``code`` and the refusal's reason (#1444).
     """
+    if email is not None:
+        back = reverse("admin:delivery", kwargs={"message_id": email})
     message = refusal_text(error, page=True) or MESSAGES[code]
     response = HttpResponse(
         render_to_string(
             "stewardship/delivery-error.html",
             # The status gives the notice its level (#3100).
-            {"message": message, "back": back, "status": status},
+            {
+                "message": message,
+                "back": back,
+                "to_email": email is not None,
+                "status": status,
+            },
         ),
         status=status,
     )
@@ -165,19 +177,28 @@ def _error(code, status, error=None, back=None):
 
 
 def _already_settled(action):
-    """What an answer about an email that has changed since says (#4296)."""
-    return UserFacingStale(
-        _(
+    """What an answer about an email that has changed since says (#4296).
+
+    Most answers also wait for the worker to record what became of the email. A note
+    and a count (``COUNT_ACTIONS``) don't (``resolve_delivery``), so their words
+    don't name that (#4332)."""
+    if action == "note":
+        words = _(
             "Somebody already answered this, or the email changed, so your note was "
-            "not saved. Open the email again to see how it stands."
+            "not saved. Open the email to see how it stands."
         )
-        if action == "note"
-        else _(
+    elif action in COUNT_ACTIONS:
+        words = _(
             "Somebody already answered this, or the email changed, so your answer "
-            "was not recorded. Open the email again to see how it stands."
-        ),
-        reason="stale_page",
-    )
+            "was not recorded. Open the email to see how it stands."
+        )
+    else:
+        words = _(
+            "Somebody already answered this, the email changed, or its result is still "
+            "being recorded, so your answer was not recorded. Open the email to see "
+            "how it stands."
+        )
+    return UserFacingStale(words, reason="stale_page")
 
 
 def _principal(request, store, *, final=False, activity=False):
@@ -1174,7 +1195,7 @@ def bounce_report(request, message_id):
         response["Cache-Control"] = "no-store"
         return response
     except (StaleRecordError, TaskRetryConflict):
-        return _error(ErrorCode.STALE, 409)
+        return _error(ErrorCode.STALE, 409, email=message_id)
     except SHARED_REFUSALS as error:
         # A role that lacks the page, or an ended session: the shared
         # refusal (#1924, #2062), not this page's own error.
@@ -1184,16 +1205,11 @@ def bounce_report(request, message_id):
     except MISSING_TARGET:
         return _error(ErrorCode.INVALID, 404)
     except DatabaseError as error:
-        return _database_error(error)
+        return _database_error(error, email=message_id)
     except UNAVAILABLE:
         return _error(ErrorCode.UNAVAILABLE, 503)
     except ValueError as error:
-        return _error(
-            ErrorCode.INVALID,
-            400,
-            error,
-            back=reverse("admin:delivery", kwargs={"message_id": message_id}),
-        )
+        return _error(ErrorCode.INVALID, 400, error, email=message_id)
 
 
 @require_POST
@@ -1236,19 +1252,10 @@ def resolution_command(request, message_id):
         # A resend of a stopped send's email (#531): its own words, since
         # the page no longer offers it once it is drawn again. Or of one that
         # can't be sent again now, which is no missing permission (#4296).
-        return _error(
-            ErrorCode.STALE,
-            409,
-            error,
-            back=reverse("admin:delivery", kwargs={"message_id": message_id}),
-        )
+        return _error(ErrorCode.STALE, 409, error, email=message_id)
     except (StaleRecordError, TaskRetryConflict):
-        return _error(
-            ErrorCode.STALE,
-            409,
-            _already_settled(request.POST["action"]),
-            back=reverse("admin:delivery", kwargs={"message_id": message_id}),
-        )
+        settled = _already_settled(request.POST["action"])
+        return _error(ErrorCode.STALE, 409, settled, email=message_id)
     except SHARED_REFUSALS as error:
         # A role that lacks the page, or an ended session: the shared
         # refusal (#1924, #2062), not this page's own error.
@@ -1258,19 +1265,14 @@ def resolution_command(request, message_id):
     except MISSING_TARGET:
         return _error(ErrorCode.INVALID, 404)
     except DatabaseError as error:
-        return _database_error(error)
+        return _database_error(error, email=message_id)
     except UNAVAILABLE:
         # Raised before or inside the command's one transaction (a key
         # rotation refusing the sealing, say), which rolled back; the commit
         # itself could only raise a DatabaseError, answered above.
         return nothing_changed(_error(ErrorCode.UNAVAILABLE, 503))
     except ValueError as error:
-        return _error(
-            ErrorCode.INVALID,
-            400,
-            error,
-            back=reverse("admin:delivery", kwargs={"message_id": message_id}),
-        )
+        return _error(ErrorCode.INVALID, 400, error, email=message_id)
 
 
 @require_POST

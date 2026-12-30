@@ -20,6 +20,7 @@ from parishkit.stewardship.reports import census_worklist
 from parishkit.stewardship.reports.census_change_views import SORTING
 from parishkit.stewardship.reports.census_changes import (
     HEADINGS,
+    REOPENED,
     CensusQuery,
     editor,
     export_rows,
@@ -1081,9 +1082,81 @@ def test_downloads_list_an_addition_as_the_page_does():
         [added(added_note="Phoned in")], CensusQuery(stage="all"), administrator=False
     )
     (line,) = export_rows(result, UTC)
-    assert line[8:12] == ("", "555-0123", "By hand", "To enter by hand")
-    assert line[13] == "staff@example.org" and line[15] == "Phoned in"
-    assert result["rows"][0]["baseline"] == "555-0100"
+    assert line[8:13] == (
+        "555-0100",
+        "",
+        "555-0123",
+        "By hand",
+        "To enter by hand. Added by the parish.",
+    )
+    assert line[14] == "staff@example.org" and line[16] == "Phoned in"
+
+
+STAGE_CELL = re.compile(r'<td class="stage-cell"[^>]*>(.*?)</td>', re.DOTALL)
+
+
+def test_a_file_says_all_that_the_page_says_of_a_change():
+    """The Stage cell's lines, the value from before the answer and who recorded
+    what, in the page's words (#4322)."""
+    rows = [
+        shaped(id="edited", decision="approved", admin_value_set=True, admin_value="A"),
+        shaped(id="failed", decision="approved", execution="failed"),
+        shaped(id="empty", baseline_value=None),
+        shaped(id="again", execution="conflict", reopened=True),
+        shaped(id="gone", execution="conflict") | {"refresh_conflict": True},
+        shaped(
+            id="member",
+            entity_kind="proposed_member",
+            field="new_member",
+            submitted_value={"first_name": "Lee", "last_name": "Sample"},
+            handling="manual",
+            decision="approved",
+            execution="resolved_external",
+            resolution_action="entered",
+            resolution_at=SUBMITTED,
+            resolution_by="staff@example.org",
+            resolution_note="Typed",
+        )
+        | {"resolution_member": "77"},
+        shaped(id="ignored", decision="ignored"),
+        added(in_place_of="ignored") | {"overlap": True},
+    ]
+    replacements = {"ignored": ["Mobile phone: 555-0123"]}
+    result = {"rows": rows, "replacements": replacements}
+    lines = [
+        dict(zip(HEADINGS, line, strict=True)) for line in export_rows(result, UTC)
+    ]
+    worklist, html = page(rows, stage="all", replacements=replacements)
+    cells = [
+        " ".join(unescape(re.sub(r"<[^>]*>", " ", cell)).split())
+        for cell in STAGE_CELL.findall(html)
+    ]
+    by_id = dict(zip((row["id"] for row in rows), lines, strict=True))
+    for shown, cell in zip(worklist.rows, cells, strict=True):
+        line = by_id.pop(shown["id"])
+        stage, _, words = line["Stage"].partition(". ")
+        assert cell.startswith(stage), line
+        assert words == shown["decision_label"], line
+        assert line["Baseline"] == (shown["baseline"] or "(blank)")
+        assert line["Recorded by"] == shown["decided_by"]
+        assert line["Note"] == shown["note"]
+    assert not by_id
+    said = [line["Stage"].partition(". ")[2] for line in lines]
+    assert said == [
+        "Accepted (edited).",
+        "Accepted. The last update failed.",
+        "",
+        "Earlier: Accepted, not in force.",
+        "ParishSoft no longer holds the update.",
+        "Accepted. ParishSoft Member DUID 77.",
+        "Added in its place: Mobile phone: 555-0123",
+        "Added by the parish. Added in place of an ignored change. The Family has "
+        "an open change of this field too: accepting that one withdraws this one.",
+    ]
+    assert lines[2]["Baseline"] == "(blank)"
+    again = lines[3]
+    assert (again["Recorded by"], again["Note"]) == ("Family", REOPENED)
+    assert again["Recorded at"] == again["Submitted"]
 
 
 def test_refresh_checks_place_final_changes_and_flag_not_seen():

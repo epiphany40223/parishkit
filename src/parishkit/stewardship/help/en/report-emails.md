@@ -15,9 +15,20 @@ going, once or on a repeating schedule. It is made of blocks, such as the
 campaign totals, the response funnel or the open Additional information
 requests, and goes to the people chosen for it.
 
-Report emails keep sending after the campaign ends, as their schedules say,
-until the site is taken down. Times of day are your computer's, and the list
-updates itself every 30 seconds.
+No report email has what Families answered to your parish's own questions.
+Administrators and Staff read those answers on
+[Answers to your questions](page:question_answers).
+
+Each repeating report says in the list until when it is sent. The ready-made
+Daily counts up to the end of the day before, so its last email covers the
+campaign's last day. The Weekly's last email is the first one after the end.
+
+Answers that Staff enter from paper later are in neither. To report them, an
+Administrator edits the report so that it repeats until the site is taken
+down, or chooses Send now: for the Daily, the day after the answers were
+entered.
+
+Times of day are your computer's, and the list updates itself every 30 seconds.
 
 The campaign's mail to Families is on
 [Dates and mail schedules](page:schedule_settings). Alerts and receipts
@@ -121,8 +132,8 @@ accept is To handle, and one you ignore or mark Handled is left out. A pledge
 a reviewer edited counts at the reviewer's value, as on Financial
 stewardship.
 
-While go-live is in progress, Send now and Send a test to me are refused. Try
-again once it has finished or been stopped.
+While go-live is in progress, Send now and Send a test to me are refused, and
+report emails can't change. Try again once it has finished or been stopped.
 
 **Compared with past campaigns** is left out, because it never counts Testing
 answers.

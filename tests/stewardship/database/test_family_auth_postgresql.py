@@ -490,8 +490,8 @@ def test_restored_deployment_epoch_invalidates_existing_family_session(family_se
 
 
 # Fixed denial texts. The code and link sentences quote the parishioner-portal
-# specification. UNAVAILABLE is the general sentence of a rate limit and of an
-# outage met without a code or link; UNCHECKED is an outage's for a code (#4293).
+# specification. UNAVAILABLE is the general sentence of a link's long wait and of
+# an outage met without a code or link; UNCHECKED is an outage's for a code (#4293).
 CODE_DENIAL = b"This Family code cannot be found or used."
 LINK_DENIAL = b"This secure Family link cannot be found or used."
 UNAVAILABLE = b"Sign-in is temporarily unavailable. Please try again later."
@@ -751,7 +751,8 @@ def test_after_close_throttled_and_maintenance_keep_their_own_pages(
         _closed(monkeypatch)
         maintenance = Client().get("/access/" + family_service.token)
     assert throttled.status_code == code_throttled.status_code == 429
-    assert denial_kind(throttled) == denial_kind(code_throttled) == UNAVAILABLE
+    assert denial_kind(throttled) == UNAVAILABLE
+    assert denial_kind(code_throttled) == CODE_DENIAL
     assert maintenance.status_code == 503
     for response in (throttled, code_throttled, maintenance):
         assert ENDED not in response.content
@@ -809,20 +810,28 @@ def test_failed_ended_check_falls_back_to_the_generic_denial(
     assert denial_kind(response) == LINK_DENIAL
 
 
-def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
+def test_a_code_tried_too_often_is_called_wrong_and_an_outage_unavailable(
     family_service, monkeypatch
 ):
-    """Throttling and outage keep their statuses and their heading. An outage
-    says that the code was not checked, a right and a wrong one alike, and the
-    link that its page suggests signs in meanwhile (#4293)."""
+    """The fifth try of a wrong code has the words of the first four (#4305),
+    and the right code still signs in after it. An outage says that the code
+    was not checked, a right and a wrong one alike, and the link that its page
+    suggests signs in meanwhile (#4293)."""
     from parishkit.stewardship.accounts.limiting import LimiterUnavailable
 
     client = Client(enforce_csrf_checks=True)
-    for _ in range(6):
-        _, limited = login("ZZZZZZZZ", client)
-    assert limited.status_code == 429 and limited["Retry-After"]
-    _, still_limited = login("ZZZZZZZZ", client)
-    assert still_limited.status_code == 429
+    tries = [login("ZZZZZZZZ", client)[1] for _ in range(6)]
+    assert [page.status_code for page in tries] == [403] * 4 + [429] * 2
+    assert {denial_kind(page) for page in tries} == {CODE_DENIAL}
+    limited, still_limited = tries[4:]
+    assert limited["Retry-After"] == "30" and still_limited["Retry-After"] == "60"
+    assert limited.content == still_limited.content
+    for page in tries:
+        assert b"<h1>Family code not accepted</h1>" in page.content
+        assert b"Try another Family code" in page.content
+        assert OFFICE not in page.content
+    _, accepted = login(family_service.code, client)
+    assert accepted.status_code == 302 and accepted["Location"] == "/family/"
 
     def unavailable(*args, **kwargs):
         """Simulate the Valkey limiter store failing before credential lookup."""
@@ -832,16 +841,13 @@ def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
     outage = Client().post("/", {"code": "ZZZZZZZZ"}, REMOTE_ADDR="192.0.2.20")
     assert outage.status_code == 503 and outage["Retry-After"] == "5"
     assert b"synthetic-private-diagnostic" not in outage.content
+    assert b"<h1>Sign-in temporarily unavailable</h1>" in outage.content
+    assert b"Try signing in again" in outage.content
     for response in (limited, still_limited, outage):
-        assert b"<h1>Sign-in temporarily unavailable</h1>" in response.content
-        assert b"Try signing in again" in response.content
         # No header lookup while throttled or down (#2597); the parish's
         # text or phone number is the only configuration read.
         assert brand(response) == NEUTRAL_BRAND
-    assert denial_kind(limited) == denial_kind(still_limited) == UNAVAILABLE
-    assert limited.content == still_limited.content
-    assert denial_kind(outage) == UNCHECKED
-    assert OFFICE in outage.content and OFFICE not in limited.content
+    assert denial_kind(outage) == UNCHECKED and OFFICE in outage.content
     right = Client().post("/", {"code": family_service.code}, REMOTE_ADDR="192.0.2.21")
     assert right.status_code == 503 and right.content == outage.content
     assert b"try the personal link in it now" in outage.content
@@ -885,9 +891,14 @@ def test_a_network_with_too_many_wrong_codes_is_told_so_and_links_still_work(
         return Client().post("/", {"code": code}, REMOTE_ADDR=address)
 
     wrong = [enter(code) for code in ("ZZZZZZZZ", "YYYYYYYY", "XXXXXXXX")]
-    # The wrong code that uses up the allowance keeps the general words.
-    assert [page.status_code for page in wrong] == [403, 403, 429]
-    assert denial_kind(wrong[-1]) == UNAVAILABLE
+    # The code that uses up the allowance was read, and is called wrong like the
+    # ones before it (#4305); a malformed one gets the same page.
+    malformed = [enter(code, "192.0.2.32") for code in ("ZZZZZZZZ", "YYYYYYYY", "bad")]
+    for pages in (wrong, malformed):
+        assert [page.status_code for page in pages] == [403, 403, 429]
+        assert {denial_kind(page) for page in pages} == {CODE_DENIAL}
+    assert wrong[-1].content == malformed[-1].content
+    assert wrong[-1]["Retry-After"] == malformed[-1]["Retry-After"] == "30"
     paused = [enter(code) for code in (family_service.code, "WWWWWWWW", "bad")]
     for page in paused:
         assert page.status_code == 429 and not page.cookies

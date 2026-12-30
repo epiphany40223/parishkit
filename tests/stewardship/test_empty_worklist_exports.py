@@ -32,6 +32,7 @@ from parishkit.stewardship.reports import (
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
 from parishkit.stewardship.web.tables import paginate
 
+from .financial_factory import configuration as configuration_values
 from .test_review_worklist import rows
 from .test_roster import request_row, requests_worklist
 
@@ -194,15 +195,17 @@ def headings_only(body):
     return [line for line in lines if line]
 
 
-def stub_reads(monkeypatch, module):
-    """Stand in for the database reads a file's frame makes."""
-    parish = SimpleNamespace(name="Sample Parish", date_format="us_long")
+def stub_reads(monkeypatch, module, *, date_format="us_long"):
+    """Stand in for the database reads a file's frame makes; the campaign's
+    commitment period is the year 2055."""
+    parish = SimpleNamespace(name="Sample Parish", date_format=date_format)
     configuration = Mock()
     chosen = configuration.objects.select_related.return_value.get.return_value
     chosen.active_configuration.parish = parish
     campaign = Mock()
     found = campaign.objects.select_related.return_value.get.return_value
     found.active_configuration.name = "Renewal"
+    found.active_configuration.values = configuration_values()
     monkeypatch.setattr(module, "SystemConfiguration", configuration)
     if hasattr(module, "Campaign"):
         monkeypatch.setattr(module, "Campaign", campaign)

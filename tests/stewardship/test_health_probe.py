@@ -22,7 +22,7 @@ def test_hung_probe_has_one_flight_and_other_callers_do_not_wait():
 
     try:
         assert probe.read(blocked, unavailable="down") == "down"
-        assert entered.is_set()
+        assert entered.wait(5)
         for _ in range(10):
             assert probe.read(blocked, unavailable="down") == "down"
         assert calls == [True]

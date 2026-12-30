@@ -314,6 +314,10 @@ def test_response_rows_read_instants_checks_and_inactive_families():
     assert rows[0]["active"] is False
     assert rows[1]["active"] is True and rows[1]["checks"] == []
     assert rows[1]["link_at"] is None and rows[1]["submissions"] == 0
+    # A download's rows are converted twice, which must change nothing (#4314).
+    once = [dict(row) for row in rows]
+    add_responses(rows)
+    assert rows == once
     assert row_name({"family_name": None, "heads": []}) == MISSING_NAME
 
 

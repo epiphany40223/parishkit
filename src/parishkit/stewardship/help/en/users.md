@@ -16,14 +16,16 @@ ParishSoft Member.
 Roles are levels, each including everything below it:
 
 - Ministry leader: sees only the Ministries they lead in ParishSoft.
-- Staff: also sees every Ministry. This is not the Ministry role called Staff
-  in ParishSoft, which can make someone a
+- Staff: also sees every Family's contact details and answers, every Ministry's
+  requests and the campaign's totals. This is not the Ministry role called
+  Staff in ParishSoft, which can make someone a
   [Ministry leader](help:campaign-settings#leader-roles).
 - Administrator: can see and change everything, including users.
 
 A Staff user may also be given Family pledges: they then see each Family's
-pledge, its code and Open form, and the Pledges review work. Other Staff see
-campaign totals only. Administrators always have it; Ministry leaders can't.
+pledge, its code and Open form, and the Pledges review work. Whoever answers the
+phone or enters paper forms needs it. Other Staff see pledges only as campaign
+totals. Administrators always have it; Ministry leaders can't.
 
 The page has three tabs, each with its count: Users, Leaders to add and
 Email leaders. On the Users tab, **Last successful sign-in** is the latest
@@ -42,12 +44,14 @@ count. Times are in your computer's time zone.
 
 Adding a user with the role Ministry leader doesn't make them lead anything:
 ParishSoft says who leads. If their address leads none of this campaign's
-Ministries, the dialog says so. To add leaders, see
+Ministries, the dialog says so. If they should see every Ministry's requests,
+choose Staff instead. To add leaders, see
 [Name many leaders](help:users#many-leaders).
 
 Making someone an Administrator tells every other Administrator. Your own
 user, and the only Administrator, must stay an Administrator. To change an
-address, delete the user and add the new address.
+address, delete the user and add the new address. Then, in each
+[report email](page:report_emails) that named the old user, choose the new one.
 
 Two Administrators can work here at the same time. If somebody else changed the
 same user after you opened the page, a message says so and nothing is changed:
@@ -59,10 +63,14 @@ became a user meanwhile, look at that user instead.
 Adding a user sends them no email. Tell them yourself:
 
 - which address you added;
-- where to sign in: this portal's address, as your browser shows it, up to and
-  including `/admin/`;
+- where to sign in: this portal's address, up to and including `/admin/`. The
+  dialog shows it before you choose **Apply**;
 - that the address needs a Google Account, in the words under
   [Import Ministry leaders](help:users#import).
+
+Add the main address of their Google Account, not an alias or a group address.
+If the portal refuses them, ask which address that page shows. If it is the one
+they mean to use, delete the user and add that address.
 
 Before you tell many people, let one person whose address isn't the parish's
 own try to sign in. If Google says that only people in your organization have
@@ -72,7 +80,9 @@ Google sign-in to make its user type External.
 ## Delete a user {#delete}
 
 A user's Delete icon asks first. The person can no longer sign in, and their
-open sessions end on their next request. You can't delete your own user.
+open sessions end on their next request. You can't delete your own user. A report
+email that names the person no longer goes to them, even if you add the address
+again: choose the new user there.
 
 If a Ministry leader stops leading, end their role in ParishSoft too.
 Otherwise Leaders to add lists them again after you delete them, and
@@ -158,8 +168,8 @@ row stays listed, which does no harm.
 The Email leaders tab sends each chosen Ministry leader user one email: that
 they can sign in, with which address, and how many requests are open in each
 Ministry they lead. It names no parishioner. Tick leaders, choose **Email
-selected** and apply the review. Nothing is ever sent automatically, on
-import or on a schedule.
+selected**, read the review and choose its Send button. Nothing is ever sent
+automatically, on import or on a schedule.
 
 **Select all** ticks only the rows shown. With more than 50 leaders, set
 **Rows per page** to 100 first. One review emails up to 100 leaders.

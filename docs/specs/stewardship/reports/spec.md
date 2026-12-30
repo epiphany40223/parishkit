@@ -132,7 +132,8 @@ XLSX dates and times are
 [native dates](../ui-conventions/spec.md#date-format), except
 [System logs'](../ui-conventions/spec.md#downloaded-files), and a column is wide enough for
 every number and date in it, which Excel would otherwise show as `####`
-([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). The text of
+a table is whole too, or its cell says so ([texts in a table](#file-design)).
 XLSX money is a number cell with the dollar format `"$"#,##0.00`, so staff can
 sum it, and a negative amount shows as `-$50.00`. Each value is built exactly
 from whole cents and stored as a spreadsheet number (an IEEE double), which is
@@ -210,7 +211,10 @@ When, What happened and Details: lines are grouped under day headings, and
 each shows its time, a marker on a vertical spine (a different shape per
 kind, never color alone), its words in bold and its detail. Later pages
 repeat the column headings, and a page that starts mid-day repeats that
-day's heading marked "(continued)".
+day's heading marked "(continued)". A line taller than a page, such as one with
+a long note, goes on over the next pages, where its words are marked
+"(continued)" and it has no second time or marker
+([#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
 
 A field/value report (additional information, Ministry requests, Pledges,
 Census changes, financial, Family test names) prints one card per record. Which columns each format
@@ -224,7 +228,13 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   already states (parish, campaign, capture time, privacy and Testing-mode
   lines, and the [part of the list](#file-design) that the
   file holds). Filters and sort read as words ("Search: none · Sort: newest").
-  The note on escaped characters appears only when the file contains one.
+  The note on escaped characters appears only when the file contains one. A PDF
+  without this card (Pledges, Census changes, Limitations, Memberships to renew,
+  Answers to your questions, the Family-code directory and the mail merge) has it
+  under the title of each page (`pdf_design.escape_note`,
+  [#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
+  Here, and in every PDF and XLSX that has the note, it shows the codes as the
+  file prints them, with one backslash.
 - Each record card is titled "Name (DUID N)" ("Name (New Member)" for a
   Member added on the form), with its disposition, state or status in a
   chip on the right. The name is the Member's on Ministry requests, in a Ministry
@@ -254,8 +264,8 @@ with it: the Family-code directory, financial detail, additional
 information, census changes and limitations; the postal mail
 merge starts with the DUID and freezes only its
 heading row), filters, light zebra banding as a
-display rule, widths fitted to the content within limits with long text
-wrapped, and a landscape print setup that fits one page wide, repeats the
+display rule, widths fitted to the content within limits with every text
+wrapped (below), and a landscape print setup that fits one page wide, repeats the
 heading row and numbers the pages. The printed footer of every sheet also says
 when the file was made, in the parish's date format and
 [time zone](../ui-conventions/spec.md#downloaded-files): "Downloaded February
@@ -263,12 +273,14 @@ when the file was made, in the parish's date format and
 request time, so a printed table says how old it is without its "Report
 information" sheet ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Label/value blocks ("Report information"
 sheets and a sheet's title rows) use one tinted label style; title-row values
-span the width of the table below them. A sheet about one subject (the
+span the width of the table below them. Every "Report information" sheet of a
+report with times names their display time zone, which an Excel date can't hold,
+but a [Ministry leader's](#a-ministry-leaders-downloads). A sheet about one subject (the
 [Timeline export](#timeline-export)'s Family) opens with title rows: the
 same label/value style above its table, a blank row, then the table, whose
 heading row stays the frozen and printed one, so a printed or forwarded
 sheet still says whom it is about (#1841). Styling never changes a cell's
-value or type. Every report workbook's document properties (Excel's File > Info) name its report as its
+value or type, but for the line on a long text (below). Every report workbook's document properties (Excel's File > Info) name its report as its
 PDF's page title does and "ParishKit Stewardship" as its author. Its
 creation time is a queued report's request time, or the download time of
 Pledges, Limitations and Census changes, as its PDF's is, so a retried rendering
@@ -276,6 +288,25 @@ states the same time; System logs, which has no PDF, also states its
 download time. The
 [past-campaign archive workbook](../campaign-history/spec.md#archive-workbook-format) is not a
 report download and is not covered.
+
+**Texts in a table** ([#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
+Staff type from a sheet or its printout, so the next cell never hides the end of a
+text. Every text cell of an XLSX table wraps, and its line breaks show as lines. A
+column's width comes from all its rows, and counts a capital or another wide letter
+for more than a small one, up to 60 (70 for Submitted text, Staff notes and Notes).
+Data rows carry no height of their own: Excel and LibreOffice fit them when they open
+the file, and a fixed height would stay in place when somebody sorts the rows, and cut
+the text that moves there. Excel's tallest row shows about 31 lines. A text that needs
+more makes its column wider where that helps, up to 120, so that the sheet still
+prints. If that isn't enough, the cell begins with a line of its own: "The end of this
+long text may not show here. Read all of it in the PDF or the CSV." The site makes no
+PDF of a very long list, so the line names both
+([#4343](https://github.com/epiphany40223/parishkit/issues/4343)); for System logs and
+Ministry leaders, which have no PDF, it names the CSV alone. The whole text follows it. The lines are counted
+generously, so that line may now and then stand on a text that just fits. It is the
+only thing a file adds to a value, and a cell too full to hold both (Excel allows
+32,767 characters) goes without it. *Rejected:* the rest of a text in a row of its
+own, which breaks sorting, filtering and counting.
 
 **Which part of a list a file holds** ([#4277](https://github.com/epiphany40223/parishkit/issues/4277)).
 Ministry requests, Census changes and Pledges say it on every PDF page, under the title,
@@ -287,6 +318,19 @@ With a search or another filter on, the line adds "A search or another filter sh
 this list too.", so a part is never taken for the whole. The CSV is the table alone,
 and a [Ministry leader's file](#a-ministry-leaders-downloads) leaves the line out. One
 function words it (`reports/file_filters.py`).
+
+**The dates to type** ([#4334](https://github.com/epiphany40223/parishkit/issues/4334)).
+Every entry that Staff type from Ministry requests or Pledges takes its dates from
+the campaign's [commitment period](../data/spec.md#commitment-period), so both files
+name it: "Commitment period: January 1, 2027 – December 31, 2027", in the parish's
+date format, as a row of the XLSX's "Report information" sheet and on every PDF
+page, on the line under the title, after the filters. It has no line of its own
+there, which would move the page breaks; only a line too long for the page's width, with a
+long Ministry name, takes a second one. The period is the one of the configuration
+in force when the file is made; a campaign without one has no such row or words. The
+CSV is the table alone, and a
+[Ministry leader's file](#a-ministry-leaders-downloads) leaves it out, because a leader
+enters nothing in ParishSoft. One module words it (`reports/file_commitment.py`).
 
 A report whose page has the
 [Families counted](../ui-conventions/spec.md#population-of-report-figures)
@@ -424,7 +468,7 @@ week by day, and a Families axis labelled only 0) rather than from empty
 data, which Vega warns about on every draw
 ([#1327](https://github.com/epiphany40223/parishkit/issues/1327)); its
 Families axis labels whole numbers only, never one twice. In an email the
-PNG carries the summary as its alt text and the table follows it. Times on
+PNG carries the summary as its alt text. Times on
 an axis are the campaign's wall clock whatever time zone draws the chart, and
 the axis names the campaign's zone.
 
@@ -1045,8 +1089,9 @@ figures already emailed never change
   When responses were entered after the close, the page adds a late entries
   line under its heading: how many Families first responded after the
   campaign closed and, with giving enabled, how much the effective annual
-  pledge total has changed since the end date. Its downloads and a report
-  email's comparison section are unchanged.
+  pledge total has changed since the end date. Its
+  [XLSX and PDF](../campaign-history/spec.md#downloads-and-sharing) say how
+  many Families; a report email's comparison section is unchanged.
 
 ## Campaign statistics
 
@@ -2047,8 +2092,8 @@ link keep their own pages. Staff's other ways out of the session lead back
 too: **Cancel and sign out** goes to the
 [Campaign Family directory](#campaign-family-directory) (in a tab whose
 session has ended, or that another Family's Open form has since replaced, it
-ends nothing and shows the ended screen, whose button goes to the Admin
-portal's Home, per
+ends nothing and shows the ended screen, whose buttons go to the directory and
+to the Admin portal's Home, per
 [Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
 and the thank-you
 page leads to the directory or to Home
@@ -2182,7 +2227,16 @@ own code, link or session.
   every [review worklist](../review-pipeline/spec.md#review-worklist) row
   from it carries a **Late** chip beside its Submitted time (the shared
   `status-badge`, read as "Late: after the campaign closed"), as Financial
-  stewardship's date carries its Staff chip. The Timeline's and the
+  stewardship's date carries its Staff chip. The files of the lists with a
+  Submitted column (Census changes, Limitations, Pledges and Additional
+  information) say the same words last in the row's Stage, not beside the time,
+  which stays a date in the XLSX; a Pledges PDF card, whose Stage is a chip,
+  says them after its Submitted time
+  ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). Ministry
+  requests' file has no Submitted column, and doesn't say it. A
+  [census change that the parish added](#census-add) after the end
+  is no response, so neither the page nor a file marks it Late
+  ([#4343](https://github.com/epiphany40223/parishkit/issues/4343)). The Timeline's and the
   directory's help topics (`timeline`, `family-directory`; their About
   panels until #3196) say that Open form works after close and that such a
   response is marked Late.
@@ -2298,7 +2352,11 @@ oldest first; the Family's identity line and the Summary panel are its report
 information, with the page's words in the page's order (Family, Family DUID,
 Envelope number, the mode, Counted at, Submitted, Last email, Family code,
 Reminders, Campaign email can reach this Family, Furthest step reached, Last
-seen). The file leaves out the identity line's Registration date
+seen). The Submitted detail ends as the page's line does, with "Entered by Staff" or
+how many of the responses Staff entered
+([#4329](https://github.com/epiphany40223/parishkit/issues/4329)), counted
+from the captured lines, so a retried file says the same.
+The file leaves out the identity line's Registration date
 ([#3306](https://github.com/epiphany40223/parishkit/issues/3306)). The mode
 detail is there only for a Testing capture; a Production file states no mode, as the directory exports (#1841). The report
 information also names the campaign, from the request's configuration, so
@@ -2485,8 +2543,18 @@ It takes the worklist's view: the search and the sort, and the
 Stage as the stored follow-up choices it stands for (To handle: needed, not
 completed; Handled: completed; History: every request, current or not).
 To review and Ignored are both "not needed, not completed" there, so either
-exports both, and the pane says so. The exports have a ParishSoft status
-column right after Family (#1216). The name form is
+exports both, and the pane says so. Each row therefore says its own **Stage**,
+in the page's word, and its **Last decision** (the address of who made it) and
+**Last decision at**, as [Pledges](#pledges)' file does
+([#4321](https://github.com/epiphany40223/parishkit/issues/4321)). They are the
+request's latest Staff revision when the file was asked for, which the selection
+returns since frozen migration 0300 and the capture keeps: the worker that draws
+the file may not read who decided. Stage comes right after Disposition, since
+an ignored request is a current one too. A file drawn from an earlier capture
+leaves both decision columns blank, and its Stage is "To review or Ignored" where
+it can't tell them apart. The file lists the requests in the page's order for
+the chosen sort, by the names it shows, whatever order the capture has them in. The exports have a
+ParishSoft status column right after Family (#1216). The name form is
 chosen once for the whole file, in the same database read as the names: if
 compaction has begun on that snapshot by the time the file is rendered,
 every row keeps the captured surname instead, so one file never mixes the
@@ -2494,7 +2562,7 @@ two forms. The file's "Family names" report detail says which form it uses
 ("Surname, then heads of household", or "Surname only" with the reason). A
 late render (a retry) can therefore differ from an earlier render of the same
 capture only in that name form. A file captured before frozen migration 0246
-keeps its heads in Member DUID order, which its rows were sorted by; one
+keeps its heads in Member DUID order; one
 captured since has them in
 [household order](../ui-conventions/spec.md#order-of-a-familys-members)
 (#3300). Both hold for Financial stewardship's files too.
@@ -2502,11 +2570,15 @@ The CSV, XLSX and PDF share one set of columns and carry no internal
 references: no row type or row version column (the Administrator, 2026-10-09,
 and decision B1 on
 [#966](https://github.com/epiphany40223/parishkit/issues/966)). An item's
-row leaves Changed at and Changed by blank; its "Earlier workflow"
-revisions fill them, and the PDF nests them under the item. Earlier workflow
+row leaves Changed to, Changed at and Changed by blank; its "Earlier workflow"
+revisions fill them, leaving both decision columns blank, and the PDF nests
+them under the item. **Changed to** is the revision's decision in the words of the
+request's page (Accepted, Ignored, Handled, Back to review), and blank for one
+saved before migration 0126 or captured before 0300. Earlier workflow
 rows are listed directly under their item and repeat its Family name, Family
-DUID, Submitted time, disposition and submitted text, which identify the item
-to a reader even after the sheet is sorted or filtered. A superseded item's
+DUID, Submitted time, disposition, Stage (the item's now, not of that time) and
+submitted text, which keep them with the item even after the sheet is sorted or
+filtered. A superseded item's
 "Replaced by request submitted" value is the Submitted time of the later
 request that replaced it, which finds that request's row, or "Not in this
 export" when the export's filters left that request out. The weekly
@@ -2727,7 +2799,16 @@ one header row plus one row per Family, with the page's columns in the
 page's order: Family (the same surname-and-heads name as the page),
 ParishSoft status, Family DUID, Envelope number, Family code, any
 Submissions, What to check and response dates (see
-[Response filters](#response-filters)), and Family head emails.
+[Response filters](#response-filters)), Entered by Staff, and Family head
+emails. Entered by Staff
+([#4326](https://github.com/epiphany40223/parishkit/issues/4326)) is the
+mark the page draws beside Responded: Yes or No for a Family with a live
+response, blank for any other. It is in every such file, with or without
+the response columns, as the mark is on the page, except where the page
+has no Responded column ([Testing responses](#response-filters)). The
+capture doesn't hold it: it is read when the file is made, from the
+Family's latest response up to the capture, so a retried file says the
+same.
 The list filtered to Families no campaign mail can reach
 adds Phone numbers for follow-up calls, before Family head emails. In the
 [shared words](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft),
@@ -2755,7 +2836,7 @@ therefore has the same Families, names,
 codes and other columns as the capture, but its head emails may be newer. Only
 when no ParishSoft data is available at all does the render fail, with its
 own failure kind (`directory_head_emails_unavailable`) in the logs; the
-export is retried like any failed render. Report details (parish, campaign, capture time, "Head emails as of"
+export is retried like any failed render. Report details (parish, campaign, capture time, display time zone, "Head emails as of"
 when it applies, Families in the file, filters applied and the privacy line "Sensitive: Family codes.
 Authorized recipients only.") are in the PDF header and footer and the XLSX
 "Report information" sheet, never in columns. The page names neither the
@@ -2986,7 +3067,8 @@ own, since it is the page's view: anyone the directory's exports admit
 (they need Family codes, so the Family pledges designation, #3018) queues,
 downloads and retries it as a Production one (#3151; Administrators only
 before). Its
-columns are the Production file's. Its XLSX and PDF report
+columns are the Production file's without Entered by Staff, which marks a
+live response. Its XLSX and PDF report
 details add **Responses shown: Testing rehearsal**; a CSV has no report
 details, so the downloaded file's name says it instead
 (`family_directory-testing.csv`, `postal_outreach-testing.csv`, and the same
@@ -3607,7 +3689,7 @@ what a leader needs (Administrator decision, 2026-11-09,
 and columns are the ones
 [follow-up workflows](../admin-portal/spec.md#follow-up-workflows) lists,
 but its report details leave out the display time zone, the age reference
-date, the matching results count, the filters, the privacy line,
+date, the matching results count, the filters, the commitment period, the privacy line,
 the contacts and addresses notes and the note on escaped characters
 (Text representation). What remains is the report, parish, campaign,
 ParishSoft data time and request time, with Request history when the file
@@ -3896,9 +3978,9 @@ a count like the other report downloads. The PDF has a
 [record card](#file-design) for each change, titled by its Family, its times in
 the parish's date format; the CSV gives them in ISO 8601 and the XLSX as native
 dates. A card gives, in this
-order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
-Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
-decision, then the ParishSoft statuses.
+order: Who and Member DUID, What changed, ParishSoft now and Baseline, Family's
+answer and Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the
+latest decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
 the PDF's page frame states: parish, campaign, "ParishSoft data as of" with
 the time of the data that ParishSoft now comes from
@@ -3920,14 +4002,16 @@ changed, ParishSoft now (blank where ParishSoft's value is not known, also on
 a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),
-until a refresh has read ParishSoft since), Family's answer, Reviewer's value,
+until a refresh has read ParishSoft since), Baseline ("(blank)" where the page says
+so), Family's answer, Reviewer's value,
 How it reaches ParishSoft, Stage (the page's stage word, with "Not seen in
-ParishSoft" where the page has that flag, then the page's lines: that value's
-note, "ParishSoft already holds this value." and "ParishSoft now matches the
-Family's answer."), Submitted, then Recorded by,
-Recorded at and Note, the latest review or mark
+ParishSoft" where the page has that flag, then every line that the page has under
+the stage, in its words and order), Submitted, then Recorded by,
+Recorded at and Note, the latest review or mark, or the Family's answer that
+reopened the change
 ([#932](https://github.com/epiphany40223/parishkit/issues/932),
-[#528](https://github.com/epiphany40223/parishkit/issues/528)). Until
+[#528](https://github.com/epiphany40223/parishkit/issues/528),
+[#4322](https://github.com/epiphany40223/parishkit/issues/4322)). Until
 [#1683](https://github.com/epiphany40223/parishkit/issues/1683) the Stage and
 Reviewer's value columns were Status (with the words *To do*, *Published*
 and so on) and Edited value; a spreadsheet that reads them by heading needs
@@ -4869,7 +4953,8 @@ label never shows another page's figure with a smaller value
 the annual total and the number of Families that cannot
 contribute financially (such a Family's frequency reads "Cannot contribute"),
 then two [chart engine](#chart-engine) bar charts, "Pledges by frequency"
-(each frequency and No frequency) and "Share methods chosen" (each offered
+(each frequency and No frequency; a Family that cannot contribute is only in
+its own tile, as the help says) and "Share methods chosen" (each offered
 method in its configured order, even one nobody chose, retired methods
 together as Unavailable share method, then No share method chosen), so a
 filter changes an offered method's bar length, never whether it shows. Each
@@ -5154,7 +5239,10 @@ section is the page.
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's
   Stage reads "Entered by
-  hand, Not seen in ParishSoft". The PDF has a [record card](#file-design) for
+  hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
+  "The Family changed its pledge after the last decision."
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,
   then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
@@ -5350,12 +5438,16 @@ Stage filter too. Each table lists its rows in the
 table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
-Stage and Note for Members, and Family, ParishSoft status, Family DUID,
-Limitation, Submitted, Stage and Note for Families, whose rows include the
+Stage, Last decision, Last decision at and Note for Members, and Family, ParishSoft
+status, Family DUID, Limitation, Submitted, Stage, Last decision, Last decision at and
+Note for Families, whose rows include the
 Cannot contribute financially answers the table lists, each with its
-Pledges stage. Note is the note under the row's decision on the page, blank
-where the page shows none, as when the answer changed since
-([#4244](https://github.com/epiphany40223/parishkit/issues/4244)). Limitation names the Family's limitation in the page's
+Pledges stage. Stage adds what the page says under it: "Accepted." and "From an
+earlier response." Last decision (who
+decided, by email address), its time and Note are those under the row's decision on the
+page, blank where the page shows none, as when the answer changed since
+([#4244](https://github.com/epiphany40223/parishkit/issues/4244),
+[#4322](https://github.com/epiphany40223/parishkit/issues/4322)). Limitation names the Family's limitation in the page's
 words, "Cannot attend Mass or prayer services" or "Cannot contribute
 financially", so a reader of the Families sheet sees what each row is about
 (R39 finding 11); the Members sheet says it with its Cannot participate in
@@ -5367,7 +5459,8 @@ ParishSoft status splits out the page's
 for a Family the data no longer has, whose Family cell is then blank
 (#1216); the report reads no activity, so it marks no inactive Family. Every format carries these columns and rows
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)); the PDF
-words Submitted in the parish's date format. A download is rendered in memory on the web
+words the times in the parish's date format. Its tables' type is a little
+smaller than body text, so that eleven columns fit. A download is rendered in memory on the web
 connection under the interactive campaign read guard, not through the
 dedicated download pool, whose login cannot read the response and source
 data the report needs.
@@ -5444,11 +5537,15 @@ it with 409 and asks for a reload, since the file would hold other rows than the
 The page, opened by its address, says that the form has no questions of the parish's own,
 and has no filters and no download.
 
-**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort, with
-its columns, rendered on request (`/admin/reports/question-answers/exports/`) as for
-Limitations. A spreadsheet reads an answer as
-text, never as a formula. The XLSX's Report information sheet and the PDF name the filters
-in words.
+**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort,
+rendered on request (`/admin/reports/question-answers/exports/`) as for
+Limitations. The columns are the table's, with the name's
+[badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
+in a **ParishSoft status** column after Family
+([#4315](https://github.com/epiphany40223/parishkit/issues/4315)). A spreadsheet reads an
+answer as text, never as a formula. The XLSX's Report information sheet and the PDF name
+the filters in words. The XLSX always explains the codes that stand for characters a file
+can't show; the PDF does so when it has one, such as for an emoji.
 
 A list can be too long for a PDF ([Shared report behavior](#shared-report-behavior)).
 
@@ -5686,13 +5783,15 @@ mode the page reads the current rehearsal's answers under the shared notice.
 sort, as CSV, XLSX (with a Report information sheet naming the parish,
 campaign, download time and zone, the filters and the count) or PDF (the
 shared page frame), with the table's columns
-([downloaded files](../ui-conventions/spec.md#downloaded-files)). The sheet and
+([downloaded files](../ui-conventions/spec.md#downloaded-files)) and, after Family,
+**ParishSoft status**: the name's
+[badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
+([#4315](https://github.com/epiphany40223/parishkit/issues/4315)). The sheet and
 the PDF's header also say "ParishSoft data as of", the page's own time, which
 is the [start of that refresh](../operations/spec.md#parishsoft-data-age-and-connection)
 as on Home: a row
 typed into ParishSoft since then is still To renew in the file
-([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The
-Family cell of a Family the data no longer has says "Not in ParishSoft". A
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). A
 download is rendered in memory on the web connection under the interactive
 read guard, as [Limitations](#limitations)' is.
 

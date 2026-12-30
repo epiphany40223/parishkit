@@ -357,6 +357,7 @@ def blocked_check(release, done, *, then=None, calls=2):
     next one lets the helper finish, then either waits past the deadline (a
     work-order lock held by a busy writer) or raises ``then``.
     """
+    import threading
     import time
 
     seen = []
@@ -367,6 +368,10 @@ def blocked_check(release, done, *, then=None, calls=2):
             return
         release.set()
         done.wait(5)
+        # The caller must also have noted the end, which it does just after.
+        for thread in threading.enumerate():
+            if thread.name == "provider-private-ipc":
+                thread.join(5)
         if then is not None:
             raise then
         time.sleep(0.4)

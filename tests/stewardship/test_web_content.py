@@ -133,9 +133,108 @@ def test_editor_and_plain_structure_survives_sanitizing(value, expected):
     assert sanitize_html(expected) == expected
 
 
+TIMES = (
+    "<table><thead><tr><th>Day</th><th>Mass</th></tr></thead><tbody>"
+    "<tr><td>Saturday</td><td>5:00 pm</td></tr>"
+    "<tr><td>Sunday</td><td>9:00 am</td></tr></tbody></table>"
+)
+
+
+@pytest.mark.parametrize(
+    "value,expected,text",
+    [
+        (
+            f"<p>Come.</p>{TIMES}<p>All are welcome.</p>",
+            "<p>Come.</p><p>Day Mass<br>Saturday 5:00 pm<br>Sunday 9:00 am</p>"
+            "<p>All are welcome.</p>",
+            "Come.\n\nDay Mass\nSaturday 5:00 pm\nSunday 9:00 am\n\nAll are welcome.",
+        ),
+        # As written by hand: indented, with a caption, and words around it.
+        (
+            "Times:\n<table>\n  <caption>Mass</caption>\n  <tr>\n    <td> Sat </td>\n"
+            "    <td>5 pm<br></td>\n  </tr>\n</table>\nCome early.",
+            "<p>Times:\n</p><p>Mass<br>Sat 5 pm</p><p>\nCome early.</p>",
+            "Times:\n\nMass\nSat 5 pm\n\nCome early.",
+        ),
+        # Empty cells and rows add nothing, however a program writes them.
+        (
+            "<table><tr><td></td><td>a</td><td>&nbsp;</td><td><p>&nbsp;</p></td>"
+            "<td>b</td></tr><tr><td><br></td><td> </td></tr><tr></tr>"
+            "<tr><td>c</td></tr></table>",
+            "<p>a b<br>c</p>",
+            "a b\nc",
+        ),
+        ("<p>a</p><table><tr><td></td></tr></table><p>b</p>", "<p>a</p><p>b</p>", None),
+        # Cells that hold paragraphs, headings or lists keep them, as before.
+        (
+            "<table><tr><td>\n<p>Sat</p>\n</td><td><p>5 pm</p></td></tr>"
+            "<tr><td><p>Sun</p></td><td>9 am</td></tr></table>",
+            "<p>Sat</p><p>5 pm</p><p>Sun</p><p>9 am</p>",
+            "Sat\n\n5 pm\n\nSun\n\n9 am",
+        ),
+        (
+            "<table><tr><td><h2>News</h2><ul><li>a</li></ul></td></tr></table>",
+            "<h2>News</h2><ul><li>a</li></ul>",
+            "News\n\n- a",
+        ),
+        # A table in a cell is a paragraph of its own.
+        (
+            "<table><tr><td>Mass</td><td><table><tr><td>Sat</td><td>5 pm</td></tr>"
+            "<tr><td>Sun</td><td>9 am</td></tr></table></td><td>Hall</td></tr>"
+            "<tr><td>End</td></tr></table>",
+            "<p>Mass</p><p>Sat 5 pm<br>Sun 9 am</p><p>Hall<br>End</p>",
+            "Mass\n\nSat 5 pm\nSun 9 am\n\nHall\nEnd",
+        ),
+        # Broken: nothing closed, and words where a table can't have them.
+        (
+            "<table>Words<tr><td>Sat<td>5 pm<tr><td>Sun<td>9 am",
+            "<p>Words</p><p>Sat 5 pm<br>Sun 9 am</p>",
+            "Words\n\nSat 5 pm\nSun 9 am",
+        ),
+        # Inside a list item, a quotation, a heading and bold words.
+        (
+            "<ul><li>Times<table><tr><td>Sat</td><td><p>5 pm</p></td><td>Hall</td>"
+            "</tr></table>Come</li><li><table><tr><td>a</td></tr></table></li></ul>",
+            "<ul><li>Times<br>Sat<br>5 pm Hall<br>Come</li><li>a</li></ul>",
+            "- Times\nSat\n5 pm Hall\nCome\n- a",
+        ),
+        # The author's own line break after the table is the only one.
+        (
+            "<ul><li><table><tr><td>a</td></tr></table>\n<br>b</li></ul>",
+            "<ul><li>a\n<br>b</li></ul>",
+            None,
+        ),
+        (
+            "<blockquote><table><tr><td>a</td><td>b</td></tr></table></blockquote>",
+            "<blockquote><p>a b</p></blockquote>",
+            "a b",
+        ),
+        (
+            "<h2><table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table></h2>",
+            "<h2>a b<br>c</h2>",
+            "a b\nc",
+        ),
+        (
+            "<strong><table><tr><td>a</td><td>b</td></tr></table></strong>",
+            "<strong>a b</strong>",
+            "a b",
+        ),
+    ],
+)
+def test_a_tables_words_stay_apart(value, expected, text):
+    """A cell ends in a space and a row in a line break, in the HTML and in the
+    plain text made from it (#4304); the table itself is still removed."""
+    assert sanitize_html(value) == expected
+    assert sanitize_html(expected) == expected
+    if text is not None:
+        assert prepare_content(value).text == text
+
+
 @pytest.mark.parametrize(
     "value",
     [
+        # A table saved before #4304 has only its words left, run together.
+        "<p>Come.</p>DayMassSaturday5:00 pm<p>All are welcome.</p>",
         "Hello {{ family_code }}",
         "One line of text",
         "<p>a</p>\n<p></p><p>b<br></p>",
@@ -186,6 +285,15 @@ def test_rendered_sanitizing_is_idempotent_with_an_origin(image, expected):
     once = sanitize_html(value, origin=origin)
     assert once == (expected or value)
     assert sanitize_html(once, origin=origin) == once
+
+
+@pytest.mark.parametrize("opened", ["<table><tr><td>", "<div>"])
+def test_tags_nested_beyond_reason_are_refused_as_unreadable(opened):
+    """The editor's preview answers ``ValueError`` with a refusal; Python's own
+    ``RecursionError`` would be a server error (#4304)."""
+    assert sanitize_html(opened * 20 + "deep") == "<p>deep</p>"
+    with pytest.raises(ValueError, match="too many tags"):
+        sanitize_html(opened * 3000 + "deep")
 
 
 def test_plain_text_keeps_paragraphs_lists_and_link_targets():

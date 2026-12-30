@@ -13,18 +13,34 @@ import html
 import io
 import re
 from dataclasses import asdict
-from datetime import UTC
+from datetime import UTC, timedelta
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from django.db import connection, transaction
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.models import Campaign, CampaignConfiguration
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.limitations import ANSWERS
+from parishkit.stewardship.reports import census_changes, pledge_review_views
+from parishkit.stewardship.reports.export_models import ExportRequest
+from parishkit.stewardship.reports.export_tasks import load_document
+from parishkit.stewardship.reports.information import InformationQuery
+from parishkit.stewardship.reports.limitations import (
+    ANSWERS,
+    FAMILY_HEADINGS,
+    MEMBER_HEADINGS,
+)
+from parishkit.stewardship.responses.models import CensusAddition
+from parishkit.stewardship.web.review_worklist import LATE
 
 from ..spreadsheet_rows import assert_same_rows
 from ..test_financial_answers import CHECK, OPTIONS
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
+from .campaign_builders import campaign_clock, close_campaign
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -38,6 +54,7 @@ from .test_census_additions_postgresql import add
 from .test_financial_report_postgresql import family_session
 from .test_financial_source_postgresql import financial_source
 from .test_information_followup_postgresql import search
+from .test_open_form_postgresql import open_form, redeem
 from .test_pledge_review_postgresql import admin
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -102,6 +119,7 @@ def browser(response_service, google):
             for field in CHANGED:
                 answers["members"][member][field] = f"New {field} {duid}"
             answers["cannot_attend"] = True
+            answers["additional_information"] = f"Request {duid}"
             answers["service"] = {
                 "members": {member: {"cannot_serve": True}},
                 "proposed_members": {},
@@ -184,29 +202,36 @@ def old_tab(fields):
 
 def test_census_changes(browser):
     """Over two pages, the change the parish added among its Family's own."""
+    at = census_changes.HEADINGS.index
+    duid, what, answer, edited = map(
+        at, ("Family DUID", "What changed", "Family's answer", "Reviewer's value")
+    )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for sort in ({}, {"sort": "-family"}, {"sort": "what"}, {"sort": "-submitted"}):
             shown, fields = page_rows(browser, "admin:census_changes", sort)
             (table,) = file_rows(browser, "admin:census_changes_export", fields)
             assert len(shown) == len(table) == len(MEMBERS) * len(CHANGED) + 1
             for row, line in zip(shown, table, strict=True):
-                assert family_of(row) == line[2], sort
+                assert family_of(row) == line[duid], sort
                 # What changed, then the parish's value or the Family's.
-                assert line[6] in row and (line[9] or line[8]) in row, sort
+                assert line[what] in row, sort
+                assert (line[edited] or line[answer]) in row, sort
         (old,) = file_rows(browser, "admin:census_changes_export", old_tab(fields))
         response, _ = search(
             browser, reverse("admin:census_changes_export"), fields | {"sort": "id"}
         )
         assert response.status_code == 400
-    assert [int(line[2]) for line in old] == [
-        duid for duid in BY_NAME for _ in range(len(CHANGED) + (duid == 2))
+    assert [int(line[duid]) for line in old] == [
+        family for family in BY_NAME for _ in range(len(CHANGED) + (family == 2))
     ]
-    assert [line[2] for line in old if line[9] == "Widowed"] == ["2"]
+    assert [line[duid] for line in old if line[edited] == "Widowed"] == ["2"]
 
 
 def test_limitations(browser):
     """Each of the file's two tables lists its rows as the page's one table
     does, a Family's two answers together."""
+    of_member = MEMBER_HEADINGS.index("Family DUID")
+    duid, limitation = map(FAMILY_HEADINGS.index, ("Family DUID", "Limitation"))
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for sort in ({}, {"sort": "-family"}, {"sort": "-member_duid"}):
             shown, fields = page_rows(browser, "admin:limitations_report", sort)
@@ -214,21 +239,154 @@ def test_limitations(browser):
             # A Member's answer has words of its own; each row names its Family.
             given = [row for row in shown if ANSWERS["member"] in row]
             others = [row for row in shown if ANSWERS["member"] not in row]
-            assert [family_of(row) for row in given] == [line[4] for line in members]
+            assert [family_of(row) for row in given] == [
+                line[of_member] for line in members
+            ]
             assert len(given) == len(MEMBERS) and len(others) == len(MEMBERS) + 2
             for row, line in zip(others, families, strict=True):
-                assert family_of(row) == line[2] and line[3] in row, sort
+                assert family_of(row) == line[duid] and line[limitation] in row, sort
         _, old = file_rows(browser, "admin:limitations_export", old_tab(fields))
-    assert [int(line[2]) for line in old] == [5, 1, 2, 2, 6, 6]
+    assert [int(line[duid]) for line in old] == [5, 1, 2, 2, 6, 6]
+
+
+def test_late_answers(browser):
+    """Each file says Late of the answers that its page marks Late, and of no
+    other (#4329): one Family's, which Staff enter once more after the close.
+    ``file_rows`` checks that the XLSX's Submitted cells stay dates. A change
+    that the parish added after the close is no answer: neither marks it
+    (#4343). Additional information's file is made by the worker's own login,
+    twice alike."""
+    campaign = Campaign.objects.select_related("active_configuration").get()
+    late = f"{LATE}."
+    lists = (
+        ("admin:census_changes", census_changes.HEADINGS),
+        ("admin:limitations_report", None),
+        ("admin:pledges_to_enter", pledge_review_views.HEADINGS),
+    )
+
+    def stages(route, headings, shown, tables):
+        """Each page row's and each file row's Late, for one list."""
+        if headings is None:
+            given = [row for row in shown if ANSWERS["member"] in row]
+            others = [row for row in shown if ANSWERS["member"] not in row]
+            members, families = tables
+            pairs = [
+                (given, members, MEMBER_HEADINGS),
+                (others, families, FAMILY_HEADINGS),
+            ]
+        else:
+            pairs = [(shown, tables[0], headings)]
+        found = []
+        for rows, table, columns in pairs:
+            at = columns.index("Stage")
+            for row, line in zip(rows, table, strict=True):
+                assert (str(LATE) in row) == line[at].endswith(late), (route, line)
+                found.append(line[at].endswith(late))
+        return found
+
+    def read():
+        """What each list's page and file say now."""
+        found = {}
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            for route, headings in lists:
+                export = {"admin:limitations_report": "admin:limitations_export"}
+                shown, fields = page_rows(browser, route, {})
+                tables = file_rows(
+                    browser, export.get(route, f"{route}_export"), fields
+                )
+                found[route] = stages(route, headings, shown, tables)
+        return found
+
+    assert not any(any(marks) for marks in read().values())
+    close_campaign(campaign, uuid4())
+    ends_at = campaign.active_configuration.ends_at
+    # SQL dates an addition by the real clock, which the test's doesn't move.
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            f"UPDATE {CensusAddition._meta.db_table} SET created_at=%s",
+            [ends_at + timedelta(days=1)],
+        )
+        assert cursor.rowcount == 1
+    with campaign_clock(ends_at + timedelta(days=3)):
+        family = FamilyCampaign.objects.get(campaign=campaign, family_duid=5)
+        _, secret = open_form(browser, family.pk)
+        assert redeem(browser, secret).status_code == 302
+        staff = SimpleNamespace(client=browser)
+        with web_login():
+            form = load_form(staff)
+            answers = answers_for(form)
+            answers["members"][str(MEMBERS[5])]["first_name"] = "Later"
+            answers["additional_information"] = "Later request"
+            # ``answers_for`` leaves these two of the form's answers out.
+            answers["cannot_attend"] = True
+            answers["service"] = {
+                "members": {str(MEMBERS[5]): {"cannot_serve": True}},
+                "proposed_members": {},
+            }
+            respond(staff, form, answers)
+        for route, marks in read().items():
+            assert any(marks) and not all(marks), route
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            shown, _ = page_rows(browser, "admin:census_changes", {})
+        # ``read`` found the file to say the same as this row.
+        (added,) = [row for row in shown if "Widowed" in row]
+        assert str(LATE) not in added
+
+        fields = InformationQuery().form_values() | {
+            "format": "xlsx",
+            "browser_timezone": "UTC",
+            "request_key": str(uuid4()),
+        }
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            response, _ = search(browser, reverse("admin:information_export"), fields)
+            assert response.status_code == 302, response.content
+        request = ExportRequest.objects.get(report="additional_information")
+        # The end is the request's own configuration's.
+        assert CampaignConfiguration.objects.filter(
+            configuration_id=request.configuration_id, ends_at=ends_at
+        ).exists()
+        with (
+            task_login(ServiceRole.WORKER, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            document = load_document(request)
+            assert load_document(request).rows == document.rows
+    duid, stage = map(document.headings.index, ("Family DUID", "Stage"))
+    assert {row[duid]: row[stage] for row in document.rows} == {
+        str(family): f"To review. {late}" if family == 5 else "To review"
+        for family in BY_NAME
+    }
+
+
+def test_the_commitment_period(browser):
+    """Both files that people type from name it, as the configuration has it
+    (#4334); the CSV is the table alone."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for route in (
+            "admin:ministry_followup_export",
+            "admin:pledges_to_enter_export",
+        ):
+            files = {}
+            for fmt in ("csv", "xlsx", "pdf"):
+                fields = {"stage": "all", "format": fmt, "timezone": "UTC"}
+                response, files[fmt] = search(browser, reverse(route), fields)
+                assert response.status_code == 200, (route, fmt)
+            book = load_workbook(io.BytesIO(files["xlsx"]))
+            details = book["Report information"].iter_rows(values_only=True)
+            assert dict(details)["Commitment period"] == (
+                "January 1, 2055 – December 31, 2055"
+            )
+            assert "Commitment period" not in files["csv"].decode()
 
 
 def test_pledges(browser):
     """The Families of one name by DUID, whichever way the name sorts."""
+    duid = pledge_review_views.HEADINGS.index("Family DUID")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for sort in ({}, {"sort": "-family"}, {"sort": "-duid"}):
             shown, fields = page_rows(browser, "admin:pledges_to_enter", sort)
             (table,) = file_rows(browser, "admin:pledges_to_enter_export", fields)
             assert len(shown) == len(MEMBERS)
-            assert [family_of(row) for row in shown] == [line[2] for line in table]
+            assert [family_of(row) for row in shown] == [line[duid] for line in table]
         (old,) = file_rows(browser, "admin:pledges_to_enter_export", old_tab(fields))
-    assert [int(line[2]) for line in old] == BY_NAME
+    assert [int(line[duid]) for line in old] == BY_NAME

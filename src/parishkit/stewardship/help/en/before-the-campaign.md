@@ -49,8 +49,9 @@ Each person signs in with a Google Account for their own address.
 
 On [Home](page:index), choose **Create the campaign**. Give its name, its
 dates and what it asks: the census, Ministries, a pledge and additional
-information. Then load the campaign's Families on
-[Refresh from ParishSoft](page:source_refresh), which takes a few minutes.
+information. The campaign's Families then load from ParishSoft by themselves,
+which takes a few minutes: [Refresh from ParishSoft](page:source_refresh) shows
+when they are there.
 
 If you have last year's starting file, you can
 [start from it](help:campaign-settings#from-file).

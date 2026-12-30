@@ -1067,7 +1067,17 @@ def worklist_labels(stream, stages, *others):
             for action in role_actions(stream, {"administrator"})
             if action in WORDS
         ),
+        *row_words(stream),
         *others,
+    }
+
+
+def row_words(stream):
+    """The shorter words a row's toggles show (``Words.word``, such as Entered)."""
+    return {
+        WORDS[action].word
+        for action in role_actions(stream, {"administrator"})
+        if action in WORDS and WORDS[action].word
     }
 
 
@@ -1108,6 +1118,7 @@ TABLE_LABELS = {
             if action in WORDS
         ),
         str(TYPING_LABEL),
+        *row_words(Stream.MINISTRY),
     },
     "integration_settings/parishsoft": {str(KEY_FIELDS["parishsoft"][0])},
     # Campaign setup: the stage boxes of Go live's Prepare step and of
@@ -1672,6 +1683,11 @@ def test_a_label_is_of_its_own_page():
     information = page_labels(topics.PageRef("information_queue"))
     assert information >= {"Handled", "Include complete Staff workflow history"}
     assert not information & {"Edit", "Entered by hand", "Conflict"}
+    # A row's toggle says Entered (#4335); no such action on Information or
+    # Limitations.
+    assert "Entered" in requests and "Entered" in census
+    assert "Entered" not in information
+    assert "Entered" not in page_labels(topics.PageRef("limitations_report"))
     wizard = page_labels(topics.PageRef("review_wizard"))
     assert wizard >= {"Stream", "Filters", "Basic", "Advanced", "Start"}
     # An export row's group name is not drawn, so it is no label.
@@ -1770,14 +1786,15 @@ def test_help_prepares_a_parish_whose_memberships_end_on_one_day(every):
     # How to clear a membership ended on purpose, and what can't be cleared.
     gone = section_words(every["memberships-to-renew"], "gone")
     assert "If you ended it on purpose, choose Add on Ministry requests" in gone
-    assert "mark it Entered by hand. The row goes away" in gone
+    assert "choose Entered on its row. The membership's row here goes away" in gone
     rows = section_words(every["finish-the-campaign"], "rows")
     assert "ended one on purpose, add a leave for it" in rows
     leave = section_words(every["memberships-to-renew"], "leave")
     assert "can't add a leave for a Ministry that was removed" in leave
-    assert "give a join the new end date" in section_words(
-        every["ministry-requests"], "enter"
-    )
+    enter = section_words(every["ministry-requests"], "enter")
+    assert "give a join the new end date" in enter
+    # Without Financial stewardship there is no period, nor its line (#4343).
+    assert "A campaign that doesn't ask for pledges has no such period" in enter
     for slug in ("during-the-campaign", "for-staff"):
         words = section_words(every[slug], "leaders")
         assert "If your parish names no Ministry leaders" in words

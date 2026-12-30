@@ -15,8 +15,9 @@ from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Capability, Principal, allows
-from parishkit.stewardship.reports import question_views
+from parishkit.stewardship.reports import pdf_design, question_views
 from parishkit.stewardship.reports import questions as report
+from parishkit.stewardship.reports.information_rendering import FORMAT_NOTE
 from parishkit.stewardship.reports.questions import SORTING, AnswersQuery
 from parishkit.stewardship.web.tables import paginate
 
@@ -171,10 +172,69 @@ def test_the_csv_neutralises_and_keeps_an_answer():
         io.StringIO(report.answers_csv(rows, ZONE).decode("utf-8-sig"))
     )
     assert head == list(report.HEADINGS)
-    assert line[:4] == ["Smith, Ann", "7", "A wish?", "'=1+1\nTea, please"]
-    assert line[4].startswith("2026-11-03")
-    gone = report.answer_rows([VISIT], [family(name=None)])
-    assert "Not in ParishSoft,7," in report.answers_csv(gone, ZONE).decode("utf-8-sig")
+    assert line[:5] == ["Smith, Ann", "", "7", "A wish?", "'=1+1\nTea, please"]
+    assert line[5].startswith("2026-11-03")
+
+
+def test_every_file_says_which_families_have_left(monkeypatch):
+    """ParishSoft status, right after the name, holds the page's badge (#4315):
+    for a Family that left the campaign, and for one that ParishSoft no longer
+    has, whose name is blank. One read marks all the rows."""
+    families = [family(), family(8, "Jones, Bo"), family(9, None)]
+    rows = report.answer_rows([VISIT], families)
+    read = []
+
+    def left(campaign_id, rows):
+        """A ``link_families`` stand-in: Family 8 has left the campaign."""
+        read.append((campaign_id, len(rows)))
+        for each in rows:
+            each["family_active"] = each["family_duid"] != 8
+
+    monkeypatch.setattr(question_views, "link_families", left)
+    body = question_views.export_body(5, rows, "F", "csv", ZONE)
+    lines = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+    assert read == [(5, 3)]
+    assert lines[0][:3] == ["Family", "ParishSoft status", "Family DUID"]
+    expected = [
+        ["Smith, Ann", "", "7"],
+        ["Jones, Bo", "No longer in this campaign", "8"],
+        ["", "Not in ParishSoft", "9"],
+    ]
+    assert [line[:3] for line in lines[1:]] == expected
+    body = report.answers_xlsx(rows, ZONE, filters="F", **CONTEXT)
+    sheet = load_workbook(io.BytesIO(body)).worksheets[0]
+    found = [[str(cell or "") for cell in line[:3]] for line in sheet.values]
+    assert found[1:] == expected
+
+
+def pdf_details(monkeypatch, answer):
+    """The lines under the PDF's title, for one Family's ``answer``."""
+    frames = []
+    make = pdf_design.PdfFrame
+
+    def keep(**values):
+        """Keep the frame's lines, then make it."""
+        frames.append(values["details"])
+        return make(**values)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pdf_design, "PdfFrame", keep)
+        rows = report.answer_rows([WISH], [family(answers={"3": answer})])
+        report.answers_pdf(rows, ZONE, filters="F", **CONTEXT)
+    return frames[0]
+
+
+def test_the_files_explain_the_codes_of_an_emoji(monkeypatch):
+    """The PDF only where it prints one (#4315); the XLSX as other files do."""
+    note = f"{pdf_design.FORMAT_LABEL}: {FORMAT_NOTE}"
+    assert pdf_details(monkeypatch, "Thanks \U0001f64f")[2:] == (note,)
+    assert pdf_details(monkeypatch, "Zoë: “thanks”\nBo")[2:] == ()
+    rows = report.answer_rows([WISH], [family(answers={"3": "\U0001f64f"})])
+    body = report.answers_xlsx(rows, ZONE, filters="F", **CONTEXT)
+    table, information = load_workbook(io.BytesIO(body)).worksheets
+    assert table["E2"].value == "\U0001f64f"
+    values = dict(line[:2] for line in information.iter_rows(values_only=True))
+    assert values[pdf_design.FORMAT_LABEL].startswith("Unsupported characters")
 
 
 def test_the_xlsx_holds_text_and_names_the_filters():
@@ -184,7 +244,7 @@ def test_the_xlsx_holds_text_and_names_the_filters():
         rows, ZONE, filters=report.filter_words([WISH], AnswersQuery("3")), **CONTEXT
     )
     table, information = load_workbook(io.BytesIO(body)).worksheets
-    assert table["D2"].value == "=1+1" and table["D2"].data_type == "s"
+    assert table["E2"].value == "=1+1" and table["E2"].data_type == "s"
     values = dict(line[:2] for line in information.iter_rows(values_only=True))
     assert values["Filters"] == "Question: “A wish?”. Answer: Every answer."
     assert values["Rows in this file"] == "1"

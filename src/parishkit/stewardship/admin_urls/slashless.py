@@ -128,5 +128,10 @@ patterns = [
     path(old, redirect_to(new), name=f"{new}{SUFFIX}") for old, new in SLASHLESS
 ]
 
+# Home's own form, "/admin" (#4330), which people type by hand. It lies
+# outside the ``admin/`` prefix, so urls.py lists it beside that include and
+# not among ``patterns``.
+home = path("admin", redirect_to("index"), name=f"index{SUFFIX}")
+
 # {slashless route name: page URL name}.
 TARGETS = {f"{new}{SUFFIX}": new for _old, new in SLASHLESS}

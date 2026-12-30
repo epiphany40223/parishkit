@@ -357,19 +357,45 @@ def timeline_blocks(document):
         yield Block("entry", height, (_clock(at), kind_of(what), whats, details), day)
 
 
+def entry_pieces(block, room):
+    """``block``, or the parts of a line taller than a page of ``room`` points.
+
+    A line's Details can hold a long note (#4340). Each part fits a page under
+    the headings that may stand above it. A later part has no time or marker
+    of its own; it repeats What happened, marked "(continued)".
+    """
+    if block.kind != "entry":
+        return [block]
+    clock, key, whats, details = block.data
+    above = HEADING_HEIGHT + COLUMNS_HEIGHT + DAY_HEIGHT + ENTRY_GAP
+    most = max(int((room - above) // LINE_PITCH), 1)
+    tall = max(len(whats), len(details))
+    pieces = []
+    for start in range(0, tall, most):
+        what, detail = whats[start : start + most], details[start : start + most]
+        if start and not what:
+            words = "".join(whats) + CONTINUED
+            what = wrap_text(words, WHAT_WIDTH, BODY_SIZE, "bold")[:most]
+        height = max(len(what), len(detail)) * LINE_PITCH + ENTRY_GAP
+        data = ("", None, what, detail) if start else (clock, key, what, detail)
+        pieces.append(Block("entry", height, data, block.day))
+    return pieces
+
+
 def timeline_pages(blocks, frame):
     """Place blocks on pages; each page is a list of blocks.
 
-    A block moves whole to the next page. Headings (the section heading,
+    A block moves whole to the next page; only a timeline line taller than a
+    page is split over pages (``entry_pieces``). Headings (the section heading,
     the column headings and a day heading) are kept with the line after
     them. Every later page of the timeline repeats the column headings, and
     one that starts in the middle of a day opens with that day's heading
-    marked "(continued)". The blocks are bounded (system words and one
+    marked "(continued)". The other blocks are bounded (system words and one
     Family's summary), so none is taller than a page.
     """
     room = frame.body_height
     page, used, held, columns = [], 0.0, [], None
-    for block in blocks:
+    for block in chain.from_iterable(entry_pieces(block, room) for block in blocks):
         if block.kind == "columns":
             columns = block
         if block.kind in KEEP_WITH_NEXT:
@@ -480,15 +506,21 @@ def _draw_day(canvas, block, top):
 
 
 def _draw_entry(canvas, block, top):
-    """One timeline line: time, spine and marker, What happened and Details."""
+    """One timeline line: time, spine and marker, What happened and Details.
+
+    The later part of a split line has no time or marker (``entry_pieces``).
+    """
     clock, key, whats, details = block.data
-    kind = KINDS[key]
     baseline = top + LINE_PITCH - 3
     canvas.rect(SPINE_X - 0.75, top, 1.5, block.height, BORDER)
-    canvas.text(TIME_RIGHT, baseline, clock, BODY_SIZE, "regular", MUTED, ha="right")
-    canvas.marker(
-        SPINE_X, baseline - 3, kind.shape, kind.color, MARKER_SIZE, fill=kind.fill
-    )
+    if key:
+        kind = KINDS[key]
+        canvas.text(
+            TIME_RIGHT, baseline, clock, BODY_SIZE, "regular", MUTED, ha="right"
+        )
+        canvas.marker(
+            SPINE_X, baseline - 3, kind.shape, kind.color, MARKER_SIZE, fill=kind.fill
+        )
     for number, line in enumerate(whats):
         canvas.text(
             WHAT_X, baseline + number * LINE_PITCH, line, BODY_SIZE, "bold", INK

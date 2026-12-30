@@ -1081,8 +1081,8 @@ daily or weekly report is still being prepared: wait for it to finish, and
 if its preparation has failed, retry it from the Background work page as in
 step 4.1 above. Every resolution (release, cancel or clear) is confirmed
 within five minutes of its preview, and a release also needs the sender
-test, all in one go as for a resume. If the page comes back saying "Nothing was
-released or cancelled.", the preview expired or something it relied on moved
+test, all in one go as for a resume. If the page comes back saying "Your Confirm
+released and cancelled nothing.", the preview expired or something it relied on moved
 (report preparation started, or the held messages changed): do what the page
 says, then preview again. If it says that a sender check is needed, recover as
 for a resume. This does not reopen Family access.

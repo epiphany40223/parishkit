@@ -13,12 +13,11 @@ feed each one several same-name rows in scrambled orders.
 import itertools
 import random
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 from django.http import QueryDict
 
-from parishkit.stewardship.pipeline import Stage
+from parishkit.stewardship.pipeline import Placement, Stage
 from parishkit.stewardship.reports import (
     census_change_views,
     information_worklist,
@@ -255,7 +254,7 @@ def test_limitations_files_two_tables_follow_the_one_on_the_page(sort):
             "family_duid": duid,
             "family_name": name,
             "submitted_at": SAME_TIME + timedelta(minutes=number * 7 % 16),
-            "placement": SimpleNamespace(stage=Stage.TO_REVIEW),
+            "placement": Placement(Stage.TO_REVIEW),
             "in_force": False,
         }
         if kind == "cannot_give":

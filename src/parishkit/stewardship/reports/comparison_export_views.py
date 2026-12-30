@@ -88,7 +88,7 @@ def create(request, campaign_id):
         values = {field: parameters[field] for field in FIELDS}
         day = form_day(values["day"])
         request_key = UUID(values["request_key"])
-        shown, document = read_capture(
+        shown, document, late_facts = read_capture(
             service.store, principal.identity, campaign_id, day=day
         )
         result = create_comparison_export(
@@ -102,6 +102,7 @@ def create(request, campaign_id):
             ),
             request_key=request_key,
             document=document,
+            late_facts=late_facts,
         )
         return _redirect(result.pk)
     except ExportRequestBound:

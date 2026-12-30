@@ -60,6 +60,15 @@ Family's answers, on the sheet `parish_answers`. Anyone who can open the archive
 folder can read them, even when this site is gone. Importing the file keeps none
 of them.
 
+Where Staff corrected a pledge, the file holds the corrected one, not the
+Family's own. Its sheet `metadata` says for how many Families. The file from
+[Pledges](page:pledges_to_enter) has the Family's latest answer beside what
+Staff entered.
+
+Don't count joins from the sheet `ministry_responses`. It holds only each
+Family's last answer, which leaves out a join once the Member is in the
+Ministry. Use the files from [Ministry requests](page:ministry_report).
+
 Download the final file before the site is taken down, and again if a late
 answer or a corrected pledge comes after it. The next campaign runs on a new
 site: import the file there.

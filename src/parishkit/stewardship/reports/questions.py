@@ -32,12 +32,13 @@ from parishkit.stewardship.campaigns.family_questions import CHOICE, TICK
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.snapshot_names import name_rows
-from parishkit.stewardship.source.source_status import NOT_IN_PARISHSOFT
+from parishkit.stewardship.source.source_status import STATUS_HEADING
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.exports import csv_cell, csv_writer
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 
 from . import testing_files
+from .family_links import family_cells
 
 # What a row's answer is, beside a choice's own ID.
 GIVEN, NONE, REMOVED = "given", "none", "removed"
@@ -45,10 +46,18 @@ TICKED, NOT_TICKED = _("Ticked"), _("Not ticked")
 NO_ANSWER, REMOVED_CHOICE = _("No answer"), _("A choice since removed")
 WITH_ANSWER, WITHOUT_ANSWER = _("With an answer"), _("Without an answer")
 EVERY_QUESTION, EVERY_ANSWER = _("Every question"), _("Every answer")
-# The page's columns, in its order, and every file's.
-HEADINGS = ("Family", "Family DUID", "Question", "Answer", "Submitted")
+# Every file's columns: the page's, in its order, with the badge beside a Family's
+# name in a column of its own (#1216).
+HEADINGS = (
+    "Family",
+    STATUS_HEADING,
+    "Family DUID",
+    "Question",
+    "Answer",
+    "Submitted",
+)
 # Submitted is wide enough for its time to stay on one line.
-PDF_WEIGHTS = (11, 6, 15, 15, 11)
+PDF_WEIGHTS = (10, 6, 5, 14, 15, 11)
 TITLE = "Answers to your questions"
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 # A menu's choice is one line; the table shows a question whole.
@@ -329,7 +338,7 @@ def file_rows(rows, zone, *, time_text=None):
         submitted = row["submitted_at"].astimezone(zone)
         cells.append(
             (
-                row["family_name"] or NOT_IN_PARISHSOFT,
+                *family_cells(row),
                 row["family_duid"],
                 row["question_words"],
                 row["answer_words"],
@@ -353,6 +362,8 @@ def answers_csv(rows, zone, *, testing=False):
 
 def answers_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False):
     """The rows as one styled sheet, then the "Report information" sheet."""
+    from .information_rendering import FORMAT_NOTE
+    from .pdf_design import FORMAT_LABEL
     from .xlsx_design import table_workbook
 
     return table_workbook(
@@ -370,9 +381,9 @@ def answers_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False)
             ("Rows in this file", f"{len(rows):,}"),
             ("Privacy", PRIVACY),
             *testing_files.details(testing),
+            (FORMAT_LABEL, FORMAT_NOTE),
         ),
         created=as_of,
-        wrap_lines=True,
     )
 
 
@@ -380,21 +391,15 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
     """The rows as the shared framed table (``pdf_design``).
 
     The same cells as the CSV and the XLSX, the times in the parish's compact
-    format; the caller lends that format (``dates.using``).
+    format; the caller lends that format (``dates.using``). A note under the
+    title explains the codes that stand for an emoji or another character the
+    font lacks, only in a file that has one.
     """
-    from .pdf_design import PdfFrame, Table, draw_table, table_pages
+    from .pdf_design import PdfFrame, Table, draw_table, escape_note, table_pages
 
     count = ngettext(
         "%(count)s row in this file.", "%(count)s rows in this file.", len(rows)
     ) % {"count": f"{len(rows):,}"}
-    frame = PdfFrame(
-        title=TITLE,
-        eyebrow=f"{parish} · {campaign}",
-        stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(count, filters),
-        notice=PRIVACY,
-        note=testing_files.note(testing),
-    )
     cells = [
         tuple(str(cell) for cell in line)
         for line in file_rows(
@@ -403,6 +408,18 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
             time_text=lambda moment: dates.display_text(moment, compact=True),
         )
     ]
+    frame = PdfFrame(
+        title=TITLE,
+        eyebrow=f"{parish} · {campaign}",
+        stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
+        details=(
+            count,
+            filters,
+            *escape_note((parish, campaign, filters), *cells),
+        ),
+        notice=PRIVACY,
+        note=testing_files.note(testing),
+    )
     table = Table.fitted(HEADINGS, cells, PDF_WEIGHTS)
     pages = list(table_pages(table, cells, frame))
     output = io.BytesIO()

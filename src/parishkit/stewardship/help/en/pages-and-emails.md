@@ -57,8 +57,11 @@ email again before it is applied, the second correction
 
 If the email's send time has passed, the new text goes out to every Family
 still owed it, such as one whose email failed. The review says so, and when:
-usually right after you apply it. It can't be recalled. A reminder doesn't go to
-a Family that a later reminder has reached, or may have.
+usually right after you apply it. If it goes out right after, the button is
+Apply and send. It can't be recalled.
+
+A reminder doesn't go to a Family that a later reminder has reached, or may
+have.
 
 In the campaign wizard, Save and go back saves instead. To see an email
 filled in with sample data there, use
@@ -212,8 +215,17 @@ question, edit them after you save.
 While a question is on a page, that page stays in the form: it can't be deleted, and
 Campaign settings doesn't let you switch off what asks for it.
 
-The questions lock when the campaign is scheduled or goes live. Going live deletes the
-answers given in Testing.
+The questions lock when the campaign is scheduled or goes live. If you find a mistake
+after that, add a sentence that corrects it to the text of its page, which you can
+still edit.
+
+Until the campaign starts, you can also correct the question itself: choose **Cancel
+go-live** on [Production activation](page:production_progress), correct it, then go
+live again, with a new test email.
+[A scheduled campaign](help:production-activation#scheduled) says what cancelling
+does.
+
+Going live deletes the answers given in Testing.
 [Next year's starting file](help:finish-the-campaign#starting-file) has the questions,
 without any answers.
 
@@ -357,7 +369,8 @@ wherever a link can.
    onto the button. If you then type other words for it, the text keeps the
    ones you chose.
 2. Type the **Words on the button**. It helps to say where it goes, such as
-   "Give online".
+   "Give online". Don't use a web or email address as the words: a long one
+   makes the whole email too wide for a phone.
 3. Choose where it goes, as for a link, then **Add button**.
 
 To change or remove a button, select a place in its words, then choose

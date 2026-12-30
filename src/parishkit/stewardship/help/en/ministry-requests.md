@@ -76,10 +76,14 @@ details and the notes on each request's own page, so keep it private.
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
-   day before it. In a downloaded file, go by “Ministry to enter”: after an Edit,
-   “Ministry” is still the one the Family chose. Where it is blank, there is
-   nothing to type, and “Stage” says why.
-3. Choose **Entered by hand** on its row. It takes no note.
+   day before it. The XLSX and the PDF give the period's first and last day.
+   A campaign that doesn't ask for pledges has no such period: date both on the
+   day you enter them.
+
+   In a downloaded file, go by “Ministry to enter”: after an Edit, “Ministry” is
+   still the one the Family chose. Where it is blank, there is nothing to type,
+   and “Stage” says why.
+3. Choose **Entered** on its row. It takes no note.
 
 If your memberships end each year, give a join the new end date, the one you use
 for renewals. With the old one it becomes Confirmed, then ends with the others,
@@ -89,10 +93,10 @@ A join needs a role that [counts as active](help:campaign-settings#active-roles)
 so change the role of a Member whom ParishSoft already lists with one that
 doesn't. A leave is done once the Member has no such role there.
 
-Refreshes check the roster as of the commitment period's first day, or as of
-their own date once the period is under way. From then on, date a join or a
-leave on or before the day you enter it: a later date isn't confirmed until that
-day.
+Refreshes check the roster as of the commitment period's first day. Once the
+period is under way, or without one, they check it as of their own date. Then
+date a join or a leave on or before the day you enter it: a later date isn't
+confirmed until that day.
 
 If a [ParishSoft refresh](help:glossary#parishsoft-refresh) already shows a
 requested change, the request keeps its stage, and its row says ParishSoft
@@ -108,15 +112,13 @@ which new Member of the Family this is. Otherwise they stay at Entered by hand,
 even if an entry was missed.
 
 To undo the mark, set **Stage** to **Entered by hand** (or **Confirmed**) and
-choose **Apply filters**. Then choose the row's filled **Entered by hand**, or a
+choose **Apply filters**. Then choose the row's filled **Entered**, or a
 Confirmed request's filled **Accept**, and say why.
 
-The request goes back to
-To enter by hand with its decision, or to To review if a refresh settled it
-without one. Nothing changes in ParishSoft.
+The request goes back to To enter by hand with its decision. Nothing changes in
+ParishSoft.
 
-The Ministry's leaders can't read the note on this undo, unless the request
-goes back to To review.
+The Ministry's leaders can't read the note on this undo.
 
 A Ministry a Family keeps makes no request. If your parish renews
 memberships each year, renew those from
@@ -133,8 +135,8 @@ tick on each line. It has no contact details and no notes.
    are not at that stage: choose **Not seen in ParishSoft** for those, or
    **Every stage** for both.
 2. Choose **Export list for typing (PDF)**, and print it.
-3. When a line is typed, tick it on paper. Then choose **Entered by hand** on its row
-   here: [who does what](help:review-lists#paper).
+3. When a line is typed, tick it on paper. Then choose **Entered** on its row here:
+   [who does what](help:review-lists#paper).
 
 The list holds only requests that are still to be typed. If your filters show
 others, its head says how many aren't listed. If they show none to type, the button is
@@ -191,7 +193,7 @@ include it, for example a page opened before the request was made on another
 device.
 
 To enter by hand and Entered by hand also list requests for Members no longer
-in ParishSoft. These offer only Entered by hand.
+in ParishSoft. These offer only **Entered**.
 
 A Family can change its mind, so one Member can have two requests about the same
 Ministry. Each waits until you decide it or the Family withdraws it. Ignore the
@@ -258,7 +260,7 @@ enter by hand and Entered by hand: nobody can decide them. Nothing is deleted.
 If ParishSoft lists the Member again, the request comes back as it was.
 
 To see them, set **Members** to No longer in ParishSoft. An accepted one still
-offers **Entered by hand**; the others offer no actions.
+offers **Entered**; the others offer no actions.
 
 ## What the Family sees {#family roles=administrator,staff}
 
@@ -288,7 +290,9 @@ If the Family took a New Member off altogether, a request of theirs already
 Entered by hand says Family removed this New Member.
 
 To send an added request back to To review, choose its filled **Accept**
-again. To drop it, choose **Ignore**, which you can undo like any decision.
+again. To drop it, send it back to review first (undo its filled **Entered**
+before its **Accept**, if it is marked), then choose **Ignore**, which you can
+undo like any decision.
 
 ## A choice taken back after you entered it {#taken-back roles=administrator,staff}
 
@@ -304,10 +308,10 @@ and then, and before you finish the campaign:
    again after the date shown.
 3. If it wants what you entered, leave ParishSoft as it is. A join needs nothing
    more. Send a leave back to To review as in step 5, but then **Accept** it and
-   mark it **Entered by hand** again.
+   mark it **Entered** again.
 4. Otherwise correct ParishSoft, if nobody has yet: take the Member out of the
    Ministry again, or put back one who stays after all.
-5. Choose the row's filled **Entered by hand** and say why, then its filled
+5. Choose the row's filled **Entered** and say why, then its filled
    **Accept**, then **Ignore**. On a Confirmed leave, choose the filled **Accept**
    twice, then **Ignore**. A Confirmed join can stay as it is, and keeps these
    words.

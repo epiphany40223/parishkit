@@ -84,8 +84,12 @@ decides by a page's base template:
     [refusal level](../../ui-conventions/spec.md#buttons-and-status)
     (UI-R-025, [#3100](https://github.com/epiphany40223/parishkit/issues/3100)):
     sign-in unavailable for now, or too many attempts, is a warning, and
-    any other refusal an error. Open form's refusal is one page for every
-    reason, so it is always the error and its level reveals none.
+    any other refusal an error. A refused Family code that itself reaches a
+    limit is an error like any
+    [refused code](../parishioner-portal/spec.md#availability-and-entry)
+    ([#4305](https://github.com/epiphany40223/parishkit/issues/4305)).
+    Open form's refusal is one page for every reason, so it is always the
+    error and its level reveals none.
   - The words, the forms and where they post are the
     [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
     [Open form's](../reports/spec.md#open-form), as before.
@@ -731,7 +735,7 @@ this is the Family page's own shape.
 
   | Case | Heading | Notice | Next step |
   |---|---|---|---|
-  | No page at the address | Page not found | There is no page at this address. | The link may be incomplete or out of date. Check the address, or go to the sign-in page to continue. |
+  | No page at the address | Page not found | There is no page at this address. | The link may be incomplete or out of date. Check the address, or go to the sign-in page and use your Family code. |
   | Not found (a view's own 404) | Page unavailable | This item may have been removed, or the link may be incomplete. | Go to the sign-in page to continue. |
   | `invalid` | Check your answers | Some of what was sent could not be accepted. | Go back, check your answers, and send them again. If this keeps happening, go to the sign-in page and open your form again. |
   | `required` | Check your answers | Something that is needed was missing. | Go back, fill in what is needed, and send your answers again. |

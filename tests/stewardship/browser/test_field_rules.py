@@ -237,6 +237,22 @@ def test_an_address_list_line_is_checked_at_its_field(page, component_origin):
     assert not failures
 
 
+def test_a_pasted_invisible_character_is_no_reason_to_refuse_an_address(
+    page, component_origin
+):
+    """Setup › Access: the server takes invisible characters out of the list
+    (#4335), so the check reads it the same way and Save stays available."""
+    failures = watch(page)
+    page.goto(component_origin + "/setup-access")
+    staff = page.get_by_label("Staff email addresses").first
+    save = page.get_by_role("button", name="Save and continue")
+    staff.fill("a\u200bnn@example.org")
+    assert save.is_enabled()
+    staff.fill("a\u200bnn@example.org\nnot an address")
+    assert save.is_disabled()
+    assert not failures
+
+
 def test_a_financial_period_end_must_be_one_year_on(page, component_origin):
     """Campaign settings: a financial period's end may only be the day
     before its start's first anniversary; that day is its min and max."""

@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from django.utils.html import format_html
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.pipeline import (
     TERMINAL_STAGES,
@@ -223,6 +224,9 @@ NOW_MATCHES = "ParishSoft now matches the Family's answer."
 # to type. A pledge, whose amount alone is compared, has its own words
 # (``pledge_review_views.held_words``, #4030).
 ALREADY_HELD = "ParishSoft already holds this value."
+# A response at or after the campaign's end (#2294): what the Late chip beside
+# a row's Submitted time says in full, and the Timeline and the files too.
+LATE = _("Late: after the campaign closed")
 EVERY_STAGE = "all"
 # Why an item that withholds its undo cannot be changed on its row.
 KEPT_REASON = "it can no longer be changed here"
@@ -231,12 +235,13 @@ KEPT_REASON = "it can no longer be changed here"
 # What a row's dialog says about each action. Choosing a decision's icon
 # again undoes it, and a mark or other terminal step after it (spec,
 # "Undoing a terminal stage", #1840; UX conventions, "Decision toggles",
-# #2131): nothing is final.
+# #2131): nothing is final. The mark is named by its row's button, "Entered"
+# (``Words.word``): "Entered by hand" is also a Stage (#4343).
 DECIDE_BODY = "Record this decision. Choose the same button again to undo it."
 BODIES = {
     Action.ENTERED_BY_HAND: (
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark."
+        "choose Entered again to undo the mark."
     ),
     Action.HANDLED: "Record that this was handled. Choose Handled again to undo it.",
     Action.WITHDRAW: (
@@ -302,7 +307,7 @@ BULK_MANY_BODIES = {
     for action, words in {
         Action.ENTERED_BY_HAND: (
             "Record that you typed them into ParishSoft. Check ParishSoft first; "
-            "choose Entered by hand again on a row to undo its mark."
+            "choose Entered again on a row to undo its mark."
         ),
         Action.HANDLED: (
             "Record that these were handled. Choose Handled again on a row to "
@@ -729,6 +734,22 @@ def decision_label(placement):
     return " ".join(parts)
 
 
+def stage_line(placement, *, now_matches=False, note="", late=False):
+    """All a row says under its stage, for its page and for a file (#4322).
+
+    ``decision_label``, that ParishSoft now matches an ignored answer, then the
+    stream's own ``note``, which may be translated only when shown. Only a file
+    passes ``late`` (``LATE``, #4329): the page has its chip.
+    """
+    parts = (
+        decision_label(placement),
+        NOW_MATCHES if now_matches else "",
+        note,
+        f"{LATE}." if late else "",
+    )
+    return " ".join(str(part) for part in parts if part)
+
+
 @dataclass(frozen=True, slots=True)
 class Remark:
     """How a row words making its Entered by hand mark again (``remark``).
@@ -942,13 +963,13 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     ]
     row["stage_label"] = placement.stage.label
     row["stage_look"] = STAGE_LOOK.get(placement.stage, "")
-    row["decision_label"] = decision_label(placement)
-    if row.get("now_matches"):
-        row["decision_label"] = f"{row['decision_label']} {NOW_MATCHES}".strip()
-    # A stream's own line about the row's stage (a census change a refresh
-    # put back in Conflict says why, #1749).
-    if row.get("stage_note"):
-        row["decision_label"] = f"{row['decision_label']} {row['stage_note']}".strip()
+    # With the stream's own line about the row's stage (a census change a
+    # refresh put back in Conflict says why, #1749).
+    row["decision_label"] = stage_line(
+        placement,
+        now_matches=bool(row.get("now_matches")),
+        note=row.get("stage_note") or "",
+    )
     row["edit_form"] = f"{prefix}-edit-{row['id']}"
     row["edit_dialog"] = f"{prefix}-edit-dialog-{row['id']}"
     row["edit_hint"] = f"{prefix}-edit-hint-{row['id']}"

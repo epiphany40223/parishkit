@@ -95,6 +95,8 @@ class Version:
     chosen Ministry DUID (text) to its name in the version's reviewed
     baseline source snapshot. ``parish_answers`` is, for a Family's last version,
     each of the parish's own questions (#1063) with the answer, in words.
+    ``corrected`` says that the pledge is the one parish staff corrected and
+    differs from the Family's own answer (#4326).
     """
 
     family_duid: int
@@ -106,6 +108,7 @@ class Version:
     ministries: dict = field(default_factory=dict)
     ministry_names: dict = field(default_factory=dict)
     parish_answers: tuple = ()
+    corrected: bool = False
 
 
 @dataclass(frozen=True)
@@ -435,6 +438,16 @@ def late_submissions(source, submissions):
     return sum(row["local_date"] > source.end_date for row in submissions)
 
 
+def corrected_families(source):
+    """How many Families have a version whose pledge staff corrected (#4326).
+
+    The sheets carry the pledge in force, so that the totals agree (#2202),
+    and format 1.0 has no column that says whose it is. A Family counts
+    once, however many of its versions carry the corrected pledge.
+    """
+    return len({v.family_duid for v in source.versions if v.corrected})
+
+
 def archive_metadata(
     source, families, submissions, daily, ministry, unchecked, answers=()
 ):
@@ -448,6 +461,17 @@ def archive_metadata(
             f"{source.end_date.isoformat()} (the campaign's end date), were "
             "entered by Staff after the campaign closed (Late); the daily "
             "rows count them on the day they were entered."
+        )
+    corrected = corrected_families(source)
+    if corrected:
+        notes.append(
+            f"Families whose pledge parish staff corrected: {corrected}. From "
+            "the corrected answer on, the pledge columns hold the pledge that "
+            "staff entered, even where the Family had answered otherwise, so "
+            "that the totals agree with the parish's reports. Where the Family "
+            "had checked Cannot contribute and staff entered an amount, "
+            "cannot_give is FALSE. A file downloaded from Pledges has the "
+            "Family's latest answer beside what staff entered."
         )
     if source.outside_cohort:
         notes.append(
@@ -507,6 +531,8 @@ def archive_metadata(
         rows.append(("count.outside_cohort", source.outside_cohort, None))
     if late:
         rows.append(("count.late_submissions", late, None))
+    if corrected:
+        rows.append(("count.corrected_pledges", corrected, None))
     rows += [(f"note.{index:02d}", text, None) for index, text in enumerate(notes, 1)]
     return rows
 
@@ -562,15 +588,20 @@ def _version(row, answer, edit=None, *, box=True, parish_answers=()):
     and frequency; an edited zero pledge has no frequency and keeps the
     Family's Cannot contribute answer), as the fact rows count it. Without the
     ``box``, on a form whose campaign switched it off (#1063), nobody was asked,
-    so ``cannot_give`` is None.
+    so ``cannot_give`` is None. ``corrected`` is set only where the Edit
+    changes the amount or the frequency: one of the share methods alone
+    changes nothing that the archive holds.
     """
-    amount = row["annual_pledge"]
+    amount, corrected = row["annual_pledge"], False
     if amount is None or answer["cannot_give"] is None:
         annual = frequency = cannot_give = None
     elif edit is not None and row["campaign_sequence"] >= edit.from_sequence:
         annual = edit.annual_pledge.quantize(CENT)
         frequency = edit.frequency
         cannot_give = False if annual > 0 else answer["cannot_give"]
+        own = Decimal(amount).quantize(CENT)
+        # A zero pledge has no frequency, whatever the answer holds.
+        corrected = (annual, frequency) != (own, answer["frequency"] if own else None)
     else:
         annual = Decimal(amount).quantize(CENT)
         frequency = answer["frequency"]
@@ -585,6 +616,7 @@ def _version(row, answer, edit=None, *, box=True, parish_answers=()):
         answer["ministries"] if isinstance(answer["ministries"], dict) else {},
         answer["ministry_names"] if isinstance(answer["ministry_names"], dict) else {},
         parish_answers,
+        corrected,
     )
 
 

@@ -139,6 +139,8 @@ FORMER = "Former portal user"
 REPLACED = "Replaced by a later response"
 # A request in History only while Staff's Ignore of its New Member stands (#3307).
 SET_ASIDE = "Set aside: this New Member is Ignored"
+# Under an ignored request: the one the parish added in its place.
+IN_ITS_PLACE = "Added in its place: {}"
 # A decided request a Family undid on a reviewed form, kept in force (#1705).
 UNTICKED = "Family unticked"
 CONTINUED = "Family chose to continue"
@@ -621,7 +623,7 @@ def _labels(identities):
     return actor_names(identities)
 
 
-def _last_decisions(rows, leader):
+def last_decisions(rows, leader):
     """Each row's latest revision (who, when, its note), across its chain.
 
     One statement for the rows shown, through the same same-intent chain the
@@ -928,6 +930,9 @@ def state_lines(row, asked, day):
         return lines
     if row.get("now_matches"):
         lines.append(NOW_MATCHES)
+    if row.get("replaced_by"):
+        # Only in Staff's file (``ministry_followup_exports.export_body``).
+        lines.append(f"{IN_ITS_PLACE.format(row['replaced_by'])}.")
     if row.get("already_held"):
         lines.append(ALREADY_HELD)
     if asked and asked[0]:
@@ -979,7 +984,7 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     if row.get("already_held"):
         parts.append(format_html("{}", ALREADY_HELD))
     if replaced_by:
-        parts.append(format_html("Added in its place: {}", replaced_by))
+        parts.append(format_html(IN_ITS_PLACE, replaced_by))
     again, undone, taken_off = asked or (None, None, False)
     if again:
         parts.append(format_html("Family asked again {}", _time(again)))
@@ -1018,6 +1023,19 @@ def _ministry_choices(result, row=None):
     ]
 
 
+def replacements(rows):
+    """The request that the parish added in each ignored one's place, in words by the
+    ignored one's id (as text), from ``rows``: every one of the view, at any stage."""
+    return {
+        str(row["added_in_place_of_id"]): (
+            f"{'Join' if row['action'] == 'join' else 'Leave'} {row['ministry_name']}"
+        )
+        for row in rows
+        # A request in History is no longer in an ignored one's place.
+        if row.get("added_in_place_of_id") and row["stage"] != HISTORY
+    }
+
+
 def decorate(
     rows,
     result,
@@ -1048,17 +1066,10 @@ def decorate(
     if families is None:
         hub = allows(principal, Capability.CAMPAIGN_REPORT)
         families = _family_ids(rows) if hub else {}
-    decisions = _last_decisions(rows, leader) if decisions is None else decisions
+    decisions = last_decisions(rows, leader) if decisions is None else decisions
     asked = asked_again(rows) if asked is None else asked
     contacts = contacts or {}
-    replacements = {}
-    for other in every:
-        # A request in History is no longer in an ignored one's place.
-        if other.get("added_in_place_of_id") and other["stage"] != HISTORY:
-            replacements[str(other["added_in_place_of_id"])] = (
-                f"{'Join' if other['action'] == 'join' else 'Leave'} "
-                f"{other['ministry_name']}"
-            )
+    added = replacements(every)
     decorated = []
     for row in rows:
         key = str(row["id"])
@@ -1122,7 +1133,7 @@ def decorate(
                     row,
                     leader,
                     asked.get(key),
-                    replacements.get(key),
+                    added.get(key),
                     principal,
                 ),
                 "_leader_stage": row["stage"] == ACCEPTED,

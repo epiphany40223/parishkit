@@ -24,7 +24,8 @@ from django.urls import reverse
 from parishkit.stewardship.accounts import campaign_wizard
 from parishkit.stewardship.accounts.admin_editing import direct_key
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
-from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
+from parishkit.stewardship.campaigns.models import Campaign, CampaignWorkGate
 
 from ..test_share_forms import data_for
 from .auth_builders import signed_in, unguarded
@@ -175,6 +176,51 @@ def test_campaign_settings_save_directly_until_setup_ends(
     assert 'data-review-open="campaign-review"' in body
     assert locked.status_code == 409
     assert ConfigurationChangeRequest.objects.count() == requests
+
+
+@pytest.mark.parametrize("going_live", [True, False])
+def test_share_options_say_what_holds_them(auth_service, google, going_live):
+    """While going live, the page, its Review and its setup step say so and what
+    can change afterwards; other campaign work has words of its own (#4302)."""
+    store = auth_service.store
+    row, previous, path = setup(store)
+    browser, _ = signed_in()
+    with unguarded():
+        if going_live:
+            CampaignCredentialState.objects.create(campaign=row, go_live_gate=True)
+        else:
+            CampaignWorkGate.objects.create(
+                campaign=row, request_id=uuid4(), initiated_by_id=uuid4()
+            )
+    form = data_for(previous) | {"base_digest": store.active().digest}
+    saved = {"action": "save", "request_key": str(uuid4())}
+    with web():
+        answers = [
+            browser.get(path, HTTP_X_REQUESTED_WITH="fetch"),
+            post(browser, path, form | {"action": "preview"}),
+            post(browser, path, form | saved),
+        ]
+    for answer in answers:
+        assert answer.status_code == 409
+        body = answer.json()
+        assert body["errors"][0]["code"] == (
+            "not_available" if going_live else "stale_version"
+        )
+        refusal = body["refusal"]
+        if going_live:
+            assert refusal["message"] == (
+                "This can't change while going live is under way."
+            )
+            assert refusal["fix"].endswith(
+                "Once you confirm Production, only the short labels can change."
+            )
+            assert refusal["link"]["url"] == reverse("admin:go_live")
+        else:
+            assert refusal["message"] == (
+                "This campaign's share options can't be changed right now."
+            )
+            assert refusal["fix"].startswith("Nothing was saved.")
+            assert "mail delivery" not in refusal["fix"]
 
 
 def test_a_drafts_dates_alone_with_schedules_lead_to_the_combined_review(

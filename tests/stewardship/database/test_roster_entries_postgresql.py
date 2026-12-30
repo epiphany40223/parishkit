@@ -450,7 +450,7 @@ def test_a_leader_never_reads_staffs_undo_of_an_entry(response_service, google):
         followup_history,
         request_notes,
     )
-    from parishkit.stewardship.reports.ministry_worklist import _last_decisions
+    from parishkit.stewardship.reports.ministry_worklist import last_decisions
 
     from .test_ministry_reports_postgresql import actor
     from .test_ministry_review_postgresql import decide
@@ -475,7 +475,7 @@ def test_a_leader_never_reads_staffs_undo_of_an_entry(response_service, google):
                 ]
                 found[reader] = (
                     [(row.state, row.decision_note) for row in history],
-                    _last_decisions(rows, reader)[str(join.pk)][2],
+                    last_decisions(rows, reader)[str(join.pk)][2],
                 )
         return found[True], found[False]
 

@@ -2510,7 +2510,11 @@ digest templates are kept for the saved copies that name them), have separate su
 versions. Sanitizing keeps the author's structure: the line `<div>` wrappers
 that browser editors write become paragraphs, `<b>`/`<i>` become
 `<strong>`/`<em>`, and markup-free text keeps blank-line paragraphs and line
-breaks; already-sanitized content is unchanged. The visual editor starts new
+breaks; already-sanitized content is unchanged. A table is not allowed and is
+named as removed, but its words stay: they become a paragraph with a space
+after each cell and a line break after each row, and a cell that holds
+paragraphs, headings or lists keeps those
+([#4304](https://github.com/epiphany40223/parishkit/issues/4304)). The visual editor starts new
 paragraphs as `<p>`, Shift+Enter inserts a line break (`<br>`) on every
 platform, and the editor keeps the line breaks of pasted plain text; its tools
 are [the content editor's](../admin-portal/spec.md#the-content-editor). While the
@@ -2535,9 +2539,9 @@ setup email tests fill Family placeholders with realistic but plainly
 fictional values (the "Sample" household, "Alex and Sam Sample", a code in the
 live format and links on the reserved `.invalid` domain). Every outgoing
 email's HTML alternative is wrapped, when the message is built, in one shared
-email-client-safe layout (a readable sans-serif font and a centered 600px
-column); test messages show one small notice line instead of a large TEST
-heading. Administrator report emails use a wider desktop column instead (see
+email-client-safe layout (a readable sans-serif font and a centered column of
+at most 600px, on a phone as wide as its window); test messages show one small
+notice line instead of a large TEST heading. Administrator report emails use a wider desktop column instead (see
 [shared email layout](../report-emails/spec.md#shared-email-layout)).
 The layout's colours and shapes follow the
 [shared visual style](../ui-conventions/spec.md#shared-visual-style).

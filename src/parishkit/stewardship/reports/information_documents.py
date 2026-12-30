@@ -2,18 +2,24 @@
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import ClassVar
 from zoneinfo import ZoneInfo
 
+from parishkit.stewardship.pipeline import Stage, information_placement
+from parishkit.stewardship.responses.information import staff_ignored
 from parishkit.stewardship.source.snapshot_names import FAMILY_NAMES_DETAIL
 from parishkit.stewardship.source.source_status import (
     STATUS_HEADING,
     family_status,
     source_status_label,
 )
+from parishkit.stewardship.web.review_worklist import LATE
 
 from . import testing_files
+from .information_worklist import EXPORT_SORTS, SORTING, decision_label
+from .late_answers import is_late
 from .weekly_presentation import DISPOSITIONS
 
 # Rows carry no internal references, in any format (Administrator,
@@ -23,24 +29,35 @@ from .weekly_presentation import DISPOSITIONS
 # reader, and is the only kind of row with a Changed at time; a superseded
 # item names its replacement by that request's submission time. ParishSoft
 # status follows the name, as the page's badge sits beside it, and the name
-# is blank for a Family the data no longer has (#1216).
+# is blank for a Family the data no longer has (#1216). Stage and the last
+# decision are the page's, under the words of Pledges' file (#4321): a Stage's
+# file can hold requests of another, so each row says its own, right beside
+# the Disposition, which an ignored request shares with one to review.
 # A superseded item whose replacement the export's filters left out.
 REPLACEMENT_NOT_EXPORTED = "Not in this export"
+# The Stage of a request whose capture can't tell the two apart.
+UNTOLD = f"{Stage.TO_REVIEW.label} or {Stage.IGNORED.label}"
 HEADINGS = (
     "Family",
     STATUS_HEADING,
     "Family DUID",
     "Submitted",
     "Disposition",
+    "Stage",
     "Replaced by request submitted",
     "Submitted text",
     "Follow-up needed",
     "Followed up at",
     "Completed by",
+    "Last decision",
+    "Last decision at",
     "Staff notes",
+    "Changed to",
     "Changed at",
     "Changed by",
 )
+# The page's sort for each sort a capture holds.
+PAGE_SORTS = {export: page for page, export in EXPORT_SORTS.items()}
 
 
 @dataclass(frozen=True, repr=False)
@@ -59,8 +76,47 @@ class InformationDocument:
     sheet_name: ClassVar[str] = "Information"
 
 
-def information_document(payload, parameters, *, parish_name, requested_at, timezone):
-    """Localize instants and preserve every submitted/history character verbatim."""
+def stage_word(item):
+    """A captured request's stage, in the page's word.
+
+    A capture made before migration 0300 has no decision in it, so it can't tell
+    an ignored request from one to review: its Stage then names both.
+    """
+    decided = item.get("decided_at")
+    latest = (
+        SimpleNamespace(review_decision=item["review_decision"]) if decided else None
+    )
+    stage = information_placement(
+        disposition=item["disposition"],
+        follow_up_needed=item["follow_up_needed"],
+        followed_up=bool(item["followed_up_at"]),
+        staff_ignored=staff_ignored(latest),
+    ).stage
+    if stage is Stage.TO_REVIEW and "decided_at" not in item:
+        return UNTOLD
+    return stage.label
+
+
+def changed_to(revision):
+    """A captured history entry's decision, in the page's word.
+
+    Blank for one saved before migration 0126 or captured before 0300, whose
+    follow-up columns are all there is to say.
+    """
+    entry = SimpleNamespace(**({"review_decision": None} | revision))
+    return decision_label(entry) or ""
+
+
+def information_document(
+    payload, parameters, *, parish_name, requested_at, timezone, ends_at=None
+):
+    """Localize instants and preserve every submitted/history character verbatim.
+
+    The requests are in the page's own order (``information_worklist.SORTING``) by
+    the names as the file shows them, not in the capture's, so that the two can be
+    ticked off side by side (#4321). Stage also says that a request is Late: it was
+    submitted at or after ``ends_at``, the campaign's end (#4329).
+    """
     zone = ZoneInfo(timezone)
 
     def instant(value):
@@ -108,9 +164,18 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
         ),
         *marked,
     )
+    # In UTC while they are sorted: Python compares two times of one zone by the
+    # clock, which repeats an hour when summer time ends.
+    items = SORTING.sort_rows(
+        [
+            item | {"submitted_at": instant(item["submitted_at"]).astimezone(UTC)}
+            for item in payload["rows"]
+        ],
+        PAGE_SORTS.get(filters.get("sort"), SORTING.default),
+    )
     # A replacement is always a later submission of the same Family, so its
     # submission time finds its row; the capture holds only matching items.
-    submitted = {item["id"]: item["submitted_at"] for item in payload["rows"]}
+    submitted = {item["id"]: instant(item["submitted_at"]) for item in items}
 
     def replaced_by(item):
         """The replacing request's submission time, or why it is not shown."""
@@ -118,12 +183,15 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
             return ""
         if item["replacement_id"] not in submitted:
             return REPLACEMENT_NOT_EXPORTED
-        return instant(submitted[item["replacement_id"]])
+        return submitted[item["replacement_id"]]
 
     rows = []
-    for item in payload["rows"]:
+    for item in items:
         # Every row of an item repeats its identity, so a sorted or filtered
         # spreadsheet still says which item an earlier workflow belongs to.
+        stage = stage_word(item)
+        if is_late(item["submitted_at"], ends_at):
+            stage = f"{stage}. {LATE}."
         common = (
             item["family_name"] or "",
             # A capture made before migration 0094 has no active flag, and
@@ -134,8 +202,9 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
                 )
             ),
             str(item["family_duid"]),
-            instant(item["submitted_at"]),
+            submitted[item["id"]],
             DISPOSITIONS[item["disposition"]],
+            stage,
             replaced_by(item),
             item["text"],
         )
@@ -145,7 +214,10 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
                 "Yes" if item["follow_up_needed"] else "No",
                 instant(item["followed_up_at"]),
                 item["completed_by"] if item["followed_up_at"] else "",
+                item.get("decided_by") or "",
+                instant(item.get("decided_at")),
                 item["notes"],
+                "",
                 "",
                 "",
             )
@@ -158,7 +230,11 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
                         "Yes" if revision["follow_up_needed"] else "No",
                         instant(revision["followed_up_at"]),
                         revision["completed_by"] if revision["followed_up_at"] else "",
+                        # The last three columns say it of this one.
+                        "",
+                        "",
                         revision["notes"],
+                        changed_to(revision),
                         instant(revision["created_at"]),
                         revision["actor_label"],
                     )

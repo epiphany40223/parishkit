@@ -200,6 +200,8 @@ T = "00000000-0000-0000-0000-000000000007"
 # slashless table cannot hide behind the same table: the spec's placement
 # table and URL scheme are the source.
 SLASHLESS_EXPECTED = {
+    # Home, the address people type by hand (#4330).
+    "/admin": "/admin/",
     "/admin/system": "/admin/system/",
     "/admin/system/health": "/admin/system/health/",
     "/admin/system/source-form": "/admin/system/source-form/",
@@ -426,7 +428,8 @@ def test_every_slashless_form_is_listed_once_and_expected():
     """One row per slashless form, each in the expected table, each a page."""
     olds = [old for old, _new in slashless.SLASHLESS]
     assert len(olds) == len(set(olds))
-    assert {_example(old) for old in olds} == set(SLASHLESS_EXPECTED)
+    # Home's is outside the table, as it is outside the "admin/" prefix.
+    assert {_example(old) for old in olds} | {"/admin"} == set(SLASHLESS_EXPECTED)
     routes = navigation.route_parameters()
     for _old, new in slashless.SLASHLESS:
         assert new in routes and new not in slashless.TARGETS

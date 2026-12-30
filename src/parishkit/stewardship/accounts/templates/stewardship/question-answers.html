@@ -13,8 +13,9 @@ choice carries how many rows it lists; every in-place answer replaces the templa
 (#answer-choices), and the menu is filled from them again.
 "Not ticked", "No answer" and "A choice since removed" are the system's words, so they
 are drawn muted: an answer is a Family's own. The Testing answers notice sits inside
-the table region, so a redraw carries it. The columns are questions.HEADINGS, which the
-files share. A campaign without questions has no menu entry, and this page says so.
+the table region, so a redraw carries it. The columns are questions.HEADINGS, but for
+ParishSoft status: the files' own column for the badge beside a Family's name. A campaign
+without questions has no menu entry, and this page says so.
 {% endcomment %}{% if not asked %}<p class="panel panel-body empty-state">{% translate "This campaign's Family form asks no questions of the parish's own." %}</p>{% else %}
 {# The page's one population (ui-conventions "Population of report figures", #2324): every Family's latest answers, also of a Family that left the campaign, whose name carries the shared badge. #}<p id="question-answers-data" data-report-population>{% fixed_population "historical" %}.</p>
 <div class="panel"><div class="panel-body"><form id="table-filters" data-table-sync method="get" class="filter-bar">

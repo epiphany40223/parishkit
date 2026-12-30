@@ -1,8 +1,8 @@
 """The Family form in a session Open form started (#3096, F-15 of #3079).
 
 The notice that marks it, on every step through the thank-you page and
-under the Testing banner; its ended screen, whose words and one way on are
-for Staff; and the refused page's way back. An ordinary Family session shows
+under the Testing banner; its ended screen, whose words and ways on are for
+Staff; and the refused page's way back. An ordinary Family session shows
 none of it and never links to the Admin portal. The real family.html and its
 scripts, with the form's boundary answered by routes (the reports spec,
 "Open form"; the parishioner-portal spec, "Form state and navigation").
@@ -67,7 +67,7 @@ ADMIN_LINKS = '[href*="admin" i], [action*="admin" i]'
 
 
 def back_button(page, screen):
-    """The screen's one way on, a full-width 44 px link to the Admin portal."""
+    """The screen's way to Home, a full-width 44 px link to the Admin portal."""
     link = page.get_by_role("link", name="Return to the Admin portal")
     expect(link).to_have_count(1)
     expect(link).to_be_visible()
@@ -172,7 +172,8 @@ def test_the_ended_screen_sends_staff_back_to_the_admin_portal(
     page, component_origin, cause
 ):
     """The same screen with words for Staff: the reason, what happened to the
-    answers, and one full-width way back to the Admin portal."""
+    answers, and two full-width ways back: the directory, where Open form is,
+    then Home (#4332)."""
     page.set_viewport_size({"width": 390, "height": 844})
     prepare(page, component_origin, assisted=True)
     if cause == "other":
@@ -190,8 +191,19 @@ def test_the_ended_screen_sends_staff_back_to_the_admin_portal(
         screen.get_by_text("To continue, choose Open form again in the Admin portal.")
     ).to_be_visible()
     expect(page.get_by_text("Family code")).to_have_count(0)
-    link = back_button(page, screen)
-    assert box(link)["y"] > box(notice)["y"] + box(notice)["height"]
+    for width in (390, 320):
+        page.set_viewport_size({"width": width, "height": 844})
+        home = back_button(page, screen)
+        directory = screen.get_by_role(
+            "link", name="Return to Campaign Family directory"
+        )
+        expect(directory).to_have_attribute("href", "/admin/reports/families/")
+        assert directory.evaluate(WORDS_INSIDE)
+        assert abs(box(directory)["width"] - box(screen)["width"]) <= 1
+        assert box(directory)["height"] >= 44
+        assert box(directory)["y"] > box(notice)["y"] + box(notice)["height"]
+        assert box(home)["y"] >= box(directory)["y"] + box(directory)["height"] + 8
+        assert fits(page)
 
 
 def cancel_and_sign_out(page):

@@ -43,6 +43,11 @@ CLOSURE_APPLIED = {
 BOTH = set(CLOSURE_TABLES.values()) & (
     set(CLOSURE_FUNCTIONS.values()) | set(CLOSURE_COLUMNS.values())
 )
+# The login that gets each closure column: web, except who entered a Family's
+# answers (0065), which the worker reads (#4326).
+COLUMN_READERS = {
+    ("stewardship_submission", "entered_by_id"): "pk_stewardship_worker",
+}
 # The login that writes each closure table: web (the large-change
 # acceptances, 0080, since System health's button, ADM-13 PR 5b), except the
 # address follow-ups (0077), which mail dispatch updates, and a refused
@@ -494,13 +499,11 @@ def test_grants_wait_for_the_users_swap_closures_columns(tmp_path, monkeypatch):
             # Also creates a granted routine (0185, #2202), which is applied
             # above, so its column is granted too, as with a table.
             continue
+        reader = COLUMN_READERS.get((table, column), "pk_stewardship_web")
+        to_reader = f'"{table}" TO "{reader}"'
         assert not [s for s in waiting if f'"{column}"' in s and f'"{table}"' in s]
-        assert [s for s in waiting if f'"{table}" TO "pk_stewardship_web"' in s]
-        assert [
-            s
-            for s in granted
-            if f'"{column}"' in s and f'"{table}" TO "pk_stewardship_web"' in s
-        ]
+        assert [s for s in waiting if to_reader in s]
+        assert [s for s in granted if f'"{column}"' in s and to_reader in s]
 
 
 @pytest.mark.parametrize("applied", [False, True])

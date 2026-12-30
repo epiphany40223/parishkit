@@ -627,7 +627,8 @@ def test_an_earlier_join_is_shown_and_can_be_taken_back(
         form["card_answers"]["ministries"]["3"] = earlier
     sent, errors = open_page(page, component_origin, form, "member-3")
     expect(option(page, "edit")).to_be_checked()
-    expect(page.locator("#member-3-ministry-details")).to_contain_text("Joining:")
+    details = page.locator("#member-3-ministry-details")
+    expect(details).to_contain_text("Joining for Alex:")
     expect(page.get_by_role("checkbox", name="Food pantry")).to_be_checked()
     assert facts(page, "3-ministry") == [
         ["Ministries", NONE],

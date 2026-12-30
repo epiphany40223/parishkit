@@ -9,7 +9,9 @@ and footer and in the XLSX "Report information" sheet.
   first (the surname, then the heads of household: "Squyres, Tracy and
   Jeff"), then ParishSoft status (blank for a current Family, #1216),
   Family DUID, Envelope number, Family code, and any Submissions count,
-  What to check and response dates. When it is filtered
+  What to check and response dates, then Entered by Staff (#4326), the
+  page's mark beside Responded, so only where the page has that column (not
+  for a Testing rehearsal's responses). When it is filtered
   to Families that no campaign mail can reach (reach "neither"), it adds
   their phone numbers for follow-up calls.
 - Every export ends with Family head emails: each distinct head address once,
@@ -66,6 +68,9 @@ CODE_HEADING = "Family code"
 # The code list's columns with no response columns, data check or phones.
 CODE_HEADINGS = (*IDENTITY_HEADINGS, CODE_HEADING)
 CHECK_HEADING = "What to check"
+# As the Financial stewardship file words it; blank with no live response.
+STAFF_HEADING = "Entered by Staff"
+STAFF_ENTERED = {True: "Yes", False: "No", None: ""}
 PHONE_HEADING = "Phone numbers"
 EMAIL_HEADING = "Family head emails"
 # The postal columns and their order are what parishes' mail-merge templates
@@ -200,14 +205,15 @@ def _zip(address):
     )
 
 
-def export_headings(*, postal, reach, dates=(), counts=(), checks=False):
+def export_headings(*, postal, reach, dates=(), counts=(), checks=False, entered=False):
     """The export's columns: the mail merge, or codes (plus phones for "neither").
 
     The mail merge's columns never change. The code list follows the page:
     the identity columns and the Family code (always in the same place),
     then the response ``counts``, What to check when ``checks`` (a data
     check filter is applied) and the response ``dates``
-    (``directories.response_columns``, when the response columns are on).
+    (``directories.response_columns``, when the response columns are on),
+    then Entered by Staff when ``entered`` (the page has its Responded column).
     Family head emails is always the last column, after any phones.
 
     The directory page lists them so the Admin knows what the file contains.
@@ -221,6 +227,7 @@ def export_headings(*, postal, reach, dates=(), counts=(), checks=False):
         + tuple(column.heading for column in counts)
         + ((CHECK_HEADING,) if checks else ())
         + tuple(column.heading for column in dates)
+        + ((STAFF_HEADING,) if entered else ())
         + phones
         + (EMAIL_HEADING,)
     )
@@ -351,12 +358,14 @@ def directory_document(
             )
     else:
         dates, counts, checks = file_columns(parameters)
+        entered = parameters.get("mode") != "testing"
         headings = export_headings(
             postal=False,
             reach=parameters["filters"].get("reach"),
             dates=dates,
             counts=counts,
             checks=checks,
+            entered=entered,
         )
         # Only the "neither" list adds the phone column; see export_headings.
         phones = PHONE_HEADING in headings
@@ -374,6 +383,7 @@ def directory_document(
                     instant(item[column.field]) if item[column.field] else None
                     for column in dates
                 ),
+                *((STAFF_ENTERED[item.get("staff_entered")],) if entered else ()),
             )
             if phones:
                 row += (
@@ -389,6 +399,8 @@ def directory_document(
         ("Parish", parish_name),
         ("Campaign", source["name"]),
         ("Captured at", instant(captured_at)),
+        # The zone of every time in the file, which an XLSX date can't hold (#4340).
+        ("Display time zone", timezone),
         *(
             ((HEAD_EMAILS_DETAIL, instant(head_emails_as_of)),)
             if head_emails_as_of

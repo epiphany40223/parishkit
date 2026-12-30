@@ -405,6 +405,17 @@ carry the same amounts as the fact rows they are checked against, and a
 download is offered only with a fact set whose pledge-review watermark is
 the campaign's current one, as for the submission watermark; while the
 newest set predates a review, the download waits for the next one.
+The format has no per-row marker for such a pledge, so the file says it
+as it does for late submissions
+([#4326](https://github.com/epiphany40223/parishkit/issues/4326)): a
+`count.corrected_pledges` row counts the Families with a version in the
+file whose amount or frequency the Edit changed, each once, and a `note.*`
+row says that the pledge from there on is what staff entered, even where
+the Family had answered otherwise. A later answer that repeats the Edit's
+pledge is the Family's own too, and the Family still counts, for the
+earlier one. An Edit that changed only share methods isn't counted, since the
+file holds none. A file without such a Family is, byte for byte, as it was
+before these rows.
 
 The Families are the [participation graph's](../reports/spec.md#participation-graph)
 respondents: Families of the campaign's historical cohort with a live
@@ -435,7 +446,7 @@ keeps as a note.
 | `metadata` | `active_families`, `active_families_provenance` | The cohort denominator of the cutoff day's fact row, with the provenance "ParishKit Stewardship historical cohort: Families Portal-eligible at any time through day N" |
 | `metadata` | `source_system`, `source_files`, `converter`, `converted_at` | "ParishKit Stewardship"; "none (read from the campaign database)"; the program and version; the request's time |
 | `metadata` | `dedup_rule` | "Each Family's latest live submission version counts; earlier versions stay in submissions." |
-| `metadata` | `count.*`, `note.*` | The four known counts, `count.parish_answer_rows` in version 1.1, and `count.outside_cohort` and `count.late_submissions` when not zero, each with its note; a note for each condition below that left a day's figure unchecked; no `column_mapping.*` rows, since no source columns were read |
+| `metadata` | `count.*`, `note.*` | The four known counts, `count.parish_answer_rows` in version 1.1, and `count.outside_cohort`, `count.late_submissions` and `count.corrected_pledges` when not zero, each with its note; a note for each condition below that left a day's figure unchecked; no `column_mapping.*` rows, since no source columns were read |
 
 The percentage column `cumulative_pct_of_active` divides by the one
 `active_families` count, as the format requires, so it differs from the
@@ -1226,7 +1237,20 @@ the shared [file design](../reports/spec.md#file-design), so the
 Administrator can send leadership a single summary. Each day-by-day chart
 is as wide as the page body, as on the page, under one legend row per
 page: page 1 holds the tiles and the charts that fit below them, and the
-rest follow two to a page before the table. Downloads hold
+rest follow two to a page before the table.
+
+When responses were entered after the close, the first note of the XLSX's
+Report information and of the PDF's page 1 is the page's
+[late entries](../reports/spec.md#responses-entered-after-the-campaign-closes)
+sentence: how many more Families responded, and that the figures leave them
+out ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). It
+leaves out how much the pledges changed, which only the page says: so few
+answers come late that the change can be one Family's pledge. The capture
+doesn't hold the sentence: the request pins the fact generation that the page
+read, and the worker counts from that, so a retried file says the same. A CSV
+is the table alone.
+
+Downloads hold
 aggregates only, apply the [small-count
 protection](#pledge-distribution), carry none of the free-text notes, and
 record

@@ -322,7 +322,8 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
     expect(note).to_have_text(
         f"Please check “Are these details right?” on the “Alex Sample” page. {LEFT}"
     )
-    expect(note).to_have_class("notice notice-danger family-nav-error visually-hidden")
+    # Seen, since Review moved to this page (#4303).
+    expect(note).to_have_class("notice notice-danger family-nav-error")
     # The Ministry card asks again too.
     expect(option(page, "ok")).not_to_be_checked()
     option(page, "ok", "3").check()

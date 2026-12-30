@@ -16,6 +16,10 @@ from __future__ import annotations
 from django.db.models import Subquery
 
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.source.source_status import (
+    family_status,
+    source_status_label,
+)
 
 
 def family_record_ids(campaign_id, duids):
@@ -75,3 +79,15 @@ def link_families(campaign_id, rows, key="family_duid"):
     for row in rows:
         row["family_id"], row["family_active"] = records.get(row.get(key), (None, None))
     return rows
+
+
+def family_cells(row):
+    """A file's Family and ParishSoft status cells for ``row`` (#1216).
+
+    A Family the data no longer has has a blank name; one no longer in this
+    campaign says so, as the page's badge does, once ``link_families`` has
+    set ``family_active`` (#2331).
+    """
+    name = row["family_name"]
+    active = row.get("family_active") is not False
+    return name or "", source_status_label(family_status(name, active=active))

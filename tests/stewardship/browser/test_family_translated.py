@@ -61,7 +61,9 @@ def open_search(page, origin):
     show(page, page.locator("#member-3-ministry-details"))
     page.locator("#member-3-ministry-details .ministry-join > summary").click()
     search = page.get_by_label("Search ministries")
-    rows = page.get_by_role("group", name="Ministries you can join").locator("> *")
+    # Without the ticked rows' "for Alex", which stands outside the label.
+    group = page.get_by_role("group", name="Ministries you can join")
+    rows = group.locator("> :is(label, p)")
 
     def found(words):
         """Type ``words`` and return the lines that show then."""

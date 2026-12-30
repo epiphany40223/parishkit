@@ -801,10 +801,18 @@ def _draw_row(canvas, table, y, cells, fill, *, heading=False):
 # digest-resolution note left with the digests, #2102.)
 HIDDEN_FIELDS = frozenset({"Display time zone", "Campaign date-filter time zone"})
 # Report details the page frame already shows on every page (the parish and
-# campaign line, the title, the filters in words under it, the privacy and
-# Testing-mode footer lines).
+# campaign line, the title, the filters in words and the commitment period under
+# it, the privacy and Testing-mode footer lines).
 FRAME_FIELDS = frozenset(
-    {"Report", "Parish", "Campaign", "Filters", "Privacy", "Testing mode"}
+    {
+        "Report",
+        "Parish",
+        "Campaign",
+        "Commitment period",
+        "Filters",
+        "Privacy",
+        "Testing mode",
+    }
 )
 # A card's title is its name field, then that record's DUID, then its status.
 NAME_FIELDS = ("Family", "Member", "Ministry")
@@ -814,7 +822,7 @@ TAG_FIELDS = ("Disposition", "State", "Status", "Family status", "Activity")
 # internal reference) are already on the card above it.
 CHANGE_FIELDS = ("Changed at", "Changed by")
 REPEATED_FIELDS = frozenset(
-    {"Submitted", "Replaced by request submitted", "Submitted text"}
+    {"Submitted", "Replaced by request submitted", "Submitted text", "Stage"}
 )
 FORMAT_LABEL = "Text representation"
 
@@ -946,6 +954,20 @@ def needs_escape(values):
         for text in (dates.display_text(plain(value)) for value in values)
         if isinstance(text, str)
     )
+
+
+def escape_note(*rows):
+    """The line under a title that explains the codes, if a value has one.
+
+    For a report without a report-information card (``report_record``): the
+    ``PdfFrame.details`` to add, none when every value of ``rows`` prints as
+    it is.
+    """
+    from .information_rendering import FORMAT_NOTE, FixedText
+
+    if not needs_escape(chain.from_iterable(rows)):
+        return ()
+    return (FixedText(f"{FORMAT_LABEL}: {FORMAT_NOTE}"),)
 
 
 def humanize_filters(value):

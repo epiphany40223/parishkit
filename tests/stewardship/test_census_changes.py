@@ -392,7 +392,7 @@ def test_the_downloads_add_the_line_to_the_stage():
     """Every format shares these rows; a row with no line keeps its bare stage."""
     rows = [shape(row(**TAKEN)), shape(row())]
     lines = list(export_rows({"rows": rows}, ZoneInfo("UTC")))
-    stages = [line[11] for line in lines]
+    stages = [line[HEADINGS.index("Stage")] for line in lines]
     assert stages == [f"To review. {WITHDRAWN}: Yes. {CHANGE}", "To review"]
 
 
@@ -744,13 +744,28 @@ def test_csv_follows_the_page_column_order_in_the_chosen_zone():
     assert tuple(table[0]) == HEADINGS
     assert HEADINGS[:2] == ("Family", "ParishSoft status")
     assert HEADINGS[3:6] == ("Who", "Member's ParishSoft status", "Member DUID")
-    assert HEADINGS[12:] == ("Submitted", "Recorded by", "Recorded at", "Note")
-    assert table[1][3] == "Pat Sample" and table[1][12] == "2054-10-05T09:30:00-05:00"
+    assert HEADINGS[7:10] == ("ParishSoft now", "Baseline", "Family's answer")
+    assert HEADINGS[13:] == ("Submitted", "Recorded by", "Recorded at", "Note")
+    assert table[1][3] == "Pat Sample" and table[1][13] == "2054-10-05T09:30:00-05:00"
     # A current Family and Member have no status; no resolution yet: its
     # three columns are blank.
     assert table[1][1] == table[1][4] == ""
-    assert table[1][13:] == ["", "", ""]
+    assert table[1][14:] == ["", "", ""]
     assert len(table) == 4
+
+
+def test_the_stage_of_a_late_change_says_so():
+    """After the stage and what the page says under it (#4329); Submitted stays a
+    time, and a change that isn't late reads as before."""
+    zone, at = ZoneInfo("UTC"), HEADINGS.index
+    own = shape(row(id="done", execution="published", decision="approved"))
+    late = own | {"late": True}
+    lines = export_rows({"rows": [own, late]}, zone, time_text=None)
+    plain, said = (line[at("Stage")] for line in lines)
+    assert said.startswith(plain) and said.endswith("Late: after the campaign closed.")
+    assert "Late" not in plain
+    assert lines[0][at("Submitted")] == lines[1][at("Submitted")]
+    assert lines[1][at("Submitted")].tzinfo is zone
 
 
 def test_downloads_put_a_missing_family_s_status_in_its_own_column():
@@ -1009,7 +1024,7 @@ def test_the_downloads_say_what_parishsoft_already_holds():
     ]
     lines = export_rows({"rows": rows}, UTC)
     assert [line[HEADINGS.index("Stage")] for line in lines] == [
-        "To enter by hand. ParishSoft already holds this value.",
+        "To enter by hand. Accepted. ParishSoft already holds this value.",
         "Ignored. ParishSoft now matches the Family's answer.",
         "To review, Not seen in ParishSoft",
     ]
@@ -1145,7 +1160,7 @@ def test_shape_reads_the_latest_resolution():
     assert shown["resolution_at"] == when
     text = census_csv({"rows": [shown]}, ZoneInfo("UTC")).decode("utf-8-sig")
     line = list(csv.reader(io.StringIO(text)))[1]
-    assert line[13:] == [
+    assert line[14:] == [
         "staff@example.org",
         "2054-10-06T15:00:00+00:00",
         "Typed it in",

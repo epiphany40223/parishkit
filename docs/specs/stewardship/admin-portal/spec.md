@@ -57,7 +57,11 @@ has one fixed page; the reason within a kind is never shown:
    Administration portal.", then "If the parish gave access to a different
    address, sign in with that one. It doesn't have to be a Gmail address,
    but it needs a Google Account." and "Need access? Ask the parish staff
-   member who manages access to this portal." Its actions are **Sign in with
+   member who manages access to this portal. Tell them the address above."
+   (the last sentence since
+   [#4330](https://github.com/epiphany40223/parishkit/issues/4330): an alias,
+   or a Gmail address with other dots, is refused, and the address shown is
+   the one to add). Its actions are **Sign in with
    a different account**, which posts the ordinary sign-in form and so asks
    Google for its account chooser (`prompt=select_account`), and the
    **Family campaign portal** link. Never added and removed read the same;
@@ -388,6 +392,9 @@ then Parish logos and Administrative access. ParishSoft connection and Check
 parish data come next, then Off-site backups (optional), just before Finish
 setup
 ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+Administrative access's three lists take invisible format characters (Unicode
+category Cf) out of each address, as New user's Email does
+([#4335](https://github.com/epiphany40223/parishkit/issues/4335)).
 ParishSoft connection and Check parish data sit next to each other
 ([#1353](https://github.com/epiphany40223/parishkit/issues/1353),
 [#2201](https://github.com/epiphany40223/parishkit/issues/2201)): a check
@@ -2672,10 +2679,12 @@ the figure equals the Response dashboard's "In this campaign today";
 [one label, one set](../ui-conventions/spec.md#stat-tiles), #2331): the
 Campaign Families; the Campaign Families responded, as the count, "out of
 1,031 (40%)" and a share bar; and **Families who submitted in the past 24
-hours**: every Family with a submission in that rolling window, a
+hours**: the Campaign Families with a submission in that rolling window, a
 resubmission too, so it is not the daily chart's first responses since
 local midnight, and its label says submitted
-([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). The two
+([#2331](https://github.com/epiphany40223/parishkit/issues/2331)). A Family
+that left the campaign after it submitted is in neither response tile
+([#4311](https://github.com/epiphany40223/parishkit/issues/4311)). The two
 response tiles count the
 [answers that count now](../reports/spec.md#answers-that-count-now)
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)): while
@@ -3109,7 +3118,10 @@ Admin URLs follow the menu, so the address says where the reader is
   own identifier, which already names their campaign.
 - **One trailing-slash rule:** every Admin page URL ends in `/`, and the other
   form redirects permanently to it (301 for GET and HEAD, 308 otherwise),
-  keeping the query string, where report filters live. The sign-in, setup
+  keeping the query string, where report filters live. That includes Home's
+  `/admin`, which people type by hand; the redirect reads no database and
+  no session ([#4330](https://github.com/epiphany40223/parishkit/issues/4330)).
+  The sign-in, setup
   wizard and maintenance pages are outside the rule and keep their current
   addresses (decision 27).
 - **Non-page routes move with their page:** a page's form actions and
@@ -3396,8 +3408,8 @@ Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
 click starts a fresh review and nothing is saved in between. An editor whose
 form keeps what was typed gives words instead of the link, which would load the page
-again without it: "Nothing was saved, and the page still has anything you entered.
-Go back to it and review the changes again." These are the text editors, New and Edit
+again without it: "Nothing was saved this time, and the page still has anything you
+entered. Go back to it and review the changes again." These are the text editors, New and Edit
 scheduled email, Users and
 [the other editors of typed values](#pages-and-emails)
 ([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), which say that a
@@ -3458,9 +3470,11 @@ Administrators have two always-visible indicators:
   link disappears without moving the other under the pointer
   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)).
 
-Family clients heartbeat while a form is actively visible, at no more than one
-request every 30 seconds. Expired/closed/ineligible sessions disappear. Worker
-heartbeats identify abandoned runs; recovery behavior is task-specific.
+Family clients heartbeat while a form is actively visible, every 30 seconds and
+when its tab
+[comes back into view](../parishioner-portal/spec.md#form-state-and-navigation);
+the server records at most one every 30 seconds.
+Expired/closed/ineligible sessions disappear. Worker heartbeats identify abandoned runs; recovery behavior is task-specific.
 The Background work poll also carries what the
 [notice of a new critical problem](#new-critical-problem-on-an-open-page)
 needs. Family heartbeat and Admin background-indicator polling are presence-only
@@ -3762,7 +3776,18 @@ directly instead, with Save and continue
 ([guided steps](#create-the-campaign), #1404 PR 4c); Remove this image keeps
 its confirmation there too.
 Artwork is presentation, not structure, so it stays editable while the campaign
-is live. Each Family email's editor (initial, reminder and confirmation) has a
+is live. It can change while going live is under way too, but Confirm Production then
+refuses ([changes while going live](#go-live-page)), and the review of an upload or a
+removal says so before Apply
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)): "Going live is
+under way. If you apply this, Confirm Production refuses until you stop go-live, send
+a new test email and start go-live again. Putting the old image back doesn't help.",
+since an image uploaded again is a new one. Of an upload to a slot that was empty at
+Start it says "until you remove this image again, or stop go-live, …", and of that
+image's removal nothing. Only this slot counts, whatever else changed since Start. A
+plain notice, it blocks nothing.
+
+Each Family email's editor (initial, reminder and confirmation) has a
 "Show the campaign banner at the top of this email" checkbox, on by default.
 
 No-reminders WorkGroup (Campaign navigation, #861) names the one
@@ -3916,9 +3941,23 @@ each page, because Apply closes the dialog and its links:
   arrives.", since an accepted test proves nothing about that address.
 
 The notice never holds Apply: a parish may have to change an address because
-the old mailbox stopped working. A changed From name has no notice, and
+the old mailbox stopped working. A changed From name has no such notice, and
 neither has any change before Go live, which itself needs a key check and an
 accepted test email made with the current addresses.
+
+While going live is under way, though, a changed mailbox, From name, From or
+Reply-to address makes Confirm Production refuse
+([changes while going live](#go-live-page)). The review says so before Apply
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)), in a plain
+notice that is part of the dialog's description and blocks nothing: "Going live is
+under way. If you apply this, Confirm Production refuses until you change this back,
+or stop go-live, send a new test email and start go-live again." It uses Confirm's
+own check, so it is there only for the change that makes it refuse: not when the old
+value is put back, not when it refuses already, and not once a stop was asked for.
+A new Google Workspace key has it too, in its own review and in Finish switching to
+the new key. A key's fingerprint is its file's, so Start's key pasted again puts it
+back; the server doesn't see the key in the review, so it says nothing of a key once
+Confirm refuses already.
 
 Save with a new key pasted (ParishSoft, Google Workspace mail and Slack) is
 a confirmation in the same dialog
@@ -7431,7 +7470,13 @@ Reminder WorkGroup, and an integration's settings and its removal. Their direct
 save in Campaign setup does too. Their words are: "This page changed in another
 tab or session. Nothing was saved. Reloading the page discards anything you typed, so
 copy what you want to keep first. Then reload the page and make your change
-again." The line under a live campaign's end date has little room, and Save stays
+again." Where nothing is typed: "This page changed in another tab or session. Nothing
+was saved this time. Reload the page to see the latest version, then make your change
+again.", and of a review: "This preview is out of date. Nothing was saved this time.
+Review the changes again, then confirm."
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)). "This time", because
+an earlier try whose answer was lost can have worked.
+The line under a live campaign's end date has little room, and Save stays
 unavailable meanwhile, so it says: "This page changed in another tab or session.
 Copy what you typed, then reload the page." A **new key** of an integration is refused after
 any change, a user's too, in the same words: it is sealed, staged and checked in
@@ -7619,7 +7664,9 @@ which asks for the **Words on the button** and then where it goes, with Link's
 choices and refusals.
 
 - **Its words** may be any. A line of help suggests saying where the button
-  goes; nothing checks it. The dialog starts with the words chosen in the text,
+  goes; nothing checks it. The help topic says not to use an address as the
+  words, since a long one can't break in an email's button
+  ([#4304](https://github.com/epiphany40223/parishkit/issues/4304)). The dialog starts with the words chosen in the text,
   and with their address if they are one link. Kept, they move onto the button
   and leave the text; with other words typed in their place, the text stays as
   it was. Over several paragraphs, or with an image among the words,
@@ -9488,6 +9535,28 @@ leaders can be added, changed and removed, and the Ministry leader roles, the
 roles that count as active, the No-reminders WorkGroup and the Parish settings
 changed.
 
+Share options, Dates and mail schedules (with its calendar, New and Edit), Pages
+and emails (with its editors) and every change of a report email are locked. Each
+refuses in one text
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)): "This can't
+change while going live is under way. Nothing was saved. To change it, stop go-live
+on the Go live page first, and wait until it has stopped.", with a link to Go live
+and what that page can change afterwards: "Once you confirm Production, …"
+
+- Share options: "only the short labels can change."
+- Dates and mail schedules: "the schedules and the end date can change again, but
+  not the start date or the time zone."
+- Pages and emails: "the pages and emails can change again, but not the “cannot”
+  boxes or your own questions."
+- Report emails: "report emails can change again."
+
+A Campaign setup step of one of these pages, still open from before Start, says the
+same. A test asked for on a schedule's page or in a report email's editor says what
+every other test says then. The refusal is `not_available` with the reason
+`go_live_running`. Any other campaign work that holds these pages, such as a purge,
+has its own words: the page can't be changed right now, nothing was saved, try again
+later.
+
 The exception is what Start's test email proved: the campaign's other values
 with its images, its mail schedules, its pages and emails, the Google Workspace
 account and key, and the From name, From address and Reply-to address. If any of
@@ -9499,8 +9568,10 @@ changed, you can put them back instead." No test can be sent while going live.
 Prepare and the going-live notice say it as soon as it is so, not only Confirm
 Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
 Putting back works for values only: a text or an image that is saved again is a
-new revision, even with the old content. The SQL confirmation guard asks the
-same.
+new revision, even with the old content. The images and the email account are not
+locked, so their reviews say before Apply that Confirm Production will refuse
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)). The SQL
+confirmation guard asks the same.
 
 Parish settings are not compared, although emails show some of them (name,
 phone, website, giving link, logo): a corrected phone number is no reason to
@@ -9992,14 +10063,17 @@ reason and the choices, and says how mail stands at that moment, which another
 Administrator may have changed
 ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)):
 
-- a resume: that mail is still paused and nothing was sent, that the numbers
-  changed (or the preview is out of date), and to preview again and confirm soon;
-  or that mail is no longer paused. In Testing the numbers change while a send
+- a resume: that mail is still paused and this Confirm sent nothing (another
+  Administrator's resume may have, before a new pause), that the numbers changed
+  (or the preview is out of date), and to preview again and confirm soon; or that
+  mail is no longer paused. In Testing the numbers change while a send
   prepares its emails, so there it says to wait until the send has finished;
-- a pause: that mail was not paused, so emails keep going out; or that it is
-  already paused;
-- a resolution of held messages: that nothing was released or cancelled, and to
-  preview again; or that mail is no longer paused.
+- a pause: that mail was not paused, but not that emails go out, which they don't
+  before the start or while the mail senders are halted; or that it is already
+  paused;
+- a resolution of held messages: that this Confirm released and cancelled nothing
+  (another Administrator's may have), and to preview again; or that mail is no
+  longer paused.
 
 It says to preview again only when that is possible at that moment. While the
 preview is unavailable, it points to the page's own reason below; while a report
@@ -10431,7 +10505,17 @@ its outbox message state, or, before preparation, by its occurrence:
   deliverable address (`no_deliverable_recipient`) or has left the campaign
   (`family_ineligible`). A Family whose email is made again once it can be
   emailed moves to remaining, then to sent: each Family's newest email of the
-  send counts.
+  send counts. Ordinary planning makes no email for a Family that has no email
+  address the campaign can use, so no count holds it, and 0 here doesn't mean
+  that every Family has one. Activation catch-up does make, and skip, one for
+  each such Family, so a send already due at go-live counts them here. So the
+  panel's label gives only examples, "(for example, addresses refused or lost, or
+  no longer in this campaign)", and doesn't read as a count of the Families
+  without an address
+  ([#4332](https://github.com/epiphany40223/parishkit/issues/4332)). The
+  help says so, and names the Campaign Family directory's
+  Campaign mail can reach filter, which lists such Families
+  ([#4311](https://github.com/epiphany40223/parishkit/issues/4311)).
 - **Skipped: in the ParishSoft No-reminders WorkGroup** (shown when non-zero; a
   column of the send history): a reminder skipped, or its unsent email
   cancelled, because the Family is in the campaign's No-reminders WorkGroup
@@ -12089,13 +12173,21 @@ A page opened before a reason applied can still send the answer. An email that
 the resend admission then refuses gets a 409 (`not_available` with the reason
 `send_again_unavailable` on the command line), not the page about permission,
 which stays for an Administrator who lost access: it says that the email can't be
-sent again right now, that nothing was sent, and to open the email again, with the
-link, to see why ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+sent again right now, that it was not sent again, and to open the email to see why
+([#4296](https://github.com/epiphany40223/parishkit/issues/4296)). It never says
+that nothing was sent: an email that is Not sure it arrived may have arrived.
 
-An answer about an email that somebody else settled first, or that changed, is
-refused as out of date (409, `stale_version` with the reason `stale_page`): it says
-that the answer was not recorded, or the note not saved, with the same link
-([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+An answer about an email that somebody else settled first, that changed, or whose
+result the delivery worker is still recording, is refused as out of date (409,
+`stale_version` with the reason `stale_page`): it says that the answer was not
+recorded, or the note not saved, and names these causes (for a note or a count,
+which wait for no result, only the first two).
+
+The error page of a refused answer, note or bounce report about one email links to
+that email as **Open the email**, also when the database refuses it for a cause of
+its own ([#4332](https://github.com/epiphany40223/parishkit/issues/4332)). The
+pages about lost access or an action that the email's kind never takes (403), a
+missing email and an outage have no such link.
 
 From `later_reminder` on they apply only to the send-again answers.
 `later_reminder` is read before `send_stopped`, since Send to the rest, which the
@@ -12474,9 +12566,11 @@ the record. The roles are levels, and each includes everything below it:
    ParishSoft ([#922](https://github.com/epiphany40223/parishkit/issues/922)).
    A Ministry leader who leads none signs in to
    [My review work](../review-pipeline/spec.md#role-views), which says in a
-   plain sentence that nothing is waiting for them.
-2. **Staff** has everything a Ministry leader has, sees every Ministry, and
-   has the Staff capabilities of the
+   plain sentence why nothing is waiting for them
+   ([#4227](https://github.com/epiphany40223/parishkit/issues/4227)).
+2. **Staff** has everything a Ministry leader has, sees every Ministry and
+   every Family's contact details and answers, and has the Staff capabilities
+   of the
    [overview](../spec.md#actors-and-authorization).
 3. **Administrator** has everything Staff has and can see and change
    everything.
@@ -12615,22 +12709,32 @@ fields:
 
 - **Email**, required on New: one address, trimmed and lowercased, which must
   be a valid address and not already a user's. The page checks both as the
-  Administrator leaves the field. On Edit it is read-only, because changing
-  the address is Delete and then New. When a recorded Google identity with
-  that address is disabled, one line under it says so.
+  Administrator leaves the field. Invisible format characters (Unicode
+  category Cf), such as a zero-width space pasted from a web page, are taken
+  out first, by the page and by the server
+  ([#4330](https://github.com/epiphany40223/parishkit/issues/4330)). An
+  address stored with one before that stays as it is: its user can be edited
+  and deleted, and the clean address can be added beside it. On Edit it is
+  read-only, because changing the address is Delete and then New. When a
+  recorded Google identity with that address is disabled, one line under it
+  says so.
 - **Name**, required: plain text, at most 200 characters, trimmed. Its
   default from ParishSoft is described below.
 - **Role**: three radio buttons, Ministry leader, Staff and Administrator,
-  each with one plain-language line saying what that role can see. New starts
+  each with one plain-language line saying what that role can see. Staff's says
+  that it opens every household, not only every Ministry
+  ([#4330](https://github.com/epiphany40223/parishkit/issues/4330)): "Sees
+  every Family's contact details and answers, and reviews every Ministry's
+  requests. A Family's pledge needs the box below." New starts
   with Ministry leader chosen. On the signed-in Administrator's own Edit
   page (and the only Administrator's) the lower roles are unavailable, with
   the reason in a line under the roles that is reserved while empty (#563);
   the server refuses that change anyway.
 - **Family pledges**, under the roles, one checkbox, "Can see individual
-  Family pledges", with the help line "Their amounts, frequencies and share
-  methods, and the Pledges review work. Campaign totals stay visible to all
-  Staff." It is offered only while Staff is chosen
-  ([conditional fields](../ui-conventions/spec.md#conditional-fields)); New
+  Family pledges", with the help line "Needed to give out a Family's code or
+  fill in its form by phone. Also shows each Family's pledge and the Pledges
+  review work. All Staff see campaign totals." It is offered only while Staff
+  is chosen ([conditional fields](../ui-conventions/spec.md#conditional-fields)); New
   starts with it unticked. While Administrator is chosen the same place
   says "Family pledges: always (Administrator)", and while Ministry leader
   is chosen it says "Family pledges: not offered to Ministry leaders", so
@@ -12653,9 +12757,14 @@ it adds one warning notice: the person will see each Family's pledge
 amounts, frequencies and share methods, Family codes and Open form. On New,
 the button reads **Add the user** and its dialog, "Add this user?", is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), since every
-value is on the form behind it: one sentence says the user is added and can
-then sign in with the account of that address, and the dialog adds only the
-same warning notice when the new user is an Administrator or a designated
+value is on the form behind it: "This adds the user. They get no invitation by
+email: tell them to sign in at _address_ with the Google Account for the address
+you entered." The _address_ is this portal's Home, ending in `/admin/`, built on
+the site's configured public address and never on the request's host, as text to
+select ([#4330](https://github.com/epiphany40223/parishkit/issues/4330); an
+automatic email was rejected on
+[#1592](https://github.com/epiphany40223/parishkit/issues/1592)). The dialog
+adds only the same warning notice when the new user is an Administrator or a designated
 Staff user, or a plain note when a new Ministry leader leads nothing (below). On
 both, the notice that says what access is given has the
 warning icon (a [recorded exception](../ui/spec.md#exceptions)) and is part
@@ -12674,8 +12783,9 @@ link.
 makes nobody a leader: ParishSoft does. When New user's role is Ministry leader
 and the address leads none of the campaign's Ministries, the confirmation adds:
 "In the latest ParishSoft data, this address leads none of this campaign's
-Ministries, so this person would see no requests. ParishSoft says who leads: give
-them a leader role there, with this address, then refresh." It only informs, and
+Ministries, so this person would see no requests. If they should see every
+Ministry's requests, choose Cancel, then Staff. If they lead a Ministry, give them
+a leader role in ParishSoft, with this address, then refresh." It only informs, and
 is part of the dialog's description. The answer comes from the same read as
 [Leaders by Ministry](#ministry-leaders-tabs)
 (`stewardship_ministry_leader_list_v1`, which records
@@ -12762,8 +12872,12 @@ the user to a Member afterwards.
 A row's Delete opens the shared confirmation dialog. It names the user's
 email, Name and role, and says that they can no longer sign in, that their
 open Admin sessions end on their next request, and that the address can be
-added again later as a new user. For a Ministry leader it says in place of
-the last "If they no longer lead a Ministry, end their role in ParishSoft
+added again later as a new user, and "If a report email names this person, it no
+longer goes to them. If you add them again, choose the new user there."
+([#4302](https://github.com/epiphany40223/parishkit/issues/4302)), since a report
+email names a user, not an address. Edit user says the same of a changed address.
+For a Ministry leader, whom no report email names, it says in place of
+the last two "If they no longer lead a Ministry, end their role in ParishSoft
 too: otherwise Import all adds them again.", since the
 [import](#parishsoft-ministry-leaders-without-a-user) adds whoever leads
 there and isn't a user
@@ -13962,7 +14076,8 @@ request nobody has decided yet, the Stage's own words, in every format and
 for every role:
 [#2412](https://github.com/epiphany40223/parishkit/issues/2412), the
 Administrator, 2026-11-09), Reviewer's value,
-Replaced by a later response, Entered by, Entered at, Last contact and Notes
+Replaced by a later response, Entered by, Entered at, Last contact, Last decision,
+Last decision at and Notes
 (the roster-entry columns are blank in a Ministry leader's file;
 [roster entry](#roster-entry-on-ministry-requests)), in the
 [pipeline's words](../review-pipeline/spec.md#pipeline-vocabulary) (#1684;
@@ -13993,6 +14108,13 @@ name, "ParishSoft already holds this value.", "ParishSoft now matches the Family
 answer.", and "Family asked again", "Family unticked", "Family chose to continue" or
 "Family removed this New Member" with its date. So nobody types what ParishSoft
 already has. As on the page, a request in History has only the first of these.
+A Staff or Administrator's file also has "Added in its place" with the request that the
+parish added for an ignored one, and in Last decision and Last decision at who decided
+last (by email address) and when, as the page does
+([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). A Ministry leader's
+file has neither those two columns nor that line: it stays lean
+([#2406](https://github.com/epiphany40223/parishkit/issues/2406)), and doesn't show who
+among Staff decided.
 
 Notes
 ([#4244](https://github.com/epiphany40223/parishkit/issues/4244)) holds every
@@ -14008,8 +14130,8 @@ has no Submitted column (Administrator decision, 2026-10-13, on
 page still shows when a request was submitted. Its Report information sheet
 and PDF card
 hold the parish, campaign, data date, request time, display time zone, age
-reference date, count, [filters](../reports/spec.md#file-design)
-(under every page's title in the PDF, not on the card) and the privacy line, the
+reference date, count, [filters and commitment period](../reports/spec.md#file-design)
+(both under every page's title in the PDF, not on the card) and the privacy line, the
 retired export's sensitivity notice. A Ministry leader's file leaves most of them out, the
 privacy line and time zone included, and is also My review work's download
 of every stage ([#2406](https://github.com/epiphany40223/parishkit/issues/2406);
@@ -14517,15 +14639,15 @@ sees either Stage ([#1160](https://github.com/epiphany40223/parishkit/issues/116
 their worklist says Accepted.
 
 **Entered by hand** (the check-in-a-box icon) is offered on a To enter by
-hand row and in the bulk bar, Administrators and Staff only, never a
-Ministry leader. It asks in the worklist's dialog, which has no note since
+hand row, where the button reads **Entered**, and in the bulk bar,
+Administrators and Staff only, never a Ministry leader. It asks in the worklist's dialog, which has no note since
 a tick records none, and records the Entered in ParishSoft tick, one row or
 the ticked rows of one page, all or none (each recorded exactly as a single
 tick, with its own entry and audit event). A marked row shows the icon
 selected, and the line under its Stage says who marked it and when. A row
 for a Member no longer in ParishSoft
-offers only Entered by hand: its review decisions stay where they were. A
-mistaken mark is undone by choosing the row's pressed Entered by hand again
+offers only Entered: its review decisions stay where they were. A
+mistaken mark is undone by choosing the row's pressed Entered again
 (Back to review, [decision toggles](../ui-conventions/spec.md#decision-toggles)), with a required
 note, which returns the request to To enter by hand with its decision kept
 ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage));
@@ -17958,7 +18080,10 @@ Source, Level, Type, Actor, Actor identifier, Correlation identifier,
 Campaign identifier, Subject identifier and Recorded detail (#966). JSON
 Lines keys each entry by the same fields in snake_case (`time`, `source`,
 `level`, `type`, `actor_email`, `actor_id`, `correlation_id`,
-`campaign_id`, `subject_id`, `details`), for programs. After its table
+`campaign_id`, `subject_id`, `details`), for programs. Where the actor is no portal
+user, Actor has the page's words, such as "Background worker" or "System", and
+`actor_email`, which is an address or nothing, is empty
+([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). After its table
 sheet the XLSX has the shared "Report information" sheet (#926): Report
 ("System logs"), Downloaded at (in the chosen zone), Display time zone,
 Entries in this file, Entry limit and Privacy. It names no Parish or

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from django.utils.translation import gettext_lazy
 
 from parishkit.stewardship.pipeline import Action, Decision, Placement, Stage
 from parishkit.stewardship.web import review_worklist as worklist
@@ -231,9 +232,23 @@ def test_the_bulk_mark_speaks_of_one_item_or_of_several():
     assert mark["body"].startswith("Record that you typed this into ParishSoft.")
     assert mark["body_many"] == (
         "Record that you typed them into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again on a row to undo its mark. "
+        "choose Entered again on a row to undo its mark. "
         "If someone else changed one of them first, nothing is recorded."
     )
+    # Both name the row's own button as the row draws it (#4343).
+    (icon,) = [
+        icon
+        for icon in row_icons(
+            "census",
+            Placement(Stage.ENTERED_BY_HAND, Decision.ACCEPTED),
+            STAFF,
+            name="Item",
+            by_hand=True,
+        )
+        if icon["action"] == "entered_by_hand"
+    ]
+    for body in (mark["body"], mark["body_many"]):
+        assert f"choose {icon['text']} again" in body
     warning = "If someone else changed one of them first, nothing is recorded."
     for stream in ("census", "ministry", "financial", "additional_information"):
         for button in bulk_buttons(stream, STAFF):
@@ -374,10 +389,12 @@ def test_a_row_submitted_at_or_after_the_end_is_marked_late(ends_at, late):
     """Each row whose response came at or after the current campaign's end
     (only Open form can submit then) carries the Late chip beside its
     Submitted time, read in full by a screen reader; the end comes from the
-    Admin chrome, so the table reads nothing more."""
+    Admin chrome, so the table reads nothing more. A change that the parish
+    added is no response, so it never has the chip (#4343)."""
     from django.template.loader import render_to_string
 
-    table = paginate(rows(), {"size": "25"}, carry=[("stage", "all")])
+    given = [*rows(), rows()[0] | {"id": "3", "added": True}]
+    table = paginate(given, {"size": "25"}, carry=[("stage", "all")])
     html = render_to_string(
         "stewardship/components/review-worklist.html",
         {
@@ -389,7 +406,7 @@ def test_a_row_submitted_at_or_after_the_end_is_marked_late(ends_at, late):
     )
     chip = (
         '<span class="status-badge"><span aria-hidden="true">Late</span>'
-        '<span class="visually-hidden">Late: after the campaign closed</span></span>'
+        f'<span class="visually-hidden">{worklist.LATE}</span></span>'
     )
     assert html.count(chip) == (3 if late else 0)
 
@@ -952,6 +969,16 @@ def test_a_withheld_action_is_left_out_of_one_row():
 def test_the_decision_line_words_held_and_failed_items(placement, expected):
     """The line under a row's stage (#1683)."""
     assert worklist.decision_label(placement) == expected
+
+
+def test_a_streams_note_may_be_translated_only_when_shown():
+    """As Additional information's note on a Testing request is."""
+    placement = Placement(Stage.READY_TO_UPDATE, Decision.ACCEPTED)
+    line = worklist.stage_line(placement, note=gettext_lazy("Sent in Testing."))
+    assert line == "Accepted. Sent in Testing."
+    # A file adds that the answer is Late (#4329), after all the page says.
+    line = worklist.stage_line(placement, note="Sent.", late=True)
+    assert line == "Accepted. Sent. Late: after the campaign closed."
 
 
 def test_every_icon_tooltip_is_one_phrase_without_a_full_stop():

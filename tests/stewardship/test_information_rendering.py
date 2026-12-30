@@ -88,6 +88,9 @@ def document(*, count=1, history=True, **changes):
             follow_up_needed=True,
             followed_up_at=instant,
             completed_by="staff@example.org",
+            review_decision="accepted",
+            decided_at=instant,
+            decided_by="staff@example.org",
             notes="+Literal notes",
             previously_reported=True,
             correction_resolved=False,
@@ -99,6 +102,9 @@ def document(*, count=1, history=True, **changes):
                     notes="@Older notes",
                     created_at=instant,
                     actor_label="staff@example.org",
+                    review_decision="accepted",
+                    confirm_clear=False,
+                    followed_up=False,
                 )
             ],
         )
@@ -221,14 +227,14 @@ def test_replacement_is_named_by_its_submission_time():
     ]
     report = information_document(
         dict(metadata=document_metadata(), total=3, rows=rows),
-        dict(filters={}, history=False),
+        dict(filters={"sort": "oldest"}, history=False),
         parish_name="Sample Parish",
         requested_at=base.requested_at,
         timezone="America/Detroit",
     )
     stream = io.BytesIO()
     information_csv(report, stream)
-    old, new, older = list(
+    older, old, new = list(
         csv.DictReader(io.StringIO(stream.getvalue().decode("utf-8-sig")))
     )
     assert old["Disposition"] == "Superseded by a later response"
@@ -236,7 +242,7 @@ def test_replacement_is_named_by_its_submission_time():
     assert new["Replaced by request submitted"] == ""
     assert older["Replaced by request submitted"] == "Not in this export"
     # The PDF card says the same in the parish date format.
-    _, card, *_ = information_records(report)
+    _, _, card, *_ = information_records(report)
     assert dict(card.fields)["Replaced by request submitted"] == datetime(
         2026, 10, 3, 12, tzinfo=UTC
     )
@@ -261,16 +267,22 @@ def test_xlsx_values_are_literal_complete_and_structured():
         assert "item" not in [cell.value for cell in sheet[2]]
         # The earlier workflow row (the one with a Changed at time) repeats
         # its item's identity.
-        # ParishSoft status (#1216) is column B, so the rest move one right.
+        # ParishSoft status (#1216) is column B, Stage (#4321) column F.
         assert sheet["B2"].value is None
-        assert sheet["L2"].value is None and sheet["L3"].value is not None
-        assert all(sheet[f"{c}3"].value == sheet[f"{c}2"].value for c in "ABCF")
+        assert sheet["P2"].value is None and sheet["P3"].value is not None
+        assert all(sheet[f"{c}3"].value == sheet[f"{c}2"].value for c in "ABCEFGH")
         assert sheet["A2"].value == "=Sample <Family>" and sheet["A2"].data_type == "s"
-        assert sheet["G2"].value.endswith("FINAL TEXT MARKER")
-        assert sheet["K3"].value == "@Older notes" and sheet["K3"].data_type == "s"
+        assert sheet["H2"].value.endswith("FINAL TEXT MARKER")
+        assert sheet["N3"].value == "@Older notes" and sheet["N3"].data_type == "s"
+        # Stage is the item's own; who decided and when are the item row's alone,
+        # and which decision it was the earlier row's.
+        assert sheet["F2"].value == "Handled"
+        assert (sheet["O2"].value, sheet["O3"].value) == (None, "Accepted")
+        assert sheet["L2"].value == "staff@example.org" and sheet["M2"].is_date
+        assert sheet["L3"].value is None and sheet["M3"].value is None
         # A Family-keyed sheet keeps its Family column in view too.
         assert sheet.freeze_panes == "B2" and sheet.print_title_rows == "$1:$1"
-        assert sheet.auto_filter.ref == "A1:M3"
+        assert sheet.auto_filter.ref == "A1:Q3"
         # Native date-time cells in Excel's locale-aware built-in format 22.
         requested = book["Report information"]["B7"]
         assert requested.value == datetime(2026, 10, 2, 9, 0)
@@ -321,6 +333,215 @@ def test_empty_reports_still_include_source_and_request_provenance():
     assert report.item_count == 0 and not report.rows
 
 
+def filed(rows, sort, *, history=False, timezone="UTC", ends_at=None):
+    """The document made of these captured requests."""
+    return information_document(
+        dict(metadata=document_metadata(), total=len(rows), rows=rows),
+        dict(filters={"sort": sort}, history=history),
+        parish_name="Sample Parish",
+        requested_at=datetime(2026, 10, 2, 13, tzinfo=UTC),
+        timezone=timezone,
+        ends_at=ends_at,
+    )
+
+
+def decisions(rows, sort="name"):
+    """Each request's DUID, Stage, Last decision and its time in one file, in order."""
+    report = filed(rows, sort)
+    wanted = [
+        HEADINGS.index(name)
+        for name in ("Family DUID", "Stage", "Last decision", "Last decision at")
+    ]
+    return [tuple(row[index] for index in wanted) for row in report.rows]
+
+
+def request(duid=7, name="Smith, Ann", **changes):
+    """One captured request that nobody has decided."""
+    return (
+        dict(
+            id=f"request-{duid}",
+            version=1,
+            family_name=name,
+            family_duid=duid,
+            submitted_at="2026-10-01T12:00:00+00:00",
+            disposition="current_actionable",
+            replacement_id=None,
+            text="Request",
+            follow_up_needed=False,
+            followed_up_at=None,
+            completed_by="",
+            review_decision=None,
+            decided_at=None,
+            decided_by=None,
+            notes="",
+            history=[],
+        )
+        | changes
+    )
+
+
+WHEN = "2026-10-02T12:00:00+00:00"
+DECIDED = dict(decided_at=WHEN, decided_by="staff@example.org")
+
+
+@pytest.mark.parametrize(
+    ("changes", "stage"),
+    [
+        ({}, "To review"),
+        (DECIDED | {"review_decision": "none"}, "To review"),
+        (DECIDED | {"review_decision": "ignored"}, "Ignored"),
+        # A revision from before migration 0126 says no decision.
+        (DECIDED | {"review_decision": None}, "Ignored"),
+        (
+            DECIDED | {"review_decision": "accepted", "follow_up_needed": True},
+            "To handle",
+        ),
+        (
+            DECIDED
+            | {
+                "review_decision": "accepted",
+                "follow_up_needed": True,
+                "followed_up_at": WHEN,
+            },
+            "Handled",
+        ),
+        (
+            DECIDED | {"review_decision": "ignored", "disposition": "withdrawn"},
+            "History",
+        ),
+    ],
+)
+def test_each_request_says_its_stage_and_last_decision(changes, stage):
+    """An ignored request can't be taken for one that nobody has read (#4321)."""
+    by, at = (
+        ("staff@example.org", datetime(2026, 10, 2, 12, tzinfo=UTC))
+        if changes
+        else ("", "")
+    )
+    assert decisions([request(**changes)]) == [("7", stage, by, at)]
+
+
+@pytest.mark.parametrize(
+    ("changes", "stage"),
+    [
+        ({}, "To review or Ignored"),
+        ({"follow_up_needed": True}, "To handle"),
+        ({"followed_up_at": WHEN}, "Handled"),
+        ({"disposition": "superseded"}, "History"),
+    ],
+)
+def test_an_earlier_capture_says_what_it_cannot_tell(changes, stage):
+    """One made before migration 0300 still makes a file, which claims no stage that
+    the capture can't tell."""
+    row = request(**changes)
+    for key in ("review_decision", "decided_at", "decided_by"):
+        del row[key]
+    assert decisions([row]) == [("7", stage, "", "")]
+
+
+@pytest.mark.parametrize(
+    ("sort", "order"),
+    [
+        ("name", [3, 2, 1, 5, 4]),
+        ("name_desc", [5, 1, 2, 3, 4]),
+        ("duid", [1, 2, 3, 4, 5]),
+        ("duid_desc", [5, 4, 3, 2, 1]),
+        ("oldest", [5, 3, 2, 1, 4]),
+        ("newest", [3, 2, 1, 4, 5]),
+    ],
+)
+def test_the_file_is_in_the_pages_order_whatever_the_captures(sort, order):
+    """As the page sorts the names it shows: no accents, a space before a comma, a
+    missing name last; equal rows by name (#4321). SQL's order is another."""
+    names = {1: "Smith, Ann", 2: "Smith Jones, Bo", 3: "Éclair, Cy", 4: None, 5: "Zed"}
+    rows = [request(duid, name) for duid, name in names.items()]
+    rows[4]["submitted_at"] = "2026-09-01T12:00:00+00:00"
+    assert [int(row[0]) for row in decisions(rows, sort)] == order
+    assert [int(row[0]) for row in decisions(rows[::-1], sort)] == order
+
+
+@pytest.mark.parametrize("sort", ["oldest", "newest"])
+def test_requests_of_the_hour_that_repeats_keep_their_order(sort):
+    """1:50 AM EDT comes before 1:10 AM EST: the file's clock doesn't decide."""
+    times = ["2026-11-01T05:50:00+00:00", "2026-11-01T06:10:00+00:00"]
+    rows = [request(duid, submitted_at=time) for duid, time in enumerate(times, 1)]
+    order = ["01:50:00-04:00", "01:10:00-05:00"]
+    for captured in (rows, rows[::-1]):
+        report = filed(captured, sort, timezone="America/Detroit")
+        shown = [str(row[HEADINGS.index("Submitted")]) for row in report.rows]
+        assert [time.split()[1] for time in shown] == (
+            order if sort == "oldest" else order[::-1]
+        )
+
+
+def entry(when, decision, **changes):
+    """One captured history entry."""
+    return (
+        dict(
+            created_at=f"2026-10-0{when}T12:00:00+00:00",
+            actor_label="staff@example.org",
+            follow_up_needed=decision == "accepted",
+            followed_up=False,
+            followed_up_at=None,
+            completed_by="Former portal user",
+            notes="",
+            review_decision=decision,
+            confirm_clear=False,
+        )
+        | changes
+    )
+
+
+def test_a_late_requests_stage_says_so():
+    """A request submitted at or after the campaign's end (#4329), on each of its
+    rows; one before it, or a file that knows no end, reads as before."""
+    ends_at = datetime(2026, 10, 1, 12, tzinfo=UTC)
+    early = request(1, "A", submitted_at="2026-10-01T11:59:59+00:00")
+    late = request(2, "B", history=[entry(2, None)])
+    stage = HEADINGS.index("Stage")
+    report = filed([early, late], "name", history=True, ends_at=ends_at)
+    said = "To review. Late: after the campaign closed."
+    assert [row[stage] for row in report.rows] == ["To review", said, said]
+    assert report.rows[1][HEADINGS.index("Submitted")] == ends_at
+    without = filed([early, late], "name", history=True)
+    assert [row[stage] for row in without.rows] == ["To review"] * 3
+
+
+def test_each_earlier_row_follows_its_request_and_says_the_decision():
+    """In the words of the request's page, which call Handled's undo Back to review;
+    two Families of one name stay apart (#4321)."""
+    old = entry(1, None)
+    captured_before = entry(2, None)
+    for key in ("review_decision", "confirm_clear"):
+        del captured_before[key]
+    rows = [
+        request(8, history=[old, captured_before]),
+        request(
+            7,
+            history=[
+                entry(1, "ignored"),
+                entry(2, "none"),
+                entry(3, "accepted"),
+                entry(4, "accepted", followed_up=True, followed_up_at=WHEN),
+                entry(5, "accepted", confirm_clear=True),
+            ],
+        ),
+    ]
+    report = filed(rows, "name", history=True)
+    duid, changed = HEADINGS.index("Family DUID"), HEADINGS.index("Changed to")
+    assert [(row[duid], row[changed]) for row in report.rows] == [
+        ("7", ""),
+        ("7", "Ignored"),
+        ("7", "Back to review"),
+        ("7", "Accepted"),
+        ("7", "Handled"),
+        ("7", "Back to review"),
+        ("8", ""),
+        ("8", ""),
+        ("8", ""),
+    ]
+
+
 @pytest.mark.parametrize(
     ("changes", "cells"),
     [
@@ -353,7 +574,7 @@ def test_format_exclusions_have_lossless_visible_notation():
     information_xlsx(report, stream)
     book = load_workbook(io.BytesIO(stream.getvalue()))
     try:
-        assert book["Information"]["G2"].value == expected
+        assert book["Information"]["H2"].value == expected
         notes = [str(cell.value) for cell in book["Report information"]["B"]]
         assert any("Unsupported characters" in note for note in notes)
     finally:
@@ -439,7 +660,19 @@ def test_pdf_cards_are_titled_nested_and_leave_out_internal_fields():
     assert {label: value for label, value in history if value} == {
         "Follow-up needed": "Yes",
         "Staff notes": "@Older notes",
+        "Changed to": "Accepted",
     }
+    # An ignored request's card says so above its text, beside its disposition.
+    _, ignored = information_records(
+        document(review_decision="ignored", followed_up_at=None, follow_up_needed=False)
+    )
+    assert ignored.tag == "Current actionable request"
+    assert [label for label, value in ignored.fields if value][:3] == [
+        "Submitted",
+        "Stage",
+        "Submitted text",
+    ]
+    assert dict(ignored.fields)["Stage"] == "Ignored"
     # Without history the item has no nested blocks.
     _, item = information_records(document(history=False))
     assert not item.children

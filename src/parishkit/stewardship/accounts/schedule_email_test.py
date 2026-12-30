@@ -43,8 +43,9 @@ from parishkit.stewardship.web.refusals import (
 
 from .admin_editing import error_response, principal
 from .authentication import runtime
-from .campaign_mail import TestPending, TestUncertain, request_edited
+from .campaign_mail import TestPending, TestUncertain, go_live_refusal, request_edited
 from .content_views import _records
+from .going_live import under_way
 from .schedule_email import FIELDS, NO_EMAIL, ScheduleEmailForm, emails_of
 from .schedule_entry_views import ERRORS, _recheck
 from .schedule_forms import KINDS
@@ -116,6 +117,9 @@ def _send(request, campaign_id):
             request.POST, request.FILES, allowed={*POSTED, "csrfmiddlewaretoken"}
         )
     with read_transaction():
+        # A test changes nothing, so it says what every other test says (#4302).
+        if under_way(campaign_id):
+            raise go_live_refusal()
         state, campaign, _editable = schedule_state(service, campaign_id, page=True)
         records = _records(state[0], campaign.pk)
     chosen, kind = _chosen(records, request.POST.get(CHOSEN))

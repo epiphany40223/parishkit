@@ -29,10 +29,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from django.db.models import F, Subquery
+
+from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.presentation import number
 
-from .comparison import PAGE_ONLY, WITHHELD, lone_points
+from .comparison import PAGE_ONLY, WITHHELD, late_entries, lone_points
+from .models import CampaignDailyFact
 from .money import MoneyAmount
 from .participation import SCOPE_CHOICE_LABEL, SCOPE_LABELS
 
@@ -54,6 +58,10 @@ WITHHELD_NOTE = (
 PAGE_ONLY_NOTE = (
     "On the page only: this campaign's and a partial year's quartiles change "
     "as pledges arrive, so they are shown only on the Campaign comparison page."
+)
+# After ``LateEntries.responses_text``: the page's sentence, but for "below".
+LATE_NOTE = (
+    "The figures compare every year up to its end date, so they leave these out."
 )
 
 
@@ -132,11 +140,17 @@ def population(payload):
     return f"{label}, as of the end of {through}"
 
 
-def comparison_document(payload, *, parish_name, requested_at, timezone):
-    """The file's metadata, table and summary from one retained capture."""
+def comparison_document(payload, *, parish_name, requested_at, timezone, late=None):
+    """The file's metadata, table and summary from one retained capture.
+
+    ``late`` is the responses entered after the close (``late_responses``), which
+    the first note states. It never says how much they changed the pledges: that
+    is often one Family's pledge, and the file leaves the portal.
+    """
     rows = tuple(tuple(cell(value) for value in row) for row in payload["rows"])
     shown = {value for row in rows for value in row if isinstance(value, str)}
-    notes = [DENOMINATORS]
+    notes = [f"{late.responses_text}. {LATE_NOTE}"] if late else []
+    notes.append(DENOMINATORS)
     if payload["financial"]:
         notes.append(NOMINAL)
     if WITHHELD in shown or any(
@@ -185,6 +199,28 @@ def comparison_document(payload, *, parish_name, requested_at, timezone):
     )
 
 
+def late_responses(request):
+    """What the page said of responses entered after the close, or None (#4329).
+
+    Counted from the fact generation that the request pinned, up to the end
+    date of the request's own configuration: whatever is entered or changed
+    since, a retried file says the same. One read; no pin, no such responses.
+    """
+    ends = CampaignConfiguration.objects.filter(
+        configuration_id=request.configuration_id, record_id=request.campaign_id
+    ).values("end_date")
+    days = list(
+        CampaignDailyFact.objects.filter(
+            fact_set__campaignfactpin__parent_kind="export",
+            fact_set__campaignfactpin__parent_id=request.pk,
+        )
+        .annotate(end_date=Subquery(ends))
+        .filter(local_date__gte=F("end_date"))
+        .order_by("local_date")
+    )
+    return late_entries(days, days[0].end_date, financial=False) if days else None
+
+
 def load_comparison(request):
     """The worker's document for a comparison export, from its capture."""
     return comparison_document(
@@ -192,6 +228,7 @@ def load_comparison(request):
         parish_name=request.configuration.parish.name,
         requested_at=request.created_at,
         timezone=request.browser_timezone,
+        late=late_responses(request),
     )
 
 

@@ -21,6 +21,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.census_changes import (
+    HEADINGS,
     ROWS,
     addition_rows,
     census_rows,
@@ -1030,13 +1031,19 @@ def test_the_downloads_the_hub_and_the_timeline_say_so(response_service, live):
     rows = list(case.rows().values())
     lines = export_rows({"rows": rows}, ZoneInfo("UTC"))
     # ParishSoft now is blank on both: no refresh has read it since the entry.
-    assert sorted((line[11], line[7]) for line in lines) == [
-        ("Entered by hand. Withdrawn by the Family after it was entered.", ""),
+    assert sorted(
+        (line[HEADINGS.index("Stage")], line[HEADINGS.index("ParishSoft now")])
+        for line in lines
+    ) == [
+        (
+            "Entered by hand. Accepted. Withdrawn by the Family after it was entered.",
+            "",
+        ),
         (f"To review. Withdrawn by the Family after it was entered: Yes. {CHANGE}", ""),
     ]
     case.refresh(True)
     lines = export_rows({"rows": [case.row(back)]}, ZoneInfo("UTC"))
-    assert [line[7] for line in lines] == ["Yes"]
+    assert [line[HEADINGS.index("ParishSoft now")] for line in lines] == ["Yes"]
     campaign, family = case.harness.campaign.pk, first.submission.family_id
     principal = principal_of(case.harness, case.staff)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):

@@ -85,7 +85,6 @@ from parishkit.stewardship.web.presentation import duid
 from parishkit.stewardship.web.review_worklist import (
     ADD_BODY,
     ALL_OR_NONE,
-    ALREADY_HELD,
     INCORRECT_WORDS,
     NOT_SEEN,
     REOPEN,
@@ -105,9 +104,11 @@ from .census_changes import (
     OPEN_CHOICE,
     OPEN_CHOICE_LABEL,
     OPEN_STAGES,
-    REOPENED,
     STAGES,
+    added_lines,
     change_label,
+    last_decision,
+    stage_note,
 )
 
 # The census stream's identity columns, in the shared column order (UX
@@ -151,11 +152,6 @@ CENSUS_ADD_BODY = (
 # (#1749), named as the worklist's editor fields are (``read_decision``).
 MEMBER_FIELD = "value_member"
 MEMBER_TEMPLATE = "stewardship/census-worklist-member.html"
-# The line under a row's stage (#1749): why a refresh put an Updated in
-# ParishSoft change back in Conflict, and the Member DUID a New Member's
-# mark named.
-REFRESH_CONFLICT = "ParishSoft no longer holds the update."
-MEMBER_DUID = "ParishSoft Member DUID {}."
 # A New Member Entered by hand and not Confirmed may have its ParishSoft
 # Member DUID corrected, or added when its mark named none (#1773): the mark
 # made again, one row at a time, in a dialog of its own asking for the DUID.
@@ -248,39 +244,6 @@ def _withheld(row):
     return withheld
 
 
-def _last_decision(row):
-    """(who, when, note) of the row's latest review or mark.
-
-    A change the Family's same answer reopened over an accepted ParishSoft
-    value has none of its own: its history line says why it is back, with
-    the Family as actor, as the pipeline's audit rule words a resubmission.
-    """
-    if row.get("resolution_action"):
-        return row["resolution_by"], row["resolution_at"], row["resolution_note"]
-    if row.get("reopened") and row["decision"] == "unreviewed":
-        return "Family", row["submitted_at"], REOPENED
-    return "", None, ""
-
-
-def _stage_note(row):
-    """The census line under a row's stage: what a Family's answer did to a
-    value entered in ParishSoft (``census_changes.entry_note``, #3281), then
-    ``_source_note``."""
-    return f"{row.get('entry_note', '')} {_source_note(row)}".strip()
-
-
-def _source_note(row):
-    """``REFRESH_CONFLICT``, ``ALREADY_HELD`` for a change ParishSoft already
-    holds before its step (#1890), or ``MEMBER_DUID``; else empty."""
-    if row.get("refresh_conflict"):
-        return REFRESH_CONFLICT
-    if row.get("already_held"):
-        return ALREADY_HELD
-    if row.get("resolution_member") and row.get("resolution_action") == "entered":
-        return MEMBER_DUID.format(duid(row["resolution_member"]))
-    return ""
-
-
 def _new_member(row):
     """Whether ``row`` is a New Member, whose Entered by hand asks for the
     Member's ParishSoft Member DUID (#1749). Not one the Family took back
@@ -348,7 +311,7 @@ def worklist_rows(rows):
         if row.get("resolution_action") and row.get("resolution_by") not in words
     )
     for row in rows:
-        decided_by, decided_at, note = _last_decision(row)
+        decided_by, decided_at, note = last_decision(row)
         decided_by = actors.get(decided_by, decided_by)
         found.append(
             row
@@ -366,7 +329,7 @@ def worklist_rows(rows):
                 "decided_by": decided_by or "",
                 "decided_at": decided_at,
                 "note": note or "",
-                "stage_note": _stage_note(row),
+                "stage_note": stage_note(row),
                 "entered_template": _entered_template(row),
                 "remark": _remark(row),
                 "remark_room": MEMBER_ID_ROOM if _new_member(row) else None,
@@ -527,10 +490,6 @@ NOT_ENTERED_DONE = "marked not entered yet."
 # The pressed Entered by hand icon, the mark's undo (#2131), as Not entered
 # yet names it.
 NOT_ENTERED_UNDO = "Entered by hand; select to mark {name} not entered yet"
-OVERLAP = (
-    "The Family has an open change of this field too: accepting that one "
-    "withdraws this one."
-)
 # What Accept and Edit say on a Family's change whose field has an open
 # addition, which accepting it withdraws (#2041): a paragraph of its own in
 # the dialog's error notice (``warning``), never run on from its body, so
@@ -621,15 +580,9 @@ def _added_words(row, replacements):
     parts = [row["decision_label"]] if row["decision_label"] else []
     if row.get("added"):
         _addition_icons(row)
-        if row.get("in_place_of"):
-            parts.append("Added in place of an ignored change.")
-        if row.get("overlap"):
-            parts.append(OVERLAP)
     else:
         _accept_words(row)
-        if row["id"] in replacements:
-            parts.append(f"Added in its place: {'; '.join(replacements[row['id']])}")
-    row["decision_label"] = " ".join(parts)
+    row["decision_label"] = " ".join(parts + added_lines(row, replacements))
 
 
 def _bulk_words(worklist):

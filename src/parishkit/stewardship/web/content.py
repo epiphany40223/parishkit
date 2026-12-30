@@ -163,12 +163,17 @@ def bounded_text(value):
 # documents use instead of <p>. They are never stored: _normalize turns them
 # into paragraphs so their line and paragraph structure survives sanitizing.
 _WRAPPERS = frozenset({"div", "section", "article", "header", "footer", "main"})
+# A table and its parts. Never stored either: _untabled keeps the words of its
+# cells apart (#4304), and removed_markup still names the table as removed.
+_TABLES = frozenset(
+    {"table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td"},
+)
 # Presentational spellings of allowed tags, renamed rather than stripped.
 _RENAMES = {"b": "strong", "i": "em", "h1": "h2", "h4": "h3", "h5": "h3", "h6": "h3"}
 _BLOCKS = frozenset({"p", "h2", "h3", "ul", "ol", "blockquote"})
 # Any tag that _normalize must rewrite, in nh3's canonical serialization.
 _REWRITTEN = re.compile(
-    "<(?:" + "|".join(sorted(_WRAPPERS | _RENAMES.keys())) + r")[\s>]"
+    "<(?:" + "|".join(sorted(_WRAPPERS | {"table"} | _RENAMES.keys())) + r")[\s>]"
 )
 _MARKUP = re.compile(r"<[A-Za-z!/?]")
 _BR = ("br", [], [])
@@ -425,12 +430,85 @@ def _flow(nodes, *, wrapped=False):
     return result
 
 
+def _spaces(node):
+    """True for text of only spaces, such as the source's own indentation."""
+    return isinstance(node, str) and not node.strip()
+
+
+def _blank(nodes):
+    """True when nothing in these nodes shows: no words and no image."""
+    return all(
+        _spaces(node) if isinstance(node, str) else node[0] != "img" and _blank(node[2])
+        for node in nodes
+    )
+
+
+def _cell(nodes):
+    """A table cell's content without the spaces and <br> at its edges."""
+    nodes = [] if _blank(nodes) else _trim_breaks(_untabled(nodes))
+    if nodes and isinstance(nodes[0], str):
+        nodes[0] = nodes[0].lstrip()
+    if nodes and isinstance(nodes[-1], str):
+        nodes[-1] = nodes[-1].rstrip()
+    return nodes
+
+
+def _joined(groups, separator):
+    """One list of the groups that hold something, with ``separator`` between.
+
+    A block needs none before it: _flow and _inline set it apart themselves.
+    """
+    result = []
+    for nodes in filter(None, groups):
+        if result and not _is_block(nodes[0]):
+            result.append(separator)
+        result.extend(nodes)
+    return result
+
+
+def _rows(table):
+    """Each row of a table as one list of nodes, its cells a space apart."""
+    for part in table[2]:
+        if isinstance(part, str):
+            continue  # The parser leaves only spaces between rows.
+        if part[0] == "tr":
+            cells = (_cell(cell[2]) for cell in part[2] if not isinstance(cell, str))
+            yield _joined(cells, " ")
+        elif part[0] == "caption":
+            yield _cell(part[2])
+        else:
+            yield from _rows(part)
+
+
+def _untabled(nodes):
+    """Replace each table by a wrapper of its words, for _flow (#4304).
+
+    No table is allowed, and dropping its tags alone would run the words of its
+    cells together. So a space follows each cell and a line break each row. A
+    cell's paragraphs, lists and headings stay what they are.
+    """
+    result = []
+    for index, node in enumerate(nodes):
+        if isinstance(node, str):
+            result.append(node)
+        elif node[0] != "table":
+            result.append((node[0], node[1], _untabled(node[2])))
+        elif content := _joined(_rows(node), _BR):
+            result.append(("div", [], content))
+            # In a list item, words after the table start on a new line. _flow
+            # drops this break where the table becomes a paragraph.
+            seen = (item for item in nodes[index + 1 :] if not _spaces(item))
+            if next(seen, _BR) != _BR:
+                result.append(_BR)
+    return result
+
+
 def _normalize(clean):
-    """Rewrite wrappers and presentational tags in nh3 output (see _flow)."""
+    """Rewrite wrappers, presentational tags and tables in nh3 output (see _flow)."""
     parser = _Tree()
     parser.feed(clean)
     parser.close()
-    return _serialize(_flow(parser.root[2]))
+    return _serialize(_flow(_untabled(parser.root[2])))
 
 
 def text_html(value):
@@ -451,8 +529,9 @@ def sanitize_html(value, *, origin=None):
 
     Structure survives: browser line wrappers (<div>) become paragraphs and
     <b>/<i> become <strong>/<em> before the allowlist would strip them to bare
-    text, and markup-free text keeps its paragraphs. Content that is already
-    canonical passes through unchanged, so stored content stays a fixed point.
+    text, the words of a table's cells stay apart (_untabled), and markup-free
+    text keeps its paragraphs. Content that is already canonical passes through
+    unchanged, so stored content stays a fixed point.
     An ``<img>`` survives only as a hosted image (#346): a file placeholder in
     stored content, or, when ``origin`` is given (rendered output and the
     delivery checks), this deployment's hosted-file link.
@@ -460,9 +539,14 @@ def sanitize_html(value, *, origin=None):
     value = bounded_text(value)
     if "\n" in value and not _MARKUP.search(value):
         value = _plain_paragraphs(value)
-    staged = _clean(value, TAGS | _WRAPPERS | _RENAMES.keys(), origin)
+    staged = _clean(value, TAGS | _WRAPPERS | _TABLES | _RENAMES.keys(), origin)
     if _REWRITTEN.search(staged):
-        value = _normalize(staged)
+        try:
+            value = _normalize(staged)
+        except RecursionError:
+            # Some hundred tables or wrappers inside one another, which no text
+            # has: refused like any other source that can't be read.
+            raise ValueError("Content has too many tags in one another.") from None
     clean = bounded_text(_clean(value, TAGS, origin))
     # Stripping every tag (a lone <span>, a comment, "<family name>") can
     # leave markup-free text with line breaks. Give it paragraphs now, as the

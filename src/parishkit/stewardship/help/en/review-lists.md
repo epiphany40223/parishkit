@@ -141,7 +141,7 @@ show what somebody decided, undid or typed since.
 2. Give each person a part of their own, such as their own Ministries.
 3. If you are a user of this site, look each line up there before you type it. If it
    isn't at **To enter by hand** any more, somebody changed it: ask before you type.
-4. Type it into ParishSoft, and choose **Entered by hand** on its row the same
+4. Type it into ParishSoft, and choose **Entered** on its row the same
    day.
 5. Destroy the printed list when the day's work is done. It holds personal
    details.

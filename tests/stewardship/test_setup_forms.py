@@ -1,6 +1,7 @@
 """Typed public wizard steps neither accept credentials nor activate configuration."""
 
 from copy import deepcopy
+from html import unescape
 
 import pytest
 
@@ -65,6 +66,29 @@ def test_identity_input_normalizes_case_duplicates_and_empty_lines():
     assert form_values(form)["staff_addresses"] == ["pat@example.org"]
     # Sign-in is by address only (#993): no list grants a whole domain.
     assert not {name for name in form.fields if name.endswith("_domains")}
+
+
+def test_setups_users_lose_invisible_characters():
+    """A pasted zero-width character isn't kept or refused, as in New user (#4335).
+
+    The page's check reads the list the same way (data-strip-invisible).
+    """
+    pasted = "a\u200bnn@exam\u00adple.org\n\ufeff ben@example.org\u2060"
+    form = FORMS["access"]({"staff_addresses": pasted})
+    assert form.is_valid()
+    assert form_values(form)["staff_addresses"] == [
+        "ann@example.org",
+        "ben@example.org",
+    ]
+    assert "data-strip-invisible" in form.fields["staff_addresses"].widget.attrs
+
+
+def test_setup_tells_what_staff_see():
+    """The Staff list's help says that Staff see every Family's details (#4335)."""
+    form = FORMS["access"]()
+    assert "Staff see every Family's contact details and answers" in unescape(
+        str(form["staff_addresses"].label_tag()) + form.as_div()
+    )
 
 
 def test_an_access_step_saved_with_empty_domain_lists_is_still_read():

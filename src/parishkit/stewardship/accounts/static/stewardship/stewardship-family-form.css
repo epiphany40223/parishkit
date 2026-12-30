@@ -363,6 +363,20 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    border (no side stripe). A stop is the warning's. */
 .fam-form .changed { padding: var(--s2) var(--s3); border: 1px solid var(--accent-soft); border-radius: var(--radius); background: var(--accent-soft); }
 .fam-form .stopping { padding: var(--s2) var(--s3); border: 1px solid var(--warning-border); border-radius: var(--radius); background: var(--warning-soft); }
+/* "for Benedict" (#4303), after "Ministry choices" and "Joining": beside
+   them, or on a line of its own where less than 12rem would be left. That
+   never depends on the name, which is cut at the line's end if it is too
+   long, so typing it above re-wraps nothing (UI-R-011). What tells two
+   people with one name apart comes last and is not cut (#4180). */
+.names-whom { display: flex; flex-wrap: wrap; column-gap: .3em; }
+.names-whom .for-whom { flex: 1 1 12rem; }
+.for-whom { display: flex; min-width: 0; white-space: pre; }
+.for-whom > span { overflow: hidden; text-overflow: ellipsis; }
+.for-whom > span + span { flex: none; max-width: 70%; }
+/* Under a ticked Ministry, in the empty space between two rows: it takes no
+   room, and a tap goes through it to the row. */
+.ministry-join > div { position: relative; }
+.ministry-join .for-whom { position: absolute; inset-inline: 2.25rem 0; margin-top: -.5rem; color: var(--accent-text); font-size: var(--text-sm); line-height: 1.2; pointer-events: none; }
 .ministry-joining p { margin: 0 0 var(--s1); }
 .ministry-joining ul { margin: 0; padding-inline-start: var(--s5); }
 
@@ -504,6 +518,9 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 .family-nav > [data-nav-slot="next"] { grid-area: next; justify-self: end; min-width: 6.5rem; white-space: nowrap; }
 .family-nav-error { grid-area: note; margin: 0 0 var(--s2); }
 .family-nav-error.visually-hidden { margin: -1px; padding: 0; border: 0; }
+/* Whose page Review opened (#4303): a very long name in large text never
+   leaves too little of a phone's screen to answer in. */
+.family-nav-error[data-passing] { max-height: 30vh; overflow: hidden; }
 /* Review (#3087): Submit takes Next's slot, at the right edge like Next on
    every page, and the middle is empty. Back to edit keeps its own width and
    Submit has the rest of the row, so a long parish name fits beside Back
@@ -551,6 +568,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 @container family-dock (max-width: 15.9em) {
   .family-dock .family-nav { grid-template: "note note" auto "back next" 1fr "action action" 1fr / auto minmax(0, 1fr); row-gap: var(--s1); }
   .family-nav > .btn { padding-inline: var(--s2); }
+  .family-nav-error { padding: var(--s1) var(--s2); line-height: 1.2; }
 }
 /* In a wide font Back and "Submitting…" with its ring need 14.4em (#3736). On
    its own line the word is a little smaller, so that twice the text size

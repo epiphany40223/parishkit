@@ -66,6 +66,9 @@ beside the Family's code on
 and the Family gets its usual receipt unless mail is paused. Enter answers
 before memberships end: the form doesn't show one that has ended.
 
+The ready-made report emails stop soon after the end, so they miss most late
+answers. [How to report those too](help:report-emails).
+
 What the Family kept in an earlier answer stays on
 [Memberships to renew](help:memberships-to-renew#which) until somebody renews it.
 
@@ -132,35 +135,38 @@ stage leaves out what a later answer replaced: that is at History. Pledges and
 Limitations have no History, so they show only the latest answer.
 
 - [Census changes](page:census_changes): set **Stage** to **Every stage**, then
-  once more to **History**. What Families changed, a reviewer's value, the
-  decision and its last note.
+  once more to **History**. What Families changed, what ParishSoft had before, a
+  reviewer's value, the decision and its last note.
 - [Ministry requests](page:ministry_report): the same two. Who asked to join or
-  leave which Ministry, what was decided, and the notes. It gives each Ministry's
-  name; the archive has only a number. If **Members** has any at No longer in
+  leave which Ministry, what was decided, by whom, and the notes. It gives each
+  Ministry's name; the archive has only a number. If **Members** has any at No longer in
   ParishSoft, they can't be downloaded: write those down.
 - [Pledges](page:pledges_to_enter): **Every stage**. Each pledge and how the
   Family gives it, a reviewer's value, the decision and its last note.
 - [Additional information](page:information_queue): **History**, with **Include
-  complete Staff workflow history** ticked. This one file holds every request, and
-  the notes.
+  complete Staff workflow history** ticked. This one file holds every request,
+  its stage, the last decision and the notes.
 - [Limitations](page:limitations_report): **Every stage**, with **Show** at
   **Everything**. Who can't take part in Ministries, come to Mass or contribute,
-  and the decision's note.
+  who decided what to do and when, and the note.
 - [Answers to your questions](page:question_answers): **Every question**. It is in
   the menu only if you asked any.
 - [Memberships to renew](page:memberships_to_renew): set **Status** to **Every
   status**. The memberships that Families kept.
 - [Campaign Family directory](page:family_directory): tick **Include response
   columns**, then once more with **Response** at Submitted, which adds the Families
-  that left. Each Family's name beside its DUID, which is all the archive has, and
-  when it was invited and answered.
+  that left. Each Family's name beside its DUID, which is all the archive has,
+  when it was invited and answered, and whether Staff entered its last answer.
 
 Keep one set, in the restricted folder with the archive, and open each file once
-from there.
+from there. An update of the site can add columns to a list, so download again
+those you made before the last update.
 
 One Family's emails are only in the file that its [Timeline](help:timeline#export)
 gives. Download it for a Family that you expect questions from. A census answer
-that a Family left as it was is in no file.
+that a Family left as it was is in no file. Neither is the earlier text of an
+email that you changed during the campaign: the starting file has only the last
+one.
 
 ## Correct the refused addresses {#refused roles=administrator}
 

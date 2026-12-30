@@ -124,6 +124,9 @@ new tab, signed in as the Family. It shows only for those who may see
 [Family codes](help:families-and-codes#codes). Without them, the summary says
 what an Administrator can give you.
 
+You stay signed in to this portal, so never hand over the device: see
+[When a parishioner uses it](help:phone-calls-and-paper-forms#shared-device).
+
 What you submit is marked as entered by Staff. In Production it still works
 after the campaign closes, when Families can no longer sign in, and the
 answer is also marked Late. While **Open form** is greyed, the line beside it

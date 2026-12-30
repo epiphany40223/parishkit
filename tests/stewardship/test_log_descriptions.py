@@ -14,6 +14,7 @@ from parishkit.stewardship.audit.log_descriptions import (
     DIRECT_AUDIT_TYPES,
     describe,
 )
+from parishkit.stewardship.audit.log_reads import actor_words
 from parishkit.stewardship.audit.log_rows import (
     LogQuery,
     audit_row,
@@ -240,7 +241,7 @@ def test_detail_fields_are_named_in_words_but_exports_keep_names():
 def test_page_shows_explanation_actor_kind_and_related_link():
     """The rendered row explains itself, names the actor kind and links related."""
     audit = _audit("family", {"outcome": "succeeded"})
-    audit.update(actor=None, actor_worker=False, task_subject=False, has_related=True)
+    audit.update(actor=None, task_subject=False, has_related=True)
     operational = operational_row(
         {
             "id": uuid4(),
@@ -252,9 +253,9 @@ def test_page_shows_explanation_actor_kind_and_related_link():
             "context": {"outcome": "failed", "retryable": True},
         }
     )
-    operational.update(
-        actor=None, actor_worker=False, task_subject=False, has_related=True
-    )
+    operational.update(actor=None, task_subject=False, has_related=True)
+    for row in (audit, operational):
+        row["actor_words"] = actor_words(row, set())
     html = render_to_string(
         "stewardship/logs.html",
         page_context(

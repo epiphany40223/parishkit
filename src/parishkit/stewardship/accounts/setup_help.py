@@ -48,8 +48,9 @@ PARISH = {
 ACCESS = {
     "staff_addresses": _(
         "Email addresses of the people who get Staff access, one per line, for "
-        "example secretary@yourparish.org. Staff can use reports and follow-up "
-        "work but cannot change settings."
+        "example secretary@yourparish.org. Staff see every Family's contact "
+        "details and answers and review every Ministry's requests, but cannot "
+        "change settings. A Family's pledge needs its own right, given on Users."
     ),
     "ministry_addresses": _(
         "Email addresses of the people who may sign in as Ministry leaders, one "

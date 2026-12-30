@@ -58,7 +58,7 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 
-from . import admin_context, admin_navigation, campaign_wizard
+from . import admin_context, admin_navigation, campaign_wizard, going_live
 from .admin_editing import (
     confirm,
     direct_key,
@@ -88,7 +88,8 @@ class OptionEditor:
     review_template: str  # the review dialog's fragment
     salt: str  # the signed preview's salt, before ":<campaign id>"
     unchanged: str  # the refusal when nothing changed
-    unavailable: str  # the refusal when the list cannot be edited now
+    unavailable: str  # the refusal while other campaign work holds the settings
+    going_live: str  # what can change once Production is confirmed (#4302)
     current: Callable  # campaign -> the list it shows today
 
 
@@ -405,14 +406,16 @@ def _unavailable(editor, configuration, campaign):
 
     A form opened before the campaign went live (or before the mode
     changed) and sent afterwards is refused with the words the menu's
-    greyed entry and the page's direct visit show. A refusal the menu does
-    not grey out for (another change holding the settings queue) keeps the
-    editor's own message.
+    greyed entry and the page's direct visit show. The menu does not grey
+    out for going live or other campaign work, which hold the settings: the
+    words are then ``going_live``'s (#4302).
     """
     state = admin_context.menu_state(campaign, configuration)
     greyed = admin_navigation.MENU_REASONS[editor.page](state)
     if greyed is None:
-        return StaleRecordError(editor.unavailable)
+        if going_live.under_way(campaign.pk):
+            return going_live.refusal(editor.going_live)
+        return going_live.held(editor.unavailable)
     label = admin_navigation.PAGES[editor.page].label
     return admin_navigation.Greyed(label, greyed, None).refusal()
 

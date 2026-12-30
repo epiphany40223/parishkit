@@ -1177,6 +1177,11 @@ def test_live_selections_read_as_they_did_before_0238(response_service, google):
                     row["metadata"].pop("observed_at", None)
                     # 0246 (#3300) has said the order of the heads since.
                     row["metadata"].pop("heads_order", None)
+                if call.startswith("information_report"):
+                    # 0300 (#4321) has said each request's last decision since.
+                    for request in row["rows"]:
+                        for key in ("review_decision", "decided_at", "decided_by"):
+                            request.pop(key, None)
             results[call] = rows
         return results
 

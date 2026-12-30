@@ -11,12 +11,15 @@ new sample is sent and go-live is started again.
 
 import json
 import logging
+import re
 from datetime import timedelta
+from html import unescape
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
     confirmation_commands,
@@ -24,12 +27,14 @@ from parishkit.stewardship.accounts import (
     go_live_commands,
     go_live_confirm_views,
     go_live_prepare,
+    going_live,
 )
 from parishkit.stewardship.accounts.confirmation_readiness import (
     sample_outdated,
     sample_settings,
 )
 from parishkit.stewardship.accounts.go_live_views import PROBLEMS
+from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now, issue_admin
 from parishkit.stewardship.accounts.user_changes import plan_changes
@@ -70,6 +75,8 @@ from .source_builders import prepare as staged
 from .source_builders import promote
 from .task_logins import task_login, web_login
 from .taskrun_builders import act
+from .test_artwork_views_postgresql import carried, confirmed, image
+from .test_campaign_views_postgresql import apply as install_change
 from .test_confirmation_sql_postgresql import confirmation_values
 from .test_go_live_cleanup_postgresql import send_sample
 from .test_go_live_confirm_postgresql import (  # noqa: F401
@@ -668,6 +675,379 @@ def test_the_notice_reads_the_two_versions_once(confirmable):
     assert state == "sample" and len(later) == len(before), later
     assert not any("canonical_document" in sql for sql in before + later)
     assert notice(admin=False)[0] == "ready"
+
+
+# ------------------------------------------ what the locked pages say (#4302)
+
+
+UNDER_WAY = "This can't change while going live is under way."
+STOP_FIRST = (
+    "Nothing was saved. To change it, stop go-live on the Go live page first, and "
+    "wait until it has stopped. "
+)
+# What each page can change once Production is confirmed, as the page says it.
+DATES = (
+    "Once you confirm Production, the schedules and the end date can change again, "
+    "but not the start date or the time zone."
+)
+CONTENT = (
+    "Once you confirm Production, the pages and emails can change again, but not the "
+    "“cannot” boxes or your own questions."
+)
+REPORTS = "Once you confirm Production, report emails can change again."
+SAVE = {"action": "save"}
+CHANGE = {"operation": "delete", "report": str(uuid4())}
+# Each page and each change that is locked while going live: its URL name, its
+# arguments, what it posts (None opens the page) and the page's own last words.
+# This campaign has no Financial stewardship, so Share options is in
+# test_campaign_direct_save_postgresql.py.
+LOCKED = {
+    "Dates and mail schedules": ("schedule_settings", (), None, DATES),
+    "its calendar": ("schedule_calendar", (), None, DATES),
+    "New scheduled email": ("schedule_new", (), None, DATES),
+    "its Save": ("schedule_new", (), {"action": "preview"}, DATES),
+    "Edit scheduled email": ("schedule_edit", (uuid4(),), None, DATES),
+    "Delete schedules": ("schedule_delete", (), {"schedule_id": str(uuid4())}, DATES),
+    "the suggested schedules": ("schedule_suggested", (), {}, DATES),
+    "Pages and emails": ("content_catalog", (), None, CONTENT),
+    "an editor": ("content_edit", ("email", "initial"), None, CONTENT),
+    "the editor's Save": (
+        "content_edit",
+        ("email", "initial"),
+        {"action": "preview"},
+        CONTENT,
+    ),
+    "the editor's setup step": ("content_edit", ("email", "initial"), SAVE, CONTENT),
+    "New report email": ("report_email_new", (), None, REPORTS),
+    "Edit report email": ("report_email_edit", (uuid4(),), None, REPORTS),
+    "Pause a report": (
+        "report_email_changes",
+        (),
+        CHANGE | {"operation": "pause"},
+        REPORTS,
+    ),
+    "Delete a report": ("report_email_changes", (), CHANGE, REPORTS),
+}
+
+
+def fetched(browser, path, values=None):
+    """Open ``path`` or post ``values`` there, as a page's script does."""
+    with web_login():
+        if values is None:
+            return browser.get(path, HTTP_X_REQUESTED_WITH="fetch")
+        token = {"csrfmiddlewaretoken": browser.cookies["pk_admin_csrf"].value}
+        return browser.post(path, values | token, HTTP_X_REQUESTED_WITH="fetch")
+
+
+def test_every_locked_page_says_why_and_what_changes_after_confirm(confirmable):
+    """One true reason on each, with the way to Go live; nothing is recorded."""
+    browser, _, arguments, _ = confirmable
+    digest = arguments[1].store.active().digest
+    before = ConfigurationChangeRequest.objects.count()
+    wrong = {}
+    for name, (page, args, values, last) in LOCKED.items():
+        if values is not None:
+            values = values | {"base_digest": digest}
+            if values.get("action") == "save" or page == "schedule_suggested":
+                values |= {"request_key": str(uuid4())}
+        answer = fetched(browser, reverse(f"admin:{page}", args=args), values)
+        said = answer.json() if answer.status_code == 409 else answer.content[:300]
+        expected = {
+            "message": UNDER_WAY,
+            "fix": STOP_FIRST + last,
+            "link": {"url": reverse("admin:go_live"), "label": "Go live"},
+        }
+        if (
+            answer.status_code != 409
+            or said["refusal"] != expected
+            or answer.stewardship_reason != "go_live_running"
+        ):
+            wrong[name] = (answer.status_code, said)
+    assert wrong == {}
+    assert ConfigurationChangeRequest.objects.count() == before
+
+
+def test_a_locked_page_opened_in_the_browser_has_its_own_heading(confirmable):
+    """Not "This information changed": nothing did."""
+    browser = confirmable[0]
+    with web_login():
+        page = browser.get(reverse("admin:content_catalog"), **NAVIGATE)
+    text = unescape(page.content.decode())
+    assert page.status_code == 409 and UNDER_WAY in text
+    assert "Going live is under way</h1>" in text
+    assert "This information changed" not in text
+
+
+def test_a_test_from_a_schedule_page_is_refused_as_a_test(confirmable):
+    """Send test on Edit scheduled email changes nothing, so it says what every
+    other test email says while going live."""
+    browser = confirmable[0]
+    answer = fetched(
+        browser,
+        reverse("admin:schedule_email_test"),
+        {"template_version": str(uuid4())},
+    )
+    assert answer.status_code == 409, answer.content
+    assert answer.json()["refusal"]["message"] == (
+        "Go-live is in progress, so no test email can be sent."
+    )
+
+
+@pytest.mark.parametrize("page, args", [("new", ()), ("edit", (uuid4(),))])
+def test_a_test_from_a_report_editor_is_refused_as_a_test(confirmable, page, args):
+    """Send a test to me on New and Edit report email changes nothing either."""
+    answer = fetched(
+        confirmable[0],
+        reverse(f"admin:report_email_{page}", args=args),
+        {"action": "preview", "test": "yes"},
+    )
+    assert answer.status_code == 409, answer.content
+    refusal = answer.json()["refusal"]
+    assert refusal["message"] == "Go-live is in progress, so no test was sent."
+    assert refusal["fix"] == "Try again once go-live has finished or been stopped."
+
+
+def test_an_image_from_a_setup_step_is_not_locked(confirmable, tmp_path, settings):
+    """A setup step left open since before Start: setup has ended, but an image
+    can change while going live, so its own answer (make it again) is true."""
+    browser, _, arguments, _ = confirmable
+    settings.STEWARDSHIP_MEDIA_ROOT = media_root(tmp_path)
+    store = arguments[1].store
+    staged_image = carried(image_review(browser, store))
+    answer = fetched(
+        browser,
+        reverse("admin:artwork_settings"),
+        {
+            "action": "save",
+            "request_key": str(uuid4()),
+            "base_digest": store.active().digest,
+            "bundle_banner": staged_image["bundle"],
+        },
+    )
+    assert answer.status_code == 409, answer.content
+    assert answer.json()["refusal"]["message"] == (
+        "Campaign setup has ended, so nothing was saved."
+    )
+    # And so it can: the page's own review is applied.
+    applied(browser, store, image_review(browser, store))
+
+
+# --------------------------------------- what a review says before Apply (#4302)
+
+
+REFUSES = "Going live is under way. If you apply this, Confirm Production refuses until"
+AGAIN = "stop go-live, send a new test email and start go-live again."
+
+
+def media_root(tmp_path):
+    """A private folder for uploads."""
+    root = tmp_path / "uploads"
+    root.mkdir(mode=0o700)
+    return root
+
+
+def image_review(browser, store, *, slot="banner", remove=False):
+    """The review of an uploaded or removed image, as the dialog gets it."""
+    digest = {"base_digest": store.active().digest}
+    if remove:
+        path = reverse("admin:artwork_settings")
+        values = digest | {"action": "preview", "slot": slot}
+    else:
+        path = reverse("admin:artwork_upload", args=[slot])
+        values = digest | {"image": image(1625, 345)}
+    answer = fetched(browser, path, values)
+    assert answer.status_code == 200, answer.content
+    return answer
+
+
+def applied(browser, store, review):
+    """Apply an image's review."""
+    with web_login():
+        accepted = confirmed(browser, reverse("admin:artwork_settings"), review)
+    install_change(store, accepted)
+
+
+def words(answer):
+    """The review's text on one line, without its markup."""
+    return " ".join(re.sub(r"<[^>]+>", " ", unescape(answer.content.decode())).split())
+
+
+def test_an_images_review_says_what_it_does_to_confirm(
+    confirmable, tmp_path, settings, monkeypatch
+):
+    """Before Apply, and true: Confirm Production then refuses. A slot that was
+    empty at Start can be emptied again; an image put back is another image."""
+    browser, _, arguments, _ = confirmable
+    settings.STEWARDSHIP_MEDIA_ROOT = media_root(tmp_path)
+    store = arguments[1].store
+    first = image_review(browser, store)
+    assert f"{REFUSES} you remove this image again, or {AGAIN}" in words(first)
+    assert shown(browser)[1].state == "ready"
+    applied(browser, store, first)
+    assert "go_live_settings_changed" in shown(browser)[1].preview.problems
+    # Emptying it again is Start's own state, so there is nothing to say.
+    emptied = image_review(browser, store, remove=True)
+    assert "Going live" not in words(emptied)
+    # As if that image had been there at Start: another one, or none.
+    with monkeypatch.context() as earlier_start:
+        earlier_start.setattr(
+            going_live, "started", lambda _: store.active().document()
+        )
+        for remove in (False, True):
+            answer = words(image_review(browser, store, remove=remove))
+            assert (
+                f"{REFUSES} you {AGAIN} Putting the old image back doesn't help."
+                in answer
+            )
+    applied(browser, store, emptied)
+    assert shown(browser)[1].state == "ready"
+    # Once a stop was asked for, going live is no longer what the change harms.
+    control = shown(browser)[1].prepare.controls["stop"]
+    with web_login():
+        post(browser, PREPARE, {"action": "stop", "control": control})
+    assert "Going live" not in words(image_review(browser, store))
+
+
+def test_an_images_review_goes_by_its_own_slot(confirmable, tmp_path, settings):
+    """Something else changed too, so Confirm refuses either way: an image added to
+    an empty slot can still be taken out again, which is half of the repair."""
+    browser, _, arguments, _ = confirmable
+    settings.STEWARDSHIP_MEDIA_ROOT = media_root(tmp_path)
+    store = arguments[1].store
+    reply_to(store, "another@example.org")
+    added = image_review(browser, store)
+    assert f"{REFUSES} you remove this image again, or {AGAIN}" in words(added)
+    applied(browser, store, added)
+    assert "Going live" not in words(image_review(browser, store, remove=True))
+
+
+@pytest.mark.parametrize(
+    "target, field",
+    [
+        ("google_workspace", "delegated_email"),
+        ("email", "sender_name"),
+        ("email", "sender"),
+        ("email", "reply_to"),
+    ],
+)
+def test_a_senders_review_says_what_it_does_to_confirm(confirmable, target, field):
+    """The mailbox, the From name and both addresses: Confirm Production then
+    refuses until the old value is back, which works."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    path = reverse("admin:integration_settings", args=[target])
+
+    def reviewed(value):
+        """The review of ``field`` changed to ``value``."""
+        [now] = [
+            record["values"]["settings"]
+            for record in store.active().document()["sections"]["integrations"]
+            if record["values"]["kind"] == target
+        ]
+        values = {name: now.get(name, "") for name in now} | {field: value}
+        answer = fetched(
+            browser,
+            path,
+            values | {"action": "preview", "base_digest": store.active().digest},
+        )
+        assert answer.status_code == 200, answer.content
+        return answer, now.get(field, "")
+
+    def install_it(answer):
+        """Apply the review."""
+        token = re.search(r'name="preview" value="([^"]+)"', answer.content.decode())
+        accepted = fetched(
+            browser, path, {"action": "confirm", "preview": unescape(token[1])}
+        )
+        assert accepted.status_code == 302, accepted.content
+        install_change(store, accepted)
+
+    changed, old = reviewed("Parish office" if "name" in field else "a@example.org")
+    assert f"{REFUSES} you change this back, or {AGAIN}" in words(changed)
+    install_it(changed)
+    assert "go_live_settings_changed" in shown(browser)[1].preview.problems
+    back, _ = reviewed(old)
+    assert "Going live" not in words(back)
+    install_it(back)
+    assert shown(browser)[1].state == "ready"
+
+
+def key_review(browser, store, target):
+    """The review of a new key pasted on ``target``'s page, which never has the key."""
+    path = reverse("admin:integration_settings", args=[target])
+    page = fetched(browser, path).content.decode()
+    now = [
+        record["values"]["settings"]
+        for record in store.active().document()["sections"]["integrations"]
+        if record["values"]["kind"] == target
+    ]
+    form = {
+        name: unescape(re.search(rf'name="{name}" value="([^"]+)"', page)[1])
+        for name in ("base_digest", "intent")
+    }
+    asked = {"action": "preview", "key_review": "yes"}
+    if target != "parishsoft" and now:
+        form |= now[0]
+    answer = fetched(browser, path, form | asked)
+    assert answer.status_code == 200, answer.content
+    assert "data-review-key " in answer.content.decode()
+    return words(answer)
+
+
+def test_a_new_mail_keys_review_says_what_it_does_to_confirm(confirmable):
+    """Start's key can be pasted again, which puts it back: its fingerprint is the
+    file's own. So once Confirm refuses already, the review says nothing."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    said = key_review(browser, store, "google_workspace")
+    assert f"{REFUSES} you change this back, or {AGAIN}" in said
+    [record] = [
+        row
+        for row in store.active().document()["sections"]["integrations"]
+        if row["values"]["kind"] == "google_workspace"
+    ]
+    old = record["values"]["credential_fingerprint"]
+    begun = store.active().document()
+
+    def with_key(fingerprint):
+        """Start's document, had it been this key's."""
+        document = json.loads(json.dumps(begun))
+        for row in document["sections"]["integrations"]:
+            if row["id"] == record["id"]:
+                row["values"]["credential_fingerprint"] = fingerprint
+        return document
+
+    configuration = SystemConfiguration.objects.get()
+    assert going_live.outdates(configuration, with_key("b" * 64))
+    assert not going_live.outdates(configuration, with_key(old))
+    reply_to(store, "another@example.org")
+    assert "Going live" not in key_review(browser, store, "google_workspace")
+
+
+@pytest.mark.parametrize("target", ["parishsoft", "backup"])
+def test_a_review_of_another_integration_says_nothing_of_going_live(
+    confirmable, target
+):
+    """Start's test email shows nothing of them, so Confirm doesn't compare them: a
+    new key (Slack's takes the same way) and other settings."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    if target == "backup":
+        answer = fetched(
+            browser,
+            reverse("admin:integration_settings", args=[target]),
+            {
+                "action": "preview",
+                "base_digest": store.active().digest,
+                "target": "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv",
+            },
+        )
+        assert answer.status_code == 200, answer.content
+        said = words(answer)
+        assert "data-review-answer" in answer.content.decode()
+    else:
+        said = key_review(browser, store, target)
+    assert "Going live" not in said
 
 
 @pytest.mark.parametrize("attempts, ended", [(1, "retry_wait"), (5, "failed")])

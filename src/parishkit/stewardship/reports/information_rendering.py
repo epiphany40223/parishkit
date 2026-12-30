@@ -36,7 +36,19 @@ INTERNAL_FIELDS = frozenset(
         "Submission cutoff",
     }
 )
-FORMAT_NOTE = (
+
+
+class FixedText(str):
+    """The product's own words, which ``visible_text`` leaves as they are.
+
+    Only for constants in this code, never for a value from a person,
+    ParishSoft or the settings. Text made from one (an f-string, a slice) is
+    an ordinary ``str`` again, and so is escaped.
+    """
+
+
+# Shows the codes as a file prints them, with one backslash (#4319).
+FORMAT_NOTE = FixedText(
     "Unsupported characters use Unicode escapes (\\uXXXX or \\UXXXXXXXX); "
     "literal backslashes are doubled. CSV retains the original Unicode text."
 )
@@ -48,7 +60,10 @@ def visible_text(value, *, supported=None):
     XLSX permits XML 1.0 characters. PDF uses the exact bundled font's character
     map and escapes controls as well, avoiding missing glyphs and invisible
     terminal controls. Escaping backslashes makes the notation unambiguous.
+    Only the product's own ``FixedText`` stays as it is.
     """
+    if isinstance(value, FixedText):
+        return str(value)
     result = []
     for character in value:
         code = ord(character)
@@ -177,7 +192,6 @@ def information_xlsx(document, output):
     way.
     """
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment
 
     from .xlsx_design import describe, style_details, style_information, style_table
 
@@ -197,8 +211,7 @@ def information_xlsx(document, output):
             chain((document.headings,), document.rows), head
         ):
             for column, value in enumerate(values, 1):
-                cell = xlsx_cell(sheet, row_index, column, value)
-                cell.alignment = Alignment(wrap_text=True, vertical="top")
+                xlsx_cell(sheet, row_index, column, value)
         # Long free text gets a wide column; a directory's Family column
         # stays in view while scrolling across its contact columns.
         style_table(
