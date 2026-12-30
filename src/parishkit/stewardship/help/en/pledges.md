@@ -48,6 +48,14 @@ again.
 - Undoing **Entered**, or a pledge shown Entered incorrectly or
   Confirmed, sends it back to **To enter by hand**, with its decision kept.
 
+If the Family sent the form again after your **Edit**, and left your pledge as it
+was, the row now shows yours as the Family's answer. Before you **Accept** it,
+look at the Family's [Timeline](help:timeline#lines): the line of your Edit gives
+the pledge you replaced.
+
+If you undo an entered pledge and edit it, correct the one in ParishSoft: don't
+add a second.
+
 Undoing a mark or a confirmation needs a note that says why. Any other
 decision takes a note if you like.
 
