@@ -131,8 +131,12 @@ is refused (status `429`) even when it is right
 ([#3753](https://github.com/epiphany40223/parishkit/issues/3753)). Under the
 heading "Family codes are paused for now" its notice says "Too many wrong
 codes were entered from this network, perhaps by other people. We didn't check
-your code." Under the notice it says "Wait ten minutes, then try again. If you
-got an invitation email, try the personal link in it now." It says "if"
+your code." Under the notice it says "Wait ten minutes, then try again. On a
+phone, you can also switch off Wi-Fi and try again. If you got an invitation
+email, try the personal link in it now." Without Wi-Fi a phone uses its mobile
+network, which has an allowance of its own; the page already says that the
+network is the reason, so this tells a stranger nothing new
+([#4404](https://github.com/epiphany40223/parishkit/issues/4404)). It says "if"
 because some Families get their code by post, and "try" because, though this
 limit never refuses a link, a link opens the form only while the campaign is
 open. Its one button, **Try signing in again**, opens the sign-in page. Ten

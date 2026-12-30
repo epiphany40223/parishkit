@@ -63,7 +63,7 @@ the Family's code: it was not checked. Instead:
 - Or ask the Family to try the personal link in its campaign email. Links
   are not paused.
 - Or enter the code on a device that isn't on the paused network, such as a
-  phone using mobile data.
+  phone with its Wi-Fi switched off. The page tells the Family this too.
 - Or wait ten minutes, then enter the code again. The pause can last
   longer if more wrong codes come from that network.
 
