@@ -408,16 +408,17 @@ def test_exact_payments_are_not_called_approximate(page, component_origin, width
     # Fields and their lines don't overlap: each starts below the previous.
     page.get_by_role("button", name="Back to edit").click()
     show(page, page.get_by_label("Annual pledge in dollars"))
-    boxes = [
-        page.locator(selector).bounding_box()
-        for selector in (
-            "#financial-annual_pledge",
-            "#financial-frequency",
-            "#financial-installment",
-        )
-    ]
+    # Read at once: a scroll between two readings would move one of them.
+    boxes = page.evaluate(
+        """() => ["annual_pledge", "frequency", "installment"].map((name) => {
+          const box = document.getElementById(`financial-${name}`)
+            .getBoundingClientRect();
+          return {top: box.top, bottom: box.bottom, height: box.height};
+        })"""
+    )
+    assert all(box["height"] for box in boxes), boxes
     for above, below in zip(boxes, boxes[1:], strict=False):
-        assert above["y"] + above["height"] + 8 <= below["y"]
+        assert above["bottom"] + 8 <= below["top"], boxes
 
 
 FULL_YEAR = " That is for a full year of payments, from January 1, 2055."

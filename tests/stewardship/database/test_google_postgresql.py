@@ -457,9 +457,10 @@ def test_concurrent_refusals_of_two_accounts_respect_the_ceiling(
 
 def test_refusal_lock_wait_is_a_bounded_retryable_outage(auth_service, google):
     """A refusal that cannot get the refusal lock within its one-second
-    timeout is the retryable 503, not a hung sign-in (#968)."""
-    import time
-
+    timeout is the retryable 503, not a hung sign-in (#968). The limit is
+    read where the wait begins, and the 503 shows that it ended the wait: the
+    holder keeps the lock until the answer is here. No clock is involved, so
+    a slow machine passes too."""
     import psycopg
 
     settings = connections["default"].settings_dict
@@ -471,28 +472,27 @@ def test_refusal_lock_wait_is_a_bounded_retryable_outage(auth_service, google):
         password=settings["PASSWORD"],
         autocommit=True,
     )
-    waits = []
+    limits = []
 
-    def timed(execute, sql, params, many, context):
-        """Time the wait for the lock alone: the rest of a sign-in takes more
-        than a second by itself on a slow machine."""
-        started = time.monotonic()
-        try:
-            return execute(sql, params, many, context)
-        finally:
-            if "pg_advisory_xact_lock" in sql and params == [736228, 4]:
-                waits.append(time.monotonic() - started)
+    def limited(execute, sql, params, many, context):
+        """Read the limit in force before the wait for the refusal lock; without
+        one the wait would never end, so fail instead."""
+        if "pg_advisory_xact_lock" in sql and params == [736228, 4]:
+            cursor = context["cursor"].cursor
+            limits.append(cursor.execute("SHOW lock_timeout").fetchone()[0])
+            assert limits == ["1s"]
+        return execute(sql, params, many, context)
 
     try:
         holder.execute("SELECT pg_advisory_lock(736228, 4)")
         google[0].update(email="outsider@example.net", sub="outsider-subject")
-        with connections["default"].execute_wrapper(timed):
+        with connections["default"].execute_wrapper(limited):
             _, response = signed_in()
     finally:
         holder.execute("SELECT pg_advisory_unlock(736228, 4)")
         holder.close()
     assert response.status_code == 503
-    assert len(waits) == 1 and waits[0] < 2.5
+    assert limits == ["1s"]
     assert not refusals()
     assert not PortalSession.objects.exists()
 

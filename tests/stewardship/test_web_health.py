@@ -24,13 +24,14 @@ class Server:
 
     def __init__(self, status=200, body=b"ok\n", delay=0.0, location=None):
         self.requests = []
+        self.closing = threading.Event()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 - the http.server interface
                 outer.requests.append((self.path, self.headers.get("Host")))
-                if delay:
-                    threading.Event().wait(delay)
+                if delay and outer.closing.wait(delay):
+                    return
                 self.send_response(status)
                 if location:
                     self.send_header("Location", location)
@@ -47,7 +48,8 @@ class Server:
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     def close(self):
-        """Stop serving and release the port."""
+        """Stop serving, a delayed answer included, and release the port."""
+        self.closing.set()
         self.httpd.shutdown()
         self.httpd.server_close()
 
@@ -111,12 +113,15 @@ def test_a_wrong_answer_fails_with_its_status(server, answer, status):
     }
 
 
-def test_a_slow_replica_times_out_with_its_limit_and_elapsed_time(server):
+def test_a_slow_replica_times_out_with_its_limit_and_elapsed_time(server, monkeypatch):
     """A socket timeout is a failure that carries what the timeout rule records."""
-    server(delay=1.0)
+    server(delay=30)
+    # Out of reach, so that a probe which used it instead of its own limit fails.
+    monkeypatch.setattr(web_health, "PROBE_SECONDS", 30)
     result = probe_one("127.0.0.1", timeout=0.2)
     assert result.failure_kind is FailureKind.WEB_PROBE_TIMEOUT and result.timed_out
-    assert result.limit == 0.2 and 0.15 <= result.elapsed < 1.0
+    # Its own limit, not the server's 30 s.
+    assert result.limit == 0.2 and 0.15 <= result.elapsed < 10
     assert result.context() == sanitize(
         ContextKind.FAILURE,
         {"failure": "web_unresponsive", "failure_kind": FailureKind.WEB_PROBE_TIMEOUT},

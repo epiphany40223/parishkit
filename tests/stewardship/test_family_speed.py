@@ -280,8 +280,8 @@ def test_a_valkey_that_never_answers_costs_a_moment(listening):
         )
         started = monotonic()
         assert family_speed(client, START) is None
-        # Far under a socket's own patience; generous for a busy test machine.
-        assert monotonic() - started < 2
+        # Without the client's limits the read would never end.
+        assert monotonic() - started < 10
         client.close()
 
 

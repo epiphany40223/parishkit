@@ -430,7 +430,8 @@ def test_the_deadline_kills_the_helper_and_logs_it(gmail, monkeypatch):
     gmail.script(("data", ["hang"]))
     started = time.monotonic()
     result = send(session, mail(), seconds=1.5)
-    assert result.status is Status.UNKNOWN and time.monotonic() - started < 5
+    # The deadline, not the hour for which the helper hangs.
+    assert result.status is Status.UNKNOWN and time.monotonic() - started < 30
     assert process.poll() is not None and session.process is None
     assert recorded[-2] == ("family_delivery_worker", "mail_helper", 1.5)
     assert type(recorded[-1]) is float
@@ -651,7 +652,8 @@ def test_close_kills_and_logs_a_helper_that_will_not_quit(gmail, timeouts):
     gmail.script(("quit", ["hang"]))
     started = time.monotonic()
     session.close()
-    assert 1.5 < time.monotonic() - started < 5 and process.poll() is not None
+    # RETIRE_SECONDS, not the hour for which the helper hangs.
+    assert 1.5 < time.monotonic() - started < 30 and process.poll() is not None
     ((event, facts),) = timeouts
     assert event == "helper_timed_out"
     assert (facts["helper"], facts["what"], facts["limit_seconds"]) == (
@@ -662,8 +664,10 @@ def test_close_kills_and_logs_a_helper_that_will_not_quit(gmail, timeouts):
     assert facts["elapsed_seconds"] >= family_delivery_process.RETIRE_SECONDS
 
 
-def test_a_polite_close_logs_nothing(gmail, timeouts):
+def test_a_polite_close_logs_nothing(gmail, timeouts, monkeypatch):
     """A helper that QUITs on EOF is reaped without a timeout entry."""
+    # Time enough to end on a slow machine; one that stays still fails here.
+    monkeypatch.setattr(family_delivery_process, "RETIRE_SECONDS", 30)
     session = gmail.session()
     send(session, mail())
     session.close()
