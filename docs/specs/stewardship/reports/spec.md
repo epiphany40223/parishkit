@@ -5088,7 +5088,10 @@ section is the page.
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's
   Stage reads "Entered by
-  hand, Not seen in ParishSoft". The PDF has a [record card](#file-design) for
+  hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
+  "The Family changed its pledge after the last decision."
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,
   then Share methods to enter and ParishSoft annual pledge. A pledge with nothing

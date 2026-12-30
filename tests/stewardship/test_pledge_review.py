@@ -358,6 +358,16 @@ def test_a_changed_pledge_shows_no_edit_or_last_decision():
     (decorated,) = views.decorate([row])
     assert decorated["decided_by"] == "" and decorated["note"] == ""
     assert views.CHANGED in str(views._stage_line(row, ""))
+    # The files say it too: beside the Stage, or on a card, whose Stage is its chip,
+    # at Decision. No file gives the decision that no longer counts (#4322).
+    (line,) = views.export_rows([row], ZoneInfo("UTC"))
+    cells = dict(zip(views.HEADINGS, line, strict=True))
+    label = row["placement"].stage.label
+    assert (cells["Stage"], cells["Decision"]) == (f"{label}. {views.CHANGED}", "")
+    assert cells["Last decision"] == cells["Note"] == ""
+    (card,) = views.card_cells([row], [line])
+    cells = dict(zip(views.HEADINGS, card, strict=True))
+    assert (cells["Stage"], cells["Decision"]) == (label, views.CHANGED)
 
 
 def test_rows_post_their_response_and_version():

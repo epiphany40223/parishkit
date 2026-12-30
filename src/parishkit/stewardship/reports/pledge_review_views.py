@@ -608,6 +608,12 @@ def stage_text(row):
     return f"{label}, {TERMS[NOT_SEEN]}" if row.get("not_seen") else label
 
 
+def changed_words(row):
+    """``CHANGED`` for a pledge whose last decision a new answer broke, or "": under
+    the Stage on the page, in the Stage cell of a file (#4322)."""
+    return CHANGED if row["item"].review and not row["item"].in_force else ""
+
+
 def iso_time(moment):
     """A file's machine-readable time: ISO 8601 to the second, with offset."""
     return moment.isoformat(timespec="seconds")
@@ -659,7 +665,7 @@ def export_rows(rows, zone, *, time_text=iso_time):
                 entering,
                 *(to_enter(row)[1:] if row["stage"] in ENTERING else ("", "")),
                 held,
-                stage_text(row),
+                ". ".join(filter(None, (stage_text(row), changed_words(row)))),
                 decision.label if decision else "",
                 actor_text(entered_by),
                 instant(entered_at),
@@ -715,16 +721,19 @@ def pledges_xlsx(rows, zone, *, parish, campaign, as_of, filters="", testing=Fal
 
 
 def card_cells(rows, lines):
-    """The PDF cards' cells: ``export_rows``' ``lines`` of ``rows``, in two more
-    words than the CSV and XLSX (#4042).
+    """The PDF cards' cells: ``export_rows``' ``lines`` of ``rows``, worded for a
+    card where the CSV and XLSX differ (#4042).
 
     A pledge with nothing to enter says so, and why, where the amount to enter
     stands: a card leaves a blank field out, so the Family's own amount would
     come first and could be typed in its place. And the page's words about an
     amount ParishSoft already holds (``found_words``) follow that amount.
+    The Stage is the card's chip, which has no room for ``changed_words``: they
+    stand at Decision (#4322).
     """
     amount = HEADINGS.index("Annual pledge to enter")
     held = HEADINGS.index("ParishSoft annual pledge")
+    stage_at, decision = HEADINGS.index("Stage"), HEADINGS.index("Decision")
     cells = []
     for row, line in zip(rows, lines, strict=True):
         line = list(line)
@@ -734,6 +743,9 @@ def card_cells(rows, lines):
             line[amount] = f"{none}: {stage.label}"
         if words := found_words(row):
             line[held] = f"{line[held]}. {words}" if line[held] else words
+        if words := changed_words(row):
+            line[stage_at] = stage_text(row)
+            line[decision] = f"{line[decision]}. {words}" if line[decision] else words
         cells.append(line)
     return cells
 
@@ -742,9 +754,9 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, filters="", testing=Fals
     """The list as one record card for each pledge (``pdf_design``).
 
     A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
-    columns and values (#966), with two differences: the times read in the
+    columns and values (#966), but the times read in the
     parish's compact date format, which the caller lends (``dates.using``),
-    and a pledge there is no need to enter says so (``card_cells``). Every page
+    and a few cells are worded for a card (``card_cells``). Every page
     says the ``filters`` in words under its title.
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
@@ -1127,11 +1139,10 @@ def _stage_line(row, decision, principal=None):
     decision, that the decision is no longer in force.
     """
     parts = [format_html("{}", decision)] if decision else []
-    item = row["item"]
     if words := found_words(row):
         parts.append(format_html("{}", words))
-    if item.review and not item.in_force:
-        parts.append(format_html("{}", CHANGED))
+    if words := changed_words(row):
+        parts.append(format_html("{}", words))
     by, at = mark(row)
     if by:
         when = format_html(
