@@ -228,6 +228,33 @@ def test_a_row_decision_records_in_place(page, component_origin):
     assert page.evaluate(MARKED) == "kept"
 
 
+def test_a_long_name_wraps_in_the_dialogs_title(page, component_origin):
+    """The title names the row whole, its Family with it (#4347), on a phone too:
+    it wraps, a long word included, and nothing scrolls sideways."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.goto(component_origin + PATH)
+    long = (
+        "No longer in this household (taken back by the Family) for "
+        "Montgomery-Featherstonehaughworthington, Alexandrina and Bartholomew "
+        "(Family DUID 4123456)"
+    )
+    accept = icon(page, 0, "Accept")
+    accept.evaluate("(node, name) => { node.dataset.confirmName = name; }", long)
+    accept.click()
+    dialog = page.locator("#worklist-decide-dialog")
+    has_text(dialog.locator("h2"), f"Accept {long}?")
+    assert dialog.evaluate(
+        """node => {
+            const edge = node.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(node.querySelector("h2"));
+            return node.scrollWidth <= node.clientWidth
+                && [...range.getClientRects()].every((box) =>
+                    box.left >= edge.left && box.right <= edge.right);
+        }"""
+    )
+
+
 def test_bulk_buttons_wait_for_rows_that_all_offer_them(page, component_origin):
     """A bulk decision is available only while every ticked row offers it,
     the bar says why otherwise, and the dialog counts the rows it records,

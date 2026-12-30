@@ -874,7 +874,7 @@ def test_an_entered_addition_is_undone_back_to_enter_by_hand():
         "Entered by hand is undone: the item goes back to To enter by hand, "
         "with its decision kept. Say why."
     )
-    name = "Mobile phone for Pat Sample"
+    name = "Mobile phone for Pat Sample (Family DUID 7001)"
     # The pressed Entered by hand is Not entered yet (#2131).
     assert undo["action"] == "entered_by_hand" and undo["decide"] == "back_to_review"
     assert (undo["label"], undo["title"], undo["title_one"], undo["done"]) == (
@@ -1239,13 +1239,41 @@ def test_a_member_who_left_keeps_the_stage_with_the_shared_badge(status, label):
     worklist, html = page([shaped(member_status=status)])
     (found,) = worklist.rows
     assert found["placement"].stage is Stage.TO_REVIEW
-    assert found["name"] == "Mobile phone for Pat Sample"
+    assert found["name"] == "Mobile phone for Pat Sample (Family DUID 7001)"
     # The name wraps to two lines, then clamps, whole in its tip (#2124).
     assert (
         '<span class="cell-with-badge"><span class="cell-clamp name-clamp"'
         ' data-clip-tip>Pat Sample</span> <span class="status-badge"'
         f' data-source-status="{status}">{label}</span>'
     ) in html
+
+
+def test_every_name_says_whose_change_it_is():
+    """Two Families' home addresses, and two Members of one name, differ by their
+    Family's DUID in every place that names the row (UI-A-003, #4347); a Family
+    with no name is its DUID."""
+    home = {"entity_kind": "family", "field": "home_address", "handling": "manual"}
+    worklist, html = page(
+        [
+            shaped(**home, family_name="Baker, Ann & Bo", family_duid=1),
+            shaped(**home, id="2", family_name="Baker, Ann & Bo", family_duid=2),
+            shaped(**home, id="3", family_name=None, family_duid=3),
+            shaped(id="4", family_duid=4),
+            shaped(id="5", family_duid=5),
+        ]
+    )
+    names = [row["name"] for row in worklist.rows]
+    assert names == [
+        "Home address for Baker, Ann & Bo (Family DUID 1)",
+        "Home address for Baker, Ann & Bo (Family DUID 2)",
+        "Mobile phone for Pat Sample (Family DUID 4)",
+        "Mobile phone for Pat Sample (Family DUID 5)",
+        "Home address for Family DUID 3",
+    ]
+    for shown in names:
+        assert html.count(f'aria-label="Select {shown}"') == 1
+        assert html.count(f'aria-label="Accept {shown}"') == 1
+        assert f'data-confirm-name="{shown}"' in html
 
 
 def test_a_current_member_has_no_badge():

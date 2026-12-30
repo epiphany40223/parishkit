@@ -14339,10 +14339,13 @@ shared confirmation dialog and its optional note):
 - A request for a Member no longer in ParishSoft offers only Entered by
   hand, at To enter by hand.
 
-**Names.** Icons, dialogs and notices name a row "Member — Ministry". Rows that
-would share a name also say what they ask, for example "(join)" beside "(edited
-into Ushers)", and rows still alike their place by date: "(join, 1 of 2 by
-date)" ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
+**Names.** Icons, dialogs and notices name a row "Member — Ministry". The icons
+and dialogs of two Members of one name also say "Member DUID N"
+([#4347](https://github.com/epiphany40223/parishkit/issues/4347)); a notice,
+which reads only its own person's requests, doesn't. Rows that
+would still share a name also say what they ask, for example "(join)" beside
+"(edited into Ushers)", and rows still alike their place by date: "(join, 1 of 2
+by date)" ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
 
 Accept, Ignore and Entered by hand are drawn selected while in force, and
 Back to review is the undo. Each decision is one revision of the request,

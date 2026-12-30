@@ -67,8 +67,8 @@ BODY = (
 def name(index):
     """How the page names row ``index``'s change (its Who is the Member)."""
     if index == 2:
-        return "Home address for Family"
-    return f"Mobile phone for Member {index:02d}"
+        return "Home address for Family 02 (Family DUID 1002)"
+    return f"Mobile phone for Member {index:02d} (Family DUID {1000 + index})"
 
 
 def row(page, index):
@@ -632,7 +632,8 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     visible(dialog)
     has_text(
         dialog.locator("h2"),
-        "Mark New Member for New Member: Newly Sample entered by hand?",
+        "Mark New Member for New Member: Newly Sample (Family DUID 1004) "
+        "entered by hand?",
     )
     has_text(
         dialog.locator("[data-confirm-body]"),
@@ -725,7 +726,8 @@ def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
     assert marks.count() == 2
     assert marks.nth(0).get_attribute("aria-pressed") == "true"
     label = (
-        "Correct the ParishSoft Member DUID of New Member for New Member: Newly Sample"
+        "Correct the ParishSoft Member DUID of New Member for New Member: "
+        "Newly Sample (Family DUID 1004)"
     )
     correct = row(page, 4).get_by_role("button", name=label)
     assert correct.get_attribute("aria-pressed") is None

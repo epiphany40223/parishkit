@@ -300,6 +300,23 @@ def test_two_requests_never_share_a_name():
     assert len(worklist.rows) == len({row["name"] for row in worklist.rows}) == 4
 
 
+def test_two_members_of_one_name_are_told_apart_by_their_duids():
+    """Their requests for one Ministry are of two people, so the names say whom
+    (#4347); a New Member has no DUID yet."""
+    rows = [
+        request_row(id="a"),
+        request_row(id="b", member_duid=4),
+        request_row(id="c", member_duid=None, proposed_id="x"),
+        request_row(id="d", member_duid=5, ministry_name="Ushers"),
+    ]
+    assert row_names(rows) == {
+        "a": "Sample, Pat — Food pantry (Member DUID 3)",
+        "b": "Sample, Pat — Food pantry (Member DUID 4)",
+        "c": "Sample, Pat — Food pantry (New Member)",
+        "d": "Sample, Pat — Ushers",
+    }
+
+
 def test_an_entered_row_says_who_marked_it_and_a_leader_sees_accepted():
     """At Entered by hand the line under the Stage says who marked it and
     when (a removed user as Former portal user); a Ministry leader's row

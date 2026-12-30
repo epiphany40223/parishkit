@@ -50,6 +50,7 @@ from parishkit.stewardship.web.review_worklist import (
     StaleDecision,
     build,
     page_address,
+    with_family,
 )
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 
@@ -311,10 +312,8 @@ class RowItem:
 
 
 def request_name(row):
-    """How the icons, dialogs and notices name one request."""
-    if row.get("family_name"):
-        return f"the request from {row['family_name']}"
-    return f"the request from Family DUID {row['family_duid']}"
+    """How the icons and dialogs name one request."""
+    return f"the request from {with_family(row.get('family_name'), row['family_duid'])}"
 
 
 def _family(row):

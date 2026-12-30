@@ -500,7 +500,8 @@ def test_a_report_taken_back_is_named_for_that(field, name):
         about |= {"entity_kind": "proposed_member", "taken_value": person}
         about |= {"submitted_value": None}
     (back,) = worklist_rows([report(field, **about)])
-    assert (back["what"], back["name"]) == (name.split(")")[0] + ")", name)
+    assert back["what"] == name.split(")")[0] + ")"
+    assert back["name"] == f"{name} (Family DUID {back['family_duid']})"
     about |= {"submitted_value": person if new else True, "taken_change": None}
     (given,) = worklist_rows([report(field, **about)])
     assert given["what"] == name.split(" (")[0]

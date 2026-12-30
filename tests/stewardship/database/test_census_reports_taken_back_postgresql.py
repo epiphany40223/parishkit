@@ -933,11 +933,9 @@ def test_the_downloads_the_hub_and_the_timeline_say_so(response_service, kind, l
     shown = tab.addition if kind == "new" else tab.changed[0]
     assert (shown.item_id, shown.note) == (str(back.pk), note(value))
     assert shown.label == (REMOVED if kind == "new" else NOT_DECEASED)
-    assert shown.item["name"] == (
-        f"{REMOVED}: Added Example"
-        if kind == "new"
-        else f"{NOT_DECEASED} for Second Example"
-    )
+    who = ": Added Example" if kind == "new" else " for Second Example"
+    duid = f" (Family DUID {shown.item['family_duid']})"
+    assert shown.item["name"] == shown.label + who + duid
     assert tab.label == ("Example, Added" if kind == "new" else "Example, Second")
     assert tab.mark == ("removed" if kind == "new" else "")
     given, taken_back = (

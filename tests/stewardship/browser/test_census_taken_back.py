@@ -114,10 +114,11 @@ def test_a_report_taken_back_is_decided_without_a_member_duid(page, component_or
         7: "If ParishSoft still lists this person, they stay there.",
     }
     names = {
-        1: "Deceased (taken back by the Family) for Member 01",
-        3: "Death date (taken back by the Family) for Member 01",
-        5: "No longer in this household (taken back by the Family) for Member 01",
-        7: "New Member (removed by the Family): Added Example",
+        1: "Deceased (taken back by the Family) for Member 01 (Family DUID 1001)",
+        3: "Death date (taken back by the Family) for Member 01 (Family DUID 1001)",
+        5: "No longer in this household (taken back by the Family) for Member 01 "
+        "(Family DUID 1001)",
+        7: "New Member (removed by the Family): Added Example (Family DUID 1001)",
     }
     for index, words in said.items():
         accept = row(page, index, "r").locator('[data-row-action="accept"]')
