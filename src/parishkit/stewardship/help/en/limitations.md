@@ -58,7 +58,8 @@ Only Administrators, and Staff designated to see pledges, find them here, while
 
 Their rows have no decision buttons, because they are decided on
 [Pledges](help:pledges#cannot). Choose
-**Open in Pledges** on the row.
+**Open in Pledges** on the row. Once the answer is accepted there, or
+is a Conflict there, its row shows here only while **Stage** is Every stage.
 
 ## When an answer changes {#changed}
 

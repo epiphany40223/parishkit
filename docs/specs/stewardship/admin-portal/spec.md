@@ -10431,7 +10431,13 @@ its outbox message state, or, before preparation, by its occurrence:
   deliverable address (`no_deliverable_recipient`) or has left the campaign
   (`family_ineligible`). A Family whose email is made again once it can be
   emailed moves to remaining, then to sent: each Family's newest email of the
-  send counts.
+  send counts. Ordinary planning makes no email for a Family that has no email
+  address the campaign can use, so no count holds it, and 0 here doesn't mean
+  that every Family has one. Activation catch-up does make, and skip, one for
+  each such Family, so a send already due at go-live counts them here. The
+  help says so, and names the Campaign Family directory's
+  Campaign mail can reach filter, which lists such Families
+  ([#4311](https://github.com/epiphany40223/parishkit/issues/4311)).
 - **Skipped: in the ParishSoft No-reminders WorkGroup** (shown when non-zero; a
   column of the send history): a reminder skipped, or its unsent email
   cancelled, because the Family is in the campaign's No-reminders WorkGroup
