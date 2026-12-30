@@ -1237,7 +1237,20 @@ the shared [file design](../reports/spec.md#file-design), so the
 Administrator can send leadership a single summary. Each day-by-day chart
 is as wide as the page body, as on the page, under one legend row per
 page: page 1 holds the tiles and the charts that fit below them, and the
-rest follow two to a page before the table. Downloads hold
+rest follow two to a page before the table.
+
+When responses were entered after the close, the first note of the XLSX's
+Report information and of the PDF's page 1 is the page's
+[late entries](../reports/spec.md#responses-entered-after-the-campaign-closes)
+sentence: how many more Families responded, and that the figures leave them
+out ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). It
+leaves out how much the pledges changed, which only the page says: so few
+answers come late that the change can be one Family's pledge. The capture
+doesn't hold the sentence: the request pins the fact generation that the page
+read, and the worker counts from that, so a retried file says the same. A CSV
+is the table alone.
+
+Downloads hold
 aggregates only, apply the [small-count
 protection](#pledge-distribution), carry none of the free-text notes, and
 record

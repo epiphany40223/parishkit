@@ -1046,8 +1046,9 @@ figures already emailed never change
   When responses were entered after the close, the page adds a late entries
   line under its heading: how many Families first responded after the
   campaign closed and, with giving enabled, how much the effective annual
-  pledge total has changed since the end date. Its downloads and a report
-  email's comparison section are unchanged.
+  pledge total has changed since the end date. Its
+  [XLSX and PDF](../campaign-history/spec.md#downloads-and-sharing) say how
+  many Families; a report email's comparison section is unchanged.
 
 ## Campaign statistics
 

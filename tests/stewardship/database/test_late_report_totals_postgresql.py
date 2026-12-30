@@ -41,8 +41,14 @@ from parishkit.stewardship.reports.archive_exports import (
 )
 from parishkit.stewardship.reports.chart_specs import participation_chart
 from parishkit.stewardship.reports.comparison import LateEntries
+from parishkit.stewardship.reports.comparison_documents import load_comparison
+from parishkit.stewardship.reports.comparison_exports import (
+    create_comparison_export,
+    read_capture,
+)
 from parishkit.stewardship.reports.comparison_reads import compare, comparison_day
 from parishkit.stewardship.reports.documents import participation_document
+from parishkit.stewardship.reports.export_models import ExportRequest
 from parishkit.stewardship.reports.facts import begin_fact_set
 from parishkit.stewardship.reports.materialization import (
     materialize_fact_set,
@@ -51,12 +57,14 @@ from parishkit.stewardship.reports.materialization import (
 from parishkit.stewardship.reports.models import (
     CampaignDailyFact,
     CampaignDailyFactSet,
+    CampaignFactPin,
 )
 from parishkit.stewardship.reports.report_email_inputs import send_inputs
 from parishkit.stewardship.reports.report_email_models import (
     ReportEmailPreparation,
 )
 from parishkit.stewardship.reports.selection import current_inputs
+from parishkit.stewardship.web.dates import format_date
 
 from .auth_builders import signed_in
 from .before_drop_exact_exports import before_0271
@@ -230,6 +238,70 @@ def test_late_responses_are_in_every_report_total(
     assert any(end.isoformat() in note for note in archive.notes.values())
     assert archive.daily[-1]["local_date"] == day
     assert archive.daily[-1]["cumulative_families"] == 2
+
+
+def test_the_comparisons_file_says_what_was_entered_late(two_family_service, google):
+    """Campaign comparison's file has the page's sentence on the Families entered
+    after the close (#4329), counted by the worker's own login from the fact
+    generation that the web's request pinned. A file made again later says the
+    same, whatever was entered since; one of before has no sentence and no pin."""
+    harness = two_family_service
+    end = harness.campaign.active_configuration.end_date
+    families = {
+        duid: FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=duid)
+        for duid in (1, 4)
+    }
+
+    def requested():
+        """A file asked for now, as the page's form does it."""
+        store, reader = harness.service.store, user("admin@example.org").pk
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            day, document, late_facts = read_capture(store, reader, harness.campaign.pk)
+            return create_comparison_export(
+                store,
+                reader,
+                campaign_id=harness.campaign.pk,
+                day=day,
+                format="pdf",
+                browser_timezone="UTC",
+                request_key=uuid4(),
+                document=document,
+                late_facts=late_facts,
+            ).pk
+
+    def first_note(identifier):
+        """The first note of the file as the worker makes it."""
+        with (
+            task_login(ServiceRole.WORKER, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            return load_comparison(ExportRequest.objects.get(pk=identifier)).notes[0]
+
+    with after_close(harness):
+        admin, _ = signed_in()
+        build(harness, "historical")
+        before = requested()
+        assert not CampaignFactPin.objects.filter(parent_id=before).exists()
+
+        enter_late(harness, admin, families[4])
+        build(harness, "historical")
+        after = requested()
+        said = (
+            f"Entered after the campaign closed on {format_date(end)}: 1 more Family "
+            "responded. The figures compare every year up to its end date, so they "
+            "leave these out."
+        )
+        assert first_note(after) == said
+
+        # A newer generation takes over; the pinned one stays for a retry.
+        enter_late(harness, admin, families[1])
+        build(harness, "historical")
+        pin = CampaignFactPin.objects.get(parent_kind="export", parent_id=after)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT stewardship_fact_disposable(%s)", [pin.fact_set_id])
+            assert cursor.fetchone() == (False,)
+        assert first_note(after) == said
+        assert "after the campaign closed" not in first_note(before)
 
 
 def test_a_report_email_after_a_late_response_reports_its_day(

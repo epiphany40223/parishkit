@@ -25,6 +25,8 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from uuid import UUID
 
 from django.utils.text import get_text_list
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.web.dates import format_date
@@ -214,6 +216,27 @@ class LateEntries:
     end_date: date
     families: int
     pledges: Decimal | None = None
+
+    @property
+    def responses_text(self):
+        """How many more Families responded, for the page and its files.
+
+        No full stop: the page adds the pledge change. When only changed
+        responses were entered late it never says "0 more Families".
+        """
+        closed = format_date(self.end_date)
+        if not self.families:
+            return _(
+                "Responses were entered after the campaign closed on "
+                "%(date)s, but no more Families responded"
+            ) % {"date": closed}
+        return ngettext(
+            "Entered after the campaign closed on %(date)s: %(shown)s more "
+            "Family responded",
+            "Entered after the campaign closed on %(date)s: %(shown)s more "
+            "Families responded",
+            self.families,
+        ) % {"date": closed, "shown": number(self.families)}
 
     @property
     def pledges_text(self):
