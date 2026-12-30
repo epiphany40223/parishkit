@@ -22,6 +22,7 @@ from parishkit.stewardship.web.review_worklist import NOT_SEEN
 from parishkit.stewardship.web.tables import fold, name_order
 
 from . import testing_files
+from .file_commitment import with_period
 from .file_data_age import data_lines
 from .ministries import NOT_IN_CAMPAIGN
 from .ministry_contacts import current_ministry
@@ -264,23 +265,28 @@ def typing_pdf(
     left_out,
     data_as_of,
     privacy,
+    period="",
     testing=False,
 ):
     """The lines (``typing_cells``) as the shared framed table.
 
     ``as_of`` is the download time, ``filters`` the applied filters in words and
-    ``left_out`` how many of the filtered requests need no typing. The caller lends
-    the parish's date format (``dates.using``).
+    ``left_out`` how many of the filtered requests need no typing. ``period`` is the
+    campaign's ``commitment_period``. The caller lends the parish's date format
+    (``dates.using``).
     """
     count, *rest = summary_lines(len(cells), left_out)
+    # The period ends the last of these lines, the short one of the data's age. After
+    # the filters, as in the other files, it could wrap and push down every page's
+    # table: this list's line has the count too.
+    *lines, last = f"{count} {filters}", *rest, *data_lines(data_as_of, zone)
     frame = PdfFrame(
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(
-            f"{count} {filters}",
-            *rest,
-            *data_lines(data_as_of, zone),
+            *lines,
+            with_period(last, period),
             *escape_note((parish, campaign, filters), *cells),
         ),
         notice=privacy,

@@ -35,6 +35,7 @@ from parishkit.stewardship.reports.ministry_typing_list import (
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
 from parishkit.stewardship.reports.response_metrics import ResponseScope
 
+from .financial_factory import configuration as campaign_values
 from .test_ministry_followup_exports import result, row
 from .test_roster import request_row, requests_worklist
 
@@ -267,9 +268,25 @@ def drawn(monkeypatch):
     return SimpleNamespace(pages=pages, boxes=boxes)
 
 
-def body(monkeypatch, rows, *, principal=STAFF, query=None, contacts=None, scope=None):
-    """``export_body``'s List for typing of ``rows``, with its progress."""
+def body(
+    monkeypatch,
+    rows,
+    *,
+    principal=STAFF,
+    query=None,
+    contacts=None,
+    scope=None,
+    values=None,
+):
+    """``export_body``'s List for typing of ``rows``, with its progress. ``values`` are
+    the campaign's configuration, by default one with a commitment period."""
     patch = monkeypatch.setattr
+    campaign = Mock()
+    campaign.objects.select_related.return_value.get.return_value = SimpleNamespace(
+        active_configuration=SimpleNamespace(
+            values=campaign_values() if values is None else values
+        )
+    )
     found = result(rows) | {"ministries": [{"duid": 9, "name": "Food pantry"}]}
     parish = SimpleNamespace(name="Example Parish", date_format="us_long")
     configuration = Mock()
@@ -282,6 +299,7 @@ def body(monkeypatch, rows, *, principal=STAFF, query=None, contacts=None, scope
     patch(module, "request_contacts", lambda *args, **more: contacts or {})
     patch(module, "family_keys", lambda rows: rows)
     patch(module, "SystemConfiguration", configuration)
+    patch(module, "Campaign", campaign)
     patch(module, "database_now", lambda: NOW)
     patch(module, "with_data_time", lambda metadata: metadata)
     patch(module, "asked_again", lambda rows: {})
@@ -357,6 +375,35 @@ def test_the_head_says_how_many_were_left_out(monkeypatch, drawn, others, said):
     else:
         assert "listed" not in text
     assert progress == {"count": 1, "ministries": (9,)}
+
+
+PERIOD = "Commitment period: January 1, 2055 – December 31, 2055."
+
+
+@pytest.mark.parametrize("count", [1, 60])
+def test_every_page_names_the_commitment_period_and_nothing_moves(
+    monkeypatch, drawn, count
+):
+    """The dates to type (#4334), in the other files' words, on a line that is there
+    already: also with every filter named and requests left out, the list has the same
+    pages, each with its table where it was. Without a period nothing is said."""
+    rows = [accepted(f"Example, Pat {n:03}", member_duid=n + 1) for n in range(count)]
+    rows.append(accepted("Undecided, Pat", placement=Placement(Stage.TO_REVIEW)))
+    query = WorklistQuery(stage="to_enter_by_hand", ministry="9", search="Example")
+
+    def pages(values):
+        """Each page's texts with their heights."""
+        drawn.pages.clear()
+        body(monkeypatch, rows, query=query, values=values)
+        return [page[1] for page in drawn.pages]
+
+    before, after = pages({"financial": None}), pages(campaign_values())
+    assert len(before) == len(after) and (len(after) == 1) == (count == 1)
+    for old, new in zip(before, after, strict=True):
+        changed = [pair for pair in zip(old, new, strict=True) if pair[0] != pair[1]]
+        (((was_at, was), (now_at, now)),) = changed
+        assert was.startswith("ParishSoft data as of") and now_at == was_at
+        assert now == f"{was} {PERIOD}"
 
 
 def test_long_names_wrap_and_nothing_is_cut(monkeypatch, drawn):

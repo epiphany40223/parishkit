@@ -326,7 +326,9 @@ name it: "Commitment period: January 1, 2027 – December 31, 2027", in the pari
 date format, as a row of the XLSX's "Report information" sheet and on every PDF
 page, on the line under the title, after the filters. It has no line of its own
 there, which would move the page breaks; only a line too long for the page's width, with a
-long Ministry name, takes a second one. The period is the one of the configuration
+long Ministry name, takes a second one. Ministry requests'
+[List for typing](#list-for-typing) names it in the same words after "ParishSoft
+data as of", a line that always has room for it. The period is the one of the configuration
 in force when the file is made; a campaign without one has no such row or words. The
 CSV is the table alone, and a
 [Ministry leader's file](#a-ministry-leaders-downloads) leaves it out, because a leader
@@ -3769,8 +3771,9 @@ A row also says what would make typing it unread a mistake:
 **Order and head.** By the name of the Ministry to enter, then by Member, whatever the
 page's sort: whoever types opens one Ministry after the other. Under the title, every
 page says how many requests there are to type, the filters
-[in words](#file-design), what was left out, and "ParishSoft data as of". The download
-time is on the right.
+[in words](#file-design), what was left out, "ParishSoft data as of", and on that same
+line the [commitment period](#file-design), if the campaign has one: the dates to type.
+The download time is on the right.
 
 **Who gets it.** Staff and Administrators. A Ministry leader is not offered it, and a
 post of it is refused (403): only Staff type into ParishSoft, a leader's page never says

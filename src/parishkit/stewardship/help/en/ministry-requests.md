@@ -76,7 +76,7 @@ details and the notes on each request's own page, so keep it private.
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
-   day before it. The XLSX and the PDF give the period's first and last day.
+   day before it. The XLSX and both PDFs give the period's first and last day.
    A campaign that doesn't ask for pledges has no such period: date both on the
    day you enter them.
 
@@ -129,6 +129,9 @@ memberships each year, renew those from
 **Export list for typing (PDF)**, below the table, is a short list for somebody
 who types from paper. It goes Ministry by Ministry, then by Member, with a box to
 tick on each line. It has no contact details and no notes.
+
+The top of each page gives the first and last day of the commitment period, if your
+campaign has one: [which date to type](help:ministry-requests#enter).
 
 1. Set **Stage** to **To enter by hand**. Choose a **Ministry** too if several
    people share the work. Then choose **Apply filters**. Requests to type again

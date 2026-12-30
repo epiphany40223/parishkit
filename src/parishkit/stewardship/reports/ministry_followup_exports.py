@@ -723,6 +723,16 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         .get()
         .active_configuration.parish
     )
+    # Of the configuration in force in this guarded read, as the rows are. A
+    # leader's file leaves it out, so it isn't read for one.
+    period = ""
+    if roster:
+        campaign = Campaign.objects.select_related("active_configuration").get(
+            pk=campaign_id
+        )
+        period = commitment_period(
+            campaign.active_configuration.values, parish.date_format
+        )
     asked = asked_again(result["rows"])
     requested_at = dates.download_instant(database_now())
     testing = testing_files.is_testing(scope)
@@ -750,18 +760,9 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
                 left_out=selected - count,
                 data_as_of=result["metadata"]["source_as_of"],
                 privacy=PRIVACY,
+                period=period,
                 testing=testing,
             )
-    # Of the configuration in force in this guarded read, as the rows are. A
-    # leader's file leaves it out, so it isn't read for one.
-    period = ""
-    if roster:
-        campaign = Campaign.objects.select_related("active_configuration").get(
-            pk=campaign_id
-        )
-        period = commitment_period(
-            campaign.active_configuration.values, parish.date_format
-        )
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
     with dates.using(parish.date_format):
