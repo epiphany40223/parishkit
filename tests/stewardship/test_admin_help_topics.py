@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import pytest
+from django.template.loader import render_to_string
 
 from parishkit.parishsoft import (
     DEFAULT_API_BASE_URL,
@@ -1986,6 +1987,29 @@ def test_the_help_says_when_to_post_a_letter_and_what_it_must_say(every):
     assert phone.index("You wrote to a wrong address") < phone.index(
         "A letter came back unopened"
     )
+
+
+def test_the_help_says_how_to_tell_people_the_address(every):
+    """#4404: the address for a bulletin, a poster and Facebook, and the two
+    traps: a site still in Testing, and a QR code of one Family's link. It
+    quotes the page that a visitor sees before the opening day."""
+    guide = every["before-the-campaign"]
+    tell = section_words(guide, "tell-people")
+    for words in (
+        "this portal's address without /admin/ and what follows it",
+        "still in Testing mode: don't announce the address yet",
+        'without "www." in front and without a period after it',
+        "Say whom to call without one",
+        "never from a link in an email, which opens one Family's form",
+        "from the opening day on",
+        "never to post or forward their own link or code",
+    ):
+        assert words in tell, words
+    page = render_to_string(
+        "stewardship/family-unavailable.html", {"availability_opens": True}
+    )
+    assert "This campaign hasn't opened yet" in tell
+    assert "<h1>This campaign hasn't opened yet</h1>" in page
 
 
 def test_the_help_says_what_to_do_with_a_familys_reply(every):

@@ -803,7 +803,7 @@ def _decide(proposal, action, actor_id, version, key, note, parish, value, membe
     return _record(proposal, actor_id, version, key, decision, note, parish)
 
 
-def _typed_twice(proposal, action, version):
+def typed_twice(proposal, action, version):
     """Whether a stale ``action`` marks a locked change that somebody marked first.
 
     Not where the page's ``version`` was a mark itself: that reader corrects the
@@ -907,6 +907,6 @@ def decide_census_changes(
                 ]
                 raise BulkStale(
                     [row.pk for row in stale],
-                    [r.pk for r in stale if _typed_twice(r, action, versions[r.pk])],
+                    [r.pk for r in stale if typed_twice(r, action, versions[r.pk])],
                 ) from None
         return recorded

@@ -45,7 +45,9 @@ Choose
 nothing, then choose Apply.
 
 Apply saves a new copy and keeps the old one, so a past campaign still shows
-the text it used. Schedules that send the email switch to the new text.
+the text it used, and you can
+[read and copy the old text](help:campaign-settings#history). Schedules that send
+the email switch to the new text.
 Families who already got it don't get it again, and a
 [stopped send](help:mail-queue#stop) stays stopped.
 
@@ -109,8 +111,9 @@ A page whose choice is off stands under the list, as **Switched off in Campaign
 settings**, and keeps its place and its text. Until those choices lock, its line has a link to
 Campaign settings, where you can switch it on.
 
-To take the Closing page out, choose the trash can in its row. The page and its text
-are deleted and can't be restored. If you want such a page later,
+To take the Closing page out, choose the trash can in its row. The page can't be
+restored, but you can still
+[read and copy its words](help:campaign-settings#history). If you want such a page later,
 [add one of your own](help:pages-and-emails#own).
 
 Review and submit shows a Family's answers in the same order. A Family with the
@@ -135,9 +138,10 @@ of Next for each page. So add one only for what every Family should read.
 A title is plain words, up to 100 characters, and can't be another page's title.
 
 In the Actions column, **Rename** changes the title of one of your pages, and the
-trash can deletes it with its text. A deleted page can't be restored. The other pages can't
-be renamed, and only the Closing page can be deleted. Your own page always needs a
-text.
+trash can deletes it with its text. A deleted page can't be restored,
+but you can still [read and copy its words](help:campaign-settings#history). The
+other pages can't be renamed, and only the Closing page can be deleted. Your own
+page always needs a text.
 
 The page that holds [“Cannot attend Mass”](help:pages-and-emails#boxes) can't be
 deleted. Its row says Required; choose another page for that box first, or switch it

@@ -9,6 +9,8 @@ The ordinary `python -m pytest` baseline still uses Django's dummy database
 backend and reports the database tests as explicit skips. The separate
 `stewardship-postgresql` CI job must pass; a skipped baseline is not PostgreSQL
 verification. Do not substitute SQLite for constraint or concurrency evidence.
+To run a few files on hosted runners instead of a local server, see
+[Chosen test files](stewardship-test-efficiency.md#chosen-test-files).
 
 The coverage gate runs the baseline and then the required PostgreSQL suite into
 one fresh coverage database, measuring the same complete scope and separate 80%

@@ -70,6 +70,7 @@ from parishkit.stewardship.responses.census_review import (
     blank_answer,
     decide_census_changes,
     edit_limit,
+    typed_twice,
 )
 from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS, ValueKind
 from parishkit.stewardship.responses.models import (
@@ -85,6 +86,7 @@ from parishkit.stewardship.responses.open_answers import (
 from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
+    replaced,
 )
 from parishkit.stewardship.source.source_status import source_status_label
 from parishkit.stewardship.web.presentation import duid
@@ -330,6 +332,9 @@ def worklist_rows(rows):
             | {
                 "id": str(row["id"]),
                 "name": _name(row),
+                # Sent back with each decision: a refresh check, or an update of
+                # the site, moves a change at the same version (#4406).
+                "seen_stage": row["placement"].stage.value,
                 "by_hand": not row["automatic"],
                 "withheld": _withheld(row),
                 "family": _family(row),
@@ -903,7 +908,9 @@ class CensusDecisions:
             if allows(principal, capability)
         )
 
-    def _offered(self, principal, action, versions, proposals, added=(), *, bulk=False):
+    def _offered(
+        self, principal, action, versions, proposals, added, seen, *, bulk=False
+    ):
         """Refuse an action a chosen change's stage does not offer this reader.
 
         The services and their guards allow some decisions the worklist does
@@ -912,8 +919,13 @@ class CensusDecisions:
         page's own offer (``pipeline.allowed_actions``) is checked here, as
         the ``DecisionService`` contract asks. A change whose version moved
         since the page was drawn is left to the service, which answers with
-        the stale notice rather than a refusal. ``added`` are the chosen
-        additions' states at the version the page showed, which offer only
+        the stale notice rather than a refusal. One at another stage than the
+        page showed is answered with that notice here (``BulkStale``, #4406):
+        ``seen`` maps an id to that stage, and has none from a page or command
+        that sent none. So is a final change that a later response replaced: it
+        is history, whose row offers nothing any more. ``added`` maps the
+        chosen additions to their states, of those at the version the page
+        showed, which offer only
         their own later steps (``pipeline.census_addition_actions``: Withdraw,
         and Not entered yet on an entered one, #2041). A New
         Member Entered by hand also offers Entered by hand again, one row at a
@@ -935,8 +947,8 @@ class CensusDecisions:
             versions={str(pk): proposal.version for pk, proposal in final.items()},
         )
         updates = updates_on()
-        stages = [
-            (
+        stages = {
+            pk: (
                 census_placement(
                     decision=proposal.decision,
                     execution=proposal.execution,
@@ -951,8 +963,19 @@ class CensusDecisions:
             )
             for pk, proposal in proposals.items()
             if proposal.version == versions[pk]
+        }
+        now = {pk: stage for pk, (stage, *_) in stages.items()} | {
+            pk: census_addition_placement(state).stage for pk, state in added.items()
+        }
+        moved = [
+            pk
+            for pk, stage in now.items()
+            if pk in seen
+            and (seen[pk] != stage or (pk in final and replaced(final[pk])))
         ]
-        for stage, manual, proposal in stages:
+        if moved:
+            raise BulkStale(moved)
+        for stage, manual, proposal in stages.values():
             offered = allowed_actions(Stream.CENSUS, stage, roles, by_hand=manual)
             correction = (
                 proposal is not None
@@ -964,15 +987,28 @@ class CensusDecisions:
             )
             if action not in offered and not correction:
                 raise ValueError("This census change does not offer that action now.")
-        for state in added:
+        for pk, state in added.items():
             offered = allowed_actions(
                 Stream.CENSUS,
-                census_addition_placement(state).stage,
+                now[pk],
                 roles,
                 offers=census_addition_actions(state),
             )
             if action not in offered:
                 raise ValueError("This census change does not offer that action now.")
+
+    @staticmethod
+    def _stale(error, decision, proposals, additions):
+        """The notice of a ``BulkStale``: it names the first change it is about."""
+        first = (error.marked or error.stale)[0]
+        return StaleDecision(
+            addition_name(additions[first])
+            if first in additions
+            else notice_name(proposals[first]),
+            because=TYPED_TWICE if error.marked else None,
+            count=len(error.marked) or 1,
+            left=len(error.stale) < len(decision.versions),
+        )
 
     def _add(self, principal, decision):
         """Record a parish-added change (#1710); the notice the page shows."""
@@ -1009,18 +1045,43 @@ class CensusDecisions:
         proposal_ids, addition_ids = self._split(decision.versions)
         proposals = self._proposals(proposal_ids)
         additions, latest = self._additions(addition_ids)
-        self._offered(
-            principal,
-            decision.action,
-            proposal_ids,
-            proposals,
-            added=[
-                addition_state(latest.get(pk))
+        seen_proposals, seen_additions = self._split(decision.seen)
+        try:
+            self._offered(
+                principal,
+                decision.action,
+                proposal_ids,
+                proposals,
+                {
+                    pk: addition_state(latest.get(pk))
+                    for pk in additions
+                    if addition_ids[pk] == addition_version(latest.get(pk))
+                },
+                seen_proposals | seen_additions,
+                bulk=decision.bulk,
+            )
+        except BulkStale as error:
+            # The rows sent with them that are at another version count too, and
+            # what somebody marked is said first (#4358), as below.
+            error.stale += [
+                pk for pk, row in proposals.items() if row.version != proposal_ids[pk]
+            ]
+            error.stale += [
+                pk
                 for pk in additions
-                if addition_ids[pk] == addition_version(latest.get(pk))
-            ],
-            bulk=decision.bulk,
-        )
+                if addition_version(latest.get(pk)) != addition_ids[pk]
+            ]
+            error.marked += [
+                pk
+                for pk in error.stale
+                if (
+                    typed_twice(proposals[pk], decision.action.value, proposal_ids[pk])
+                    if pk in proposals
+                    else decision.action is Action.ENTERED_BY_HAND
+                    and addition_state(latest.get(pk)) == "entered"
+                )
+            ]
+            raise self._stale(error, decision, proposals, additions) from None
         value = member = None
         if decision.action is Action.EDIT:
             if additions or len(proposals) != 1:
@@ -1121,15 +1182,7 @@ class CensusDecisions:
                 fix=f"Write a note, then choose {again} again.",
             ) from None
         except BulkStale as error:
-            first = (error.marked or error.stale)[0]
-            raise StaleDecision(
-                addition_name(additions[first])
-                if first in additions
-                else notice_name(proposals[first]),
-                because=TYPED_TWICE if error.marked else None,
-                count=len(error.marked) or 1,
-                left=len(error.stale) < len(decision.versions),
-            ) from None
+            raise self._stale(error, decision, proposals, additions) from None
         except IntegrityError as error:
             # A racing write normally surfaces as a stale version, under the
             # row lock. Only the expected race (a second decision of the same

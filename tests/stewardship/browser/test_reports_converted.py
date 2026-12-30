@@ -152,7 +152,7 @@ TESTING_NOTICES = {
     MAIL_QUEUE_TESTING: "Testing mode: these emails go only",
     TESTING_DIRECTORY_ALL: "Testing rehearsal: the Response choice",
     "/response-dashboard-rehearsal": "Testing rehearsal: responses",
-    "/content-history": "Read-only fictional sample",
+    "/content-history": "Read-only sample with a made-up Family",
 }
 # A notice's background and border colour beside the warning tokens',
 # resolved the same way in a probe.

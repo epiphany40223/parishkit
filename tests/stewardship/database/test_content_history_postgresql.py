@@ -46,7 +46,7 @@ def test_archived_samples_keep_old_parish_content_and_logo(auth_service, google)
         response = browser.get(url + record["id"] + "/")
         assert response.status_code == 200, response.content
     assert response["Cache-Control"] == "no-store"
-    assert b"Read-only fictional sample" in response.content
+    assert b"Read-only sample with a made-up Family" in response.content
     assert old_name.encode() in response.content
     assert b"New Parish Name" not in response.content
     old_menu = BrandingAsset.objects.get(bundle=old_logo, label="menu").pk

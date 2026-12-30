@@ -13,7 +13,9 @@ Dates and mail schedules lists Family mail only; the Campaign calendar
 still lists each report send, linking its Edit page.
 """
 
+import re
 from datetime import UTC, date, datetime, timedelta
+from html import unescape
 from uuid import uuid4
 
 import pytest
@@ -968,3 +970,37 @@ def test_start_from_fills_new_with_the_starting_points(live_response_service, go
         assert edit.status_code == 200
         assert b"start_from" not in edit.content
         assert b"report-starting-points" not in edit.content
+
+
+def test_an_introductions_own_plain_text_left_behind_is_said(
+    live_response_service, google
+):
+    """In the message after Apply and on Change status, only when the
+    Introduction changed and its hand-written plain text did not (#4406)."""
+    harness = live_response_service
+    said = "The email's plain-text version, written by hand, didn't change."
+    with campaign_clock(INSTANT):
+        admin = started(harness)
+        new = reverse("admin:report_email_new")
+
+        def applied(path, **values):
+            """Review and apply the report; what is said, and its status page."""
+            answer = post(admin, path, fields(**values))
+            assert answer.status_code == 200, answer.content
+            (done,) = re.findall(r'data-review-done="([^"]*)"', answer.content.decode())
+            response = confirm(admin, path, answer)
+            assert response.status_code == 302, response.content
+            apply_requests(harness.service.store)
+            with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+                status = admin.get(response["Location"]).content.decode()
+            return unescape(done), "data-change-plain-text" in status
+
+        intro = {"html": "<p>For Monday</p>", "text": "By hand"}
+        assert applied(new, **intro) == ("Report email added.", False)
+        path = reverse(
+            "admin:report_email_edit", args=[reports()["Staff requests"]["id"]]
+        )
+        changed = "Report email changed."
+        assert applied(path, **intro, time="10:00") == (changed, False)
+        intro["html"] = "<p>For Tuesday</p>"
+        assert applied(path, **intro, time="10:00") == (f"{changed} {said}", True)

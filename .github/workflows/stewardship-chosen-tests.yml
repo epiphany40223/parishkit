@@ -1,0 +1,192 @@
+name: Stewardship chosen tests
+
+# A few named database and browser test files of a branch, on hosted runners
+# (#4408). Started only by hand, for work that has no pull request yet; how is
+# in docs/guides/stewardship-test-efficiency.md, "Chosen test files".
+#
+# NEVER EVIDENCE for a merge or a release: nothing here says that the branch's
+# other tests pass. So this is a workflow of its own, and neither its run name
+# nor its jobs' names may be one of ci.yml's: a job called like a required check
+# could count as that check on the commit
+# (tests/stewardship/test_chosen_tests.py).
+#
+# The images, actions and setup steps come from ci.yml's
+# stewardship-postgresql-shard and stewardship-browser-engine, whose comments
+# give the reasons; the same test holds the steps they share equal.
+
+run-name: "Chosen tests, no evidence: ${{ github.ref_name }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      database:
+        description: Database test files (tests/stewardship/database/test_*.py), separated by spaces
+      browser:
+        description: Browser test files (tests/stewardship/browser/test_*.py), separated by spaces
+      engine:
+        description: Browser engine
+        type: choice
+        options: [chromium, all]
+        default: chromium
+
+permissions:
+  contents: read
+
+# A newer run of a branch replaces its older one, never another branch's.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # As in ci.yml: a hosted runner may run the container_only tests.
+  PARISHKIT_CONTAINER_TESTS: "1"
+  # pytest's own limit, so that a hang still ends with a report; the rest of a
+  # job's timeout-minutes is for its setup.
+  TEST_MINUTES: "20"
+
+jobs:
+  chosen-database:
+    # Without any file at all too, so that such a run fails on its empty list
+    # instead of passing with nothing run.
+    if: ${{ inputs.database != '' || inputs.browser == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgresql:
+        image: mirror.gcr.io/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        ports: ["25432:5432"]
+        env:
+          POSTGRES_USER: stewardship_tests
+          POSTGRES_DB: stewardship_tests
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_INITDB_ARGS: --set=log_min_error_statement=panic
+        # Over TCP, where the server answers only once it is set up.
+        options: >-
+          --tmpfs /var/lib/postgresql:rw,size=2g
+          --health-cmd "pg_isready -h 127.0.0.1 -U stewardship_tests"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      valkey:
+        image: mirror.gcr.io/valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+        ports: ["26379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      PARISHKIT_TEST_POSTGRES_PORT: "25432"
+      PARISHKIT_TEST_VALKEY_PORT: "26379"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The upgrade-parity test needs the release tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the chosen names
+        id: chosen
+        env:
+          NAMES: ${{ inputs.database }}
+        run: |
+          files=$(python3 tools/ci/chosen_tests.py database "$NAMES")
+          echo "files=$files" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+      - name: Run the chosen database tests
+        env:
+          FILES: ${{ steps.chosen.outputs.files }}
+        run: |
+          status=0
+          # Unquoted: one argument per file, all checked above.
+          timeout --signal=INT --kill-after=1m "${TEST_MINUTES}m" \
+            python -m pytest -p no:cacheprovider --durations=10 --ci-progress \
+            --ds=parishkit.stewardship.settings.database_test \
+            --require-postgresql-tests --require-no-skips --create-db \
+            --ci-stack-dump=600 ${FILES:?} || status=$?
+          if test "$SECONDS" -ge "$((TEST_MINUTES * 60))"; then
+            echo "::error::TIMEOUT: pytest was stopped after $SECONDS s (limit $TEST_MINUTES minutes); the last START without an END names the test."
+          fi
+          exit "$status"
+
+  chosen-browser:
+    if: ${{ inputs.browser != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.3-noble@sha256:480ed4660a817474a498c4d4f8cd58871a6d4354e57aa048d8ed53c3f2cc17f6
+      options: --ipc=host
+      volumes:
+        - /usr/share/fonts/truetype/dejavu:/usr/share/fonts/truetype/dejavu
+    defaults:
+      run:
+        shell: bash -e {0}
+    env:
+      HOME: /root
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the chosen names
+        id: chosen
+        env:
+          NAMES: ${{ inputs.browser }}
+        run: |
+          files=$(python3 tools/ci/chosen_tests.py browser "$NAMES")
+          echo "files=$files" | tee -a "$GITHUB_OUTPUT"
+      - name: Use the image's Python 3.12 in a virtualenv
+        run: |
+          case "$(python3 --version)" in
+            "Python 3.12."*) ;;
+            *) echo "::error::the image's python3 is not 3.12.x"; exit 1 ;;
+          esac
+          python3 -m virtualenv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-playwright-container-${{ hashFiles('requirements.txt', 'requirements/*.txt') }}
+          restore-keys: pip-playwright-container-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/stewardship/browser/package-lock.json
+      - name: Require the runner's DejaVu fonts
+        run: |
+          for family in sans-serif serif monospace; do
+            match=$(fc-match "$family")
+            echo "$family: $match"
+            case "$match" in
+              *'"DejaVu '*) ;;
+              *) echo "::error::$family is not DejaVu inside the container"; exit 1 ;;
+            esac
+          done
+      # The image holds every engine, so nothing is downloaded for them.
+      - name: Install component test dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/browser.txt
+          npm ci --ignore-scripts --prefix tests/stewardship/browser
+          python -m playwright install chromium firefox webkit
+      - name: Run the chosen browser tests
+        env:
+          FILES: ${{ steps.chosen.outputs.files }}
+          ENGINE: ${{ inputs.engine }}
+          PARISHKIT_RUN_BROWSER_TESTS: "1"
+        run: |
+          # Each case's name holds its engine.
+          only=(-k chromium)
+          if test "$ENGINE" = all; then only=(); fi
+          status=0
+          # Unquoted: one argument per file, all checked above.
+          timeout --signal=INT --kill-after=1m "${TEST_MINUTES}m" \
+            python -m pytest -p no:cacheprovider --durations=10 --ci-progress \
+            --require-no-skips --ci-stack-dump=120 \
+            "${only[@]}" ${FILES:?} || status=$?
+          if test "$SECONDS" -ge "$((TEST_MINUTES * 60))"; then
+            echo "::error::TIMEOUT: pytest was stopped after $SECONDS s (limit $TEST_MINUTES minutes); the last START without an END names the test."
+          fi
+          exit "$status"

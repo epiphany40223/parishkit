@@ -50,6 +50,7 @@ from .test_pledge_refresh_postgresql import refresh as refresh_pledges
 from .test_pledge_refresh_postgresql import row as pledge_row
 from .test_pledge_review_postgresql import Actor, admin, again, decide, pledged
 from .test_published_refresh_postgresql import mark, new_member
+from .test_refresh_checks_postgresql import prepared as before_a_refresh
 from .test_refresh_checks_postgresql import refresh, view
 from .test_refresh_checks_postgresql import started as started  # the fixture
 from .test_reviewed_form_postgresql import again as sent_back
@@ -327,3 +328,33 @@ def test_a_member_duid_corrected_first_is_no_second_entry(response_service):
     assert notice(before + 1) == (
         f"Not recorded: already marked Entered. {TWICE} ({name})."
     )
+
+
+def test_a_mark_is_said_also_beside_a_change_at_another_stage(response_service):
+    """A row that a refresh moved at the same version hides neither the marks of the
+    rows sent with it nor that no other row is left (#4406)."""
+    harness, staff, rows = before_a_refresh(response_service)
+    campaign = campaign_of(rows)
+    decide_census(harness, staff, [rows["prefix"]], "accept")
+    decide_census(harness, staff, [fresh(rows["prefix"])], "entered_by_hand")
+    refresh(harness, member={"salutation": "Rev."})
+    decide_census(harness, staff, [rows["first_name"]], "accept")
+    added, _ = add(harness, staff, campaign, member_form(rows, "nickname", "Bo"))
+    prefix, name = fresh(rows["prefix"]), fresh(rows["first_name"])
+    moved = {str(prefix.pk): prefix.version}
+    others = {str(name.pk): name.version, f"add-{added.pk}": 1}
+    seen = dict.fromkeys(others, "to_enter_by_hand")
+    seen |= dict.fromkeys(moved, "entered_incorrectly")
+
+    def notice(items):
+        """Its reason, how many are marked and whether a row is left."""
+        with pytest.raises(StaleDecision) as stale:
+            worklist(harness, staff, campaign, "entered_by_hand", items, seen=seen)
+        return stale.value.because, stale.value.count, stale.value.left
+
+    refresh(harness, member={"salutation": "Dr."})
+    assert fresh(prefix).version == prefix.version
+    assert notice(moved | others) == (None, 1, True)
+    worklist(harness, staff, campaign, "entered_by_hand", others, seen=seen)
+    assert notice(moved | others) == (TYPED_TWICE, 2, False)
+    assert notice(moved) == (None, 1, False)

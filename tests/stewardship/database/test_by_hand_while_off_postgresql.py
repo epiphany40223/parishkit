@@ -11,6 +11,7 @@ and a mark before an update run ``test_publication_worker_postgresql``'s.
 
 import csv
 import io
+import re
 from uuid import uuid4
 
 import pytest
@@ -29,6 +30,7 @@ from .test_census_pipeline_review_postgresql import prepared, state
 from .test_census_taken_back_postgresql import begin, noted
 from .test_census_worklist_page_postgresql import ROUTE, staff_browser
 from .test_census_worklist_page_postgresql import decide as decision
+from .test_entered_incorrectly_postgresql import answer_again
 from .test_information_followup_postgresql import search
 from .test_publication_plans_postgresql import owner
 from .test_refresh_checks_postgresql import census_row, refresh
@@ -253,3 +255,84 @@ def test_counts_the_wizard_and_the_download_follow_the_setting(
     heading, *listed = csv.reader(io.StringIO(body.decode("utf-8-sig")))
     route = heading.index("How it reaches ParishSoft")
     assert [row[route] for row in listed] == ([] if updates else ["By hand"])
+
+
+def test_a_page_with_an_old_stage_says_that_the_change_changed(
+    response_service, google, settings
+):
+    """Here the setting moves an accepted name while its version stays (#4406).
+    The page's stage tells, one row or several; a post without a stage is
+    refused as before."""
+    harness, _, staff, rows = prepared(response_service)
+    name, prefix = rows["first_name"], rows["prefix"]
+    decide(harness, staff, [name, prefix], "accept")
+    browser = staff_browser(google)
+    old = "to_enter_by_hand"
+    form = decision(fresh(name), "entered_by_hand")
+    _, body = search(browser, ROUTE, {"stage": "all"})
+    assert f'name="seen_stage" value="{old}"' in body.decode()
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
+    several = {
+        "stage": "all",
+        "bulk": "entered_by_hand",
+        "bulk_key": str(uuid4()),
+        "bulk_note": "",
+        "item": [f"{row.pk}:{fresh(row).version}:{old}" for row in (name, prefix)],
+    }
+    among = b"changed by someone else. Choose the button again for the others."
+    for sent, words in (
+        (form | {"seen_stage": old}, b"not recorded, changed by someone else."),
+        (several, among),
+    ):
+        response, body = posted(browser, sent)
+        assert response.status_code == 200
+        assert words in body
+    # Today's stage offers this one, but the reader chose it at another.
+    undo = decision(fresh(name), "back_to_review", seen_stage=old)
+    response, body = posted(browser, undo)
+    assert b"not recorded, changed by someone else" in body
+    assert posted(browser, form)[0].status_code == 400
+    assert {state(row)[:2] for row in (name, prefix)} == {("approved", "pending")}
+    # The page that the notice came with sends today's.
+    (now,) = {"ready_to_update"} & set(
+        re.findall(r'name="seen_stage" value="(\w+)"', body.decode())
+    )
+    today = decision(fresh(name), "back_to_review", seen_stage=now)
+    assert posted(browser, today)[0].status_code == 200
+    assert state(name)[0] == "unreviewed"
+
+
+def test_an_undo_never_meets_a_confirmed_the_page_did_not_show(
+    response_service, google
+):
+    """A refresh Confirms a marked change at the same version (#4406)."""
+    harness, staff, rows = before_a_refresh(response_service)
+    mark(harness, staff, [rows["prefix"]])
+    prefix = fresh(rows["prefix"])
+    refresh(harness, member={"salutation": "Dr."})
+    assert fresh(prefix).version == prefix.version
+    assert census_row(harness, prefix)["stage"] == Stage.CONFIRMED
+    undo = decision(prefix, "back_to_review", note="Typo", seen_stage="entered_by_hand")
+    response, body = posted(staff_browser(google), undo)
+    assert response.status_code == 200
+    assert b"not recorded, changed by someone else" in body
+    assert state(prefix)[1] == "resolved_external"
+
+
+def test_an_old_page_says_that_the_family_answered_a_final_change_again(
+    response_service, google
+):
+    """The mark stays as history at its version, and its row offers nothing now
+    (#4406); a post without a stage is refused as before."""
+    harness, staff, rows = before_a_refresh(response_service)
+    mark(harness, staff, [rows["prefix"]])
+    prefix = fresh(rows["prefix"])
+    answer_again(harness, prefix="Sir")
+    assert fresh(prefix).version == prefix.version
+    browser = staff_browser(google)
+    undo = decision(prefix, "back_to_review", note="Typo")
+    assert posted(browser, undo)[0].status_code == 400
+    response, body = posted(browser, undo | {"seen_stage": "entered_by_hand"})
+    assert response.status_code == 200
+    assert b"not recorded, changed by someone else" in body
+    assert state(prefix)[1] == "resolved_external"

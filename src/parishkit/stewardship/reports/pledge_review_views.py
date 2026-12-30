@@ -1226,6 +1226,9 @@ def decorate(rows):
             {
                 "id": str(item.submission_id),
                 "version": version_of(item),
+                # Sent back with each decision: an update of the site can move
+                # a pledge to another stage at the same version (#4406).
+                "seen_stage": row["placement"].stage.value,
                 "name": row_label(row),
                 "placement": row["placement"],
                 "family": row["family_name"] or source_status_label("missing"),

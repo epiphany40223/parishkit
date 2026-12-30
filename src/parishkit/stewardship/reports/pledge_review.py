@@ -141,6 +141,21 @@ def version_of(item):
     return item.sequence + item.checks
 
 
+def moved(item, version, seen):
+    """Whether ``item`` is no longer what the page showed.
+
+    None is an item that is gone. Its version says so or, where that is the same,
+    its stage: an update of the site can place a pledge anew without a decision or a
+    check (#4406). ``seen`` is the stage the reader saw, None from a page or command
+    that sent none, which is checked by its version alone.
+    """
+    return (
+        item is None
+        or version_of(item) != version
+        or (seen is not None and seen != placement(item).stage.value)
+    )
+
+
 def read_items(campaign_id, family_id=None, *, scope=None):
     """Every pledge item of the campaign (or one Family's), by submission id.
 
@@ -559,9 +574,10 @@ class PledgeDecisions:
         """Record ``decision`` for ``principal``; the notice the page shows.
 
         All or none: an item someone else changed first (another decision,
-        or the Family answering again) is a ``StaleDecision`` naming it, and
-        nothing is recorded. A reader who may not see pledges, or an item of
-        another campaign or whose answer may not be reviewed now
+        or the Family answering again), or at another stage than the page
+        showed (``moved``), is a ``StaleDecision`` naming it, and nothing is
+        recorded. A reader who may not see pledges, or an item of another
+        campaign or whose answer may not be reviewed now
         (``open_answers``, #3151), is a PermissionError; an action the item's stage
         does not offer, or a malformed field, is a ValueError (an Edit's
         correctable value an ``EditRefusal``).
@@ -620,13 +636,14 @@ class PledgeDecisions:
         # the page and the guard do.
         items = read_items(self.campaign_id, scope=scope)
         roles = reader_roles(principal)
+        seen = {UUID(item): stage for item, stage in decision.seen.items()}
         matched = False
         for item_id, version in ids.items():
             item = items.get(item_id)
-            if item is None or version_of(item) != version:
-                # The Family answered again (another response is current) or
-                # someone decided first.
-                raise self._stale(decision.action, ids, responses, items)
+            if moved(item, version, seen.get(item_id)):
+                # The Family answered again (another response is current),
+                # someone decided first, or its stage is another now.
+                raise self._stale(decision.action, ids, responses, items, seen)
             stage = placement(item).stage
             if decision.action not in offered(stage, roles):
                 raise ValueError("That decision is not offered for this pledge.")
@@ -646,17 +663,18 @@ class PledgeDecisions:
             self._record(actor, item, action, edit, keys[item_id], decision.note)
         return self._notice(decision, list(ids), matched=matched)
 
-    def _stale(self, action, ids, responses, items):
+    def _stale(self, action, ids, responses, items, seen):
         """The ``StaleDecision`` of a decision of which a pledge changed.
 
-        ``items`` are the pledges as they are now. It tells of the pledges that
+        ``items`` are the pledges as they are now and ``seen`` the stages the page
+        showed (``moved``). It tells of the pledges that
         may be entered twice, else of those that may hold a wrong amount, else
         of the first that changed.
         """
         why = {
             item: self._why(action, responses[item], version, items)
             for item, version in ids.items()
-            if item not in items or version_of(items[item]) != version
+            if moved(items.get(item), version, seen.get(item))
         }
         for reason in (TYPED_TWICE, ANSWERED_AGAIN, next(iter(why.values()))):
             found = [item for item, because in why.items() if because == reason]

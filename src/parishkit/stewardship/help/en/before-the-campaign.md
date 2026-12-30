@@ -11,6 +11,7 @@ steps:
   people: Administrators and Staff.
   create: Census, Ministries, a pledge and additional information.
   dates: The invitation, each reminder and the report emails.
+  tell-people: The bulletin, a poster with a QR code, and Facebook.
 ---
 
 An Administrator does these steps, in this order. Most of what you choose can
@@ -126,6 +127,27 @@ Families until you confirm Production. Confirm before the campaign's start date:
 says why. Then [post the letters](help:family-directory#letters) to Families without
 email. Follow the rest on [Production activation](page:production_progress), then read
 [On the opening day](help:during-the-campaign#opening-day).
+
+## Tell people about the site {#tell-people}
+
+Many people come by the bulletin, a poster or Facebook, not by the invitation.
+The site's address is this portal's address without /admin/ and what follows it.
+
+- **Before you print:** once Production is confirmed, open the site's address on
+  a phone that isn't signed in. Until the opening day it says "This campaign
+  hasn't opened yet". If it asks for a Family code before then, the site is
+  still in Testing mode: don't announce the address yet.
+- **The address:** print it alone on its line, without "www." in front and
+  without a period after it.
+- **What people need:** their [Family code](help:glossary#family-code), from
+  their invitation email or letter. Say whom to call without one, and when: the
+  site doesn't show the office's hours.
+- **A QR code:** make it from the plain address, never from a link in an email,
+  which opens one Family's form. Try it with an iPhone and an Android phone, and
+  print the address under it.
+- **Facebook and group chats:** post the address from the opening day on.
+- **Personal links:** ask people never to post or forward their own link or
+  code. It opens their form for anybody.
 
 ## Common problems {#problems}
 

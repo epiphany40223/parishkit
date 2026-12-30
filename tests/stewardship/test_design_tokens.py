@@ -374,7 +374,7 @@ TESTING_NOTICES = {
     "response-dashboard.html": ("responses and test emails from the campaign",),
     # Try this email as real Families says where its emails go in its lead
     # paragraph, as information, and has no Testing notice (#3227 D3).
-    "content-history.html": ("Read-only fictional sample",),
+    "content-history.html": ("Read-only sample with a made-up Family",),
     "content-review.html": ("Fictional sample preview",),
     "report-email-preview.html": ("every message of this report would go",),
     "schedule-review.html": ("Fictional sample preview",),

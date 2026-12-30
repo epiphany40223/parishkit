@@ -47,6 +47,9 @@ If you typed the email's text here and a message says that it or other settings
 changed, copy your text before you reload the page. A user or Ministry leader added
 meanwhile doesn't matter.
 
+If the email has a [plain-text version](help:pages-and-emails#write) written by
+hand, changes to its text don't reach it. The message after you save says so.
+
 While you set up the campaign in Testing, New and Edit save without a review,
 and you always return to the list; the email then goes only to the Testing
 recipient.

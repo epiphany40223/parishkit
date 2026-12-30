@@ -516,7 +516,7 @@ def configuration_request(request, request_id):
                     # What it did to the campaign's Ministries (#4054).
                     "ministries": ministries_line(receipt),
                     # An email's plain text it left as it was (#4400).
-                    "plain_text": plain_text_line(receipt),
+                    "plain_text": plain_text_line(request, receipt),
                     # The Campaign setup stepper's next page (#142).
                     "continue_step": campaign_wizard.continue_for(
                         receipt, tab=origin_tab(origin, query)

@@ -833,10 +833,25 @@ def test_a_paused_networks_answer_is_decided_before_the_code_is_read(
     assert "perhaps by other people. We didn't check your code.</p></div></div>" in html
     # Some Families have no email, and a link may open no form: "if", "try".
     assert (
-        "<p>Wait ten minutes, then try again. If you got an invitation email, "
+        "<p>Wait ten minutes, then try again. On a phone, you can also switch off "
+        "Wi-Fi and try again. If you got an invitation email, "
         "try the personal link in it now.</p>"
     ) in html
     assert 'href="/"' in html and "<script" not in html
+
+
+@pytest.mark.parametrize("admin", [True, False])
+def test_only_the_paused_codes_page_speaks_of_wi_fi(admin):
+    """#4404: another network helps only where one network's wrong codes are
+    the reason, so no other refusal says it, and no Admin page does."""
+    from parishkit.stewardship.web.security import DENIAL_KINDS, login_denial
+
+    says = set()
+    for kind in DENIAL_KINDS - {"busy_link", "no_access"}:
+        page = login_denial(admin=admin, kind=kind, branding={"name": "Sample"})
+        if b"Wi-Fi" in page.content:
+            says.add(kind)
+    assert says == (set() if admin else {"wrong_codes"})
 
 
 def test_a_wrong_code_that_reaches_a_limit_says_that_it_is_wrong(monkeypatch):

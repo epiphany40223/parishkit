@@ -1,12 +1,17 @@
 """The Family sign-in page, the availability page and the campaign-local
 submission time."""
 
+import re
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
+from django.db import DatabaseError
 from django.template.loader import render_to_string
+from django.test import RequestFactory
 
+from parishkit.stewardship.accounts import branding_context, family_authentication
 from parishkit.stewardship.responses import availability
 from parishkit.stewardship.web.presentation import parish_instant
 
@@ -67,6 +72,177 @@ def test_sign_in_page_says_sign_in_and_where_the_code_is():
     # What the browser adds to its own message, and no correction (#4048).
     title = "8 letters, no numbers"
     assert f'title="{title}"' in page and 'autocorrect="off"' in page
+
+
+PREVIEW = re.compile(r'<meta (?:name|property)="(description|og:\w+)" content="(.*?)">')
+DESCRIPTION = (
+    "Registered households: open your form with the Family code from your "
+    "invitation email or letter."
+)
+
+
+def _fails(*args):
+    """An outage that starts after the page's own first read."""
+    raise DatabaseError("synthetic")
+
+
+def _site(monkeypatch, campaign="Renewal 2055", parish="Sample Parish", phone=""):
+    """A stand-in site with these names; no current campaign for None."""
+    named = SimpleNamespace(name=campaign, values={"modules": ["census"]})
+    configuration = SimpleNamespace(
+        restore_review_required=False,
+        current_campaign=None
+        if campaign is None
+        else SimpleNamespace(active_configuration=named),
+        active_configuration=SimpleNamespace(
+            parish=SimpleNamespace(name=parish, phone=phone)
+        ),
+    )
+    service = SimpleNamespace(store=object(), configured=lambda: True)
+    for module in (family_authentication, branding_context):
+        monkeypatch.setattr(module, "runtime", lambda: service)
+    for module in (availability, branding_context):
+        monkeypatch.setattr(
+            module, "coherent_configuration", lambda store: configuration
+        )
+    # The header's logo lives in the database.
+    monkeypatch.setattr(branding_context, "branding_for", lambda parish: {})
+    # The optional reads' savepoints need no database here.
+    monkeypatch.setattr(
+        family_authentication, "transaction", SimpleNamespace(atomic=nullcontext)
+    )
+    return service
+
+
+STATES = {
+    "before": availability.UnavailablePage("Opens soon.", opens=True),
+    "during": None,
+    "after": availability.UnavailablePage("It has ended.", ended=True),
+}
+
+
+def _front(monkeypatch, state, query=""):
+    """The page of / in one state of the campaign."""
+    monkeypatch.setattr(availability, "unavailable_page", lambda service: STATES[state])
+    response = family_authentication.entry(RequestFactory().get("/" + query))
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_shared_link_previews_the_campaign_and_the_parish(monkeypatch, state):
+    """#4404: the same preview before, during and after the campaign, with
+    nothing of the request in it."""
+    _site(monkeypatch)
+    page = _front(monkeypatch, state, "?code=ABCDEFGH&token=private-token")
+    assert dict(PREVIEW.findall(page)) == {
+        "description": DESCRIPTION,
+        "og:title": "Renewal 2055 – Sample Parish",
+        "og:description": DESCRIPTION,
+        "og:site_name": "Sample Parish",
+    }
+    assert page.count('property="og:') == 3
+    assert "ABCDEFGH" not in page and "private-token" not in page
+
+
+def test_a_preview_escapes_the_names(monkeypatch):
+    """A name with a quote or a tag stays text inside its attribute."""
+    _site(monkeypatch, 'Give "more" <b>', "St. Ann & Co")
+    page = _front(monkeypatch, "during")
+    found = dict(PREVIEW.findall(page))
+    assert found["og:title"] == "Give &quot;more&quot; &lt;b&gt; – St. Ann &amp; Co"
+    assert found["og:site_name"] == "St. Ann &amp; Co"
+
+
+@pytest.mark.parametrize(
+    "campaign,title", [("", "Sample Parish"), (None, None)], ids=["unnamed", "none"]
+)
+def test_a_preview_without_a_campaigns_name(monkeypatch, campaign, title):
+    """An unnamed campaign leaves no stray dash. Without a current one there is
+    no form to open, so there is no preview that invites people to it."""
+    _site(monkeypatch, campaign)
+    found = dict(PREVIEW.findall(_front(monkeypatch, "during")))
+    assert found.get("og:title") == title
+    assert bool(found) is (title is not None)
+
+
+def test_the_preview_reads_the_settings_no_more_than_the_header_does(monkeypatch):
+    """One read, kept on the request, serves the header and the preview."""
+    _site(monkeypatch)
+    read, reads = branding_context.coherent_configuration, []
+    monkeypatch.setattr(
+        branding_context,
+        "coherent_configuration",
+        lambda store: reads.append(store) or read(store),
+    )
+    assert PREVIEW.findall(_front(monkeypatch, "before")) and len(reads) == 1
+
+
+@pytest.mark.parametrize("lost", ["settings", "campaign"])
+def test_the_page_opens_without_a_preview_when_it_cannot_be_read(monkeypatch, lost):
+    """The preview is optional: a failed read costs nothing else."""
+    _site(monkeypatch)
+    read = _fails
+    if lost == "campaign":
+        parish = SimpleNamespace(name="Sample Parish", phone="")
+        found = type("Root", (), {"current_campaign": property(_fails)})()
+        found.restore_review_required = False
+        found.active_configuration = SimpleNamespace(parish=parish)
+
+        def read(store):
+            """Settings that are read, whose campaign is not."""
+            return found
+
+    monkeypatch.setattr(branding_context, "coherent_configuration", read)
+    page = _front(monkeypatch, "during")
+    assert 'id="family-code"' in page and not PREVIEW.findall(page)
+
+
+CANONICAL = re.compile(r'<link rel="canonical" href="(.*?)">')
+
+
+@pytest.mark.parametrize("state", STATES)
+@pytest.mark.parametrize(
+    "origin,address",
+    [("https://renewal.example.org", "https://renewal.example.org/"), ("", "/")],
+)
+@pytest.mark.parametrize("readable", [True, False])
+def test_the_front_page_names_its_own_address(
+    monkeypatch, settings, state, origin, address, readable
+):
+    """#4404: always the site's own /, for a search engine that came by another
+    address; never the request's host, query or token, and also when there is
+    no preview."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = origin
+    settings.ALLOWED_HOSTS = ["*"]
+    _site(monkeypatch)
+    if not readable:
+        monkeypatch.setattr(branding_context, "coherent_configuration", _fails)
+    monkeypatch.setattr(availability, "unavailable_page", lambda _: STATES[state])
+    request = RequestFactory().get(
+        "/?fbclid=x&token=private-token",
+        HTTP_HOST="other.example",
+        HTTP_REFERER="https://testserver/access/private-token",
+    )
+    page = family_authentication.entry(request).content.decode()
+    assert CANONICAL.findall(page) == [address]
+    assert bool(PREVIEW.findall(page)) is readable
+    for private in ("private-token", "fbclid", "other.example"):
+        assert private not in page
+
+
+@pytest.mark.parametrize("state", ["during", "after"])
+def test_a_refused_links_page_has_no_preview(monkeypatch, state):
+    """#4404: the page of a refused link, the ended one included, previews
+    nothing, names no address and doesn't hold the link."""
+    service = _site(monkeypatch)
+    monkeypatch.setattr(availability, "unavailable_page", lambda _: STATES[state])
+    request = RequestFactory().get("/access/private-token")
+    response = family_authentication._rejected(request, service, "link")
+    page = response.content.decode()
+    assert response.status_code == 403
+    assert not PREVIEW.findall(page) and "private-token" not in page
+    assert not CANONICAL.findall(page)
 
 
 def _availability(content="", **flags):

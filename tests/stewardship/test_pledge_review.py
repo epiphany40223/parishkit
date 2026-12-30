@@ -33,6 +33,7 @@ from parishkit.stewardship.reports.pledge_review import (
     edited_shares,
     edited_value,
     in_force_shares,
+    moved,
     placement,
 )
 from parishkit.stewardship.responses.financial import ShareOption
@@ -412,7 +413,7 @@ def test_several_marked_pledges_are_counted():
     def stale(*sent, items=()):
         """The refusal's name, reason, count and whether a row is left."""
         ids = dict.fromkeys(sent, 1)
-        found = service._stale(None, ids, {i: i for i in ids}, dict(items))
+        found = service._stale(None, ids, {i: i for i in ids}, dict(items), {})
         return found.name, found.because, found.count, found.left
 
     assert stale(*"abcd") == ("c", TYPED_TWICE, 2, False)
@@ -453,12 +454,23 @@ def test_a_late_pledges_file_says_so():
     assert stage == f"{label}. {views.CHANGED} {late}"
 
 
-def test_rows_post_their_response_and_version():
+def test_an_item_moved_with_its_version_or_its_stage():
+    """The stage counts only where the page sent one (#4406)."""
+    found = item("to_review")
+    assert moved(None, 0, None)
+    assert moved(found, 1, "to_review")
+    assert moved(found, 0, "to_enter_by_hand")
+    assert not moved(found, 0, "to_review")
+    assert not moved(found, 0, None)
+
+
+def test_rows_post_their_response_version_and_stage():
     """The row's id is the Family's current response; its version the item's."""
     row = pledge_row()
     (decorated,) = views.decorate([row])
     assert decorated["id"] == str(row["item"].submission_id)
     assert decorated["version"] == 1
+    assert decorated["seen_stage"] == row["placement"].stage.value
     assert (decorated["edit_amount"], decorated["edit_frequency"]) == (
         "1300.00",
         "monthly",

@@ -1498,6 +1498,10 @@ def component_responses():
                     {"id": uuid4(), "label": "Family welcome", "subject": None}
                 ],
                 "selected": True,
+                "chosen": {
+                    "entry": {"label": "Family welcome", "earlier": 0},
+                    "current": True,
+                },
                 "sample": {
                     "html": "<p>Hello Sample Family</p>",
                     "text": "Hello Sample Family",

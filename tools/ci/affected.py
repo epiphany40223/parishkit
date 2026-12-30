@@ -228,11 +228,14 @@ SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
 # none of Stewardship's groups. Not in OWNED, like SYNC_DOCS: product_of
 # and affects stay as they were, so release evidence is unchanged.
 # Stewardship's whole-install test (#3688) is here for the same reason: its
-# own workflow runs it, and validate has its unit test.
+# own workflow runs it, and validate has its unit test. So is the run by hand
+# of chosen test files (#4408).
 COMMIT_CHECK = (
     "tools/ci/commitlint/*",
     ".github/workflows/stewardship-install.yml",
     "tools/ci/stewardship_install_e2e.py",
+    ".github/workflows/stewardship-chosen-tests.yml",
+    "tools/ci/chosen_tests.py",
 )
 # What a Release Please pull request changes besides its changelog under
 # docs/ (#3241): its record of the released versions, and each product's

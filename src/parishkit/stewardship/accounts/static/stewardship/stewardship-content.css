@@ -244,6 +244,29 @@
 
 .content-page .panel-body > h3:has(+ .content-sample) { margin: 0 0 var(--s2); font-size: var(--text-base); }
 
+/* ---- Content history and Saved versions (content-history.html, #4402) ----- */
+
+/* When a text was last changed, under its name. */
+.content-page .content-items > li > .help { display: block; max-width: none; }
+/* A text's versions beside the chosen one's sample; under each other where
+   there is no room for both. The column holds a whole date and time. */
+.content-versions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
+@media (min-width: 64rem) { .content-versions { grid-template-columns: 22rem minmax(0, 1fr); } }
+.content-version-list { margin: 0; padding: 0; list-style: none; font-size: var(--text-md); }
+.content-version-list > li { padding: var(--s2); border-radius: var(--radius); }
+.content-version-list > li + li { margin-top: var(--s1); }
+/* The chosen one: a tint and an edge, so never colour alone (UI-A-006). */
+.content-version-list > li:has(> [aria-current]) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.content-version-list > li > [aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
+.content-version-list > li > span { display: block; }
+.content-version-list + .help, .content-page .help + .content-items { margin-top: var(--s2); }
+.content-version-now { font-weight: 600; font-size: var(--text-sm); }
+@media (forced-colors: active) { .content-version-list > li:has(> [aria-current]) { outline: 2px solid CanvasText; } }
+/* The saved text under the sample, each part under the editor's own label. */
+.content-saved { margin-top: var(--s4); }
+.content-saved > h3 { margin: var(--s3) 0 var(--s1); font-size: var(--text-md); }
+.content-saved > pre { margin: 0; padding: var(--s3); border-radius: var(--radius); background: var(--surface-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+
 /* ---- Try this email as real Families ---------------------------------------- */
 
 /* Add a Family (#531, #3227): the results open over the page under the

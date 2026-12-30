@@ -2449,7 +2449,8 @@ default from before the Ministry participation card
 ([#2998](https://github.com/epiphany40223/parishkit/issues/2998)), which
 names controls the card now keeps behind Change details, is drawn as the
 default that replaced it wherever it is shown: the Family form, the Admin
-previews, the content review and history samples, and the editor, which
+previews, the content review and history samples (but for an earlier
+version's, which keeps its words), and the editor, which
 opens on that text. The stored copy is never rewritten and still reads
 as Default text; an edited copy keeps its words, so an Administrator who
 edited the Ministry introduction reviews it

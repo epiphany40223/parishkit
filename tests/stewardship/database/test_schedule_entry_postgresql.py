@@ -1413,3 +1413,41 @@ def test_an_archived_campaign_refuses_every_schedule_page(auth_service, google):
     reminder.refresh_from_db()
     sent = reminder.current_revision.values["template_version"]
     assert sent == emails["reminder"]["id"]
+
+
+def test_the_review_says_when_the_edited_emails_plain_text_stays(auth_service, google):
+    """The message after Apply compares with the email chosen on the page, whose
+    text it filled in, not with the one the schedule sends now (#4406)."""
+    store = auth_service.store
+    campaign, emails = setup(store)
+    hand = "By hand: {{ family_code }} {{ family_url }}"
+    other = content(
+        str(campaign.pk), kind="email", slot="reminder", subject="Other", text=hand
+    )
+    rows = [{"operation": "add", "section": "content", **other}]
+    assert change(store, store.active(), uuid4(), rows).state == "applied"
+    path = f"/admin/campaign/schedules/{definition('reminder').pk}/"
+    browser, _ = signed_in()
+    said = " The email's plain-text version, written by hand, didn't change."
+    html = "<p>Still time. {{ family_code }} {{ family_url }}</p>"
+
+    def done(chosen, **fields):
+        """The start of the message after Apply, for the email ``chosen``."""
+        email = {"edit_email": "on", "generate_text": "", "subject": "Last call"}
+        data = entry(
+            store, date="2054-10-25", time="09:00", template_version=chosen["id"]
+        )
+        review = post(
+            browser, path, data | email | {"html": html, "text": hand} | fields
+        )
+        assert review.status_code == 200, review.content
+        (words,) = re.findall(r'data-review-done="([^"]*)"', review.content.decode())
+        return unescape(words)
+
+    changed = "Scheduled email changed."
+    assert done(other) == changed + said
+    assert done(other, text=hand + " now") == changed
+    assert done(other, generate_text="on", text="") == changed
+    assert done(other, html=other["values"]["html"]) == changed
+    # Its own email had another plain text, so this one is new.
+    assert done(emails["reminder"]) == changed

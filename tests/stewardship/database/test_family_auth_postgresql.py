@@ -215,6 +215,33 @@ def test_code_exchange_and_token_link_use_clean_isolated_session(family_service)
     assert set(row.session.get_decoded()) == {"family", "_session_expiry"}
 
 
+def test_a_reader_without_cookies_ends_at_the_front_page(family_service, settings):
+    """#4404: a search engine or a chat's reader that follows a valid personal
+    link. Each step says noindex but the last, which names the site's own
+    address and holds nothing of the link."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://renewal.example.org"
+    path = "/access/" + family_service.token
+    steps = []
+    while path:
+        # A new client each time: this reader keeps no cookies.
+        response = Client().get(path)
+        steps.append((path, response.status_code, response.get("X-Robots-Tag")))
+        path = response.get("Location")
+        assert len(steps) <= 3, steps
+    noindex = "noindex, nofollow"
+    assert [step[1:] for step in steps] == [
+        (302, noindex),
+        (302, noindex),
+        (200, None),
+    ]
+    assert [step[0] for step in steps[1:]] == ["/family/", "/"]
+    page = response.content.decode()
+    assert '<link rel="canonical" href="https://renewal.example.org/">' in page
+    assert family_service.token not in page and family_service.code not in page
+    # The preview is that of / itself.
+    assert 'property="og:title"' in page and "og:url" not in page
+
+
 def test_testing_session_is_bound_to_the_open_rehearsal(family_service):
     """#205: the real code signs in to Testing, in the rehearsal's scope only."""
     campaign = family_service.campaign
@@ -724,8 +751,13 @@ def test_after_close_every_link_and_code_gets_one_identical_ended_page(
     assert ENDED in page
     assert b"Check again" not in page
     assert not [text for text in DENIAL_TEXTS if text in page]
-    # The same page / shows, rendered with the same template and text.
-    assert page == root.content
+    # The same page / shows, rendered with the same template and text. Only the
+    # head of / has the preview of a shared link and its own address (#4404).
+    assert b"<body" in page
+    assert page.partition(b"<body")[2] == root.content.partition(b"<body")[2]
+    assert b'property="og:title"' in root.content
+    assert b"og:" not in page and b'name="description"' not in page
+    assert b'rel="canonical"' in root.content and b'rel="canonical"' not in page
     assert len(failed) == 6 and len(rejections) == 3
     assert not FamilySession.objects.exists()
 

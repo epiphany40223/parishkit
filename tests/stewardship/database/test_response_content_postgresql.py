@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError
+from django.utils.html import escape
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.content_forms import LEGACY_PAGE_REFERENCES
@@ -290,6 +291,8 @@ def test_public_lifecycle_content_uses_only_public_substitutions(
         assert "valid@example.org" not in body and "family-code" not in body
         # Either page's notice stands in only for missing content (#3089).
         assert "opens on" not in body and "has ended" not in body
+        # A shared link's preview names the campaign and the parish (#4404).
+        assert f'property="og:title" content="{escape(definition.name)} – ' in body
     select_content(harness, slot, "<p>Replacement lifecycle instructions</p>")
     with campaign_clock(moment), web_login():
         body = harness.client.get("/").content.decode()

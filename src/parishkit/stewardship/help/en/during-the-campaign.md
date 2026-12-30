@@ -179,8 +179,8 @@ you merge the records.
 Merge them before the campaign opens if you can. Otherwise wait until it ends
 and every answer of both is decided and entered. If your Ministry memberships
 end each year, also renew both records' memberships before you merge. Meanwhile,
-you can add one of them to the WorkGroup that
-[stops the reminders](help:no-reminders-workgroup).
+you can add one of them to the WorkGroup that stops the reminders, as under
+[The day before a reminder](help:during-the-campaign#day-before-reminder).
 
 If you must merge them during the campaign:
 
@@ -308,8 +308,8 @@ The reminder may have been on its way when the Family submitted: its
 [Timeline](help:timeline) shows both times. If not, find the household on
 [Campaign Family directory](page:family_directory), by name and by address. It
 may have [a second record](help:during-the-campaign#two-records), which hasn't
-answered. You can add that one to the WorkGroup that
-[stops the reminders](help:no-reminders-workgroup).
+answered. You can add that one to the WorkGroup that stops the reminders, as under
+[The day before a reminder](help:during-the-campaign#day-before-reminder).
 
 If there is only one record and it hasn't submitted, the Family didn't finish
 the form: it needs to choose Submit.
@@ -318,7 +318,8 @@ the form: it needs to choose Submit.
 
 The opt-out in ParishSoft is for regular parish emails, such as the bulletin.
 The campaign's invitation and reminders still go to the Family. You can
-add it to the WorkGroup that [stops the reminders](help:no-reminders-workgroup).
+add it to the WorkGroup that stops the reminders, as under
+[The day before a reminder](help:during-the-campaign#day-before-reminder).
 
 ### A Family can't open the form {#cant-open}
 

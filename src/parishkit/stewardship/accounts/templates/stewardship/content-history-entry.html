@@ -1,0 +1,6 @@
+{% load i18n stewardship %}{% comment %}
+  One text in Content history's lists (#4402): its name, which opens its
+  newest version, and when it was last changed with its number of earlier
+  versions. A text that never changed says neither, unless it was removed:
+  two removed emails can share a name, and the time tells them apart.
+{% endcomment %}<li><a href="{% url 'admin:content_history_revision' entry.id %}">{{ entry.label }}{% if entry.subject %} — {{ entry.subject }}{% endif %}</a>{% if entry.earlier or entry.removed %}<span class="help">{% if entry.removed %}{% translate "Last saved" %}{% else %}{% translate "Last changed" %}{% endif %} <time datetime="{{ entry.applied_at|instant }}" data-local-instant>{{ entry.applied_at|instant }}</time>{% if entry.earlier %} · {% blocktranslate count earlier=entry.earlier trimmed %}{{ earlier }} earlier version{% plural %}{{ earlier }} earlier versions{% endblocktranslate %}{% endif %}</span>{% endif %}</li>

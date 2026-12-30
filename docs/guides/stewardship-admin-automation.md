@@ -845,8 +845,10 @@ own tab only.
   question, with its `kind` too (`choice`, `tick` or `text`), such as `q4-kind=text`.
   Give the empty choices words to add them. `question_drop=3` deletes question 3, and
   `q3-drop=2` its choice 2. The order can't be changed with `pk-admin`.
-- **Content history** lists the campaign's retained pages and emails as
-  links to their fictional samples.
+- **Content history** lists the campaign's retained pages and emails, and
+  the removed ones, as links to their fictional samples. The page of one
+  text (`content_history_revision`) links each of its applied versions, and
+  each version also has its saved text, with its placeholders.
 
 Each change is a configuration request: Apply (or the direct save)
 follows it to Change status, which `get configuration_request

@@ -173,7 +173,7 @@ PAGES = {
     # catalog refuses, so its trail runs through Campaign settings instead.
     "content_history": Page("campaign", _("Content history"), "campaign_settings"),
     "content_history_revision": Page(
-        "campaign", _("Earlier version"), "content_history"
+        "campaign", _("Saved versions"), "content_history"
     ),
     # A test page sends one email revision, so its trail runs through that
     # revision's editor; the view supplies the kind and slot the route lacks.

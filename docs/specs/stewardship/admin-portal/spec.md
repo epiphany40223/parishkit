@@ -2967,8 +2967,8 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
 | `campaign_setup_upload` | Starting file from last year | Create the campaign, once a file is kept; then Pages and emails, until go-live | Administrator | (new, #527) | none | `/admin/campaign/first/file/` | What is in [last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload). Not drawn or reachable for a browser until a campaign can be created from the file. |
-| `content_history` | Content history | Campaign settings | Administrator | Retained campaign content | `/admin/campaign/content/history/` | (same) |  |
-| `content_history_revision` | Earlier version | Content history | Administrator | Retained campaign content; Revision | `/admin/campaign/content/history/<revision>/` | (same) |  |
+| `content_history` | Content history | Campaign settings | Administrator | Retained campaign content | `/admin/campaign/content/history/` | (same) | Each page and email, and the removed ones ([default content](#default-content)). |
+| `content_history_revision` | Saved versions | Content history | Administrator | Retained campaign content; Revision; Earlier version | `/admin/campaign/content/history/<revision>/` | (same) | One text: its versions, and the sample of the one in the address ([#4402](https://github.com/epiphany40223/parishkit/issues/4402)). |
 | `content_catalog` | Pages and emails | Menu: Pages and emails | Administrator | Campaign content and templates | `/admin/campaign/content/` | (same) |  |
 | `content_edit` | _page or email name_ | Pages and emails | Administrator | Edit page or email | `/admin/campaign/content/<kind>/<slot>/` | (same) | Object-named (exception). |
 | `content_revision` | _email name_ | Pages and emails | Administrator | _email template name_; Content revision | `/admin/campaign/content/email/<slot>/<revision>/` | (same) | Object-named (exception); links its own test page. |
@@ -7245,6 +7245,49 @@ list marks every slot as default, edited or empty, and
 Each default passes the normal content validation described under
 [content and email templates](../data/spec.md#content-and-email-templates).
 
+**Content history** lists the campaign's pages and emails, read-only, and shows
+what each one said before
+([#4402](https://github.com/epiphany40223/parishkit/issues/4402)). It is read from
+the applied configurations, which keep every text, so nothing more is stored and a
+purged campaign has none.
+
+- A text that changed says when, and how many earlier versions it has. A text the
+  campaign no longer has is listed under **Removed pages and emails**, a deleted own
+  page by its last title.
+- **Saved versions** is the page of one text: its versions, newest first, each with
+  when it was applied and by whom
+  ([Admin users who acted](../ui-conventions/spec.md#admin-users-who-acted)), beside
+  the chosen one's sample with made-up Family values. It lists the 100 newest and
+  says how many more there are.
+- A version is one whose HTML, plain text or subject differs from the one before it.
+  A change that was never applied is no version.
+- A page and the confirmation email are one text by their place. An invitation or
+  reminder is followed through its edits as its copy number is
+  ([one email, one name](#bootstrap-and-first-admin-wizard)): one email of a type replaced by one other
+  in one change, never by the subject. Where that isn't certain, no link is
+  made, and the older email stands under Removed pages and emails.
+- An email changed on its schedule (Edit this schedule's email) is saved as a new
+  email, and the old one stays, since another schedule may send it. So the old words
+  are under the other email of that type. For this reason the page says **Newest
+  version**, never that a text is in use: no schedule may send it.
+- An earlier version shows its own words, also where the Family form would
+  [draw today's default](../data/spec.md#content-and-email-templates) for them.
+  The form's own parts are drawn as they are today, and the page says that a part
+  that no longer exists has to be taken out before the text is saved again.
+  Today's cleaning applies to the sample, as to any text that is sent. A file that is
+  gone links to the unavailable page. A sample that can't be drawn any more says so.
+- **Saved text, to copy**, folded under each version's sample, holds the subject,
+  the HTML source and an email's plain text as they were saved, with the placeholders.
+  The newest version has it too, since the old words of an email changed on its
+  schedule are the other email's newest version
+  ([#4409](https://github.com/epiphany40223/parishkit/issues/4409)).
+  The sample can be selected and copied too, but holds made-up names where the editor
+  needs placeholders.
+- **Nothing on the page restores a text.** It says to change the text on Pages and
+  emails, with a link where that page can be opened, so that the review, the new test
+  email and the hold while going live stay in one place. Rejected: a "Restore this
+  version" button, a second way to change a text with all of those checks to repeat.
+
 Pages and emails has three [tabs](../ui-conventions/spec.md#tabs), since it does three
 jobs that have little to do with each other (Administrator, December 26, 2026):
 
@@ -7766,15 +7809,19 @@ while shut:
 - **Plain-text version**: "Made from the email text" or "Written by hand". Its
   box, **Make the plain text from the email text**, is the one control for the
   choice; typing in the text unticks it. A page has no plain text. When a save
-  in the editor of Pages and emails changes the email's text but not its hand-written plain text, the saved
+  changes the email's text but not its hand-written plain text, the saved
   message adds "The email's plain-text version, written by hand, didn't
-  change.", after Preview changes and Apply as after a direct save, and
-  Change status says it too
+  change.", after a review and Apply as after a direct save
   ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). A change
   that would leave plain text made from the email text as it was, such as bold,
-  says nothing. Only that editor says it: not a report email's Introduction,
-  nor an email changed under New or Edit scheduled email. Nothing makes the
-  plain text again by itself, which would overwrite what a person wrote.
+  says nothing. Nothing makes the plain text again by itself, which would
+  overwrite what a person wrote. A report email's Introduction says the same,
+  and so does an email changed under New or Edit scheduled email, compared with
+  the email chosen there, whose text the page filled in
+  ([#4406](https://github.com/epiphany40223/parishkit/issues/4406)). Change
+  status says it too, except after the review of an email changed with its
+  schedule: that change adds an email and doesn't hold which one it was copied
+  from. For a direct save the sign-in remembers it.
 - **HTML source**, last: "If you know HTML". What the sanitizer is doing, or
   removed, is said on a line of its own under the box. Nothing above the box is
   added, and when the writing area is redrawn the page scrolls with it, so the

@@ -156,6 +156,7 @@ def test_upload_list_serve_and_audit_with_web_grants(auth_service, google, media
         "default-src 'none'; sandbox; frame-ancestors 'none'"
     )
     assert response["X-Content-Type-Options"] == "nosniff"
+    assert response["X-Robots-Tag"] == "noindex, nofollow"
     assert response["Referrer-Policy"] == "no-referrer"
     assert response["Cache-Control"] == "no-cache"
     assert response["ETag"] == f'"{row.sha256}"'

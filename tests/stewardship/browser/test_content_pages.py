@@ -1,7 +1,7 @@
 """Pages and emails and its pages on the converted base (#2773).
 
 A5c part 3 of #2420: Pages and emails, the page and email editor with its
-review, Content history and its earlier versions, Preview and test email
+review, Content history and its Saved versions, Preview and test email
 and Try this email as real Families stand on admin-page.html in the family look.
 Each state here loads no ui-v1.css or stepper-v1.css, fits 1366 and 320 px
 with no sideways page scroll (UI-R-030), passes axe in light and dark
@@ -38,7 +38,7 @@ pytestmark = pytest.mark.parametrize(
 
 CATALOG = "Pages and emails"
 HISTORY = "Content history"
-EARLIER = "Earlier version"
+VERSIONS = "Saved versions"
 MAIL = "Preview and test email"
 FAMILIES = "Try this email as real Families"
 # Each page state and its heading.
@@ -62,8 +62,10 @@ PAGES = {
     stepper.EDITOR_KEEP: "Welcome page",
     content.HISTORY: HISTORY,
     content.HISTORY_EMPTY: HISTORY,
-    content.HISTORY_EMAIL: EARLIER,
-    "/content-history": EARLIER,
+    content.HISTORY_EMAIL: VERSIONS,
+    content.HISTORY_CURRENT: VERSIONS,
+    content.HISTORY_GONE: VERSIONS,
+    "/content-history": VERSIONS,
     mail_test.PAGE: MAIL,
     mail_test.SETTLED: MAIL,
     "/campaign-mail-unknown": MAIL,
@@ -337,3 +339,58 @@ def test_a_family_value_in_the_subject_is_highlighted_like_the_body(
     else:
         # Not the browser's own yellow mark (UA stylesheet: yellow on black).
         assert found["subject"][0] != "rgb(255, 255, 0)"
+
+
+# Where the versions and the sample stand, which version is marked, and whether
+# the saved text stays inside its panel when it is open.
+VERSIONS_LAYOUT = """() => {
+  const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const list = box('[aria-labelledby="content-history-versions"]');
+  const sample = box('[aria-labelledby="content-history-sample"]');
+  const chosen = document.querySelectorAll('.content-version-list [aria-current]');
+  const saved = document.querySelector('.content-saved');
+  saved.open = true;
+  return {
+    beside: list.right <= sample.left && Math.abs(list.top - sample.top) < 1,
+    under: list.bottom <= sample.top,
+    marked: [...chosen].map((link) => link.getAttribute('aria-current')),
+    edged: getComputedStyle(chosen[0].closest('li')).boxShadow !== 'none',
+    inside: [...saved.querySelectorAll('pre')]
+      .every((pre) => pre.getBoundingClientRect().right <= sample.right + 0.5),
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_a_texts_versions_stand_beside_the_chosen_one(page, component_origin, width):
+    """Saved versions (#4402): the versions beside the sample on a laptop and
+    above it on a phone, the chosen one marked by more than colour (UI-A-006),
+    and the saved text wraps in its panel."""
+    open_page(page, component_origin, content.HISTORY_EMAIL, width=width)
+    found = page.evaluate(VERSIONS_LAYOUT)
+    assert found == {
+        "beside": width == 1280,
+        "under": width == 320,
+        "marked": ["page"],
+        "edged": True,
+        "inside": True,
+    }
+    assert page.evaluate(LAYOUT)["sideways"] is False
+
+
+def test_an_earlier_versions_words_can_be_selected_as_saved(page, component_origin):
+    """The saved text opens from the keyboard and is selected whole, with its
+    placeholders and not the sample's made-up name."""
+    open_page(page, component_origin, content.HISTORY_EMAIL, width=1280)
+    summary = page.get_by_text("Saved text, to copy")
+    summary.focus()
+    page.keyboard.press("Enter")
+    source = page.locator(".content-saved pre").nth(1)
+    visible(source)
+    selected = source.evaluate(
+        """(pre) => {
+          getSelection().selectAllChildren(pre);
+          return getSelection().toString();
+        }"""
+    )
+    assert "{{ family_name }}" in selected and "Sample Family" not in selected

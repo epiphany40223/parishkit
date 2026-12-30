@@ -167,7 +167,8 @@ def test_edit_entered_by_hand_and_bulk_post_their_own_forms(
     assert state(name) == ("approved", "pending", True, "Mary Ann")
     assert ProposalReview.objects.get().note == "Two  words"
 
-    # Bulk: Accept the two By hand changes at the versions their rows show.
+    # Bulk: Accept the two By hand changes at the versions and the stage that
+    # their rows show (#4406).
     document = page(run, secret)
     bulk = form(document, "census-bulk")
     [choice] = [item for item in bulk["fields"] if item["name"] == "bulk"]
@@ -177,7 +178,7 @@ def test_edit_entered_by_hand_and_bulk_post_their_own_forms(
     ticked = [rows["prefix"], rows["email_opt_out"]]
     [boxes] = [item for item in bulk["fields"] if item["name"] == "item"]
     values = {item["value"] for item in boxes["choices"]}
-    picks = [f"{row.pk}:{row.version}" for row in ticked]
+    picks = [f"{row.pk}:{row.version}:to_review" for row in ticked]
     assert set(picks) <= values
     code, _, summary = posted(
         run,
@@ -192,13 +193,14 @@ def test_edit_entered_by_hand_and_bulk_post_their_own_forms(
     # Without a decision chosen, the bulk form is malformed: nothing more.
     reviews = ProposalReview.objects.count()
     document = page(run, secret, stage="all")
-    code, _, summary = posted(
-        run,
-        secret,
-        document,
-        "census-bulk",
-        f"item={rows['home_address'].pk}:{rows['home_address'].version}",
-    )
+    fields = form(document, "census-bulk")["fields"]
+    [boxes] = [item for item in fields if item["name"] == "item"]
+    [pick] = [
+        item["value"]
+        for item in boxes["choices"]
+        if item["value"].startswith(f"{rows['home_address'].pk}:")
+    ]
+    code, _, summary = posted(run, secret, document, "census-bulk", f"item={pick}")
     assert code == 1, summary
     assert ProposalReview.objects.count() == reviews
 

@@ -17,7 +17,8 @@
   for a few seconds because its network opened many at once: its button
   opens that link again, not the Family code page. "wrong_codes" (#3753) is
   a Family code refused, unread, because its network sent too many wrong
-  ones; emailed links are not under that limit. What to do is a paragraph
+  ones; emailed links are not under that limit, and a phone without Wi-Fi is on
+  another network (#4404). What to do is a paragraph
   under its notice, as in family-error.html. It says "try" the link, since
   a link opens no form before the campaign or after it. "unchecked" and
   "unchecked_link" (#4293) are an outage that a posted code and an opened link
@@ -45,7 +46,7 @@
   {% elif kind == "wrong_codes" %}
   <h1>{% translate "Family codes are paused for now" %}</h1>
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Too many wrong codes were entered from this network, perhaps by other people. We didn't check your code." %}</p></div></div>
-  <p>{% translate "Wait ten minutes, then try again. If you got an invitation email, try the personal link in it now." %}</p>
+  <p>{% translate "Wait ten minutes, then try again. On a phone, you can also switch off Wi-Fi and try again. If you got an invitation email, try the personal link in it now." %}</p>
   {% elif kind == "unavailable" %}
   <h1>{% translate "Sign-in temporarily unavailable" %}</h1>
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is temporarily unavailable. Please try again later." %}</p></div></div>

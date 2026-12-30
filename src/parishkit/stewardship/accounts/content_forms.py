@@ -736,6 +736,7 @@ def sample_render(
     receipt_block=None,
     banner="",
     mark=False,
+    as_written=False,
 ):
     """Never look up a real Family or generate a live code/link for a sample preview.
 
@@ -750,12 +751,16 @@ def sample_render(
     contact detail that is only a sample) is wrapped in ``<mark title>`` in
     the HTML and the subject (``marked_subject``, HTML), and ``marked`` says
     whether any was. The plain text is never marked.
+
+    ``as_written`` keeps a page's own words where ``drawn_values`` would draw
+    today's default instead: an earlier version in Content history (#4402).
     """
     options = {
         "parish": parish,
         "campaign": campaign,
         "confirmation": confirmation,
         "receipt_block": receipt_block,
+        "as_written": as_written,
     }
     result = _sample_render(value, **options)
     if result is not None and mark:
@@ -939,16 +944,17 @@ def _sample_render(
     confirmation=False,
     receipt_block=None,
     brackets=False,
+    as_written=False,
 ):
     """The fictional sample itself, before any campaign banner.
 
     A page that is exactly an earlier default whose old text no longer fits
     the Family form draws today's default, as Families see it (#2998,
-    ``drawn_values``): every Admin preview, review and history sample.
-    ``brackets`` wraps each value _marked_sample marks in its private-use
-    brackets.
+    ``drawn_values``): every Admin preview, review and history sample, but
+    for one asked for ``as_written``. ``brackets`` wraps each value
+    _marked_sample marks in its private-use brackets.
     """
-    value = drawn_values(value)
+    value = value if as_written else drawn_values(value)
     confirmation = confirmation or (
         value is not None and value.get("slot") == "confirmation"
     )
@@ -1160,6 +1166,23 @@ def plain_text_left(before, after):
         and not generated_text_matches(after["html"], new)
         and prepare_content(before["html"]).text != prepare_content(after["html"]).text
     )
+
+
+def introduction_left(before, after):
+    """``plain_text_left`` for a report email's Introduction (#4406).
+
+    ``before`` and ``after`` are the report's saved values, None for none. A
+    blank plain text was never written, so nothing is said of it.
+    """
+
+    def email(values):
+        """The Introduction as an email's values, None without a plain text."""
+        if not values or not values["intro_text"].strip():
+            return None
+        html, text = values["intro_html"], values["intro_text"]
+        return {"kind": "email", "html": html, "text": text}
+
+    return plain_text_left(email(before), email(after))
 
 
 @dataclass(frozen=True)

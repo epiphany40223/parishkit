@@ -927,6 +927,11 @@ def test_an_entered_addition_is_undone_back_to_enter_by_hand():
     )
     worklist, _ = page([entered, reopened], replacements={})
     rows = {row["id"]: row for row in worklist.rows}
+    # The stage that the page shows is sent back with each decision (#4406).
+    assert {key: row["seen_stage"] for key, row in rows.items()} == {
+        "add-a1": "entered_by_hand",
+        "add-a2": "to_enter_by_hand",
+    }
     (undo,) = [icon for icon in rows["add-a1"]["icons"] if icon["undo"]]
     assert undo["body"] == (
         "Entered by hand is undone: the item goes back to To enter by hand, "

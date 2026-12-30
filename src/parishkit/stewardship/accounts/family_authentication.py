@@ -245,11 +245,28 @@ def _branding(request):
     return parish_branding(request).get("parish_branding")
 
 
-def _availability(request, page, *, status=200):
+def _head_of_front(request):
+    """What only the page at ``/`` has in its head (#4404).
+
+    Its link's preview, and its own address for search engines. That comes from
+    the deployment's settings, never from the request, and needs no read, so it
+    is there whether or not there is a preview.
+    """
+    from .branding_context import link_preview
+    from .hosted_files import public_origin
+
+    return {
+        "link_preview": link_preview(request),
+        "canonical_url": public_origin().rstrip("/") + "/",
+    }
+
+
+def _availability(request, page, *, status=200, head=None):
     """Render the campaign-wide availability page that ``/`` shows.
 
     The page carries only campaign-wide text, so the same bytes go to every
-    visitor in the same campaign state.
+    visitor in the same campaign state. Only ``/`` itself passes its ``head``
+    (``_head_of_front``), which a rejected link's page doesn't have.
     """
     return render(
         request,
@@ -259,6 +276,7 @@ def _availability(request, page, *, status=200):
             "availability_content": page.content,
             "availability_ended": page.ended,
             "availability_opens": page.opens,
+            **(head or {}),
         },
         status=status,
     )
@@ -781,8 +799,9 @@ def entry(request):
         service = runtime()
         if request.method != "POST":
             page = FamilyWaits().through_change(lambda: unavailable_page(service))
+            head = _head_of_front(request)
             if page:
-                return _availability(request, page)
+                return _availability(request, page, head=head)
             return render(
                 request,
                 "stewardship/family-login.html",
@@ -790,6 +809,7 @@ def entry(request):
                     "login_help": optional_public_help("login_help"),
                     "login_title": _login_title(),
                     "signout_unfinished": is_unfinished(request),
+                    **head,
                 },
             )
         ip = _ip_counter(service, request.client_address)
