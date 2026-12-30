@@ -38,7 +38,10 @@ The Family's answer stays beside your value.
 
 ## Undo {#undo}
 
-Choose the filled button in the row again.
+The pledge has left the Stage you were on. Set **Stage** to
+[where it went](help:review-lists#undo), such as **Ignored** or **To enter by
+hand**, and choose **Apply filters**. Then choose the filled button in the row
+again.
 
 - Undoing **Accept**, **Edit** or **Ignore** sends the pledge back to
   **To review**.
@@ -80,6 +83,9 @@ you accepted. Correct it in ParishSoft. The next
 The pledge goes back to **To review** with the new answer. Your earlier
 decision stays on record, but no longer counts. A Family that sends the same
 pledge again keeps your decision.
+
+A page that is already open doesn't show the new answer. Reload it before you
+start typing pledges into ParishSoft.
 
 ## What the Family sees {#family}
 

@@ -63,10 +63,24 @@ first, nothing is recorded.
 
 ## Undo {#undo}
 
-1. Choose the filled button in the row again, such as Accept or Ignore, on a
-   list such as [Pledges](page:pledges_to_enter). If two are filled, choose
-   the mark: Entered (for Entered by hand) or Handled.
-2. Choose **Record**. The item goes back one step.
+After a decision, the row leaves the Stage you were on, unless that is Every
+stage. So find it first:
+
+1. On the list, such as [Pledges](page:pledges_to_enter), set **Stage** to where
+   the row went, and choose **Apply filters**.
+   - After Ignore: Ignored.
+   - After Accept or Edit: To enter by hand, or Ready to update for a change the
+     site sends to ParishSoft (Updated in ParishSoft once sent). On Additional information and Limitations: To
+     handle.
+   - After Entered by hand or Handled: the Stage of the same name. Once a
+     refresh has checked an entered row, it may be at Confirmed or Entered
+     incorrectly.
+2. Choose the filled button in the row again, such as Accept or Ignore. If two
+   are filled, choose the mark: Entered (for Entered by hand) or Handled.
+3. Choose **Record**. The item goes back one step.
+
+To undo several at once, tick them there and choose **Back to review** above the
+table.
 
 Undoing never changes ParishSoft: correct it there yourself. Undoing a step
 after the decision, such as a mark, needs a note that says why.
@@ -94,10 +108,15 @@ It then says “Changed by someone else”. If you decide it before that, nothin
 is recorded. A line above the rows says so, and the row shows what they did.
 Look at it again, then decide.
 
+A note or a value you had typed for that decision is not kept: type it again.
+
 If you ticked several rows and one was changed, none of them is recorded. The
 others stay ticked, so choose the button again for them. The changed row may be
 at another Stage now. If the button is greyed, untick the row that the line
 names.
+
+On Pledges, a Family's new answer shows only when you reload the page. Reload it
+before you start typing into ParishSoft.
 
 ## Download the list {#download}
 

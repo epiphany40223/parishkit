@@ -32,8 +32,12 @@ Times are in your computer's time zone.
    Family's choice beside yours.
 3. In the window that opens, add a note if you like, and confirm.
 
-Changed your mind? Choose the filled button again to send the request back
-to review. If it is greyed out, its tip says why: point at it, or hear it with a
+Changed your mind? The request has left **To review**. After Ignore, set
+**Stage** to **Ignored**. After Accept or Edit, set it to **To enter by hand**,
+which a Ministry leader sees as Accepted. Choose **Apply filters**, then choose
+the filled button again to send the request back to review.
+
+If that button is greyed out, its tip says why: point at it, or hear it with a
 screen reader. For example, Staff may already have marked the change entered
 in ParishSoft.
 
@@ -103,8 +107,11 @@ Without the DUID, a refresh checks the person's requests only if it could tell
 which new Member of the Family this is. Otherwise they stay at Entered by hand,
 even if an entry was missed.
 
-To undo the mark, choose the filled **Entered by hand** again, or a
-Confirmed request's filled **Accept**, and say why. The request goes back to
+To undo the mark, set **Stage** to **Entered by hand** (or **Confirmed**) and
+choose **Apply filters**. Then choose the row's filled **Entered by hand**, or a
+Confirmed request's filled **Accept**, and say why.
+
+The request goes back to
 To enter by hand with its decision, or to To review if a refresh settled it
 without one. Nothing changes in ParishSoft.
 
