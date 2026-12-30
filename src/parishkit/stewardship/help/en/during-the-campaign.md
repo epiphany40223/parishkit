@@ -50,6 +50,10 @@ The site can't see them, and still shows those emails as Delivered.
 [Emails come back](help:when-something-goes-wrong#bounces) says where they arrive
 and what to do.
 
+Families' own replies go to the Reply-to address, but look for a few among those
+messages too. See
+[When a Family writes an email](help:phone-calls-and-paper-forms#email).
+
 If something looks wrong, read
 [When something goes wrong](help:when-something-goes-wrong). Print it the day
 before. In short:
@@ -132,7 +136,8 @@ First an Administrator, a few days earlier if possible:
   reminder.
 - Read the "delivery failed" messages
   ([where they arrive](help:when-something-goes-wrong#bounces)), and
-  [report each address](help:sent-mail#bounced) that doesn't exist or is closed.
+  [report each address](help:sent-mail#bounced) that doesn't exist or is closed. Look
+  for Families' own replies there too.
 - Look at [Refused addresses](page:delivery_refusals). No reminder goes to an
   address listed there until it is corrected in ParishSoft or, once its mailbox
   works again, cleared. Before you correct one, see

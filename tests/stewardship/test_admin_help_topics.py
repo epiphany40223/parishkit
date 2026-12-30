@@ -1986,6 +1986,46 @@ def test_the_help_says_when_to_post_a_letter_and_what_it_must_say(every):
     )
 
 
+def test_the_help_says_what_to_do_with_a_familys_reply(every):
+    """#4389: a reply quotes the Family's code and link, can go to both
+    spouses, and often lacks what the form needs."""
+    phone = every["phone-calls-and-paper-forms"]
+    email = section_words(phone, "email")
+    for words in (
+        "look for the sender's address under Contact details",
+        # The number on record can be the former spouse's.
+        "on a number there that is theirs alone",
+        "choose Reply, not Reply all",
+        "delete the quoted invitation",
+        "Never forward it",
+        "count once you type them with Open form",
+        "no longer monitored",
+    ):
+        assert words in email, words
+    getting_in = section_words(phone, "getting-in")
+    assert "If not, the reminders go on: offer to fill in the form" in getting_in
+    household = section_words(phone, "household")
+    # One spouse's "I left" must not end the other's code and mail.
+    left = household[household.index("We left the parish") :]
+    asked = left.index("If one spouse stays, leave the Family as it is")
+    assert asked < left.index("make the Family inactive")
+    # A widow or widower is not asked again. A Family with no Member that counts
+    # leaves the campaign by itself; one with no Head gets letters only.
+    died = household[household.index("My husband died") :]
+    assert "unless they want to take part, stop the reminders too" in died
+    assert "nobody is left in the Family, its campaign mail stops, letters too" in died
+    assert "until then the Family gets only letters" in died
+    # Staff can't open the WorkGroup's topic, so theirs says it as well.
+    later = section_words(every["no-reminders-workgroup"], "add")
+    for words in (household, later):
+        assert 'Timeline says "Reminders skipped"' in words
+    addresses = section_words(every["integrations"], "addresses")
+    assert "Let only people who may see Family codes read either mailbox" in addresses
+    for anchor in ("opening-day", "day-before-reminder"):
+        words = section_words(every["during-the-campaign"], anchor)
+        assert "Families' own replies" in words
+
+
 def test_the_help_says_how_to_type_what_a_refresh_recognises(every):
     """Somebody typing row after row learns there what a refresh compares (#4360)."""
     census = every["census-changes"]
