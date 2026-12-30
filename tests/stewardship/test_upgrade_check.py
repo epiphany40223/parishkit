@@ -6,6 +6,7 @@ command's refusals without a database.
 """
 
 import json
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,7 @@ from parishkit.stewardship.runtime_identities import database_identities
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 
 from .backup_keys import OLD_STORED_KEY, private_key, private_pem, public_pem
+from .rights_only_release import ADDED, REVOKE
 from .test_runtime_topology import configuration_at
 
 
@@ -50,6 +52,19 @@ def test_literals_are_quoted_and_empty_arrays_stay_typed():
     assert upgrade_check.literal("a'b") == "'a''b'"
     assert upgrade_check.text_array([]) == "ARRAY[]::text[]"
     assert upgrade_check.text_array(["x", "y"]) == "ARRAY['x','y']::text[]"
+
+
+def test_the_runbook_takes_back_the_right_that_the_database_test_does():
+    """The runbook's one REVOKE for the operator is the tested one (#4342)."""
+    runbook = (
+        Path(__file__).resolve().parents[2]
+        / "docs/guides/stewardship-deployment-runbook.md"
+    ).read_text()
+    section = runbook.split("\n### When a release added only rights\n")[1]
+    section = section.split("\n### ")[0]
+    assert section.count(' -c "') == 1
+    assert f' -c "{REVOKE}"\n' in section
+    assert f"\n     +{ADDED}\n" in section
 
 
 def test_the_query_names_every_login_and_migration(tmp_path):
