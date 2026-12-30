@@ -641,8 +641,8 @@ but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
 with its label and its message above the sticky navigation. Each problem is reported once: a
 question with its own visible error line (the red outline and message under it)
-gets no second notice. Only a problem with no
-error line of its own, such as a page not yet gone through, gets a note
+gets no second notice, unless Review moved to its page (below). Otherwise only a
+problem with no error line of its own, such as a page not yet gone through, gets a note
 beside the navigation buttons, which also describes the focused control for
 assistive technology. When more answers on the page need the Family than the
 focused one, a screen reader also hears how many ("2 more answers on this page
@@ -680,9 +680,16 @@ checks every page and, if an answer is missing, opens that page and focuses the
 question, so the response cannot be completed until all steps are done.
 Because Review may change pages, its note always names the question and its
 page ("Please check “First name” on the “Alex Sample” page."), then any count
-of more answers, and describes the focused control; under the one-notice rule
-it is visible only when the question has no error line of its own, and otherwise
-is for screen readers only. Browser
+of more answers, for screen readers only, and describes the focused control. All
+of it but the count is seen when the question has no error line of its own. When
+it has one, and Review moved to another page, a Member's name may be off the
+screen, so the note shows whose page it is and no more ("Please check the “Alex
+Sample” page."): a parish's own question may be longer than a phone's screen
+([#4303](https://github.com/epiphany40223/parishkit/issues/4303)). On the page
+that was open already, the one-notice rule keeps such a note for screen readers
+only. Once an answer changes it is gone for everyone; the button row is then as
+low as before, and the page keeps what height it needs for the answers to stay
+where they are. Browser
 Back/Forward move between pages. Every page shows the
 Family's name (for example "The Squyres Family") so the Family can confirm the
 right household is open, in one quiet context line with the step ("The
@@ -1412,8 +1419,8 @@ and Next and Review stop on it, so it is never silently left out: the line
 then says what to do, with the error look ("Choose “*name* has passed away”
 to confirm, or choose Lives in this household."), and the button takes focus.
 The line is that stop's one visible notice
-([#295](https://github.com/epiphany40223/parishkit/issues/295)); Review's
-note naming the question and its page is for screen readers.
+([#295](https://github.com/epiphany40223/parishkit/issues/295)), beside Review's
+note where it [moved to this page](#form-state-and-navigation).
 
 Beside the card, the line and button sit in room reserved for every wording
 the line can show, the stop's included, so showing, changing or dropping
@@ -1541,7 +1548,8 @@ Ministries being stopped and joined. The
 the heading and these facts, and while it is checked the rest of the card is
 hidden. The card asks "Are these ministries right?", answered **All
 correct** or **Change details**, the census card's labels word for word.
-Change details shows the Ministry choices, headed "Ministry choices",
+Change details shows the Ministry choices, headed "Ministry choices for
+Benedict" ([whose they are](#whose-ministries-they-are)),
 directly after the card; until then they are hidden.
 All correct hides them again and keeps every choice made, and the card
 then lists those choices. As on the census card, one of the two answers is
@@ -1596,7 +1604,7 @@ declined. Existing memberships are excluded from join choices.
 "Join more ministries" ("Join a ministry" for a Member in none), on every
 device, expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
-"Joining:", one per line, while it is collapsed. The search ignores capitals
+"Joining for Benedict:", one per line, while it is collapsed. The search ignores capitals
 and accents, takes a curly apostrophe for a straight one, and finds a Ministry
 by its name or by the words the page shows for it, which a browser may have
 [translated](../ui-conventions/spec.md#language-and-localization). While the
@@ -1613,6 +1621,28 @@ continues in among their unchanged details
 
 A repeat submission uses the latest effective requested state; removing an
 unresolved choice cancels/supersedes its workflow while retaining history.
+
+### Whose Ministries they are
+
+With its list open, a Member's page is many screens long on a phone, so the
+choices themselves say whose they are
+([#4303](https://github.com/epiphany40223/parishkit/issues/4303)): in their
+heading, above the chosen Ministries ("Joining for Benedict:") and, for as long
+as a Ministry in the list is ticked, under its name ("for Benedict"). The last
+stands in the empty space between two rows, so a tick moves nothing
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+- **The name** is the first name, as it is typed above, or "this person"
+  without one. When another person on the form has the same first name, the last
+  name follows it, or what
+  [tells the two apart](#existing-member-census) ("Alex Jr. (born 1990)"). A
+  form without the census has only the whole name.
+- **Its room** never depends on it. The name stays on one line and ends in an
+  ellipsis where it is too long, so typing it moves nothing.
+- **A screen reader** hears each change of the chosen Ministries once ("Joining
+  for Benedict: Greeters, Lectors"), in an unseen polite status that empties
+  five seconds later, and nothing while a name is typed. The words under a
+  ticked Ministry are for the eye only.
 
 ### Continue or Stop rows
 
@@ -1903,9 +1933,12 @@ stand in their page's section, or in one of their own. Each is a panel with, in 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
    ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). It puts the
-   focus on the section or field it is named for; Family information, whose
-   section has no name of its own, opens at its page's heading, as Next opens it
-   ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). Where
+   focus on the section or field it is named for. Family information, whose
+   section has no name of its own
+   ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)), and a
+   Member, whose name stands only at the top of their page
+   ([#4303](https://github.com/epiphany40223/parishkit/issues/4303)), open at
+   the page's heading instead, as Next opens them. Where
    the name's longest word does not fit beside it, as with larger text on a
    phone, Edit goes under the name, still at the row's end, so a word breaks
    only where it is wider than the card

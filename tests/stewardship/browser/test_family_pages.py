@@ -477,14 +477,14 @@ def test_step_bar_names_each_step_and_never_jumps_ahead(page, component_origin):
     assert step_text(page) == f"Step {total - 1} of {total}: {titles[-1]}"
     first.click()
     # A missing required answer (the annual pledge) takes the Family to it;
-    # its own error line explains it, so the note naming the question and
-    # page is for screen readers only (#295).
+    # its own error line explains it, and the note names the question and the
+    # page that Review moved to (#4303).
     review_segment.click()
     assert step_text(page).endswith(": Financial stewardship")
     expect(page.get_by_label("Annual pledge in dollars")).to_be_focused()
     error = page.locator("#financial-annual-hint")
     expect(error).to_have_text("Enter an annual pledge.")
-    assert unseen(note)
+    assert not unseen(note)
     expect(
         page.get_by_label("Annual pledge in dollars")
     ).to_have_accessible_description(
@@ -877,12 +877,12 @@ def test_blocked_review_opens_a_question_on_another_page(page, component_origin)
     page.locator('[data-step-link="intro"]').click()
     page.locator("[data-step-review]").click()
     expect(page.locator(f'[data-page="{key}"]')).to_be_visible()
-    # The focused name shows its own error line, so sighted Families see no
-    # second note; a screen reader still hears which page Review opened.
+    # The focused name shows its own error line, and the note says which page
+    # Review opened (#4303), as a screen reader hears.
     focused = page.locator(":focus")
     expect(focused).to_have_id(re.compile(r"-first_name$"))
     expect(page.locator(f"#{focused.get_attribute('id')}-inline-error")).to_be_visible()
-    assert unseen(page.locator("[data-nav-error]"))
+    assert not unseen(page.locator("[data-nav-error]"))
     title = page.locator(f'[data-page="{key}"] h1').inner_text()
     expect(focused).to_have_accessible_description(
         re.compile(f"“First name” on the “{re.escape(title)}” page")

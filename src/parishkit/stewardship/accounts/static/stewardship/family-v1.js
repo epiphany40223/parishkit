@@ -215,7 +215,8 @@
   // address or a phone number (#4207). A browser that translates the page leaves
   // it as it is: "Rose" or "Bell Street" in other words would look like a mistake
   // of the form's. Ministry names are left out, since their meaning helps the
-  // Family choose, and so are sentences with a name in them.
+  // Family choose, and so are sentences with a name in them, except where the name
+  // is a part of its own (forWhom, #4303).
   const AS_WRITTEN = {translate: "no"};
   function asWritten(element, named) {
     // Set or clear that mark, for words that are a name only once one is given.
@@ -1791,6 +1792,32 @@
   function firstName(member, unnamed = "this person") {
     return String(memberValues(member).first_name || "").trim() || unnamed;
   }
+  function forWhom(member, parent) {
+    // "for Benedict" (#4303), on one line whose name alone is cut where it is
+    // too long. It follows the name as it is typed (nameWhom). Returns it.
+    const words = node("span", "for ", parent, {class: "for-whom", "data-for": member.id});
+    node("span", null, words);
+    node("span", null, words);
+    nameWhom(member)(words);
+    return words;
+  }
+  function nameWhom(member) {
+    // What writes the Member's name into forWhom()'s words. The first name
+    // alone, unless another person on the form has it too: then with what the
+    // page's heading tells them apart by (#4180), or else with the last name.
+    const first = firstName(member, ""), plain = first.toLowerCase(), addition = nameAddition(member);
+    const last = (memberValues(member).last_name || "").trim();
+    const shared = !addition && last &&
+      allMembers().filter((other) => firstName(other, "").toLowerCase() === plain).length > 1;
+    const name = first ? first + (shared ? " " + last : "") : member.display_name;
+    return (words) => {
+      // Found by their tag, since a browser that translates adds elements (#4207).
+      const [whose, apart] = words.querySelectorAll(":scope > span");
+      whose.textContent = name || "this person";
+      asWritten(whose, name);
+      apart.textContent = first && addition;
+    };
+  }
   function cannotParticipate(member) {
     // The "cannot participate" answer (#3090), on its box,
     // about this one person by first name. A form without census has only
@@ -1985,6 +2012,9 @@
       if (["first_name", "last_name", ...(member.told_apart || [])].includes(definition.name)) {
         retitle("member-" + member.id, memberName(member, index), nameAddition(member), hasName(member));
         renames.get(member.id)?.();
+        // Everyone's, since two people may now have one first name, or no longer.
+        allMembers().forEach((one) =>
+          root.querySelectorAll('[data-for="' + one.id + '"]').forEach(nameWhom(one)));
       }
       const about = document.getElementById("member-" + member.id + "-about-heading");
       if (definition.name === "first_name" && about) about.textContent = aboutTitle(member);
@@ -2228,7 +2258,9 @@
     // Member, whose box opens the panel.
     if (card && cannotServe(member)) return;
     const panel = node("section", null, card ? card.details : parent, {class: "panel ministry-panel"});
-    node("h2", card ? "Ministry choices" : "Ministry participation", panel);
+    // Behind a card the panel may be screens away from the name (#4303).
+    if (card) forWhom(member, node("h2", "Ministry choices ", panel, {class: "names-whom"}));
+    else node("h2", "Ministry participation", panel);
     if (!card && limitationEditor(member, panel)) return;
     const choices = ministryChoices(member), current = ministryCurrent(member);
     const choicesBox = node("div", null, panel, {class: "ministry-choices"});
@@ -2271,12 +2303,22 @@
     icon("plus", summary);
     summary.append(current.size ? "Join more ministries" : JOIN);
     let render = null;
-    const joining = node("div", null, panel, {class: "changed ministry-joining", "aria-live": "polite"});
-    const showJoining = () => {
+    // The list itself is no live region: its name follows each letter typed
+    // above. A change of the choices is said in a status of its own.
+    const sayJoining = unseenStatus(panel);
+    const joining = node("div", null, panel, {class: "changed ministry-joining"});
+    const showJoining = (changed) => {
       const names = ministryNames(choices.join);
       joining.replaceChildren();
-      if (names.length) nameList("Joining:", names, joining);
       joining.hidden = !names.length;
+      if (names.length) {
+        forWhom(member, node("p", "Joining ", joining, {class: "names-whom"})).append(":");
+        const list = node("ul", null, joining);
+        names.forEach((name) => node("li", name, list));
+      }
+      // As shown, since a browser may have translated the words (#4207).
+      if (changed) sayJoining(names.length ? () => [...joining.querySelectorAll("p, li")].map(
+        (line) => line.textContent).join(", ").replace(":,", ":") : null, ANNOUNCE_DELAY);
     };
     const populate = () => {
       if (render) return;
@@ -2289,8 +2331,15 @@
         const label = node("label", null, list);
         const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + id});
         label.append(" " + name);
-        input.addEventListener("change", () => { toggle("join", id, input.checked); showJoining(); });
-        return {id, name, label, input};
+        // The list is screens long, so a ticked row says for whom it is, in the
+        // space between it and the next: nothing moves (UI-R-011). Outside the
+        // label, so that neither the search nor the box's name takes it in,
+        // and unspoken, since the status says it.
+        const tag = forWhom(member, list);
+        tag.setAttribute("aria-hidden", "true");
+        input.addEventListener("change", () => {
+          toggle("join", id, input.checked); tag.hidden = !input.checked; showJoining(true); });
+        return {id, name, label, input, tag};
       });
       const none = node("p", "No matching ministries.", list);
       // Words as the search compares them: without capitals or accents, and with
@@ -2303,9 +2352,10 @@
         // Family searches in the language they see (#4207). A translation can
         // arrive at any time, so the words shown are read at each search.
         const query = plain(search.value).trim();
-        rows.forEach(({id, name, label, input}) => {
+        rows.forEach(({id, name, label, input, tag}) => {
           input.checked = choices.join.includes(id);
           label.hidden = ![name, label.textContent].some((words) => plain(words).includes(query));
+          tag.hidden = label.hidden || !input.checked;
         });
         none.hidden = rows.some(({label}) => !label.hidden);
       };
@@ -2336,18 +2386,12 @@
         if (value === "ok") setAside.set(key, choices.join); else setAside.delete(key);
         choices.join = kept;
         render?.();
-        showJoining();
+        showJoining(true);
       }
       if (value === "edit") { details.open = true; populate(); }
     }
     // A join already asked for is shown, never left behind an unanswered card.
     card?.settle({insist: true, open: !current.size && choices.join.length > 0});
-  }
-  function nameList(heading, names, parent) {
-    // One ministry per line: a heading, then a bulleted list.
-    node("p", heading, parent);
-    const list = node("ul", null, parent);
-    names.forEach((name) => node("li", name, list));
   }
   function ministryReview(member, joining, parent) {
     // A person's Ministries that this response leaves alone, among their
@@ -3117,17 +3161,19 @@
       if (shown) { asWritten(shown, named); shown.textContent = ": " + title; }
     }
   }
-  function navNote(text, target = null, quiet = false) {
+  function navNote(text, target = null, quiet = false, passing = quiet) {
     // Why Next or Review did not advance, shown right beside those buttons
     // (the sticky bar on phones). A live alert is often dropped while focus
     // moves, so the note also describes the element receiving focus; an
     // empty text hides it and removes that description. A quiet note is for
     // assistive technology only: sighted Families already see the field's
-    // own error line.
+    // own error line. ``text`` may be an element that holds the words. A
+    // ``passing`` note is true only until an answer changes.
     const note = actions.querySelector("[data-nav-error]");
     if (!note) return;
-    note.textContent = text;
+    note.replaceChildren(text);
     note.hidden = !text;
+    note.toggleAttribute("data-passing", passing);
     note.classList.toggle("visually-hidden", Boolean(text && quiet));
     root.querySelectorAll('[aria-describedby~="' + note.id + '"]').forEach((element) => undescribe(element, note.id));
     if (text && target) describe(target, [...described(target), note.id]);
@@ -3188,6 +3234,10 @@
     // too: Safari scrolls only as far as the field's own edge, which left the
     // label above the screen (#4199).
     if (!target) return;
+    // A note just shown makes the bar taller, and family-session-v1.js
+    // measures it only after this (#4303).
+    const page = document.documentElement, room = parseFloat(getComputedStyle(page).scrollPaddingBottom);
+    page.style.scrollPaddingBottom = Math.max(actions.parentElement.offsetHeight, room) + "px";
     target.focus();
     const label = target.closest(".choice-group")?.querySelector("legend") || target.labels?.[0];
     (target.closest(WHOLE_QUESTION) || errorLineOf(target))?.scrollIntoView({block: "nearest"});
@@ -3369,9 +3419,15 @@
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // What screen readers alone are told of a stop (a quiet note) is true only
     // until an answer changes: the error it names, or the count, may be fixed
-    // (#3097). It is unseen, so nothing moves as it goes.
+    // (#3097). So is Review's note of a stop on another page, which is seen
+    // (#4303). At the page's end the lower bar would then pull the answers down
+    // under the finger, so the form keeps the height that holds them there.
+    // A name typed into that page never outlives the note, which goes first.
     editor.addEventListener("input", () => {
-      if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
+      if (!nav.querySelector("[data-passing]")) return;
+      root.style.minHeight = root.offsetHeight + innerHeight + "px";
+      navNote("");
+      fitHeight();
     });
     // An extension or a script may fill a field and send only "change" (#4207).
     // The fields keep their value on "input", so one is sent first, unless one
@@ -3447,16 +3503,26 @@
       } else {
         const invalid = editor.querySelector("input:invalid, select:invalid, textarea:invalid");
         const target = invalid && stopTarget(invalid);
+        const from = currentPage;
         showPage(pageOf(invalid), {focus: false});
         reveal(target);
         // Review may have moved to another page, so the note always names
         // the question and its page. Checked after showPage, so the invalid
-        // control's own error line is on screen: then the note is quiet (for
-        // screen readers only), so sighted Families see one notice.
+        // control's own error line is on screen: then on the same page the
+        // note is quiet (for screen readers only), so sighted Families see one
+        // notice. On another page they see whose page it is, since a Member's
+        // name is out of sight there (#4303): "Please check the “Clare Bell”
+        // page." The question, which may be longer than a phone's screen, is on
+        // the page with its error, and so is every other one that is counted.
         if (invalid) {
-          const page = pages.find((entry) => entry.key === currentPage);
-          navNote("Please check " + questionName(invalid) + " on the “" + page.title + "” page." +
-            alsoToFix(page.element), target, inlineError(target));
+          const page = pages.find((entry) => entry.key === currentPage), own = inlineError(target);
+          const words = node("span", "Please check ");
+          node("span", questionName(invalid) + " on ", words, own ? {class: "visually-hidden"} : {});
+          words.append("the “");
+          node("span", page.title, words, page.named ? AS_WRITTEN : {});
+          words.append("” page.");
+          node("span", alsoToFix(page.element), words, {class: "visually-hidden"});
+          navNote(words, target, own && from === currentPage, own);
         }
         focusStop(target);
       }
@@ -3525,12 +3591,12 @@
     asWritten(node("span", " " + label, button, {class: "visually-hidden"}), named);
     button.addEventListener("click", () => {
       if (busy || finished) return;
-      // Family information's section has no name to hear, so its page opens as
-      // Next opens it, with focus on its heading (#4229).
-      if (target === "household-section") {
-        currentPage = HOUSEHOLD;
-        edit();
-      } else edit(target);
+      // Family information's section has no name to hear (#4229), and a
+      // Member's lies below the name, which alone says whose page this is
+      // (#4303). So these pages open as Next opens them, at their heading.
+      const key = target === "household-section" ? HOUSEHOLD : target.replace(/^member-section-/, "member-");
+      if (key !== target) currentPage = key;
+      edit(key === target ? target : null);
       pushPage({familyPage: currentPage}, "");
     });
   }
