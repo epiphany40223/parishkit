@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
 from django.urls import reverse
 from openpyxl import load_workbook
 
@@ -34,11 +34,12 @@ from parishkit.stewardship.reports.limitations import (
     FAMILY_HEADINGS,
     MEMBER_HEADINGS,
 )
+from parishkit.stewardship.responses.models import CensusAddition
 from parishkit.stewardship.web.review_worklist import LATE
 
 from ..spreadsheet_rows import assert_same_rows
 from ..test_financial_answers import CHECK, OPTIONS
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, close_campaign
 from .response_builders import (
     activate_response_service,
@@ -251,8 +252,10 @@ def test_limitations(browser):
 def test_late_answers(browser):
     """Each file says Late of the answers that its page marks Late, and of no
     other (#4329): one Family's, which Staff enter once more after the close.
-    ``file_rows`` checks that the XLSX's Submitted cells stay dates. Additional
-    information's file is made by the worker's own login, twice alike."""
+    ``file_rows`` checks that the XLSX's Submitted cells stay dates. A change
+    that the parish added after the close is no answer: neither marks it
+    (#4343). Additional information's file is made by the worker's own login,
+    twice alike."""
     campaign = Campaign.objects.select_related("active_configuration").get()
     late = f"{LATE}."
     lists = (
@@ -297,6 +300,13 @@ def test_late_answers(browser):
     assert not any(any(marks) for marks in read().values())
     close_campaign(campaign, uuid4())
     ends_at = campaign.active_configuration.ends_at
+    # SQL dates an addition by the real clock, which the test's doesn't move.
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            f"UPDATE {CensusAddition._meta.db_table} SET created_at=%s",
+            [ends_at + timedelta(days=1)],
+        )
+        assert cursor.rowcount == 1
     with campaign_clock(ends_at + timedelta(days=3)):
         family = FamilyCampaign.objects.get(campaign=campaign, family_duid=5)
         _, secret = open_form(browser, family.pk)
@@ -316,6 +326,11 @@ def test_late_answers(browser):
             respond(staff, form, answers)
         for route, marks in read().items():
             assert any(marks) and not all(marks), route
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            shown, _ = page_rows(browser, "admin:census_changes", {})
+        # ``read`` found the file to say the same as this row.
+        (added,) = [row for row in shown if "Widowed" in row]
+        assert str(LATE) not in added
 
         fields = InformationQuery().form_values() | {
             "format": "xlsx",

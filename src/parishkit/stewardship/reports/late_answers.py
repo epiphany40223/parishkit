@@ -5,7 +5,8 @@ Staff's Open form can submit then. The page's chip compares each row with the
 end that the Admin chrome read (``components/review-worklist.html``). A file
 has no chrome, so it reads the end once here, for all its rows, and says the
 page's words (``review_worklist.LATE``) in the row's Stage: a word beside the
-Submitted time would make a spreadsheet's date text.
+Submitted time would make a spreadsheet's date text. A census change that the
+parish added (``added``) answers nothing, so neither says it (#4343).
 """
 
 from parishkit.stewardship.campaigns.models import Campaign
@@ -25,4 +26,4 @@ def mark_late(campaign_id, rows):
         "active_configuration__ends_at", flat=True
     ).get(pk=campaign_id)
     for row in rows:
-        row["late"] = is_late(row["submitted_at"], ends_at)
+        row["late"] = not row.get("added") and is_late(row["submitted_at"], ends_at)

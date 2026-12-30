@@ -77,6 +77,8 @@ details and the notes on each request's own page, so keep it private.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
    day before it. The XLSX and the PDF give the period's first and last day.
+   A campaign that doesn't ask for pledges has no such period: date both on the
+   day you enter them.
 
    In a downloaded file, go by “Ministry to enter”: after an Edit, “Ministry” is
    still the one the Family chose. Where it is blank, there is nothing to type,
@@ -91,10 +93,10 @@ A join needs a role that [counts as active](help:campaign-settings#active-roles)
 so change the role of a Member whom ParishSoft already lists with one that
 doesn't. A leave is done once the Member has no such role there.
 
-Refreshes check the roster as of the commitment period's first day, or as of
-their own date once the period is under way. From then on, date a join or a
-leave on or before the day you enter it: a later date isn't confirmed until that
-day.
+Refreshes check the roster as of the commitment period's first day. Once the
+period is under way, or without one, they check it as of their own date. Then
+date a join or a leave on or before the day you enter it: a later date isn't
+confirmed until that day.
 
 If a [ParishSoft refresh](help:glossary#parishsoft-refresh) already shows a
 requested change, the request keeps its stage, and its row says ParishSoft
@@ -162,7 +164,7 @@ include it, for example a page opened before the request was made on another
 device.
 
 To enter by hand and Entered by hand also list requests for Members no longer
-in ParishSoft. These offer only Entered by hand.
+in ParishSoft. These offer only **Entered**.
 
 A Family can change its mind, so one Member can have two requests about the same
 Ministry. Each waits until you decide it or the Family withdraws it. Ignore the
@@ -229,7 +231,7 @@ enter by hand and Entered by hand: nobody can decide them. Nothing is deleted.
 If ParishSoft lists the Member again, the request comes back as it was.
 
 To see them, set **Members** to No longer in ParishSoft. An accepted one still
-offers **Entered by hand**; the others offer no actions.
+offers **Entered**; the others offer no actions.
 
 ## What the Family sees {#family roles=administrator,staff}
 

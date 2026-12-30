@@ -301,7 +301,7 @@ def test_the_bulk_mark_speaks_of_one_row_or_of_several(page, component_origin):
     has_text(
         body,
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark.",
+        "choose Entered again to undo the mark.",
     )
     dialog.get_by_role("button", name="Cancel").click()
     hidden(dialog)
@@ -312,7 +312,7 @@ def test_the_bulk_mark_speaks_of_one_row_or_of_several(page, component_origin):
     has_text(
         body,
         "Record that you typed them into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again on a row to undo its mark. "
+        "choose Entered again on a row to undo its mark. "
         "If someone else changed one of them first, nothing is recorded.",
     )
 

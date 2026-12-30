@@ -352,7 +352,7 @@ def test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows():
     cells = [str(sheet.cell(index, 7).value) for index in range(HEAD + 1, HEAD + 6)]
     assert all(len(cell) <= 32_767 for cell in cells)
     # No row is tall enough for them, so each begins with the line that says so.
-    note = LONG_TEXT.format("PDF") + "\n"
+    note = LONG_TEXT.format("PDF or the CSV") + "\n"
     assert all(cell.startswith(note) for cell in cells)
     cells = [cell.removeprefix(note) for cell in cells]
     assert "; ".join(cell.removeprefix("(continued) ") for cell in cells) == expected

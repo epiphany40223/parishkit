@@ -1784,14 +1784,15 @@ def test_help_prepares_a_parish_whose_memberships_end_on_one_day(every):
     # How to clear a membership ended on purpose, and what can't be cleared.
     gone = section_words(every["memberships-to-renew"], "gone")
     assert "If you ended it on purpose, choose Add on Ministry requests" in gone
-    assert "mark it Entered by hand. The row goes away" in gone
+    assert "choose Entered on its row. The membership's row here goes away" in gone
     rows = section_words(every["finish-the-campaign"], "rows")
     assert "ended one on purpose, add a leave for it" in rows
     leave = section_words(every["memberships-to-renew"], "leave")
     assert "can't add a leave for a Ministry that was removed" in leave
-    assert "give a join the new end date" in section_words(
-        every["ministry-requests"], "enter"
-    )
+    enter = section_words(every["ministry-requests"], "enter")
+    assert "give a join the new end date" in enter
+    # Without Financial stewardship there is no period, nor its line (#4343).
+    assert "A campaign that doesn't ask for pledges has no such period" in enter
     for slug in ("during-the-campaign", "for-staff"):
         words = section_words(every[slug], "leaders")
         assert "If your parish names no Ministry leaders" in words
