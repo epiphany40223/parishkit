@@ -271,6 +271,16 @@ def found_by(actor, *words):
         "privacy",
         "Why do you have my data?",
         "somebody else filled in our form",
+        "neighbor",
+        "wrong address",
+        "confirmation",
+        "what did I answer",
+        "delete what I wrote",
+        "illness",
+        "wrong Ministry",
+        "take us out",
+        "pledge by phone",
+        "former husband",
     ],
 )
 def test_a_callers_own_words_find_the_phone_topic(actor, typed):

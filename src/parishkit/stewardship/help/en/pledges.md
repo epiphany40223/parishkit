@@ -28,9 +28,9 @@ Times are in your computer's time zone.
 3. If the Family made a mistake, choose **Edit**. Correct the amount, the
    frequency or the [share methods](help:glossary#share-method).
 
-**Ignore** leaves the Family's pledge in every total. To take out a duplicate,
-**Edit** it to $0 instead, then choose **Entered**: there is nothing to
-type.
+**Ignore** leaves the Family's pledge in every total. To take out a duplicate, or
+one that another household sent by mistake, **Edit** it to $0 instead, then choose
+**Entered**: there is nothing to type.
 
 The Family's answer stays beside your value.
 [Using the review lists](help:review-lists) has notes, deciding several and
@@ -84,6 +84,8 @@ The pledge goes back to **To review** with the new answer. Your earlier
 decision stays on record, but no longer counts. A Family that sends the same
 pledge again keeps your decision.
 
+If the old pledge is in ParishSoft already, correct that one: don't add a second.
+
 A page that is already open doesn't show the new answer. Reload it before you
 start typing pledges into ParishSoft.
 
@@ -95,7 +97,8 @@ otherwise the Family's own answer. Edit a Family's answer only to make it
 consistent (for example “St.” for “Street”) or to make a correction the Family
 asked for.
 
-Taking out a duplicate pledge, as above, is the one other reason to edit.
+Taking out a pledge, as above, is the one other reason to edit. The Family then
+sees $0.
 
 ## When a Family can't contribute {#cannot}
 
