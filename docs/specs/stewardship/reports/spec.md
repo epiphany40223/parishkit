@@ -3020,7 +3020,10 @@ Families first while somebody waits on the phone. Marks alone find nothing. The
 search text stays out of addresses, logs and the audit. The review lists, Sent
 mail and the Financial stewardship, Additional information and Ministry pages
 keep their own plain search of a name or DUID: they narrow a list, and the way
-to a caller's Family is Find a Family.
+to a caller's Family is Find a Family. The search of Census changes also takes a
+curly apostrophe for a straight one, in the name and in what is typed (#4395); the
+other lists compare the two exactly, since they search in the database (Additional
+information's older Testing requests too, to keep one rule).
 
 ### Response filters
 

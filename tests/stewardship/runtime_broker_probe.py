@@ -5,6 +5,7 @@ port over stdin. Domain dispatch is deliberately replaced by one exact UUID
 assertion; separate PostgreSQL tests exercise actual authorization and claims.
 """
 
+import faulthandler
 import json
 import os
 import signal
@@ -22,6 +23,9 @@ class SyntheticLease:
 
 def main():
     """Run a real worker to completion or deliver SIGTERM after real queue startup."""
+    # The parent test ends a hung worker after 60 s and prints its stderr. The
+    # worker logs nothing of use there, so say where each thread stands first.
+    faulthandler.dump_traceback_later(50)
     import django
 
     os.environ["DJANGO_SETTINGS_MODULE"] = "parishkit.stewardship.settings.test"

@@ -159,13 +159,14 @@ Before you print, correct these in the file:
    longer in it, and correct changed addresses.
 5. Keep the file in a safe place: this site doesn't record who got a letter.
 
-After the campaign starts, new Families need a letter, and those whose email was
+After the campaign starts, new Families need a first letter, and those whose email was
 refused, or came back and was reported. Download the file again, with **Response** set
 to Not submitted, and compare its ParishSoft DUID column with the file you kept. Write
 to each Family that is only in the new file, and add it to yours.
 
-See also [A letter came back](help:phone-calls-and-paper-forms#getting-in) and
-[The day before a reminder](help:during-the-campaign#day-before-reminder).
+For a reminder by post, to Families that had a letter and haven't submitted, see
+[The day before a reminder](help:during-the-campaign#day-before-reminder). See also
+[A letter came back](help:phone-calls-and-paper-forms#getting-in).
 
 ## List the Families behind a count {#response}
 

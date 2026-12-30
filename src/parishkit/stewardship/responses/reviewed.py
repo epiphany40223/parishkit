@@ -694,6 +694,12 @@ STRAIGHT = str.maketrans(
 )
 
 
+def searched(text):
+    """``text`` as a list's search compares it: in one case, and with the two curly
+    apostrophes straight, since they look alike (#4395). None is an empty text."""
+    return (text or "").casefold().translate(STRAIGHT)
+
+
 def _typed(text, *held):
     """``text`` in single spaces and with straight apostrophes (#4391).
 

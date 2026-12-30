@@ -728,6 +728,22 @@ def test_filters_narrow_the_rows():
     assert ids(select(rows(), CensusQuery(search="nobody"), administrator=True)) == []
 
 
+@pytest.mark.parametrize("name", ["family_name", "who"])
+@pytest.mark.parametrize("stored", ["O'Brien, Pat", "O’Brien, Pat", "O‘Brien, Pat"])
+@pytest.mark.parametrize("typed", ["o'brien", "O’Brien", "O‘BRIEN"])
+def test_the_search_takes_every_apostrophe_for_the_same(name, stored, typed):
+    """A name is found however it and the search have the sign (#4395), and the
+    Stage's count is of the same rows."""
+    given = [
+        shape(row(id="other")) | {"family_name": None, "who": "Obrien, Sam"},
+        shape(row(id="found")) | {name: stored},
+    ]
+    query = CensusQuery(stage="all", search=typed)
+    result = select(given, query, administrator=False)
+    assert ids(result) == ["found"]
+    assert sum(result["stage_counts"].values()) == 1
+
+
 def test_stage_counts_count_what_each_stage_choice_lists():
     """Each Stage choice's count is the rows choosing it lists (#2331).
 

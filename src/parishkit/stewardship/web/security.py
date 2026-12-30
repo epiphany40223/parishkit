@@ -117,7 +117,9 @@ def private_response(message, *, status=200):
 
 # Denial kinds select only the fixed message category, never a reason within
 # it. "code" and "link" are the Family portal's generic credential failures;
-# "unavailable" is a limiter/configuration outage, or a Family rate limit;
+# "unavailable" is a limiter/configuration outage, or a Family rate limit
+# ("code" is also the 429 of a refused code that itself reached a limit,
+# #4305);
 # "unchecked" is such an outage met by a Family code or link, which was
 # therefore not checked, right or wrong (#4293);
 # "busy_link" is the one Family rate limit that ends within seconds, the
@@ -199,6 +201,8 @@ def login_denial(
     is unbranded, and teal, whatever the parish's palette (#3012). So is a
     Family's rate limit (429): many Families behind one address can meet it
     right after a mailing, and the page that sheds that load reads nothing.
+    A typed code's 429 reads only the parish's text ("code") or phone number
+    ("wrong_codes"), never the palette or the header.
 
     ``admin_return`` is for Open form's hand-off (``/family/assisted``),
     which only Staff ever post (#3114): its Family page then offers

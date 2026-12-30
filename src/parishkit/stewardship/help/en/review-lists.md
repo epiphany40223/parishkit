@@ -33,7 +33,8 @@ Every review list works this way, such as
 2. Set the other filters, if you need them.
 3. Choose **Apply filters**. **Clear filters** brings back the usual list.
 
-If a search finds nothing, try one name only, such as the surname.
+If a search finds nothing, try one name only, such as the surname, or only the part
+after an apostrophe: Brien for O'Brien.
 
 ## Decide one item {#decide}
 

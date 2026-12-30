@@ -73,6 +73,7 @@ from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
 )
+from parishkit.stewardship.responses.reviewed import searched
 from parishkit.stewardship.responses.taken_back import NO_REPORT, says_no_report
 from parishkit.stewardship.source.household import entity_order
 from parishkit.stewardship.source.source_status import (
@@ -1566,7 +1567,7 @@ def select(rows, query, *, administrator):
     (route, kind and search) keep, for the Stage filter's choices, as every
     review worklist counts them (#2331).
     """
-    needle = query.search.casefold()
+    needle = searched(query.search)
 
     def matches(row):
         """Whether every filter but the Stage (and status) keeps ``row``."""
@@ -1575,8 +1576,8 @@ def select(rows, query, *, administrator):
             and (query.kind == "any" or query.kind == row["kind"])
             and (
                 not needle
-                or needle in (row["family_name"] or "").casefold()
-                or needle in row["who"].casefold()
+                or needle in searched(row["family_name"])
+                or needle in searched(row["who"])
                 or needle in str(row["family_duid"])
             )
         )
