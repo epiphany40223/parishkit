@@ -397,7 +397,7 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
     title explains the codes that stand for an emoji or another character the
     font lacks, only in a file that has one.
     """
-    from .information_rendering import FORMAT_NOTE
+    from .information_rendering import FORMAT_NOTE, FixedText
     from .pdf_design import (
         FORMAT_LABEL,
         PdfFrame,
@@ -426,7 +426,7 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
         details=(
             count,
             filters,
-            *((f"{FORMAT_LABEL}: {FORMAT_NOTE}",) if coded else ()),
+            *((FixedText(f"{FORMAT_LABEL}: {FORMAT_NOTE}"),) if coded else ()),
         ),
         notice=PRIVACY,
         note=testing_files.note(testing),
