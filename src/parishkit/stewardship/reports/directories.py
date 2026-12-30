@@ -829,14 +829,14 @@ def find_families(campaign_id, query):
 
     Runs the installed directory selection itself, so the header's Find a
     Family box matches exactly what the directory page's search matches
-    (#664, #4045; the rule is in frozen migration 0286). Only the search
+    (#664, #4045, #4379; the rule is in frozen migration 0303). Only the search
     filter is set. The box lists first a Family whose envelope number or DUID
-    is exactly the search text (#712; see ``_exact_rows``), then the Families
-    whose shown name has the most of the typed words, and equal ones by name
-    (``LIKELY``, #4045). Unlike ``directory_page`` it decrypts no Family code
-    and reads no head emails: a match shows only its name, street, DUID and
-    envelope number. The caller holds the campaign read guard, as for the
-    directory page.
+    is exactly the search text (#712; see ``_exact_rows``), then those that
+    match the most typed words, a first, last or nickname before a middle or
+    maiden name, and equal ones by name (``LIKELY``). Unlike ``directory_page``
+    it decrypts no Family code and reads no head emails: a match shows only its
+    name, street, DUID and envelope number. The caller holds the campaign read
+    guard, as for the directory page.
 
     Returns ``{"rows", "total"}``; each row has ``family_id`` (None for a Family
     without a campaign record), ``display_name``, ``street`` ("" without one),

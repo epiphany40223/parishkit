@@ -31,6 +31,7 @@ from .test_policy_postgresql import user
 pytestmark = pytest.mark.django_db(transaction=True)
 
 REPORT = "stewardship_directory_report_v2"
+READER = "stewardship_family_search_v1"
 FROZEN = (
     Path(migrations_path[0]).parents[1]
     / "schema/migrations/0286_family_search_words.sql"
@@ -77,10 +78,10 @@ def load(harness, data):
     promote(snapshot, claim, harness.campaign, harness.rings)
 
 
-def found(cursor, campaign, text, function=REPORT):
-    """The DUIDs of every Family that ``function`` finds for ``text``."""
+def listed(cursor, campaign, text, function, sort):
+    """The DUIDs of the Families that ``function`` finds for ``text``, in order."""
     parameters = {
-        "filters": FILTERS | {"search": text},
+        "filters": FILTERS | {"search": text, "sort": sort},
         "postal": False,
         "exact": False,
         "family_id": None,
@@ -88,7 +89,17 @@ def found(cursor, campaign, text, function=REPORT):
     cursor.execute(
         f"SELECT {function}(%s,%s::jsonb)::text", [campaign.pk, json.dumps(parameters)]
     )
-    return {row["family_duid"] for row in json.loads(cursor.fetchone()[0])["rows"]}
+    return [row["family_duid"] for row in json.loads(cursor.fetchone()[0])["rows"]]
+
+
+def found(cursor, campaign, text, function=REPORT):
+    """The DUIDs of every Family that ``function`` finds for ``text``."""
+    return set(listed(cursor, campaign, text, function, "duid"))
+
+
+def likely(cursor, campaign, text, function=REPORT):
+    """The same in Find a Family's order, the likely Family first."""
+    return listed(cursor, campaign, text, function, "likely")
 
 
 def earlier(cursor):
@@ -96,6 +107,19 @@ def earlier(cursor):
     assert connection.in_atomic_block, "the caller rolls this back"
     name = f"{REPORT}_before"
     cursor.execute(definition_before("0286", REPORT).replace(REPORT, name))
+    return name
+
+
+def before_0303(cursor):
+    """Install the selection and its reader as they were before 0303 (#4379) beside
+    today's; the selection's name. The caller rolls this back, or drops the two."""
+    name = f"{REPORT}_before_0303"
+    for function in (READER, REPORT):
+        cursor.execute(
+            definition_before("0303", function)
+            .replace(READER, f"{READER}_before_0303")
+            .replace(REPORT, name)
+        )
     return name
 
 
@@ -225,11 +249,19 @@ def examples():
 
 
 def test_each_typed_word_finds_the_family(response_service):
-    """The issue's examples, before and after, whatever the order or the marks."""
+    """The issue's examples, before and after, whatever the order or the marks. With
+    0303 (#4379) each finds the same Families, and Find a Family the same first."""
     campaign = response_service.campaign
     load(response_service, examples())
+    moved = {}
     with transaction.atomic(), connection.cursor() as cursor:
         before = earlier(cursor)
+        words = before_0303(cursor)
+        for text in EXAMPLES:
+            old = likely(cursor, campaign, text, words)
+            now = likely(cursor, campaign, text)
+            if set(old) != set(now) or old[:1] != now[:1]:
+                moved[text] = (old, now)
         results = {
             text: (
                 found(cursor, campaign, text, before),
@@ -244,6 +276,7 @@ def test_each_typed_word_finds_the_family(response_service):
         text: result for text, result in results.items() if result != EXAMPLES[text]
     }
     assert not wrong
+    assert not moved
     assert len(everybody) == 8
 
 
@@ -336,7 +369,8 @@ def spelled(rng, text):
 
 def test_a_search_that_found_a_family_still_finds_it(response_service):
     """Over generated Families, any piece of a name, number or address finds at
-    least what it found before: the promise that lets the rule replace the old."""
+    least what it found before 0286, and before 0303 (#4379): the promise that lets
+    each rule replace the old."""
     rng = random.Random(4045)
     firsts = ["John", "Mary", "Anne-Marie", "José", "Zoë", "Søren", "J.R."]
     firsts += ["Mary\tAnn", "İpek", "Lê", "D'Arcy"]
@@ -372,10 +406,11 @@ def test_a_search_that_found_a_family_still_finds_it(response_service):
             searches.add(spelled(rng, text))
     lost, hits = {}, 0
     with transaction.atomic(), connection.cursor() as cursor:
-        name = earlier(cursor)
+        name, words = earlier(cursor), before_0303(cursor)
         for text in sorted(searches):
             before = found(cursor, response_service.campaign, text, name)
             hits += bool(before)
+            before |= found(cursor, response_service.campaign, text, words)
             missing = before - found(cursor, response_service.campaign, text)
             if missing:
                 lost[text] = missing

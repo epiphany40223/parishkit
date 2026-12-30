@@ -597,6 +597,7 @@ MODULE_SECONDS = {
     "test_family_search_postgresql.py": 4,
     "test_family_send_rest_postgresql.py": 10,
     "test_family_send_stop_postgresql.py": 5,
+    "test_find_names_postgresql.py": 2,
     "test_financial_guard_postgresql.py": 1,
     "test_financial_report_postgresql.py": 5,
     "test_financial_responses_postgresql.py": 4,

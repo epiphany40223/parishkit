@@ -2136,10 +2136,16 @@ The box lists the first 8 matches, each with its street, DUID and envelope
 number, and a "See all" button that opens the directory with the same search when more match.
 A Family whose envelope number or DUID is exactly the search text comes first,
 however far down the directory lists it
-([#712](https://github.com/epiphany40223/parishkit/issues/712)); then the
-Families whose shown name has the most of the typed words, each at the start of a
-word, and equal ones by name, so "Ann Hill" is not below every Joanne on some Hill
-Road ([#4045](https://github.com/epiphany40223/parishkit/issues/4045)). Only the
+([#712](https://github.com/epiphany40223/parishkit/issues/712)), and after
+"DUID" or "Envelope" the one with that number. The others follow by how many of the
+typed words, in this order, start a word of a first name, last name or nickname;
+are a whole word of one; are a whole word of a middle name, maiden name or suffix;
+are anywhere in a first name, last name or nickname; are in the shown name; and
+start a word of a middle name, maiden name or suffix. Equal ones go by name. After
+"The", Williams comes before William. So "Ann Hill" is not below every Joanne on
+some Hill Road ([#4045](https://github.com/epiphany40223/parishkit/issues/4045)), nor below
+an Ann whose maiden name is Hill, and "Ann Smith" finds Mary Ann Smith before Joanne
+Smith ([#4379](https://github.com/epiphany40223/parishkit/issues/4379)). Only the
 box ranks this way: the directory and its exports keep their own order. The box
 reads only the directory's first page, then looks the exact Family up and reads
 it alone, so a Family without a campaign record keeps its place. A Family without a

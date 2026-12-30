@@ -542,3 +542,9 @@ number = 302
 issue = 4371
 branch = "pr/pledge-put-back"
 status = "reserved"
+
+[[reservation]]
+number = 303
+issue = 4379
+branch = "pr/find-names"
+status = "reserved"

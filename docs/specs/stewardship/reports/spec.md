@@ -2901,16 +2901,31 @@ Try this email as real Families. It is part of the directory's SQL selection,
 so the four can't differ.
 
 - **Every typed word must be found**, in any order, anywhere in a word: in the
-  Family's name as shown, any active Member's first name, nickname and last name
-  ([#664](https://github.com/epiphany40223/parishkit/issues/664)), and the
-  primary address. A single letter must start a word ("J Smith"). An "and"
-  beside other words is left out.
+  Family's name as shown, any active Member's first name, nickname, last name
+  ([#664](https://github.com/epiphany40223/parishkit/issues/664)), middle name,
+  maiden name and suffix
+  ([#4379](https://github.com/epiphany40223/parishkit/issues/4379), frozen
+  migration 0303), and the primary address. A single letter must start a word
+  ("J Smith"), and is looked for in a middle name, maiden name or suffix only
+  beside two other words ("Mary J Smith"), since many middle names are one letter.
+- **A name of several words may be typed as one**: a word of five letters or more
+  also matches the start of a name written without its spaces and hyphens, from
+  any of its words on ("Delacruz" and "Vandyke" for de la Cruz and Van Dyke), or of
+  a first name with its middle name ("Maryann"). Only names are compared so, never
+  an address, email or number.
+- **Words around a name are left out** beside other words: and, the, family, Mr,
+  Mrs, Ms, Dr, DUID and envelope. When only such words are typed, the last must be
+  found, so a Family named Family or The is found. "Dr" stays a street as the last
+  word or after a number ("45 Oak Dr"). After "The", a plural also matches the
+  whole last name ("The Smiths"), but no first name: "The Williams family" doesn't
+  list each William.
 - **Spelling is compared without** capitals, accents, apostrophes, full stops and
   extra spaces; ß is ss, ø is o. Other marks, such as a hyphen, are spaces.
 - **Street words** match their short forms (Street and St, North and N, Saint and
   St), but only beside a word of the address: "Mary Lane" doesn't list each Mary
   on some "Ln".
-- **DUID and envelope number**: a number typed alone matches a part of them;
+- **DUID and envelope number**: a number typed alone, or after a word that is left
+  out ("Envelope 4120"), matches a part of them;
   beside other words it must be the whole number.
 - **Telephone**: a run of seven or more digits, written in any way, matches the
   end of a number that Contact details shows (the Family's and its active
@@ -2924,13 +2939,15 @@ so the four can't differ.
   the plain search before it did.
 
 Everybody who may open the directory sees these numbers and addresses there, and
-Find a Family needs the same capability, so a match tells nobody anything new. A
-similar spelling is never guessed at: it would put wrong Families first while
-somebody waits on the phone. Marks alone find nothing. The search text stays out
-of addresses, logs and the audit. The review lists, Sent mail and the Financial
-stewardship, Additional information and Ministry pages keep their own plain
-search of a name or DUID: they narrow a list, and the way to a caller's Family
-is Find a Family.
+Find a Family needs the same capability, so a match tells nobody anything new.
+Middle and maiden names are census fields, which the same people see on Census
+changes. As for any [Member match](#campaign-family-directory), no result says
+which name matched. A similar spelling is never guessed at: it would put wrong
+Families first while somebody waits on the phone. Marks alone find nothing. The
+search text stays out of addresses, logs and the audit. The review lists, Sent
+mail and the Financial stewardship, Additional information and Ministry pages
+keep their own plain search of a name or DUID: they narrow a list, and the way
+to a caller's Family is Find a Family.
 
 ### Response filters
 

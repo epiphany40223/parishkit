@@ -901,6 +901,8 @@ FAMILY_SEARCH = (
 # all, after its functions are dropped.
 # 0302 (#4371) creates nothing: it replaces the two pledge selections, which 0238's
 # rerun brings back older, so it runs again last.
+# 0303 (#4379) creates nothing: it replaces 0286's reader of a search and 0298's
+# directory selection, whose reruns bring both back older, so it runs again last.
 ADDRESS_PLACE = (
     "public.stewardship_refresh_address_holds_v1(jsonb,jsonb,boolean,jsonb)",
     "public.stewardship_refresh_address_place_v1(jsonb)",
@@ -3768,6 +3770,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_reports", "0076_pledge_put_back")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0303 (#4379): 0286's and 0298's reruns know fewer of a Member's names.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0077_find_names")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
