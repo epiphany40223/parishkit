@@ -408,10 +408,11 @@ def test_a_file_orders_nothing_that_parishsoft_holds(response_service, google):
         assert row["Stage"] == "To enter by hand. ParishSoft already holds this value."
         response, body = search(browser, reverse(EXPORT), view | {"format": "xlsx"})
         assert response.status_code == 200
-        details = load_workbook(io.BytesIO(body))["Report information"]
-        assert dict(details.iter_rows(values_only=True))["Filters"] == (
-            "Stage: To enter by hand. Ministry: Choir."
-        )
+        sheet = load_workbook(io.BytesIO(body))["Report information"]
+        details = dict(sheet.iter_rows(values_only=True))
+        assert details["Filters"] == "Stage: To enter by hand. Ministry: Choir."
+        # This campaign has none (#4334).
+        assert "Commitment period" not in details
 
 
 def every_csv(browser):

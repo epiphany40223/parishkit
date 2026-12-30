@@ -62,7 +62,8 @@ decision takes a note if you like.
 3. Choose **Entered by hand** on its row.
 
 A pledge counts only on one of the campaign's pledge funds and with a start
-date inside the [commitment period](help:glossary#commitment-period).
+date inside the [commitment period](help:glossary#commitment-period). The XLSX
+and the PDF give its first and last day.
 
 If a row says “ParishSoft already holds this amount”, check the frequency in
 ParishSoft before you mark it. **Confirmed** means that ParishSoft holds the

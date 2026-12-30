@@ -793,10 +793,18 @@ def _draw_row(canvas, table, y, cells, fill, *, heading=False):
 # digest-resolution note left with the digests, #2102.)
 HIDDEN_FIELDS = frozenset({"Display time zone", "Campaign date-filter time zone"})
 # Report details the page frame already shows on every page (the parish and
-# campaign line, the title, the filters in words under it, the privacy and
-# Testing-mode footer lines).
+# campaign line, the title, the filters in words and the commitment period under
+# it, the privacy and Testing-mode footer lines).
 FRAME_FIELDS = frozenset(
-    {"Report", "Parish", "Campaign", "Filters", "Privacy", "Testing mode"}
+    {
+        "Report",
+        "Parish",
+        "Campaign",
+        "Commitment period",
+        "Filters",
+        "Privacy",
+        "Testing mode",
+    }
 )
 # A card's title is its name field, then that record's DUID, then its status.
 NAME_FIELDS = ("Family", "Member", "Ministry")

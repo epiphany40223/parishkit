@@ -289,6 +289,19 @@ this list too.", so a part is never taken for the whole. The CSV is the table al
 and a [Ministry leader's file](#a-ministry-leaders-downloads) leaves the line out. One
 function words it (`reports/file_filters.py`).
 
+**The dates to type** ([#4334](https://github.com/epiphany40223/parishkit/issues/4334)).
+Every entry that Staff type from Ministry requests or Pledges takes its dates from
+the campaign's [commitment period](../data/spec.md#commitment-period), so both files
+name it: "Commitment period: January 1, 2027 – December 31, 2027", in the parish's
+date format, as a row of the XLSX's "Report information" sheet and on every PDF
+page, on the line under the title, after the filters. It has no line of its own
+there, which would move the page breaks; only a line too long for the page's width, with a
+long Ministry name, takes a second one. The period is the one of the configuration
+in force when the file is made; a campaign without one has no such row or words. The
+CSV is the table alone, and a
+[Ministry leader's file](#a-ministry-leaders-downloads) leaves it out, because a leader
+enters nothing in ParishSoft. One module words it (`reports/file_commitment.py`).
+
 A report whose page has the
 [Families counted](../ui-conventions/spec.md#population-of-report-figures)
 choice (the Response dashboard's participation export and Financial
@@ -3643,7 +3656,7 @@ what a leader needs (Administrator decision, 2026-11-09,
 and columns are the ones
 [follow-up workflows](../admin-portal/spec.md#follow-up-workflows) lists,
 but its report details leave out the display time zone, the age reference
-date, the matching results count, the filters, the privacy line,
+date, the matching results count, the filters, the commitment period, the privacy line,
 the contacts and addresses notes and the note on escaped characters
 (Text representation). What remains is the report, parish, campaign,
 ParishSoft data time and request time, with Request history when the file

@@ -14083,8 +14083,8 @@ has no Submitted column (Administrator decision, 2026-10-13, on
 page still shows when a request was submitted. Its Report information sheet
 and PDF card
 hold the parish, campaign, data date, request time, display time zone, age
-reference date, count, [filters](../reports/spec.md#file-design)
-(under every page's title in the PDF, not on the card) and the privacy line, the
+reference date, count, [filters and commitment period](../reports/spec.md#file-design)
+(both under every page's title in the PDF, not on the card) and the privacy line, the
 retired export's sensitivity notice. A Ministry leader's file leaves most of them out, the
 privacy line and time zone included, and is also My review work's download
 of every stage ([#2406](https://github.com/epiphany40223/parishkit/issues/2406);

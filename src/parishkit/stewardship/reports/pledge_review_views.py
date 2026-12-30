@@ -109,6 +109,7 @@ from parishkit.stewardship.web.tables import (
 from . import testing_files
 from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
+from .file_commitment import commitment_period, period_details, with_period
 from .file_filters import filter_line
 from .financial import (
     CANNOT_GIVE,
@@ -699,12 +700,15 @@ def pledges_csv(rows, zone, *, testing=False):
     return buffer.getvalue()
 
 
-def pledges_xlsx(rows, zone, *, parish, campaign, as_of, filters="", testing=False):
+def pledges_xlsx(
+    rows, zone, *, parish, campaign, as_of, filters="", testing=False, period=""
+):
     """A workbook of the list, then its "Report information" sheet.
 
     Its amounts are number cells and its times date cells (#4067), whose
     time zone a cell can't hold, so the second sheet states it, with what the
-    PDF's page frame says, the ``filters`` in words among it.
+    PDF's page frame says, the ``filters`` in words and the
+    ``commitment_period`` among it.
     """
     # Imported here, like the other export writers, to keep web startup light.
     from .xlsx_design import table_workbook
@@ -718,6 +722,7 @@ def pledges_xlsx(rows, zone, *, parish, campaign, as_of, filters="", testing=Fal
             ("Report", "Pledges"),
             ("Parish", parish),
             ("Campaign", campaign),
+            *period_details(period),
             ("Downloaded at", as_of.astimezone(zone)),
             ("Display time zone", zone.key),
             *((("Filters", filters),) if filters else ()),
@@ -763,14 +768,17 @@ def card_cells(rows, lines):
     return cells
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of, filters="", testing=False):
+def pledges_pdf(
+    rows, zone, *, parish, campaign, as_of, filters="", testing=False, period=""
+):
     """The list as one record card for each pledge (``pdf_design``).
 
     A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
     columns and values (#966), but the times read in the
     parish's compact date format, which the caller lends (``dates.using``),
     and a few cells are worded for a card (``card_cells``). Every page
-    says the ``filters`` in words under its title.
+    says the ``filters`` in words and the ``commitment_period`` under its
+    title.
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
@@ -780,8 +788,11 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, filters="", testing=Fals
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(
-            f"{count:,} {'pledge' if count == 1 else 'pledges'} in this file."
-            f" {filters}".rstrip(),
+            with_period(
+                f"{count:,} {'pledge' if count == 1 else 'pledges'}"
+                f" in this file. {filters}".rstrip(),
+                period,
+            ),
         ),
         notice=PRIVACY,
         note=testing_files.note(testing),
@@ -843,6 +854,9 @@ def export_body(campaign_id, rows, fmt, zone, *, filters="", testing=False):
         "as_of": dates.download_instant(database_now()),
         "filters": filters,
         "testing": testing,
+        "period": commitment_period(
+            campaign.active_configuration.values, parish.date_format
+        ),
     }
     if fmt == "xlsx":
         return pledges_xlsx(rows, zone, **details)

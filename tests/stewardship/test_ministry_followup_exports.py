@@ -61,6 +61,7 @@ from .test_empty_worklist_exports import stub_reads
 from .test_ministry_table_columns import ministry_page
 
 SUBMITTED = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
+PERIOD = "January 1, 2055 – December 31, 2055"
 CONTACTED = datetime(2054, 10, 7, 16, 0, tzinfo=UTC)
 CHICAGO = ZoneInfo("America/Chicago")
 JOIN, LEAVE, BARE, PROPOSED = (str(uuid4()) for _ in range(4))
@@ -183,6 +184,7 @@ def document(roster=False, lean=False, notes=None, **changes):
         notes=notes,
         roster=roster,
         lean=lean,
+        period=PERIOD,
     )
 
 
@@ -377,8 +379,9 @@ def test_the_file_names_its_scope_and_privacy_but_no_internal_reference():
     assert "p-1" not in text
 
 
-# The eight report details a Ministry leader's file leaves out (#2406).
+# The report details a Ministry leader's file leaves out (#2406, #4334).
 LEFT_OUT = {
+    "Commitment period",
     "Display time zone",
     "Age reference date",
     "Matching results",
@@ -455,7 +458,8 @@ def test_a_leaders_file_leaves_out_the_audit_details():
 def test_only_a_leader_only_reader_gets_the_lean_file(monkeypatch, roles, lean):
     """``export_body`` builds the lean document, for every format, exactly
     for a reader who is a Ministry leader and neither Staff nor an
-    Administrator, and the roster file exactly for the others."""
+    Administrator, and the roster file exactly for the others. Only theirs is
+    given the commitment period, in the parish's date format (#4334)."""
     built = []
 
     def capture(*args, **options):
@@ -467,9 +471,7 @@ def test_only_a_leader_only_reader_gets_the_lean_file(monkeypatch, roles, lean):
     patch(ministry_followup_exports, "read_rows", lambda *args: result([]))
     patch(ministry_followup_exports, "request_contacts", lambda *args: {})
     patch(ministry_followup_exports, "family_keys", lambda rows: None)
-    patch(ministry_followup_exports, "SystemConfiguration", Mock())
-    patch(ministry_followup_exports, "database_now", lambda: SUBMITTED)
-    patch(ministry_followup_exports, "with_data_time", lambda metadata: metadata)
+    stub_reads(monkeypatch, ministry_followup_exports, date_format="iso")
     patch(ministry_followup_exports, "queue_document", capture)
     principal = Principal(uuid4(), frozenset(roles), frozenset({9}))
     for fmt in ("csv", "xlsx", "pdf"):
@@ -477,9 +479,10 @@ def test_only_a_leader_only_reader_gets_the_lean_file(monkeypatch, roles, lean):
             ministry_followup_exports.export_body(
                 uuid4(), WorklistQuery(stage="all"), principal, fmt, CHICAGO, {}
             )
-    assert [(options["lean"], options["roster"]) for options in built] == [
-        (lean, not lean)
-    ] * 3
+    period = "" if lean else "2055-01-01 – 2055-12-31"
+    assert [
+        (options["lean"], options["roster"], options["period"]) for options in built
+    ] == [(lean, not lean, period)] * 3
 
 
 def test_a_leaders_file_has_no_note_on_escaped_characters():

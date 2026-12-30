@@ -343,6 +343,27 @@ def test_late_answers(browser):
     }
 
 
+def test_the_commitment_period(browser):
+    """Both files that people type from name it, as the configuration has it
+    (#4334); the CSV is the table alone."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for route in (
+            "admin:ministry_followup_export",
+            "admin:pledges_to_enter_export",
+        ):
+            files = {}
+            for fmt in ("csv", "xlsx", "pdf"):
+                fields = {"stage": "all", "format": fmt, "timezone": "UTC"}
+                response, files[fmt] = search(browser, reverse(route), fields)
+                assert response.status_code == 200, (route, fmt)
+            book = load_workbook(io.BytesIO(files["xlsx"]))
+            details = book["Report information"].iter_rows(values_only=True)
+            assert dict(details)["Commitment period"] == (
+                "January 1, 2055 – December 31, 2055"
+            )
+            assert "Commitment period" not in files["csv"].decode()
+
+
 def test_pledges(browser):
     """The Families of one name by DUID, whichever way the name sorts."""
     duid = pledge_review_views.HEADINGS.index("Family DUID")
