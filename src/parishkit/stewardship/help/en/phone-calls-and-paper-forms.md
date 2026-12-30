@@ -37,8 +37,8 @@ If you aren't sure, send the code only to an email address or phone number under
 ## Getting in {#getting-in}
 
 - **"I got no email":** give the code, or choose **Open form** on
-  [Campaign Family directory](page:family_directory) and fill in the form
-  together. Then look at **Contact details** there, and correct a wrong address
+  [Campaign Family directory](page:family_directory) and type what they tell
+  you. Then look at **Contact details** there, and correct a wrong address
   in ParishSoft.
 - **"You wrote to a wrong address":** correct it in ParishSoft, and give the
   code now: a delivered invitation isn't sent again. Reminders use the new
@@ -61,12 +61,24 @@ If you aren't sure, send the code only to an email address or phone number under
   there: what they typed is not in this browser. If not, they type the code,
   or tap the button in the email again.
 - **"It says my browser is too old", or asks for JavaScript:** choose **Open
-  form** and fill in the form together.
+  form** and type what they tell you.
 - **"Did you get my answers?":** look at Submitted on the Timeline. If it says
   Not yet, they still have to choose Submit on the form's last page.
 - **"It signed me out":** it does after Submit, an hour without activity, or
   four hours, and usually when they close the browser. They can sign in again.
   Only what they submitted is kept.
+
+## When a parishioner uses your computer or a tablet {#shared-device}
+
+Open form is for you to type in. Never hand over a device on which you are
+signed in to this portal: the form leads back here, to every Family's details.
+
+- Give the Family its code instead, on a device where nobody is signed in to
+  this portal or to a parish Google account. If it has to be yours, open a
+  private window and stay beside it. Signing out of this portal isn't enough:
+  the browser can still be signed in to Google.
+- Signing out of this portal doesn't close a form you opened. Submit it, or
+  choose "Cancel and sign out" in it, before you leave the device.
 
 ## Changing an answer {#change}
 

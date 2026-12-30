@@ -48,7 +48,8 @@ ParishSoft.
 
 When a Family phones, choose **Open form** beside its code. The form opens in
 a new tab, signed in as that Family, in place of any other Family's form open
-in this browser. Your own sign-in is unaffected.
+in this browser. Your own sign-in is unaffected, so never hand over the device:
+see [When a parishioner uses it](help:phone-calls-and-paper-forms#shared-device).
 
 What you submit is marked as entered by Staff, and a notice at the top of the
 form says so. In Production it still works after the campaign closes, when
