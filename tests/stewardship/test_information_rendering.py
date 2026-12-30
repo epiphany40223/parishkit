@@ -267,22 +267,22 @@ def test_xlsx_values_are_literal_complete_and_structured():
         assert "item" not in [cell.value for cell in sheet[2]]
         # The earlier workflow row (the one with a Changed at time) repeats
         # its item's identity.
-        # ParishSoft status (#1216) is column B, Stage (#4321) column F.
+        # ParishSoft status (#1216) is column B, Stage (#4321) column H.
         assert sheet["B2"].value is None
-        assert sheet["P2"].value is None and sheet["P3"].value is not None
-        assert all(sheet[f"{c}3"].value == sheet[f"{c}2"].value for c in "ABCEFGH")
+        assert sheet["R2"].value is None and sheet["R3"].value is not None
+        assert all(sheet[f"{c}3"].value == sheet[f"{c}2"].value for c in "ABCDEGHIJ")
         assert sheet["A2"].value == "=Sample <Family>" and sheet["A2"].data_type == "s"
-        assert sheet["H2"].value.endswith("FINAL TEXT MARKER")
-        assert sheet["N3"].value == "@Older notes" and sheet["N3"].data_type == "s"
+        assert sheet["J2"].value.endswith("FINAL TEXT MARKER")
+        assert sheet["P3"].value == "@Older notes" and sheet["P3"].data_type == "s"
         # Stage is the item's own; who decided and when are the item row's alone,
         # and which decision it was the earlier row's.
-        assert sheet["F2"].value == "Handled"
-        assert (sheet["O2"].value, sheet["O3"].value) == (None, "Accepted")
-        assert sheet["L2"].value == "staff@example.org" and sheet["M2"].is_date
-        assert sheet["L3"].value is None and sheet["M3"].value is None
+        assert sheet["H2"].value == "Handled"
+        assert (sheet["Q2"].value, sheet["Q3"].value) == (None, "Accepted")
+        assert sheet["N2"].value == "staff@example.org" and sheet["O2"].is_date
+        assert sheet["N3"].value is None and sheet["O3"].value is None
         # A Family-keyed sheet keeps its Family column in view too.
         assert sheet.freeze_panes == "B2" and sheet.print_title_rows == "$1:$1"
-        assert sheet.auto_filter.ref == "A1:Q3"
+        assert sheet.auto_filter.ref == "A1:S3"
         # Native date-time cells in Excel's locale-aware built-in format 22.
         requested = book["Report information"]["B7"]
         assert requested.value == datetime(2026, 10, 2, 9, 0)
@@ -561,6 +561,41 @@ def test_parishsoft_status_follows_the_family(changes, cells):
     assert {row[:2] for row in report.rows} == {cells}
 
 
+def test_the_familys_phones_and_emails_follow_its_duid():
+    """The caller finds both in the file (#4386): on every row of a request, but on
+    its PDF card only once, before what the Family wrote."""
+    phones = "Alex Example (Mobile): +1 (555) 555-0100"
+    emails = "Family record: home@example.org\nAlex Example: alex@example.org"
+    report = document(phones=phones, emails=emails)
+    assert HEADINGS[2:5] == ("Family DUID", "Phones", "Emails")
+    assert [row[3:5] for row in report.rows] == [(phones, emails)] * 2
+    _, card = information_records(report)
+    assert [label for label, value in card.fields if value][:2] == ["Phones", "Emails"]
+    [(_, revision)] = card.children
+    assert not {"Phones", "Emails"} & {label for label, _ in revision}
+    # A Family that ParishSoft no longer has: blank cells, and no line on the card.
+    drawn = {label for label, _ in card_text(information_records(document()))}
+    assert not {"Phones", "Emails"} & drawn
+
+
+def test_a_file_says_when_its_contact_details_are_newer_than_its_rows():
+    """Only one whose capture's own data was compacted before it was made."""
+    payload = dict(metadata=document_metadata(), total=0, rows=[])
+    context = dict(
+        parish_name="Sample Parish",
+        requested_at=datetime(2026, 10, 9, 13, tzinfo=UTC),
+        timezone="America/Detroit",
+    )
+    choices = dict(filters={}, history=False)
+    heading = "Phones and emails as of"
+    assert heading not in dict(
+        information_document(payload, choices, **context).metadata
+    )
+    read = datetime(2026, 10, 8, 12, tzinfo=UTC)
+    newer = information_document(payload, choices, contacts_as_of=read, **context)
+    assert dict(newer.metadata)[heading] == read
+
+
 def test_format_exclusions_have_lossless_visible_notation():
     """XML controls and unavailable glyphs cannot poison an immutable export."""
     value = "Éλληνικά 中文 🙂\x0b\x1b\ufffe literal \\u000b"
@@ -574,7 +609,7 @@ def test_format_exclusions_have_lossless_visible_notation():
     information_xlsx(report, stream)
     book = load_workbook(io.BytesIO(stream.getvalue()))
     try:
-        assert book["Information"]["H2"].value == expected
+        assert book["Information"]["J2"].value == expected
         notes = [str(cell.value) for cell in book["Report information"]["B"]]
         assert any("Unsupported characters" in note for note in notes)
     finally:

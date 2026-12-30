@@ -23,9 +23,6 @@ still need a decision. So it can
 
 If the campaign doesn't ask about Ministries, the list holds Families only.
 
-If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
-the filters.
-
 Before the campaign, an Administrator can take any of these boxes
 [off the form](help:pages-and-emails#boxes). Then no new answers of that kind come.
 
@@ -44,6 +41,16 @@ has no Member.
 1. Set **Stage** to **To handle**, and choose **Apply filters**.
 2. Do what is needed, such as a call or a visit.
 3. Choose **Handled** on its row.
+
+## Download the answers {#download}
+
+Choose an export button below the table. The file holds the answers that your
+filters show. If a list is too long for a PDF, the site says so: choose XLSX or
+CSV, or narrow the filters.
+
+The file has each Family's phone numbers and emails from ParishSoft, so you can
+call from it. That includes numbers that the Family doesn't share in the parish
+directory. Keep the file private, and delete it when the calls are done.
 
 ## Choose what you see {#show}
 

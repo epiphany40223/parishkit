@@ -285,8 +285,8 @@ def test_limitations_files_two_tables_follow_the_one_on_the_page(sort):
         limitation_worklist.in_table_order(result, sort), UTC
     )
     for table, column, wanted in (
-        (members, 6, ("member", "proposed_member")),
-        (families, 4, ("family", "cannot_give")),
+        (members, 8, ("member", "proposed_member")),
+        (families, 6, ("family", "cannot_give")),
     ):
         assert [line[column] for line in table] == [
             row["submitted_at"].isoformat() for row in page if row["kind"] in wanted

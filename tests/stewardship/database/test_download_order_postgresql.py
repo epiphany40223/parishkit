@@ -5,7 +5,8 @@ file must equal the page's pages read one after the other, with the default
 sort and with one the reader chose. Two of the four Families have the same
 name, their names sort another way than their DUIDs, and one of them has a
 change that the parish added. Each download posts what the page's own form
-holds, so the form is tested too.
+holds, so the form is tested too. The files that people call from also have
+each Family's own phones and emails (#4386).
 """
 
 import csv
@@ -25,7 +26,11 @@ from openpyxl import load_workbook
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign, CampaignConfiguration
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports import census_changes, pledge_review_views
+from parishkit.stewardship.reports import (
+    census_changes,
+    ministry_followup_exports,
+    pledge_review_views,
+)
 from parishkit.stewardship.reports.export_models import ExportRequest
 from parishkit.stewardship.reports.export_tasks import load_document
 from parishkit.stewardship.reports.information import InformationQuery
@@ -195,6 +200,17 @@ def family_of(row):
     return re.search(r"Family DUID (\d+)", row).group(1)
 
 
+def assert_contact(headings, line):
+    """A file's row has its own Family's contact: the record's, then the head's."""
+    duid, phones, emails = (
+        line[headings.index(name)] for name in ("Family DUID", "Phones", "Emails")
+    )
+    record, head = ("family", "valid") if duid == "1" else (f"f{duid}", f"m{duid}")
+    assert "+1 (202) 555-0123" in phones, line
+    assert emails.startswith(f"Family record: {record}@example.org\n"), line
+    assert emails.endswith(f": {head}@example.org"), line
+
+
 def old_tab(fields):
     """What a page drawn before #4033 posts: no sort."""
     return {name: value for name, value in fields.items() if name != "sort"}
@@ -245,13 +261,16 @@ def test_limitations(browser):
             assert len(given) == len(MEMBERS) and len(others) == len(MEMBERS) + 2
             for row, line in zip(others, families, strict=True):
                 assert family_of(row) == line[duid] and line[limitation] in row, sort
+                assert_contact(FAMILY_HEADINGS, line)
+            for line in members:
+                assert_contact(MEMBER_HEADINGS, line)
         _, old = file_rows(browser, "admin:limitations_export", old_tab(fields))
     assert [int(line[duid]) for line in old] == [5, 1, 2, 2, 6, 6]
 
 
 def test_late_answers(browser):
     """Each file says Late of the answers that its page marks Late, and of no
-    other (#4329): one Family's, which Staff enter once more after the close.
+    other (#4329): two Families', which Staff enter once more after the close.
     ``file_rows`` checks that the XLSX's Submitted cells stay dates. A change
     that the parish added after the close is no answer: neither marks it
     (#4343). Additional information's file is made by the worker's own login,
@@ -262,6 +281,7 @@ def test_late_answers(browser):
         ("admin:census_changes", census_changes.HEADINGS),
         ("admin:limitations_report", None),
         ("admin:pledges_to_enter", pledge_review_views.HEADINGS),
+        ("admin:ministry_report", ministry_followup_exports.HEADINGS),
     )
 
     def stages(route, headings, shown, tables):
@@ -289,7 +309,10 @@ def test_late_answers(browser):
         found = {}
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             for route, headings in lists:
-                export = {"admin:limitations_report": "admin:limitations_export"}
+                export = {
+                    "admin:limitations_report": "admin:limitations_export",
+                    "admin:ministry_report": "admin:ministry_followup_export",
+                }
                 shown, fields = page_rows(browser, route, {})
                 tables = file_rows(
                     browser, export.get(route, f"{route}_export"), fields
@@ -324,6 +347,19 @@ def test_late_answers(browser):
                 "proposed_members": {},
             }
             respond(staff, form, answers)
+        # That Member can't join a Ministry: another Family's asks to.
+        family = FamilyCampaign.objects.get(campaign=campaign, family_duid=6)
+        _, secret = open_form(browser, family.pk)
+        assert redeem(browser, secret).status_code == 302
+        with web_login():
+            form = load_form(staff)
+            answers = answers_for(form)
+            answers["cannot_attend"] = True
+            answers["ministries"]["members"][str(MEMBERS[6])] = {
+                "join": [4],
+                "leave": [],
+            }
+            respond(staff, form, answers)
         for route, marks in read().items():
             assert any(marks) and not all(marks), route
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
@@ -356,6 +392,10 @@ def test_late_answers(browser):
         str(family): f"To review. {late}" if family == 5 else "To review"
         for family in BY_NAME
     }
+    # Read by the worker's own login, from the data that the capture was of.
+    for row in document.rows:
+        assert_contact(document.headings, row)
+    assert "Phones and emails as of" not in dict(document.metadata)
 
 
 def test_the_commitment_period(browser):

@@ -142,9 +142,9 @@ def test_information_and_directory_workbooks_share_the_style():
     """Information and a directory both lead with, and freeze, their Family."""
     book = saved(information_xlsx, information(count=3, text="Short"))
     assert_styled_table(book["Information"], first_column=True)
-    # Submitted text (column H, after Stage, #4321) gets the wide
+    # Submitted text (column J, after Stage, #4321) gets the wide
     # free-text column.
-    assert book["Information"].column_dimensions["H"].width == 70
+    assert book["Information"].column_dimensions["J"].width == 70
     assert_information_sheet(book["Report information"])
     output = io.BytesIO()
     render_directory(directory([family()]), output, format="xlsx")

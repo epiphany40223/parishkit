@@ -257,12 +257,12 @@ def test_native_page_and_downloads(response_service, google, settings):
         # who decided and when (#4322).
         # ParishSoft status follows each Family name (#1216).
         assert (
-            b"\r\nFamily,ParishSoft status,Family DUID,Limitation,"
+            b"\r\nFamily,ParishSoft status,Family DUID,Phones,Emails,Limitation,"
             b"Submitted,Stage,Last decision,Last decision at,Note\r\n" in body
         )
         assert body.startswith(
             BOM_UTF8 + b"Member,Member DUID,Family,ParishSoft status,Family DUID,"
-            b"Cannot participate in Ministries,Submitted,Stage,"
+            b"Phones,Emails,Cannot participate in Ministries,Submitted,Stage,"
             b"Last decision,Last decision at,Note\r\n"
         )
         ignored = rb",Ignored,[^,\r]+@[^,\r]+,20[^,\r]+,Seen\r\n"
@@ -294,6 +294,8 @@ def test_native_page_and_downloads(response_service, google, settings):
             "Family",
             "ParishSoft status",
             "Family DUID",
+            "Phones",
+            "Emails",
             "Cannot participate in Ministries",
             "Submitted",
             "Stage",
@@ -302,7 +304,7 @@ def test_native_page_and_downloads(response_service, google, settings):
             "Note",
         ]
         assert book["Members"]["B2"].value == "3"
-        assert book["Members"]["F2"].value == "Yes"
+        assert book["Members"]["H2"].value == "Yes"
         # The PDF is offered too (#966), named and typed as one.
         response, body = search(browser, export, {"format": "pdf", "timezone": "UTC"})
         assert response.status_code == 200

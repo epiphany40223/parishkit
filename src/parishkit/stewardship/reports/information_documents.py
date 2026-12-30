@@ -18,6 +18,7 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web.review_worklist import LATE
 
 from . import testing_files
+from .information_contacts import CONTACT_HEADINGS, contact_cells
 from .information_worklist import EXPORT_SORTS, SORTING, decision_label
 from .late_answers import is_late
 from .weekly_presentation import DISPOSITIONS
@@ -32,7 +33,9 @@ from .weekly_presentation import DISPOSITIONS
 # is blank for a Family the data no longer has (#1216). Stage and the last
 # decision are the page's, under the words of Pledges' file (#4321): a Stage's
 # file can hold requests of another, so each row says its own, right beside
-# the Disposition, which an ignored request shares with one to review.
+# the Disposition, which an ignored request shares with one to review. The
+# Family's phones and emails are what the request's page shows (#4386):
+# whoever calls the Families works from the file.
 # A superseded item whose replacement the export's filters left out.
 REPLACEMENT_NOT_EXPORTED = "Not in this export"
 # The Stage of a request whose capture can't tell the two apart.
@@ -41,6 +44,7 @@ HEADINGS = (
     "Family",
     STATUS_HEADING,
     "Family DUID",
+    *CONTACT_HEADINGS,
     "Submitted",
     "Disposition",
     "Stage",
@@ -56,6 +60,9 @@ HEADINGS = (
     "Changed at",
     "Changed by",
 )
+# The report detail of a file whose capture's own data was compacted before
+# it was made, as the directory's "Head emails as of".
+CONTACTS_DETAIL = "Phones and emails as of"
 # The page's sort for each sort a capture holds.
 PAGE_SORTS = {export: page for page, export in EXPORT_SORTS.items()}
 
@@ -108,7 +115,14 @@ def changed_to(revision):
 
 
 def information_document(
-    payload, parameters, *, parish_name, requested_at, timezone, ends_at=None
+    payload,
+    parameters,
+    *,
+    parish_name,
+    requested_at,
+    timezone,
+    ends_at=None,
+    contacts_as_of=None,
 ):
     """Localize instants and preserve every submitted/history character verbatim.
 
@@ -116,6 +130,8 @@ def information_document(
     the names as the file shows them, not in the capture's, so that the two can be
     ticked off side by side (#4321). Stage also says that a request is Late: it was
     submitted at or after ``ends_at``, the campaign's end (#4329).
+    ``contacts_as_of`` is when the refresh behind the phones and emails started,
+    if they aren't of the capture's own data (``add_contacts``).
     """
     zone = ZoneInfo(timezone)
 
@@ -151,6 +167,7 @@ def information_document(
         ("Campaign", source["name"]),
         ("Source as of", instant(source["source_as_of"])),
         (FAMILY_NAMES_DETAIL, source["family_names"]),
+        *(((CONTACTS_DETAIL, instant(contacts_as_of)),) if contacts_as_of else ()),
         ("Captured at", instant(source["observed_at"])),
         ("Requested at", instant(requested_at)),
         ("Display time zone", timezone),
@@ -202,6 +219,7 @@ def information_document(
                 )
             ),
             str(item["family_duid"]),
+            *contact_cells(item),
             submitted[item["id"]],
             DISPOSITIONS[item["disposition"]],
             stage,

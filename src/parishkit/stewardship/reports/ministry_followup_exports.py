@@ -75,7 +75,7 @@ from parishkit.stewardship.web.exports import (
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import Refusal
 from parishkit.stewardship.web.responses import campaign_response
-from parishkit.stewardship.web.review_worklist import NOT_SEEN
+from parishkit.stewardship.web.review_worklist import LATE, NOT_SEEN
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from . import ministry_worklist, testing_files
@@ -88,6 +88,7 @@ from .file_commitment import (
 )
 from .file_filters import filter_line
 from .information_rendering import render_information
+from .late_answers import mark_late
 from .ministries import reads_every_ministry
 from .ministry_contacts import current_ministry, request_contacts, scoped
 from .ministry_documents import MinistryDocument, new_member_labels
@@ -129,8 +130,11 @@ LAST_DECISION = ("Last decision", "Last decision at")
 # Status, Last contact), with Status split into Status and Outcome as the
 # page's one cell shows them, then each request's contact details from its
 # request page (UX conventions, Downloaded files). The join-only and
-# leave-only details are blank on the other kind's rows. The file has no
-# Submitted column, as the queue has none (Administrator, 2026-10-13, #1157).
+# leave-only details are blank on the other kind's rows. Submitted follows
+# Request, in a leader's file too, as each request's page shows it: once the site
+# is gone, nothing else can say when a request came in (#4386, which replaced
+# #1157's choice of a file without it). One that the parish added has the time
+# of the Family's response that it was added to.
 # The roster-entry columns of the retired Roster changes to enter file follow
 # (R39 finding 2): the Member's ParishSoft status and Family beside the
 # Member, and whether a later response replaced the request and who marked
@@ -151,6 +155,7 @@ HEADINGS = (
     "Ministry to enter",
     "Ministry",
     "Request",
+    "Submitted",
     "Stage",
     "Decision",
     "Reviewer's value",
@@ -174,7 +179,7 @@ HEADINGS = (
 CARD_LINES = (
     ("Ministry to enter", "Request"),
     ("Family", "Family DUID", "Current Ministry role", "ParishSoft status"),
-    ("Ministry", "Reviewer's value", "Last contact"),
+    ("Ministry", "Submitted", "Reviewer's value", "Last contact"),
     ("Stage", "Decision"),
     LAST_DECISION,
     ("Entered by", "Entered at"),
@@ -337,8 +342,11 @@ def _decision(row):
 
 def stage_cell(row, lines=()):
     """The Stage with the Not seen flag, then the page's ``lines`` about the row's
-    state (``ministry_worklist.state_lines``)."""
+    state (``ministry_worklist.state_lines``) and whether the request is Late, as
+    the other files with a Submitted column say (``late_answers``)."""
     label = row["stage_label"]
+    if row.get("late"):
+        lines = (*lines, f"{LATE}.")
     if row.get("not_seen"):
         label = f"{label}, {TERMS[NOT_SEEN]}"
     return ". ".join((label, " ".join(lines))) if lines else label
@@ -477,6 +485,7 @@ def queue_document(
                 ministry_to_enter(row),
                 row["ministry_name"],
                 request,
+                instant(row["submitted_at"]),
                 # The review pipeline's words (#1684), as the worklist shows
                 # them to this reader.
                 stage_cell(row, (states or {}).get(row["id"], ())),
@@ -763,6 +772,7 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
                 period=period,
                 testing=testing,
             )
+    mark_late(campaign_id, result["rows"])
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
     with dates.using(parish.date_format):

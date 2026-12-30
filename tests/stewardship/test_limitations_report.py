@@ -31,7 +31,6 @@ from parishkit.stewardship.reports.limitations import (
     FAMILY_CAPTION,
     FAMILY_GIVE_CAPTION,
     MEMBER_CAPTION,
-    PDF_WEIGHTS,
     PRIVACY,
     LimitationsQuery,
     limitations_csv,
@@ -50,6 +49,8 @@ MEMBER_HEADINGS = [
     "Family",
     "ParishSoft status",
     "Family DUID",
+    "Phones",
+    "Emails",
     "Cannot participate in Ministries",
     "Submitted",
     "Stage",
@@ -61,6 +62,8 @@ FAMILY_HEADINGS = [
     "Family",
     "ParishSoft status",
     "Family DUID",
+    "Phones",
+    "Emails",
     "Limitation",
     "Submitted",
     "Stage",
@@ -68,6 +71,9 @@ FAMILY_HEADINGS = [
     "Last decision at",
     "Note",
 ]
+# The Family's contact details, as ``add_contacts`` gives them (#4386).
+PHONES = "Alex Example (Mobile): +1 (555) 555-0100"
+EMAILS = "Family record: home@example.org\nAlex Example: alex@example.org"
 # The writers read ``zone.key``, so tests pass a ZoneInfo, as the view does.
 UTC_ZONE = ZoneInfo("UTC")
 # The download context the view lends the XLSX and PDF writers.
@@ -98,6 +104,8 @@ def result():
             {
                 "family_name": "Example",
                 "family_duid": 10,
+                "phones": PHONES,
+                "emails": EMAILS,
                 "member_name": "Alex Example",
                 "member_duid": 3,
                 "proposed": False,
@@ -117,6 +125,8 @@ def result():
             {
                 "family_name": "Example",
                 "family_duid": 10,
+                "phones": PHONES,
+                "emails": EMAILS,
                 "submitted_at": WHEN,
                 "kind": "family",
                 "member_key": "",
@@ -169,8 +179,8 @@ def test_downloads_match_the_page_columns():
         csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
     )
     assert rows[0] == MEMBER_HEADINGS
-    member = ["Alex Example", "3", "Example", "", "10", "Yes", WHEN, "To review"]
-    member += ["", "", ""]
+    member = ["Alex Example", "3", "Example", "", "10", PHONES, EMAILS]
+    member += ["Yes", WHEN, "To review", "", "", ""]
     assert rows[1] == member
     assert rows[2] == ["New Example (proposed)", "", *member[2:]]
     rows.pop(2)
@@ -180,6 +190,8 @@ def test_downloads_match_the_page_columns():
         "Example",
         "",
         "10",
+        PHONES,
+        EMAILS,
         "Cannot attend Mass or prayer services",
         WHEN,
         "To handle. Accepted.",
@@ -206,15 +218,16 @@ def test_every_file_has_the_notes_that_the_page_shows(monkeypatch):
     rows = list(csv.reader(io.StringIO(text)))
     assert (rows[1][-1], rows[4][-1]) == ("", "'" + shown["family"])
     book = workbook(shaped)
-    assert book["Members"]["K2"].value in (None, "")
-    note = book["Families"]["I2"]
+    assert book["Members"]["M2"].value in (None, "")
+    note = book["Families"]["K2"]
     assert note.data_type == "s" and note.value == shown["family"]
     assert note.alignment.wrap_text
     _, drawn, _ = captured_pdf(monkeypatch, shaped)
-    table, families, frame = drawn[1]
-    pages = pdf_design.table_pages(table, families, frame)
-    lines = [line for page in pages for _, cells in page for line in cells[-1]]
-    assert " ".join(lines).split() == shown["family"].split()
+    (card,), _ = drawn[1]
+    lines = pdf_design.record_body(card)
+    first = [line.label for line in lines].index("Note")
+    note = " ".join(line.text for line in lines[first:])
+    assert note.split() == shown["family"].split()
 
 
 def test_the_files_say_who_decided_and_that_an_answer_is_an_earlier_one():
@@ -230,19 +243,19 @@ def test_the_files_say_who_decided_and_that_an_answer_is_an_earlier_one():
         shaped["families"][0] | {"kind": "cannot_give", "decided_by": actor}
     ]
     ((member,), (attend, give)) = limitations.export_tables(shaped, UTC)
-    assert member[7:] == ("To review. From an earlier response.", "", "", "")
-    assert attend[5:] == ("To handle. Accepted.", "staff@example.org", WHEN, "")
-    assert give[6:8] == ("pat@example.org", WHEN)
+    assert member[9:] == ("To review. From an earlier response.", "", "", "")
+    assert attend[7:] == ("To handle. Accepted.", "staff@example.org", WHEN, "")
+    assert give[8:10] == ("pat@example.org", WHEN)
     # Both lines, in the page's order.
     shaped["families"][0]["earlier"] = True
     _, (both, _) = limitations.export_tables(shaped, UTC)
-    assert both[5] == "To handle. Accepted. From an earlier response."
+    assert both[7] == "To handle. Accepted. From an earlier response."
     # The page's row says the same.
     (shown,) = worklist_rows([shaped["members"][0] | {"id": "m"}])
     assert shown["stage_note"] == limitations.EARLIER
     assert (shown["decided_by"], shown["decided_at"]) == ("", None)
     sheet = workbook(shaped)["Families"]
-    assert sheet["H2"].is_date and sheet["H2"].value == datetime(2026, 10, 5, 14)
+    assert sheet["J2"].is_date and sheet["J2"].value == datetime(2026, 10, 5, 14)
 
 
 def test_the_files_say_which_answers_are_late():
@@ -252,67 +265,64 @@ def test_the_files_say_which_answers_are_late():
     for row in shaped["members"] + shaped["families"]:
         row["late"] = True
     ((member,), (family,)) = limitations.export_tables(shaped, UTC)
-    assert member[7] == "To review. Late: after the campaign closed."
-    assert family[5] == "To handle. Accepted. Late: after the campaign closed."
-    assert (plain[7], accepted[5]) == ("To review", "To handle. Accepted.")
-    assert member[:7] == plain[:7] and family[:5] == accepted[:5]
+    assert member[9] == "To review. Late: after the campaign closed."
+    assert family[7] == "To handle. Accepted. Late: after the campaign closed."
+    assert (plain[9], accepted[7]) == ("To review", "To handle. Accepted.")
+    assert member[:9] == plain[:9] and family[:7] == accepted[:7]
 
 
-def test_pdf_prints_both_tables_with_the_csv_columns_and_rows(monkeypatch):
-    """The PDF (#966) is the CSV's two tables, Members then Families.
+def test_pdf_prints_both_tables_as_cards_with_the_csv_columns_and_rows(monkeypatch):
+    """The PDF (#966) is the CSV's two tables, Members then Families, a card for
+    each row (#4386).
 
-    Each table has the CSV's headings and values, only Submitted
-    worded in the parish's date format; the Families table starts on its
-    own page, and one frame names the parish, campaign and both counts.
+    A card has its CSV row's headings and values, only the times worded in the
+    parish's date format; the Families' start on their own page, and one frame
+    names the parish, campaign and both counts.
     """
     zone = ZoneInfo("America/Chicago")
     raw = result()
     raw["members"][0]["member_name"] = "=cmd"
     shaped = shape_result(raw)
-    drawn, original = [], pdf_design.table_pages
-
-    def capture(table, rows, frame):
-        """Keep each table and its rows, then lay them out."""
-        rows = list(rows)
-        drawn.append((table, rows, frame))
-        return original(table, rows, frame)
-
-    monkeypatch.setattr(pdf_design, "table_pages", capture)
-    body = limitations_pdf(
-        shaped,
-        zone,
-        parish="Example Parish",
-        campaign="Stewardship 2055",
-        as_of=datetime.fromisoformat(WHEN),
-    )
-    # Two pages: the Families table does not share the Members' page.
+    body, drawn, _ = captured_pdf(monkeypatch, shaped)
+    # Two pages: the Families do not share the Members' page.
     assert body.startswith(b"%PDF-") and b"/Count 2" in body
     csv_rows = list(
         csv.reader(io.StringIO(limitations_csv(shaped, zone).decode("utf-8-sig")))
     )
-    (members, member_rows, frame), (families, family_rows, _) = drawn
-    assert list(members.headings) == csv_rows[0] == MEMBER_HEADINGS
-    assert list(families.headings) == csv_rows[3] == FAMILY_HEADINGS
+    assert csv_rows[0] == MEMBER_HEADINGS and csv_rows[3] == FAMILY_HEADINGS
+    ((member,), frame), ((family,), _) = drawn
     # The formula-like name prints as typed; the CSV guards it.
-    # The Member DUID follows the Member, as on the page (#932).
-    assert member_rows[0][:6] == ("=cmd", "3", "Example", "", "10", "Yes")
-    assert member_rows[0][6] == family_rows[0][4] == "Oct 5, 2026 9:00 AM"
-    assert family_rows[0][:4] == (
-        "Example",
-        "",
-        "10",
-        "Cannot attend Mass or prayer services",
-    )
+    assert (member.title, family.title) == ("=cmd (DUID 3)", "Example (DUID 10)")
+    # What the title holds, then every other column: the Family's contact first.
+    assert {name for name, _ in member.fields} == {*MEMBER_HEADINGS[2:]}
+    assert {name for name, _ in family.fields} == {FAMILY_HEADINGS[1]} | {
+        *FAMILY_HEADINGS[3:]
+    }
+    filled = [name for name, value in member.fields if value]
+    assert filled[:4] == ["Family", "Family DUID", "Phones", "Emails"]
+    assert filled[4:] == ["Cannot participate in Ministries", "Submitted", "Stage"]
+    member, family = dict(member.fields), dict(family.fields)
+    assert member["Submitted"] == family["Submitted"] == "Oct 5, 2026 9:00 AM"
+    assert (member["Phones"], family["Emails"]) == (PHONES, EMAILS)
+    assert family["Limitation"] == "Cannot attend Mass or prayer services"
     assert frame.eyebrow == "Example Parish · Stewardship 2055"
-    # The tables' frame adds two blank lines of room for their captions.
+    # The cards' frame adds two blank lines of room for their captions.
     assert frame.details == (
         "1 Member cannot participate in Ministries; 1 Family cannot attend Mass.",
         "",
         "",
     )
-    assert set(PDF_WEIGHTS) == {*MEMBER_HEADINGS, *FAMILY_HEADINGS}
-    for table in (members, families):
-        assert sum(table.widths) == pytest.approx(pdf_design.BODY_WIDTH)
+
+
+def test_a_card_without_contact_details_has_no_line_for_them(monkeypatch):
+    """A Family that ParishSoft no longer has, or one with neither."""
+    raw = result()
+    raw["families"][0] |= {"phones": "", "emails": "", "family_name": None}
+    _, drawn, _ = captured_pdf(monkeypatch, shape_result(raw))
+    (card,), _ = drawn[1]
+    assert card.title == "DUID 10"
+    labels = {line.label for line in pdf_design.record_body(card)}
+    assert "ParishSoft status" in labels and not {"Phones", "Emails"} & labels
 
 
 def test_xlsx_report_information_states_what_the_pdf_frame_states():
@@ -518,14 +528,14 @@ def test_the_stage_filter_lists_and_counts_each_stage():
 
 
 def captured_pdf(monkeypatch, shaped):
-    """Render the PDF; return its body, table layouts and drawn captions."""
-    drawn, captions, original = [], [], pdf_design.table_pages
+    """Render the PDF; return its body, each part's cards and drawn captions."""
+    drawn, captions, original = [], [], pdf_design.record_pages
 
-    def capture(table, rows, frame):
-        """Keep each table and its rows, then lay them out."""
-        rows = list(rows)
-        drawn.append((table, rows, frame))
-        return original(table, rows, frame)
+    def capture(cards, frame):
+        """Keep each part's cards, then lay them out."""
+        cards = list(cards)
+        drawn.append((cards, frame))
+        return original(cards, frame)
 
     text = pdf_design.Canvas.text
 
@@ -535,7 +545,7 @@ def captured_pdf(monkeypatch, shaped):
             captions.append((value, y))
         return text(canvas, x, y, value, size, face, *args, **kwargs)
 
-    monkeypatch.setattr(pdf_design, "table_pages", capture)
+    monkeypatch.setattr(pdf_design, "record_pages", capture)
     monkeypatch.setattr(pdf_design.Canvas, "text", keep_caption)
     body = limitations_pdf(
         shaped,
@@ -548,12 +558,12 @@ def captured_pdf(monkeypatch, shaped):
 
 
 def test_pdf_names_each_table_by_what_it_lists(monkeypatch):
-    """Every PDF page has its table's heading, clear of the table."""
+    """Every PDF page has its part's heading, clear of the cards."""
     _, drawn, captions = captured_pdf(monkeypatch, shape_result(result()))
     assert [caption for caption, _ in captions] == [MEMBER_CAPTION, FAMILY_CAPTION]
     # Each caption sits in the room the tables leave below the header rule
-    # (two detail lines), above the table's heading row.
-    (_, _, body), _ = drawn
+    # (two detail lines), above the first card.
+    (_, body), _ = drawn
     room = body.body_top - 2 * pdf_design.SMALL_PITCH
     assert all(room < y < body.body_top for _, y in captions)
 
@@ -569,9 +579,8 @@ def test_pdf_with_no_families_still_prints_both_tables(monkeypatch):
     raw["summary"]["cannot_attend"] = 0
     body, drawn, captions = captured_pdf(monkeypatch, shape_result(raw))
     assert body.startswith(b"%PDF-") and b"/Count 2" in body
-    (_, members, frame), (families, rows, _) = drawn
-    assert len(members) == 1 and rows == []
-    assert list(families.headings) == FAMILY_HEADINGS
+    (members, frame), (families, _) = drawn
+    assert len(members) == 1 and families == []
     assert [caption for caption, _ in captions] == [MEMBER_CAPTION, FAMILY_CAPTION]
     assert frame.details[0].endswith("0 Families cannot attend Mass.")
 
@@ -613,13 +622,13 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
         csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode("utf-8-sig")))
     )
     assert rows[3] == FAMILY_HEADINGS
-    assert [row[3] for row in rows[4:]] == [
+    assert [row[5] for row in rows[4:]] == [
         "Cannot attend Mass or prayer services",
         "Cannot contribute financially",
     ]
     assert rows[5][-4:] == ["To enter by hand", "", "", ""]
     book = workbook(shaped)
-    assert [cell.value for cell in book["Families"]["D"]][1:] == [
+    assert [cell.value for cell in book["Families"]["F"]][1:] == [
         "Cannot attend Mass or prayer services",
         "Cannot contribute financially",
     ]
@@ -635,14 +644,14 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
 def test_pdf_heading_names_cannot_contribute_while_it_is_listed(monkeypatch):
     """A Family that cannot contribute isn't under a heading about Mass alone
     (#4077), and the longer heading fits the page."""
-    _, drawn, captions = captured_pdf(monkeypatch, with_contribution())
+    _, _, captions = captured_pdf(monkeypatch, with_contribution())
     assert [caption for caption, _ in captions] == [
         MEMBER_CAPTION,
         "Families that cannot attend Mass or prayer services, "
         "or cannot contribute financially",
     ]
     width = pdf_design.text_width(FAMILY_GIVE_CAPTION, pdf_design.LABEL_SIZE, "bold")
-    assert width < sum(drawn[1][0].widths)
+    assert width < pdf_design.BODY_WIDTH
 
 
 def test_without_ministries_the_files_hold_only_the_families(monkeypatch):

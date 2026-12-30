@@ -71,6 +71,9 @@ filters show, every page of them. While they show none, the buttons are
 unavailable and say “Nothing to export yet.” The file has Members' contact
 details and the notes on each request's own page, so keep it private.
 
+“Submitted” says when each request came in. For one that the parish added, it is
+the time of the Family's latest answers, not of its call.
+
 ## Enter accepted changes in ParishSoft {#enter roles=administrator,staff}
 
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.

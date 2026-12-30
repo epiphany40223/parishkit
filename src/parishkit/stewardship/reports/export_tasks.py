@@ -252,9 +252,13 @@ def load_document(request, *, general=None, store=None):
         )
     if request.report == "additional_information":
         from .information import name_families
+        from .information_contacts import add_contacts
         from .information_documents import information_document
 
         payload = name_families(request.information_snapshot.document)
+        # Not stored in the capture either (#4386), and read as the directory's
+        # head emails are: from its source, or else from the current data.
+        contacts_as_of = add_contacts(payload["metadata"]["source_id"], payload["rows"])
         # The end in the request's own configuration, so a retry says the same
         # requests are Late (#4329).
         ends_at = CampaignConfiguration.objects.values_list("ends_at", flat=True).get(
@@ -268,6 +272,7 @@ def load_document(request, *, general=None, store=None):
             requested_at=request.created_at,
             timezone=request.browser_timezone,
             ends_at=ends_at,
+            contacts_as_of=contacts_as_of,
         )
     if request.report == "financial":
         from .financial_exports import export_document

@@ -43,6 +43,7 @@ from parishkit.stewardship.web.review_worklist import stage_line
 
 from . import testing_files
 from .family_links import family_cells
+from .information_contacts import CONTACT_HEADINGS, contact_cells
 from .information_rendering import xlsx_cell
 from .response_metrics import answers_read
 
@@ -84,13 +85,16 @@ def proposed_label(name, proposed):
 # Family's name, as the page's badge
 # sits beside it: "Not in ParishSoft" with the name blank when the data no
 # longer has the Family, otherwise blank (#1216). Who decided, and when, stand
-# before the decision's note, named as in the Pledges files (#4322).
+# before the decision's note, named as in the Pledges files (#4322). The
+# Family's phones and emails (#4386) are what the page of an Additional
+# information request shows: whoever calls works from the file.
 MEMBER_HEADINGS = (
     "Member",
     "Member DUID",
     "Family",
     STATUS_HEADING,
     "Family DUID",
+    *CONTACT_HEADINGS,
     "Cannot participate in Ministries",
     "Submitted",
     "Stage",
@@ -102,6 +106,7 @@ FAMILY_HEADINGS = (
     "Family",
     STATUS_HEADING,
     "Family DUID",
+    *CONTACT_HEADINGS,
     "Limitation",
     "Submitted",
     "Stage",
@@ -109,32 +114,27 @@ FAMILY_HEADINGS = (
     "Last decision at",
     "Note",
 )
-# The heading the PDF prints above each table, on every page. The Families
-# table's names the second kind of answer only while the table has one: a reader
+# The heading the PDF prints above each part, on every page. The Families'
+# names the second kind of answer only while the table has one: a reader
 # who may not see those answers isn't told of them (``family_caption``).
 MEMBER_CAPTION = "Members who cannot participate in Ministries"
 FAMILY_CAPTION = "Families that cannot attend Mass or prayer services"
 FAMILY_GIVE_CAPTION = f"{FAMILY_CAPTION}, or cannot contribute financially"
-# Relative PDF column widths, by heading: names, the times and the note get the
-# room; the Yes columns and DUIDs are short.
-PDF_WEIGHTS = {
-    "Family": 10,
-    STATUS_HEADING: 5,
-    "Family DUID": 5,
-    "Member": 9,
-    "Member DUID": 5,
-    "Cannot participate in Ministries": 6,
-    "Limitation": 9,
-    "Submitted": 8,
-    "Stage": 6,
-    "Last decision": 9,
-    "Last decision at": 8,
-    "Note": 12,
-}
-# The PDF tables' type, a little smaller than body text: eleven columns fit the
-# landscape page with room for the notes and no address of up to about 45
-# characters broken; the few longer ones break and leave a note little (#4322).
-TABLE_SCALE = 0.8
+# The PDF's card for one answer (``pdf_design.CardLayout``), titled by the Member
+# or the Family: how to reach the Family comes before the answer and its review.
+_REVIEW_LINES = (("Stage",), ("Last decision", "Last decision at"), ("Note",))
+MEMBER_LINES = (
+    ("Family", "Family DUID", STATUS_HEADING),
+    CONTACT_HEADINGS,
+    ("Cannot participate in Ministries", "Submitted"),
+    *_REVIEW_LINES,
+)
+FAMILY_LINES = (
+    (STATUS_HEADING,),
+    CONTACT_HEADINGS,
+    ("Limitation", "Submitted"),
+    *_REVIEW_LINES,
+)
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 # The report's name in its files: the PDF title, XLSX headers and properties.
 TITLE = "Limitations"
@@ -393,7 +393,7 @@ def summary_line(result):
 
 
 def family_caption(result):
-    """The PDF heading of the Families table, true of every row in it."""
+    """The PDF heading of the Families' part, true of every card in it."""
     return FAMILY_GIVE_CAPTION if result.get("contributions") else FAMILY_CAPTION
 
 
@@ -450,6 +450,7 @@ def export_tables(result, zone, *, time_text=iso_time):
             "" if row["member_duid"] is None else str(row["member_duid"]),
             *family_cells(row),
             str(row["family_duid"]),
+            *contact_cells(row),
             "Yes",
             instant(row["submitted_at"]),
             *reviewed(row),
@@ -463,6 +464,7 @@ def export_tables(result, zone, *, time_text=iso_time):
         (
             *family_cells(row),
             str(row["family_duid"]),
+            *contact_cells(row),
             ANSWERS[row["kind"]],
             instant(row["submitted_at"]),
             *reviewed(row),
@@ -572,28 +574,29 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
 
 
 def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
-    """The Members table, then the Families table, as shared framed PDF tables.
+    """A record card for each Member's answer, then for each Family's.
 
-    Each table is its CSV/XLSX headings over ``export_tables``' rows, so the
+    A card holds its CSV/XLSX headings over ``export_tables``' rows, so the
     three files never disagree (#966); only the times read in the
-    parish's compact date format. The Families table starts on a new page,
-    and every page names its table by what it lists. The page
+    parish's compact date format. They were tables until the phones and
+    emails came (#4386): thirteen columns don't fit a letter page. The Families'
+    cards start on a new page, and every page says what its cards are. The page
     frame names the parish and campaign, the download time ``as_of`` in
     ``zone`` and both counts. The caller lends the parish's date format
-    (``dates.using``). A campaign without Ministries has only the Families
-    table (#3895).
+    (``dates.using``). A campaign without Ministries has only the Families'
+    cards (#3895).
     """
     from .pdf_design import (
         ACCENT_STRONG,
-        CELL_PAD,
         LABEL_SIZE,
         MARGIN,
         SMALL_PITCH,
+        CardLayout,
         PdfFrame,
-        Table,
-        draw_table,
+        draw_record_page,
         escape_note,
-        table_pages,
+        record_pages,
+        row_records,
     )
 
     members, families = export_tables(
@@ -611,45 +614,40 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
-    # The tables lay out in a frame two blank detail lines taller, so the
-    # caption fits between the header rule and the table on every page.
+    # The cards lie in a frame two blank detail lines taller, so the caption
+    # fits between the header rule and the first card on every page.
     body = replace(frame, details=(*frame.details, "", ""))
 
-    def drawer(caption, table):
-        """Draw one page of ``table`` under its ``caption``."""
-        draw = draw_table(table, body)
+    def draw(canvas, page):
+        """The caption of the page's part, then its cards."""
+        caption, cards = page
+        canvas.text(
+            MARGIN,
+            frame.body_top + SMALL_PITCH,
+            caption,
+            LABEL_SIZE,
+            "bold",
+            ACCENT_STRONG,
+        )
+        draw_record_page(canvas, cards, body)
 
-        def draw_page(canvas, page):
-            """The caption, then the table page."""
-            canvas.text(
-                MARGIN + CELL_PAD,
-                frame.body_top + SMALL_PITCH,
-                caption,
-                LABEL_SIZE,
-                "bold",
-                ACCENT_STRONG,
-            )
-            draw(canvas, page)
-
-        return draw_page
-
-    # Each page carries the drawer of the table it belongs to, so one frame
-    # holds both tables and numbers their pages together.
-    pages = []
-    tables = [(family_caption(result), FAMILY_HEADINGS, families)]
+    # One frame holds both parts and numbers their pages together.
+    parts = [
+        (
+            family_caption(result),
+            row_records(
+                FAMILY_HEADINGS, families, CardLayout("Family", lines=FAMILY_LINES)
+            ),
+        )
+    ]
     if not result.get("no_ministries"):
-        tables.insert(0, (MEMBER_CAPTION, MEMBER_HEADINGS, members))
-    for caption, headings, rows in tables:
-        weights = [PDF_WEIGHTS[name] for name in headings]
-        table = Table.fitted(headings, rows, weights, scale=TABLE_SCALE)
-        draw = drawer(caption, table)
-        pages += [(draw, page) for page in table_pages(table, rows, body)]
+        layout = CardLayout("Member", lines=MEMBER_LINES)
+        parts.insert(0, (MEMBER_CAPTION, row_records(MEMBER_HEADINGS, members, layout)))
+    pages = [
+        (caption, page)
+        for caption, cards in parts
+        for page in record_pages(cards, body)
+    ]
     output = io.BytesIO()
-    frame.write(
-        output,
-        pages,
-        len(pages),
-        lambda canvas, page: page[0](canvas, page[1]),
-        requested_at=as_of,
-    )
+    frame.write(output, pages, len(pages), draw, requested_at=as_of)
     return output.getvalue()

@@ -143,7 +143,7 @@ Limitations have no History, so they show only the latest answer.
   once more to **History**. What Families changed, what ParishSoft had before, a
   reviewer's value, the decision and its last note.
 - [Ministry requests](page:ministry_report): the same two. Who asked to join or
-  leave which Ministry, what was decided, by whom, and the notes. It gives each
+  leave which Ministry and when, what was decided, by whom, and the notes. It gives each
   Ministry's name; the archive has only a number. If **Members** has any at No longer in
   ParishSoft, they can't be downloaded: write those down.
 - [Pledges](page:pledges_to_enter): **Every stage**. Each pledge and how the
@@ -182,7 +182,8 @@ It can't be downloaded, so correct them in ParishSoft while you can still see it
 
 Once the work is done, delete every list that you downloaded, also from your
 Downloads folder and your email, and shred what you printed. They hold names,
-addresses and pledges. An Administrator keeps the one set that the parish needs.
+addresses, phone numbers and pledges. An Administrator keeps the one set that
+the parish needs.
 
 ## Common problems {#problems}
 

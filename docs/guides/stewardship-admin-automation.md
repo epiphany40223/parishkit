@@ -1786,7 +1786,8 @@ pk-admin post past_campaigns --form campaign-archive --yes
 Additional information's export is its worklist's `table-export` form,
 posted after its Stage filter (`table-filters stage=...`) with a format and,
 for each item's workflow history, `history=yes`; the request it makes lands
-on the export's page. `export information`, with its submitted-date
+on the export's page. The file names Families with their phones and emails: keep
+it private and delete it once used. `export information`, with its submitted-date
 filters, and `export ministry`, one Ministry's join or leave list, are
 retired with no replacement (Administrator, 2026-12-07).
 
@@ -1802,7 +1803,8 @@ pk-admin post --from information.json --form table-export --submit format=xlsx \
 The **Limitations** page's download is its `table-export` form, posted
 with `--out` as the page draws it (its Show and Stage filters applied
 first), which writes the page's file itself; it records the page's
-`talents_report_exported`. `export limitations`, with its JSON Lines, is
+`talents_report_exported`. The file names Families with their phones and emails:
+keep it private and delete it once used. `export limitations`, with its JSON Lines, is
 retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)):
 the page's bulk form, `limitations-bulk`, names each answer's
 `item:version`, which the bulk form takes (see
@@ -2839,3 +2841,8 @@ automation session named.
   period may start before, during or after the campaign, so a `post` whose
   period overlaps the campaign dates is no longer `invalid`. This ends the
   rule in the #2293 entry above.
+- `pk-admin/1` (#4386): a deliberate change, kept on version 1. The files of
+  Additional information and Limitations have `Phones` and `Emails` columns
+  right after `Family DUID`, and the Ministry requests file has `Submitted`
+  right after `Request`; a script that reads these files by position must
+  change.

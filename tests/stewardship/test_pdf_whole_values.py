@@ -101,16 +101,18 @@ def answers():
 
 
 def limitation():
-    """Limitations: both tables."""
+    """Limitations: both parts, with the Family's phones and emails (#4386)."""
     raw = limitations_result()
     decided = {"decision": "accepted", "in_force": True, "note": "Called"}
     decided |= {"decided_by": EMAIL, "decided_at": str(WHEN)}
     common = IDS | decided | {"submitted_at": str(WHEN)}
+    common |= {"phones": f"Maximiliana (Mobile): {PHONE}"}
+    common |= {"emails": f"Maximiliana: {EMAIL}"}
     raw["members"][0] |= common | {"member_duid": 654321}
     raw["families"][0] |= common
     shaped = limitations.shape_result(raw)
     body = limitations.limitations_pdf(shaped, ZONE, **CONTEXT)
-    return body, ("123456", "654321", DAY, TIME, EMAIL, "Featherstonehaugh,")
+    return body, ("123456", "654321", DAY, TIME, PHONE, EMAIL)
 
 
 def ministry():
@@ -119,10 +121,16 @@ def ministry():
     at = document.headings.index
     row = list(document.rows[0])
     row[at("Email")], row[at("Phones")] = EMAIL, f"mobile: {PHONE}"
-    row[at("Family DUID")] = "123456"
+    row[at("Family DUID")], row[at("Submitted")] = "123456", WHEN
     output = io.BytesIO()
     information_pdf(replace(document, rows=(tuple(row),)), output)
-    return output.getvalue(), (PHONE, EMAIL, "123456", "DUID 12345")
+    return output.getvalue(), (
+        PHONE,
+        EMAIL,
+        "123456",
+        "DUID 12345",
+        "December 30, 2026",
+    )
 
 
 def codes(*, dated=False):
