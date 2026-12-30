@@ -4980,7 +4980,22 @@ The portals and the emails share one visual style
   screen, such as the sign-in address in a mail program that enlarges its
   text, breaks rather than widening the email
   ([#4199](https://github.com/epiphany40223/parishkit/issues/4199)):
-  in paragraphs and lists only, so no report's table breaks a word. Content, links and codes never
+  in paragraphs and lists only, so no report's table breaks a word. By
+  [Can I email](https://www.caniemail.com/features/css-overflow-wrap/), Gmail,
+  Outlook.com, Outlook's phone apps and Yahoo ignore that rule
+  (`overflow-wrap`). So Family mail's card is also a table of fixed columns, as
+  wide as the window up to 600 pixels, and everything in it has the older
+  `word-wrap: break-word`
+  ([#4304](https://github.com/epiphany40223/parishkit/issues/4304)).
+  [By the same source](https://www.caniemail.com/features/css-word-wrap/),
+  Gmail on the web and on Android sets that by itself, and Outlook.com,
+  Outlook for iPhone, Yahoo on the web and Apple Mail know it. Outlook for
+  Android doesn't, so there such a word can still make the email too wide;
+  Gmail for iPhone and Yahoo's apps are not listed. In every program a button
+  can still be too wide if its words hold one very long word, such as an
+  address. Outlook for Windows gets the card without these rules, inside its
+  own table of 600 pixels, and Admin mail never has them, since a report's
+  columns need the width of their words. Content, links and codes never
   change for styling, and the plain-text alternative is unaffected. Every
   sender says whether it sends Family mail; there is no default. A change
   to Family mail's look ships after a Testing send to real mail programs,

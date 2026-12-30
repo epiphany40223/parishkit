@@ -59,7 +59,8 @@ class Look:
         A word wider than a phone, such as the sign-in address in enlarged
         text, breaks instead of widening the whole email (#4199). That is on
         the paragraphs and list items, never on the whole body, where it would
-        let a report's table break the words in its cells.
+        let a report's table break the words in its cells. Programs that drop
+        the rule are helped by the card of Family mail (``_fixed``).
         """
         return {
             "p": "margin:0 0 16px;overflow-wrap:anywhere;",
@@ -249,6 +250,27 @@ def notice_html(text):
 REPORT_WIDTH = 960
 
 
+def _fixed(card):
+    """Family mail's card, whose width never comes from its longest word (#4304).
+
+    By "Can I email", Gmail, Outlook.com, Outlook's phone apps and Yahoo ignore
+    ``overflow-wrap``, so there a long address still widened the card, and with
+    it the email. A table of fixed columns takes the window's width instead, and
+    the older ``word-wrap``, which everything in the card inherits, breaks the
+    address. Gmail sets that itself; Outlook.com, Outlook for iPhone and Yahoo
+    on the web know it, but Outlook for Android doesn't. Admin mail gets neither:
+    a report's columns need the width of their words.
+
+    Outlook for Windows reads the first tag, which is as it was, so nothing can
+    change there: it is said to ignore both rules, and has a table of a fixed
+    width around the card already. Every other program reads the second.
+    """
+    fixed = card.replace(
+        'style="', 'style="table-layout:fixed;word-wrap:break-word;', 1
+    )
+    return f"<!--[if mso]>{card}<![endif]--><!--[if !mso]><!-->{fixed}<!--<![endif]-->"
+
+
 def email_document(html, *, family, notice=None, width=600):
     """Return the complete HTML part for one already sanitized email body.
 
@@ -259,9 +281,10 @@ def email_document(html, *, family, notice=None, width=600):
     notice instead of a large heading. Every email uses the shared design
     tokens (:data:`SHARED`). ``family`` is required: True for Family mail
     and its readiness and test-send samples, whose buttons' paragraphs
-    become the shared email button, and False for Admin mail, which is left
-    as compiled. The plain-text alternative is built separately by each
-    sender and is not affected.
+    become the shared email button and whose card has fixed columns
+    (:func:`_fixed`), and False for Admin mail, which is left as compiled. The
+    plain-text alternative is built separately by each sender and is not
+    affected.
     """
     look = current_look()
     if family:
@@ -271,6 +294,14 @@ def email_document(html, *, family, notice=None, width=600):
         html = html[banner.end() :]
         notice = unescape(banner[1]) if notice is None else notice
     top = notice_html(notice) if notice else ""
+    card = (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        f'border="0" style="max-width:{width}px;background-color:#ffffff;'
+        f"border:1px solid {look.card_border};border-radius:{look.card_radius};"
+        '">'
+    )
+    if family:
+        card = _fixed(card)
     return (
         "<!DOCTYPE html>"
         '<html lang="en"><head><meta charset="utf-8">'
@@ -283,11 +314,7 @@ def email_document(html, *, family, notice=None, width=600):
         '<td align="center" style="padding:24px 12px;">'
         # Outlook for Windows ignores max-width; fix its width instead.
         f'<!--[if mso]><table role="presentation" width="{width}" cellpadding="0" '
-        'cellspacing="0" border="0"><tr><td><![endif]-->'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'border="0" style="max-width:{width}px;background-color:#ffffff;'
-        f"border:1px solid {look.card_border};border-radius:{look.card_radius};"
-        '"><tr>'
+        'cellspacing="0" border="0"><tr><td><![endif]-->' + card + "<tr>"
         '<td class="pk-body pk-card" style="padding:28px 32px;text-align:left;'
         f"font-family:{FONT};font-size:16px;line-height:1.5;color:{look.text};"
         '">' + top + _styled(html, look) + "</td></tr></table>"

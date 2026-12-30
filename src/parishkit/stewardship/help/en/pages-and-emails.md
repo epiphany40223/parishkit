@@ -357,7 +357,8 @@ wherever a link can.
    onto the button. If you then type other words for it, the text keeps the
    ones you chose.
 2. Type the **Words on the button**. It helps to say where it goes, such as
-   "Give online".
+   "Give online". Don't use a web or email address as the words: a long one
+   makes the whole email too wide for a phone.
 3. Choose where it goes, as for a link, then **Add button**.
 
 To change or remove a button, select a place in its words, then choose

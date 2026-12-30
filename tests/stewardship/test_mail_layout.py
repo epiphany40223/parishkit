@@ -51,6 +51,57 @@ def test_a_long_address_breaks_in_words_but_never_in_a_report_table(family):
     assert table in page
 
 
+def as_outlook(page):
+    """The page as Outlook for Windows reads it: with its own part of each
+    conditional comment and without the part for every other program."""
+    page = re.sub(r"<!--\[if !mso\]><!-->.*?<!--<!\[endif\]-->", "", page, flags=re.S)
+    return re.sub(r"<!--\[if mso\]>(.*?)<!\[endif\]-->", r"\1", page, flags=re.S)
+
+
+def as_others(page):
+    """The page as every other mail program reads it: comments mean nothing."""
+    return re.sub(r"<!--.*?-->", "", page, flags=re.S)
+
+
+FIXED = "table-layout:fixed;word-wrap:break-word;"
+CARD = (
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+    'border="0" style="{}max-width:{}px;background-color:#ffffff;'
+    f"border:1px solid {SHARED.card_border};border-radius:{SHARED.card_radius};"
+    '"><tr><td class="pk-body pk-card"'
+)
+
+
+@pytest.mark.parametrize("width", [600, REPORT_WIDTH])
+def test_only_family_mail_has_a_card_of_fixed_columns(width):
+    """Many programs ignore ``overflow-wrap`` (#4304), so Family mail's card takes
+    its width from the window, not from its longest word, and lets every part of
+    the text break one. Admin mail's stays as it was, since a report's columns
+    need the width of their words."""
+    family, admin = (
+        email_document(BODY.html, family=family, width=width)
+        for family in (True, False)
+    )
+    assert CARD.format(FIXED, width) in as_others(family)
+    assert as_others(family).replace(FIXED, "") == as_others(admin)
+    # Every other byte of an Admin email is outside the card's opening tag.
+    assert not re.search(r"table-layout|word-wrap|\[if !mso\]", admin)
+    outlook = '<!--[if mso]><table role="presentation" width="{}" cellpadding="0" '
+    assert (
+        outlook.format(width) + 'cellspacing="0" border="0"><tr><td><![endif]-->'
+        f"{CARD.format('', width)}" in admin
+    )
+
+
+def test_outlook_for_windows_gets_family_mails_card_as_before():
+    """It ignores both rules, and has a table of 600 pixels around the card, so it
+    reads the tag it always did."""
+    page = as_outlook(email_document(BODY.html, family=True))
+    assert page == as_outlook(email_document(BODY.html, family=False))
+    assert page.count("<table") == page.count("</table>") == 3
+    assert "<!--" not in page and "table-layout" not in page
+
+
 def test_report_mail_uses_the_wider_desktop_column():
     """Admin report emails are desktop-first (#720); Outlook gets the same width."""
     page = email_document(BODY.html, family=False, width=REPORT_WIDTH)
@@ -154,7 +205,7 @@ def test_only_a_lone_bold_link_paragraph_is_a_call_to_action(html):
     body = prepare_content(html).html
     page = email_document(body, family=True)
     assert "border-collapse:separate" not in page
-    assert page == email_document(body, family=False)
+    assert as_outlook(page) == as_outlook(email_document(body, family=False))
 
 
 @pytest.mark.parametrize(
@@ -184,19 +235,17 @@ def test_admin_mail_body_is_exactly_as_compiled():
         "<a ", f'<a style="{LINK_STYLE}" '
     )
     assert styled in page
-    # Outside the call to action, Family and Admin pages are identical.
-    family = email_document(CTA, family=True)
-    assert (
-        family.replace(
-            email_button(
-                "Begin your household’s renewal & more", "https://example.org/f?a=1&b=2"
-            ),
-            f'<p style="{TAG_STYLES["p"]}"><strong><a style="{LINK_STYLE}" '
-            'href="https://example.org/f?a=1&amp;b=2" rel="noopener noreferrer">'
-            "Begin your household’s renewal &amp; more</a></strong></p>",
-        )
-        == page
-    )
+    # Outside the call to action and the card's opening tag, Family and Admin
+    # pages are identical.
+    family = as_outlook(email_document(CTA, family=True))
+    assert family.replace(
+        email_button(
+            "Begin your household’s renewal & more", "https://example.org/f?a=1&b=2"
+        ),
+        f'<p style="{TAG_STYLES["p"]}"><strong><a style="{LINK_STYLE}" '
+        'href="https://example.org/f?a=1&amp;b=2" rel="noopener noreferrer">'
+        "Begin your household’s renewal &amp; more</a></strong></p>",
+    ) == as_outlook(page)
 
 
 def test_every_sender_names_whether_it_is_family_mail():
