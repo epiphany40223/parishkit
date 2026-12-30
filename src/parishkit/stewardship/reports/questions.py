@@ -22,7 +22,6 @@ import io
 import re
 from collections import Counter
 from dataclasses import dataclass
-from itertools import chain
 
 from django.utils.text import Truncator
 from django.utils.translation import gettext_lazy as _
@@ -385,7 +384,6 @@ def answers_xlsx(rows, zone, *, parish, campaign, as_of, filters, testing=False)
             (FORMAT_LABEL, FORMAT_NOTE),
         ),
         created=as_of,
-        wrap_lines=True,
     )
 
 
@@ -397,15 +395,7 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
     title explains the codes that stand for an emoji or another character the
     font lacks, only in a file that has one.
     """
-    from .information_rendering import FORMAT_NOTE, FixedText
-    from .pdf_design import (
-        FORMAT_LABEL,
-        PdfFrame,
-        Table,
-        draw_table,
-        needs_escape,
-        table_pages,
-    )
+    from .pdf_design import PdfFrame, Table, draw_table, escape_note, table_pages
 
     count = ngettext(
         "%(count)s row in this file.", "%(count)s rows in this file.", len(rows)
@@ -418,7 +408,6 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
             time_text=lambda moment: dates.display_text(moment, compact=True),
         )
     ]
-    coded = needs_escape(chain((parish, campaign, filters), *cells))
     frame = PdfFrame(
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
@@ -426,7 +415,7 @@ def answers_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False):
         details=(
             count,
             filters,
-            *((FixedText(f"{FORMAT_LABEL}: {FORMAT_NOTE}"),) if coded else ()),
+            *escape_note((parish, campaign, filters), *cells),
         ),
         notice=PRIVACY,
         note=testing_files.note(testing),

@@ -519,6 +519,7 @@ def export_body(rows, fmt, zone, *, as_of):
             sheet_title=EXPORT_TITLE,
             information=report_information(len(records), zone, as_of=as_of),
             created=as_of,
+            whole_in="CSV",  # it has no PDF
         )
     buffer = io.BytesIO()
     with csv_writer(buffer) as writer:

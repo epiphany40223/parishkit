@@ -192,7 +192,6 @@ def information_xlsx(document, output):
     way.
     """
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment
 
     from .xlsx_design import describe, style_details, style_information, style_table
 
@@ -212,8 +211,7 @@ def information_xlsx(document, output):
             chain((document.headings,), document.rows), head
         ):
             for column, value in enumerate(values, 1):
-                cell = xlsx_cell(sheet, row_index, column, value)
-                cell.alignment = Alignment(wrap_text=True, vertical="top")
+                xlsx_cell(sheet, row_index, column, value)
         # Long free text gets a wide column; a directory's Family column
         # stays in view while scrolling across its contact columns.
         style_table(

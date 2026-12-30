@@ -399,6 +399,8 @@ def directory_document(
         ("Parish", parish_name),
         ("Campaign", source["name"]),
         ("Captured at", instant(captured_at)),
+        # The zone of every time in the file, which an XLSX date can't hold (#4340).
+        ("Display time zone", timezone),
         *(
             ((HEAD_EMAILS_DETAIL, instant(head_emails_as_of)),)
             if head_emails_as_of

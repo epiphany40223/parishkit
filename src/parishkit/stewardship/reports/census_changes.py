@@ -1819,9 +1819,18 @@ def census_pdf(
     ParishSoft data's time ``data_as_of``; values are drawn in full. The caller lends
     the parish's date format (``dates.using``) for the header's times.
     """
-    from .pdf_design import CardLayout, PdfFrame, row_records, write_records
+    from .pdf_design import (
+        CardLayout,
+        PdfFrame,
+        escape_note,
+        row_records,
+        write_records,
+    )
 
     count = len(result["rows"])
+    rows = export_rows(
+        result, zone, time_text=lambda moment: dates.display_text(moment, compact=True)
+    )
     frame = PdfFrame(
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
@@ -1830,14 +1839,12 @@ def census_pdf(
             f"{count:,} {'change' if count == 1 else 'changes'} in this file."
             f" {filters}".rstrip(),
             *data_lines(data_as_of, zone),
+            *escape_note((parish, campaign, filters), *rows),
         ),
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
     layout = CardLayout(title="Family", lines=PDF_LINES)
-    rows = export_rows(
-        result, zone, time_text=lambda moment: dates.display_text(moment, compact=True)
-    )
     output = io.BytesIO()
     write_records(
         output,

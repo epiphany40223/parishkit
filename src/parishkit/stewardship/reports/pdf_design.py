@@ -948,6 +948,20 @@ def needs_escape(values):
     )
 
 
+def escape_note(*rows):
+    """The line under a title that explains the codes, if a value has one.
+
+    For a report without a report-information card (``report_record``): the
+    ``PdfFrame.details`` to add, none when every value of ``rows`` prints as
+    it is.
+    """
+    from .information_rendering import FORMAT_NOTE, FixedText
+
+    if not needs_escape(chain.from_iterable(rows)):
+        return ()
+    return (FixedText(f"{FORMAT_LABEL}: {FORMAT_NOTE}"),)
+
+
 def humanize_filters(value):
     """A captured filters/sort JSON object in plain words.
 

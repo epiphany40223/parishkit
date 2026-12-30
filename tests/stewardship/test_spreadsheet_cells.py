@@ -25,7 +25,7 @@ from parishkit.stewardship.reports.information_rendering import (
     xlsx_cell,
 )
 from parishkit.stewardship.reports.money import MoneyAmount
-from parishkit.stewardship.reports.xlsx_design import SAMPLE_ROWS, style_table
+from parishkit.stewardship.reports.xlsx_design import style_table
 
 from .census_factory import SUBMITTED as CHANGED
 from .census_factory import row, shape
@@ -255,12 +255,12 @@ def test_census_change_times_are_dates():
     ],
 )
 def test_a_column_fits_every_amount_and_time(value, shown):
-    """Also one below the sampled rows, or Excel would show ``####`` there."""
+    """Also one far down the list, or Excel would show ``####`` there."""
     sheet = Workbook().active
     sheet.append(["A", "B"])
-    for number in range(2, SAMPLE_ROWS + 4):
+    for number in range(2, 604):
         xlsx_cell(sheet, number, 1, None)
         sheet.cell(number, 2, "x")
-    xlsx_cell(sheet, SAMPLE_ROWS + 3, 1, value)
+    xlsx_cell(sheet, 603, 1, value)
     style_table(sheet)
     assert sheet.column_dimensions[get_column_letter(1)].width > len(shown)

@@ -130,7 +130,7 @@ def address_blocks(document):
 def directory_frame(document):
     """The shared page frame with the directory's counts and filters, and, on
     the postal file, which address it holds."""
-    from .pdf_design import PdfFrame
+    from .pdf_design import PdfFrame, escape_note
 
     details = dict(document.metadata)
     counts = f"{details['Families in this file']} Families in this file"
@@ -149,6 +149,13 @@ def directory_frame(document):
     for key in (HEAD_EMAILS_DETAIL, COUNTED_DETAIL):
         if key in details:
             lines.append(f"{key} {dates.display_text(details[key])}")
+    # An address card leaves out some of its row's columns.
+    printed = (
+        [[text for text, _ in block] for block in address_blocks(document)]
+        if document.postal
+        else document.rows
+    )
+    lines.extend(escape_note(details.values(), *printed))
     return PdfFrame.for_document(document, details=lines, stamp_key="Captured at")
 
 

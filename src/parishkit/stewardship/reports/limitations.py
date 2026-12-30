@@ -592,17 +592,22 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
         PdfFrame,
         Table,
         draw_table,
+        escape_note,
         table_pages,
     )
 
     members, families = export_tables(
         result, zone, time_text=lambda moment: dates.display_text(moment, compact=True)
     )
+    shown = [] if result.get("no_ministries") else members
     frame = PdfFrame(
         title=TITLE,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(summary_line(result),),
+        details=(
+            summary_line(result),
+            *escape_note((parish, campaign), *shown, *families),
+        ),
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
