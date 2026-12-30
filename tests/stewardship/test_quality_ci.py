@@ -908,19 +908,21 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
 @pytest.mark.parametrize("grown", [-60, 0, 60, 120])
 def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     """Files of many slow cases count at their own rate (#3133), so by the
-    seconds measured in #4209's runs of 2026-12-28 (each file's median
+    seconds measured in #4411's runs of 2026-12-29 and 30 (each file's median
     over its cases, the other files' average) no part takes much more than
     its share or the heaviest file, also after a heavy file grows or shrinks
     by dozens of cases; every test still runs in exactly one part."""
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (573 + grown, 1.25),
-        f"{stewardship}ops_scripts.py": (203, 1.48),
-        "tests/test_ci_affected.py": (492, 0.22),
-        f"{stewardship}quality_paths.py": (357, 1.11),
-        f"{stewardship}pk_restore.py": (332, 0.9),
-        f"{stewardship}backup.py": (97, 3.04),
+        f"{stewardship}upgrade_script.py": (573 + grown, 1.13),
+        f"{stewardship}quality_paths.py": (400, 1.29),
+        f"{stewardship}upgrade_host_progress.py": (393, 1.25),
+        f"{stewardship}pk_restore.py": (374, 0.9),
+        f"{stewardship}runtime_retarget.py": (54, 5.75),
+        f"{stewardship}backup.py": (97, 3.18),
+        f"{stewardship}ops_scripts.py": (203, 1.45),
+        "tests/test_ci_affected.py": (492, 0.23),
     }
     nodes = [
         f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
@@ -933,7 +935,7 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
         ]
         assert sorted(node for share in shares for node in share) == sorted(nodes)
         loads = [
-            sum(measured.get(file_of(node), (0, 0.023))[1] for node in share)
+            sum(measured.get(file_of(node), (0, 0.022))[1] for node in share)
             for share in shares
         ]
         # No part can take less than the file it holds.

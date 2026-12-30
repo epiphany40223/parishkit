@@ -21,6 +21,7 @@ from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign, FamilyCampaign
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.information import InformationQuery
 from parishkit.stewardship.reports.limitations import (
     LimitationsQuery,
     limitations_report,
@@ -30,6 +31,7 @@ from parishkit.stewardship.source.models import SourceCurrent
 
 from .auth_builders import signed_in
 from .family_link_checks import link_reads
+from .leader_builders import grant_role
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -382,3 +384,66 @@ def test_the_worklist_sorts_every_column_in_memory():
     ):
         table = paginate(rows, {"sort": sort}, sorting=SORTING)
         assert [found["family_duid"] for found in table.rows] == order, sort
+
+
+def test_a_ministry_leader_cannot_download_limitations_or_information(
+    response_service, google, settings
+):
+    """A signed-in Ministry leader's export posts are refused by the views
+    (#4413), with none of the Family's data in the answer.
+
+    The posts carry a valid CSRF token, so the 403 comes from the missing
+    report-export capability: the Administrator's identical post succeeds.
+    """
+    settings.STEWARDSHIP_DOWNLOAD_POOL = None  # restricted_download_pool sets it
+    harness = response_service
+    start(harness)
+    harness = activate_response_service(harness)
+    submission = submit_live(harness, cannot_serve=True)
+    duid = FamilyCampaign.objects.get(pk=submission.family_id).family_duid
+    admin, login = signed_in()
+    assert login.status_code == 302
+    grant_role(harness.service.store, "leader@example.org", "ministry_leader")
+    google[0].update(email="leader@example.org", sub=f"synthetic-{uuid4().hex}")
+    leader, login = signed_in()
+    assert login.status_code == 302
+    limitations = {"timezone": "UTC", "show": "any", "stage": "all"}
+    information = InformationQuery().form_values() | {
+        "history": "yes",
+        "browser_timezone": "UTC",
+    }
+    name = directory_name(duid).encode()
+    with restricted_download_pool(settings):
+        # The same form, token and browser plumbing, for an Administrator.
+        for fmt in ("csv", "xlsx"):
+            ok = search(
+                admin,
+                reverse("admin:limitations_export"),
+                limitations | {"format": fmt},
+            )
+            assert ok[0].status_code == 200
+            refused, body = search(
+                leader,
+                reverse("admin:limitations_export"),
+                limitations | {"format": fmt},
+            )
+            assert refused.status_code == 403
+            assert name not in body and b"@" not in body
+            assert b"Organ" not in body
+        assert get(leader, reverse("admin:limitations_report"))[0].status_code == 403
+        assert (
+            search(
+                admin,
+                reverse("admin:information_export"),
+                information | {"format": "csv", "request_key": str(uuid4())},
+            )[0].status_code
+            != 403
+        )
+        for fmt in ("csv", "xlsx"):
+            refused, body = search(
+                leader,
+                reverse("admin:information_export"),
+                information | {"format": fmt, "request_key": str(uuid4())},
+            )
+            assert refused.status_code == 403
+            assert name not in body and b"@" not in body

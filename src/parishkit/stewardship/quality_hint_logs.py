@@ -11,7 +11,7 @@ import json
 import re
 import statistics
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from parishkit.child_start import start_child
@@ -120,22 +120,33 @@ def runner_factors(samples, minimum=0.5):
     jobs; 1 when it has no such key. Dividing a job's seconds by its factor
     gives seconds on a median runner. With one run each key has one job, so
     every factor is 1.
+
+    With few runs a key's median holds much of its runners' speeds: of two
+    jobs' seconds it lies halfway between, and every runner looks more alike
+    than it is. So the medians are taken again from the seconds with the
+    factors divided out, and the factors from those, until they settle
+    (#4411). The median factor stays 1.
     """
-    by_key = defaultdict(list)
-    for values in samples.values():
-        for key, seconds in values.items():
-            by_key[key].append(seconds)
-    medians = {
-        key: statistics.median(values)
-        for key, values in by_key.items()
-        if len(values) > 1 and statistics.median(values) >= minimum
-    }
-    factors = {}
-    for job, values in samples.items():
-        ratios = [
-            seconds / medians[key] for key, seconds in values.items() if key in medians
-        ]
-        factors[job] = statistics.median(ratios) if ratios else 1.0
+    jobs = Counter(key for values in samples.values() for key in values)
+    factors = dict.fromkeys(samples, 1.0)
+    for _ in range(50):
+        medians = normalized_medians(samples, factors)
+        found = {}
+        for job, values in samples.items():
+            ratios = [
+                seconds / medians[key]
+                for key, seconds in values.items()
+                if jobs[key] > 1 and medians[key] >= minimum
+            ]
+            if ratios:
+                found[job] = statistics.median(ratios)
+        if not found:
+            break
+        middle = statistics.median(found.values())
+        earlier, factors = factors, dict.fromkeys(samples, 1.0)
+        factors |= {job: factor / middle for job, factor in found.items()}
+        if all(abs(factors[job] - earlier[job]) < 0.001 for job in factors):
+            break
     return factors
 
 

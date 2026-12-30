@@ -64,7 +64,7 @@ Partitions are cost-balanced, not equal-count hash buckets. The scheduler assign
 known slow lease/drain and population tests first, then fills the least-loaded
 partition. Rounded scheduling hints came from CI run `35309435892`, and for
 a few large cases from the October 2026 trains measured in #1200; they have
-been refitted since, most recently in #3334 (see
+been refitted since, most recently in #4209 (see
 [Refitting the hints](stewardship-test-efficiency.md#refitting-the-hints)).
 New tests always receive a default cost and are included. Hints change placement only, never deadlines, test assertions or
 membership. The one coupling is that the hang stack dump described below must

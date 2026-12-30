@@ -343,7 +343,10 @@ def browser_partition(cases, engine, index=1, count=1):
 # joining below. docs/guides/stewardship-test-efficiency.md ("Refitting the
 # hints") says how to measure again. #4209 refitted these maps and
 # MODULE_SECONDS by the same rule from the two dispatched full runs since
-# #4125 made emptying the tables cheaper (52342232694 and 52448820152).
+# #4125 made emptying the tables cheaper (52342232694 and 52448820152). #4411
+# measured them again a day later and left them: replayed on 60 slightly
+# different suites, the refitted ones took about 12 s off a full run's longest
+# partition on average and added about 9 s to a pull request's.
 SLOW_TEST_SECONDS = {
     "test_cancel_cleans_catalog_and_its_final_load_but_keeps_bound_receipts": 100,
     "test_real_finalization_producer_and_compiled_worker": 11,
@@ -1098,7 +1101,11 @@ def partition(
 # 51608774431, 51617674677, 51628014038, 51637213750, 51642163228 and
 # 51653052184), and took out five that no part's slowest 20 named any more:
 # test_quality_select.py weighed 503 s and took 258. #4209 refitted them from
-# the carriers of its two runs (above).
+# the carriers of its two runs (above), and #4411 from those of the three full
+# runs on forty-two partitions of 2026-12-29 and 30 (52586885978, 52687476620
+# and 52771100757), each carrier's speed taken from its database tests: some
+# heavy files were on the third carrier each time, whose runner was slow each
+# time, and looked slow themselves.
 BASELINE_CASE_SECONDS = {
     "test_real_tree_src_change_narrows_unless_beside_the_helper": 87,
     "test_real_tree_fake_gmail_helper_keeps_every_shard_job": 14,
@@ -1121,9 +1128,9 @@ BASELINE_CASE_SECONDS = {
     "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 13,
     "test_stewardship_python_starts_no_ssh": 16,
     "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 20,
-    "test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows": 15,
+    "test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows": 11,
     # #4209.
-    "test_the_real_host_tooling_helpers_do_not_count": 98,
+    "test_the_real_host_tooling_helpers_do_not_count": 55,
     "test_every_database_test_that_names_the_help_or_a_document_is_listed": 40,
     "test_no_change_of_any_value_crashes_the_reader": 22,
     "test_only_the_shared_rule_orders_members_in_python": 16,
@@ -1142,7 +1149,8 @@ BASELINE_CASE_SECONDS = {
 # to every other file whose weight was off by 15 s or more, from the eleven
 # runs above (its affinity group's setup counted, in proportion to the
 # files' seconds, where it has one). #3856 refitted them alike from its ten
-# runs above, and #4209 from its two.
+# runs above, #4209 from its two and #4411 from its three. That took out
+# test_ui_pinned_actions.py's 51 s a case: its two cases took 0.4 s here.
 # docs/guides/stewardship-test-efficiency.md says how to measure again.
 BASELINE_FILE_CASE_SECONDS = {
     f"tests/{name}.py": Fraction(seconds)
@@ -1152,11 +1160,11 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/host/test_change": "0.11",
         "stewardship/host/test_install_start": "0.068",
         "stewardship/host/test_notice": "0.29",
-        "stewardship/host/test_status_mount": "2.4",
-        "stewardship/test_admin_help_coverage": "1.4",
+        "stewardship/host/test_status_mount": "1.9",
+        "stewardship/test_admin_help_coverage": "0.86",
         "stewardship/test_admin_help_topics": "0.11",
-        "stewardship/test_archive_export": "0.7",
-        "stewardship/test_backup": "3",
+        "stewardship/test_archive_export": "0.41",
+        "stewardship/test_backup": "3.2",
         "stewardship/test_browser_ci": "0.2",
         "stewardship/test_campaign_setup_file_reader": "0.33",
         "stewardship/test_converted_sheet_rules": "0.49",
@@ -1170,41 +1178,42 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_local_script": "0.25",
         "stewardship/test_local_topology": "0.7",
         "stewardship/test_log_contract": "1",
-        "stewardship/test_ministry_submit_rule": "2.2",
+        "stewardship/test_ministry_submit_rule": "2.6",
         "stewardship/test_offline_boundaries": "1.2",
-        "stewardship/test_ops_pid_checks": "0.079",
+        "stewardship/test_ops_pid_checks": "0.058",
         "stewardship/test_ops_scripts": "1.5",
         "stewardship/test_participation_rendering": "0.3",
         "stewardship/test_pk_admin": "0.4",
         "stewardship/test_pk_restore": "0.9",
-        "stewardship/test_quality_ci": "0.88",
-        "stewardship/test_quality_paths": "1.1",
+        "stewardship/test_quality_ci": "0.64",
+        "stewardship/test_quality_paths": "1.3",
         "stewardship/test_quality_select": "0.15",
         "stewardship/test_quality_template": "0.31",
         "stewardship/test_refusal_levels": "0.12",
-        "stewardship/test_refused_form_page": "0.071",
+        "stewardship/test_refused_form_page": "0.046",
         "stewardship/test_release_image": "0.28",
         "stewardship/test_report_blocks": "0.35",
         "stewardship/test_runtime_hba": "0.39",
-        "stewardship/test_runtime_provisioning": "4.4",
-        "stewardship/test_runtime_retarget": "4",
+        "stewardship/test_runtime_provisioning": "3.2",
+        "stewardship/test_runtime_retarget": "5.7",
         "stewardship/test_runtime_topology": "0.51",
-        "stewardship/test_source_cadence": "0.5",
+        "stewardship/test_source_cadence": "0.65",
+        "stewardship/test_unsent_in_outage": "0.41",
         "stewardship/test_updater_recovery": "0.7",
-        "stewardship/test_upgrade_host_progress": "1.1",
-        "stewardship/test_upgrade_script": "1.2",
+        "stewardship/test_upgrade_host_progress": "1.3",
+        "stewardship/test_upgrade_script": "1.1",
         # With the import closures it scans again when test_quality_paths.py,
         # which computes the same ones, runs in another part (below).
         "test_ci_affected": "0.22",
-        "test_ui_pinned_actions": "51",
     }.items()
 }
 # Every other baseline node: the same runs' average, with the database tests
 # it only skips (about 5 ms each) counted in. It was 1/16 s before #3133 took
 # the slow files out, and 1/32 s until #3334 measured 1/44 s: at 1/32 s the
 # files of many quick cases (the browser page files, the Admin table and help
-# guards) weighed up to twice their time. #3856 measured 1/46 s, #4209 1/43 s.
-BASELINE_DEFAULT_SECONDS = Fraction(1, 43)
+# guards) weighed up to twice their time. #3856 measured 1/46 s, #4209 1/43 s,
+# #4411 1/47 s.
+BASELINE_DEFAULT_SECONDS = Fraction(1, 47)
 
 # Baseline tests that share one expensive setup per process (#2801). Each
 # baseline part is its own pytest process, so a setup shared through
@@ -1236,8 +1245,8 @@ BASELINE_AFFINITY = {
     ),
     # The module-scoped package_sources fixture parses the package: 11.3 and
     # 11.8 s of setup in the two parts of that run that showed it; the file
-    # took 25 s more than its cases' weight in #3334's runs.
-    "task creator sources": (37, ("tests/stewardship/test_task_creators.py",)),
+    # took 25 s more than its cases' weight in #3334's runs, 23 s in #4411's.
+    "task creator sources": (23, ("tests/stewardship/test_task_creators.py",)),
     # Not a group: test_quality_paths.py and test_ci_affected.py, which share
     # test_quality_paths.reachable(), the browser tests' import closure (a
     # median 32 s in #2739's runs). Kept together to pay it once, they had

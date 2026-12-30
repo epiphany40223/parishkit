@@ -2698,8 +2698,9 @@ reads only its latest attempt), and run
 `--cache DIR` to keep the logs for a rerun). Run it from the checkout, with a
 `gh` that has `--allow-escape-sequences`. It fetches the shard logs with
 `gh`, divides out each runner's speed (its factor is the median, over its
-tests or files, of each one's seconds against its own median), and applies
-the rule of #2739 (off by more than about 30% or 15 s):
+database tests, of each one's seconds against its own median, taken in turn
+until both settle; a carrier's baseline files get the same factor), and
+applies the rule of #2739 (off by more than about 30% or 15 s):
 
 - **Database tests**, from each test's `CI_PROGRESS ... END ... elapsed=`
   seconds less each partition's first test (it pays the schema):
@@ -2770,10 +2771,50 @@ baseline parts after its database partition again.
 [#4209](#sixteen-database-jobs) refitted both kinds from only two runs, since
 older ones had the dearer teardown. The estimates came to 37,200 s instead of
 33,800, so `SELECTED_PARTITION_SECONDS` went from 750 to 830. With so few runs
-the tool finds the runners more alike than they are (each test's median lies
+the tool found the runners more alike than they are (each test's median lay
 halfway between its two times), so the projections above solve for the
-runners' speeds and the tests' times in turn until both settle. Rates below
-twice the default are left out, as a test requires.
+runners' speeds and the tests' times in turn until both settle, as the tool
+does since #4411. Rates below twice the default are left out, as a test
+requires.
+
+[#4411](https://github.com/epiphany40223/parishkit/issues/4411) looked again a
+day later, at the three full runs that had forty-two partitions (52586885978,
+52687476620 and 52771100757), and first had to correct the tool. It took a
+carrier's speed from its baseline files, but heavy files often keep their
+carrier from run to run: the third carrier's runner was slow in all three runs,
+and the heavy files that were on it each time looked slow, not the runner. The
+carrier's database tests, which other runners measured too, tell the two apart. In those three runs and in ten pull
+requests' the files followed them closely (a correlation of 0.98 and 0.97),
+with somewhat more of a spread. Name the oldest run first: the tool divides a
+file's seconds by the number of cases it had in the last run named.
+
+Only the baseline hints were changed. Replayed in seconds on a median runner,
+fixed costs included, the longest job of each plan is:
+
+| Plan | Before | Baseline hints refitted | The tool's whole proposal |
+| --- | --- | --- | --- |
+| Full run, 42 partitions, 16 jobs | 1,016 | **981** | 970 |
+| Pull request, 33 partitions, 13 jobs | 936 | **936** | 982 |
+
+- **Baseline parts** ended after 783 to 1,016 s in a full run, and now after
+  877 to 981. That is on the runs they were fitted to; fitted on two of the runs
+  and replayed on the third, the longest part got 37 s shorter for two of them
+  and 11 s longer for the other.
+- **The database hints stay.** One replay is partly luck, since a few tests more
+  or less deal the rest anew. On 60 suites that each lacked another 1% of the
+  tests, the refitted ones took the longest ordinary partition from 991 to
+  979 s on average in a full run, and from 950 to 959 in a pull request (on the
+  medians of ten pull requests' runs of 2026-12-30). A tighter rule, with 538
+  changed hints instead of 28, took off 26 and 4 s on 20 such suites: too little
+  for so many hints to keep up.
+- **The runner decides the rest.** The same tests took 0.76 to 1.41 times as
+  long as on the median runner in the full runs (48 jobs), and 0.75 to 1.41
+  times in the pull requests' (130). Even with every test's own seconds as its
+  hint, a pull request's longest partition would take about 50 s less.
+- **The limit.** The longest ordinary partition of a full run takes 54% of
+  `SHARD_TIMEOUT` on a median runner, 71% on one of the slowest twentieth
+  (1.32) and 76% on the slowest of the 48. The longest any took was
+  1,382 s, 77%.
 
 ### What the coverage gate does
 

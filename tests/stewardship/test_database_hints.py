@@ -5,6 +5,7 @@ shares with quality_browser_hints.
 """
 
 import json
+import random
 from fractions import Fraction
 from pathlib import Path
 
@@ -106,6 +107,49 @@ def test_runner_factors_divide_out_each_runners_speed():
     assert logs.normalized_medians(samples, factors) == pytest.approx(
         {"a": 1.5, "b": 3.0, "tiny": 0.075, "c": 7.0}
     )
+
+
+def test_runner_factors_hold_with_few_runs():
+    """Three runs of four jobs, each dealing the same tests anew: the speeds
+    come out as they were, not nearer to each other (#4411)."""
+    deal = random.Random(4411)
+    seconds = {f"test_{n}": deal.uniform(1, 9) for n in range(400)}
+    speeds, samples = {}, {}
+    for run in range(3):
+        tests = list(seconds)
+        deal.shuffle(tests)
+        for job, speed in enumerate((0.7, 1.0, 1.0, 1.4)):
+            speeds[(run, job)] = speed
+            samples[(run, job)] = {t: seconds[t] * speed for t in tests[job::4]}
+    assert logs.runner_factors(samples) == pytest.approx(speeds, rel=0.01)
+
+
+def test_a_carriers_files_take_the_speed_of_its_database_tests():
+    """A baseline file that met a slow runner in every run is not itself
+    slow: the carrier's database tests, which other runners measured too,
+    show that the runner was (#4411)."""
+    stamp = "2026-12-30T10:00:{:02d}.0Z [partition {}]"
+    logged = []
+    # In each of two runs, carrier 1 is twice as slow as the two other jobs.
+    # The partitions swap tests between the runs, but not their files.
+    for run, swap in (("11", False), ("22", True)):
+        for job, slow in ((1, 2), (2, 1), (4, 1)):
+            own = {1: 2, 2: 1}.get(job, job) if swap else job
+            lines = [
+                f"{stamp.format(0, job)} .CI_PROGRESS x END "
+                f"{DATABASE}test_j_postgresql.py::test_t{own}[{n}] elapsed={slow * 3}s"
+                for n in range(4)
+            ]
+            if job <= 2:
+                part = f"[baseline {job}/9]"
+                lines += [
+                    f"{stamp.format(0, job)} {part} collected 40 items",
+                    f"{stamp.format(slow * 10, job)} {part}"
+                    f" tests/test_c{job}.py .......... [ 50%]",
+                ]
+            logged.append((run, job, lines))
+    _, files, _ = hints.Measurements(logged).measured()
+    assert files["tests/test_c1.py"] == pytest.approx(files["tests/test_c2.py"])
 
 
 def test_off_is_2739s_rule():

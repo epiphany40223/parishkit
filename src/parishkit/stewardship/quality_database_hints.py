@@ -142,9 +142,11 @@ class Measurements:
     """Runner-normalised seconds from shard job logs, for any subset of runs.
 
     LOGS holds (run ID, job ID, lines) per shard job. Each job's database
-    tests, and each carrier's baseline files, give that runner's speed
-    (quality_hint_logs.runner_factors); a carrier's slowest cases are
-    divided by its files' factor.
+    tests give that runner's speed (quality_hint_logs.runner_factors), a
+    carrier's baseline files and slowest cases included. Those files don't
+    give it reliably themselves: heavy files often keep their carrier from
+    run to run, and when its runner is slow each time, the files look slow,
+    not the runner (#4411). Its database tests move between runners.
     """
 
     def __init__(self, logs):
@@ -178,12 +180,10 @@ class Measurements:
         def pick(samples):
             return {job: values for job, values in samples.items() if job[0] in runs}
 
-        tests, files = pick(self.tests), pick(self.files)
-        file_factors = runner_factors(files, minimum=1)
-        return (
-            normalized_medians(tests, runner_factors(tests)),
-            normalized_medians(files, file_factors),
-            normalized_medians(pick(self.cases), file_factors),
+        factors = runner_factors(pick(self.tests))
+        return tuple(
+            normalized_medians(pick(samples), factors)
+            for samples in (self.tests, self.files, self.cases)
         )
 
 
