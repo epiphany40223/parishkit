@@ -2041,6 +2041,17 @@ for where its commands differ.
 
    A set taken under a release without example Families has no such table;
    skip it then.
+   Last, collect the statistics. Neither the load above nor `pk-restore`
+   does, and a freshly loaded database has none, so large lists can be slow
+   until PostgreSQL's autovacuum does it by itself. `pk_stewardship_operator`
+   is a superuser, so it may analyze every table. It prints `ANALYZE`. If it
+   fails, go on: only speed depends on it:
+
+   ```sh
+   docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+     --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "ANALYZE" </dev/null
+   ```
+
 7. **Point at the set's image.** Nothing in this step deletes data, and all
    of it is safe to repeat: after a failure, mend the cause and start step 7
    again from its first command. Run `retarget-image` back to the image the
@@ -2531,8 +2542,10 @@ hand. On the
 [local laptop environment](stewardship-local-environment.md) the image is
 the set's local build tag, as a local deploy uses: nothing is pulled and
 no digest is checked, and a fake-clock deployment is refused. The script's
-header comment lists every option. When it finishes, continue with step 8's review and
-release, then steps 9 and 10.
+header comment lists every option. When it finishes, collect the statistics with
+the last command of step 6 of [Restore for real](#restore-for-real), which
+the script does not run, then continue with step 8's review and release,
+then steps 9 and 10.
 
 PostgreSQL's connection sources (#2111) add two things. In step 7, right
 after `retarget-image` and the pull, it compares the database networks the
@@ -2635,8 +2648,9 @@ A new server doesn't have the script: first [get it](#getting-pk-restore).
 
 On a new host, `pk-restore --replacement` also runs steps 3 and 5. With
 `--drill`, it runs them on a disposable drill host, stopping after web's
-health check. It takes the same options as the
-[same-host restore](#scripted-same-host-restore), plus
+health check. When it finishes, collect the statistics as the
+[same-host restore](#scripted-same-host-restore) says. It takes the same
+options as that restore, plus
 `--manifest-digest`: the manifest SHA-256 from the JSON line the backup
 printed, kept off the host. The new host's database cannot hold that set's
 row. If no printed line was kept, pass `--manifest-digest unrecorded`; the
@@ -3038,7 +3052,9 @@ what it shows. If it shows nothing, there are
    script itself can't run, do steps 3 to 10 of
    [Restore for real](#restore-for-real) by hand, as on a replacement host.
 
-6. **Check, then open the site.** Do step 8 of
+6. **Check, then open the site.** First collect the statistics, with the
+   last command of step 6 of [Restore for real](#restore-for-real). Then do
+   step 8 of
    [Restore for real](#restore-for-real) from the Restore review on: an
    Administrator settles and releases it. Only after that, start the other
    services:
