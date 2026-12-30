@@ -32,6 +32,7 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web import dates
 
 from . import testing_files
+from .timelines import BY_STAFF, DETAILS, SUBMITTED, staff_words
 
 HEADINGS = ("When", "What happened", "Details")
 
@@ -125,7 +126,13 @@ def timeline_document(
         return dates.display_text(instant(value)) if value else ""
 
     # The page's own words and punctuation (timeline-panel.html):
-    # "Yes, <first>", and for more than one, " · N times; most recently <last>".
+    # "Yes, <first>", and for more than one, " · N times; most recently <last>",
+    # then which of them Staff entered. The capture has no count of those, but it
+    # holds every line, and each says it of its own response (#4329).
+    by_staff = sum(
+        event["what"] == SUBMITTED and BY_STAFF in event["detail"].split(DETAILS)
+        for event in events
+    )
     submitted = (
         f"Yes, {words(summary['first_submitted_at'])}"
         + (
@@ -134,6 +141,7 @@ def timeline_document(
             if summary["submissions"] > 1
             else ""
         )
+        + (f" · {staff_words(by_staff, summary['submissions'])}" if by_staff else "")
         if summary["submissions"]
         else "Not yet"
     )

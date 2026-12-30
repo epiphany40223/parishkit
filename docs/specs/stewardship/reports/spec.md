@@ -2300,7 +2300,11 @@ oldest first; the Family's identity line and the Summary panel are its report
 information, with the page's words in the page's order (Family, Family DUID,
 Envelope number, the mode, Counted at, Submitted, Last email, Family code,
 Reminders, Campaign email can reach this Family, Furthest step reached, Last
-seen). The file leaves out the identity line's Registration date
+seen). The Submitted detail ends as the page's line does, with "Entered by Staff" or
+how many of the responses Staff entered
+([#4329](https://github.com/epiphany40223/parishkit/issues/4329)), counted
+from the captured lines, so a retried file says the same.
+The file leaves out the identity line's Registration date
 ([#3306](https://github.com/epiphany40223/parishkit/issues/3306)). The mode
 detail is there only for a Testing capture; a Production file states no mode, as the directory exports (#1841). The report
 information also names the campaign, from the request's configuration, so

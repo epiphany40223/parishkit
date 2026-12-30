@@ -9,8 +9,10 @@ database/test_timeline_exports_postgresql.py.
 import csv
 import io
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from openpyxl import load_workbook
@@ -21,6 +23,7 @@ from parishkit.stewardship.reports.timeline_documents import (
     timeline_document,
 )
 from parishkit.stewardship.reports.timeline_pdf import render_timeline
+from parishkit.stewardship.reports.timelines import Submitted, events, summary
 from parishkit.stewardship.web import dates
 
 FAMILY = "00000000-0000-4000-8000-000000000061"
@@ -102,6 +105,49 @@ def test_the_document_holds_the_family_and_every_line():
     assert what == "Submitted a response" and detail == "No receipt: no email address"
     # Instants are shown in the display zone (13:05 UTC is 09:05 in New York).
     assert when.hour == 9 and when.utcoffset() is not None
+
+
+def test_the_submitted_detail_says_what_staff_entered():
+    """The Submitted detail ends as the page's line does (#4329): how many of the
+    responses Staff entered, or only that they did when it was all. The timeline
+    lines are the page's own (``timelines.events``), whatever else they say."""
+    first, second = (
+        Submitted(
+            uuid4(),
+            datetime(2054, 10, day, 13, 5, tzinfo=UTC),
+            no_receipt=True,
+            by_staff=True,
+            late=day == 2,
+        )
+        for day in (1, 2)
+    )
+
+    def said(*submissions):
+        """The Submitted detail of a Family with these submissions, and the page's."""
+        shown = summary([], submissions)
+        payload = PAYLOAD | {
+            "summary": PAYLOAD["summary"] | {"submissions": shown.count},
+            "events": [
+                {
+                    "at": line.at.isoformat(),
+                    "what": str(line.what),
+                    "detail": str(line.detail),
+                }
+                for line in events([], submissions, sign_ins=[(first.at, True)])
+            ],
+        }
+        return dict(document(payload=payload).metadata)["Submitted"], shown.staff_text
+
+    own = replace(first, by_staff=False)
+    times = "most recently October 2, 2054 at 9:05 AM EDT"
+    text, page = said(own, second)
+    assert page == "1 entered by Staff" and text.endswith(f"{times} · {page}")
+    text, page = said(first, second)
+    assert page == "Entered by Staff" and text.endswith(f"{times} · {page}")
+    text, page = said(first)
+    assert text == "Yes, October 1, 2054 at 9:05 AM EDT · Entered by Staff"
+    text, page = said(own)
+    assert (text, page) == ("Yes, October 1, 2054 at 9:05 AM EDT", "")
 
 
 def test_a_family_the_data_no_longer_has_gets_its_status_detail():

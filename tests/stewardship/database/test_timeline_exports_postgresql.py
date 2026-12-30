@@ -349,9 +349,12 @@ def test_staff_export_the_timeline_and_leaders_cannot(
     post, the worker's file with the Family code and their download. A
     Ministry leader is refused by the page and the post, and SQL's request
     authorization (migration 0144) admits Staff's own request but not the
-    leader's reading of it."""
+    leader's reading of it. The file's Submitted detail says that Staff
+    entered the response, as the page does (#4329)."""
     from parishkit.stewardship.accounts.policy_models import PortalUser
+    from parishkit.stewardship.responses.models import Submission
 
+    from .test_financial_exports_postgresql import staff_entered
     from .test_policy_postgresql import user
 
     harness, families = rehearsed_timeline(request)
@@ -373,6 +376,8 @@ def test_staff_export_the_timeline_and_leaders_cannot(
             },
         ],
     )
+    submission = Submission.objects.get(family_id=families[1])
+    staff_entered(submission.pk, user("admin@example.org").pk)
     google[0]["email"] = "staff@example.org"
     browser, _ = signed_in()
     page = reverse("admin:timeline", args=[families[1]])
@@ -385,6 +390,7 @@ def test_staff_export_the_timeline_and_leaders_cannot(
         response, body = get(browser, page)
         assert response.status_code == 200 and b"Export this timeline" in body
         assert f'action="{page}exports/"'.encode() in body
+        assert "· Entered by Staff</dd>" in body.decode()
         assert post(browser, page + "exports/", fields).status_code == 302
     staff = PortalUser.objects.get(email="staff@example.org")
     made = ExportRequest.objects.get(report="family_timeline")
@@ -413,6 +419,7 @@ def test_staff_export_the_timeline_and_leaders_cannot(
         for value in row
     }
     assert code_text not in cells and "Not shown" in cells
+    assert any(str(cell).endswith(" · Entered by Staff") for cell in cells)
 
     # A Ministry leader may not open the page or post its form.
     google[0].update(email="leader@example.org", sub="synthetic-leader")
