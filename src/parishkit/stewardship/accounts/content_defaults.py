@@ -379,9 +379,9 @@ EMAILS = {
         # The compiled report adds the report day and parish (#720):
         # "Annual campaign — daily report, November 2, 2026 (Example Parish)".
         "{{ campaign_name }} — daily report",
-        # No intro (#1532): the compiled report opens with "Here is
-        # yesterday’s report; all data is as of …", so a default intro would
-        # say it twice. An Administrator may still write one.
+        # No intro (#1532): the compiled report opens with "Here is the
+        # report; all data is as of …", so a default intro would say it
+        # twice. An Administrator may still write one.
         "",
     ),
     "weekly_digest": DefaultEmail(

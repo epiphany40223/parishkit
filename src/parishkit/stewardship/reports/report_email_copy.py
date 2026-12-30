@@ -149,7 +149,6 @@ def copy_document(snapshot, preparation, projection, slot):
         ),
         manual=how == "manual",
         recovery=how == "recovery" or len(preparation.covered_slots) > 1,
-        held=inputs.held,
         date_format=snapshot.configuration.parish.date_format,
     )
 

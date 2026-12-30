@@ -318,9 +318,8 @@ def test_the_converted_daily_sends_the_digests_email(
     assert line.startswith("TEST — sent to ") and " instead of Administrator " in line
     assert mail.html.endswith(intro_html + body_html)
     assert mail.text.endswith((intro_text + "\n\n" if intro_text else "") + body_text)
-    assert (
-        "Here is yesterday’s report; all data is as of the end of October 8, 2054"
-        in (body_text)
+    assert "Here is the report; all data is as of the end of October 8, 2054" in (
+        body_text
     )
     fulfillments = dict(
         ScheduleFulfillment.objects.filter(definition_id=daily_id).values_list(

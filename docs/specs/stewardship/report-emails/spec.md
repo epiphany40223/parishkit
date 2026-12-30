@@ -887,15 +887,18 @@ opens straight into its content, in this order:
    the end of the previous day: what the report is and its as-of moment,
    the only place the email names the time zone, with an "Open the Response
    dashboard" link right-aligned on the same line in a two-cell presentation
-   table. Wording: "Here is yesterday’s report; all data is as of the end of
+   table. Wording: "Here is the report; all data is as of the end of
    October 6, 2026 (EDT)." (end of the previous day), "Here is the report
    for October 4, 2026 through October 6, 2026; all data is as of …" (a
    recovery range), or "Here is the report; all data is as of 7:00 AM,
-   October 7, 2026 (EDT)." (when the email is made). A report day
-   [held](#as-of) at the campaign's last day reads "Here is the report;
-   all data is as of the end of …", since it is not yesterday's. The zone
-   abbreviation is the one in force at that moment. The text part lists
-   the dashboard link on the next line.
+   October 7, 2026 (EDT)." (when the email is made). It never says
+   "yesterday’s report", even when the report day is the day before the
+   send: an email that goes out late (after a pause or an outage) is not
+   about yesterday, and the date in the same sentence is what the reader
+   needs ([#4387](https://github.com/epiphany40223/parishkit/issues/4387)).
+   A report day [held](#as-of) at the campaign's last day reads the same
+   way. The zone abbreviation is the one in force at that moment. The text
+   part lists the dashboard link on the next line.
 4. The **blocks**, in the report's order, except that a block placed
    [after the button](#block-contract) follows the button. A block with
    nothing to show draws its label as a heading and its empty statement

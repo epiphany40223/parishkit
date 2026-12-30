@@ -350,11 +350,11 @@ def test_a_long_subject_is_one_line_cut_between_characters(lead):
 
 
 def test_an_untouched_daily_intro_is_left_out_and_an_edited_one_kept():
-    """The compiled opening line says "Here is yesterday’s report" (#1532).
+    """The compiled opening line says "Here is the report" (#1532, #4387).
 
-    An intro still holding that earlier default is left out of the daily
-    email, so the sentence is not said twice; an edited intro stays above
-    the report.
+    An intro still holding the earlier default "Here is yesterday’s report."
+    is left out of the daily email, so the sentence is not said twice; an
+    edited intro stays above the report.
     """
     old = "<p>Here is yesterday’s report.</p>"
     values = arguments()
