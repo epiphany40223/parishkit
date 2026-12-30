@@ -55,7 +55,10 @@ Submitted and search again, by its DUID if ParishSoft no longer has it.
 
 When a Family phones, choose **Open form** beside its code. The form opens in
 a new tab, signed in as that Family, in place of any other Family's form open
-in this browser. Your own sign-in is unaffected, so never hand over the device:
+in this browser. If a form you opened this way has answers you haven't
+submitted, you are asked first.
+
+Your own sign-in is unaffected, so never hand over the device:
 see [When a parishioner uses it](help:phone-calls-and-paper-forms#shared-device).
 
 What you submit is marked as entered by Staff. A notice at the top of the

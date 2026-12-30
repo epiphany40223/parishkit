@@ -2163,6 +2163,30 @@ is drawn again for the session its browser has then, and a tab left open
 keeps its own Family's name while its form can no longer be submitted. A
 Family's own page holds none of this, and nothing is read for it.
 
+A browser has one Family session, so a second Open form ends the first. When
+that would lose answers, Open form asks first
+([#4353](https://github.com/epiphany40223/parishkit/issues/4353)), wherever it
+is offered: the directory, a Family's Timeline and a user's Timeline. The
+shared [confirmation
+dialog](../ui-conventions/spec.md#row-actions-and-confirmation), "Open this
+form?", says "A form that isn't finished is open in another tab. Opening
+this one ends it, and answers not yet submitted there are lost.", with **Open
+this form** and **Cancel**, which has the focus. It is asked only while a form that Open
+form opened, in another tab of the same browser, would itself warn before
+being left: typed and not submitted, or a Submit without an answer yet. The
+Admin page asks the tabs when it is shown or focused and when the pointer or
+the focus reaches the button, not at the click, so that the click (or the
+dialog's button) opens the new tab itself and no pop-up blocker stops it. A
+tab that doesn't answer within 0.3 seconds, because it is closed or the
+browser put it to sleep, counts as none, and the form opens as before; so does
+a browser without `BroadcastChannel`. A form that Open form opens says so to
+the other tabs, and one there with answers not submitted then checks its own
+session once, although hidden, with a presence beat, which renews nothing. If
+it is refused, that form ends as after any refused beat, so that a form already
+ended isn't asked about; if not, it goes on answering. Nothing is stored, and
+only the words "ask", "unsent", "opened" and "sent" pass between the tabs,
+never an answer or a name. A Family's own form never answers.
+
 Open form also works in Testing mode for the current draft
 campaign while the portal admits Testing sign-ins, which is before the
 campaign's start too
