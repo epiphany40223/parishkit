@@ -944,6 +944,9 @@ FROZEN = {
     "0303_find_names.sql": (
         "3fb31b67e68455281d1fe6aa9d5237d351ae7b35128444b0e6b70cec2c9f69c1"
     ),
+    "0304_leave_role_index.sql": (
+        "14d18e8d06057119bdd6e378326817dab7891315a338407068fa338fb4704d81"
+    ),
 }
 
 

@@ -10,6 +10,8 @@ complete snapshot before promotion; consumers never join across snapshots.
 import json
 
 from django.db import models
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast
 
 from parishkit.stewardship.storage import ImmutableRecord
 
@@ -106,6 +108,14 @@ class SourceRoster(SourceVersion):
 
     class Meta(SourceVersion.Meta):
         db_table = "stewardship_source_roster"
+        indexes = [
+            # The By Ministry report's SQL finds a leaving Member's role by the
+            # payload's key, not by the column above (frozen migration 0304).
+            models.Index(
+                KeyTextTransform("member_key", Cast("canonical", models.JSONField())),
+                name="source_roster_payload_member",
+            ),
+        ]
 
 
 class SourceFund(SourceVersion):
