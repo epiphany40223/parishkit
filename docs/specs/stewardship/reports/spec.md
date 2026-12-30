@@ -224,6 +224,8 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   lines, and the [part of the list](#file-design) that the
   file holds). Filters and sort read as words ("Search: none · Sort: newest").
   The note on escaped characters appears only when the file contains one.
+  Here, and in every PDF and XLSX that has the note, it shows the codes as the
+  file prints them, with one backslash.
 - Each record card is titled "Name (DUID N)" ("Name (New Member)" for a
   Member added on the form), with its disposition, state or status in a
   chip on the right. The name is the Member's on Ministry requests, in a Ministry
