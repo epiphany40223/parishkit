@@ -35,6 +35,22 @@ showing a code form:
 
 A campaign without a name is "The campaign" in these notices.
 
+**A shared link's preview**
+([#4404](https://github.com/epiphany40223/parishkit/issues/4404)). A parish
+posts the site's address, and a chat or a social site shows a preview of it,
+often for weeks. The page at `/` therefore names, for such a reader, the
+campaign and the parish ("*campaign name* – *parish name*"), the parish as the
+site, and one description: "Registered households: open your form with the
+Family code from your invitation email or letter." They are the same before,
+during and after the campaign, unlike the page's own title. They come only from
+the site's configuration, so they never hold a Family's name, a code, a token
+or an address. No other page has a preview: not a refused link's, not the form,
+and not an outage's. A chat's or a social site's reader usually keeps no
+cookies, so it is sent on from a valid personal link to `/` and shows the
+preview of `/`, which names no Family. Without a current campaign, or when the
+names can't be read, the page opens without a preview. There is no picture:
+that would need a rule for its size and look.
+
 These pages reveal no Family information. In Production, lifecycle state and
 the resolved boundaries govern access. In Testing, the one current `draft`
 campaign is treated as active solely for portal gating until its end, before

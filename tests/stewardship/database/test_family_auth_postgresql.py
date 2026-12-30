@@ -724,8 +724,12 @@ def test_after_close_every_link_and_code_gets_one_identical_ended_page(
     assert ENDED in page
     assert b"Check again" not in page
     assert not [text for text in DENIAL_TEXTS if text in page]
-    # The same page / shows, rendered with the same template and text.
-    assert page == root.content
+    # The same page / shows, rendered with the same template and text. Only the
+    # head of / has the preview of a shared link (#4404).
+    assert b"<body" in page
+    assert page.partition(b"<body")[2] == root.content.partition(b"<body")[2]
+    assert b'property="og:title"' in root.content
+    assert b"og:" not in page and b'name="description"' not in page
     assert len(failed) == 6 and len(rejections) == 3
     assert not FamilySession.objects.exists()
 

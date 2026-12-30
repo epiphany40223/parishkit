@@ -32,6 +32,12 @@
   (brand_after) and gives the parish's date format to date-format-v1.js
   (body_attributes).
 
+  link_preview (accounts/branding_context.py) is what a chat or a social site
+  shows for a shared link (#4404). Only the view of / passes it, so a refused
+  link's page and the form have none. A reader without cookies is sent on from
+  a valid personal link to /, and sees the preview of /, which names no Family.
+  There is no og:url to name an address.
+
   Blocks: title, head, layout, body_attributes, brand_after, content.
 {% endcomment %}<!doctype html>
 <html lang="en" data-density="comfortable">
@@ -39,6 +45,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
+  {% if link_preview %}<meta name="description" content="{{ link_preview.description }}">
+  <meta property="og:title" content="{{ link_preview.title }}">
+  <meta property="og:description" content="{{ link_preview.description }}">
+  <meta property="og:site_name" content="{{ link_preview.site_name }}">{% endif %}
   <link rel="stylesheet" href="{% static 'parishkit/parishkit.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/fallback-light.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/comfortable.css' %}">

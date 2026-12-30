@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import DatabaseError
 from django.db.models import Subquery
 from django.urls import reverse
+from django.utils.translation import gettext as _
 
 from parishkit.config import ConfigError
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
@@ -154,6 +155,38 @@ def parish_branding(request):
         return {"parish_branding": branding_for(parish)}
     except (DatabaseError, OSError):
         return {}
+
+
+def link_preview(request):
+    """What a chat or a social site shows for a link to ``/`` (#4404), or None.
+
+    The names of the campaign and the parish, and one description, the same
+    before, during and after the campaign: a site keeps a preview for long, so
+    a post made before the opening must not go on saying "not opened yet".
+    They come from the configuration alone, never from what the request holds,
+    so no preview can have a Family's name or code or an address with a token.
+    The template escapes them. It reads the configuration that the header's
+    ``display_parish`` keeps on the request, not once more. Without a parish or
+    a campaign, or when they can't be read, there is no preview.
+    """
+    parish = display_parish(request)
+    if parish is None:
+        return None
+    try:
+        campaign = request._stewardship_display_configuration.current_campaign
+        if campaign is None:
+            return None
+        names = (campaign.active_configuration.name, parish.name)
+    except DatabaseError:
+        return None
+    return {
+        "title": " – ".join(name for name in names if name),
+        "site_name": parish.name,
+        "description": _(
+            "Registered households: open your form with the Family code from your "
+            "invitation email or letter."
+        ),
+    }
 
 
 def request_branding():
