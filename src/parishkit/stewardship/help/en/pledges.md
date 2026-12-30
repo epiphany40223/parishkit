@@ -28,9 +28,9 @@ Times are in your computer's time zone.
 3. If the Family made a mistake, choose **Edit**. Correct the amount, the
    frequency or the [share methods](help:glossary#share-method).
 
-**Ignore** leaves the Family's pledge in every total. To take out a duplicate,
-**Edit** it to $0 instead, then choose **Entered**: there is nothing to
-type.
+**Ignore** leaves the Family's pledge in every total. To take out a duplicate, or
+one that another household sent by mistake, **Edit** it to $0 instead, then choose
+**Entered**: there is nothing to type.
 
 The Family's answer stays beside your value.
 [Using the review lists](help:review-lists) has notes, deciding several and
@@ -64,6 +64,10 @@ A pledge counts only on one of the campaign's pledge funds and with a start
 date inside the [commitment period](help:glossary#commitment-period). The XLSX
 and the PDF give its first and last day.
 
+ParishSoft's amount here is the sum of all the Family's pledges that count. If
+one that counts is already there, change it instead of adding a second. Leave
+pledges of other years as they are.
+
 If a row says “ParishSoft already holds this amount”, check the frequency in
 ParishSoft before you mark it. **Confirmed** means that ParishSoft holds the
 amount: this portal can't check the frequency there.
@@ -75,8 +79,13 @@ A **Conflict** means ParishSoft changed after the Family answered. Set
 too.
 
 **Entered incorrectly** means ParishSoft holds a different amount than the one
-you accepted. Correct it in ParishSoft. The next
+you accepted. Correct it in ParishSoft. If the right amount is there, look for a
+second pledge that is added to it. If that one is a duplicate, remove it. If you
+aren't sure, ask the Family. The next
 [ParishSoft refresh](help:glossary#parishsoft-refresh) checks it again.
+
+**Not seen in ParishSoft** means that the amount there hasn't changed since you
+marked the pledge. Here is [what to check](help:after-the-campaign#not-seen).
 
 ## When the Family changes its pledge {#changed}
 
@@ -84,10 +93,10 @@ The pledge goes back to **To review** with the new answer. Your earlier
 decision stays on record, but no longer counts. A Family that sends the same
 pledge again keeps your decision.
 
-If the row says that the pledge changed “after it was marked Entered”, look in
-ParishSoft before you type the new one. If the old pledge is there, correct it.
-Don't add a second: ParishSoft would count both. The row and the downloaded files
-say so until you choose **Entered** again.
+Look in ParishSoft before you type the new one. If the pledge entered earlier for
+this campaign is there, correct that one: don't add a second, since ParishSoft
+would count both. If it was marked, the row and the downloaded files say that the
+pledge changed “after it was marked Entered”, until you choose **Entered** again.
 
 A page that is already open doesn't show the new answer. Reload it before you
 start typing pledges into ParishSoft.
@@ -100,7 +109,8 @@ otherwise the Family's own answer. Edit a Family's answer only to make it
 consistent (for example “St.” for “Street”) or to make a correction the Family
 asked for.
 
-Taking out a duplicate pledge, as above, is the one other reason to edit.
+Taking out a pledge, as above, is the one other reason to edit. The Family then
+sees $0.
 
 ## When a Family can't contribute {#cannot}
 

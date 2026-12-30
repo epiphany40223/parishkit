@@ -130,9 +130,12 @@ memberships each year, renew those from
 
 Before you type the change again, look at the membership in ParishSoft: its start
 date, its end date, and whether its role
-[counts as active](help:campaign-settings#active-roles). A join that starts after
-the commitment period begins is confirmed by itself, by the first refresh once
-that day has come. So is a leave whose membership ends on a later day.
+[counts as active](help:campaign-settings#active-roles). A membership with neither
+date doesn't count: give a join its start date.
+
+A join that starts after the commitment period begins is confirmed by itself, by
+the first refresh once that day has come. So is a leave whose membership ends on
+a later day.
 
 A leave also stays here if the Member is in the Ministry twice in ParishSoft, for
 example with two roles, and only one was ended. End both, on the date given for
