@@ -104,9 +104,10 @@ def test_a_texts_versions_newest_first_with_who_applied_each(auth_service, googl
     assert "&lt;p&gt;One&lt;/p&gt;" in html and "<p>One</p>" in html
     assert "<p>Three</p>" not in html
     assert '/admin/campaign/content/?tab=outside"' in html
-    # The text in force offers its sample as before, and no saved copy.
+    # The newest has its saved text too (#4409).
     html = read(browser, third["id"] + "/")
-    assert "Newest version." in html and "Saved text, to copy" not in html
+    assert "Newest version." in html and "Saved text, to copy" in html
+    assert "&lt;p&gt;Three&lt;/p&gt;" in html
 
 
 def test_an_edited_reminder_is_followed_and_a_removed_one_is_kept(auth_service, google):
@@ -137,7 +138,8 @@ def test_an_email_corrected_on_its_schedule_keeps_the_old_words(
     auth_service, google, monkeypatch
 ):
     """Edit this schedule's email saves a new email beside the old one, so the
-    old words are under the other email, and neither is said to be in use."""
+    old words are under the other email, and neither is said to be in use. They
+    can be copied there with their placeholders (#4409)."""
     store = auth_service.store
     _campaign, emails = scheduled(store)
     browser, _ = signed_in()
@@ -151,6 +153,8 @@ def test_an_email_corrected_on_its_schedule_keeps_the_old_words(
         assert listed(html) == [email] and subject in html
         assert "No earlier version." in html and "Newest version." in html
         assert "In use" not in html and "hasn't changed" not in html
+        saved = html.split("Saved text, to copy")[1]
+        assert "{{ family_code }}" in saved and "{{ family_url }}" in saved
 
 
 def test_a_change_that_leaves_the_link_open_guesses_nothing(auth_service, google):

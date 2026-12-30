@@ -848,7 +848,7 @@ own tab only.
 - **Content history** lists the campaign's retained pages and emails, and
   the removed ones, as links to their fictional samples. The page of one
   text (`content_history_revision`) links each of its applied versions, and
-  an earlier version also has its saved text, with its placeholders.
+  each version also has its saved text, with its placeholders.
 
 Each change is a configuration request: Apply (or the direct save)
 follows it to Change status, which `get configuration_request

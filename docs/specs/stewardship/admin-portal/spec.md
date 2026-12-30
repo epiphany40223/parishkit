@@ -7276,8 +7276,11 @@ purged campaign has none.
   that no longer exists has to be taken out before the text is saved again.
   Today's cleaning applies to the sample, as to any text that is sent. A file that is
   gone links to the unavailable page. A sample that can't be drawn any more says so.
-- **Saved text, to copy**, folded under an earlier version's sample, holds the subject,
+- **Saved text, to copy**, folded under each version's sample, holds the subject,
   the HTML source and an email's plain text as they were saved, with the placeholders.
+  The newest version has it too, since the old words of an email changed on its
+  schedule are the other email's newest version
+  ([#4409](https://github.com/epiphany40223/parishkit/issues/4409)).
   The sample can be selected and copied too, but holds made-up names where the editor
   needs placeholders.
 - **Nothing on the page restores a text.** It says to change the text on Pages and

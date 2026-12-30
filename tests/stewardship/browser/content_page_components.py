@@ -209,6 +209,7 @@ def components(context, admin):
             admin,
             shown=chosen(welcome, [version(3) | {"current": True}], current=True),
             sample={"html": "<p>Hello</p>", "text": "Hello", "subject": None},
+            values={"kind": "page", "subject": None, "html": "<p>Hello</p>"},
         ),
         HISTORY_GONE: history(
             context, admin, shown=chosen(gone, versions[1:2]), values=saved

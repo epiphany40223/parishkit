@@ -217,8 +217,10 @@ list.
 Nothing here changes a text. To use old words again, open **Saved text, to
 copy** under the version, copy its **HTML source**, and paste it over the HTML
 source in the text's editor on [Pages and emails](help:pages-and-emails#edit).
-Copy an email's subject too. Don't copy an email's words from the sample above
-it: every Family would then get the made-up name.
+
+For an email, copy the subject too, and the plain-text version if somebody wrote it
+by hand. Don't copy an email's words from the sample above the saved text: every
+Family would then get the made-up name.
 
 ## Related {#related}
 
