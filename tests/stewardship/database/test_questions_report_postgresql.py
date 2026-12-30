@@ -13,6 +13,7 @@ import re
 from uuid import uuid4
 
 import pytest
+from django.db.models import F
 from django.urls import reverse
 from openpyxl import load_workbook
 
@@ -171,7 +172,7 @@ def test_the_downloads_hold_what_the_page_lists(
     harness = response_service
     install(harness, THREE)
     browser = staff_browser(harness, google)
-    answered(harness, GIVEN | {"3": f"=1+1 {SECRET}"})
+    row = answered(harness, GIVEN | {"3": f"=1+1 {SECRET}"})
     get(browser, ROUTE)
     with restricted_download_pool(settings):
         response, body = search(browser, EXPORT, FORM | {"format": "csv"})
@@ -181,11 +182,19 @@ def test_the_downloads_hold_what_the_page_lists(
             in response["Content-Disposition"]
         )
         text = body.decode("utf-8-sig")
-        assert "Family,Family DUID,Question,Answer,Submitted" in text
+        head = "Family,ParishSoft status,Family DUID,Question,Answer,Submitted"
+        assert head in text
         assert ",I want a visit,Ticked," in text and f",'=1+1 {SECRET}," in text
         one = FORM | {"question": "2", "answer": "2-2"}
         _, body = search(browser, EXPORT, one | {"format": "csv"})
         assert b",Way 2," in body and SECRET.encode() not in body
+        # A Family that left keeps its name, and the file says so (#4315).
+        assert b"No longer in this campaign" not in body
+        sent = FamilyCampaign.objects.filter(pk=row.family_id)
+        sent.update(portal_eligible=False, version=F("version") + 1)
+        _, body = search(browser, EXPORT, one | {"format": "csv"})
+        duid = sent.get().family_duid
+        assert f",No longer in this campaign,{duid},".encode() in body
         _, body = search(browser, EXPORT, one | {"format": "xlsx"})
         book = load_workbook(io.BytesIO(body))
         assert book.sheetnames == ["Answers to your questions", "Report information"]
@@ -211,7 +220,7 @@ def test_the_downloads_hold_what_the_page_lists(
     exported = AuditEvent.objects.filter(event_type="question_answers_exported")
     contexts = [event.auditcontext.context for event in exported]
     done = [row for row in contexts if row["outcome"] == "succeeded"]
-    assert [row["count"] for row in done] == [3, 1, 1, 1]
+    assert [row["count"] for row in done] == [3, 1, 1, 1, 1]
     assert [row["count"] for row in contexts if row["outcome"] == "denied"] == [1]
     assert SECRET not in str(contexts) and "Way 2" not in str(contexts)
 

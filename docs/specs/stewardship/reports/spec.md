@@ -5376,11 +5376,15 @@ it with 409 and asks for a reload, since the file would hold other rows than the
 The page, opened by its address, says that the form has no questions of the parish's own,
 and has no filters and no download.
 
-**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort, with
-its columns, rendered on request (`/admin/reports/question-answers/exports/`) as for
-Limitations. A spreadsheet reads an answer as
-text, never as a formula. The XLSX's Report information sheet and the PDF name the filters
-in words.
+**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort,
+rendered on request (`/admin/reports/question-answers/exports/`) as for
+Limitations. The columns are the table's, with the name's
+[badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
+in a **ParishSoft status** column after Family
+([#4315](https://github.com/epiphany40223/parishkit/issues/4315)). A spreadsheet reads an
+answer as text, never as a formula. The XLSX's Report information sheet and the PDF name
+the filters in words. The XLSX always explains the codes that stand for characters a file
+can't show; the PDF does so when it has one, such as for an emoji.
 
 A list can be too long for a PDF ([Shared report behavior](#shared-report-behavior)).
 
