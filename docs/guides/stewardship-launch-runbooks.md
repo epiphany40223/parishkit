@@ -233,7 +233,9 @@ needs the sender test described below, so do not pause a scheduled campaign
 whose go-live you may cancel while the provider is down. After a
 cancellation, going live again needs the whole cycle above, from Check,
 including a new Testing cleanup. Cancel go-live keeps every Family code and
-link, so going live again uses the same ones.
+link, so going live again uses the same ones. The codes in letters already
+posted therefore open the form in Testing meanwhile, and the new cleanup
+deletes what those Families enter.
 
 The [review ledger](stewardship-activation-runbook-reviews.md) records how
 this procedure was checked against the code before the Go live page

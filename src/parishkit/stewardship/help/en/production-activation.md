@@ -41,6 +41,10 @@ draft again, so its settings can change. Testing data deleted earlier is not
 restored, and going live again starts from Check, with a new
 [test email](help:pages-and-emails#test).
 
+If letters with Family codes are already posted, those codes then open the form
+in Testing mode, even before the campaign starts. What a Family enters there is
+deleted when you go live again.
+
 Emails to Ministry leaders that have not been sent are cancelled too, soon
 afterwards. The counts in the dialog leave them out. Once you have gone live,
 look at **Last emailed** on the Email leaders tab of [Users](page:users), and
