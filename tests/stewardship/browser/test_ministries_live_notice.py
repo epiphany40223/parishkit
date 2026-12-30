@@ -59,7 +59,8 @@ PLACE = """() => {
 }"""
 SHOWN = """[...document.querySelectorAll('[role=tabpanel]:not([hidden])')]
     .map((panel) => panel.dataset.tabPanel).join()"""
-FIRST = "document.querySelector('#leaders-table tbody th').textContent.trim()"
+# The first row's name; undefined until a re-read has drawn the table (#4312).
+FIRST = "document.querySelector('#leaders-table tbody th')?.textContent.trim()"
 
 
 @pytest.fixture(autouse=True)
