@@ -2021,9 +2021,20 @@ signed-in Admin's refusal is audited as a
 denied `family_form_opened` (the Admin and the Family asked for, no reason).
 The POST carries the address of the page it was clicked on as `next`, and
 Back from the new tab returns there: only the Campaign Family
-directory (with its query, so its filters, sort and page survive) or this
-Family's own timeline is accepted; anything else, including another host,
-falls back to the timeline, so `next` is never an open redirect. It stores a
+directory or this
+Family's own timeline is accepted; anything else, including another host or
+an address over 1,024 characters,
+falls back to the timeline, so `next` is never an open redirect. The
+directory's address carries only the filters and sort a link to it may carry
+(Campaign mail can reach, the mailing columns, Response and its columns,
+ParishSoft data to check), so those survive
+([#4354](https://github.com/epiphany40223/parishkit/issues/4354)). The page
+number and every other filter don't. While a name search or an exact Family
+code is applied, it is the plain directory: neither ever enters an address
+or the tab's history, and the other filters alone would be a different
+list. The server drops a query that the directory would refuse in a link
+(another field, or an unknown, blank or repeated value), so Back then opens
+the plain directory. Open form stores a
 single-use hand-off in Valkey for one minute, keyed by the SHA-256 of a fresh
 256-bit secret and bound to the signed-in Admin and their session, records a
 `family_form_opened` audit event (the Admin, the Family's opaque record id,

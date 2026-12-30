@@ -53,6 +53,12 @@ def viewed(body):
     ].decode()
 
 
+def crumb(body):
+    """The address of the breadcrumb's link to Ministry requests."""
+    trail = re.search(rb'<nav class="breadcrumbs?".*?</nav>', body, re.S)[0]
+    return re.search(rb'<a href="([^"]*)">Ministry requests</a>', trail)[1].decode()
+
+
 def fetched(browser, path):
     """GET ``path`` as ui-v1.js fetches an in-place history page."""
     server, peer = socket.socketpair()
@@ -103,6 +109,12 @@ def test_ministry_save_and_next_follows_the_remembered_view(response_service, go
         assert b"Save and next" in body and b"data-in-place-moves" in body
         assert f'name="queue" value="{token}"'.encode() in body
         assert f'ministries/?queue={token}">Return to'.encode() in body
+        # The breadcrumb leads to the same view (#4354). Without a view, or
+        # with a token this sign-in doesn't hold, it is the plain list.
+        assert crumb(body) == f"{route}?queue={token}"
+        for plain in ("", f"?queue={UNKNOWN}"):
+            response, other = get(browser, f"{items}{first}/{plain}")
+            assert response.status_code == 200 and crumb(other) == route
         # An in-place history page swaps only the history, so it skips the
         # scan; an ordinary load of the same address still scans.
         paged = f"{items}{first}/?page=1&queue={token}"

@@ -41,7 +41,6 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cache
-from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
 from django.conf import settings
@@ -75,6 +74,7 @@ from parishkit.stewardship.source.snapshot_names import (
     current_snapshot,
     snapshot_family_facts,
 )
+from parishkit.stewardship.web.namespaces import admin_return_path
 from parishkit.stewardship.web.presentation import parish_date
 from parishkit.stewardship.web.refusals import with_status_code
 
@@ -289,26 +289,29 @@ def _return_url(request, family_id):
     """Where Back from the Family form leads: the page Open form was clicked on.
 
     The form posts that page's address as ``next``. Only two pages are
-    accepted: the Family directory, with its query so its filters, sort and
-    page survive, and this Family's own timeline. Anything else (another
-    host or scheme, a protocol-relative or backslash path, an unknown or
-    other Admin page, another Family's timeline) falls back to the timeline,
-    so ``next`` can never redirect anywhere else.
+    accepted: the Family directory, with the filters and sort a link to it
+    may carry, and this Family's own timeline. A query the directory's own
+    GET would refuse (``link_opens``: another field, such as the private
+    name search, or an unknown, blank or repeated value) is dropped, so it
+    never reaches the tab's history. Anything else (another host or
+    scheme, a value over 1,024 characters, an unknown or other Admin page,
+    another Family's timeline) falls back to the timeline
+    (``admin_return_path``, SEC-R-002), so ``next`` can never redirect
+    anywhere else.
     """
+    # Imported here: directory_views imports this module.
+    from parishkit.stewardship.reports.directory_views import link_opens
+
     timeline = reverse("admin:timeline", args=[family_id])
-    value = request.POST.get("next", "")
-    if not isinstance(value, str) or "\\" in value or value.startswith("//"):
-        return timeline
-    parts = urlsplit(value)
-    if parts.scheme or parts.netloc or not parts.path.startswith("/admin/"):
-        return timeline
+    value = admin_return_path(request.POST.get("next"))
+    path, _mark, query = value.partition("?")
     try:
-        match = resolve(parts.path)
+        match = resolve(path)
     except Resolver404:
         return timeline
-    if match.view_name == "admin:family_directory":
-        return urlunsplit(("", "", parts.path, parts.query, ""))
-    return timeline
+    if match.view_name != "admin:family_directory":
+        return timeline
+    return value if link_opens(query) else path
 
 
 def _refuse_open(principal, family_id):
@@ -355,6 +358,10 @@ def open_form(request, campaign_id, family_id):
     from .authentication import runtime
     from .sessions import authenticated_admin
 
+    # Where Back leads from the Family form (see open-form-v1.js): the page
+    # Open form was clicked on, if it is an allowed one. Worked out before
+    # anything is stored or audited.
+    return_url = _return_url(request, family_id)
     try:
         service = runtime()
         with transaction.atomic():
@@ -415,9 +422,7 @@ def open_form(request, campaign_id, family_id):
             {
                 "secret": secret,
                 "action": reverse("family:assisted"),
-                # Where Back leads from the Family form (see open-form-v1.js):
-                # the page Open form was clicked on, if it is an allowed one.
-                "return_url": _return_url(request, family_id),
+                "return_url": return_url,
             },
         )
         response["Cache-Control"] = "no-store"

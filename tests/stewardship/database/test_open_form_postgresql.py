@@ -42,6 +42,7 @@ from .auth_builders import signed_in, unguarded
 from .earlier_guards import SUBMISSION_BEFORE_0277
 from .response_builders import login
 from .task_logins import task_login
+from .test_information_followup_postgresql import search
 from .test_report_workspace_postgresql import read as get
 from .test_response_submission_postgresql import form_and_answers, submit
 
@@ -50,6 +51,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ORIGIN = {"HTTP_ORIGIN": "http://testserver"}
 HANDOFF = re.compile(rb'name="handoff" value="([A-Za-z0-9_-]{43})"')
 RETURN = re.compile(rb'data-return="([^"]*)"')
+NEXT = re.compile(rb'name="next" value="([^"]*)"')
 TOKEN = re.compile(rb'name="csrfmiddlewaretoken" value="([^"]+)"')
 # Open form's notice on the form, and the way back for Staff (#3096).
 MARK = b"Opened by parish staff with Open form."
@@ -698,16 +700,30 @@ def test_a_family_no_longer_eligible_sees_open_form_unavailable(
 def test_back_returns_to_the_page_open_form_was_clicked_on(
     live_response_service, google
 ):
-    """``next`` names where Back returns: the directory, with its query, or
-    the Family's timeline; nothing else, so it is never an open redirect."""
+    """``next`` names where Back returns: the directory, with the filters a
+    link may carry, or the Family's timeline; nothing else, so it is never an
+    open redirect. A query the directory's own GET would refuse is dropped,
+    and the timeline replaces an address that is too long (#4354)."""
     harness = live_response_service
     family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
     admin, _ = signed_in()
     timeline = f"/admin/reports/families/{family.pk}/"
-    directory = "/admin/reports/families/?search=Lee&page=2"
+    plain = "/admin/reports/families/"
+    directory = plain + "?response=submitted&sort=duid&reach=mail&mailing=yes"
     cases = {
         None: timeline,
+        plain: plain,
         directory: directory,
+        directory + "&search=Lee": plain,
+        plain + "?exact_code=ABCDEFGH": plain,
+        plain + "?page=2": plain,
+        plain + "?response=Smith": plain,
+        plain + "?mailing=Smith": plain,
+        plain + "?response=": plain,
+        plain + "?response=submitted&response=started": plain,
+        plain + "?" + "&" * 600: plain,
+        plain + "?sort=" + "a" * 1024: timeline,
+        plain + "../../../": timeline,
         timeline: timeline,
         "https://evil.example/admin/reports/families/": timeline,
         "//evil.example/admin/reports/families/": timeline,
@@ -722,6 +738,42 @@ def test_back_returns_to_the_page_open_form_was_clicked_on(
         assert response.status_code == 200 and secret, given
         found = RETURN.search(response.content).group(1).decode()
         assert html.unescape(found) == expected, given
+
+
+def test_back_from_open_form_keeps_the_directorys_filters(
+    live_response_service, google, caplog
+):
+    """Filters travel in the POST body, so the page names its own address:
+    Back from the form opens the same list (#4354). A name search or a code
+    is private: with one applied, neither the row's form, the address Back
+    opens, nor a log line holds it, and Back opens the plain directory."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    plain = "/admin/reports/families/"
+
+    def back(filters):
+        """The row's ``next`` with ``filters`` applied, as the hand-off keeps it."""
+        response, body = as_web(search, admin, plain, filters)
+        assert response.status_code == 200
+        given = html.unescape(NEXT.search(body).group(1).decode())
+        response, secret = open_form(admin, family.pk, next=given)
+        assert response.status_code == 200 and secret
+        found = html.unescape(RETURN.search(response.content).group(1).decode())
+        assert found == given
+        return found, response.content
+
+    address, _ = back({"response": "not-submitted", "sort": "duid"})
+    assert address == plain + "?response=not-submitted&sort=duid"
+    response, body = as_web(get, admin, address)
+    assert response.status_code == 200
+    assert b'<option value="not-submitted" selected>' in body
+    # In capitals, since the parish's own name on the page holds the word.
+    for private in ({"search": "EXAMPL"}, {"exact_code": harness.code}):
+        address, handoff = back({"response": "not-submitted"} | private)
+        assert address == plain
+        (value,) = private.values()
+        assert value.encode() not in handoff and value not in caplog.text
 
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / (
