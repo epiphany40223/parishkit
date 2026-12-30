@@ -428,8 +428,11 @@ halts sending too; its
    sending halts again. If System health still shows a halted mail sender
    but the preview says nothing is halted (a halt the sender could not
    record, for example one from a marker an older release wrote), restart
-   `mail-dispatch` as below. Otherwise `restart mail-dispatch` on the deployment's
-   Compose file and project name, which also clears the halt. After an
+   `mail-dispatch` as below. Only if **Clear the halt** can't be used, for
+   example because the Admin portal does not open, `restart mail-dispatch` on
+   the deployment's Compose file and project name. That lifts the halt unseen
+   and tries an email again, without the mailbox check and without asking for
+   the emails that are **Not sure it arrived**. After an
    outage of unavailable results no restart is needed:
    sending resumes by itself within about 10 minutes of the provider
    recovering.
