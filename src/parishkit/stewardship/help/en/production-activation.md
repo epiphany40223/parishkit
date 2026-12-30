@@ -22,7 +22,8 @@ delivered: follow delivery on [Sent mail](page:deliveries).
 
 If preparation fails after its automatic retries, **Retry** may be offered:
 it tries again and repeats no work already done. Otherwise the page points to
-[System logs](page:logs) for the cause. The campaign stays live.
+[System logs](page:logs) for the cause. Then call your IT person now: no
+invitation goes out until this is fixed. The campaign stays live.
 
 ## A scheduled campaign {#scheduled}
 

@@ -304,6 +304,9 @@ REFUSAL_TEXT = {
         "in Testing an email is tried with real Families, not a made-up one"
     ),
     "go_live_running": gettext_lazy("go-live was in progress"),
+    "send_again_unavailable": gettext_lazy(
+        "the email could not be sent again at that time"
+    ),
     "send_stopped": gettext_lazy("the email's send was stopped"),
     "invitation_after_reminder": gettext_lazy(
         "the Family's invitation reached it after this reminder's time"

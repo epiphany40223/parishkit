@@ -1523,9 +1523,13 @@ The view's answer maps in this order, and the first match wins:
   ([#4129](https://github.com/epiphany40223/parishkit/issues/4129)), or a report
   email sent again whose recipient a waiting change takes away (`recipient_leaving`,
   [#4137](https://github.com/epiphany40223/parishkit/issues/4137),
-  [#4144](https://github.com/epiphany40223/parishkit/issues/4144)).
+  [#4144](https://github.com/epiphany40223/parishkit/issues/4144)), or any other
+  email that can't be sent again now (`send_again_unavailable`,
+  [#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
   After a `post`, a page that draws its refusal in place
-  also gives its own reason in `error.reason`, such as `stale_page`. A
+  also gives its own reason in `error.reason`, such as `stale_page`, or
+  `expired_preview` for a Confirm on Pause and resume mail whose preview no longer
+  holds ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)). A
   refused `get` takes its code from its status, as a `post` does (400
   `invalid`, 409 `stale_version`), but four pages that are unavailable
   rather than out of date, also a 409, are `not_available`: one the menu

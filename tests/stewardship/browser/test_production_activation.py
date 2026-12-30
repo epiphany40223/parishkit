@@ -137,6 +137,12 @@ def test_each_state_has_its_frame_and_at_most_one_primary(
     )
     page.goto(component_origin + PRODUCTION)
     expect(page.locator("main")).to_contain_text("Items processed: 5,678.")
+    # Without Retry only the IT person can help, and nothing goes out (#4296).
+    page.goto(component_origin + "/production-failed-no-retry")
+    expect(page.locator("[data-production-note]")).to_have_text(
+        "Retry isn't available for this failure; its cause is in System logs. Call "
+        "your IT person now: no invitation goes out until this is fixed."
+    )
 
 
 @pytest.mark.parametrize("width", [320, 420, 480, 520, 600, 700, 1280])
@@ -153,6 +159,7 @@ def test_a_change_of_state_moves_nothing_under_the_pointer(
     rows = {}
     for path in (
         PRODUCTION,
+        "/production-failed-no-retry",
         "/production-preparing",
         "/production-retrying",
         "/production-prepared",

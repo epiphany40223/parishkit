@@ -1064,9 +1064,10 @@ only for the current Production campaign.
    4. Choose **Confirm resume of live delivery**, within five minutes of
       the preview. Every input is checked again;
       anything that changed cancels the confirmation without releasing mail,
-      and you preview again. If the confirm button is missing, or confirming
-      reports changed inputs or "This preview is out of date.", a clock has
-      run out: preview again. If the page comes back saying a sender
+      and you preview again. If the confirm button is missing, or the page
+      comes back saying that the numbers changed (each Family that answers
+      changes them) or that the preview is out of date, nothing was sent:
+      preview again and confirm soon. If the page comes back saying a sender
       check is needed, send a test as in step 2 first.
 
 If the campaign closes while delivery is paused, resuming no longer applies:
@@ -1080,10 +1081,11 @@ daily or weekly report is still being prepared: wait for it to finish, and
 if its preparation has failed, retry it from the Background work page as in
 step 4.1 above. Every resolution (release, cancel or clear) is confirmed
 within five minutes of its preview, and a release also needs the sender
-test, all in one go as for a resume. "This preview is out of date." means
-the preview has expired, and "This information changed" means something the preview
-relied on moved (the sender test expired, report preparation started, or the
-held messages changed); recover as for a resume. This does not reopen Family access.
+test, all in one go as for a resume. If the page comes back saying "Nothing was
+released or cancelled.", the preview expired or something it relied on moved
+(report preparation started, or the held messages changed): do what the page
+says, then preview again. If it says that a sender check is needed, recover as
+for a resume. This does not reopen Family access.
 Held invitations and reminders are cancelled by the mail worker under the
 close policy; one with no delivery task left (usually because its
 preparation failed) has no worker to do that, so the page counts it and

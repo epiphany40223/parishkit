@@ -1,11 +1,13 @@
 """Native delivery-control previews; GET/HEAD never changes campaign or mail."""
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import DatabaseError
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from parishkit.config import ConfigError
 from parishkit.stewardship.activation_hold import (
     WEB_HOLD_SECONDS,
     refuse_while_changing,
@@ -23,6 +25,7 @@ from . import delivery_control_commands as commands
 from .authentication import runtime
 from .authority import AuthorityChanging
 from .integration_views import ERRORS, _checked
+from .limiting import LimiterUnavailable
 from .setup_views import _closed, error_response
 
 
@@ -71,6 +74,8 @@ def control(request, campaign_id):
         return _refused(
             request, service, campaign_id, error, resume_refused=error.blocks
         )
+    except commands.PreviewOutdated as error:
+        return _refused(request, service, campaign_id, error, code="stale_version")
     except ObjectDoesNotExist:
         return error_response(LookupError("Delivery controls are unavailable."))
     except ERRORS as error:
@@ -113,17 +118,19 @@ def _typed(request):
     }
 
 
-def _refused(request, service, campaign_id, error, **refusal):
+def _refused(request, service, campaign_id, error, *, code="not_available", **refusal):
     """Draw the page again when a post met another change being applied (#4099),
-    or a resume or a release met something that has to be done first (#4111,
-    #4122).
+    a resume or a release met something that has to be done first (#4111, #4122),
+    or the confirmed preview no longer holds (#4296), whose words come from the
+    page as it is drawn. ``code`` is the refusal's closed code.
 
     Nothing was done. The page says so (``refusal`` is the context of its words)
     and its form, if it is still offered, keeps what was typed, but not the
     preview: the change being applied may be one that a preview does not
     outlive. No page can be drawn while the settings file is ahead of the
     database, so the drawing (never the action) is tried again for at most
-    ``WEB_HOLD_SECONDS``; then the plain error page says the same.
+    ``WEB_HOLD_SECONDS``; then, or when the page can't be read, the plain error
+    page says that this post did nothing.
     """
 
     def drawn():
@@ -138,6 +145,10 @@ def _refused(request, service, campaign_id, error, **refusal):
         # and a reason for pausing is none for resuming.
         context["typed"] = {str(action).removeprefix("preview_"): typed}
         context.update(refusal)
+        if isinstance(error, commands.PreviewOutdated):
+            context["outdated"] = commands.outdated_words(
+                context, action, error.numbers
+            )
         response = render(
             request, "stewardship/delivery-control.html", context, status=409
         )
@@ -145,13 +156,15 @@ def _refused(request, service, campaign_id, error, **refusal):
 
     try:
         response = wait_out_activation(drawn, limit=WEB_HOLD_SECONDS, durable=False)
-    except AuthorityChanging:
+    except (AuthorityChanging, ConfigError, DatabaseError, LimiterUnavailable):
+        # The post's own transaction rolled back before this reading, so it surely
+        # did nothing. Its words say no more: how mail stands was not read (#4296).
         return error_response(error)
     except ObjectDoesNotExist:
         return error_response(LookupError("Delivery controls are unavailable."))
     except ERRORS as refused:
         return error_response(refused)
-    return annotate(with_codes(response, "not_available"), error)
+    return annotate(with_codes(response, code), error)
 
 
 def _sender_check_required(request, service, campaign_id):

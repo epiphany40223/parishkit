@@ -30,6 +30,9 @@ once mail is resumed, [try them again](help:sent-mail#bulk) on Sent mail.
 ## Resume {#resume}
 
 Choose **Preview resume**. If it is unavailable, the page says what to do first.
+Confirm soon after the preview: each Family that answers changes the numbers. If
+the page says that the numbers changed, nothing was sent: preview again and
+confirm soon.
 
 If it says that a report is being prepared, that can take up to 10 minutes. If it
 also says that the report waits until an earlier email is settled, open that email

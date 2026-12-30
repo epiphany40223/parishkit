@@ -116,6 +116,9 @@ REASONS = frozenset(
         # Sent mail's retry of a failed report email to somebody whom a waiting
         # change takes out of the report (#4137): INFO, the page says so.
         "recipient_leaving",
+        # Sent mail's retry of an email that can't be sent again now, such as after
+        # mail was paused (#4296): INFO, the email's page says why.
+        "send_again_unavailable",
         # Sent mail's resend of a Family email whose send an Administrator
         # stopped (#531): INFO, Send to the rest (#2546) emails the
         # Families the stop skipped.

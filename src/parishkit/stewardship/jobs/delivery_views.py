@@ -48,6 +48,7 @@ from parishkit.stewardship.web.filter_errors import (
     refused,
 )
 from parishkit.stewardship.web.refusals import (
+    UserFacingStale,
     annotate,
     nothing_changed,
     only_reads,
@@ -98,6 +99,7 @@ from .delivery_reads import (
 from .delivery_resolution import (
     ChangePending,
     RecipientLeaving,
+    SendAgainUnavailable,
     SendStopped,
     resolve_delivery,
 )
@@ -160,6 +162,22 @@ def _error(code, status, error=None, back=None):
         response["Retry-After"] = "5"
     with_codes(response, code.value)
     return annotate(response, error) if error is not None else response
+
+
+def _already_settled(action):
+    """What an answer about an email that has changed since says (#4296)."""
+    return UserFacingStale(
+        _(
+            "Somebody already answered this, or the email changed, so your note was "
+            "not saved. Open the email again to see how it stands."
+        )
+        if action == "note"
+        else _(
+            "Somebody already answered this, or the email changed, so your answer "
+            "was not recorded. Open the email again to see how it stands."
+        ),
+        reason="stale_page",
+    )
 
 
 def _principal(request, store, *, final=False, activity=False):
@@ -1214,9 +1232,10 @@ def resolution_command(request, message_id):
         response = redirect("admin:delivery", message_id=message_id)
         response["Cache-Control"] = "no-store"
         return response
-    except SendStopped as error:
+    except (SendStopped, SendAgainUnavailable) as error:
         # A resend of a stopped send's email (#531): its own words, since
-        # the page no longer offers it once it is drawn again.
+        # the page no longer offers it once it is drawn again. Or of one that
+        # can't be sent again now, which is no missing permission (#4296).
         return _error(
             ErrorCode.STALE,
             409,
@@ -1224,7 +1243,12 @@ def resolution_command(request, message_id):
             back=reverse("admin:delivery", kwargs={"message_id": message_id}),
         )
     except (StaleRecordError, TaskRetryConflict):
-        return _error(ErrorCode.STALE, 409)
+        return _error(
+            ErrorCode.STALE,
+            409,
+            _already_settled(request.POST["action"]),
+            back=reverse("admin:delivery", kwargs={"message_id": message_id}),
+        )
     except SHARED_REFUSALS as error:
         # A role that lacks the page, or an ended session: the shared
         # refusal (#1924, #2062), not this page's own error.

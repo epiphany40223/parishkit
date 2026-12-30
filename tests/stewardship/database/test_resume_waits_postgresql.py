@@ -19,18 +19,20 @@ from html import unescape
 from uuid import uuid4
 
 import pytest
-from django.db import connection
+from django.db import OperationalError, connection
+from django.db.models import F
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import change_waits
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.campaigns.admission import CampaignAdmissionUnavailable
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
-from parishkit.stewardship.jobs import family_mail_delivery_tasks
+from parishkit.stewardship.jobs import delivery_resolution, family_mail_delivery_tasks
 from parishkit.stewardship.jobs.delivery_resolution import ChangePending
 from parishkit.stewardship.jobs.family_mail_dispatch import (
     begin_submission,
@@ -675,6 +677,108 @@ def test_a_failed_email_is_not_sent_again_with_the_old_text(send):
     assert OutboxMessage.objects.filter(
         family_id=failed.family_id, state="delivered"
     ).exists()
+
+
+def answered(send, message, action, version=None):
+    """The answer to a form of ``message``'s page, posted as a browser does."""
+    return send.post(
+        reverse("admin:delivery_resolve", args=[message.pk]),
+        command_id=str(uuid4()),
+        expected_version=str(version or message.version),
+        action=action,
+        note="Checked with the Family",
+    )
+
+
+def assert_email_page_refusal(answer, message, words, reason):
+    """The words, with a link back to the email, and not the page about access."""
+    text = answer.content.decode()
+    assert answer.status_code == 409, text
+    assert words in plain(text)
+    assert f'href="{reverse("admin:delivery", args=[message.pk])}"' in text
+    assert answer.stewardship_reason == reason
+
+
+def test_a_failed_email_that_cannot_be_sent_again_now_says_so(send):
+    """Mail was paused after the email's page was opened. That is no missing
+    permission, which keeps its own page (#4296)."""
+    failed = send.refused()
+    send.settle()
+    send.pause()
+    refused = answered(send, failed, "retry_failed")
+    assert_email_page_refusal(
+        refused,
+        failed,
+        "This email can't be sent again right now, so nothing was sent. Open the "
+        "email again to see why.",
+        "send_again_unavailable",
+    )
+    failed.refresh_from_db()
+    assert failed.state == "permanent_failure" and send.provider.sent == ["old"]
+    # The page that the link opens does say why.
+    page = send.get(reverse("admin:delivery", args=[failed.pk]))
+    assert "Campaign email is paused; it can be sent again once" in words(page)
+
+    PortalUser.objects.filter(pk=send.admin.pk).update(
+        disabled=True, version=F("version") + 1
+    )
+    denied = answered(send, failed, "retry_failed")
+    assert denied.status_code == 403
+    assert "sent again right now" not in plain(denied.content.decode())
+
+
+def test_an_email_whose_family_answered_says_that_it_was_not_sent_again(
+    send, monkeypatch
+):
+    """The Family answers while the failed email's page is open, which only the
+    database's own rule knows (#4296). An unknown database error never says so."""
+    failed = send.refused()
+    send.settle()
+
+    def lost(**command):
+        """The database goes away in the middle of the command."""
+        raise OperationalError("lost")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(delivery_resolution, "retry_failed", lost)
+        outage = answered(send, failed, "retry_failed")
+    assert outage.status_code == 503
+    assert "nothing was sent" not in plain(outage.content.decode())
+
+    with unguarded():
+        FamilyCampaign.objects.filter(pk=failed.family_id).update(
+            effective_submission_id=uuid4()
+        )
+    assert_email_page_refusal(
+        answered(send, failed, "retry_failed"),
+        failed,
+        "This email can't be sent again right now, so nothing was sent.",
+        "send_again_unavailable",
+    )
+    failed.refresh_from_db()
+    assert failed.state == "permanent_failure" and send.provider.sent == ["old"]
+    page = send.get(reverse("admin:delivery", args=[failed.pk]))
+    assert "The Family has already responded" in words(page)
+
+
+def test_the_second_answer_about_an_email_says_that_it_was_not_recorded(send):
+    """Two Administrators settle the same email: the second is told, also for a
+    note, which is not called an answer (#4296)."""
+    seen = send.unsure.version
+    send.settle()
+    for action, lost in (
+        ("accept", "your answer was not recorded"),
+        ("note", "your note was not saved"),
+    ):
+        assert_email_page_refusal(
+            answered(send, send.unsure, action, seen),
+            send.unsure,
+            f"Somebody already answered this, or the email changed, so {lost}. Open "
+            "the email again to see how it stands.",
+            "stale_page",
+        )
+    send.unsure.refresh_from_db()
+    assert send.unsure.state == "permanent_failure"
 
 
 def test_send_it_again_is_never_refused_for_a_change(send):

@@ -9174,7 +9174,12 @@ outcome.
      readiness at Apply and runs the public web address check again; if
      that check fails, Apply is refused inside the dialog with the check's
      reason ("The public web address check failed or timed out, so go-live
-     was not started."). Every problem still blocks except one: a full
+     was not started."). Wherever that check fails (here, on the Check step and at
+     Confirm Production), the words say to wait a minute and select the step's own
+     button again, in a dialog after closing it, and to ask the IT person only if
+     it fails again
+     ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+     Every problem still blocks except one: a full
      refresh that is merely older than `source_stale_seconds`
      (`full_refresh_stale`), which Start waives because it queues the
      go-live's own full refresh in the same transaction; Check does not
@@ -9381,6 +9386,9 @@ outcome.
      campaign is scheduled, it is the ordinary Production activation menu
      page, with no step bar
      ([wizard rule 12](../ui-conventions/spec.md#wizards)).
+   - A failed preparation that offers no Retry links System logs and says to call
+     the IT person now, since no invitation goes out until it is fixed
+     ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
    - The page updates itself in place (no Refresh link): closely while
      preparation runs, every 30 seconds while a Retry waits or the campaign
      is scheduled (so its start, or a cancellation, shows), and not at all
@@ -9972,9 +9980,40 @@ has the same words, or, on a page without Preview resume such as a closed
 campaign's, says to wait for preparation and to settle uncertain deliveries
 ([#4132](https://github.com/epiphany40223/parishkit/issues/4132)). A preview sent anyway is refused with the same words, never with "This
 information changed"
-([#4111](https://github.com/epiphany40223/parishkit/issues/4111)). That answer
-stays for a confirmation whose numbers did change. Resuming
-before the campaign starts has no recovery plan,
+([#4111](https://github.com/epiphany40223/parishkit/issues/4111)).
+
+A confirmation whose numbers did change is still refused, as is one whose preview
+is more than five minutes old or whose campaign or settings changed: what is
+released is only ever what the preview showed. While mail is paused, each Family
+that answers adds a held receipt, so this can happen several times on a busy day,
+and the preview says to confirm soon. The refusal (409, `stale_version` with the
+reason `expired_preview`) draws the page again without the preview, keeps the
+reason and the choices, and says how mail stands at that moment, which another
+Administrator may have changed
+([#4296](https://github.com/epiphany40223/parishkit/issues/4296)):
+
+- a resume: that mail is still paused and nothing was sent, that the numbers
+  changed (or the preview is out of date), and to preview again and confirm soon;
+  or that mail is no longer paused. In Testing the numbers change while a send
+  prepares its emails, so there it says to wait until the send has finished;
+- a pause: that mail was not paused, so emails keep going out; or that it is
+  already paused;
+- a resolution of held messages: that nothing was released or cancelled, and to
+  preview again; or that mail is no longer paused.
+
+It says to preview again only when that is possible at that moment. While the
+preview is unavailable, it points to the page's own reason below; while a report
+is still being prepared or its preparation failed, which would refuse the new
+preview, it says to wait for it or try it again on Background work; and when the
+campaign closed or opened again meanwhile, it gives no advice, since the page
+offers another action.
+
+If the page can't be read or drawn, the error page (409 still) says only that
+nothing was done, never whether mail is paused.
+Rejected: letting a resume go through when only receipts were added, since the
+preview must show what is released.
+
+Resuming before the campaign starts has no recovery plan,
 because no campaign email is due yet. Under Campaign and
 affected-work locks, it applies the normal overdue Family-mail/report-email coalescing
 plan, cancels redundant pending outbox rows, records semantic coverage, clears
@@ -12045,6 +12084,18 @@ that applies:
 | `recipient_leaving` | A report email that failed, also before it was sent, or that is Not sure it arrived, in Production; a change to the report or to Users (a removal, or a new role) that is not applied yet takes its recipient off the report, or deletes it | A change to the report or to Users that takes this recipient off the report, or deletes it, is waiting to be applied, so this email is not sent again. |
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
+
+A page opened before a reason applied can still send the answer. An email that
+the resend admission then refuses gets a 409 (`not_available` with the reason
+`send_again_unavailable` on the command line), not the page about permission,
+which stays for an Administrator who lost access: it says that the email can't be
+sent again right now, that nothing was sent, and to open the email again, with the
+link, to see why ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+
+An answer about an email that somebody else settled first, or that changed, is
+refused as out of date (409, `stale_version` with the reason `stale_page`): it says
+that the answer was not recorded, or the note not saved, with the same link
+([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
 
 From `later_reminder` on they apply only to the send-again answers.
 `later_reminder` is read before `send_stopped`, since Send to the rest, which the
