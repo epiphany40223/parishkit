@@ -189,7 +189,7 @@ def test_entered_by_hand_follows_an_accept(page, component_origin):
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark.",
+        "choose Entered again to undo the mark.",
     )
     dialog.get_by_role("button", name="Record").click()
     has_text(page.locator("#census-notice"), ENTERED_NOTICE)
@@ -637,7 +637,7 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark.",
+        "choose Entered again to undo the mark.",
     )
     member_id = dialog.get_by_label("ParishSoft Member DUID (optional)")
     assert member_id.input_value() == ""

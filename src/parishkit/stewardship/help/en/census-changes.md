@@ -156,8 +156,7 @@ to **To review** with the same line. **What changed** on that row ends with
 Please look at these rows soon, so that nobody is treated as having died, or
 moved away, by mistake.
 
-Choose **Accept**, put ParishSoft right as below, and then choose **Entered by
-hand**.
+Choose **Accept**, put ParishSoft right as below, and then choose **Entered**.
 
 - “No longer in this household”: make the Member active in this Family again.
 - “Deceased”: mark the Member as living again. Check the date of death too.

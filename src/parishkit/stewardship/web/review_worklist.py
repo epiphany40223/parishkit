@@ -235,12 +235,13 @@ KEPT_REASON = "it can no longer be changed here"
 # What a row's dialog says about each action. Choosing a decision's icon
 # again undoes it, and a mark or other terminal step after it (spec,
 # "Undoing a terminal stage", #1840; UX conventions, "Decision toggles",
-# #2131): nothing is final.
+# #2131): nothing is final. The mark is named by its row's button, "Entered"
+# (``Words.word``): "Entered by hand" is also a Stage (#4343).
 DECIDE_BODY = "Record this decision. Choose the same button again to undo it."
 BODIES = {
     Action.ENTERED_BY_HAND: (
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
-        "choose Entered by hand again to undo the mark."
+        "choose Entered again to undo the mark."
     ),
     Action.HANDLED: "Record that this was handled. Choose Handled again to undo it.",
     Action.WITHDRAW: (
@@ -306,7 +307,7 @@ BULK_MANY_BODIES = {
     for action, words in {
         Action.ENTERED_BY_HAND: (
             "Record that you typed them into ParishSoft. Check ParishSoft first; "
-            "choose Entered by hand again on a row to undo its mark."
+            "choose Entered again on a row to undo its mark."
         ),
         Action.HANDLED: (
             "Record that these were handled. Choose Handled again on a row to "

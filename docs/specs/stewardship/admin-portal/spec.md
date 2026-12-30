@@ -14636,15 +14636,15 @@ sees either Stage ([#1160](https://github.com/epiphany40223/parishkit/issues/116
 their worklist says Accepted.
 
 **Entered by hand** (the check-in-a-box icon) is offered on a To enter by
-hand row and in the bulk bar, Administrators and Staff only, never a
-Ministry leader. It asks in the worklist's dialog, which has no note since
+hand row, where the button reads **Entered**, and in the bulk bar,
+Administrators and Staff only, never a Ministry leader. It asks in the worklist's dialog, which has no note since
 a tick records none, and records the Entered in ParishSoft tick, one row or
 the ticked rows of one page, all or none (each recorded exactly as a single
 tick, with its own entry and audit event). A marked row shows the icon
 selected, and the line under its Stage says who marked it and when. A row
 for a Member no longer in ParishSoft
-offers only Entered by hand: its review decisions stay where they were. A
-mistaken mark is undone by choosing the row's pressed Entered by hand again
+offers only Entered: its review decisions stay where they were. A
+mistaken mark is undone by choosing the row's pressed Entered again
 (Back to review, [decision toggles](../ui-conventions/spec.md#decision-toggles)), with a required
 note, which returns the request to To enter by hand with its decision kept
 ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage));

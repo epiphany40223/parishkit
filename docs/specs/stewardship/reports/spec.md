@@ -298,8 +298,10 @@ the file, and a fixed height would stay in place when somebody sorts the rows, a
 the text that moves there. Excel's tallest row shows about 31 lines. A text that needs
 more makes its column wider where that helps, up to 120, so that the sheet still
 prints. If that isn't enough, the cell begins with a line of its own: "The end of this
-long text may not show here. Read all of it in the PDF." (the CSV, for System logs and
-Ministry leaders, which have no PDF). The whole text follows it. The lines are counted
+long text may not show here. Read all of it in the PDF or the CSV." The site makes no
+PDF of a very long list, so the line names both
+([#4343](https://github.com/epiphany40223/parishkit/issues/4343)); for System logs and
+Ministry leaders, which have no PDF, it names the CSV alone. The whole text follows it. The lines are counted
 generously, so that line may now and then stand on a text that just fits. It is the
 only thing a file adds to a value, and a cell too full to hold both (Excel allows
 32,767 characters) goes without it. *Rejected:* the rest of a text in a row of its
@@ -2230,7 +2232,10 @@ own code, link or session.
   which stays a date in the XLSX; a Pledges PDF card, whose Stage is a chip,
   says them after its Submitted time
   ([#4329](https://github.com/epiphany40223/parishkit/issues/4329)). Ministry
-  requests' file has no Submitted column, and doesn't say it. The Timeline's and the
+  requests' file has no Submitted column, and doesn't say it. A
+  [census change that the parish added](#census-add) after the end
+  is no response, so neither the page nor a file marks it Late
+  ([#4343](https://github.com/epiphany40223/parishkit/issues/4343)). The Timeline's and the
   directory's help topics (`timeline`, `family-directory`; their About
   panels until #3196) say that Open form works after close and that such a
   response is marked Late.
