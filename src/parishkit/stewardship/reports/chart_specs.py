@@ -60,7 +60,7 @@ STAGE_LABELS = {
 # How the summary sentence reads each stage's count.
 STAGE_PHRASES = {
     "invited": "invited",
-    "link_followed": "followed their link",
+    "link_followed": "signed in",
     "form_opened": "opened the form",
     "progressed": "progressed past the first step",
     "submitted": "submitted",

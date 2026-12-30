@@ -734,7 +734,7 @@ sections in page order, each with the same columns in every format:
   groups count the export's population scope, the one its Daily
   participation section names. A stage's share compared with Invited is given once an invitation
   has been delivered, except for Invited itself; Note is the tile's note
-  (Link followed's mail-scanner prefetches) or, for an unknown figure, the
+  (Link followed's "By link or Family code, mail scanners too") or, for an unknown figure, the
   reason the page gives for it.
 - **Daily participation**: one row per campaign date, in this order:
   Campaign date, Population, First submissions, Families that have
@@ -1265,9 +1265,9 @@ A Family counts once in a stage when, by the as-of instant:
   in the mode was delivered (its finished instant).
 - **Link followed:** the
   [Family engagement record](../data/spec.md#family-engagement)'s
-  `first_link_at`. Wherever this stage is shown it is labelled "Includes
-  mail-scanner prefetches": a scanner that follows the personal link signs in
-  exactly as the Family would.
+  `first_link_at`, the first sign-in by link or by Family code (what it
+  includes is defined there). Wherever this stage is shown it is labelled "By
+  link or Family code, mail scanners too" (`LINK_FOLLOWED_NOTE`).
 - **Form opened:** the engagement record's `first_form_at`, which the
   backfill filled from live form baselines, or its `first_progress_at` or the
   first submission if either is earlier or the record has no form open.
@@ -1382,7 +1382,7 @@ and the page sends `Cache-Control: no-store`. Top to bottom:
      ([#720](https://github.com/epiphany40223/parishkit/issues/720)), counted
      at the database's current instant over the chosen population
      ([response funnel](#response-funnel)); Link followed's tile says it
-     includes mail-scanner prefetches. Invited's own bar is full, as the
+     counts a sign-in by link or Family code, mail scanners too. Invited's own bar is full, as the
      reference the others are read against, and a share past 100% (a Family
      can follow its link without a delivered invitation) fills its bar.
      Until an invitation has been delivered the tiles leave out their shares

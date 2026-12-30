@@ -66,7 +66,7 @@ def test_funnel_chart_carries_the_stage_counts_everywhere():
     assert spec["description"] == chart.summary
     assert [row["stage"] for row in spec["data"]["values"]] == [
         "Invited",
-        "Link followed (includes mail-scanner prefetches)",
+        "Link followed (by link or Family code, mail scanners too)",
         "Form opened",
         "Progressed past the first step",
         "Submitted",
@@ -84,13 +84,13 @@ def test_funnel_chart_carries_the_stage_counts_everywhere():
     ]
     assert chart.table.headings == ("Stage", "Families", "Compared with invited")
     assert chart.table.rows[1] == (
-        "Link followed (includes mail-scanner prefetches)",
+        "Link followed (by link or Family code, mail scanners too)",
         "5",
         "125%",
     )
     assert chart.summary == (
-        "Families by stage: 4 invited, 5 followed their link (includes "
-        "mail-scanner prefetches), 4 opened the form, 3 progressed past the "
+        "Families by stage: 4 invited, 5 signed in (by link or Family code, "
+        "mail scanners too), 4 opened the form, 3 progressed past the "
         "first step, 3 submitted."
     )
     assert [layer["mark"]["type"] for layer in spec["layer"]] == ["bar", "text"]

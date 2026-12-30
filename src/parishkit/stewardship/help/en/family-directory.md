@@ -191,9 +191,9 @@ with a code to whom no invitation email was delivered and who never opened
 the form. For the postal list, tick **Include mailing columns**.
 
 Tick **Include response columns** to add the dates that matter for the
-choice, such as Invitation delivered and Link followed, or First submitted
-and Submissions, to the table and the export. It doesn't change which
-Families are listed.
+choice, such as Invitation delivered and Link followed (a first sign-in, by
+link or by Family code), or First submitted and Submissions, to the table
+and the export. It doesn't change which Families are listed.
 
 ## In Testing mode {#testing}
 
