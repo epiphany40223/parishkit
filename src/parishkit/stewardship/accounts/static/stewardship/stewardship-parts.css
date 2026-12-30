@@ -1011,7 +1011,29 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 
 /* ---- Print ----------------------------------------------------------------- */
 
-@media print { .table-scroll { overflow: visible; } }
+/* A printed Admin page is whole (UI-R-026): paper neither scrolls nor opens.
+   So every column fits (smaller type, less room round it, dates and
+   headings that wrap), every tab shows, a text box prints from a copy of
+   its text (.typed, ui-v1.js), as the box itself would be cut through a
+   line at the foot of a sheet, and an open dialog, which would cover the
+   page, stays off. A row moves to the next page rather than be split; one
+   taller than a page still prints whole. A review list prints as cards,
+   which keep their type. The inactivity warning stays off too, but once the
+   person is signed out, that dialog alone prints (session-v1.css). */
+@media print {
+  :is(.table-scroll, .table-wrap, .tabs) { overflow: visible; }
+  :is(.table, .data-table:where(:not(.review-table))) tr > :is(th, td) { min-width: 0; padding: 2px 4px; font-size: 8pt; white-space: normal; }
+  :is(.table, .data-table:where(:not(.review-table))) :is(.badge, .status-badge, .btn) { padding-inline: 4px; font-size: inherit; white-space: normal; }
+  tbody > tr { break-inside: avoid; }
+  :is(.table-scroll, .table-wrap) :is(.cell-clamp, .cell-ellipsis) { display: block; min-width: 0; overflow: visible; }
+  .table tbody tr summary { white-space: normal; }
+  .tabs { flex-wrap: wrap; }
+  .tabs[data-more]::after { content: none; }
+  textarea:has(+ .typed) { display: none; }
+  .textarea.typed { display: block !important; min-height: var(--control-h); white-space: pre-wrap; overflow-wrap: anywhere; }
+  html dialog:is(.confirm-dialog, .dialog)[open] { display: none; }
+  html:not([data-signed-out]) .session-dialog { display: none; }
+}
 
 /* ---- More shared partials, first drawn by the Campaign setup pages (#2776) */
 
