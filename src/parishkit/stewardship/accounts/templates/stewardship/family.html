@@ -70,13 +70,13 @@
   with the reason family-session-v1.js found (one data-session-ended
   paragraph shows) and what happened to unsubmitted answers (family-v1.js
   shows one of the two), how to sign in again, and the way there. In an
-  Open form session the way back is the Admin portal's, not a Family code
-  (#3096); the thank-you page has its own ways on (data-assisted-next,
-  below). When the campaign has closed (#3732) the lines take their
-  data-closed-text words, how to sign in again (data-session-again), which
-  could not work, goes, and the after-close page's own content, which has
-  the parish's contact details, stands there; without any, the line naming
-  the parish office does.{% endcomment %}
+  Open form session the ways back are the Admin portal's, not a Family code
+  (#3096): the directory, where Open form is, first, then Home (#4332), as
+  the thank-you page has them (data-assisted-next, below). When the campaign
+  has closed (#3732) the lines take their data-closed-text words, how to
+  sign in again (data-session-again), which could not work, goes, and the
+  after-close page's own content, which has the parish's contact details,
+  stands there; without any, the line naming the parish office does.{% endcomment %}
   <div id="session-expired" class="family-ended" hidden>
     <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
       <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
@@ -90,7 +90,8 @@
     <div data-closed-content hidden></div>
     <p data-closed-contact hidden>{% if parish_phone %}{% blocktranslate with number=parish_phone|phone %}If you have questions, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "If you have questions, contact the parish office." %}{% endif %}</p>
     {% if assisted %}<p data-session-again>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
-    {% url 'admin:index' as admin_home %}<p>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
+    {% url 'admin:family_directory' as directory %}<p>{% button variant="primary" href=directory class="fam-block" %}{% translate "Return to Campaign Family directory" %}{% endbutton %}</p>
+    {% url 'admin:index' as admin_home %}<p>{% button variant="secondary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
     {% else %}<p data-session-again>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
     <p data-session-again>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>

@@ -322,8 +322,8 @@ def test_pause_is_atomic_exact_and_keeps_delivery_payload(
             answer = post(item.browser, path, expired)
         assert answer.status_code == 409
         assert (
-            "Mail is still paused, and nothing was sent. The preview is out of "
-            "date. Choose Preview resume again, then confirm soon."
+            "Mail is still paused, and your Confirm sent nothing. The preview is "
+            "out of date. Choose Preview resume again, then confirm soon."
         ) in answer.content.decode()
         item.campaign.refresh_from_db()
         assert item.campaign.delivery_paused

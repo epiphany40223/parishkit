@@ -400,6 +400,9 @@ def test_a_cleared_report_on_the_same_email_answers_409(scenario, google):
             HTTP_X_CSRFTOKEN=browser.cookies["pk_admin_csrf"].value,
         )
     assert answer.status_code == 409
+    # The way back is the email itself (#4332).
+    page = path.removesuffix("bounce-report/")
+    assert f'<a href="{page}">Open the email</a>' in answer.content.decode()
     assert RecipientRefusal.objects.count() == 1
 
 

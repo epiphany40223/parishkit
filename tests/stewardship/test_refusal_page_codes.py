@@ -9,8 +9,10 @@ hosted-file rename's ``in_use`` code is checked against PostgreSQL in
 """
 
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from django.db import IntegrityError, OperationalError
 from django.http import HttpResponse, QueryDict
 
 from parishkit.stewardship.accounts import setup_views
@@ -37,6 +39,31 @@ def test_the_mail_error_page_records_its_code_and_refusal(recorded):  # noqa: F8
     assert first["reason"] == "unexpected_fields"
     assert first["unexpected_count"] == 1
     assert second["codes"] == ["denied"] and second["reason"] == "unclassified"
+
+
+def test_a_refusal_about_one_email_links_to_it_by_name():
+    """#4332: also one that only the database makes; an outage has no link, and a
+    refusal about something else keeps the previous page."""
+    email = uuid4()
+    link = f'<a href="/admin/mail/sent/{email}/">Open the email</a>'
+    previous = '<a href="/admin/mail/">Return to the previous page</a>'
+    refused, lost = IntegrityError(), OperationalError()
+    refused.__cause__ = Exception()
+    refused.__cause__.sqlstate = "23514"
+    for answered, status, shown in (
+        (delivery_views._error(ErrorCode.STALE, 409, email=email), 409, link),
+        (delivery_views._database_error(refused, email=email), 409, link),
+        (delivery_views._database_error(lost, email=email), 503, None),
+        (
+            delivery_views._error(ErrorCode.INVALID, 400, back="/admin/mail/"),
+            400,
+            previous,
+        ),
+    ):
+        html = answered.content.decode()
+        assert answered.status_code == status
+        for words in (link, previous):
+            assert (words in html) is (words == shown), (status, words)
 
 
 def stale_preview(*_, **__):

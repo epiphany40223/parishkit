@@ -1130,7 +1130,7 @@ def test_a_release_waits_for_a_confirmed_change(scheduled):
 
 CONTROLS = reverse("admin:delivery_control")
 AGAIN = "Choose Preview resume again, then confirm soon."
-STILL_PAUSED = "Mail is still paused, and nothing was sent."
+STILL_PAUSED = "Mail is still paused, and your Confirm sent nothing."
 
 
 def previewed(item, action, reason="Fixed & ready", **fields):
@@ -1193,10 +1193,7 @@ def test_a_refused_pause_or_resume_says_how_mail_stands(scheduled, monkeypatch):
     """Too old, mail stays as it was; another Administrator who was first changed it.
     Both are read when the page is drawn, not guessed from what was asked (#4296)."""
     item = scheduled
-    not_paused = (
-        "Mail was not paused, so emails keep going out. Choose Preview pause "
-        "again, then confirm."
-    )
+    not_paused = "Mail was not paused. Choose Preview pause again, then confirm."
     outdated = f"{STILL_PAUSED} The preview is out of date. {AGAIN}"
     kept = "Fixed & ready"
 
@@ -1249,7 +1246,7 @@ def test_a_refused_resolution_says_that_nothing_was_released(scheduled, monkeypa
             commands.confirm(*item.arguments, token=token)
         close_campaign(item.campaign, uuid4())
     chosen = {"decision": "cancel", "admin_report": "yes"}
-    nothing = "Nothing was released or cancelled."
+    nothing = "Your Confirm released and cancelled nothing."
     with campaign_clock(configuration.ends_at + timedelta(hours=1)), web_login():
         assert item.browser.get(CONTROLS).status_code == 200
         mine = previewed(item, "preview_resolve", **chosen)

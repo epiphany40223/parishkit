@@ -522,8 +522,9 @@ changed after you opened it." What comes next depends on where it shows:
   Reload would send the same refused form again, it adds "Open the page
   again, then try again." with a **Return to the previous page** link to the
   form's page, when the browser sent a same-origin referrer (on the
-  delivery pages, always). The page is titled **This page is
-  out of date**, never "Check your entries".
+  delivery pages, always; for a form about one email the link is
+  [Open the email](../admin-portal/spec.md#resolution-questions)). The page is
+  titled **This page is out of date**, never "Check your entries".
 
 An in-place control or dialog whose refusal has no explanation of its own
 names what its status means (#1400): a bare 400 says the page sent something
@@ -4120,9 +4121,10 @@ registry and the rendered pages.
    portal, so their button says "Return to the Admin portal"
    ([#3096](https://github.com/epiphany40223/parishkit/issues/3096),
    [#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The
-   thank-you page also has "Return to Campaign Family directory", which
-   everybody who may use Open form can open
-   ([#4046](https://github.com/epiphany40223/parishkit/issues/4046)).
+   thank-you page and the page of an ended session also have "Return to Campaign
+   Family directory", which everybody who may use Open form can open
+   ([#4046](https://github.com/epiphany40223/parishkit/issues/4046),
+   [#4332](https://github.com/epiphany40223/parishkit/issues/4332)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
