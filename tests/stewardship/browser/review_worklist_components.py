@@ -20,7 +20,9 @@ from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.pipeline import Decision, Placement, Stage
 from parishkit.stewardship.web import review_live
 from parishkit.stewardship.web.review_worklist import (
+    ANSWERED_AGAIN,
     STALE,
+    TYPED_TWICE,
     Column,
     Recorded,
     StaleDecision,
@@ -70,6 +72,24 @@ FIFTY = {
 # reload then loads (R38 finding 6).
 FILTERED = "/review-worklist-filtered"
 FILTERED_ADDRESS = PATH + "?stage=ignored"
+# Entered by hand refused where ParishSoft may hold a wrong entry (#4358), each
+# with the longest name a request has: one row, one of 50 and all 50, by reason.
+LONG_NAME = (
+    "Montgomery-Featherstonehaugh, Alexandrina — Extraordinary Ministers of Holy "
+    "Communion"
+)
+WRONG_ENTRY = {
+    f"/review-worklist-{name}-{count}-{among}": (
+        reason.act if count == 1 else reason.acts,
+        not_recorded(StaleDecision(LONG_NAME, because=reason, count=count), among),
+    )
+    for name, reason in (("twice", TYPED_TWICE), ("answered", ANSWERED_AGAIN))
+    for count, among in ((1, 1), (1, 50), (50, 50))
+}
+# A check's answers about rows 3 and 6: row 3 marked by someone else since, then
+# both confirmed by a refresh (row 6 was marked when the page was drawn).
+MARKED_ELSEWHERE = "/review-worklist-marked-elsewhere"
+MARKS_CONFIRMED = "/review-worklist-marks-confirmed"
 # A check's answer once the campaign was held since the page was drawn
 # (#2174): the stream view passes no roles, so no row offers an action and
 # bulk is gone; row 0 was also accepted. The answer is narrowed to rows 0
@@ -178,6 +198,9 @@ def _row(index, stage, decision=None, by_hand=False, not_seen=False, held=None):
         "name": f"Mobile phone for Member {index:02d}",
         "placement": Placement(stage, decision, held_decision=held),
         "by_hand": by_hand,
+        "marked": by_hand
+        and stage
+        in (Stage.ENTERED_BY_HAND, Stage.ENTERED_INCORRECTLY, Stage.CONFIRMED),
         "not_seen": not_seen,
         "who": f"Member {index:02d}",
         "family_id": FAMILY,
@@ -359,6 +382,27 @@ def components(context, admin):
             path: _page(context, admin, staff_rows(), staff, notice=notice)
             for path, notice in FIFTY.items()
         },
+        **{
+            path: _page(context, admin, staff_rows(), staff, notice=notice)
+            for path, (_act, notice) in WRONG_ENTRY.items()
+        },
+        MARKED_ELSEWHERE: _page(
+            context,
+            admin,
+            staff_rows({3: (Stage.ENTERED_BY_HAND, Decision.ACCEPTED_EDITED)}),
+            staff,
+        ),
+        MARKS_CONFIRMED: _page(
+            context,
+            admin,
+            staff_rows(
+                {
+                    3: (Stage.CONFIRMED, Decision.ACCEPTED_EDITED),
+                    6: (Stage.CONFIRMED, Decision.ACCEPTED),
+                }
+            ),
+            staff,
+        ),
         HELD: _page(context, admin, staff_rows(accepted), set(), live=held),
         MISFIT: _page(context, admin, staff_rows(accepted), set(), live=misfit),
         FILTERED: _page(context, admin, ignored, staff, stage="ignored"),

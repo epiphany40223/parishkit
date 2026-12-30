@@ -5235,9 +5235,21 @@
       enhanceSwapped(part);
     });
   };
-  const showTags = (node) => node.querySelectorAll("[data-live-tag]").forEach((tag) => {
-    tag.hidden = false;
-  });
+  // An item marked Entered by hand says to look for a second entry
+  // ([data-live-typed]), but the plain words if it was marked already as
+  // ``was``, the item before its redraw: nothing new was typed (#4358). A tag
+  // that shows the first goes on showing it.
+  const showTags = (node, was) => {
+    const before = was?.querySelector("[data-live-typed]");
+    const plain = Boolean(before) && (before.hidden || before.closest("[data-live-tag]").hidden);
+    node.querySelectorAll("[data-live-tag]").forEach((tag) => {
+      tag.hidden = false;
+      const typed = tag.querySelector("[data-live-typed]");
+      if (!typed || !plain) return;
+      typed.hidden = true;
+      tag.querySelector("[data-live-plain]").hidden = false;
+    });
+  };
   // What an item shows the reader: its data-live-seen, or its whole token
   // where it draws none (a Review work card shows all it is).
   const liveSeen = (node) => node.dataset.liveSeen ?? node.dataset.liveToken;
@@ -5263,7 +5275,7 @@
       .map((node) => node.dataset.liveItem);
     [...seen, ...tagged].forEach((key) => {
       const copy = whole.querySelector(liveKey(key));
-      if (copy) showTags(copy);
+      if (copy) showTags(copy, region.querySelector(liveKey(key)));
     });
     // So does a shown "not recorded" line, until the reader's own next redraw.
     region.querySelectorAll("[data-decision-notice]:not(:empty)").forEach((line) => {
@@ -5308,11 +5320,11 @@
       const copy = fresh.querySelector(liveKey(key));
       if (cellCount(item) !== cellCount(copy)) {
         item.dataset.liveToken = copy.dataset.liveToken;
-        if (seen.includes(key)) showTags(item);
+        if (seen.includes(key)) showTags(item, item);
         return;
       }
       // A tag already shown stays: an untagged redraw never takes it away.
-      if (seen.includes(key) || item.querySelector("[data-live-tag]:not([hidden])")) showTags(copy);
+      if (seen.includes(key) || item.querySelector("[data-live-tag]:not([hidden])")) showTags(copy, item);
       const redrawn = document.adoptNode(copy);
       item.replaceWith(redrawn);
       redrawParts(region, fresh, key);

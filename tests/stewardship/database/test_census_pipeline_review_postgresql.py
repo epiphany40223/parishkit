@@ -260,7 +260,7 @@ def test_bulk_decisions_are_all_or_none(response_service, settings):
     decide(harness, staff, [rows["home_address"]], "ignore")
     with pytest.raises(BulkStale) as refused:
         decide(harness, staff, stale, "accept")
-    assert refused.value.proposal_id == rows["home_address"].pk
+    assert refused.value.stale == [rows["home_address"].pk]
     assert ProposalResolution.objects.count() == 0
     assert ProposalReview.objects.count() == 1
     key = uuid4()

@@ -39,7 +39,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Max, Q
+from django.db.models import Q
 
 from parishkit.stewardship.accounts.policy import Capability, allows, current_principal
 from parishkit.stewardship.audit.schemas import Action as AuditAction
@@ -333,6 +333,8 @@ class MinistryDecisions:
             raise StaleDecision(
                 self.namer(request_id) if request_id else None,
                 because=getattr(error, "because", None),
+                count=getattr(error, "count", 1),
+                left=getattr(error, "left", True),
             ) from None
 
     def _decide(self, actor, decision):
@@ -376,23 +378,32 @@ class MinistryDecisions:
             system = _system()
             notes = _latest_notes(versions)
             written = 0
-            for target in targets:
+            for index, target in enumerate(targets):
                 key = (
                     bulk_key_for(decision.key, target.pk)
                     if decision.bulk
                     else decision.key
                 )
-                written += self._one(
-                    principal,
-                    roles,
-                    target,
-                    versions[target.pk],
-                    seen.get(target.pk),
-                    key,
-                    decision,
-                    notes[target.pk],
-                    system,
-                )
+                try:
+                    written += self._one(
+                        principal,
+                        roles,
+                        target,
+                        versions[target.pk],
+                        seen.get(target.pk),
+                        key,
+                        decision,
+                        notes[target.pk],
+                        system,
+                    )
+                except StaleRecordError as error:
+                    if decision.action is not Action.ENTERED_BY_HAND:
+                        raise
+                    # Those before it did not change, and hold this very mark.
+                    rest = targets[index:]
+                    raise self._marked_first(
+                        error, principal, roles, rest, versions, seen, left=index > 0
+                    ) from None
             if decision.bulk and written:
                 record_action(
                     AuditAction.MINISTRY_FOLLOWUP_BULK_APPLIED,
@@ -448,14 +459,7 @@ class MinistryDecisions:
         the same.
         """
         action = decision.action
-        current = _locked_placement(target)
-        offered = allowed_actions(
-            Stream.MINISTRY,
-            current.stage,
-            roles,
-            leads=leads(principal, target.current_ministry_duid),
-        )
-        changed = _changed(target, version, seen, current, principal)
+        current, offered, changed = self._now(principal, roles, target, version, seen)
         if action is Action.ENTERED_BY_HAND:
             return self._entered(principal, target, changed, key, offered)
         previous = target.revisions.filter(
@@ -494,6 +498,41 @@ class MinistryDecisions:
                 )
         write_revision(principal.identity, target, intent, key, system)
         return 1
+
+    @staticmethod
+    def _now(principal, roles, target, version, seen):
+        """A locked request as it is: its placement, the actions that offers this
+        reader, and whether it is no longer what the page showed."""
+        current = _locked_placement(target)
+        offered = allowed_actions(
+            Stream.MINISTRY,
+            current.stage,
+            roles,
+            leads=leads(principal, target.current_ministry_duid),
+        )
+        changed = _changed(target, version, seen, current, principal)
+        return current, offered, changed
+
+    def _marked_first(self, error, principal, roles, rest, versions, seen, *, left):
+        """The refusal of a mark that ``error`` stopped at the first of ``rest``.
+
+        It tells of the locked requests among them that somebody marked before,
+        rather than of one that only changed (#4358); without any, it is
+        ``error``. ``left`` is whether a request before them is still to mark.
+        """
+        stale = []
+        for target in rest:
+            _, offered, changed = self._now(
+                principal, roles, target, versions[target.pk], seen.get(target.pk)
+            )
+            if changed or Action.ENTERED_BY_HAND not in offered:
+                stale.append(target)
+        marked = [target.pk for target in stale if roster.holds_mark(target)]
+        if not marked:
+            return error
+        return roster.AlreadyEntered(
+            marked[0], count=len(marked), left=left or len(stale) < len(rest)
+        )
 
     def _intent(self, target, version, decision, notes):
         """The resulting workflow a decision records on ``target``.
@@ -536,7 +575,8 @@ class MinistryDecisions:
 
         ``changed`` is whether the request moved since the page (``_changed``);
         the tick's own sequence is read under the lock, so a tick someone
-        else set first is stale rather than set twice.
+        else set first is stale rather than set twice (``_marked_first`` says
+        so), a refresh having Confirmed the request since or not.
         """
         if not roster.can_tick(principal):
             raise PermissionError("The roster tick is unavailable.")
@@ -549,13 +589,11 @@ class MinistryDecisions:
             return 0
         if changed or Action.ENTERED_BY_HAND not in offered:
             raise _stale(target)
-        latest = MinistryRosterEntry.objects.filter(request_id=target.pk).aggregate(
-            sequence=Max("sequence")
-        )["sequence"]
+        latest = roster.latest_entry(target)
         roster._record(
             principal.identity,
             target,
-            sequence=(latest or 0) + 1,
+            sequence=(latest.sequence if latest else 0) + 1,
             entered=True,
             request_key=key,
             system=_system(),

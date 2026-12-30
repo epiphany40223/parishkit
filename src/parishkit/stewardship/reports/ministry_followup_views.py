@@ -90,6 +90,7 @@ from parishkit.stewardship.workflows.review import (
     undo_entered,
 )
 from parishkit.stewardship.workflows.roster import (
+    AlreadyEntered,
     can_tick,
     mark,
     roster_marks,
@@ -204,12 +205,15 @@ def _linked_ministry(value, principal):
     return value
 
 
-def _error(request, campaign_id, *, request_id=None, status=400, link=False):
+def _error(
+    request, campaign_id, *, request_id=None, status=400, link=False, typed_twice=False
+):
     """No private form/exception values or database-dependent context processors.
 
     ``link`` marks a refused address (a GET with a malformed or out-of-date
     query), which says so instead of asking to reload a form never sent:
-    reloading that address would only repeat the error. The page names
+    reloading that address would only repeat the error. ``typed_twice`` says that
+    the refused mark met another (``roster.AlreadyEntered``, #4358). The page names
     Ministry requests as the signed-in viewer knows it (#2393), from the
     principal admission left on ``request``, if any; it reads nothing.
     """
@@ -222,6 +226,7 @@ def _error(request, campaign_id, *, request_id=None, status=400, link=False):
                 "request_id": request_id,
                 "status": status,
                 "link": link,
+                "typed_twice": typed_twice,
                 "page_name": _page_name(getattr(request, "principal", None)),
             },
         ),
@@ -1160,8 +1165,14 @@ def _mutation(request, campaign_id, request_id, work):
         response = redirect(work(service.store, principal.identity))
         response["Cache-Control"] = "no-store"
         return response
-    except StaleRecordError:
-        return _error(request, campaign_id, request_id=request_id, status=409)
+    except StaleRecordError as error:
+        return _error(
+            request,
+            campaign_id,
+            request_id=request_id,
+            status=409,
+            typed_twice=isinstance(error, AlreadyEntered),
+        )
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

@@ -111,6 +111,8 @@ Without the DUID, a refresh checks the person's requests only if it could tell
 which new Member of the Family this is. Otherwise they stay at Entered by hand,
 even if an entry was missed.
 
+The row says who marked it and when, at Confirmed too.
+
 To undo the mark, set **Stage** to **Entered by hand** (or **Confirmed**) and
 choose **Apply filters**. Then choose the row's filled **Entered**, or a
 Confirmed request's filled **Accept**, and say why.

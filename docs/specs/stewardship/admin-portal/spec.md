@@ -14644,7 +14644,9 @@ Administrators and Staff only, never a Ministry leader. It asks in the worklist'
 a tick records none, and records the Entered in ParishSoft tick, one row or
 the ticked rows of one page, all or none (each recorded exactly as a single
 tick, with its own entry and audit event). A marked row shows the icon
-selected, and the line under its Stage says who marked it and when. A row
+selected, and the line under its Stage says who marked it and when, once a
+refresh has Confirmed it too
+([#4358](https://github.com/epiphany40223/parishkit/issues/4358)). A row
 for a Member no longer in ParishSoft
 offers only Entered: its review decisions stay where they were. A
 mistaken mark is undone by choosing the row's pressed Entered again

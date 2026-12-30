@@ -30,7 +30,8 @@ Times are in your computer's time zone.
    or **Ignore** it if nothing needs doing.
 
 The note you add becomes the request's Staff notes, which the search and the
-export read. A decision with no note keeps the notes the request had.
+export read. A decision with no note keeps the notes the request had. Earlier
+notes stay in the history on the [request's own page](help:additional-information#request).
 [Using the review lists](help:review-lists) has undoing, deciding several and
 [what a row shows](help:review-lists#row).
 

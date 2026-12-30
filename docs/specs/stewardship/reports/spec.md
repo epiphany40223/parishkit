@@ -5173,7 +5173,12 @@ section is the page.
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
   "The Family changed its pledge after the last decision."
-  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)); on a PDF card,
+  ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). When any earlier
+  answer had been marked Entered by hand, even if that mark was undone, the page and
+  the files say instead "The Family changed its pledge after it was marked Entered.
+  If the old pledge is in ParishSoft, correct that one; don't add a second.", at To
+  review, Conflict and To enter by hand, so until the pledge is marked again
+  ([#4358](https://github.com/epiphany40223/parishkit/issues/4358)); on a PDF card,
   whose chip has no room for it, that stands at Decision. The PDF has a [record card](#file-design) for
   each pledge, titled by its Family with its Stage in the chip. The card opens
   with what Staff type, together: Annual pledge to enter and Frequency to enter,

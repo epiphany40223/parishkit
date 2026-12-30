@@ -84,6 +84,11 @@ The pledge goes back to **To review** with the new answer. Your earlier
 decision stays on record, but no longer counts. A Family that sends the same
 pledge again keeps your decision.
 
+If the row says that the pledge changed “after it was marked Entered”, look in
+ParishSoft before you type the new one. If the old pledge is there, correct it.
+Don't add a second: ParishSoft would count both. The row and the downloaded files
+say so until you choose **Entered** again.
+
 A page that is already open doesn't show the new answer. Reload it before you
 start typing pledges into ParishSoft.
 
