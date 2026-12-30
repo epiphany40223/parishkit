@@ -903,6 +903,8 @@ FAMILY_SEARCH = (
 # rerun brings back older, so it runs again last.
 # 0303 (#4379) creates nothing: it replaces 0286's reader of a search and 0298's
 # directory selection, whose reruns bring both back older, so it runs again last.
+# 0304 (#4424) creates only an index on the source roster, only when missing, and
+# replaces nothing; the swap drops no such index, so nothing is registered.
 ADDRESS_PLACE = (
     "public.stewardship_refresh_address_holds_v1(jsonb,jsonb,boolean,jsonb)",
     "public.stewardship_refresh_address_place_v1(jsonb)",

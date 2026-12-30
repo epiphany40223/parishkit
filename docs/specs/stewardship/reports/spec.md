@@ -3642,7 +3642,10 @@ the same rule to both, and a per-Ministry report read would cost one query
 per Ministry and kind on the page. Both selections look each request's Member
 and answer up a fixed number of times, however many Ministries are read
 ([#3947](https://github.com/epiphany40223/parishkit/issues/3947), frozen
-migration 0273). A Member the Family
+migration 0273), and the report finds each leaving Member's current role by an
+index on the Member key inside the stored roster entry, not by reading the
+roster ([#4424](https://github.com/epiphany40223/parishkit/issues/4424), frozen
+migration 0304). A Member the Family
 added on the form is not in ParishSoft yet, so the details are what the
 Family entered, and the page says so; in a file such a Member reads "New
 Member", and two such Members with one name read "New Member 1", "New
