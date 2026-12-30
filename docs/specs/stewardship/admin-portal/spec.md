@@ -14037,6 +14037,14 @@ A refused or stale save stays on the item exactly as Save does. The Save gate
 holds both buttons until the save is valid. Opening the next item records the
 same read audit as opening it from the queue.
 
+A stale save (409) answers with the refusal page, which shows the notes it sent
+([#4359](https://github.com/epiphany40223/parishkit/issues/4359)): **The notes you
+typed**, with Notes and What happened, whichever holds something, each read-only,
+escaped and cut to its box's limit, above the link that reloads the request. The
+page is never cached and the text is never logged. It is no error of its own, so
+the refusal's words and code stay the same for `pk-admin post`. A save that sent
+no notes gets the page without it.
+
 Ministry workflow permissions are row-scoped. Admin/Staff see all; leaders see
 and edit only the Ministries they lead. The interface supports queue filters,
 status/outcome, contact-attempt entry, notes, history, and the Member's
@@ -14662,7 +14670,9 @@ Administrators and Staff only, never a Ministry leader. It asks in the worklist'
 a tick records none, and records the Entered in ParishSoft tick, one row or
 the ticked rows of one page, all or none (each recorded exactly as a single
 tick, with its own entry and audit event). A marked row shows the icon
-selected, and the line under its Stage says who marked it and when. A row
+selected, and the line under its Stage says who marked it and when, once a
+refresh has Confirmed it too
+([#4358](https://github.com/epiphany40223/parishkit/issues/4358)). A row
 for a Member no longer in ParishSoft
 offers only Entered: its review decisions stay where they were. A
 mistaken mark is undone by choosing the row's pressed Entered again

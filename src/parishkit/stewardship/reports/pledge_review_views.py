@@ -134,6 +134,8 @@ from .pledge_review import (
     WITHHELD,
     EditRefusal,
     PledgeDecisions,
+    changed_after_mark,
+    holds_mark,
     in_force_shares,
     placement,
     read_items,
@@ -249,6 +251,12 @@ ENTERING = frozenset(
 BEFORE_STEP = frozenset({Stage.TO_REVIEW, Stage.TO_ENTER_BY_HAND})
 NO_FREQUENCY = "No frequency"
 CHANGED = "The Family changed its pledge after the last decision."
+# The same once it had been marked Entered (``changed_after_mark``, #4358). An
+# undone mark may have been a mistake, so it says "if".
+CHANGED_ENTERED = (
+    "The Family changed its pledge after it was marked Entered. If the old pledge "
+    "is in ParishSoft, correct that one; don't add a second."
+)
 # A To review or To enter by hand pledge ParishSoft already holds (refresh
 # rule 1, strict phase order, #1890): it keeps its stage, saying so. Until
 # #1890 such a To review pledge was Confirmed with no reviewer ("Already in
@@ -307,8 +315,9 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     The Financial stewardship selection (no filter but ``search``, which
     matches the Family name or DUID as that report's does) names, words and
     types each pledge; ``read_items`` gives its stage. Two reads for the
-    whole campaign, plus one for the deciding users' emails and two for the
-    decided pledges' check runs (Not seen, #1704). Returns the rows, each
+    whole campaign, plus one for the deciding users' emails, two for the
+    decided pledges' check runs (Not seen, #1704) and one for the decided
+    pledges' earlier marks (``changed_after_mark``). Returns the rows, each
     carrying ``item`` (with its latest counting check, #1747), ``check``
     (a decided pledge's check run, or None), ``placement`` and
     ``not_seen``, and the selection's metadata. Each row also carries what
@@ -354,6 +363,7 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     name_families(result)
     items = read_items(campaign_id, scope=scope)
     checks = pledge_check_states(items.values())
+    entered_before = changed_after_mark(items.values())
     names = actor_names(item.review.actor_id for item in items.values() if item.review)
     rows = []
     for row in result["rows"]:
@@ -368,6 +378,7 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
         row["wording"] = wording
         row["options"] = options
         row["check"] = checks.get(item.submission_id)
+        row["changed_entered"] = item.submission_id in entered_before
         row["placement"] = placement(item)
         row["stage"] = row["placement"].stage.value
         # The Not seen in ParishSoft flag, on Entered by hand only (#1704).
@@ -576,10 +587,9 @@ def mark(row):
     its mark (#1704).
     """
     item = row["item"]
-    review = item.review
-    if not (item.in_force and review and review.entered):
+    if not holds_mark(item):
         return None, None
-    return row["decided_by"], review.created_at
+    return row["decided_by"], item.review.created_at
 
 
 def parishsoft_amount(row):
@@ -614,7 +624,13 @@ def stage_text(row):
 
 def changed_words(row):
     """``CHANGED`` for a pledge whose last decision a new answer broke, or "": under
-    the Stage on the page, in the Stage cell of a file (#4322)."""
+    the Stage on the page, in the Stage cell of a file (#4322).
+
+    ``CHANGED_ENTERED`` where an earlier amount may be in ParishSoft, which whoever
+    types the new one must read too, so it stays after the Accept (#4358).
+    """
+    if row.get("changed_entered"):
+        return CHANGED_ENTERED
     return CHANGED if row["item"].review and not row["item"].in_force else ""
 
 
@@ -1238,6 +1254,7 @@ def decorate(rows):
                 "parishsoft_now": parishsoft_amount(row),
                 "not_seen": row.get("not_seen", False),
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
+                "marked": holds_mark(item),
                 "submitted_at": row["submitted_at"],
                 "decided_by": row["decided_by"] if in_force else "",
                 "decided_at": row["decided_at"] if in_force else None,

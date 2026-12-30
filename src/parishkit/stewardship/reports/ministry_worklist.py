@@ -932,7 +932,7 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     where it went. Accepted stays under To enter by hand and Entered by
     hand, as the component words it. A request whose roster already shows
     it before its step says ParishSoft already holds it (#1890). For Staff,
-    an entered one says who marked it and when.
+    an entered one says who marked it and when, once Confirmed too (#4358).
     """
     placement = row["placement"]
     parts = []
@@ -974,7 +974,10 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         # it keeps its decision (or, sent back to review, its stage, #2173)
         # for Staff to decide.
         parts.append(format_html("{} {}", _undid(row, taken_off), _time(undone)))
-    if not leader and placement.stage is Stage.ENTERED_BY_HAND:
+    if not leader and (
+        placement.stage is Stage.ENTERED_BY_HAND
+        or (placement.stage is Stage.CONFIRMED and row.get("roster_entered"))
+    ):
         # The marker by name, linked for a reader who may open users'
         # Timelines (#2259).
         by = format_html(
@@ -1104,6 +1107,8 @@ def decorate(
                     if row.get("not_seen")
                     else ""
                 ),
+                # A leader is told nothing of the update phase.
+                "marked": not leader and bool(row.get("roster_entered")),
                 "submitted_at": row["submitted_at"],
                 "decided_by": decided_by,
                 "decided_at": decided_at,

@@ -14,7 +14,13 @@ import pytest
 
 from parishkit.stewardship.runtime_ingress import MAINTENANCE_PAGE
 
-from .followup_components import GATE_ITEM, GATE_UPDATE, RESOLVE_ITEM, RESOLVE_UPDATE
+from .followup_components import (
+    GATE_ITEM,
+    GATE_UPDATE,
+    RESOLVE_ITEM,
+    RESOLVE_UPDATE,
+    UNSAVED,
+)
 from .followup_components import ITEM as FOLLOWUP_ITEM
 from .followup_components import SAVED as FOLLOWUP_SAVED
 from .followup_components import UPDATE as FOLLOWUP_UPDATE
@@ -777,3 +783,31 @@ def test_followup_conflict_is_shown_whole_and_sent_once(page, component_origin):
     has_text(page.locator("h1"), "Ministry requests unavailable")
     visible(page.get_by_text("This request changed. Nothing was saved.", exact=False))
     assert posts == [component_origin + FOLLOWUP_UPDATE]
+
+
+def test_a_stale_save_shows_the_notes_that_were_not_saved(page, component_origin):
+    """Under the notice and above the links, whole, to copy and not to edit; as wide
+    as its panel, as the form's box is (#4359)."""
+    page.goto(component_origin + FOLLOWUP_ITEM)
+    answer_with(page, component_origin, FOLLOWUP_UPDATE, 409, UNSAVED)
+    page.locator(FOLLOWUP_SAVE).click()
+    has_text(page.locator("h1"), "Ministry requests unavailable")
+    notes = page.get_by_label("Notes", exact=True)
+    visible(notes)
+    assert notes.input_value().startswith("Called <twice> & left word. Called")
+    assert len(notes.input_value()) == 5000
+    happened = page.get_by_label("What happened", exact=True)
+    assert happened.input_value() == "\nShe asked\nto wait"
+    assert not notes.is_editable() and not happened.is_editable()
+    link = page.get_by_role("link", name="Reload this request")
+    alert, box, after, body = (
+        place.bounding_box()
+        for place in (
+            page.get_by_role("alert"),
+            notes,
+            link,
+            page.locator(".followup-unsaved .panel-body > div").first,
+        )
+    )
+    assert alert["y"] < box["y"] < after["y"]
+    assert abs(box["width"] - body["width"]) < 1

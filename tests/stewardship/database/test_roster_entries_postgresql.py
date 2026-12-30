@@ -333,12 +333,15 @@ def test_ministry_requests_lists_ticks_and_downloads_the_roster_changes(
         # The same row's form again (its page drawn before) is now stale.
         response, body = search(browser, ROUTE, mark_form(join))
         assert response.status_code == 200
-        assert b": not recorded, changed by someone else." in body
+        assert b"Not recorded: already marked Entered. Look in ParishSoft" in body
         assert MinistryRosterEntry.objects.filter(request=join).count() == 1
         # The request page keeps its own tick: a stale one is a 409 there.
         tick_url = f"/admin/reports/ministries/follow-up/{join.pk}/roster/"
         stale = {"sequence": "1", "entered": "yes", "request_key": str(uuid4())}
-        assert search(browser, tick_url, stale)[0].status_code == 409
+        response, body = search(browser, tick_url, stale)
+        assert response.status_code == 409
+        assert b"This request is already marked Entered by hand" in body
+        assert b"if it is there twice, remove one." in body
         # Entered by hand: who marked it under its stage.
         response, body = search(browser, ROUTE, {"stage": "entered_by_hand"})
         assert response.status_code == 200 and b"Entered by hand (1)" in body
@@ -795,14 +798,16 @@ def test_bulk_marks_several_changes_all_or_none(response_service, google):
         assert entries() == sorted([(join.pk, 1, True), (leave.pk, 1, True)])
     assert AuditEvent.objects.filter(event_type="ministry_roster_entered").count() == 2
     tick(harness, admin, join, False)
+    # The undo moves its version: this page is drawn after it.
+    join.refresh_from_db()
     before = entries()
     join_item, leave_item = f"{join.pk}:{join.version}", f"{leave.pk}:{leave.version}"
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         # Leave is already marked, so the whole post records nothing.
         response, body = search(browser, route, bulk_form(join_item, leave_item))
         assert response.status_code == 200
-        assert b"None of the 2 was recorded. " in body
-        assert b" was changed by someone else. Choose the button again" in body
+        assert b"None of the 2 was recorded: one is already marked Entered." in body
+        assert b"). Choose the button again for the others." in body
         for bad in (
             bulk_form(join_item, bulk_note="Typed"),
             bulk_form(),
@@ -876,5 +881,5 @@ def test_staff_bulk_mark_a_gone_members_change_as_a_single_tick_does(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = search(browser, ROUTE, bulk_form(f"{join.pk}:{join.version}"))
     assert response.status_code == 200
-    assert b"not recorded, changed by someone else." in body
+    assert b"Not recorded: already marked Entered." in body
     assert MinistryRosterEntry.objects.filter(request=join).count() == 1

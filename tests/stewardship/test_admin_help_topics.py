@@ -17,7 +17,10 @@ from uuid import UUID
 
 import pytest
 
-from parishkit.parishsoft import DEFAULT_API_BASE_URL
+from parishkit.parishsoft import (
+    DEFAULT_API_BASE_URL,
+    ministry_membership_is_current,
+)
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts import (
     confirmation_views,
@@ -40,7 +43,16 @@ from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
 from parishkit.stewardship.help import access, centre, control, rendering, topics
 from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
-from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
+from parishkit.stewardship.pipeline import (
+    TERMS,
+    Decision,
+    Placement,
+    Stage,
+    Stream,
+    role_actions,
+    undo_needs_note,
+    undo_stage,
+)
 from parishkit.stewardship.reports import (
     census_changes,
     census_publication,
@@ -54,7 +66,10 @@ from parishkit.stewardship.reports import (
 )
 from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
 from parishkit.stewardship.reports.ministry_worklist import stage_choices
-from parishkit.stewardship.web.review_worklist import WORDS
+from parishkit.stewardship.web.review_worklist import WORDS, row_icons
+from parishkit.stewardship.web.review_worklist import (
+    stage_choices as review_stage_choices,
+)
 
 from . import family_pages_cases as cases
 from .test_admin_page_names import COMMENT, TEMPLATE_DIR, TEMPLATES
@@ -1062,6 +1077,8 @@ def worklist_labels(stream, stages, *others):
     """A review list's Stage choices and its decisions' buttons, as it words them."""
     return {
         *(str(stage.label) for stage in stages),
+        # "Every stage (0)", which ends every list's choices, without its count.
+        review_stage_choices({}, ())[-1][1].rpartition(" (")[0],
         *(
             WORDS[action].button
             for action in role_actions(stream, {"administrator"})
@@ -1885,6 +1902,109 @@ def test_the_phone_help_says_what_cannot_be_undone(every):
             for token, _callout in topics.inlines(section.tokens)
             for _line, address in topics.links(token)
         }
+
+
+def test_the_help_says_how_to_type_what_a_refresh_recognises(every):
+    """Somebody typing row after row learns there what a refresh compares (#4360)."""
+    census = every["census-changes"]
+    # Before the value is typed, where Edit is still offered.
+    assert "Jr. for Jr or St. for Street, Edit it here first" in section_words(
+        census, "decide"
+    )
+    enter = section_words(census, "enter")
+    # The refresh compares the Reviewer's value where there is one.
+    assert "Type the Reviewer's value into ParishSoft, or the Family's answer" in enter
+    assert "exactly as the row shows it, capitals and periods too" in enter
+    # Nobody is told to type the worse spelling: Edit comes first, after an undo.
+    stop = (
+        "such as Mary for mary, don't type it yet: choose the row's filled Accept, "
+        "which sends it back to review, and Edit it there"
+    )
+    assert stop in enter
+    assert "such as Apt 4, goes in the second address line" in enter
+    # Any status but these leaves the Member in the Family (``census_source``).
+    assert "make the Member inactive, or move them to their own Family" in enter
+    assert "any other status, or with only a new address, ParishSoft still" in enter
+    mismatch = section_words(census, "mismatch")
+    assert "if ParishSoft is wrong, correct it" in mismatch
+    assert "A Member who moved out must be inactive or in another Family" in mismatch
+    # Once for a name, once for an extra space, once for a home address.
+    assert mismatch.count("in the same way") == 1
+    assert mismatch.count("keep ParishSoft's spelling") == 2
+    pledges = every["pledges"]
+    typing = section_words(pledges, "enter")
+    assert "the sum of all the Family's pledges that count" in typing
+    # Only a pledge that counts is changed: last year's is a record of its own.
+    assert "If one that counts is already there, change it" in typing
+    assert "Leave pledges of other years as they are" in typing
+    differs = section_words(pledges, "differs")
+    assert "a different amount" in differs and "a second pledge" in differs
+    assert "Not seen in ParishSoft means" in differs
+    roster = every["ministry-requests"]
+    for undated in ({}, {"startDate": None, "endDate": None}):
+        assert not ministry_membership_is_current(undated)
+    assert "neither date doesn't count: give a join its start date" in section_words(
+        roster, "not-seen"
+    )
+
+
+def test_the_steps_to_keep_parishsofts_spelling_are_the_buttons_of_the_row(every):
+    """Each step of "When only the spelling differs" names the button that the
+    row offers at that Stage, whether the change was accepted or edited (#4360)."""
+    words = section_words(every["census-changes"], "spelling")
+    steps = (
+        # The row shows ParishSoft now only until its mark is undone.
+        "First write down the value exactly as ParishSoft has it",
+        "set Stage to Every stage",
+        "Entered by hand, Not seen in ParishSoft or Entered incorrectly: step 1",
+        "To enter by hand or Ready to update: step 2",
+        "To review or Conflict: step 3",
+        "If the row moves to Conflict while you work, go on with step 3",
+        "Undo the mark, and say why: choose the row's filled Entered, or its filled "
+        "Accept at Entered incorrectly",
+        "Undo the decision: choose the filled Accept",
+        "back to To review or Conflict",
+        "Choose Edit, and enter the value you wrote down",
+        "Choose Entered.",
+        "A row at Ready to update has nothing to mark",
+    )
+    places = [words.index(step) for step in steps]
+    assert places == sorted(places)
+
+    def offered(stage, decision, by_hand=True):
+        """``(filled button that undoes, other buttons)`` of a row at ``stage``."""
+        icons = row_icons(
+            Stream.CENSUS,
+            Placement(stage, decision),
+            {"staff"},
+            name="Pat",
+            by_hand=by_hand,
+        )
+        active = [icon for icon in icons if icon["active"]]
+        return (
+            [icon["text"] for icon in active if icon["undo"]],
+            [icon["text"] for icon in active if not icon["undo"]],
+        )
+
+    for decision in (Decision.ACCEPTED, Decision.ACCEPTED_EDITED):
+        assert offered(Stage.ENTERED_BY_HAND, decision) == (["Entered"], [])
+        assert offered(Stage.ENTERED_INCORRECTLY, decision) == (["Accept"], ["Entered"])
+        assert offered(Stage.TO_ENTER_BY_HAND, decision) == (["Accept"], ["Entered"])
+        # A change the update run carries waits there, with no mark to make.
+        ready = offered(Stage.READY_TO_UPDATE, decision, by_hand=False)
+        assert ready == (["Accept"], [])
+        for stage in (Stage.ENTERED_BY_HAND, Stage.ENTERED_INCORRECTLY):
+            assert undo_needs_note(stage)
+            for by_hand, after in (
+                (True, Stage.TO_ENTER_BY_HAND),
+                (False, Stage.READY_TO_UPDATE),
+            ):
+                placed = Placement(stage, decision)
+                assert undo_stage(Stream.CENSUS, placed, by_hand=by_hand) is after
+    # Neither has a filled button, so both begin at Edit.
+    for stage in (Stage.TO_REVIEW, Stage.CONFLICT):
+        filled, others = offered(stage, None)
+        assert filled == [] and "Edit" in others
 
 
 def test_no_ministry_leader_is_sent_to_it(every):

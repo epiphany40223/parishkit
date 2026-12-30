@@ -612,11 +612,15 @@ def _edit_for(proposal, value, campaign, held):
 
 
 class BulkStale(Exception):
-    """A chosen change was updated since the page was drawn; nothing was saved."""
+    """Chosen changes were updated since the page was drawn; nothing was saved.
 
-    def __init__(self, proposal_id):
+    ``stale`` are their ids, and ``marked`` those of them that hold the mark
+    already where the decision was Entered by hand, first made (#4358).
+    """
+
+    def __init__(self, stale, marked=()):
         super().__init__("A chosen census change was updated by someone else.")
-        self.proposal_id = proposal_id
+        self.stale, self.marked = list(stale), list(marked)
 
 
 def bulk_key_for(bulk_key, proposal_id):
@@ -728,6 +732,21 @@ def _decide(proposal, action, actor_id, version, key, note, parish, value, membe
     return _record(proposal, actor_id, version, key, decision, note, parish)
 
 
+def _typed_twice(proposal, action, version):
+    """Whether a stale ``action`` marks a locked change that somebody marked first.
+
+    Not where the page's ``version`` was a mark itself: that reader corrects the
+    New Member's Member DUID, or marks a change Entered incorrectly again.
+    """
+    return (
+        action == ENTERED
+        and proposal.execution == "resolved_external"
+        and not proposal.resolutions.filter(
+            expected_version=version - 1, action="entered"
+        ).exists()
+    )
+
+
 def decide_census_changes(
     store,
     actor_id,
@@ -791,7 +810,7 @@ def decide_census_changes(
         admit_campaign(one_campaign(proposals), mutating=True)
         parish = _parish_id()
         recorded = []
-        for proposal in proposals:
+        for index, proposal in enumerate(proposals):
             key = bulk_key_for(request_key, proposal.pk) if bulk else request_key
             try:
                 recorded.append(
@@ -808,5 +827,15 @@ def decide_census_changes(
                     )
                 )
             except StaleRecordError:
-                raise BulkStale(proposal.pk) from None
+                # Those before it did not change, and hold what this decision
+                # just recorded on them.
+                stale = [
+                    row
+                    for row in proposals[index:]
+                    if row is proposal or row.version != versions[row.pk]
+                ]
+                raise BulkStale(
+                    [row.pk for row in stale],
+                    [r.pk for r in stale if _typed_twice(r, action, versions[r.pk])],
+                ) from None
         return recorded

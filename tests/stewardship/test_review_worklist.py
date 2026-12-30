@@ -10,12 +10,15 @@ from django.utils.translation import gettext_lazy
 from parishkit.stewardship.pipeline import Action, Decision, Placement, Stage
 from parishkit.stewardship.web import review_worklist as worklist
 from parishkit.stewardship.web.review_worklist import (
+    ANSWERED_AGAIN,
     REOPEN_BODY,
+    TYPED_TWICE,
     Column,
     StaleDecision,
     WorklistDecision,
     build,
     bulk_buttons,
+    not_recorded,
     read_decision,
     record,
     row_icons,
@@ -875,6 +878,60 @@ def test_a_refused_bulk_decision_says_that_none_was_recorded(error, why):
         assert notice == f"None of the {shown} was recorded. {why}"
         assert notice.refused == "stale_version"
         assert not getattr(notice, "saved", False)
+
+
+@pytest.mark.parametrize(
+    ("reason", "one", "some", "act", "acts"),
+    [
+        (
+            TYPED_TWICE,
+            "already marked Entered",
+            "are already marked Entered",
+            "Look in ParishSoft: if it is there twice, remove one",
+            "Look in ParishSoft: if any is there twice, remove one",
+        ),
+        (
+            ANSWERED_AGAIN,
+            "the Family has answered again",
+            "Families have answered again",
+            "If you typed the earlier amount, correct it in ParishSoft",
+            "If you typed an earlier amount, correct it in ParishSoft",
+        ),
+    ],
+    ids=["twice", "answered"],
+)
+def test_a_refusal_that_may_leave_a_wrong_entry_says_what_to_do(
+    reason, one, some, act, acts
+):
+    """Before the row's name, since the notice's line cuts its end (#4358); one that
+    can't be named is left out. Several say how many have it, and offer the button
+    again only when a row is left."""
+    named, unnamed = StaleDecision("Pat", because=reason), StaleDecision(because=reason)
+    assert not_recorded(named) == f"Not recorded: {one}. {act} (Pat)."
+    assert not_recorded(unnamed) == f"Not recorded: {one}. {act}."
+    others = "Choose the button again for the others."
+    none = "None of the 1,200 was recorded:"
+    assert not_recorded(named, 1200) == f"{none} {reason.among}. {act} (Pat). {others}"
+    assert not_recorded(unnamed, 1200) == f"{none} {reason.among}. {act}. {others}"
+    several = StaleDecision("Pat", because=reason, count=1100)
+    many = f"{none} 1,100 {some}. {acts} (Pat and 1,099 more)."
+    assert not_recorded(several, 1200) == f"{many} {others}"
+    several.left = False
+    assert not_recorded(several, 1200) == many
+    assert not_recorded(named).refused == "stale_version"
+
+
+def test_a_requests_own_page_gives_the_notices_advice():
+    """The refusal of its Entered by hand, which writes the words itself (#4358)."""
+    from uuid import uuid4
+
+    from django.test import RequestFactory
+
+    from parishkit.stewardship.reports.ministry_followup_views import _error
+
+    request = RequestFactory().post("/")
+    page = _error(request, uuid4(), request_id=uuid4(), status=409, typed_twice=True)
+    assert f" {TYPED_TWICE.act}.</p>" in page.content.decode()
 
 
 def test_pk_admin_reads_why_a_decision_was_not_recorded():

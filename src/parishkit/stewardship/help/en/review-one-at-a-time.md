@@ -63,6 +63,8 @@ finishing never loses one.
 If someone else decides something on the page you have open, it updates by
 itself, usually within a minute, and says “Changed by someone else”. If you
 decide it before that, nothing is recorded, and a line above it says so.
+[“Already marked Entered”](help:review-lists#others) means that it may be in
+ParishSoft twice.
 
 ## The decision buttons {#icons roles=administrator,staff}
 

@@ -111,6 +111,8 @@ Without the DUID, a refresh checks the person's requests only if it could tell
 which new Member of the Family this is. Otherwise they stay at Entered by hand,
 even if an entry was missed.
 
+The row says who marked it and when, at Confirmed too.
+
 To undo the mark, set **Stage** to **Entered by hand** (or **Confirmed**) and
 choose **Apply filters**. Then choose the row's filled **Entered**, or a
 Confirmed request's filled **Accept**, and say why.
@@ -128,9 +130,12 @@ memberships each year, renew those from
 
 Before you type the change again, look at the membership in ParishSoft: its start
 date, its end date, and whether its role
-[counts as active](help:campaign-settings#active-roles). A join that starts after
-the commitment period begins is confirmed by itself, by the first refresh once
-that day has come. So is a leave whose membership ends on a later day.
+[counts as active](help:campaign-settings#active-roles). A membership with neither
+date doesn't count: give a join its start date.
+
+A join that starts after the commitment period begins is confirmed by itself, by
+the first refresh once that day has come. So is a leave whose membership ends on
+a later day.
 
 A leave also stays here if the Member is in the Ministry twice in ParishSoft, for
 example with two roles, and only one was ended. End both, on the date given for
@@ -336,6 +341,11 @@ While the request is still to review, record what you did there:
    like.
 3. Choose **Save follow-up**, or **Save and next** to open the next request to
    review.
+
+If somebody changed the request after you opened it, nothing is saved. The
+page then shows the notes you typed. Copy what you need, reload the request with
+the link there, and see what they did before you save again. If they decided the
+request, its page has no form until the decision is undone on the list.
 
 Each save is listed in the follow-up history. Decisions (Accept, Edit and
 Ignore, each undone by choosing it again) are made on the list, and each is
