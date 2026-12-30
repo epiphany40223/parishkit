@@ -139,3 +139,27 @@ def test_text_made_before_images_were_written_still_counts_as_made():
     assert generated_text_matches(html, "Come")
     assert generated_text_matches(html, "Come\n\n[Image: Lunch]")
     assert not generated_text_matches(html, "Come\n\n[Image: Supper]")
+
+
+def test_a_sign_in_link_gives_its_address_once():
+    """Whether its words are the placeholder or the address typed out (#4400);
+    other words stay, with the address after them."""
+    link = '<p>Go to <a href="{{ generic_family_url }}">%s</a> now</p>'
+    for words in (
+        "{{ generic_family_url }}",
+        "https://give.example.org/",
+        "give.example.org",
+        "<strong>GIVE.example.org</strong>",
+    ):
+        made = prepare_content(link % words).text
+        assert made == "Go to {{ generic_family_url }} now", words
+    for words in ("the sign-in page", "St.Mary", "Click.here"):
+        made = prepare_content(link % words).text
+        assert made == f"Go to {words}: {{{{ generic_family_url }}}} now"
+    # A text saved while both were written doesn't look written by hand.
+    typed = link % "give.example.org"
+    before = "Go to give.example.org: {{ generic_family_url }} now"
+    assert generated_text_matches(typed, before)
+    # Any other link's words are left alone.
+    other = '<a href="{{ parish_website }}">www.example.org</a>'
+    assert prepare_content(other).text == "www.example.org: {{ parish_website }}"

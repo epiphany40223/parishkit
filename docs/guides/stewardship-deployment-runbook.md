@@ -2718,9 +2718,11 @@ runbook,
 
 ### When a release added only rights
 
-A release can let a database login read or write one more column, without a
-migration. The release before refuses a right that it does not know, so the
-[scripted rollback](#scripted-rollback) says "rollback is not possible". You
+A release can let a database login read or write one more column, or run one
+more of the database's functions, without a migration. The release before
+refuses a right that it does not know, so the
+[scripted rollback](#scripted-rollback) says "The schema or a grant differs"
+and "rollback is not possible". It does not name the right; step 3 finds it. You
 can take such a right back by hand. That loses no answer; a restore does.
 *Tested on a database, not yet needed on a server.*
 
@@ -2755,27 +2757,27 @@ that fails too, do steps 1 to 3 before any rollback.
    stop. In the second, look at the lines that start with `+pk_` or `-pk_`:
 
    - **None:** no right is in the way. Run the rollback as usual.
-   - **Only lines like this one,** with `+` and `column`: go on. This is
-     only an example of the form. The release after v1.61.0 added this line
-     but also has migrations (0301 and later), so these steps do not fit that
-     release:
+   - **Only lines like these,** with `+` and `column` or `function`: go on.
+     They are only examples of the form. The release after v1.61.0 added the
+     first one but also has migrations (0301 and later), so these steps do not
+     fit that release; the second shows the form of a function's:
 
      ```text
      +pk_stewardship_worker column stewardship_submission.entered_by_id SELECT
+     +LOGIN function NAME(TYPES) EXECUTE
      ```
 
-   - **Any line with `-`, `table` or `function`, or a login that isn't
+     With `function`, never run the rollback before step 5: a release up to
+     v1.61.0 does not see an added right to run a function, so the rollback goes
+     on, and its services then do not start.
+   - **Any line with `-` or `table`, or with another login than
      `pk_stewardship_web`, `_worker`, `_mail_dispatch` or `_scheduler`:**
-     these steps do not fit, so stop. With
-     `function`, do not run the rollback either: a release up to v1.61.0 lets
-     it go on and then does not start, and a later one may refuse it. This
-     prints a line if release `OLD` sees added function rights:
+     these steps do not fit, so stop. One exception: go on with a `function`
+     line of `pk_stewardship_bootstrap` or `pk_stewardship_admin_recovery`,
+     which no running service uses. If you stop and any line has `function`,
+     do not run the rollback either.
 
-     ```sh
-     git grep functions_held stewardship-vOLD -- src/parishkit/stewardship/upgrade_check.py
-     ```
-
-4. **Stop the services with those logins.** This usually takes some
+4. **Stop the services,** all four whatever the login. This usually takes some
    minutes, at most half an hour. From here the site is down, and stays down if
    a later step fails.
 
@@ -2797,15 +2799,32 @@ that fails too, do steps 1 to 3 before any rollback.
    docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres psql -U pk_stewardship_operator -d DATABASE -1 -v ON_ERROR_STOP=1 -c "REVOKE SELECT (entered_by_id) ON public.stewardship_submission FROM pk_stewardship_worker;"
    ```
 
-   It must print `REVOKE` and no `ERROR`. After an error nothing was taken
-   back: correct it and run it again. Start no service by hand now.
+   For each added `+LOGIN function NAME(TYPES) EXECUTE`, and for no other
+   function, run these two, one after the other. Copy `LOGIN` and `NAME(TYPES)`
+   from the line, with everything between the brackets, since two functions can
+   have the same name:
+
+   ```sh
+   docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres psql -U pk_stewardship_operator -d DATABASE -1 -v ON_ERROR_STOP=1 -c "REVOKE EXECUTE ON FUNCTION public.NAME(TYPES) FROM LOGIN;"
+   docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres psql -U pk_stewardship_operator -d DATABASE -At -v ON_ERROR_STOP=1 -c "SELECT has_function_privilege('LOGIN', 'public.NAME(TYPES)', 'EXECUTE');"
+   ```
+
+   Each `REVOKE` must print `REVOKE` and no `ERROR`. After an error that command
+   took nothing back: correct it and run it again. `REVOKE` is also printed if
+   the login never had the right, so the last command looks whether it is gone.
+   It must print `f`. If it prints `t`, compare the login and the function with
+   the added line; if they are the same, stop. Start no service by hand now.
 6. **Run the [scripted rollback](#scripted-rollback)** to `PREVIOUS_DIGEST`.
    It must say `advisory answer: t`, and at its end
    `all N online services healthy`. Otherwise do what its last lines say.
 7. On a server with the updater, go on with step 4 ("After a rollback") of
    [its numbered steps](#on-a-server-with-the-updater).
 
-**When to stop.** If step 3 says so, or step 6 says "rollback is not possible"
+The rights that you took back need no more work: the next update to a release
+that has them grants them again. The updater does that by itself; the upgrade
+command needs `STEWARDSHIP_SCHEMA_CHANGE=1`.
+
+**When to stop.** If step 3 or 5 says so, or step 6 says "rollback is not possible"
 again, take back nothing more. In step 6, first see whether what it says about
 connection limits fits. Then repeat the update once more: it also grants the
 rights again. If it fails, restore the backup from before the update, as
@@ -3673,8 +3692,8 @@ and, only if it ended well, `… all N online services healthy`.
 The rollback itself runs on the server, by a script that the image of the
 release you leave holds. So it can also be started there, with the same checks:
 it refuses, for one, if that release changed the schema or a right, and then
-only a restore goes back. (Going back to v1.61.0 or older, it does not see an
-added right to run a function.) If that release may have added
+only a restore goes back, unless it added only rights. (Going back to v1.61.0
+or older, it does not see an added right to run a function.) If that release may have added
 rights and no migration, first do [the steps for that](#when-a-release-added-only-rights).
 Only the removal of old images is left out. *Not tried by hand.*
 

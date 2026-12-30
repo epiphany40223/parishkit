@@ -124,7 +124,10 @@ from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.campaign_preview import ministries_words
 from parishkit.stewardship.accounts.campaign_setup_reader import mailings
 from parishkit.stewardship.accounts.campaign_views import offer_mending
-from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.accounts.content_forms import (
+    PLAIN_TEXT_LEFT,
+    ContentForm,
+)
 from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
 from parishkit.stewardship.accounts.left_out_texts import left_out_words
 from parishkit.stewardship.accounts.option_editing import option_changes
@@ -183,6 +186,9 @@ MINISTRIES_LINE = ministries_words(
 )
 EDITOR_DIRECT = "/campaign-stepper-editor-direct"
 EDITOR_DIRECT_REFUSED = "/campaign-stepper-editor-direct-refused"
+# The editor whose save leaves an email's hand-written plain text (#4400).
+EDITOR_DIRECT_PLAIN = "/campaign-stepper-editor-direct-plain"
+APPLIED_PLAIN = "/campaign-stepper-applied-plain"
 EDITOR_KEEP = "/campaign-stepper-editor-keep"
 SCHEDULES = "/campaign-stepper-schedules"
 NEW_DIRECT = "/campaign-stepper-new-direct"
@@ -250,6 +256,7 @@ POSTS = {
     DIRECT_SETTINGS: (303, APPLIED, ""),
     DIRECT_MINISTRIES: (303, APPLIED_MINISTRIES, ""),
     EDITOR_DIRECT: (303, APPLIED, ""),
+    EDITOR_DIRECT_PLAIN: (303, APPLIED_PLAIN, ""),
     EDITOR_KEEP: (303, APPLIED, ""),
     NEW_DIRECT: (303, APPLIED, ""),
     EDIT_DIRECT: (303, APPLIED, ""),
@@ -770,6 +777,27 @@ def components(context, admin):
             ),
             sub=True,
             direct=True,
+        ),
+        EDITOR_DIRECT_PLAIN: content(
+            "content-settings.html",
+            editor(
+                ContentForm(kind="page", slot="welcome", initial=welcome),
+                EDITOR_DIRECT_PLAIN,
+            ),
+            sub=True,
+            direct=True,
+        ),
+        APPLIED_PLAIN: (
+            "text/html",
+            render_to_string(
+                "stewardship/configuration-request.html",
+                context
+                | {
+                    "admin_chrome": admin,
+                    "receipt": applied,
+                    "plain_text": PLAIN_TEXT_LEFT,
+                },
+            ),
         ),
         ADD_PAGE: content("own-page-add.html", new_page_values(), sub=True),
         EDITOR_KEEP: content(

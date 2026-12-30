@@ -18,10 +18,13 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from parishkit.stewardship.accounts.content_forms import PLAIN_TEXT_LEFT
+
 from .stepper_components import (
     CONTENT,
     EDIT_DIRECT,
     EDITOR_DIRECT,
+    EDITOR_DIRECT_PLAIN,
     EDITOR_DIRECT_REFUSED,
     NEW_DIRECT,
     SCHEDULES,
@@ -103,6 +106,23 @@ def test_the_editor_saves_and_goes_back(page, component_origin, axe_source):
     assert "and thanks" in body["html"][0]
     applied_line(page, "Welcome page saved.")
     assert failures == []
+
+
+def test_the_saved_line_says_that_the_plain_text_stayed(page, component_origin):
+    """After the time, from the change's status page (#4400)."""
+    page.goto(component_origin + EDITOR_DIRECT_PLAIN)
+    type_in_editor(page, " and thanks")
+    _, save = row(page)
+    available(save)
+    save.click()
+    page.wait_for_url(component_origin + CONTENT)
+    line = page.locator("#campaign-step-outcome")
+    visible(line)
+    assert re.fullmatch(
+        r"Welcome page saved\. Applied at \d{1,2}:\d{2}\s?[AP]M\. "
+        + re.escape(str(PLAIN_TEXT_LEFT)),
+        line.inner_text().strip(),
+    )
 
 
 def type_in_editor(page, text):

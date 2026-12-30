@@ -14,6 +14,7 @@ from parishkit.stewardship.accounts.content_forms import (
     applicable_slots,
     family_access_message,
     page_slots,
+    plain_text_left,
     revision_patch,
     sample_render,
 )
@@ -748,3 +749,38 @@ def test_a_removal_posts_nothing_but_itself():
 
     drawn = render_to_string("stewardship/content-fields.html", {"form": edit})
     assert 'name="clear"' not in drawn
+
+
+def email_values(html, text):
+    """An email's saved values, as far as its plain text goes."""
+    return {"kind": "email", "html": html, "text": text}
+
+
+@pytest.mark.parametrize(
+    ("html", "text", "left"),
+    [
+        ("<p>Come on Sunday</p>", "By hand\n\nCome", True),
+        ("<p>Come on Sunday</p>", "By hand\r\n\r\nCome", True),
+        ("<p>Come on Sunday</p>", "By hand\n\nCome on Sunday", False),
+        ("<p>Come on Sunday</p>", "Come on Sunday", False),
+        ("<p><strong>Come</strong></p>", "By hand\n\nCome", False),
+        ("<p>Come</p>", "By hand\n\nCome", False),
+    ],
+    ids=["left", "crlf", "changed too", "made again", "only bold", "only subject"],
+)
+def test_a_hand_written_plain_text_left_behind_is_noticed(html, text, left):
+    """Only when the email's words changed and its own plain text did not
+    (#4400)."""
+    before = email_values("<p>Come</p>", "By hand\n\nCome")
+    assert plain_text_left(before, email_values(html, text)) is left
+
+
+def test_only_a_changed_email_with_its_own_plain_text_is_said():
+    """Not a plain text made from the email text, a new or removed email, or a
+    page. One made before and no longer made is by hand from then on."""
+    before, after = email_values("<p>A</p>", "A"), email_values("<p>B</p>", "B")
+    assert not plain_text_left(before, after)
+    assert plain_text_left(before, after | {"text": "A"})
+    assert not plain_text_left(None, after | {"text": "A"})
+    assert not plain_text_left(before, None)
+    assert not plain_text_left(before, after | {"text": "A", "kind": "page"})

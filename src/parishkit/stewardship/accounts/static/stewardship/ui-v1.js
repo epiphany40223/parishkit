@@ -7683,12 +7683,13 @@
     level: refusalLevel(response.status),
     text: refusalMarkup(text) || refusalText(response.status, text),
   });
-  // A change's status page: {state, text, ministries, wait} from its
+  // A change's status page: {state, text, ministries, plain, wait} from its
   // data-live-status region (``ministries``: the names an applied change
-  // removed and added; ``wait``: why it is not applied yet, change-wait.html;
-  // each or ""),
-  // or null for any other page (the change needed no waiting). A region without
-  // a state is no change's: a page may watch something else (Updates, #3214).
+  // removed and added; ``plain``: that an email's hand-written plain text
+  // did not change with it, #4400; ``wait``: why it is not applied yet,
+  // change-wait.html; each or ""), or null for any other page (the change
+  // needed no waiting). A region without a state is no change's: a page may
+  // watch something else (Updates, #3214).
   const changeStatus = (text) => {
     const parsed = new DOMParser().parseFromString(text, "text/html");
     const region = parsed.querySelector("[data-live-status][data-live-state]");
@@ -7699,6 +7700,7 @@
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
         .map((node) => node.textContent).join(" ")),
       ministries: squeeze(region.querySelector("[data-change-ministries]")?.textContent || ""),
+      plain: squeeze(region.querySelector("[data-change-plain-text]")?.textContent || ""),
       wait: squeeze(region.querySelector("[data-change-wait]")?.textContent || ""),
     };
   };
@@ -9061,7 +9063,8 @@
   //   change of the modules can move) and that step opens, its stepper's
   //   status line saying what was saved and when (sessionStorage, as the
   //   review dialog's return does), the Ministries it removed and added, by
-  //   name (the change's status page says them, #4054), and, when Financial stewardship was
+  //   name (the change's status page says them, #4054), that an email's
+  //   hand-written plain text did not change (#4400), and, when Financial stewardship was
   //   turned off, that the share options were removed (data-direct-removed).
   //   A sub-page's Save and go back (Pages and emails' editor, New and Edit
   //   scheduled email, #1404 PR 4b) opens its step again: its row's
@@ -9277,7 +9280,8 @@
       return;
     }
     const text = [form.dataset.directSaved, fillIn(
-      "Applied at {time}.", {time: clockTime()}), status.ministries, removes && form.dataset.directRemoved]
+      "Applied at {time}.", {time: clockTime()}), status.ministries, status.plain,
+    removes && form.dataset.directRemoved]
       .filter(Boolean).join(" ");
     const row = document.querySelector("[data-campaign-step-actions][data-next-fixed]");
     const fresh = row ? null : await freshPage(window.location.href);

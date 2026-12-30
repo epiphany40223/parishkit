@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from html import escape
 from html.parser import HTMLParser
 from io import BytesIO
+from itertools import product
 from uuid import uuid4
 
 import nh3
@@ -557,6 +558,16 @@ def sanitize_html(value, *, origin=None):
     return clean
 
 
+# A link to the sign-in page, and words that are a web address themselves: with
+# a slash or a second dot, as "St.Mary" is none.
+_SIGN_IN_LINK = re.compile(r"{{\s*generic_family_url\s*}}")
+_WRITTEN_ADDRESS = re.compile(
+    r"(?=\S*/|\S*\.\S*\.)"
+    r"(?:https?://)?[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?::\d+)?(?:/\S*)?",
+    re.IGNORECASE,
+)
+
+
 class _PlainText(HTMLParser):
     """Extract readable text only after sanitization, preserving block boundaries.
 
@@ -564,12 +575,16 @@ class _PlainText(HTMLParser):
     "1. " in numbered lists) and each link is written "label: URL" so its
     target survives in the plain-text alternative. An image is written as its
     description, "[Image: ...]", and one that is only decoration not at all
-    (#3268); ``images`` False leaves every image out, as before that.
+    (#3268); ``images`` False leaves every image out, as before that. A link to
+    the sign-in page whose words are a typed address is written as the
+    placeholder alone (#4400), which is that address and always the right one;
+    ``once`` False writes both, as before that.
     """
 
-    def __init__(self, *, images=True):
+    def __init__(self, *, images=True, once=True):
         super().__init__(convert_charrefs=True)
         self.images = images
+        self.once = once
         self.parts = []
         self.lists = []
         self.link = None
@@ -595,7 +610,7 @@ class _PlainText(HTMLParser):
                 self.lists[-1] = number = number + 1
             self.parts.append("\n" + "  " * depth + (f"{number}. " if number else "- "))
         elif tag == "a":
-            self.link = (dict(attrs).get("href") or "", [])
+            self.link = (dict(attrs).get("href") or "", [], len(self.parts))
         elif tag == "img" and self.images:
             words = " ".join((dict(attrs).get("alt") or "").split())
             if words:
@@ -609,8 +624,17 @@ class _PlainText(HTMLParser):
         ):
             self.parts.append("\n")
         elif tag == "a" and self.link is not None:
-            href, label = self.link[0], "".join(self.link[1]).strip()
+            href, words, start = self.link
+            words = "".join(words)
+            label = words.strip()
             self.link = None
+            if (
+                self.once
+                and _SIGN_IN_LINK.fullmatch(href)
+                and _WRITTEN_ADDRESS.fullmatch(label)
+            ):
+                self.parts[start:] = [words.replace(label, href)]
+                return
             # A bare "mailto:"/"tel:" target repeats the visible address.
             target = re.sub(r"^(mailto|tel):", "", href)
             if href and target != label:
@@ -701,14 +725,15 @@ class SafeContent:
     text: str
 
 
-def prepare_content(html, *, text=None, origin=None):
+def prepare_content(html, *, text=None, origin=None, once=True):
     """Sanitize before storage; allow independently edited, bounded plain text.
 
     ``origin`` admits rendered hosted-image links (see ``sanitize_html``);
-    content being stored never passes one.
+    content being stored never passes one. ``once`` False makes the plain text
+    as before #4400 (see ``_PlainText``).
     """
     clean = sanitize_html(html, origin=origin)
-    parser = _PlainText()
+    parser = _PlainText(once=once)
     parser.feed(clean)
     plain = bounded_text(text) if text is not None else _generated(parser.parts)
     return SafeContent(clean, plain)
@@ -737,12 +762,13 @@ def generated_text_matches(html, text):
     """Whether ``text`` is what ``html`` generates, now or in an earlier way.
 
     Content saved with generated plain text before the generator stopped
-    keeping whitespace-only lines (#385), or before it wrote images (#3268),
-    still counts as generated, so it does not suddenly look hand-edited.
+    keeping whitespace-only lines (#385), or before it wrote images (#3268) or
+    a typed sign-in address once (#4400), still counts as generated, so it does
+    not suddenly look hand-edited.
     """
     clean = sanitize_html(html)
-    for images in (True, False):
-        parser = _PlainText(images=images)
+    for images, once in product((True, False), repeat=2):
+        parser = _PlainText(images=images, once=once)
         parser.feed(clean)
         if text in {_generated(parser.parts), _legacy_generated(parser.parts)}:
             return True

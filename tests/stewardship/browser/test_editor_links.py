@@ -245,6 +245,7 @@ def test_no_refusal_moves_anything_on_a_phone(page, component_origin):
     [
         ("Online giving page", "{{ online_giving_url }}"),
         ("Parish website", "{{ parish_website }}"),
+        ("Sign-in page", "{{ generic_family_url }}"),
         ("Hosted file", "{{ file.sign-up }}"),
         ("Email address", "mailto:office@example.org"),
     ],
@@ -276,6 +277,7 @@ def test_the_other_places_a_link_can_go(page, component_origin, kind, stored):
         address = {
             "Online giving page": ImageLibrary.giving,
             "Parish website": ImageLibrary.website,
+            "Sign-in page": "this site's sign-in page",
         }
         visible(dialog.locator(".is-chosen").get_by_text(address[kind]))
     assert dialog.bounding_box() == before
@@ -809,3 +811,35 @@ def test_nothing_of_the_dialog_is_posted(page, component_origin):
     editor.press("Link")
     dialog_of(page).get_by_label("Words to show").fill("here")
     assert page.evaluate(names) == before
+
+
+def test_the_default_s_sign_in_link_opens_as_that_choice(page, component_origin):
+    """The link the default invitation has (#4400) is the Link tool's own, and
+    changed to nothing else it stays byte for byte."""
+    words = "{{ generic_family_url }}"
+    html = f"{EMAIL}<p>Or go to {a(words, words)} now</p>"
+    editor = open_editor(page, component_origin, html, library=library())
+    editor.caret("{{ generic")
+    editor.press("Link")
+    dialog = dialog_of(page)
+    visible(dialog.get_by_role("heading", name="Change this link"))
+    assert dialog.get_by_role("radio", name="Sign-in page").is_checked()
+    dialog.get_by_role("button", name="Change link").click()
+    hidden(dialog)
+    assert editor.source() == html
+    assert editor.failures == []
+
+
+def test_a_page_has_no_sign_in_choice(page, component_origin):
+    """It lists no site address, and one in its source stays as it is."""
+    html = LINES.replace("Two", a("{{ generic_family_url }}", "Two"))
+    editor = open_editor(
+        page, component_origin, html, kind="page", slot="welcome", library=library()
+    )
+    editor.caret("Tw")
+    editor.press("Link")
+    dialog = dialog_of(page)
+    has_count(dialog.get_by_role("radio", name="Sign-in page"), 0)
+    dialog.get_by_role("button", name="Change link").click()
+    hidden(dialog)
+    assert editor.source() == html

@@ -7581,7 +7581,10 @@ change too. The line changed is brought into view below the toolbar, which stays
 and so is the caret's as the arrow keys move it
 ([UI-A-005](../../ui-conventions/spec.md#accessibility)). The stored HTML
 is not rewritten until the text changes, and undoing every change, or typing
-it back, restores it exactly, so the change gate closes again.
+it back, restores it exactly, so the change gate closes again. Deleting an
+empty paragraph of the stored text is a change too, since Families see its gap
+([#4400](https://github.com/epiphany40223/parishkit/issues/4400)); the source
+then holds none.
 
 **Placeholder** lists what this text may use, grouped, each in plain words with
 an example, and inserts it at the caret. It leaves out any name that would
@@ -7658,7 +7661,13 @@ and changes or removes one. Every text has it.
   Parish settings. For those the dialog shows the address it goes to now, and
   says when no giving page is set and the website is used. A report email's
   Introduction can't name hosted files, so it has no such choice. Files with
-  the same name and type are listed with their placeholder names too.
+  the same name and type are listed with their placeholder names too. In a
+  Family email there is also **Sign-in page**, stored as
+  `{{ generic_family_url }}`
+  ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). A page has
+  no such choice, as **Placeholder** lists no site address there. Where the
+  link's words are that placeholder or a typed address, the plain-text version
+  has the address once.
 - **What an address may be.** One without a scheme gets `https://`. Only what
   the sanitizer keeps is taken (`http`, `https`, `mailto` and `tel`); anything
   else is refused at the field, in words. An address already in the text that
@@ -7756,7 +7765,16 @@ while shut:
 
 - **Plain-text version**: "Made from the email text" or "Written by hand". Its
   box, **Make the plain text from the email text**, is the one control for the
-  choice; typing in the text unticks it. A page has no plain text.
+  choice; typing in the text unticks it. A page has no plain text. When a save
+  in the editor of Pages and emails changes the email's text but not its hand-written plain text, the saved
+  message adds "The email's plain-text version, written by hand, didn't
+  change.", after Preview changes and Apply as after a direct save, and
+  Change status says it too
+  ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). A change
+  that would leave plain text made from the email text as it was, such as bold,
+  says nothing. Only that editor says it: not a report email's Introduction,
+  nor an email changed under New or Edit scheduled email. Nothing makes the
+  plain text again by itself, which would overwrite what a person wrote.
 - **HTML source**, last: "If you know HTML". What the sanitizer is doing, or
   removed, is said on a line of its own under the box. Nothing above the box is
   added, and when the writing area is redrawn the page scrolls with it, so the

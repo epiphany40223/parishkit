@@ -9,8 +9,10 @@ a database.
 """
 
 import re
+from uuid import uuid4
 
 import pytest
+from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
 
@@ -87,11 +89,12 @@ PAIRS = sorted(set(TEMPLATES.items()) | EXTRA)
 # only where it carries a report's filters (the directory and participation
 # exports). The other names a page outside the trail: Preview and test
 # email's opener, which its view offers only when the trail does not lead
-# there. A KEPT_PLACE link names the parent crumb but keeps the reader's
+# there. A KEPT_PLACE link names the parent crumb and keeps the reader's
 # place in it, as ``KEPT``'s do: a Follow-up request's way back to Ministry
-# requests, named as the viewer knows it (#2393). Ministry requests' error
-# page is drawn with no trail, and rule 3 lets an error page offer a way
-# back, so its link is ELSEWHERE.
+# requests, named as the viewer knows it (#2393). Its crumb keeps the place
+# too since #4354, but the page of a refused save has no trail, so the link
+# stays (#4403). Ministry requests' error page is drawn with no trail, and
+# rule 3 lets an error page offer a way back, so its link is ELSEWHERE.
 PARENT, ELSEWHERE, KEPT_PLACE = "parent", "elsewhere", "kept"
 VARIABLE_TARGETS = {
     ("campaign-mail.html", "return_link.label"): ELSEWHERE,
@@ -187,7 +190,7 @@ def test_variable_return_link_never_repeats_the_parent_crumb(template, variable)
     sorted(key for key, target in VARIABLE_TARGETS.items() if target == KEPT_PLACE),
 )
 def test_a_kept_place_link_keeps_the_readers_place(template, variable):
-    """A "Return to {{ … }}" link to the parent crumb is kept only because it
+    """A "Return to {{ … }}" link to the parent crumb is kept only if it
     carries the reader's place in the list (the queue token), as ``KEPT``'s
     literal ones do (#2393)."""
     source = (TEMPLATE_DIR / template).read_text()
@@ -199,3 +202,20 @@ def test_a_kept_place_link_keeps_the_readers_place(template, variable):
     ]
     assert links, (template, variable)
     assert all("?queue={{ queue_token }}" in link["href"] for link in links)
+
+
+def test_a_refused_follow_up_save_has_no_trail():
+    """Why a Follow-up request keeps its "Return to" beside the crumb (#4403).
+
+    A refused save answers with the request's page at the save's own address,
+    which is no page of the registry, so nothing but that link leads back. This
+    fails once that address has a trail of its own; the link can then go.
+    """
+    trails = {
+        name: navigation.build(
+            resolve(reverse(f"admin:{name}", args=[uuid4()])), items=[]
+        )[1]
+        for name in ("ministry_followup_item", "ministry_followup_update")
+    }
+    assert trails["ministry_followup_item"]
+    assert trails["ministry_followup_update"] == []

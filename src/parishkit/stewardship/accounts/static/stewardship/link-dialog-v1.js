@@ -1,8 +1,8 @@
 // The content editor's Link dialog (#3268; components/link-dialog.html): where
-// a link goes (a web or email address, a hosted file, or the parish's own
-// giving page or website), and the words or the image's description that name
-// it. A button (#3357) is asked about in the same dialog. Admin portal spec,
-// "The content editor".
+// a link goes (a web or email address, a hosted file, the parish's own giving
+// page or website, or in an email the sign-in page, #4400), and the words or
+// the image's description that name it. A button (#3357) is asked about in the
+// same dialog. Admin portal spec, "The content editor".
 //
 // ParishLinkDialog.open(about, finish) opens it. ``about`` is {href, words,
 // alt}: the link's address as it is stored, "" for a new one; the words it is
@@ -26,9 +26,10 @@
   const own = (key) => (state.about.button
     && words[`button${key[0].toUpperCase()}${key.slice(1)}`]) || words[key];
   const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
-  // The parish's own addresses, stored as placeholders so that a link follows
-  // Parish settings.
-  const OWN = {giving: "{{ online_giving_url }}", website: "{{ parish_website }}"};
+  // The parish's and the site's own addresses, stored as placeholders so that
+  // a link follows Parish settings, and the site if it moves.
+  const OWN = {giving: "{{ online_giving_url }}", website: "{{ parish_website }}",
+    signin: "{{ generic_family_url }}"};
   const FILE = /^\{\{ *file\.([a-z0-9-]+) *\}\}$/;
   const MAIL = /^[\w.+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 

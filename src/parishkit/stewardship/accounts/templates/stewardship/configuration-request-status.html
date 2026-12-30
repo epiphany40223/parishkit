@@ -26,6 +26,9 @@
   (configuration_request_reads.ministries_line, #4054): the names it removed
   and added. A campaign wizard step's direct save reads that sentence for its
   status line too (ui-v1.js changeStatus, data-change-ministries).
+  An applied change of an email whose hand-written plain text did not change
+  with it is given plain_text (configuration_request_reads.plain_text_line,
+  #4400), which that status line reads too (data-change-plain-text).
   Change status alone passes cancel (live_end_date.cancel_offer, #2808): for
   a stuck live end-date change ("offer"), Cancel this change, which opens
   the page's confirmation dialog (configuration-request.html). It is a kept
@@ -59,6 +62,7 @@
 {% if receipt.state == 'applied' %}
   <h2 class="live-done">{% if author %}{% translate "Applied: the change is saved" %}{% else %}{% translate "Applied: your change is saved" %}{% endif %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
 {% if ministries %}  <p data-change-ministries>{{ ministries }}</p>
+{% endif %}{% if plain_text %}  <p data-change-plain-text>{{ plain_text }}</p>
 {% endif %}{% elif receipt.state == 'failed' or receipt.state == 'cancelled' %}
   <h2 class="live-failed">{% translate "Not applied" %}</h2>
   {% if applied_instead %}<p>{% include 'stewardship/earlier-change.html' with change=applied_instead %} {% translate "was applied first, so this one was not applied and changed nothing." %} {% if author %}{% translate "Start the change again from the current settings." %}{% else %}{% translate "To make it again, open the page from the menu. If the page where you made it is still open, copy what you typed there first." %}{% endif %}</p>

@@ -2103,13 +2103,15 @@ created, replaced or cancelled, so emailed codes and links keep working.
 The Family-side refusal page names no reason ("This Open form request did
 not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
-lasting reason shows. Under those words is the page's one action, a
-full-width **Return to the Admin portal** button to the Admin portal's Home
+lasting reason shows. Under those words are two full-width buttons:
+**Return to Campaign Family directory**, the primary, where Open form is
+([#4403](https://github.com/epiphany40223/parishkit/issues/4403)), then
+**Return to the Admin portal**, to the Admin portal's Home
 ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). When the
 hand-off's own answer is a refusal for too many attempts (429) or for
 sign-in being unavailable (503), it shows the Family portal's "Sign-in
-temporarily unavailable" page, but with that same button in place of "Try
-signing in again", and without the parish's sign-in help for Families
+temporarily unavailable" page, but with those same two buttons in place of
+"Try signing in again", and without the parish's sign-in help for Families
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). When
 Family maintenance is on or the access gate's configuration check fails,
 the gate answers first and Staff get the ordinary Family page. Only

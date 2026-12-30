@@ -582,11 +582,21 @@
   };
   // The text as the HTML source holds it, from a copy of the writing area. The
   // copy belongs to a document that loads nothing, so an image given back its
-  // placeholder asks the server for no such address.
+  // placeholder asks the server for no such address. ``gaps`` counts the empty
+  // lines, which the source leaves out, by how many lines with words stand
+  // before them (#4400).
   const inert = document.implementation.createHTMLDocument("");
   const serialize = () => {
     const copy = inert.importNode(pane, true);
-    on(copy, () => tidy(null));
+    const gaps = {};
+    on(copy, () => {
+      tidy(null);
+      let before = 0;
+      allLines().forEach((node) => {
+        if (blank(wordsOf(node))) gaps[before] = (gaps[before] || 0) + 1;
+        else before += 1;
+      });
+    });
     partsIn(copy).forEach((node) => node.replaceWith(partToken(partOf(node))));
     copy.querySelectorAll("img").forEach(storePicture);
     copy.normalize();
@@ -607,12 +617,15 @@
       if (blank(wordsOf(node))) wordsOf(node).forEach((child) => child.remove());
       if (!node.childNodes.length) node.remove();
     });
-    return copy.textContent.trim() || copy.querySelector("img") ? copy.innerHTML : "";
+    const text = copy.textContent.trim() || copy.querySelector("img") ? copy.innerHTML : "";
+    return {text, gaps};
   };
 
   // --------------------------------------------------- the source and Undo
   // What the writing area was drawn from: typing back to it restores the
-  // source letter for letter, however the browser would have written it.
+  // source letter for letter, however the browser would have written it. An
+  // empty line of it that was deleted is a change, though no words are, and
+  // though a new one stands elsewhere (#4400).
   const prepare = () => {
     closeUp();
     arrange();
@@ -622,7 +635,7 @@
     markButtons();
   };
   prepare();
-  let drawn = {text: serialize(), source: source.value};
+  let drawn = {...serialize(), source: source.value};
   const refusalList = () => visual.querySelector("#visual-content-error");
   const unmark = () => {
     refusalList()?.remove();
@@ -648,8 +661,9 @@
     form.dispatchEvent(new Event("stewardship:html-changed"));
   };
   const write = () => {
-    const text = serialize();
-    source.value = text === drawn.text ? drawn.source : text;
+    const {text, gaps} = serialize();
+    const fewer = Object.keys(drawn.gaps).some((at) => (gaps[at] || 0) < drawn.gaps[at]);
+    source.value = text === drawn.text && !fewer ? drawn.source : text;
     clearRefusal();
     changed();
   };
@@ -2216,7 +2230,7 @@
       redraw(data.visual);
       last = null;
       pending = null;
-      drawn = {text: serialize(), source: posted};
+      drawn = {...serialize(), source: posted};
       record("");
       report(data.removed.length ? "removed" : "matches",
         data.removed.filter((item) => typeof item === "string").join("; "));

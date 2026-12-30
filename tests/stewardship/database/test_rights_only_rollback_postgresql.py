@@ -32,7 +32,16 @@ from parishkit.stewardship.upgrade_check import (
     rights_checks,
 )
 
-from ..rights_only_release import COLUMN, LOGIN, REVOKE, TABLE
+from ..rights_only_release import (
+    COLUMN,
+    FUNCTION,
+    FUNCTION_HELD,
+    FUNCTION_LOGIN,
+    FUNCTION_REVOKE,
+    LOGIN,
+    REVOKE,
+    TABLE,
+)
 from .role_grants import grant_runtime
 from .test_users_swap_postgresql import provisioned_logins
 
@@ -63,6 +72,15 @@ def rights_before(present):
     return rights
 
 
+def rights_before_function(present):
+    """The same without the right to run the runbook's example function."""
+    rights = deepcopy(present)
+    *others, functions = rights[FUNCTION_LOGIN]
+    rights[FUNCTION_LOGIN] = (*others, frozenset(functions) - {FUNCTION})
+    assert rights != present
+    return rights
+
+
 def grant(cursor, rights):
     """Give every login its rights, as ``database-grants`` does."""
     for login, (_, tables, columns, functions) in rights.items():
@@ -88,11 +106,26 @@ def refused(cursor, rights):
     return result
 
 
-def test_the_runbooks_revoke_lets_the_release_before_run_again():
-    """It takes back exactly the added right, and a repeated update gives it
-    again. The logins go with the test's transaction."""
+@pytest.mark.parametrize(
+    ("without", "holder", "revoke"),
+    [
+        (rights_before, LOGIN, REVOKE),
+        (rights_before_function, FUNCTION_LOGIN, FUNCTION_REVOKE),
+    ],
+    ids=["column", "function"],
+)
+def test_the_runbooks_revoke_lets_the_release_before_run_again(without, holder, revoke):
+    """It takes back exactly the added right, of a column or of a function
+    (#4403), and the next update gives it again. The logins go with the test's
+    transaction."""
     present = present_rights()
-    before = rights_before(present)
+    before = without(present)
+
+    def runs_function():
+        """The runbook's question whether the function's right is still held."""
+        cursor.execute(FUNCTION_HELD)
+        return cursor.fetchone()[0]
+
     with connection.cursor() as cursor:
         close_database(cursor)
         for login, (reader, *_) in present.items():
@@ -101,14 +134,17 @@ def test_the_runbooks_revoke_lets_the_release_before_run_again():
                 cursor.execute(f"GRANT pg_read_all_data TO {login} WITH INHERIT TRUE")
         grant(cursor, present)
         assert refused(cursor, present) == []
-        assert refused(cursor, before) == [LOGIN]
+        assert refused(cursor, before) == [holder]
+        assert runs_function() is True
 
-        cursor.execute(REVOKE)
+        cursor.execute(revoke)
         assert refused(cursor, before) == []
-        assert refused(cursor, present) == [LOGIN]
+        assert refused(cursor, present) == [holder]
+        assert runs_function() is (revoke != FUNCTION_REVOKE)
 
         grant(cursor, present)
         assert refused(cursor, present) == []
+        assert runs_function() is True
 
 
 # These logins' own admission only permits its functions: it must work before

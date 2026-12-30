@@ -1140,6 +1140,28 @@ def text_is_generated(values):
     return values is None or generated_text_matches(values["html"], values["text"])
 
 
+# What the saved message adds when plain_text_left does (#4400).
+PLAIN_TEXT_LEFT = _("The email's plain-text version, written by hand, didn't change.")
+
+
+def plain_text_left(before, after):
+    """Whether a save changed an email's text but not its hand-written plain text.
+
+    ``before`` and ``after`` are the email's saved values, None for none. The
+    text changed when the plain text made from it would: bold alone, or an
+    empty line deleted, leaves nothing to write again.
+    """
+    if not before or not after or after["kind"] != "email":
+        return False
+    # A form sent without the page's script ends its lines with CRLF.
+    old, new = (row["text"].replace("\r\n", "\n") for row in (before, after))
+    return (
+        old == new
+        and not generated_text_matches(after["html"], new)
+        and prepare_content(before["html"]).text != prepare_content(after["html"]).text
+    )
+
+
 @dataclass(frozen=True)
 class StaleMarkup:
     """How today's sanitizer changes a saved revision's HTML (#832).

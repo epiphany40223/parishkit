@@ -14,6 +14,7 @@ from parishkit.stewardship.accounts.content_forms import (
     sample_render,
 )
 from parishkit.stewardship.accounts.receipt_note import fold, legacy_note
+from parishkit.stewardship.jobs.receipt_content import fold_parts
 from parishkit.stewardship.web.content import SafeContent, prepare_content
 
 from .campaign_factory import campaign
@@ -114,6 +115,15 @@ def test_generated_parts_fold_into_generated_text(email_html, note_html):
         receipt_block=SafeContent(note["values"]["html"], note["values"]["text"]),
         **values,
     )
+
+
+def test_a_saved_receipt_with_a_note_keeps_its_words():
+    """The parts are joined as a receipt is sent, so a typed sign-in address
+    saved before #4400 is still written with the link's address after it."""
+    html = '<p>Go to <a href="{{ generic_family_url }}">give.example.org</a></p>'
+    text = "Go to give.example.org: {{ generic_family_url }}"
+    _, joined = fold_parts(html, text, NOTE["html"], NOTE["text"])
+    assert joined == text + "\n\n" + NOTE["text"]
 
 
 def test_hand_written_text_is_joined_word_for_word():
