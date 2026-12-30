@@ -234,8 +234,12 @@ def local_caddy(tmp_path_factory):
 # body to its end, whether it has a length or comes in chunks, then answers 200.
 # An address with "big" in it gets LONG_ANSWER bytes, one with "silent" gets
 # LATE_ANSWER bytes after SILENCE seconds, with as long a silence in the middle.
+# One with "huge" gets HUGE_ANSWER bytes, a PIECE at a time: far more than the network
+# buffers between Caddy and a reader can hold (about 40 MB at most, by the kernel), so
+# that Caddy can't be done with it while a slow reader still reads (#4396).
 WEB_THREADS = 4
 LONG_ANSWER, LATE_ANSWER, SILENCE = 40_000_000, 2_000_000, 6
+HUGE_ANSWER, PIECE = 200_000_000, 1_000_000
 READING_UPSTREAM = f"""
 import concurrent.futures as c
 import http.server as h
@@ -244,15 +248,18 @@ import time
 class R(h.BaseHTTPRequestHandler):
     def answer(self):
         wait = {SILENCE} if 'silent' in self.path else 0
-        half = {LATE_ANSWER // 2} if wait else 0
+        part, parts = {LATE_ANSWER // 2} if wait else 0, 2
         if 'big' in self.path:
-            half = {LONG_ANSWER // 2}
+            part = {LONG_ANSWER // 2}
+        if 'huge' in self.path:
+            part, parts = {PIECE}, {HUGE_ANSWER // PIECE}
         time.sleep(wait)
-        self.send_response(200); self.send_header('Content-Length', str(2 * half))
+        self.send_response(200); self.send_header('Content-Length', str(parts * part))
         self.end_headers()
-        self.wfile.write(bytes(half))
-        time.sleep(wait)
-        self.wfile.write(bytes(half))
+        self.wfile.write(bytes(part))
+        for _ in range(parts - 1):
+            time.sleep(wait)
+            self.wfile.write(bytes(part))
     def do_POST(self):
         chunked = 'Transfer-Encoding' in self.headers
         length = None if chunked else self.headers.get('Content-Length', 0)
@@ -670,14 +677,14 @@ def test_a_slow_reader_gets_everything_within_the_overall_limit(hurried_caddy):
         (read_http2, "/silent", {}),
     ]
     ended = [
-        (read_http1, "/big", stalls),
+        (read_http1, "/huge", stalls),
         (read_http1, "/files/big", stalls),
         (read_http1, "/static/big.bin", stalls),
         (read_http2, "/big", {"takes": False}),
         (read_http2, "/files/big", {"takes": False}),
         (read_http2, "/static/big.bin", {"takes": False}),
-        (read_http1, "/big", slower),
-        (read_http2, "/big", slower),
+        (read_http1, "/huge", slower),
+        (read_http2, "/huge", slower),
     ]
 
     def timed(read, path, how):
@@ -692,7 +699,8 @@ def test_a_slow_reader_gets_everything_within_the_overall_limit(hurried_caddy):
         expected = LATE_ANSWER if case[1] == "/silent" else LONG_ANSWER
         assert received == expected, case
     for case, (received, seconds) in zip(ended, found[len(whole) :], strict=True):
-        assert 0 < received < LONG_ANSWER, case
+        whole_answer = HUGE_ANSWER if case[1] == "/huge" else LONG_ANSWER
+        assert 0 < received < whole_answer, case
         if case[2] == {"takes": False}:
             assert STALLED - 1 < seconds < OVERALL - 2, (case, seconds)
         if case[2] == slower:  # ended by the overall limit, not by a piece's
