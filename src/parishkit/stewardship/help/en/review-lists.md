@@ -155,9 +155,9 @@ Someone who isn't a user can type from a list made the same day:
 3. The user marks New Members [one by one](help:census-changes#enter), each with
    its DUID.
 
-The Ministry requests file holds more than typing needs. For a volunteer, download
-it as XLSX and delete the columns from Last contact to Age first: they hold the
-notes, addresses and phone numbers.
+For Ministry requests, give a volunteer the
+[list for typing](help:ministry-requests#typing). The other files hold more than
+typing needs, such as notes, addresses and phone numbers.
 
 [Memberships to renew](page:memberships_to_renew) has no such mark: the next
 refresh shows what was renewed. Its XLSX and PDF files, and those of

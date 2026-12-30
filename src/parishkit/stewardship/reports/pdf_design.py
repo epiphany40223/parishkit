@@ -579,6 +579,10 @@ CELL_PAD = 5.0
 ROW_PAD = 3.5
 # The thickness of the rule under a table page's last row.
 CLOSING_RULE = 0.75
+# A table cell that is only this character is drawn as a square to tick with a
+# pencil, larger than the letter.
+TICK_BOX = "☐"
+TICK_SIZE = 10.0
 
 
 @dataclass(frozen=True)
@@ -763,6 +767,10 @@ def _draw_row(canvas, table, y, cells, fill, *, heading=False):
     x = MARGIN
     for cell, width in zip(cells, table.widths, strict=True):
         for number, line in enumerate(cell):
+            if line == TICK_BOX:
+                top = y + ROW_PAD + (pitch - TICK_SIZE) / 2
+                canvas.rect(x + CELL_PAD, top, TICK_SIZE, TICK_SIZE, "white", INK)
+                continue
             canvas.text(
                 x + CELL_PAD,
                 y + ROW_PAD + pitch * (number + 1) - 3,

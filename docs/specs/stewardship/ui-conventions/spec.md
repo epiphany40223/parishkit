@@ -7704,6 +7704,11 @@ Recorded exceptions to the rule above:
   2026-10-12, on
   [#1157](https://github.com/epiphany40223/parishkit/issues/1157);
   [follow-up workflows](../admin-portal/spec.md#follow-up-workflows)).
+- **Ministry requests, List for typing:** a PDF only, with the few columns that typing
+  into ParishSoft needs (Administrator decision, 2026-12-29,
+  [#4306](https://github.com/epiphany40223/parishkit/issues/4306);
+  [its rules](../reports/spec.md#list-for-typing)). Its button, "Export list for typing
+  (PDF)", is the last of the page's export row.
 - **Postal mail merge PDF:** a sheet of address labels holding the mailing
   columns (addressee, address, Family, DUID and Family code), not the
   Family heads and head emails its CSV and XLSX carry. Labels are what the

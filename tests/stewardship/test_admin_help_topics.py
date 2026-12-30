@@ -34,6 +34,7 @@ from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal, role_level
 from parishkit.stewardship.accounts.setup_forms import STEP_FORMS
 from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
+from parishkit.stewardship.accounts.templatetags.stewardship import TYPING_LABEL
 from parishkit.stewardship.accounts.update_settings_form import UpdateSettingsForm
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
@@ -1106,6 +1107,7 @@ TABLE_LABELS = {
             for action in role_actions(Stream.MINISTRY, {"administrator"})
             if action in WORDS
         ),
+        str(TYPING_LABEL),
     },
     "integration_settings/parishsoft": {str(KEY_FIELDS["parishsoft"][0])},
     # Campaign setup: the stage boxes of Go live's Prepare step and of

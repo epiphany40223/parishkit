@@ -82,6 +82,7 @@ from .information import parse_page
 from .ministries import NOT_IN_CAMPAIGN, outcome_label
 from .ministry_contacts import current_ministry, row_contacts, scoped
 from .ministry_followup import (
+    EXPORT_PDF_LIMIT,
     KEPT_UNDO,
     NOT_IN_SOURCE,
     PAGE_SIZE,
@@ -764,6 +765,31 @@ def reviewer_value(row):
     return f"{kind} {row['ministry_name']}" if row.get("parish_added") else ""
 
 
+def ministry_to_enter(row):
+    """The Ministry to type into ParishSoft: an Edit's, else the Family's.
+
+    Blank, and so no line on a card, where nothing is to be typed: a name here reads
+    as an order. The Stage cell says why, such as that ParishSoft already holds the
+    request. One entered that a refresh didn't find there is to be typed again.
+    """
+    waiting = row["placement"].stage is Stage.TO_ENTER_BY_HAND
+    if not (waiting or row.get("not_seen")) or row.get("already_held"):
+        return ""
+    return row.get("reviewed_ministry_name") or row["ministry_name"]
+
+
+def typing_unavailable(shown):
+    """The id of the line that says why the List for typing can't be made of the
+    view's rows ``shown`` (#4306), or "" where it can (ministry-worklist-export.html).
+
+    An empty view has the export row's own reason, for every button.
+    """
+    count = sum(1 for row in shown if ministry_to_enter(row))
+    if count > EXPORT_PDF_LIMIT:
+        return "followup-export-pdf-limit"
+    return "followup-export-typing-none" if shown and not count else ""
+
+
 def _item_url(row, token):
     """The request's own page, keeping the view's queue token, if any."""
     url = reverse("admin:ministry_followup_item", args=[row["id"]])
@@ -880,6 +906,12 @@ def _undid(row, taken_off):
     return UNTICKED if row["action"] == "join" else CONTINUED
 
 
+def undone_line(row, asked, day):
+    """For a file: that the Family undid a decided request, and when, or ""."""
+    _again, undone, taken_off = asked or (None, None, False)
+    return f"{_undid(row, taken_off)} {day(undone)}." if undone else ""
+
+
 def state_lines(row, asked, day):
     """What the page says of ``row``'s state beside its stage, for a file (#4277).
 
@@ -898,11 +930,10 @@ def state_lines(row, asked, day):
         lines.append(NOW_MATCHES)
     if row.get("already_held"):
         lines.append(ALREADY_HELD)
-    again, undone, taken_off = asked or (None, None, False)
-    if again:
-        lines.append(f"Family asked again {day(again)}.")
-    if undone:
-        lines.append(f"{_undid(row, taken_off)} {day(undone)}.")
+    if asked and asked[0]:
+        lines.append(f"Family asked again {day(asked[0])}.")
+    if undone := undone_line(row, asked, day):
+        lines.append(undone)
     return lines
 
 
@@ -1259,6 +1290,9 @@ def worklist_context(
     # The export holds the view's whole selection (``total``), so it has
     # nothing to give while that is empty (#3427).
     worklist.export_empty = not shown
+    # The update in ParishSoft is Staff's (#1160), and so is its list (#4306).
+    worklist.typing = not leader
+    worklist.typing_off = "" if leader else typing_unavailable(shown)
     # Its review region reads the remembered view, so a redrawn row's links
     # keep the way back to it (#2174).
     if token:

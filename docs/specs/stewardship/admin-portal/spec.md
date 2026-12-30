@@ -13984,6 +13984,8 @@ then the Family and the current
 role; the Family's Ministry, the review, the notes and the contact details follow. The
 card has no heading between them, as a pledge's has: on most cards the two
 Ministries are the same, and the heading would take a third card off each page.
+Staff and Administrators can also download only the requests that have a Ministry to
+enter, as a short [List for typing](../reports/spec.md#list-for-typing).
 
 The Stage cell adds "Not seen in ParishSoft" where the page has that flag, and then what
 the page says of the request's state: "Removed from this campaign" with the Ministry's
@@ -14025,8 +14027,9 @@ shared PDF writers take about 19 ms a request: timed on 1,000 synthetic
 Families with 3,002 requests, CSV took 1.2 s, XLSX 2.7 s and PDF 58 s (50 s
 as a table), so 1,000 requests is about 20 s, with room for the slower
 production server. While the queue's filters select more, Export PDF is
-shown unavailable and a line below the buttons says "The PDF is limited to 1,000
-requests: choose CSV or XLSX, or narrow the filters."; the buttons are
+shown unavailable and a line below the buttons says "Export PDF is limited to 1,000
+requests: choose CSV or XLSX, or narrow the filters." ("Both PDFs are limited to",
+if the List for typing is too long as well); the buttons are
 redrawn with each applied view, in place. A PDF asked for anyway (a stale page) is refused with that
 reason and a link back to the queue, before any contact detail is read.
 A PDF that takes too long to draw is refused

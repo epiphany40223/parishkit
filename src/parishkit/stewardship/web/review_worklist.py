@@ -1041,6 +1041,11 @@ class Worklist:
     # export_actions' ``empty`` (None draws no reason line); the other
     # streams' panes pass ``table.empty``.
     export_empty: bool | None = None
+    # Ministry requests' List for typing (#4306), set by its stream: whether its
+    # reader is offered it, and the id of the line that says why it is unavailable
+    # now ("" when it isn't).
+    typing: bool = False
+    typing_off: str = ""
 
     max_bulk = MAX_BULK
 

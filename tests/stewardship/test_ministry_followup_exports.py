@@ -979,7 +979,7 @@ def test_the_pdf_is_offered_only_up_to_its_limit():
     assert 'value="pdf" disabled data-server-disabled' in buttons
     assert 'value="csv" aria-describedby' in buttons
     assert 'id="followup-export-buttons" data-table-sync' in html
-    assert "The PDF is limited to 2 requests" in html
+    assert "Export PDF is limited to 2 requests" in html
     assert 'id="followup-export-pdf-limit" data-table-sync>' in html
     html = followup_page(total=2, export_pdf_limit=2)
     assert "disabled" not in export_buttons(html)
