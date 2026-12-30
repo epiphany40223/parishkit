@@ -242,6 +242,8 @@ def test_delete_asks_names_the_user_and_redraws_in_place(
     page.get_by_role("button", name=f"Delete {LONG_EMAIL}").click()
     visible(dialog)
     assert "can be added again later as a new user." in dialog.inner_text()
+    # A report email names a user, not an address (#4302).
+    assert "If you add them again, choose the new user there." in dialog.inner_text()
     assert "Import all" not in dialog.inner_text()
     dialog.get_by_role("button", name="Cancel", exact=True).click()
     delete.click()

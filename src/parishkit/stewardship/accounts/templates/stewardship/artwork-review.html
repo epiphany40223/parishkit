@@ -12,16 +12,18 @@ image?") and its one sentence, which describes the dialog
 (data-review-describedby); an upload keeps the dialog's own title, since
 the staged image is new, and draws it as the slot's current image is
 drawn: a page icon in a Light and a Dark panel side by side, the email
-banner in one light panel ({% themepair %}, #3001). The hidden fields (the signed preview,
+banner in one light panel ({% themepair %}, #3001). While going live, a change after
+which Confirm Production would refuse says so (#4302). The hidden fields (the signed preview,
 marked data-review-preview, and the slot and staged bundle it was signed
 for) are what the dialog's Apply posts to Campaign images, and
 data-review-done starts the status line the page shows once the change is
 applied. From the command line a removal's Apply needs --yes (``confirm``).
-{% endcomment %}<div data-review-answer data-review-done="{% if review.removing %}{% translate 'Campaign image removed.' %}{% else %}{% translate 'Campaign image changed.' %}{% endif %}"{% if review.removing %} data-review-title="{% translate 'Remove this image?' %}" data-review-describedby="artwork-review-summary"{% endif %}>
+{% endcomment %}<div data-review-answer data-review-done="{% if review.removing %}{% translate 'Campaign image removed.' %}{% else %}{% translate 'Campaign image changed.' %}{% endif %}"{% if review.removing %} data-review-title="{% translate 'Remove this image?' %}" data-review-describedby="artwork-review-summary{% if review.going_live %} going-live-notice{% endif %}"{% elif review.going_live %} data-review-describedby="going-live-notice"{% endif %}>
 {% if review.removing %}<p id="artwork-review-summary">{% blocktranslate with slot=review.label %}{{ slot }}: Families will see no image there until you upload a new one.{% endblocktranslate %}</p>
 {% else %}<p class="notice">{% blocktranslate with slot=review.label %}This image is uploaded but not yet in use. Apply the change to use it as: {{ slot }}.{% endblocktranslate %}</p>
 <figure>{% themepair of=review.slot %}<img src="{% url 'admin:branding_asset' review.asset.pk %}" alt="{{ review.label|scheme_alt:scheme }}" width="{{ review.asset.width }}" height="{{ review.asset.height }}" class="branding-preview artwork-{{ review.asset.label }}">{% endthemepair %}<figcaption>{{ review.asset.width|number }} × {{ review.asset.height|number }} {% translate "pixels" %}</figcaption></figure>
 <p>{% translate "Uploads that are never applied are discarded after a day." %}</p>{% endif %}
+{% if review.going_live %}{% include 'stewardship/components/going-live-notice.html' with how=review.going_live %}{% endif %}
 {% url 'admin:artwork_settings' as apply_url %}{% if review.removing %}{% firstof "destructive" as confirm_kind %}{% endif %}{% reviewapply id="artwork-review-apply" url=apply_url confirm=confirm_kind change=True %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
 <input type="hidden" name="slot" value="{{ review.slot }}">{% if not review.removing %}
 <input type="hidden" name="bundle" value="{{ review.bundle }}">{% endif %}{% endreviewapply %}

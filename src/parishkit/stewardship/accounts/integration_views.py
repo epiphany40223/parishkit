@@ -33,7 +33,7 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 
-from . import admin_navigation
+from . import admin_navigation, going_live
 from .admin_editing import (
     confirm,
     editable_configuration,
@@ -966,6 +966,7 @@ def _key_review(request, configuration, actor, target):
             "label": LABELS[target],
             "setup": record is None,
             "changes": _changed_settings(form, before, form.public_settings()),
+            "going_live": _key_notice(configuration, target),
         },
     )
 
@@ -1090,8 +1091,8 @@ def review_settings(service, actor, configuration, target, form):
     refused, unless only the users changed since (#4002); a resulting document
     the configuration refuses raises ``ConfigError`` (from
     ``build_candidate``). Otherwise it returns the stored settings ``before``
-    and ``after``, the ``patch`` and the signed ``preview`` the page's Apply
-    takes.
+    and ``after``, the ``document`` they would leave, the ``patch`` and the signed
+    ``preview`` the page's Apply takes.
     """
     if not form.is_valid():
         return None
@@ -1126,10 +1127,11 @@ def review_settings(service, actor, configuration, target, form):
             },
         }
     ]
-    _check_candidate(service, configuration, patch)
+    document = _check_candidate(service, configuration, patch)
     return {
         "before": before,
         "after": settings,
+        "document": document,
         "patch": patch,
         "preview": sign_preview(
             actor=actor,
@@ -1141,11 +1143,41 @@ def review_settings(service, actor, configuration, target, form):
 
 
 def _check_candidate(service, configuration, patch):
-    """Refuse now, not at confirmation, a patch the schema would reject."""
+    """Refuse now, not at confirmation, a patch the schema would reject.
+
+    Returns the document it would leave."""
     base = service.store.active()
     if base is None or base.digest != configuration.active_configuration.digest:
         raise StaleRecordError("The applied configuration changed.")
-    build_candidate(base, patch, candidate_id=uuid4())
+    return build_candidate(base, patch, candidate_id=uuid4()).candidate.document()
+
+
+def confirm_notice(configuration, document):
+    """What the review says of Confirm Production while going live (#4302).
+
+    "back" when ``document`` is what would make it refuse: the old value put back
+    ends that. None when it refuses already, which every page says.
+    """
+    applied = configuration.active_configuration.canonical_document
+    if going_live.outdates(configuration, applied):
+        return None
+    return "back" if going_live.outdates(configuration, document) else None
+
+
+def _key_notice(configuration, target):
+    """``confirm_notice`` for a new key, which the server never sees in its review.
+
+    Its fingerprint is the file's own, so Start's key pasted again puts it back. That
+    can only be what a key does once Confirm refuses already: then None, as there.
+    """
+    applied = configuration.active_configuration.canonical_document
+    if (
+        target != "google_workspace"
+        or going_live.started(configuration) is None
+        or going_live.outdates(configuration, applied)
+    ):
+        return None
+    return "back"
 
 
 def _preview(request, service, actor, target):
@@ -1195,6 +1227,7 @@ def _preview(request, service, actor, target):
             "label": LABELS[target],
             "changes": _changed_settings(form, before, settings),
             "unchecked": _unchecked(configuration, target, before, settings),
+            "going_live": confirm_notice(configuration, review["document"]),
             # The schedule's differences in words, never its stored keys.
             "schedule_changes": (
                 differences(

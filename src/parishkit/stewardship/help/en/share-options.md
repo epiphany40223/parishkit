@@ -24,8 +24,8 @@ Each row is one option, in the order Families see them.
 Choose **Save** to review the changes, then choose Apply. In the campaign
 setup wizard, Save and continue saves at once and opens the next step.
 
-Once the campaign goes live or is scheduled to, only the short labels can
-change.
+While going live is under way, nothing here can change. Once the campaign is live
+or scheduled, only the short labels can.
 
 Switching off Financial stewardship in [Campaign settings](page:campaign_settings)
 removes your options. When you switch it on again, the default options are back, so

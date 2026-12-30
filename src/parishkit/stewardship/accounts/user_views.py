@@ -180,11 +180,13 @@ OWN_DELETE = _(
 # What the Delete dialog says, and what it says of a Ministry leader: deleting
 # one ends no role in ParishSoft, so the next import would add them (#4227).
 # Only for one who stops leading: a leader's address is changed by a deletion
-# too, and they keep their role.
+# too, and they keep their role. A report email names a user, not an address, so
+# one added again isn't in it (#4302); no report email names a Ministry leader.
 DELETE_BODY = _(
     "This person can no longer sign in to the Admin portal, and their open "
     "sessions end on their next request. The address can be added again later "
-    "as a new user."
+    "as a new user. If a report email names this person, it no longer goes to "
+    "them. If you add them again, choose the new user there."
 )
 DELETE_LEADER_BODY = _(
     "This person can no longer sign in to the Admin portal, and their open "
