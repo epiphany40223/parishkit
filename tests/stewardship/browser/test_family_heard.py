@@ -86,6 +86,11 @@ LEFT_OUT = [
     "Food pantry is no longer offered, so it isn't in your response.",
     "Greeters is no longer offered, so it isn't in your response.",
 ]
+# What the page says of them all, last (#4292); no space of the number breaks.
+LAST = (
+    "If you want to change or ask about any of this, call the parish office at "
+    "+1\u00a0(202)\u00a0555-0100."
+)
 
 
 @pytest.mark.parametrize(
@@ -97,11 +102,11 @@ LEFT_OUT = [
             NOT_SAVED,
             "You are now signed out.",
         ),
-        ({"notes": LEFT_OUT}, SUBMITTED, " ".join(LEFT_OUT)),
+        ({"notes": LEFT_OUT}, SUBMITTED, " ".join([*LEFT_OUT, LAST])),
         (
             {"unsaved": "ministry", "told": False, "notes": LEFT_OUT},
             NOT_SAVED,
-            " ".join(LEFT_OUT),
+            " ".join([*LEFT_OUT, LAST]),
         ),
     ],
     ids=["saved", "ministries not saved", "left out", "both"],

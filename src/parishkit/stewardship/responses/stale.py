@@ -34,6 +34,8 @@ from .questions import answer_to
 # An item that one of the forms, or the Submit, does not have.
 ABSENT = object()
 GROUPS = ("members", "proposed_members")
+# What the Family is told. The page ends the lines with whom to call, once and with
+# the parish's number (family-v1.js, drawLeftOut), so none says so itself (#4292).
 NOT_IN_RESPONSE = "isn't in your response."
 NOTE_GONE = (
     "{} is no longer listed in this household, so your changes for this person "
@@ -50,7 +52,7 @@ NOTE_ENTERED = (
 )
 NOTE_REMOVED = (
     "The parish has already added {} to its records, so taking this person off "
-    "isn't in your response. Please call the parish office."
+    "isn't in your response."
 )
 NOTE_DETAILS = (
     "This form no longer asks about your household's details, so your changes to "
@@ -58,27 +60,23 @@ NOTE_DETAILS = (
 )
 NOTE_JOIN = "{} is no longer offered, so it " + NOT_IN_RESPONSE
 NOTE_LEAVE = (
-    "{} is no longer on this form, so your request to stop it "
-    + NOT_IN_RESPONSE
-    + " Please call the parish office."
+    "{} is no longer on this form, so your request to stop it " + NOT_IN_RESPONSE
 )
 NOTE_BACK = (
     "{} is no longer on this form, so taking back your request about it "
     + NOT_IN_RESPONSE
-    + " Please call the parish office."
 )
 # The campaign's setting of which roles count moved the person into or out of a
 # Ministry (#3771). ParishSoft itself didn't, so the parish may not have done what
 # the page asks, and a request it takes back stays with Staff.
 SET_OUT = "{ministry} is no longer one of {person}'s ministries on this form, so "
 SET_IN = "The parish already lists {person} in {ministry}, so "
-SET_END = NOT_IN_RESPONSE + " Please call the parish office."
 NOTE_SET = {
-    "leave": SET_OUT + "your request to stop it " + SET_END,
-    "join": SET_IN + "your request to join it " + SET_END,
+    "leave": SET_OUT + "your request to stop it " + NOT_IN_RESPONSE,
+    "join": SET_IN + "your request to join it " + NOT_IN_RESPONSE,
 }
 NOTE_SET_BACK = {
-    action: why + "taking back your request about it " + SET_END
+    action: why + "taking back your request about it " + NOT_IN_RESPONSE
     for action, why in (("leave", SET_OUT), ("join", SET_IN))
 }
 NOTE_MINISTRIES = (

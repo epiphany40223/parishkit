@@ -82,8 +82,13 @@ def test_a_submit_during_maintenance_keeps_the_answers(page, component_origin):
     button = page.get_by_role("button", name="Submit to Sample Parish")
     button.click()
     message = page.locator("#family-flow-message")
-    expect(message).to_contain_text("your answers on this page are still here")
-    expect(message).to_contain_text("so your session stays active")
+    # What it says first is that nothing was received (#4292).
+    expect(message).to_have_text(
+        "Your response was not sent yet: this site is temporarily closed for "
+        "maintenance. Your answers are still on this page. Keep it open, tap or "
+        "type on it now and then so that you stay signed in, and submit again "
+        f"later. {MAINTENANCE['message']}"
+    )
     # Submit is at the foot of a long page and the message at its top (#3317).
     expect(message).to_be_focused()
     expect(message).to_be_in_viewport(ratio=1)

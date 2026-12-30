@@ -44,15 +44,15 @@ REPLACED = (
 # neither reader can be given the other's way to check.
 UNCERTAIN = {
     True: (
-        "We could not confirm submission. Keep this tab open and try again, or "
-        "choose Open form again to check the last submission time. If it keeps "
+        "We could not confirm that your response arrived. Keep this page open and "
+        "choose Submit again; sending it twice does no harm. If it keeps "
         "happening, tell an Administrator.",
         "If you just submitted, choose Open form again to check the last "
         "submission time.",
     ),
     False: (
-        "We could not confirm submission. Keep this tab open and try again, or "
-        "sign in again to check the last submission time. If it keeps "
+        "We could not confirm that your response arrived. Keep this page open and "
+        "choose Submit again; sending it twice does no harm. If it keeps "
         "happening, call the parish office at +1 (202) 555-0100.",
         "If you just submitted, sign in again to check your last submission time.",
     ),
@@ -335,9 +335,9 @@ def test_the_notice_stays_on_the_load_failure_screens(page, component_origin, ki
 def test_an_uncertain_submit_says_how_this_reader_checks(
     page, component_origin, assisted
 ):
-    """A Submit with no answer, then the end: both messages tell Staff to
-    choose Open form again, never to sign in as the Family, and each reader
-    whom to tell when trying again does not help (#3317)."""
+    """A Submit with no answer says to choose Submit again (#4292), and whom to
+    tell when that does not help (#3317). After the end Staff choose Open form
+    again, never sign in as the Family."""
     prepare(
         page, component_origin, assisted=assisted, submit=lambda route: route.abort()
     )

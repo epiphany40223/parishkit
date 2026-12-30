@@ -3211,8 +3211,8 @@ unticked).
 
 What can't be answered any more goes, without a question. The Family is told
 in one line for each on the
-[Thank You page](../parishioner-portal/spec.md#review-and-submission), so
-nothing it typed or chose for the parish is dropped silently:
+[Thank You page](../parishioner-portal/spec.md#review-and-submission), which then
+says whom to call, so nothing it typed or chose for the parish is dropped silently:
 
 - **A Ministry no longer offered**, or a way to give, a note on one, the pledge,
   the household's details or another question taken off the form, is left out and
@@ -3222,7 +3222,7 @@ nothing it typed or chose for the parish is dropped silently:
   stored without a note it needs. On a page that had the field, the note stays
   required. A Ministry request the Family had made earlier stays with Staff as it
   is; asking for a stop, or taking a request back, that the form no longer offers
-  says to call the parish office.
+  is named.
 - **A join or a stop the parish has made meanwhile** in ParishSoft has nothing
   left to ask, so it goes without a line.
 - **A join or a stop that only the setting makes so.** A change of the
@@ -3230,7 +3230,7 @@ nothing it typed or chose for the parish is dropped silently:
   Ministry while ParishSoft lists them as before
   ([#3771](https://github.com/epiphany40223/parishkit/issues/3771)). A new choice
   to join or stop that Ministry, or to take such a request back, is left out and
-  a line names the Member and the Ministry and says to call the parish office.
+  a line names the Member and the Ministry.
   To tell the two apart, the server reads the current ParishSoft data by the
   roles that counted when the page was drawn: a Member who is in the Ministry by
   those roles and not by the current ones, or the reverse, was moved by the
@@ -3253,7 +3253,7 @@ nothing it typed or chose for the parish is dropped silently:
   proposed a second time; a line names them when the page had changes. Taking
   one off the page after Staff entered them is a change To review, as on a form
   that is not out of date. Once a refresh lists the person there is no change
-  left to make, so a line asks the Family to call the parish office.
+  left to make, so a line says that taking them off isn't in the response.
 - **A Member ParishSoft listed while the page was open** is stored as ParishSoft
   has them, since a response covers the whole household, and is named in
   `card_answers` under `unseen`, so Staff see that the Family did not answer for

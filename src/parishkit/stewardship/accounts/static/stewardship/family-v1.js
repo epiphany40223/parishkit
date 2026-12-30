@@ -29,22 +29,29 @@
   // page empty, without Try again (#466).
   const parishPhone = (root.dataset.parishPhone || "").replace(/ /g, "\u00a0");
   const callOffice = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
+  const tellWhom = assisted ? "tell an Administrator" : callOffice;
+  function sayFailed(text) {
+    // The form did not load, or a Submit did not go through: what happened,
+    // then whom to tell when trying again does not help (UI-R-025: a warning).
+    say(`${text} If it keeps happening, ${tellWhom}.`, "warning");
+  }
   function submitFailed(text) {
-    // A Submit that did not go through: what happened, then whom to tell
-    // when trying again does not help (UI-R-025: a warning).
-    say(text + " If it keeps happening, " + (assisted ? "tell an Administrator" : callOffice) + ".", "warning");
+    sayFailed(text);
     showMessage();
   }
   function submitUnconfirmed() {
-    // No answer came: the parish may have the response, or not.
-    submitFailed("We could not confirm submission. Keep this tab open and try again, or " +
-      `${assisted ? "choose Open form" : "sign in"} again to check the last submission time.`);
+    // No answer came: the parish may have the response, or not. Another try
+    // settles it and never saves twice, in whatever order the two arrive: the
+    // accepted one ends the session (submit_family). Signing in again would
+    // end this form and lose the answers (#4292).
+    submitFailed("We could not confirm that your response arrived. Keep this page open and " +
+      "choose Submit again; sending it twice does no harm.");
   }
   function submitRefused() {
     // The server refused this Submit. One before it may still have been
     // accepted, if its answer was lost, so that stays the message (#3736).
     if (uncertainSubmission) submitUnconfirmed();
-    else submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
+    else submitFailed("The response could not be submitted. Your answers are still on this page; please try again.");
   }
   function showMessage() {
     // The message is at the top of the page and Submit at its foot, so it
@@ -666,11 +673,13 @@
         // Idle sessions end after 60 minutes and take unsubmitted answers
         // with them, so a Family with a form open is asked to stay active.
         const note = typeof body.message === "string" && body.message ? " " + body.message : "";
+        // It says first that this Submit was not sent, and of an earlier one
+        // in doubt nothing (#4292).
         say(form ?
-          "This site is temporarily closed for maintenance. Nothing was lost: your " +
-          "answers on this page are still here. Please keep this page open, click or " +
-          "type on it now and then so your session stays active, and try again " +
-          "later." + note :
+          (uncertainSubmission ? "This try was not sent" : "Your response was not sent yet") +
+          ": this site is temporarily closed for maintenance. Your answers are still on " +
+          "this page. Keep it open, tap or type on it now and then so that you stay " +
+          "signed in, and submit again later." + note :
           "This site is temporarily closed for maintenance. Please try again later." + note,
           form ? "warning" : null);
         return null;
@@ -805,7 +814,9 @@
   function fieldErrors(errors) {
     edit();
     let first = null;
-    say("Please correct the indicated fields, then review your response again.");
+    // True after an unanswered Submit too: one that had arrived would have
+    // ended the session, and the server would not have checked the fields.
+    say("Your response was not sent yet. Please correct what is listed here, then submit again.", "warning");
     const list = node("ul", null, message.querySelector(".notice-body"));
     inOrder(Object.entries(errors).map(([key, text]) => ({key, text}))).forEach(({key: path, text}) => {
       const match = /^(?:members|proposed_members)\.([0-9a-f-]+)\.([a-z_]+)$/.exec(path);
@@ -1047,6 +1058,13 @@
   // earlier one: a computer's date field reads a year typed with two digits
   // as that year (85, not 1985) (#4010). member_census.py has both too.
   const FIRST_DATE = "1900-01-01", FULL_YEAR = "Type all four digits of the year (1900 or later).";
+  // One email address, as the server reads one (policy_schema.py): dots only
+  // between characters, and an ending after the @ (#4292). It may take a
+  // little more than the server, never less: test_family_email_check.py puts
+  // one list through both. Not the browser's own rule, which takes bob@gmail
+  // and need not take a name such as münchen.de.
+  // The lookahead after the @: no part of the name starts or ends with "-".
+  const EMAIL = /^(?:[!#-'*+\/-9=?^-~-]+(?:\.[!#-'*+\/-9=?^-~-]+)*|".*")@(?!-|.*(?:-\.|\.-|-$))(?:(?:[a-z0-9\u00a1-\uffff-]{1,63}\.)+(?:[a-z\u00a1-\uffff-]{2,63}|xn--[a-z0-9]+)|\[.+\]|localhost)$/i;
   function fieldMessages(definition) {
     // What each check of this field says, naming the field (#2598). They only
     // word a refusal: validateField alone decides what is refused. A blank
@@ -1082,13 +1100,15 @@
       input.setCustomValidity(messages.plain || messages.invalid);
     }
     if (definition.name === "email" && value) {
-      const probe = document.createElement("input");
-      probe.type = "email";
-      if (value.split(/[,;]/).some((address) => {
-        probe.value = address.trim();
-        return !probe.value || !probe.checkValidity();
-      })) input.setCustomValidity(messages.addresses);
-      const normalized = [...new Set(value.split(/[,;]/).map((address) => address.trim().toLowerCase()))].sort().join(", ");
+      // An address the form came with, left alone, keeps to the browser's
+      // looser rule, so Next stops on none that it let by before (#4292).
+      // A stray separator leaves a blank, which counts for nothing, as on the
+      // server; separators alone are no address.
+      const addresses = value.split(/[,;]/).map((address) => address.trim()).filter(Boolean);
+      if (!addresses.length || !addresses.every((address) => EMAIL.test(address) || (input.value === definition.value &&
+        node("input", null, null, {type: "email", value: address}).checkValidity()
+      ))) input.setCustomValidity(messages.addresses);
+      const normalized = [...new Set(addresses.map((address) => address.toLowerCase()))].sort().join(", ");
       if ([...normalized].length > definition.max_length) input.setCustomValidity(messages.fewer);
     }
     if (definition.kind === "date" && !input.readOnly && value && value > form.today) {
@@ -3798,7 +3818,10 @@
     if (!lines.length) return;
     const body = familyNotice("warning", lines[0], root, {class: "family-thanks"})
       .querySelector(".notice-body");
-    lines.slice(1).forEach((text) => node("p", text, body));
+    // What to do about it, once for all of them (#4292). One line may say that
+    // somebody has died, so it never asks whether this matters.
+    lines.slice(1).concat(`If ${assisted ? "the Family wants to change" : "you want to change or ask about"} any of this, ${tellWhom}.`)
+      .forEach((text) => node("p", text, body));
   }
   function questionWords({kind, choices}, value) {
     // An answer to a question of the parish's own, in words. An unticked box can't
@@ -4093,7 +4116,7 @@
       quietCancel(true);
       showTitle(true, kind);
     };
-    const failed = (text) => { say(text, "warning"); retry("failed"); };
+    const failed = (text) => { sayFailed(text); retry("failed"); };
     try {
       const result = await send("/family/form", {}, limit.signal);
       // The session ended, or the Family is signing out: its screen stays.
@@ -4104,10 +4127,13 @@
         return;
       }
       if (result.form) { say(""); accept(result.form); }
-      else failed("Your form isn't available right now. Please try again later.");
+      // The site is busy, or the parish's records hold a value that the form
+      // can't take: trying again never cures that, but the office can (#4292).
+      else failed("Your form can't be opened right now. Please try again in a few minutes.");
     } catch {
       if (finished || signingOut) return;
-      failed("Your form couldn't be loaded. Check your internet connection, then try again.");
+      // No answer, or a fault or an update of the site: the page can't tell.
+      failed("Your form couldn't be loaded. Check that you are online, then try again in a few minutes.");
     } finally {
       limit.end();
       clearTimeout(words);

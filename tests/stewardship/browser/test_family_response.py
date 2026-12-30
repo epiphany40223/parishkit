@@ -542,7 +542,12 @@ def test_thank_you_says_what_could_not_be_kept(
     expect(flow.locator(".notice-success")).to_have_text(
         "Your response was submitted. You are now signed out."
     )
-    expect(flow.locator(".notice-warning p")).to_have_text(notes)
+    # One closing line for them all, with the parish's number (#4292).
+    call = (
+        "If you want to change or ask about any of this, call the parish office at "
+        "+1 (202) 555-0100."
+    )
+    expect(flow.locator(".notice-warning p")).to_have_text([*notes, call])
     expect(flow.locator(".family-recap")).to_have_count(0)
     shown = flow.inner_text()
     for words in ("Altar servers", "asked to join", "$130"):
@@ -913,7 +918,7 @@ def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     page.get_by_role("button", name="Submit to Sample Parish").click()
     message = page.locator("#family-flow-message")
     expect(message).to_contain_text("could not be submitted")
-    expect(message).to_contain_text("Your edits remain in this tab")
+    expect(message).to_contain_text("Your answers are still on this page")
     expect(message).to_contain_text("call the parish office at +1 (202) 555-0100")
     expect(message).to_be_in_viewport(ratio=1)
     assert "could not confirm" not in message.inner_text()

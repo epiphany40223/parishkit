@@ -252,8 +252,15 @@ A failed load is a failure
 [#3086](https://github.com/epiphany40223/parishkit/issues/3086)): its first-level
 heading is "The form didn't load", a warning notice says what happened, the
 full-width **Try again** button follows it, and **Cancel and sign out** is a
-quiet link under it, so only one action is emphasized. Closed for maintenance
-has the heading of the
+quiet link under it, so only one action is emphasized. Without a usable answer the
+notice says "Your form couldn't be loaded. Check that you are online, then try
+again in a few minutes.", since the page can't tell a lost connection from a fault or
+an update of the site. When the server refuses, because it is busy or because a value
+in the parish's records can't be used, it says "Your form can't be opened right now.
+Please try again in a few minutes." Both end with whom to call, as the
+[messages at Submit](#form-state-and-navigation) do
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).
+Closed for maintenance has the heading of the
 [maintenance page](../admin-portal/spec.md#family-portal-maintenance),
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.
@@ -569,15 +576,18 @@ once to try again, as is one whose wait runs out. The form's checks of its sessi
 wait, since they come again by themselves.
 
 While the session lasts, a Submit that gets no answer leaves the form open
-with a message: "We could not confirm submission. Keep this tab open and try
-again, or sign in again to check the last submission time." In a session Open
-form started it says "or choose Open form again" instead of "or sign in
-again", since signing in again would lead Staff to the Family code page.
+with a message: "We could not confirm that your response arrived. Keep this page
+open and choose Submit again; sending it twice does no harm." Two tries never save
+twice, also when the first arrives after the second: they run one at a time, and the
+accepted one ends the session, so the other is refused
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). It doesn't offer
+to sign in again (or to choose Open form again), which ends the form still open, and
+with it the answers if the first try never arrived.
 It stays the message when a later try is refused, because the first may have
 been accepted.
 That message, and the one for a Submit the server definitely refused ("The
-response could not be submitted. Your edits remain in this tab; please try
-again."), ends with whom to tell when trying again does not help: "If it
+response could not be submitted. Your answers are still on this page;
+please try again."), ends with whom to tell when trying again does not help: "If it
 keeps happening, call the parish office at +1 (202) 555-0100.", with the
 parish's own number ("contact the parish office." without one), or, in a
 session Open form started, "If it keeps happening, tell an Administrator."
@@ -587,7 +597,15 @@ maintenance, is a warning
 as a refused field's does, so it is in view at the top of the page however far
 down Submit was pressed
 ([#3317](https://github.com/epiphany40223/parishkit/issues/3317)).
-The message for refused fields links to each, named by its label and, for a
+The one for the closed portal starts with "Your response was not sent yet: this site
+is temporarily closed for maintenance.", or with "This try was not sent" when an
+earlier Submit may have arrived or the phone slept during this one, and then says
+that the answers are still on the page and how to keep them
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).
+The message for refused fields is a warning too: "Your response was not sent yet.
+Please correct what is listed here, then submit again."
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)).
+It links to each field, named by its label and, for a
 Member's, first by the person ("Alex Sample: Email address (optional): …"), since
 two Members can have the same field refused
 ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
@@ -846,7 +864,12 @@ Member, count as one field. The same holds for what Staff type in the Census
 changes list's **Edit** and **Add**: a value left as Edit drew it is stored as
 it was. Stored answers are never rewritten, and notes and
 additional information keep their spaces. Emails
-use syntax validation and case-insensitive normalized comparison. Phone input
+use syntax validation and case-insensitive normalized comparison. The page checks
+an address by nearly the server's rule, never a stricter one, so Next stops at one
+without an ending (`bob@gmail`) or with a misplaced dot, not Submit. One the form
+came with, left alone, still passes Next wherever the browser's own rule takes it,
+and Submit checks it
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). Phone input
 accepts international formats and stores a normalized value plus display form.
 A number is read as it looks: direction marks and other characters that nobody
 sees, which a phone's contacts put round a copied number, are dropped, and
@@ -2018,8 +2041,13 @@ current form ([last Submit wins](../data/spec.md#last-submit-wins)), a
 warning notice follows the success notice, with a line for each answer that
 could not be kept, such as "Food pantry is no longer offered, so it isn't in
 your response." or "*Name* is no longer listed in this household, so your
-changes for this person aren't in your response." The Submit reply carries
-those lines (`notes`) only when there is at least one; otherwise the notice is
+changes for this person aren't in your response." One last line for them all says what
+to do: "If you want to change or ask about any of this, call the parish office at
+*number*." ("contact the parish office." without one), or, in a session Open form
+started, "If the Family wants to change any of this, tell an Administrator." A line may
+say that somebody has died, so it never asks whether this matters
+([#4292](https://github.com/epiphany40223/parishkit/issues/4292)). The Submit reply carries
+the lines (`notes`) only when there is at least one; otherwise the notice is
 not drawn ([conditional fields](../ui-conventions/spec.md#conditional-fields)).
 
 The parish's Thank You text is drawn as its texts on the form's pages are: a

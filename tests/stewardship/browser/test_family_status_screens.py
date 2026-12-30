@@ -824,8 +824,8 @@ def test_the_load_failure_screen(page, component_origin, kind):
         expect(title).to_have_text("The form didn't load")
         expect(message).to_have_class("notice notice-warning")
         expect(message).to_contain_text(
-            "Your form couldn't be loaded. "
-            "Check your internet connection, then try again."
+            "Your form couldn't be loaded. Check that you are online, then try "
+            "again in a few minutes."
         )
         assert message.locator("use").get_attribute("href").endswith("#i-warning")
     else:
