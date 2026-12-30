@@ -339,6 +339,11 @@ While the request is still to review, record what you did there:
 3. Choose **Save follow-up**, or **Save and next** to open the next request to
    review.
 
+If somebody changed the request after you opened it, nothing is saved. The
+page then shows the notes you typed. Copy what you need, reload the request with
+the link there, and see what they did before you save again. If they decided the
+request, its page has no form until the decision is undone on the list.
+
 Each save is listed in the follow-up history. Decisions (Accept, Edit and
 Ignore, each undone by choosing it again) are made on the list, and each is
 listed in the history too, with its note. A request moved to another Ministry

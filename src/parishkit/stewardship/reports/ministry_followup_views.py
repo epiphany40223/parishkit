@@ -72,6 +72,8 @@ from parishkit.stewardship.web.tables import (
     PAGE_SIZES,
 )
 from parishkit.stewardship.workflows.followup import (
+    MAX_CONTACT_NOTES,
+    MAX_NOTES,
     FollowupRefusal,
     WorkflowChange,
     authorize_ministry,
@@ -208,14 +210,16 @@ def _linked_ministry(value, principal):
 def _error(
     request, campaign_id, *, request_id=None, status=400, link=False, typed_twice=False
 ):
-    """No private form/exception values or database-dependent context processors.
+    """No private form/exception values, except the sender's own notes on a
+    conflict, and no database-dependent context processors.
 
     ``link`` marks a refused address (a GET with a malformed or out-of-date
     query), which says so instead of asking to reload a form never sent:
     reloading that address would only repeat the error. ``typed_twice`` says that
     the refused mark met another (``roster.AlreadyEntered``, #4358). The page names
     Ministry requests as the signed-in viewer knows it (#2393), from the
-    principal admission left on ``request``, if any; it reads nothing.
+    principal admission left on ``request``, if any; it reads nothing. The
+    notes are those the refused save sent (``_unsaved_notes``, #4359).
     """
     debug_swallowed("report request refused")
     response = HttpResponse(
@@ -227,6 +231,7 @@ def _error(
                 "status": status,
                 "link": link,
                 "typed_twice": typed_twice,
+                "unsaved": _unsaved_notes(request.POST) if status == 409 else (),
                 "page_name": _page_name(getattr(request, "principal", None)),
             },
         ),
@@ -1036,6 +1041,24 @@ def _text(parameters, key):
     the browser's LF representation. Keep storage/replay canonical.
     """
     return parameters.get(key, "").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _unsaved_notes(parameters):
+    """The notes a refused save sent, as (id, label, text), for its page to show.
+
+    So that they can be copied: they are nowhere else once the form is gone (#4359).
+    Only boxes that hold something, each cut to what its box on the form takes,
+    since a refused form's lengths were not checked. The text goes back to its
+    sender alone: it is never logged, and the page is never cached.
+    """
+    return [
+        (key.replace("_", "-"), label, text)
+        for key, label, limit in (
+            ("notes", _("Notes"), MAX_NOTES),
+            ("contact_notes", _("What happened"), MAX_CONTACT_NOTES),
+        )
+        if not is_blank(text := _text(parameters, key)[:limit])
+    ]
 
 
 def _contact_clock(text):
