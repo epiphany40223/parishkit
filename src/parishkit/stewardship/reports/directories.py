@@ -581,16 +581,17 @@ def add_responses(rows):
     not read the funnel or the Family had not reached the stage); captures
     made before #933 have none of these keys, and read as nothing reached.
     ``checks`` lists what to check in the ParishSoft record, in words.
+    Repeating it changes nothing: a download's rows come here from
+    ``add_codes`` and again from ``directory_document`` (#4314).
     """
     for row in rows:
         for column in RESPONSE_COLUMNS.values():
             value = row.get(column.field)
             if column.count:
-                row[column.field] = value or 0
+                value = value or 0
             elif isinstance(value, str):
-                row[column.field] = datetime.fromisoformat(value)
-            else:
-                row[column.field] = None
+                value = datetime.fromisoformat(value)
+            row[column.field] = value
         row["active"] = row.get("active", True)
         row["checks"] = [label for flag, label in CHECK_FLAGS if row.get(flag)]
 

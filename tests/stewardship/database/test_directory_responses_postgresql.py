@@ -21,27 +21,39 @@ Checked here, as the restricted web login:
   the code list and its response instants.
 """
 
+import csv
 import html
+import io
 import json
 import re
+from collections import Counter
 from datetime import timedelta
 from urllib.parse import urlencode
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
+from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
     work_transaction,
 )
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports import directory_exports, directory_views
+from parishkit.stewardship.jobs.dispatch import execute_hint
+from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.reports import (
+    directory_exports,
+    directory_views,
+    pdf_design,
+)
 from parishkit.stewardship.reports.directories import (
     RESPONSES,
     DirectoryQuery,
@@ -53,13 +65,16 @@ from parishkit.stewardship.reports.export_models import (
     DirectoryExportSnapshot,
     ExportRequest,
 )
-from parishkit.stewardship.reports.export_services import retry_export
+from parishkit.stewardship.reports.export_services import TASK_TYPE, retry_export
+from parishkit.stewardship.reports.export_tasks import export_handler
 from parishkit.stewardship.reports.response_dashboard import read_metrics
 from parishkit.stewardship.reports.response_metrics import MODES
 from parishkit.stewardship.source.leases import release_source
 from parishkit.stewardship.source.snapshots import promote_snapshot
+from parishkit.stewardship.web.dates import display_text
 
 from ..directory_samples import RESPONSE_LIST_PRESETS
+from ..export_urls import export_action
 from ..policy_factory import address
 from . import test_response_metrics_postgresql as metrics_tests
 from .auth_builders import signed_in
@@ -68,7 +83,7 @@ from .response_builders import activate_response_service
 from .source_builders import permit, prepare, promote
 from .task_logins import task_login
 from .test_directories_postgresql import page
-from .test_export_views_postgresql import post
+from .test_export_views_postgresql import post, restricted_download_pool
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read as read_page
@@ -765,6 +780,141 @@ def test_directory_testing_mode_reads_the_rehearsal(
             browser_timezone="UTC",
             request_key=uuid4(),
         )
+
+
+@pytest.mark.parametrize("mode", ["testing", "production"])
+def test_a_download_has_the_response_dates_of_the_page(
+    mode,
+    funnel,  # noqa: F811
+    google,
+    tmp_path,
+    settings,
+    monkeypatch,
+):
+    """Every format holds each response date the page shows (#4314).
+
+    The whole path of a real download: the page's form, the worker and the
+    guarded download. The file's times are in the browser's zone: CSV as ISO
+    text with the offset, XLSX as native dates, PDF in the parish's format.
+    """
+    harness, _ = funnel
+    if mode == "production":
+        harness = activate_response_service(harness)
+        complete_empty_catchup(harness.campaign, uuid4())
+    families = {
+        duid: pk
+        for duid, pk in FamilyCampaign.objects.values_list("family_duid", "pk")
+        if duid in metrics_tests.EVERYONE
+    }
+    due = ScheduleDefinition.objects.get(kind="initial").current_revision.due_at
+    with campaign_clock(due):
+        messages = prepare_all(harness, mode)
+    dispatch_all(harness, messages, families, due)
+    open_form(harness)
+    respond(harness)
+    site_mode(mode)
+    zone = ZoneInfo("Asia/Tokyo")
+    columns = {
+        "Invitation delivered": "invited_at",
+        "Form opened": "form_opened_at",
+        "First submitted": "submitted_at",
+    }
+    shown = {
+        str(row["family_duid"]): [
+            row[field] and row[field].astimezone(zone) for field in columns.values()
+        ]
+        for row in page(harness, responses="yes", mode=mode)["rows"]
+    }
+    # Family 1 reached every stage; the others were only invited.
+    assert len(shown) == 5 and all(shown["1"])
+    assert all(
+        dates[0] and not any(dates[1:]) for key, dates in shown.items() if key != "1"
+    )
+
+    root = tmp_path / "directory-reports"
+    root.mkdir(mode=0o700)
+    settings.STEWARDSHIP_REPORTS_ROOT = root
+    settings.STEWARDSHIP_DOWNLOAD_POOL = DownloadPool(ReadLimits(process_pool_size=1))
+    drawn = []
+    draw_text = pdf_design.Canvas.text
+
+    def record(canvas, x, y, value, *args, **kwargs):
+        """Keep each text the PDF draws."""
+        drawn.append(value)
+        return draw_text(canvas, x, y, value, *args, **kwargs)
+
+    monkeypatch.setattr(pdf_design.Canvas, "text", record)
+    browser, _ = signed_in()
+
+    def download(format):
+        """Queue the page's export, let the worker make it, and download it."""
+        fields = DirectoryQuery(responses="yes", mode=mode).form_values() | dict(
+            format=format, browser_timezone=zone.key, request_key=str(uuid4())
+        )
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            if mode == "testing":
+                body = read_page(browser, reverse("admin:family_directory"))[1]
+                found = re.search(r'name="rehearsal" value="([^"]+)"', body.decode())
+                fields["rehearsal"] = found.group(1)
+            queued = post(browser, reverse("admin:family_directory_export"), fields)
+        assert queued.status_code == 302
+        request = ExportRequest.objects.get(request_key=fields["request_key"])
+        handler = export_handler(
+            store=harness.service.store, root=root, general=harness.rings.general
+        )
+        with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+            assert execute_hint(
+                request.task_id,
+                queue=WorkQueue.GENERAL,
+                worker_id=uuid4(),
+                handlers={TASK_TYPE: handler},
+            )
+        with restricted_download_pool(settings):
+            response, body = search(
+                browser, export_action(queued["Location"], "download"), {}
+            )
+        assert response.status_code == 200
+        return body
+
+    def cells(rows):
+        """Each Family's date cells of a file's table, by DUID."""
+        headings, *rows = rows
+        places = [headings.index(name) for name in columns]
+        key = headings.index("Family DUID")
+        return {str(row[key]): [row[place] for place in places] for row in rows}
+
+    text = download("csv").decode("utf-8-sig")
+    assert cells(list(csv.reader(io.StringIO(text)))) == {
+        duid: [
+            value.isoformat(sep=" ", timespec="seconds") if value else ""
+            for value in values
+        ]
+        for duid, values in shown.items()
+    }
+
+    book = load_workbook(io.BytesIO(download("xlsx")))
+    found = cells(list(book.worksheets[0].iter_rows(values_only=True)))
+    assert found.keys() == shown.keys()
+    for duid, values in shown.items():
+        for cell, value in zip(found[duid], values, strict=True):
+            # Excel's serial number keeps milliseconds.
+            assert (cell is None) == (value is None)
+            assert value is None or abs(cell - value.replace(tzinfo=None)) < timedelta(
+                seconds=1
+            )
+
+    drawn.clear()
+    assert download("pdf").startswith(b"%PDF")
+    # A cell may wrap, so compare without the spaces and line breaks.
+    printed = "".join("".join(drawn).split())
+    expected = Counter(
+        "".join(display_text(value, compact=True).split())
+        for values in shown.values()
+        for value in values
+        if value
+    )
+    for text, times in expected.items():
+        assert printed.count(text) >= times, text
 
 
 @pytest.mark.parametrize(
