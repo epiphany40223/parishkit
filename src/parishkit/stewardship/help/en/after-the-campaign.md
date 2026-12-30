@@ -135,8 +135,8 @@ Limitations have no History, so they show only the latest answer.
   once more to **History**. What Families changed, what ParishSoft had before, a
   reviewer's value, the decision and its last note.
 - [Ministry requests](page:ministry_report): the same two. Who asked to join or
-  leave which Ministry, what was decided, and the notes. It gives each Ministry's
-  name; the archive has only a number. If **Members** has any at No longer in
+  leave which Ministry, what was decided, by whom, and the notes. It gives each
+  Ministry's name; the archive has only a number. If **Members** has any at No longer in
   ParishSoft, they can't be downloaded: write those down.
 - [Pledges](page:pledges_to_enter): **Every stage**. Each pledge and how the
   Family gives it, a reviewer's value, the decision and its last note.

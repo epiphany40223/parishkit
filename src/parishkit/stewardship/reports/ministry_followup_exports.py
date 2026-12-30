@@ -73,7 +73,7 @@ from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 from parishkit.stewardship.workflows.models import MinistryRequest
 
-from . import testing_files
+from . import ministry_worklist, testing_files
 from .export_views import SAFE_FAILURES
 from .file_filters import filter_line
 from .information_rendering import render_information
@@ -108,6 +108,8 @@ FORMATS = {
     "pdf": "application/pdf",
 }
 TITLE = "Ministry follow-up requests"
+# Named as in the Pledges files.
+LAST_DECISION = ("Last decision", "Last decision at")
 # The queue's columns in its order (Member, Member DUID, Ministry, Request,
 # Status, Last contact), with Status split into Status and Outcome as the
 # page's one cell shows them, then each request's contact details from its
@@ -123,6 +125,8 @@ TITLE = "Ministry follow-up requests"
 # #4244): once the site is gone, no other file has them.
 # Ministry to enter stands before Ministry, the Family's own wish, which an Edit
 # leaves as it was: whoever types from a file must not enter that one (#4277).
+# Who decided last, and when (``LAST_DECISION``, #4322), stand among the columns that
+# a volunteer's copy leaves out, from Last contact on. A leader's file has neither.
 HEADINGS = (
     "Member",
     "Member DUID",
@@ -139,6 +143,7 @@ HEADINGS = (
     "Entered by",
     "Entered at",
     "Last contact",
+    *LAST_DECISION,
     "Notes",
     "Email",
     "Phones",
@@ -156,6 +161,7 @@ CARD_LINES = (
     ("Family", "Family DUID", "Current Ministry role", "ParishSoft status"),
     ("Ministry", "Reviewer's value", "Last contact"),
     ("Stage", "Decision"),
+    LAST_DECISION,
     ("Entered by", "Entered at"),
     ("Replaced by a later response", "Notes"),
     ("Email", "Phones", "Known primary Family address", "Gender", "Age"),
@@ -399,6 +405,7 @@ def queue_document(
     zone,
     notes=None,
     states=None,
+    decisions=None,
     roster=False,
     lean=False,
     testing=False,
@@ -408,10 +415,12 @@ def queue_document(
     ``result`` is the queue's whole filtered selection (``followup_page``),
     ``contacts`` the details by request id (``request_contacts``),
     ``notes`` the Notes cells by request id (``notes_cell``), ``states`` the
-    lines beside each Stage by request id (``state_lines``) and
+    lines beside each Stage by request id (``state_lines``),
+    ``decisions`` the last decisions by request id (``last_decisions``) and
     ``zone`` the chosen display ``ZoneInfo``. ``roster`` fills the
     roster-entry columns (Staff and Administrators; the rows then carry
-    their Family keys, ``family_keys``). ``lean`` is a Ministry leader's
+    their Family keys, ``family_keys``) and adds ``LAST_DECISION``'s.
+    ``lean`` is a Ministry leader's
     file, whose report details leave out ``LEADER_LEAVES_OUT`` (#2406).
     ``testing`` says the requests are a Testing rehearsal's, which every
     file then says (``testing_files``, #3151).
@@ -422,6 +431,13 @@ def queue_document(
     def instant(value):
         """An aware time in the display zone, or blank."""
         return value.astimezone(zone) if value else ""
+
+    def decided(row):
+        """The ``LAST_DECISION`` cells, which a leader's file doesn't have."""
+        if not roster:
+            return ()
+        by, at, _note = (decisions or {}).get(str(row["id"]), ("", None, ""))
+        return actor_text(by), instant(at)
 
     rows = result["rows"]
     new_members = new_member_labels(
@@ -468,6 +484,7 @@ def queue_document(
                 else "",
                 instant(row["roster_at"]) if entered else "",
                 instant(row["last_contact_at"]) or NO_CONTACT,
+                *decided(row),
                 (notes or {}).get(row["id"], ""),
             )
             + _contact_values(details, row["action"])
@@ -537,12 +554,16 @@ def queue_document(
         tuple(lines),
         len(lines),
         requested_at,
-        HEADINGS,
+        HEADINGS
+        if roster
+        else tuple(name for name in HEADINGS if name not in LAST_DECISION),
         TITLE,
         sheet_name="Ministry requests",
         format_note=FORMAT_LABEL not in leaves_out,
         header_rows=testing_files.details(testing),
-        card_lines=CARD_LINES,
+        card_lines=CARD_LINES
+        if roster
+        else tuple(line for line in CARD_LINES if line != LAST_DECISION),
         # Under every page's title, so that one page of a pile says it too.
         frame_details=() if "Filters" in leaves_out else (filtered,),
     )
@@ -646,6 +667,11 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
     # queue (#1217, Administrator, 2026-10-13).
     if isinstance(query, WorklistQuery):
         result = read_rows(campaign_id, query, principal, **scoped(scope))
+        if not is_leader(principal):
+            # From every stage, as on the page: the one added is at another (#4322).
+            added = ministry_worklist.replacements(result["rows"])
+            for row in result["rows"]:
+                row["replaced_by"] = added.get(str(row["id"]))
         result["rows"] = chosen(result["rows"], query.stage)
     else:
         result = place(
@@ -696,6 +722,9 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
         zone=zone,
         notes=notes,
         states=states,
+        decisions=ministry_worklist.last_decisions(result["rows"], leader=False)
+        if roster
+        else None,
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).
         lean=not roster,
