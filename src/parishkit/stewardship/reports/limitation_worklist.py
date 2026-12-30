@@ -42,6 +42,7 @@ from parishkit.stewardship.web.review_worklist import (
     build,
     clamp_name,
     page_address,
+    with_family,
 )
 from parishkit.stewardship.web.tables import Sorting, fold, name_order
 
@@ -243,10 +244,9 @@ def at_stage(rows, stage):
 
 def answer_name(row):
     """How the icons, dialogs and the table name one answer."""
-    if row["kind"] in ("family", "cannot_give"):
-        who = row["family_name"] or f"Family DUID {row['family_duid']}"
-        return f"the answer of {who}"
-    return f"the answer of {row['member_name']}"
+    whole = row["kind"] in ("family", "cannot_give")
+    who = row["family_name"] if whole else row["member_name"]
+    return f"the answer of {with_family(who, row['family_duid'])}"
 
 
 def notice_name(answer):

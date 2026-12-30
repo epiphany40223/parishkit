@@ -824,8 +824,11 @@ def row_names(rows):
     Two requests can have one name (#3325), and each control, dialog and notice
     must name its own row. Those add what they ask: "Pat — Food pantry (join)"
     beside "Pat — Food pantry (edited into Ushers)". Ones still alike add their
-    place by date: "(join, 1 of 2 by date)". History's rows, never listed beside
-    the others, are told apart among themselves.
+    place by date: "(join, 1 of 2 by date)". Two Members of one name are told
+    apart first, by their DUIDs (#4347): a leader isn't given the Family's. A
+    notice, whose ``rows`` are one person's, has none.
+    History's rows, never listed beside the others, are told apart among
+    themselves.
     """
     names = {str(row["id"]): row_name(row) for row in rows}
     notes = {key: [] for key in names}
@@ -839,6 +842,14 @@ def row_names(rows):
             groups.setdefault((outranked(row), names[key], *notes[key]), []).append(row)
         return [group for group in groups.values() if len(group) > 1]
 
+    for group in alike():
+        if len({(row.get("member_duid"), row.get("proposed_id")) for row in group}) > 1:
+            for row in group:
+                notes[str(row["id"])].append(
+                    f"Member DUID {row['member_duid']}"
+                    if row.get("member_duid") is not None
+                    else "New Member"
+                )
     for group in alike():
         for row in group:
             into = row.get("reviewed_ministry_name")

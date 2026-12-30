@@ -22,6 +22,7 @@ from parishkit.stewardship.web import review_live
 from parishkit.stewardship.web.review_worklist import (
     STALE,
     Column,
+    Recorded,
     StaleDecision,
     build,
     not_recorded,
@@ -77,8 +78,40 @@ HELD = "/review-worklist-held"
 # The same answer drawn without the page's selection column, as one that
 # misfits its table: the page must keep its table, never swap it for this.
 MISFIT = "/review-worklist-misfit"
+# The list at To review, which a decided row leaves (#4348), and its page after a
+# decision, by the rows listed then: the first, a middle, the last (once with
+# nothing after it, once with the next page's row in its place) or three ticked
+# rows gone; none left; the next page's rows alone; and a decision that was not
+# recorded on a row that is gone too.
+QUEUE = "/review-worklist-queue"
+QUEUE_ROWS = range(12)
+LEFT = {
+    "first": [*range(1, 12)],
+    "middle": [*range(6), *range(7, 12)],
+    "last": [*range(11)],
+    "last-paged": [*range(11), 12],
+    "ticked": [*range(4), *range(7, 12)],
+    "none": [],
+    "next-page": [12, 13],
+    "refused": [*range(6), *range(7, 12)],
+    "link": [*range(6), *range(7, 12)],
+    "page-before": [*range(25)],
+}
+# The queue's second page, whose one row is the last of 26.
+QUEUE_LAST_PAGE = "/review-worklist-queue-page-2"
+# The same decision where every stage is listed, and row 1 is gone.
+MIXED_LEFT = "/review-worklist-mixed-left"
+LEFT_NOTICE = Recorded("The change was accepted.")
+LEFT_REFUSED = not_recorded(StaleDecision("Mobile phone for Member 06"))
+
+
+def left(name):
+    """The address of the queue's page once the rows ``name`` says are gone."""
+    return f"{QUEUE}-{name}"
+
+
 ACCEPTED_NOTICE = "Mobile phone for Member 00 accepted."
-BULK_NOTICE = "2 changes accepted."
+BULK_NOTICE = Recorded("2 changes accepted.")
 REOPENED_NOTICE = "Mobile phone for Member 04 sent back to review."
 UNDONE_NOTICE = "Mobile phone for Member 06 sent back to review."
 CONFIRMED_NOTICE = "Mobile phone for Member 08 sent back to review."
@@ -171,11 +204,13 @@ def _page(
     path=PATH,
     stage="all",
     live=None,
+    number="1",
 ):
     """Render the host page with ``rows`` for a reader holding ``roles``,
     at Stage ``stage``, naming its own address as a stream's view does;
-    with ``live`` (a check's ``review_live.Drawn``), its narrowed answer."""
-    table = paginate(rows, {"size": "25"}, carry=[("stage", stage)])
+    with ``live`` (a check's ``review_live.Drawn``), its narrowed answer;
+    ``number`` is the page of 25 rows."""
+    table = paginate(rows, {"size": "25", "page": number}, carry=[("stage", stage)])
     table = replace(table, method="post", action=path)
     counts = {}
     for row in rows:
@@ -260,7 +295,45 @@ def components(context, admin):
     ]
     misfit = review_live.Drawn(held)
     misfit.columns = frozenset({"now"})
+
+    def queue(rows, notice=None, link=None, number="1"):
+        """The queue's page listing ``rows``, all To review; row ``link`` is
+        decided on another page (as Limitations' Open in Pledges)."""
+        listed = [_row(index, Stage.TO_REVIEW) for index in rows]
+        for row in listed:
+            if row["id"] == link:
+                words = {"label": "Open in Pledges", "aria_label": "Open in Pledges"}
+                row["elsewhere"] = words | {"url": "/pledges"}
+        return _page(
+            context,
+            admin,
+            listed,
+            staff,
+            notice=notice,
+            path=QUEUE,
+            stage="to_review",
+            number=number,
+        )
+
     return {
+        QUEUE: queue(QUEUE_ROWS),
+        QUEUE_LAST_PAGE: queue(range(26), number="2"),
+        **{
+            left(name): queue(
+                rows,
+                LEFT_REFUSED if name == "refused" else LEFT_NOTICE,
+                link="7" if name == "link" else None,
+                number="2" if name == "page-before" else "1",
+            )
+            for name, rows in LEFT.items()
+        },
+        MIXED_LEFT: _page(
+            context,
+            admin,
+            [row for row in staff_rows() if row["id"] != "1"],
+            staff,
+            notice=LEFT_NOTICE,
+        ),
         PATH: _page(context, admin, staff_rows(), staff),
         ACCEPTED: _page(
             context, admin, staff_rows(accepted), staff, notice=ACCEPTED_NOTICE

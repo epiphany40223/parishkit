@@ -7,5 +7,7 @@
   resting on a clamped value shows it whole in the shared clipped-name tip
   too (data-clip-tip="hover", admin-menu-v1.js); the keyboard reaches it
   through Show all, so the value adds no tab stop. The clamp is only drawn:
-  the whole value stays the cell's text.
-{% endcomment %}<span class="clamped"><span class="value-clamp" data-clip-tip="hover">{{ value }}</span>{% if long %}<span class="toggletip cell-more">{% button type="button" variant="link" class="tip-toggle cell-more-button" data-tip-toggle aria-expanded=False aria-controls=tip_id %}{% translate "Show all" %}{% endbutton %}<span class="tip-note cell-more-bubble" id="{{ tip_id }}" hidden>{{ value }}</span></span>{% endif %}</span>
+  the whole value stays the cell's text. The button's accessible name
+  (label) says of what and in which row, since every row has one (UI-A-003);
+  not hidden words, which find-in-page would stop at.
+{% endcomment %}<span class="clamped"><span class="value-clamp" data-clip-tip="hover">{{ value }}</span>{% if long %}<span class="toggletip cell-more">{% button type="button" variant="link" class="tip-toggle cell-more-button" data-tip-toggle aria-expanded=False aria-controls=tip_id aria-label=label %}{% translate "Show all" %}{% endbutton %}<span class="tip-note cell-more-bubble" id="{{ tip_id }}" hidden>{{ value }}</span></span>{% endif %}</span>

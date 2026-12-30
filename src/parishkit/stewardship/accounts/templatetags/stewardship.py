@@ -1580,17 +1580,19 @@ CLAMP_CHARS = 28
 
 
 @register.inclusion_tag("stewardship/components/clamped-value.html")
-def clamped_value(value, tip_id):
+def clamped_value(value, tip_id, what="", name=""):
     """A review work table's value clamped to two lines, with Show all.
 
     Show all (a toggletip, ``tip_id`` its bubble) is drawn only for a value
     longer than ``CLAMP_CHARS`` or of several lines, which two lines may
     not hold; its bubble floats over the page with the whole value, so
-    opening it moves nothing (#2124).
+    opening it moves nothing (#2124). Its button's name adds ``what`` the
+    value is and the row's ``name`` (UI-A-003, #4348).
     """
     text = strip_tags(str(value or "")).strip()
     return {
         "value": value,
         "tip_id": tip_id,
+        "label": f"{_('Show all')}: {what}, {name}" if what else None,
         "long": len(text) > CLAMP_CHARS or "\n" in text,
     }

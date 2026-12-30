@@ -97,6 +97,7 @@ from parishkit.stewardship.web.review_worklist import (
     page_address,
     read_decision,
     record,
+    with_family,
 )
 from parishkit.stewardship.web.tables import (
     Sorting,
@@ -1131,8 +1132,8 @@ def _respond(request, campaign_id, *, export, parameters, private, render):
 
 
 def row_label(row):
-    """How the list names a pledge: the Family's name, or its DUID without one."""
-    return row["family_name"] or f"Family {row['family_duid']}"
+    """How the list's buttons and dialogs name a pledge: by its Family."""
+    return with_family(row["family_name"], row["family_duid"])
 
 
 def held_words(row):
@@ -1382,7 +1383,8 @@ def _render_page(request, campaign_id, rows, stage, extra, principal, notice):
 
 
 def pledge_name(campaign_id, item_id):
-    """A pledge as its row names it (its Family's name), or None.
+    """A pledge as a notice names it, or None: by its Family's name alone, since
+    the notice has one line, which cuts what does not fit (#4299).
 
     Read from the current ParishSoft data through the shared Family name
     helper; any failure falls back to a notice that names no row.
@@ -1409,7 +1411,7 @@ def pledge_name(campaign_id, item_id):
                 if found
                 else {}
             )
-            return names.get(duid) or f"Family {duid}"
+            return names.get(duid) or with_family("", duid)
     except (DatabaseError, *SAFE_FAILURES, StorageInvariantError):
         return None
 

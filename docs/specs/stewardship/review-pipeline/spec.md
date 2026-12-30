@@ -2856,6 +2856,21 @@ draws the same buttons and dialogs on its changed rows, posting to the
 stream's page (#2064,
 [hub row actions](../admin-portal/spec.md#hub-row-actions)).
 
+**Names.** A row's box, buttons, their undo and its dialogs name the row alike
+([UI-A-003](../../ui-conventions/spec.md#accessibility)), with the Family's name
+and DUID, since names repeat: "Home address for Baker, John and Mary (Family DUID
+1002)", "Mobile phone for Pat Smith (Family DUID 1002)", "the answer of", "the
+request from" or, on Pledges, the Family alone; "Family DUID 1002" where there is
+no name (`review_worklist.with_family`,
+[#4347](https://github.com/epiphany40223/parishkit/issues/4347)). The dialog is
+the last check before a decision, so it must say whose value it is. Family hubs
+and Review one at a time, whose heading names the Family, use the same names, so
+that a decision reads alike wherever it is made. Ministry requests, whose rows
+don't give the Family, have [their own](../admin-portal/spec.md#follow-up-workflows).
+A notice stays short, since its one line cuts what does not fit (#4299).
+Rejected: naming the Family only in the dialog's text, which leaves the buttons
+alike for a screen reader.
+
 A worklist's server-rendered page holds every decision as a complete form
 ([AUTO-R-016](../../automation/spec.md#page-documents)), so
 [`pk-admin post`](../admin-automation/spec.md#generic-interface) submits it
@@ -2936,9 +2951,9 @@ Family hub tab and a review wizard page show it above the rows it is about
   redrawn section has no such line, because its rows no longer offer an
   action, the notice comes first in it. The page's live check keeps it in
   the same way.
-- Focus goes where it goes after a decision that stands. The page's status
-  line says the words to a screen reader, so the shown line is no live
-  region and takes no focus.
+- Focus goes back to the row's button, as after a decision that stands. The
+  page's status line says the words to a screen reader, so the shown line is
+  no live region and takes no focus.
 - A decision that stands shows no line there: the row shows it, and the
   status line says it.
 

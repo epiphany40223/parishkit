@@ -675,6 +675,14 @@ def clamp_name(name):
     )
 
 
+def with_family(name, family_duid):
+    """``name`` as a row's buttons and dialogs say it: with its Family's DUID, by
+    which two rows of one name are told apart (UI-A-003, #4347), or that DUID
+    alone where the data has no name."""
+    family = f"Family DUID {family_duid}"
+    return f"{name} ({family})" if name else family
+
+
 @dataclass(frozen=True, slots=True)
 class Column:
     """One of a stream's identity columns, in the shared column order.

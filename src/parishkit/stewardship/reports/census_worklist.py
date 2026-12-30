@@ -96,6 +96,7 @@ from parishkit.stewardship.web.review_worklist import (
     build,
     clamp_name,
     page_address,
+    with_family,
 )
 from parishkit.stewardship.workflows.models import RefreshCheck
 
@@ -286,11 +287,15 @@ def _entered_template(row):
 
 
 def _name(row):
-    """The row as its buttons and dialogs name it: what changed, and whose. A New
-    Member the Family took back (#3292) is named once, after what happened."""
+    """The row as its buttons and dialogs name it: what changed, and whose, with
+    the Family's DUID (#4347). A Family's own change is named by the Family, and a
+    New Member the Family took back (#3292) once, after what happened."""
+    family = row["family_duid"]
     if row["entity_kind"] == "proposed_member" and not _new_member(row):
-        return f"{row['label']}{row['who'].removeprefix('New Member')}"
-    return f"{row['label']} for {row['who']}"
+        who = row["who"].removeprefix("New Member")
+        return with_family(f"{row['label']}{who}", family)
+    who = row["family_name"] if row["entity_kind"] == "family" else row["who"]
+    return f"{row['label']} for {with_family(who, family)}"
 
 
 def worklist_rows(rows):
