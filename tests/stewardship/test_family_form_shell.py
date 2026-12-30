@@ -18,8 +18,9 @@ from django.test import RequestFactory
 from parishkit.stewardship.accounts import assisted_entry, family_authentication
 from parishkit.stewardship.accounts.authority import AuthorityChanging
 from parishkit.stewardship.accounts.limiting import LimiterUnavailable
+from parishkit.stewardship.observability import Event
 
-from .test_family_shell import FORM_SCRIPTS, FORM_SHEET
+from .test_family_shell import ASSISTED_SCRIPT, FORM_SCRIPTS, FORM_SHEET
 from .test_stewardship_accent import STATIC, read
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -319,7 +320,8 @@ def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
     """#3096: one information notice under the Testing banner, and the ended
     screen's words for Staff in place of the Family's."""
     html = page(assisted=True)
-    assert html.count('class="notice notice-info" role="status" data-assisted>') == 1
+    # No live role: its words change as the page loads and after Submit (#4352).
+    assert html.count('class="notice notice-info" data-assisted>') == 1
     for words in ASSISTED:
         assert html.count(words) == 1, words
     assert html.count("/admin") == 4
@@ -339,6 +341,91 @@ def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
     both = page(assisted=True, testing=True)
     assert both.index("family-testing") < both.index("data-assisted")
     assert both.index("data-assisted") < both.index('id="family-title"')
+
+
+def notice(**family):
+    """Open form's notice for ``family`` (#4352): its markup, and the words of
+    each paragraph."""
+    html = page(assisted=True, form_family=assisted_entry.FormFamily(**family))
+    drawn = html[html.index('<section class="family-notices"') :]
+    drawn = drawn[: drawn.index("</section>")]
+    return drawn, [
+        " ".join(re.sub(r"<[^>]+>", "", words).split())
+        for words in re.findall(r"<p id=[^>]*>(.*?)</p>", drawn, re.S)
+    ]
+
+
+def test_the_open_form_notice_says_whose_form_it_is():
+    """#4352: the directory's name, never translated, with the envelope number,
+    or the DUID where there is none; two Families of one surname differ."""
+    drawn, words = notice(duid=12345, name="Example, Ann and Bo", envelope=1207)
+    assert words == ["Example, Ann and Bo · Envelope number 1207", ASSISTED[0]]
+    assert '<strong translate="no">Example, Ann and Bo</strong>' in drawn
+    assert "notice-info" in drawn and "#i-info" in drawn
+    _, other = notice(duid=12346, name="Example, Ann and Bo")
+    assert other[0] == "Example, Ann and Bo · Family DUID 12346"
+    # ParishSoft's data can't name it just now: still which Family it is.
+    assert notice(duid=12346)[1][0] == "Family DUID 12346"
+    # A name is text, whatever is in it.
+    assert "<b>" not in notice(duid=1, name="<b>Example</b>")[0]
+
+
+@pytest.mark.parametrize("by_staff", [True, False])
+def test_the_open_form_notice_warns_of_an_earlier_answer(by_staff):
+    """#4352: when and how the Family answered, as a warning; the time is the
+    exact instant, which the page writes in the browser's zone."""
+    drawn, words = notice(duid=1, name="Example", submitted_at=NOW, by_staff=by_staff)
+    how = "entered by Staff" if by_staff else "online"
+    at = NOW.isoformat()
+    assert words[2:] == [
+        f"This Family already submitted on {at}, {how}. "
+        "If you are entering an older paper form, ask the Family first."
+    ]
+    assert "role=" not in drawn
+    assert f'<time datetime="{at}" data-local-instant>{at}</time>' in drawn
+    assert "notice-warning" in drawn and "#i-warning" in drawn
+    assert "notice-info" not in drawn
+
+
+def test_only_an_open_form_session_loads_staffs_script_or_names_the_family():
+    """#4352: a Family's own page is served without either, even if it were
+    given the details."""
+    family = assisted_entry.FormFamily(1, name="Example", submitted_at=NOW)
+    assert page(form_family=family) == page()
+    script = f"/static/{ASSISTED_SCRIPT}"
+    assert script not in page()
+    html = page(assisted=True)
+    assert html.count(script) == 1
+    # Before family-v1.js, which has the notice read out.
+    assert (
+        html.index("date-format-v1.js") < html.index(script) < html.index("family-v1")
+    )
+
+
+def test_a_familys_own_session_reads_nothing_for_the_notice():
+    """#4352: the opener that only SQL records decides, before any read (this
+    test has no database)."""
+    own = SimpleNamespace(assisted_by_id=None)
+    assert assisted_entry.form_family(own) is None
+
+
+def test_a_failed_read_opens_the_form_with_the_notices_fixed_words(monkeypatch, caplog):
+    """#4352: the notice is display only, so its failure is logged, without
+    its text, and never keeps Staff out of the form."""
+
+    def fail(session):
+        """A value of the snapshot that can't be read."""
+        raise ValueError("private words")
+
+    monkeypatch.setattr(assisted_entry, "_read_form_family", fail)
+    monkeypatch.setattr(
+        assisted_entry, "connection", SimpleNamespace(in_atomic_block=False)
+    )
+    session = SimpleNamespace(assisted_by_id=1)
+    assert assisted_entry.form_family(session) is None
+    (line,) = [r for r in caplog.records if r.msg == Event.REPORT_SHAPING_FAILED]
+    assert line.levelname == "WARNING" and "private words" not in caplog.text
+    assert page(assisted=True, form_family=None) == page(assisted=True)
 
 
 REGION = (

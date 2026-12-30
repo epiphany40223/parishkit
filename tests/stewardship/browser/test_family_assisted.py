@@ -8,6 +8,8 @@ scripts, with the form's boundary answered by routes (the reports spec,
 "Open form"; the parishioner-portal spec, "Form state and navigation").
 """
 
+import re
+
 import pytest
 
 from .test_components import axe_violations
@@ -156,6 +158,103 @@ def test_only_an_open_form_session_is_marked_on_every_page(
             assert box(home)["y"] >= box(directory)["y"] + box(directory)["height"] + 8
             assert fits(page)
         assert axe_violations(page, axe_source) == []
+
+
+# The fixture's earlier response (three days before NOW) in the browser's own
+# zone, Los Angeles, in the default date format.
+EARLIER = "September 7, 2026 at 5:00 AM PDT"
+ADVICE = "If you are entering an older paper form, ask the Family first."
+WHO = {
+    "named": "Example, Ann and Bo · Envelope number 1207",
+    "online": "Example, Ann and Bo · Envelope number 1207",
+    "staff": (
+        "Example-Montgomery-Featherstonehaugh / Exampleton, Ann / Bo"
+        " · Family DUID 12345"
+    ),
+}
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+@pytest.mark.parametrize("family", ["named", "online", "staff"])
+def test_the_notice_names_the_family_and_its_earlier_answer(
+    page, component_origin, axe_source, family, width
+):
+    """#4352: whose form it is on every page, Review and Thank you included,
+    and the earlier answer with its time in this browser's zone. It never
+    moves while the form is filled in; after Submit the earlier answer, which
+    no longer counts, goes, and the notice is information. It has no live
+    role, so neither change is said over the page."""
+    page.set_viewport_size({"width": width, "height": 844 if width < 1000 else 768})
+    prepare(
+        page,
+        component_origin,
+        assisted=family,
+        form=paged_form(),
+        submit=lambda route: route.fulfill(json={"accepted": True}),
+    )
+    notice = page.locator("[data-assisted]")
+    who, earlier = (
+        page.locator("#family-assisted-family"),
+        page.locator("#family-assisted-earlier"),
+    )
+    how = {"online": "online", "staff": "entered by Staff"}.get(family)
+    said = f"This Family already submitted on {EARLIER}, {how}."
+    links = page.locator("[data-step-link]")
+    expect(links.first).to_be_attached()
+    places = []
+
+    def check():
+        """The notice's words and place on this page."""
+        expect(who).to_be_visible()
+        expect(who).to_have_text(WHO[family])
+        if how:
+            expect(earlier).to_have_text(f"{said} {ADVICE}")
+        else:
+            expect(earlier).to_have_count(0)
+        page.evaluate("window.scrollTo(0, 0)")
+        places.append(box(notice))
+        assert fits(page)
+
+    # Its paragraphs stand apart.
+    expect(who).to_be_visible()
+    marked = box(page.locator("#family-assisted-text"))
+    assert marked["y"] - box(who)["y"] - box(who)["height"] >= 4
+    # Heard with the first heading, top first (#3115).
+    heading = page.locator('[data-page="intro"] h1')
+    expect(heading).to_be_focused()
+    expect(heading).to_have_accessible_description(
+        re.compile("^" + re.escape(f"{WHO[family]} {MARK}" + (f" {said}" * bool(how))))
+    )
+    for _ in range(links.count()):
+        check()
+        if current_page(page) == "financial":
+            page.get_by_label("Annual pledge in dollars").fill("0")
+        answer_cards(page)
+        page.get_by_role("button", name="Next", exact=True).click()
+    submit = page.get_by_role("button", name="Submit to Sample Parish")
+    expect(submit).to_be_visible()
+    check()
+    assert all(place == places[0] for place in places)
+    at_end(page)
+    assert axe_violations(page, axe_source) == []
+    submit.click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    expect(who).to_have_text(WHO[family])
+    expect(page.get_by_text("This Family already submitted")).to_be_hidden()
+    expect(notice).to_have_class("notice notice-info")
+    expect(notice.locator("use")).to_have_attribute("href", re.compile("#i-info$"))
+    assert notice.get_attribute("role") is None
+    assert fits(page)
+    assert axe_violations(page, axe_source) == []
+
+
+def test_the_ended_screen_still_names_the_family(page, component_origin):
+    """#4352: another Family's form took this tab's session: the tab's notice
+    is its own Family's still, so nobody takes it for the other one's."""
+    prepare(page, component_origin, assisted="online")
+    refuse_presence(page)
+    expect(page.locator("#session-expired")).to_be_visible()
+    expect(page.locator("#family-assisted-family")).to_have_text(WHO["online"])
 
 
 def test_the_testing_banner_stays_the_top_most_bar(page, component_origin):

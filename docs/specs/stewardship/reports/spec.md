@@ -2115,9 +2115,8 @@ Responses submitted here are marked as entered by Staff."
 ([#3096](https://github.com/epiphany40223/parishkit/issues/3096)). It
 follows the [Testing banner](../parishioner-portal/spec.md#testing-mode)'s
 rules: an icon beside its words, never colour alone, on every step, Review,
-the thank-you page and the form's status screens. It is an information
-notice, not a warning, and sits directly under the Testing banner when both
-show, in the region they share, heard once by a screen reader as the
+the thank-you page and the form's status screens. It sits directly under the
+Testing banner when both show, in the region they share, heard once by a screen reader as the
 [Testing mode](../parishioner-portal/spec.md#testing-mode) section says
 ([#3115](https://github.com/epiphany40223/parishkit/issues/3115)). The
 server draws it, and the ended screen's words for Staff, when the
@@ -2126,6 +2125,27 @@ page is served, from the session's own record of who opened it
 only: they decide nothing about who may open, see or submit the form. A
 Family's own page is served without them, not with them hidden, so it never
 holds a link to the Admin portal.
+
+The notice first says whose form it is
+([#4352](https://github.com/epiphany40223/parishkit/issues/4352)), because
+the form itself shows only a surname, which two Families can share: the
+Family's name as [Campaign Family directory](#campaign-family-directory)
+gives it, never translated, then "Envelope number *number*", or "Family DUID
+*number*" for a Family without an envelope number (0 counts as none). While
+the ParishSoft data gives no name, it shows the number alone. When the Family
+has already submitted, the notice is a warning instead of information, and
+ends "This Family already submitted on *date and time*, online." or
+"…, entered by Staff.", then "If you are entering an older paper form, ask
+the Family first." That is the Family's latest response when the page was
+served, in Testing the current rehearsal's, with its time in the browser's
+zone. Nothing is refused or asked at Submit: the last Submit still counts
+(#3371). After an accepted Submit that last paragraph goes, since a newer
+response counts then, and the notice is information again. If any of this
+can't be read, the failure is logged and the form opens with the "Opened by
+parish staff" words alone. The page is never stored, so a tab restored later
+is drawn again for the session its browser has then, and a tab left open
+keeps its own Family's name while its form can no longer be submitted. A
+Family's own page holds none of this, and nothing is read for it.
 
 Open form also works in Testing mode for the current draft
 campaign while the portal admits Testing sign-ins, which is before the

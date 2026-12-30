@@ -424,8 +424,9 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    its legend is for screen readers), so its labels keep the form's spacing,
    and the opt-out's box sits under the heading, not a field's gap below. */
 .fam-form .household-panel > fieldset { margin: 0; }
-/* The Thank You page's lines on what could not be kept (#3371), each apart. */
-#family-flow .notice-body p + p { margin-top: var(--s2); }
+/* A notice's paragraphs, each apart: the Thank You page's on what could not be
+   kept (#3371), Open form's notice (#4352) and the session warning. */
+:is(#family-flow, .family-notices, .family-warning) .notice-body p + p { margin-top: var(--s2); }
 .fam-form .household-panel > h2 + fieldset > legend + .tip-line { margin-top: 0; }
 /* An address's status line, under its heading, keeps one line's room when
    empty, so the Updated mark that typing brings moves nothing below it
@@ -618,7 +619,6 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* family-session-v1.js gives it a name and a tab stop while it scrolls. The
    2 px keep the edge of its first letters, which a scrolling box cuts. */
 .family-warning .notice-body { align-self: stretch; overflow-y: auto; margin-inline: -2px; padding-inline: 2px; }
-.family-warning .notice-body p + p { margin-top: var(--s2); }
 .family-warning .notice-action { align-self: end; margin: 0; }
 /* Where the button row takes two lines (large text or page zoom on a phone):
    Stay signed in on one line under the words, and less space around both, so

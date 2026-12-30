@@ -317,7 +317,8 @@ def prepare(
     The page loads the form as soon as it opens (#466), so every route must be
     in place before ``goto``: pass a fixed ``form`` or a ``load`` handler here
     rather than routing ``/family/form`` afterwards. ``assisted`` opens the
-    page of a session Open form started (#3096), and ``presence`` is more of
+    page of a session Open form started (#3096), or, with a key of
+    ``FORM_FAMILIES``, one that names that Family; ``presence`` is more of
     each beat's answer. With ``paused`` only the test lets time pass.
     """
     page.clock.install(time=NOW)
@@ -342,6 +343,7 @@ def prepare(
         origin
         + "/family"
         + ("-assisted" if assisted else "")
+        + (f"-{assisted}" if isinstance(assisted, str) else "")
         + ("-testing" if testing else "")
     )
     return attempts
