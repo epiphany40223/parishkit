@@ -1244,16 +1244,8 @@ def renewals_pdf(
     The same cells as the CSV and XLSX (#966), the times and dates in the
     parish's compact format; the caller lends that format (``dates.using``).
     """
-    from .pdf_design import PdfFrame, Table, draw_table, table_pages
+    from .pdf_design import PdfFrame, Table, draw_table, escape_note, table_pages
 
-    frame = PdfFrame(
-        title=TITLE,
-        eyebrow=f"{parish} · {campaign}",
-        stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
-        details=(f"{summary_line(rows)} {filters}", *data_lines(data_as_of, zone)),
-        notice=PRIVACY,
-        note=testing_files.note(testing),
-    )
     # The PDF's cells are text: the DUIDs too.
     cells = [
         tuple(str(cell) for cell in line)
@@ -1263,6 +1255,18 @@ def renewals_pdf(
             time_text=lambda moment: dates.display_text(moment, compact=True),
         )
     ]
+    frame = PdfFrame(
+        title=TITLE,
+        eyebrow=f"{parish} · {campaign}",
+        stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
+        details=(
+            f"{summary_line(rows)} {filters}",
+            *data_lines(data_as_of, zone),
+            *escape_note((parish, campaign, filters), *cells),
+        ),
+        notice=PRIVACY,
+        note=testing_files.note(testing),
+    )
     table = Table.fitted(HEADINGS, cells, PDF_WEIGHTS)
     pages = list(table_pages(table, cells, frame))
     output = io.BytesIO()

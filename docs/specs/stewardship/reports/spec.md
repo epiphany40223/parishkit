@@ -132,7 +132,8 @@ XLSX dates and times are
 [native dates](../ui-conventions/spec.md#date-format), except
 [System logs'](../ui-conventions/spec.md#downloaded-files), and a column is wide enough for
 every number and date in it, which Excel would otherwise show as `####`
-([#4067](https://github.com/epiphany40223/parishkit/issues/4067)).
+([#4067](https://github.com/epiphany40223/parishkit/issues/4067)). The text of
+a table is whole too, or its cell says so ([texts in a table](#file-design)).
 XLSX money is a number cell with the dollar format `"$"#,##0.00`, so staff can
 sum it, and a negative amount shows as `-$50.00`. Each value is built exactly
 from whole cents and stored as a spreadsheet number (an IEEE double), which is
@@ -209,7 +210,10 @@ When, What happened and Details: lines are grouped under day headings, and
 each shows its time, a marker on a vertical spine (a different shape per
 kind, never color alone), its words in bold and its detail. Later pages
 repeat the column headings, and a page that starts mid-day repeats that
-day's heading marked "(continued)".
+day's heading marked "(continued)". A line taller than a page, such as one with
+a long note, goes on over the next pages, where its words are marked
+"(continued)" and it has no second time or marker
+([#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
 
 A field/value report (additional information, Ministry requests, Pledges,
 Census changes, financial, Family test names) prints one card per record. Which columns each format
@@ -223,7 +227,11 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   already states (parish, campaign, capture time, privacy and Testing-mode
   lines, and the [part of the list](#file-design) that the
   file holds). Filters and sort read as words ("Search: none · Sort: newest").
-  The note on escaped characters appears only when the file contains one.
+  The note on escaped characters appears only when the file contains one. A PDF
+  without this card (Pledges, Census changes, Limitations, Memberships to renew,
+  Answers to your questions, the Family-code directory and the mail merge) has it
+  under the title of each page (`pdf_design.escape_note`,
+  [#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
   Here, and in every PDF and XLSX that has the note, it shows the codes as the
   file prints them, with one backslash.
 - Each record card is titled "Name (DUID N)" ("Name (New Member)" for a
@@ -255,8 +263,8 @@ with it: the Family-code directory, financial detail, additional
 information, census changes and limitations; the postal mail
 merge starts with the DUID and freezes only its
 heading row), filters, light zebra banding as a
-display rule, widths fitted to the content within limits with long text
-wrapped, and a landscape print setup that fits one page wide, repeats the
+display rule, widths fitted to the content within limits with every text
+wrapped (below), and a landscape print setup that fits one page wide, repeats the
 heading row and numbers the pages. The printed footer of every sheet also says
 when the file was made, in the parish's date format and
 [time zone](../ui-conventions/spec.md#downloaded-files): "Downloaded February
@@ -264,12 +272,14 @@ when the file was made, in the parish's date format and
 request time, so a printed table says how old it is without its "Report
 information" sheet ([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Label/value blocks ("Report information"
 sheets and a sheet's title rows) use one tinted label style; title-row values
-span the width of the table below them. A sheet about one subject (the
+span the width of the table below them. Every "Report information" sheet of a
+report with times names their display time zone, which an Excel date can't hold,
+but a [Ministry leader's](#a-ministry-leaders-downloads). A sheet about one subject (the
 [Timeline export](#timeline-export)'s Family) opens with title rows: the
 same label/value style above its table, a blank row, then the table, whose
 heading row stays the frozen and printed one, so a printed or forwarded
 sheet still says whom it is about (#1841). Styling never changes a cell's
-value or type. Every report workbook's document properties (Excel's File > Info) name its report as its
+value or type, but for the line on a long text (below). Every report workbook's document properties (Excel's File > Info) name its report as its
 PDF's page title does and "ParishKit Stewardship" as its author. Its
 creation time is a queued report's request time, or the download time of
 Pledges, Limitations and Census changes, as its PDF's is, so a retried rendering
@@ -277,6 +287,23 @@ states the same time; System logs, which has no PDF, also states its
 download time. The
 [past-campaign archive workbook](../campaign-history/spec.md#archive-workbook-format) is not a
 report download and is not covered.
+
+**Texts in a table** ([#4340](https://github.com/epiphany40223/parishkit/issues/4340)).
+Staff type from a sheet or its printout, so the next cell never hides the end of a
+text. Every text cell of an XLSX table wraps, and its line breaks show as lines. A
+column's width comes from all its rows, and counts a capital or another wide letter
+for more than a small one, up to 60 (70 for Submitted text, Staff notes and Notes).
+Data rows carry no height of their own: Excel and LibreOffice fit them when they open
+the file, and a fixed height would stay in place when somebody sorts the rows, and cut
+the text that moves there. Excel's tallest row shows about 31 lines. A text that needs
+more makes its column wider where that helps, up to 120, so that the sheet still
+prints. If that isn't enough, the cell begins with a line of its own: "The end of this
+long text may not show here. Read all of it in the PDF." (the CSV, for System logs and
+Ministry leaders, which have no PDF). The whole text follows it. The lines are counted
+generously, so that line may now and then stand on a text that just fits. It is the
+only thing a file adds to a value, and a cell too full to hold both (Excel allows
+32,767 characters) goes without it. *Rejected:* the rest of a text in a row of its
+own, which breaks sorting, filtering and counting.
 
 **Which part of a list a file holds** ([#4277](https://github.com/epiphany40223/parishkit/issues/4277)).
 Ministry requests, Census changes and Pledges say it on every PDF page, under the title,
@@ -2803,7 +2830,7 @@ therefore has the same Families, names,
 codes and other columns as the capture, but its head emails may be newer. Only
 when no ParishSoft data is available at all does the render fail, with its
 own failure kind (`directory_head_emails_unavailable`) in the logs; the
-export is retried like any failed render. Report details (parish, campaign, capture time, "Head emails as of"
+export is retried like any failed render. Report details (parish, campaign, capture time, display time zone, "Head emails as of"
 when it applies, Families in the file, filters applied and the privacy line "Sensitive: Family codes.
 Authorized recipients only.") are in the PDF header and footer and the XLSX
 "Report information" sheet, never in columns. The page names neither the

@@ -6,7 +6,15 @@ from dataclasses import replace
 import pytest
 from openpyxl import load_workbook
 
-from parishkit.stewardship.reports import pdf_design, questions
+from parishkit.stewardship.reports import (
+    census_changes,
+    limitations,
+    pdf_design,
+    pledge_review_views,
+    questions,
+    renewals,
+)
+from parishkit.stewardship.reports.directory_rendering import render_directory
 from parishkit.stewardship.reports.information_rendering import (
     FORMAT_NOTE,
     information_pdf,
@@ -15,11 +23,16 @@ from parishkit.stewardship.reports.information_rendering import (
 )
 from parishkit.stewardship.reports.timeline_pdf import timeline_pdf
 
+from . import test_directory_rendering as directory
 from . import test_financial_documents as financial
 from . import test_information_rendering as information
+from . import test_limitations_report as limits
 from . import test_ministry_followup_exports as ministry
 from . import test_questions_report as answers
+from . import test_renewals as renewing
 from . import test_timeline_pdf as timeline
+from .census_factory import row, shape
+from .pledge_samples import item, pledge_row
 
 # An emoji, and words that hold a backslash of their own.
 TYPED = "Thanks \U0001f64f \\uABCD"
@@ -41,9 +54,54 @@ def answers_pdf(output):
     )
 
 
+def pledges_pdf(name):
+    """Pledges' PDF with one Family ``name``."""
+    rows = [pledge_row(item(), family_name=name)]
+    return pledge_review_views.pledges_pdf(rows, answers.ZONE, **answers.CONTEXT)
+
+
+def census_pdf(name):
+    """Census changes' PDF with ``name`` as the value to type."""
+    rows = [shape(row(field="first_name", submitted_value=name))]
+    return census_changes.census_pdf({"rows": rows}, answers.ZONE, **answers.CONTEXT)
+
+
+def renewals_pdf(name):
+    """Memberships to renew's PDF with one Member ``name``."""
+    rows = [renewing.row(member_name=name)]
+    return renewals.renewals_pdf(rows, answers.ZONE, filters="F", **answers.CONTEXT)
+
+
+def limitations_pdf(name):
+    """Limitations' PDF with one Member ``name``."""
+    result = limits.result()
+    result["members"][0]["member_name"] = name
+    shaped = limitations.shape_result(result)
+    return limitations.limitations_pdf(shaped, answers.ZONE, **answers.CONTEXT)
+
+
+def directory_pdf(name, *, postal=False):
+    """The Family directory's PDF, or its mail merge's, with one head ``name``."""
+    head = {"name": name, "first": name, "last": "", "emails": []}
+    report = directory.document([directory.item(heads=[head])], postal=postal)
+    output = io.BytesIO()
+    render_directory(report, output, format="pdf")
+    return output.getvalue()
+
+
+# The PDFs with the note under their title, each made with one name (#4340).
+UNDER_TITLE = {
+    "pledges": pledges_pdf,
+    "census": census_pdf,
+    "renewals": renewals_pdf,
+    "limitations": limitations_pdf,
+    "directory": directory_pdf,
+    "postal": lambda name: directory_pdf(name, postal=True),
+}
 # Every way a PDF draws the note: a card's field, the timeline's own block and
 # a line under the title.
-PDFS = {
+PDFS = {kind: lambda out, make=make: make(TYPED) for kind, make in UNDER_TITLE.items()}
+PDFS |= {
     "information": lambda out: information_pdf(with_typed(information.document()), out),
     "ministry": lambda out: information_pdf(with_typed(ministry.document()), out),
     "financial": lambda out: information_pdf(
@@ -68,6 +126,37 @@ def test_a_pdf_spells_the_note_and_the_codes_alike(monkeypatch, kind):
     assert "(\\uXXXX" in words and " \\UXXXXXXXX);" in words
     assert all(code in words for code in CODED)
     assert "\\\\U" not in words
+
+
+@pytest.mark.parametrize("kind", UNDER_TITLE)
+def test_a_pdf_without_codes_has_no_note(monkeypatch, kind):
+    """The line would only take room from the list."""
+    drawn = []
+    monkeypatch.setattr(
+        pdf_design.Canvas,
+        "text",
+        lambda canvas, x, y, text, *args, **kwargs: drawn.append(text),
+    )
+    UNDER_TITLE[kind]("José")
+    assert any("José" in text for text in drawn)
+    assert not any(pdf_design.FORMAT_LABEL in text for text in drawn)
+
+
+def test_the_mail_merge_explains_only_codes_it_prints(monkeypatch):
+    """Its cards leave the emails out, so a letter there needs no note."""
+    drawn = []
+    monkeypatch.setattr(
+        pdf_design.Canvas,
+        "text",
+        lambda canvas, x, y, text, *args, **kwargs: drawn.append(text),
+    )
+    emails = [{"value": "\u6c11@example.org", "valid": True}]
+    head = {"name": "Ann", "first": "Ann", "last": "", "emails": emails}
+    for postal in (False, True):
+        report = directory.document([directory.item(heads=[head])], postal=postal)
+        drawn.clear()
+        render_directory(report, io.BytesIO(), format="pdf")
+        assert any(pdf_design.FORMAT_LABEL in text for text in drawn) is not postal
 
 
 def test_an_xlsx_spells_the_note_with_one_backslash():

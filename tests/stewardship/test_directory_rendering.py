@@ -717,7 +717,7 @@ def test_directory_pdf_draws_its_details_heading_note_and_pages(monkeypatch):
         eyebrow, title, stamp, counts, *rest = drawn
         assert eyebrow == "SAMPLE PARISH · ANNUAL CAMPAIGN"
         assert title == "Family-code directory"
-        assert stamp == "Captured October 2, 2026 at 1:00 PM UTC"
+        assert stamp == "Captured October 2, 2026 at 1:00 PM UTC (UTC)"
         assert counts.startswith("40 Families in this file · Filters: ")
         assert f"Page {number} of {count}" in rest
         # The heading row repeats, each heading wrapped to its column.

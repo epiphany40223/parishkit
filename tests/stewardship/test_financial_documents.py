@@ -22,6 +22,7 @@ from parishkit.stewardship.reports.information_rendering import (
     visible_text,
 )
 from parishkit.stewardship.reports.money import MoneyAmount
+from parishkit.stewardship.reports.xlsx_design import LONG_TEXT
 from parishkit.stewardship.source.snapshot_names import FAMILY_NAMES_FULL
 from parishkit.stewardship.web.dates import Span, csv_text
 
@@ -350,6 +351,10 @@ def test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows():
     sheet = load_workbook(io.BytesIO(output.getvalue()))["Financial stewardship detail"]
     cells = [str(sheet.cell(index, 7).value) for index in range(HEAD + 1, HEAD + 6)]
     assert all(len(cell) <= 32_767 for cell in cells)
+    # No row is tall enough for them, so each begins with the line that says so.
+    note = LONG_TEXT.format("PDF") + "\n"
+    assert all(cell.startswith(note) for cell in cells)
+    cells = [cell.removeprefix(note) for cell in cells]
     assert "; ".join(cell.removeprefix("(continued) ") for cell in cells) == expected
     # The CSV lays out the same six rows, with the continuation cells in the
     # share column and nothing in the money columns.

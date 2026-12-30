@@ -780,9 +780,23 @@ def pledges_pdf(
     says the ``filters`` in words and the ``commitment_period`` under its
     title.
     """
-    from .pdf_design import CardLayout, PdfFrame, row_records, write_records
+    from .pdf_design import (
+        CardLayout,
+        PdfFrame,
+        escape_note,
+        row_records,
+        write_records,
+    )
 
     count = len(rows)
+    lines = card_cells(
+        rows,
+        export_rows(
+            rows,
+            zone,
+            time_text=lambda moment: dates.display_text(moment, compact=True),
+        ),
+    )
     frame = PdfFrame(
         title="Pledges",
         eyebrow=f"{parish} · {campaign}",
@@ -793,6 +807,7 @@ def pledges_pdf(
                 f" in this file. {filters}".rstrip(),
                 period,
             ),
+            *escape_note((parish, campaign, filters), *lines),
         ),
         notice=PRIVACY,
         note=testing_files.note(testing),
@@ -802,14 +817,6 @@ def pledges_pdf(
         tag="Stage",
         lines=PDF_LINES,
         below=("Annual pledge", PDF_ANSWER),
-    )
-    lines = card_cells(
-        rows,
-        export_rows(
-            rows,
-            zone,
-            time_text=lambda moment: dates.display_text(moment, compact=True),
-        ),
     )
     output = io.BytesIO()
     write_records(
