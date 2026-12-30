@@ -23,6 +23,7 @@ from django.utils.translation import gettext_lazy as _
 
 from ..deployment import DeploymentProfile
 from .contracts import MESSAGES, ErrorCode, FieldError, validation_response
+from .design_tokens import TEAL, using_palette
 from .namespaces import (
     ADMIN_COOKIES,
     ADMIN_HOME,
@@ -33,6 +34,7 @@ from .namespaces import (
 from .refusal_levels import refusal_level
 from .refusals import Refusal, SiteBusy
 from .security import REFUSED_FORM, RefusedForm
+from .sign_out import unfinished_address
 
 # The sign-in page's fixed flag (``?ended=1``) for a page load whose Admin
 # session had ended (#2058): it shows a short notice saying so. Never free
@@ -170,6 +172,15 @@ _FAMILY_NO_PAGE = (
         "to the sign-in page to continue."
     ),
 )
+# An internal error, on any page outside the Admin portal (#4293).
+_INTERNAL_ERROR = (
+    _("Something went wrong"),
+    _("This page couldn't be shown just now."),
+    _(
+        "Wait a few minutes, then try again. If it keeps happening, call the "
+        "parish office."
+    ),
+)
 _FAMILY_NOT_FOUND = (
     _("Page unavailable"),
     _("This item may have been removed, or the link may be incomplete."),
@@ -274,10 +285,19 @@ _REFUSED_FORMS = {
     ),
 }
 
+# The first parts of the addresses that never get a person's card of their own
+# (``_family_visit``, #4293): the Admin portal's, and those that serve static
+# files, images, parish files and monitors.
+_NO_CARD = frozenset(
+    {"admin", "static", "branding", "files", "health", "metrics", "status"}
+)
+
 # Portal addresses whose untyped 404s become the styled page: the Admin
-# portal, and the Family portal in its own layout. Everything else (static
-# assets, branding images, hosted files, probes, stray addresses) keeps the
-# plain normalized 404 from the security middleware.
+# portal, and the Family portal in its own layout. A person's page load of any
+# other address, such as "/family" without its slash or a link cut short, gets
+# the Family card too, drawn without a read (#4293). Everything else (static
+# assets, branding images, hosted files, probes, scripts) keeps the plain
+# normalized 404 from the security middleware.
 _STYLED_PREFIXES = (ADMIN_PREFIX, FAMILY_PREFIX)
 
 
@@ -291,16 +311,17 @@ def not_found_response():
 
 
 def _untyped_not_found(request, response):
-    """Whether Django, not a view's typed error, produced this portal 404.
+    """Whether Django, not a view's typed error, produced this 404 for a page.
 
     That is a URL no pattern matches, or a view that raised ``Http404``
-    (including Django's DEBUG 404 page). Any response a view already marked
+    (including Django's DEBUG 404 page), under either portal or opened by a
+    person elsewhere (``_family_visit``). Any response a view already marked
     safe keeps its own content.
     """
     return (
         response.status_code == 404
         and not getattr(response, "stewardship_safe_error", False)
-        and request.path_info.startswith(_STYLED_PREFIXES)
+        and (request.path_info.startswith(_STYLED_PREFIXES) or _family_visit(request))
     )
 
 
@@ -392,6 +413,15 @@ def page_request(request):
     return any(
         media.main_type == "text" and media.sub_type == "html" for media in accepted
     )
+
+
+def _family_visit(request):
+    """Whether a person opened a page outside the Admin portal (``_NO_CARD``).
+
+    It reads only the address and the headers.
+    """
+    first = request.path_info.lstrip("/").partition("/")[0]
+    return first not in _NO_CARD and page_request(request)
 
 
 def _referer_path(request):
@@ -683,17 +713,84 @@ def refused_form_page(request, response):
             request, response, title=title, message=message, guidance=guidance
         )
     except Exception as error:
-        from parishkit.stewardship.observability import Event, emit_failure
-
-        with contextlib.suppress(Exception):
-            emit_failure(
-                error,
-                event=Event.REPORT_SHAPING_FAILED,
-                level=logging.WARNING,
-                shaping="refused_form_page",
-                name_class=True,
-            )
+        _record_undrawn(error, "refused_form_page")
         return None
+
+
+def _record_undrawn(error, page):
+    """Log, never raising, that ``page`` gave way to the plain answer."""
+    from parishkit.stewardship.observability import Event, emit_failure
+
+    with contextlib.suppress(Exception):
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            shaping=page,
+            name_class=True,
+        )
+
+
+def internal_error_page(request, response):
+    """The Family card for an internal error (500), or None (#4293).
+
+    ``response`` is ``web.security``'s plain answer, whose status it keeps. None
+    keeps that answer: for the Admin portal, scripts, files and probes
+    (``_family_visit``), and when the page can't be drawn, which one WARNING
+    line then says. The security middleware calls it, outside every layer that
+    can fail, after Django has logged the error.
+
+    A sign-out that failed left the session alive, so its button leads to the
+    sign-in page that says so and has the Sign out button (``web.sign_out``).
+    """
+    if not _family_visit(request):
+        return None
+    unfinished = request.method == "POST" and request.path_info == "/family/logout"
+    return _unread_family_page(
+        response,
+        _INTERNAL_ERROR,
+        step="internal_error_page",
+        sign_in=unfinished_address() if unfinished else "/",
+    )
+
+
+def _unread_family_page(response, words, *, step, sign_in="/"):
+    """The Family card with these closed words, drawn from nothing else, or None.
+
+    It reads no database, parish setting or session, so it needs nothing that
+    may have failed and costs little when a scanner asks for it (#4293). The
+    header is therefore neutral and the palette teal, as on an outage's page
+    (``web.security.login_denial``). The LOCAL banner comes from the process's
+    own settings. ``sign_in`` is the button's fixed address.
+
+    None is a card that could not be drawn, for whatever reason: one WARNING
+    line names ``step``, and the caller keeps its plain answer.
+    """
+    title, message, guidance = words
+    context = {
+        "title": title,
+        "message": message,
+        "guidance": guidance,
+        "warning": refusal_level(response.status_code).temporary,
+        "sign_in": sign_in,
+    }
+    try:
+        context |= _local_flags()
+        with using_palette(TEAL.code):
+            content = render_to_string("stewardship/family-error.html", context)
+        return _page_response(response, content)
+    except Exception as error:
+        _record_undrawn(error, step)
+        return None
+
+
+def _local_flags():
+    """What the LOCAL banner needs on a page drawn without the request."""
+    from ..accounts.branding_context import local_banner
+
+    if not _is_local():
+        return {"local_environment": False}
+    return {"local_environment": True} | local_banner()
 
 
 def _admin_refused_form(request, response, cause):
@@ -858,30 +955,22 @@ def _page_response(response, content):
 
 
 def _family_extras(request, *, contact):
-    """The Family card's parish branding and, when ``contact``, its contact text.
+    """The Family card's parish branding and, when ``contact``, its office line.
 
-    The same campaign-wide lookups the refused-code page makes
-    (``family_authentication.denied``), and nothing about the Family, the
-    session or the address: the request only caches the configuration
-    read (``branding_context.display_parish``). Each lookup returns nothing
-    when it cannot read the configuration, so a failure only leaves its
-    part out: the header then says "Parish campaign".
-
-    The contact text is read only when a parish is shown. Without one (no
-    campaign yet, a restore under review, or a failed read) the campaign's
-    text must not show either: during a restore review it would be the
-    restored, not yet reviewed campaign's (#3083 review M1). That also
-    spares an outage a second failed connection attempt.
+    One campaign-wide lookup, and nothing about the Family, the session or
+    the address: the request only caches the configuration read
+    (``branding_context.display_parish``). It returns nothing without a
+    campaign, during a restore review and when it can't read the
+    configuration: the header then says "Parish campaign", and the line to
+    call the parish office has no number.
     """
     from ..accounts.branding_context import parish_branding
-    from ..accounts.family_authentication import optional_public_help
+    from ..accounts.family_authentication import office_phone_of
 
-    branding = parish_branding(request).get("parish_branding") or {}
     return {
-        "parish_branding": branding,
-        "public_content": (
-            optional_public_help("access_denied") if branding and contact else ""
-        ),
+        "parish_branding": parish_branding(request).get("parish_branding") or {},
+        "call_office": contact,
+        "office_phone": office_phone_of(request) if contact else "",
     }
 
 
@@ -891,8 +980,9 @@ def _family_error_page(request, response):
     The Stewardship UI spec's "Family error pages": a heading, one notice,
     a next step and one "Go to the sign-in page" button, in Family words
     chosen by the case alone (no page, a view's 404, or the first error's
-    closed code). Only a denial adds the parish's access-denied contact
-    text, which parishes write for a refused code or link. A refusal only
+    closed code). Only a denial adds the line to call the parish office, and
+    never the parish's access-denied text, which asks to check a code: no
+    code or link was looked up here (#4293). A refusal only
     waiting clears (503, 429) is a warning with ``role="status"``, anything
     else an error with ``role="alert"`` (#3100; UI-R-025, UI-R-022), as
     ``web.refusal_levels`` maps every refusal. An Admin refusal's own
@@ -925,19 +1015,16 @@ def _family_error_page(request, response):
 def _family_page(request, response, *, title, message, guidance, contact=False):
     """The Family card with these closed words, in place of ``response``.
 
-    ``contact`` adds the parish's access-denied contact text.
+    ``contact`` adds the line to call the parish office.
     """
     context = {
         "title": title,
         "message": message,
         "guidance": guidance,
         "warning": refusal_level(response.status_code).temporary,
-        "local_environment": _is_local(),
-    } | _family_extras(request, contact=contact)
-    if context["local_environment"]:
-        from ..accounts.branding_context import local_banner
-
-        context.update(local_banner())
+        "sign_in": "/",
+    }
+    context |= _local_flags() | _family_extras(request, contact=contact)
     content = render_to_string("stewardship/family-error.html", context)
     return _page_response(response, content)
 
@@ -1008,7 +1095,10 @@ class BrowserErrorMiddleware:
         Those are the typed ones (``stewardship_errors``), a form its CSRF
         check refused (``REFUSED_FORM``) and a signed-in reader's generic
         denial. An untyped portal 404 first becomes the typed not-found
-        response, so it is negotiated like every other refusal.
+        response, so it is negotiated like every other refusal. A person's
+        404 at any other address is drawn at once, without a read: scanners
+        ask for many such addresses. If it can't be drawn, the untyped 404
+        goes on, and the security middleware makes it plain.
         """
         response = self.get_response(request)
         if hasattr(response, REFUSED_FORM):
@@ -1024,6 +1114,14 @@ class BrowserErrorMiddleware:
         if redrawn is not None:
             return redrawn
         if _untyped_not_found(request, response):
+            if not request.path_info.startswith(_STYLED_PREFIXES):
+                page = _unread_family_page(
+                    response, _FAMILY_NO_PAGE, step="not_found_page"
+                )
+                if page is None:
+                    return response
+                response.close()
+                return page
             response.close()
             response = not_found_response()
         if not getattr(response, "stewardship_errors", None):

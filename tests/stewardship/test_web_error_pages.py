@@ -2,11 +2,13 @@
 
 import json
 import re
+from html import unescape
+from types import SimpleNamespace
 
 import pytest
 from django.db import DatabaseError
 from django.template.loader import render_to_string
-from django.test import RequestFactory, override_settings
+from django.test import Client, RequestFactory, override_settings
 
 from parishkit.stewardship.accounts.admin_editing import error_response
 from parishkit.stewardship.deployment import DeploymentProfile
@@ -19,6 +21,7 @@ from parishkit.stewardship.web.contracts import (
 )
 from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware, page_request
 from parishkit.stewardship.web.refusals import UserFacingMissing
+from parishkit.stewardship.web.security import SecurityBoundaryMiddleware
 
 from .error_page_ways import ways
 from .test_admin_page_help import chrome
@@ -490,6 +493,21 @@ def test_the_signed_in_portal_unavailable_page(kind, line):
     assert 'action="/admin/logout"' in content
 
 
+def test_a_family_during_a_restore_review_is_promised_nothing():
+    """Plain words, and not that submitted answers are safe: those sent after
+    the backup may be missing (#4293)."""
+    from parishkit.stewardship.accounts.access_gate import status_page
+
+    response = status_page(RequestFactory().get("/", **PAGE), kind="maintenance")
+    body = response.content.decode()
+    assert response.status_code == 503
+    # Not "today": a review can last until the next day.
+    assert (
+        "<p>The parish is working on this site. Please try again later.</p>"
+    ) in body
+    assert "maintenance" not in body and "safe" not in body
+
+
 def test_an_administrators_post_during_a_review_is_told_where_to_go():
     """The gate still refuses it with a 503, but says the Restore review comes
     first and links to it (#3961); Staff, Ministry leaders and Families keep
@@ -835,15 +853,113 @@ def test_typed_not_found_keeps_its_own_title():
     [
         "/static/stewardship/missing-v1.css",
         "/branding/missing.png",
-        "/missing-private",
+        "/files/",
         "/health/missing",
+        "/metrics",
+        "/status/",
+        "/admin",
     ],
 )
 def test_non_portal_not_found_stays_plain(client, path):
-    """Assets, probes and stray addresses keep the plain normalized 404."""
+    """Assets, files, probes and "/admin" keep the plain normalized 404."""
     response = client.get(path, **PAGE)
     assert response.status_code == 404
     assert response.content == b"Not Found\n"
+
+
+# What a person meets by hand or by a broken link, and what scanners ask for.
+STRAY = ["/family", "/access", "/access/", "/index.html", "/ABCDEFGH", "/private.php"]
+
+
+@pytest.fixture
+def no_reads(monkeypatch):
+    """Fail whatever would read the parish, the limits or a session; the test
+    settings refuse the database itself."""
+    from django.contrib.sessions.backends.db import SessionStore
+
+    from parishkit.stewardship.accounts import authentication, branding_context
+
+    def fail(*args, **kwargs):
+        """Nothing may be read for a stray address."""
+        raise AssertionError("a stray address was looked into")
+
+    for name in ("display_parish", "parish_branding", "request_palette"):
+        monkeypatch.setattr(branding_context, name, fail)
+    monkeypatch.setattr(SessionStore, "load", fail)
+    # Every address under /access/ passes the links' own limit first.
+    limiter = SimpleNamespace(bucket=lambda kind, source: 0)
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize("path", STRAY)
+def test_a_persons_stray_address_is_the_family_card_and_reads_nothing(client, path):
+    """#4293: "/family" without its slash, and a link cut short. The same
+    page for every address, no redirect, and no look at a session cookie."""
+    client.cookies["pk_family"] = "x" * 32
+    response = client.get(path + "?code=private", **PAGE)
+    body = _assert_no_page(response, admin=False)
+    assert FAMILY_CARD in body and SIGN_IN_BUTTON in body
+    assert "Parish campaign" in body and "/admin/" not in body
+    assert not response.cookies and response["X-Frame-Options"] == "DENY"
+    assert response.content == client.get("/another", **PAGE).content
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize("path", STRAY)
+@pytest.mark.parametrize("headers", [JSON, SCRIPT, {}, {"HTTP_ACCEPT": "*/*"}])
+def test_a_scripts_stray_address_keeps_the_plain_answer(client, path, headers):
+    """No JSON either: only the portals' own addresses have that."""
+    response = client.get(path, **headers)
+    assert response.status_code == 404 and response.content == b"Not Found\n"
+
+
+@pytest.mark.usefixtures("no_reads")
+@pytest.mark.parametrize(
+    "path", ["/robots.txt", "/favicon.ico", "/.well-known/security.txt"]
+)
+def test_a_tools_well_known_address_keeps_the_plain_answer(client, path):
+    """As a crawler or a browser's icon request asks for it."""
+    for headers in ({"HTTP_ACCEPT": "*/*"}, {"HTTP_ACCEPT": "image/png,image/*"}):
+        response = client.get(path, **headers)
+        assert response.status_code == 404 and response.content == b"Not Found\n"
+
+
+@pytest.mark.usefixtures("no_reads")
+def test_a_stray_address_whose_card_fails_stays_a_plain_404(
+    client, monkeypatch, caplog
+):
+    """A fault in the card must not turn every scanner's request into a server
+    error (#4293). One WARNING names the failure's type alone."""
+    from parishkit.logging import STRUCTURED_EXTRA_FIELD
+    from parishkit.stewardship.observability import Event
+
+    def fail(*args, **kwargs):
+        """Fail to draw."""
+        raise RuntimeError("private detail")
+
+    monkeypatch.setattr(error_pages, "render_to_string", fail)
+    with caplog.at_level("WARNING"):
+        response = client.get("/nothing-here", **PAGE)
+    assert response.status_code == 404 and response.content == b"Not Found\n"
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+    (line,) = [
+        getattr(r, STRUCTURED_EXTRA_FIELD)
+        for r in caplog.records
+        if r.msg is Event.REPORT_SHAPING_FAILED
+    ]
+    assert line["shaping"] == "not_found_page"
+    assert "private detail" not in str(line)
+
+
+@pytest.mark.usefixtures("no_reads")
+def test_a_local_stray_address_carries_the_local_banner(client):
+    """Read from the process's own settings alone."""
+    with override_settings(STEWARDSHIP_DEPLOYMENT_PROFILE=DeploymentProfile.LOCAL):
+        body = client.get("/nothing-here", **PAGE).content.decode()
+    assert "This is the local laptop environment" in body
 
 
 def test_chrome_check_is_read_only_and_needs_a_session(monkeypatch):
@@ -1603,36 +1719,31 @@ BRANDING = {
         "menu_height": 64,
     }
 }
-CONTACT = '<div class="content-block"><p>Call the parish office.</p></div>'
-
-
-class _Slots(list):
-    """The contact slots read, and the branding the stub returns."""
-
-    branding = None
+CONTACT = "<p>If it keeps happening, call the parish office at +1 (202) 555-0100.</p>"
+OFFICE = "If it keeps happening, call the parish office"
 
 
 @pytest.fixture
 def lookups(monkeypatch):
-    """Stub the two campaign-wide lookups; returns the contact slots read.
-
-    ``lookups.branding`` is what ``parish_branding`` returns (the fixture
-    parish, or ``{}`` for no parish shown).
-    """
+    """A parish with a phone number, and no reading of its text for a refused
+    code (#4293). ``lookups.parish`` None is no parish shown."""
     from parishkit.stewardship.accounts import branding_context, family_authentication
 
-    slots = _Slots()
+    def refuse(slot):
+        """No code or link was looked up, so that text has no place here."""
+        raise AssertionError("the access-denied text was read")
+
+    state = SimpleNamespace(parish=SimpleNamespace(phone="+12025550100"))
+    monkeypatch.setattr(
+        branding_context, "display_parish", lambda request: state.parish
+    )
     monkeypatch.setattr(
         branding_context,
         "parish_branding",
-        lambda request: BRANDING if slots.branding is None else slots.branding,
+        lambda request: BRANDING if state.parish else {},
     )
-    monkeypatch.setattr(
-        family_authentication,
-        "optional_public_help",
-        lambda slot: slots.append(slot) or "<p>Call the parish office.</p>",
-    )
-    return slots
+    monkeypatch.setattr(family_authentication, "optional_public_help", refuse)
+    return state
 
 
 def _denied(path="/family/form"):
@@ -1644,15 +1755,15 @@ def _denied(path="/family/form"):
     return response.content.decode()
 
 
-def test_a_family_denial_shows_the_parishs_branding_and_contact_text(lookups):
+@pytest.mark.usefixtures("lookups")
+def test_a_family_denial_shows_the_parishs_branding_and_number():
     """The header names the parish with its logo, as on sign-in, and on a
-    denial the parish's access-denied contact text follows the next step;
-    both are the campaign-wide lookups the refused-code page makes."""
+    denial the line to call the office follows the next step. The parish's
+    text for a refused code is not even read (#4293)."""
     body = _denied()
     assert '<img src="/branding/menu.png" alt="" width="64" height="64">' in body
     assert "Saint Example Parish" in body and "Parish campaign" not in body
     assert CONTACT in body
-    assert lookups == ["access_denied"]
 
 
 @pytest.mark.parametrize(
@@ -1668,10 +1779,9 @@ def test_a_family_denial_shows_the_parishs_branding_and_contact_text(lookups):
         (ErrorCode.GONE, 410),
     ],
 )
-def test_only_a_family_denial_reads_the_contact_text(lookups, code, status):
-    """Parishes write the access-denied text for a refused code or link
-    ("If you still can't get in, …"): every other Family card keeps the
-    parish's header but neither shows nor reads that text."""
+@pytest.mark.usefixtures("lookups")
+def test_only_a_family_denial_names_the_office(code, status):
+    """Every other Family card keeps the parish's header without that line."""
     original = (
         error_pages.not_found_response()
         if code is None
@@ -1680,33 +1790,38 @@ def test_only_a_family_denial_reads_the_contact_text(lookups, code, status):
     response = through(RequestFactory().get("/family/missing", **PAGE), original)
     body = response.content.decode()
     assert "Saint Example Parish" in body
-    assert "content-block" not in body
-    assert lookups == []
+    assert OFFICE not in body
 
 
-def test_without_a_parish_shown_no_contact_text_is_read(lookups):
+def test_without_a_parish_shown_the_line_has_no_number(lookups):
     """No parish in the header (no campaign yet, a restore under review, or
-    a failed read: ``display_parish`` returns None, so ``parish_branding``
-    returns nothing) means no contact text either, not even on a denial:
-    during a restore review it would be the restored campaign's, not yet
-    reviewed (#3083 review M1)."""
-    lookups.branding = {}
+    a failed read: ``display_parish`` returns None) means no number either:
+    during a restore review nothing of the restored campaign shows before it
+    is reviewed (#3083 review M1)."""
+    lookups.parish = None
     body = _denied()
-    assert "Parish campaign" in body and "content-block" not in body
-    assert lookups == []
+    assert "Parish campaign" in body and f"<p>{OFFICE}.</p>" in body
 
 
 def test_without_a_parish_the_family_page_stays_neutral():
     """No configured parish or campaign (these settings have no runtime):
-    the header says "Parish campaign" and there is no contact text, and the
-    page still renders."""
+    the header says "Parish campaign", and the page still renders."""
     response = through(
         RequestFactory().get("/family/missing", **PAGE),
         error_pages.not_found_response(),
     )
     body = response.content.decode()
     assert response.status_code == 404
-    assert "Parish campaign" in body and "content-block" not in body
+    assert "Parish campaign" in body and OFFICE not in body
+
+
+def test_a_local_internal_error_carries_the_local_banner(broken):
+    """So does the card that reads nothing (#4293): only the process's own
+    settings say LOCAL."""
+    with override_settings(STEWARDSHIP_DEPLOYMENT_PROFILE=DeploymentProfile.LOCAL):
+        response = broken("/", **PAGE)
+    assert response.status_code == 500
+    assert "This is the local laptop environment" in response.content.decode()
 
 
 def test_a_local_family_page_carries_the_local_banner():
@@ -1745,3 +1860,170 @@ def test_only_family_addresses_get_the_family_card():
             path == "/familyx"
         )
         assert "Family portal home" not in body
+
+
+# An internal error on a page a person opened outside the Admin portal (#4293).
+PLAIN_ERROR = b"The request could not be completed.\n"
+
+
+@pytest.fixture
+def broken(monkeypatch):
+    """Every Family and Admin view fails as with the database away, and so does
+    whatever would read the parish or a session. Returns a sending function."""
+    from django.contrib.sessions.backends.db import SessionStore
+
+    from parishkit.stewardship.accounts import (
+        access_gate,
+        authentication,
+        branding_context,
+    )
+
+    def fail(*args, **kwargs):
+        """The database is away."""
+        raise DatabaseError("private detail")
+
+    # The limit on emailed links comes first, and has no wait.
+    limiter = SimpleNamespace(bucket=lambda kind, source: 0)
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+    monkeypatch.setattr(access_gate, "runtime", fail)
+    for name in ("display_parish", "parish_branding", "request_palette"):
+        monkeypatch.setattr(branding_context, name, fail)
+    monkeypatch.setattr(SessionStore, "load", fail)
+
+    def send(path, *, method="get", **headers):
+        """Send with a session cookie, and return the answer."""
+        client = Client(raise_request_exception=False)
+        client.cookies["pk_family"] = "x" * 32
+        return getattr(client, method)(path, **headers)
+
+    return send
+
+
+@pytest.mark.parametrize(
+    "path,method",
+    [
+        ("/", "get"),
+        ("/", "post"),
+        ("/access/private-token", "get"),
+        ("/family/", "get"),
+        ("/family/logout", "post"),
+    ],
+)
+def test_an_internal_error_is_a_family_card_that_reads_nothing(
+    broken, caplog, path, method
+):
+    """The page needs neither the database, the parish's settings nor the
+    session, any of which may be what failed. It keeps the status and the
+    security headers, and Django has logged the error and told its receivers."""
+    from django.core.signals import got_request_exception
+
+    told = []
+
+    def receiver(**kwargs):
+        """Count the error as an alert's receiver would."""
+        told.append(kwargs["request"].path)
+
+    got_request_exception.connect(receiver)
+    try:
+        with caplog.at_level("ERROR", logger="django.request"):
+            response = broken(path, method=method, **PAGE)
+    finally:
+        got_request_exception.disconnect(receiver)
+    body = response.content.decode()
+    main = unescape(_main(body))
+    assert response.status_code == 500
+    assert FAMILY_CARD in body and "Parish campaign" in body
+    assert "stewardship-accent.css" in body
+    assert "<h1>Something went wrong</h1>" in main and DANGER in main
+    assert "<p>This page couldn't be shown just now.</p>" in main
+    assert (
+        "<p>Wait a few minutes, then try again. If it keeps happening, call the "
+        "parish office.</p>"
+    ) in main
+    # A sign-out that failed left the session alive: the button leads to the
+    # sign-in page that says so and offers Sign out (web/sign_out.py).
+    way = '<a href="/?signout=unfinished"' if "logout" in path else '<a href="/"'
+    assert SIGN_IN_BUTTON.replace('<a href="/"', way) in main
+    assert main.count("<a ") == 1
+    assert "private" not in body and not response.cookies
+    assert response["Cache-Control"] == "no-store"
+    assert response["X-Frame-Options"] == "DENY"
+    assert response["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'none'" in response["Content-Security-Policy"]
+    assert response["Referrer-Policy"] == (
+        "no-referrer" if path.startswith("/access/") else "same-origin"
+    )
+    assert told == [path]
+    errors = [r for r in caplog.records if r.name == "django.request"]
+    assert {(r.levelname, r.status_code) for r in errors} == {("ERROR", 500)}
+    # The first line, which has the exception itself, is there as before.
+    assert errors[0].exc_info[0] is DatabaseError
+
+
+@pytest.mark.parametrize(
+    "path,headers",
+    [
+        ("/", {}),
+        ("/", JSON),
+        ("/family/form", SCRIPT),
+        ("/admin/", PAGE),
+        ("/admin/", JSON),
+    ],
+)
+def test_scripts_and_the_admin_portal_keep_the_plain_error(broken, path, headers):
+    """The form's own requests read the status, and #4293 is about Families."""
+    response = broken(path, **headers)
+    assert response.status_code == 500 and response.content == PLAIN_ERROR
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/x.css",
+        "/branding/x.png",
+        "/files/token",
+        "/health/live",
+        "/metrics",
+        "/status",
+    ],
+)
+def test_files_and_probes_keep_the_plain_error(path):
+    """Even when a person's browser asked for one."""
+    from django.http import HttpResponseServerError
+
+    request = RequestFactory().get(path, REMOTE_ADDR="127.0.0.1", **PAGE)
+    with override_settings(STEWARDSHIP_INTERNAL_NETWORKS=("127.0.0.0/8",)):
+        response = SecurityBoundaryMiddleware(lambda _: HttpResponseServerError())(
+            request
+        )
+    assert response.status_code == 500 and response.content == PLAIN_ERROR
+
+
+@pytest.mark.parametrize("error", [RuntimeError, DatabaseError, KeyError])
+def test_an_internal_errors_page_that_fails_leaves_the_plain_answer(
+    broken, monkeypatch, caplog, error
+):
+    """Whatever stops the drawing, today's answer remains, and one WARNING
+    names the failure's type alone."""
+
+    def fail(*args, **kwargs):
+        """Fail to draw."""
+        raise error("private detail")
+
+    from parishkit.logging import STRUCTURED_EXTRA_FIELD
+    from parishkit.stewardship.observability import Event
+
+    monkeypatch.setattr(error_pages, "render_to_string", fail)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        response = broken("/", **PAGE)
+    assert response.status_code == 500 and response.content == PLAIN_ERROR
+    assert response["X-Frame-Options"] == "DENY"
+    (line,) = [
+        getattr(r, STRUCTURED_EXTRA_FIELD)
+        for r in caplog.records
+        if r.msg is Event.REPORT_SHAPING_FAILED
+    ]
+    assert line["shaping"] == "internal_error_page"
+    assert "private detail" not in str(line)

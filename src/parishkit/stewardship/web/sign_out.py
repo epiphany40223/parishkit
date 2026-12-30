@@ -15,6 +15,14 @@ FLAG = "signout"
 UNFINISHED = "unfinished"
 
 
+def unfinished_address(*, admin=False):
+    """The fixed sign-in address whose page says that signing out didn't finish.
+
+    That page shows it only to a browser that still has the session's cookie.
+    """
+    return f"{'/admin/login' if admin else '/'}?{FLAG}={UNFINISHED}"
+
+
 def _has_cookie(request):
     """Whether the browser sent this namespace's session cookie; it is not read."""
     return bool(request.COOKIES.get(cookie_namespace(request)[0]))
@@ -24,10 +32,10 @@ def unfinished_redirect(request):
     """The answer to a GET or HEAD of a sign-out address. It reads no session, and
     nothing the browser sends chooses the address (SEC-R-002).
     """
-    address = "/admin/login" if is_admin(request) else "/"
+    admin = is_admin(request)
     if _has_cookie(request):
-        address += f"?{FLAG}={UNFINISHED}"
-    return HttpResponseRedirect(address)
+        return HttpResponseRedirect(unfinished_address(admin=admin))
+    return HttpResponseRedirect("/admin/login" if admin else "/")
 
 
 def is_unfinished(request):

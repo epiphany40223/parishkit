@@ -33,6 +33,10 @@ SETTINGS = {
     "landscape": (740, 200, "100%"),
 }
 LOST = "The form didn't load"
+ADVICE = (
+    "Check that you are online, then try again in a few minutes. "
+    "If it keeps happening, "
+)
 # The session script's last line, which the form looks for (#4217).
 MARK = "window.StewardshipFamilySession = true;"
 # The top and foot of what the bar leaves of the window, and of the field
@@ -260,11 +264,11 @@ def test_a_card_reaches_exactly_to_its_panels_edges_at_200(page, component_origi
     assert fits(page)
 
 
-def lost_script(page, origin, answer, script="family"):
+def lost_script(page, origin, answer, script="family", **options):
     """Open the form's page with ``answer`` given for one of its scripts."""
     page.set_viewport_size({"width": 390, "height": 740})
     page.route(f"**/{script}-v1*.js", answer)
-    prepare(page, origin)
+    prepare(page, origin, **options)
 
 
 @pytest.mark.parametrize(
@@ -306,10 +310,8 @@ def test_a_form_whose_script_never_ran_says_so_and_can_be_tried_again(
     expect(title).to_have_count(1)
     expect(title).to_be_focused()
     notice = page.locator("#family-not-loaded")
-    expect(notice).to_contain_text("Check your internet connection, then try again.")
-    expect(notice).not_to_contain_text("lost")
+    expect(notice).to_have_text(ADVICE + "call the parish office at +1 (202) 555-0100.")
     expect(page.locator("#family-flow-message")).to_be_hidden()
-    expect(notice).to_contain_text("Or call the parish office at")
     retry = page.get_by_role("button", name="Try again")
     cancel = page.get_by_role("button", name="Cancel and sign out")
     assert box(notice)["y"] < box(retry)["y"] < box(cancel)["y"]
@@ -319,6 +321,16 @@ def test_a_form_whose_script_never_ran_says_so_and_can_be_tried_again(
     expect(page.locator(".family-nav")).to_be_visible()
     expect(notice).to_be_hidden()
     expect(title).to_have_text("Welcome")
+
+
+def test_staff_are_told_to_tell_an_administrator_when_the_script_is_lost(
+    page, component_origin
+):
+    """In a form Open form started the reader is the parish office (#4295)."""
+    lost_script(page, component_origin, lambda route: route.abort(), assisted=True)
+    expect(page.get_by_role("heading", level=1)).to_have_text(LOST)
+    notice = page.locator("#family-not-loaded")
+    expect(notice).to_have_text(ADVICE + "tell an Administrator.")
 
 
 def test_a_page_whose_deadlines_cannot_be_read_still_has_its_form(

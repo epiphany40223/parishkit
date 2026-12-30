@@ -231,7 +231,11 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/hosted-file-unavailable.html",
-                {"parish": SimpleNamespace(name="Sample Parish", website="")},
+                {
+                    "parish": SimpleNamespace(
+                        name="Sample Parish", website="", phone="+12025550100"
+                    )
+                },
             ),
         ),
         "/hosted-image-page": (

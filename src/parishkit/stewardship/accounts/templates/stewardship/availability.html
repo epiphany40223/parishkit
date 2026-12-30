@@ -35,9 +35,10 @@
   {% translate "The parish must complete setup before this portal is available." as reason %}
   {% else %}
   {# Staff and Ministry leaders are told a restore is reviewed (#537); #}
-  {# Families keep the neutral wording. #}
+  {# Families keep neutral words. They don't say that submitted answers #}
+  {# are safe: those sent after the backup may be missing (#4293). #}
   <h1>{% translate "The system is temporarily unavailable" %}</h1>{% include "stewardship/help-control.html" %}
-  {% translate "The parish must finish its maintenance review before normal access resumes." as reason %}
+  {% translate "The parish is working on this site. Please try again later." as reason %}
   {% endif %}
   {% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><p>{{ reason }}</p></div>{% endwith %}
   <p><a href="/">{% translate "Try again" %}</a></p>

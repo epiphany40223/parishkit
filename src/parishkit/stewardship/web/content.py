@@ -89,7 +89,7 @@ FILE_PLACEHOLDER = re.compile(r"{{ *file\.([a-z0-9]+(?:-[a-z0-9]+)*) *}}")
 # A hosted file's public link path (see accounts.hosted_files).
 _FILE_LINK = r"/files/[A-Za-z0-9_-]{43}"
 # What a placeholder for a file that no longer exists expands to: a link
-# that shows the "no longer available" page and is never an image source.
+# that shows the "This file isn't available" page and is never an image source.
 UNAVAILABLE_FILE_PATH = "/files/unavailable"
 # A form part (#1063): {{ part.<name> }}, what the system draws within a page's
 # text. It counts only alone in a paragraph outside any list or quotation

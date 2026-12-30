@@ -133,6 +133,31 @@ network's, or the one for one code tried over and over), and
 [Open form](../reports/spec.md#open-form)'s hand-off, which shares the
 network's allowance.
 
+The parish's access-denied text asks the Family to check its code, so it
+stands only under a code or link that was looked up and refused, a wrong code
+that itself reaches a limit included
+([#4293](https://github.com/epiphany40223/parishkit/issues/4293)). The page
+for paused codes, and the one for an outage, end instead with "If it keeps
+happening, call the parish office at +1 (202) 555-0100.", with the parish's
+own number, or without one when it can't be read. So does the
+[Family error page](../ui/spec.md#family-error-pages) for a denial.
+
+During an outage (status `503`) the "Sign-in temporarily unavailable" page
+says what the outage stopped. A right and a wrong code or link get the same
+page.
+
+- For a typed code: "Sign-in is temporarily unavailable, so we couldn't check
+  your code." and "Wait a few minutes, then try again." When only the store of
+  the sign-in limits is away, emailed links still work, so it adds "If you got
+  an invitation email, try the personal link in it now."
+- For an opened link: "Sign-in is temporarily unavailable, so we couldn't check
+  your link." and "Wait a few minutes, then open the link in your email again."
+- Opening the sign-in page or the form sent neither, so that page names
+  neither.
+- An outage that stops the request before its page's own code runs gets the
+  same words. That page reads nothing more, so it never has the number or the
+  line about the invitation email.
+
 An explicit Cancel and sign out action is available throughout: centered in
 the button row of every editing page, and on Review drawn as a quiet link
 at the end of the content, below the flow, while Submit takes Next's place
@@ -269,9 +294,9 @@ The same screen shows when the form's own script, or the phone number or session
 script it needs, never arrived, or stopped before it could load the form
 ([#4199](https://github.com/epiphany40223/parishkit/issues/4199),
 [#4217](https://github.com/epiphany40223/parishkit/issues/4217)):
-"Check your internet connection, then try again.", with the
-[parish's phone number](../ui-conventions/spec.md#accessibility-and-client-behavior)
-where the other notices have it. Its **Try again** loads the whole page again. It
+"Check that you are online, then try again in a few minutes.", and whom to call, as
+above ([#4295](https://github.com/epiphany40223/parishkit/issues/4295)); the server
+writes these words. Its **Try again** loads the whole page again. It
 comes only once the browser has given the script up, so a slow connection never
 flashes it, and never beside the notice that the browser is too old. It doesn't
 say that nothing was lost: a phone may have reloaded the page by itself, and
@@ -326,7 +351,7 @@ Parish content may link to [hosted files](../hosted-files/spec.md). A hosted
 document is served as a download (`Content-Disposition: attachment`), so
 following its link saves or opens the file without unloading the form page
 and its in-memory answers; hosted images appear inline in the content.
-A deleted file's link shows a friendly "no longer available" page.
+A deleted file's link shows a friendly "This file isn't available" page.
 
 Active form interaction keeps the authenticated session alive without saving
 answers, using the rate-limited
@@ -809,8 +834,8 @@ words, followed by "8 letters, no numbers", and the typed code stays in the fiel
 [Family credential security](../architecture/spec.md#family-credential-security)).
 The page's script turns a pasted no-break space or long dash into a plain one;
 without JavaScript such a code is refused so too. Parish contact details appear
-on the access-denied page instead (after close, in the "After the campaign"
-content; see [after the campaign ends](#after-the-campaign-ends)). Family pages
+on the page for a refused code or link instead (after close, in the "After the
+campaign" content; see [after the campaign ends](#after-the-campaign-ends)). Family pages
 say "sign in" and "sign-in", never "login"
 ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). The title
 is "*campaign name* sign-in", using the name the

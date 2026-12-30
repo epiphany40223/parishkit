@@ -1,12 +1,14 @@
-{% extends 'stewardship/family-base.html' %}{% load i18n %}
+{% extends 'stewardship/family-base.html' %}{% load i18n stewardship %}
 {% comment %}
   The one page for any hosted-file link that serves nothing (#346): an unknown
-  token, a deleted file or a missing one look the same, so the page never
-  reveals whether a link ever worked.
+  token, a deleted file, a missing one or one that can't be read at the moment
+  look the same, so the page never reveals whether a link ever worked. The
+  file may therefore still be there, so the page doesn't say that it is gone
+  (#4293). A failed read of the parish leaves out its number and website.
 {% endcomment %}
 {% block title %}{% translate "File not available" %}{% endblock %}
 {% block content %}
-  <h1>{% translate "This file is no longer available" %}</h1>
-  <p>{% translate "The parish may have removed it or replaced it with a newer version. Please contact the parish office if you need it." %}</p>
+  <h1>{% translate "This file isn't available" %}</h1>
+  <p>{% if parish.phone %}{% blocktranslate with number=parish.phone|phone %}The parish may have removed or replaced it. Try again in a few minutes, or call the parish office at {{ number }} if you need it.{% endblocktranslate %}{% else %}{% translate "The parish may have removed or replaced it. Try again in a few minutes, or call the parish office if you need it." %}{% endif %}</p>
   {% if parish.website %}<p><a href="{{ parish.website }}">{{ parish.website }}</a></p>{% endif %}
 {% endblock %}

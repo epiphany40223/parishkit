@@ -2,10 +2,11 @@
 
 A failed page load on a Family address is the Family card
 (``family-error.html``; the Stewardship UI spec, "Family error pages"). Here
-it reads the real parish branding and, on a denial, the access-denied
-contact text, as the web role (``pk_stewardship_web``, shared by both
-portals). A failure of either lookup leaves only that part out, and
-without a parish shown (a restore under review) there is no contact text.
+it reads the real parish branding and, on a denial, the parish's phone
+number, as the web role (``pk_stewardship_web``, shared by both portals).
+Without a parish shown (a failed read, a restore under review) the line to
+call the office has no number. The parish's access-denied text, saved in
+each test, never shows: no code was looked up (#4293).
 The page's words and levels are checked without a database in
 ``tests/stewardship/test_web_error_pages.py``.
 """
@@ -27,6 +28,7 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware
+from parishkit.stewardship.web.presentation import phone
 
 from .auth_builders import unguarded
 from .role_grants import web_login
@@ -36,6 +38,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 CONTACT = "<p>Call the {{ parish_name }} office for help.</p>"
+OFFICE = "If it keeps happening, call the parish office"
 FAMILY_CARD = '<body class="fam fam-card">'
 SIGN_IN = (
     '<a href="/" class="button fam-block btn btn-primary">Go to the sign-in page</a>'
@@ -52,6 +55,14 @@ def parish_name(harness):
     """The fixture parish's configured name."""
     root = coherent_configuration(harness.service.store)
     return root.active_configuration.parish.name
+
+
+def office_line(harness):
+    """The line to call the office, with the fixture parish's own number."""
+    root = coherent_configuration(harness.service.store)
+    number = root.active_configuration.parish.phone
+    assert number
+    return f"<p>{OFFICE} at {phone(number)}.</p>"
 
 
 def denied():
@@ -74,8 +85,8 @@ def assert_family_card(response, *, status=404):
 
 def test_an_unknown_family_address_names_the_parish(response_service):
     """A signed-in Family and a stranger opening an unknown Family address
-    see the same page: the parish's name in the header, no access-denied
-    contact text (that is a denial's), and nothing from the address or
+    see the same page: the parish's name in the header, no line to call the
+    office (that is a denial's), and nothing from the address or
     about the Family. Through the whole middleware stack, the page sets no
     CSRF cookie: it has no form."""
     harness = response_service
@@ -88,7 +99,7 @@ def test_an_unknown_family_address_names_the_parish(response_service):
         body = assert_family_card(response)
         assert "<h1>Page not found</h1>" in body
         assert name in brand(body)
-        assert "content-block" not in body and "office for help" not in body
+        assert "office for help" not in body and OFFICE not in body
         assert "private" not in body
         assert "pk_family_csrf" not in response.cookies
     assert signed_in.content == stranger.content
@@ -111,7 +122,7 @@ def test_each_family_error_reads_the_parish_as_the_web_role(
 ):
     """Every typed error on a Family address, rendered by the real
     middleware as the web role: the case's heading at its level, with the
-    parish's branding, and on a denial alone its contact text."""
+    parish's branding, and on a denial alone the line to call the office."""
     harness = response_service
     select_content(harness, "access_denied", CONTACT)
     name = parish_name(harness)
@@ -124,38 +135,40 @@ def test_each_family_error_reads_the_parish_as_the_web_role(
     assert f"<h1>{title}</h1>" in body
     assert f'<div class="notice {level}" role="' in body
     assert name in brand(body)
-    assert (f"Call the {name} office for help." in body) is (code == ErrorCode.DENIED)
+    assert (office_line(harness) in body) is (code == ErrorCode.DENIED)
+    assert (OFFICE in body) is (code == ErrorCode.DENIED)
+    assert "office for help" not in body
 
 
-@pytest.mark.parametrize("error", [ConfigError, DatabaseError, ValueError])
-def test_a_failed_contact_lookup_leaves_only_the_contact_out(
+@pytest.mark.parametrize("error", [ConfigError, DatabaseError])
+def test_a_failed_parish_lookup_leaves_only_the_number_out(
     response_service, monkeypatch, error
 ):
-    """Optional contact text never turns a denial into another error: the
-    page keeps its status, header and button, and no diagnostic shows."""
-    from parishkit.stewardship.responses import availability
+    """The parish's settings never turn a denial into another error: the
+    page keeps its status and button, the line to call the office ends
+    without a number, and no diagnostic shows."""
+    from parishkit.stewardship.accounts import branding_context
 
-    harness = response_service
+    select_content(response_service, "access_denied", CONTACT)
 
-    def fail(service, slot):
-        """Fail the optional lookup alone."""
+    def fail(store):
+        """Fail the configuration read, which the page makes once."""
         raise error("synthetic-private-diagnostic")
 
-    monkeypatch.setattr(availability, "public_help", fail)
+    monkeypatch.setattr(branding_context, "coherent_configuration", fail)
     with web_login():
         response = denied()
     body = assert_family_card(response, status=403)
-    assert parish_name(harness) in brand(body)
-    assert "content-block" not in body
+    assert brand(body) == NEUTRAL_BRAND
+    assert f"<p>{OFFICE}.</p>" in body and "office for help" not in body
     assert "synthetic-private-diagnostic" not in body
 
 
 def test_a_failed_branding_lookup_leaves_the_neutral_header(
     response_service, monkeypatch
 ):
-    """A branding outage leaves the header's neutral text, as on sign-in,
-    and so no contact text either (no parish shown: #3083 review M1); the
-    page itself is unaffected."""
+    """A branding outage leaves the header's neutral text, as on sign-in;
+    the page itself, with the office's number, is unaffected."""
     from parishkit.stewardship.accounts import branding_context
 
     harness = response_service
@@ -170,17 +183,16 @@ def test_a_failed_branding_lookup_leaves_the_neutral_header(
         response = denied()
     body = assert_family_card(response, status=403)
     assert brand(body) == NEUTRAL_BRAND
-    assert "content-block" not in body and "office for help" not in body
+    assert office_line(harness) in body and "office for help" not in body
     assert "synthetic-private-diagnostic" not in body
 
 
 def test_a_restore_review_shows_no_campaign_text(response_service):
     """While a restored backup awaits review the access gate closes every
     Family page, but an unknown Family address runs no view and a denial
-    can still be drawn: the card then names no parish and shows none of
-    the restored campaign's contact text (#3083 review M1)."""
-    harness = response_service
-    select_content(harness, "access_denied", CONTACT)
+    can still be drawn: the card then names no parish and shows neither
+    the restored campaign's text nor its number (#3083 review M1)."""
+    select_content(response_service, "access_denied", CONTACT)
     with unguarded():
         SystemConfiguration.objects.update(restore_review_required=True)
     with web_login():
@@ -189,4 +201,4 @@ def test_a_restore_review_shows_no_campaign_text(response_service):
     for response, status in ((refused, 403), (unknown, 404)):
         body = assert_family_card(response, status=status)
         assert brand(body) == NEUTRAL_BRAND
-        assert "content-block" not in body and "office for help" not in body
+        assert "office for help" not in body and f"{OFFICE} at" not in body

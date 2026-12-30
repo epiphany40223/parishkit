@@ -166,7 +166,7 @@ def test_without_javascript_the_page_only_says_it_needs_it(
             lambda route: route.fulfill(json={"form": parish_added_form()}),
         )
         page.goto(component_origin + "/family")
-        assert "enable JavaScript" in page.locator("noscript").inner_text()
+        assert "needs JavaScript" in page.locator("noscript").inner_text()
         assert "Added by the parish" not in page.locator("body").inner_text()
     finally:
         context.close()

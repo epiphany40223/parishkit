@@ -314,6 +314,7 @@ NOT_ADMIN_HELP = (
     "family-unavailable.html",
     "public-*.html",
     "hosted-file-unavailable.html",
+    "components/call-office.html",
     # The shell, and the sign-in, access and error pages every section shares.
     "base.html",
     "availability.html",
