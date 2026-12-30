@@ -73,7 +73,9 @@ FORM = {
 # that each fit could fail together, and the page designer adds to the form.
 # Raised to 66,000 on 2026-12-29 (#4229), about 2.4 percent over the 64,440 then
 # shipped: main shipped 63,648, and what a screen reader hears added 792.
-FORM_BUDGET = 240_000
+# The raw budget was raised to 243,000 on 2026-12-29 (#4303): main had 39 bytes
+# left, and saying whose answer the form asks for adds about 2,000.
+FORM_BUDGET = 243_000
 PAGE_BUDGET = 29_000
 # Shipped bytes as sent gzip-compressed (#3095), measured with the above:
 # the form 54,411 (about 56,085 with #3102 and #3108), of which

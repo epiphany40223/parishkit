@@ -3525,12 +3525,12 @@
     asWritten(node("span", " " + label, button, {class: "visually-hidden"}), named);
     button.addEventListener("click", () => {
       if (busy || finished) return;
-      // Family information's section has no name to hear, so its page opens as
-      // Next opens it, with focus on its heading (#4229).
-      if (target === "household-section") {
-        currentPage = HOUSEHOLD;
-        edit();
-      } else edit(target);
+      // Family information's section has no name to hear (#4229), and a
+      // Member's lies below the name, which alone says whose page this is
+      // (#4303). So these pages open as Next opens them, at their heading.
+      const key = target === "household-section" ? HOUSEHOLD : target.replace(/^member-section-/, "member-");
+      if (key !== target) currentPage = key;
+      edit(key === target ? target : null);
       pushPage({familyPage: currentPage}, "");
     });
   }

@@ -1878,9 +1878,12 @@ stand in their page's section, or in one of their own. Each is a panel with, in 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
    ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). It puts the
-   focus on the section or field it is named for; Family information, whose
-   section has no name of its own, opens at its page's heading, as Next opens it
-   ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)). Where
+   focus on the section or field it is named for. Family information, whose
+   section has no name of its own
+   ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)), and a
+   Member, whose name stands only at the top of their page
+   ([#4303](https://github.com/epiphany40223/parishkit/issues/4303)), open at
+   the page's heading instead, as Next opens them. Where
    the name's longest word does not fit beside it, as with larger text on a
    phone, Edit goes under the name, still at the row's end, so a word breaks
    only where it is wider than the card
