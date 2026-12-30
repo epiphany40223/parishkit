@@ -876,8 +876,8 @@ def test_downloads_carry_the_rows(response_service, google, settings):
         )
         lines = body.decode("utf-8-sig").splitlines()
         assert lines[0] == (
-            "Family,Family DUID,Member,Member DUID,Ministry,Status,Role,"
-            "End date in ParishSoft,Answered"
+            "Family,ParishSoft status,Family DUID,Member,Member DUID,Ministry,"
+            "Status,Role,End date in ParishSoft,Answered"
         )
         assert f",{duid},".encode() in body
         assert b",3,Choir,To renew,Chairperson,2099-12-31," in body

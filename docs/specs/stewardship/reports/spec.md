@@ -5622,13 +5622,15 @@ mode the page reads the current rehearsal's answers under the shared notice.
 sort, as CSV, XLSX (with a Report information sheet naming the parish,
 campaign, download time and zone, the filters and the count) or PDF (the
 shared page frame), with the table's columns
-([downloaded files](../ui-conventions/spec.md#downloaded-files)). The sheet and
+([downloaded files](../ui-conventions/spec.md#downloaded-files)) and, after Family,
+**ParishSoft status**: the name's
+[badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
+([#4315](https://github.com/epiphany40223/parishkit/issues/4315)). The sheet and
 the PDF's header also say "ParishSoft data as of", the page's own time, which
 is the [start of that refresh](../operations/spec.md#parishsoft-data-age-and-connection)
 as on Home: a row
 typed into ParishSoft since then is still To renew in the file
-([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The
-Family cell of a Family the data no longer has says "Not in ParishSoft". A
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). A
 download is rendered in memory on the web connection under the interactive
 read guard, as [Limitations](#limitations)' is.
 
