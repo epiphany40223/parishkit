@@ -2686,7 +2686,9 @@ export below it. Its parts:
    badge and Home count both, as each needs a person, so the page opens on
    the number they show (the Administrator, 2026-10-31,
    [#2331](https://github.com/epiphany40223/parishkit/issues/2331)). Each
-   stage keeps its own choice after it.
+   stage keeps its own choice after it. Spaces at the ends of a search don't
+   count, on the page, in its exports and in the
+   [review wizard](#review-wizard) (`web/contracts.filters`).
 2. The selection bar and table. Columns: the stream's identity columns in
    the shared [column order](../ui-conventions/spec.md#table-column-order),
    each name with its DUID under it; the values (Baseline where a stream
@@ -2711,6 +2713,18 @@ export below it. Its parts:
   height, and the selection bar stays drawn, so nothing moves when
   rows arrive ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
   An in-place answer that empties the list announces the row's words.
+- While a search or another filter besides the Stage is set, the row blames the
+  filters, never the Stage alone
+  ([#4378](https://github.com/epiphany40223/parishkit/issues/4378)): "Nothing
+  matches these filters at this stage. Choose another Stage above, search for
+  one name only, such as the surname, or choose Clear filters.", or without a
+  search "Choose another Stage above, or choose Clear filters to see the usual
+  list." At To review and Conflict it says "at these stages". At Every stage it
+  names no stage: "Nothing matches these filters. Search for one name only, such
+  as the surname, or choose Clear filters.", or "Choose Clear filters to see the
+  usual list." Otherwise it says "Nothing is at this stage. Choose
+  another Stage above to see more.", or at Every stage "Nothing to review yet."
+  Each stream counts its own filters.
 - While the file would hold nothing, Export XLSX, CSV and PDF are
   unavailable, focusable and described by the line "Nothing to export yet."
   right under them

@@ -20,10 +20,12 @@ Administrator has designated to see individual Family pledges.
 2. Choose the Family's name. Its Timeline shows whether it submitted, its code
    and Open form.
 
-- **Two with one name:** ask the caller for the street, and compare it with
-  **Contact details** on [Campaign Family directory](page:family_directory).
+- **Two with one name:** ask the caller for the street, and compare it with the
+  one beside each name. The Family's Timeline shows it too.
 - **Not listed:** check in ParishSoft that the Family is active, registered and
-  in a group the campaign uses.
+  in a group the campaign uses. A Family registered today appears after the next
+  refresh. A Member who died or is inactive isn't searched: use another Member's
+  name.
 
 ## Check who is calling {#caller}
 

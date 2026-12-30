@@ -19,7 +19,10 @@ from django.utils.html import format_html
 
 from parishkit.stewardship.accounts.actor_names import FORMER, address_actors
 from parishkit.stewardship.accounts.policy import Capability, allows
-from parishkit.stewardship.accounts.templatetags.stewardship import source_status
+from parishkit.stewardship.accounts.templatetags.stewardship import (
+    applied_filters,
+    source_status,
+)
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
@@ -455,6 +458,7 @@ def worklist_page(
             for name, value in query.form_values().items()
             if name not in {"status", "history", *RETIRED_DATES}
         },
+        filtered=bool(applied_filters(query, "stage,status,history")),
         filters_template="stewardship/census-worklist-filters.html",
         editor_template="stewardship/census-worklist-value.html",
         add_template="stewardship/census-worklist-add.html",

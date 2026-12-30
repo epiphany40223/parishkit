@@ -207,6 +207,10 @@ p.notice { max-width: none; }
 .table :is(td, th).numeric { text-align: end; font-variant-numeric: tabular-nums; }
 .table :is(td, tbody th, tfoot th).numeric { white-space: nowrap; }
 .table .stack-line { display: block; }
+/* The street under a Family's name (#4378), muted as a review table's DUID line
+   is (stewardship-parts.css), and on the Timeline's heading line; a long one wraps. */
+.directory-table .cell-detail { color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; }
+.family-street { overflow-wrap: break-word; }
 :is(.financial-table, .directory-table) thead th { white-space: normal; }
 .table thead .toggletip { margin-inline-start: var(--s1); }
 .table small { color: var(--text-muted); font-size: var(--text-sm); }

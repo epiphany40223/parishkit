@@ -23,6 +23,7 @@ from django.utils.text import Truncator
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
+from parishkit.stewardship.accounts.templatetags.stewardship import applied_filters
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
     Action,
@@ -425,6 +426,7 @@ def worklist_page(
             for key, value in query.form_values().items()
             if key not in {"stage", *RETIRED_DATES}
         },
+        filtered=bool(applied_filters(query.information, "disposition")),
         filters_template="stewardship/information-worklist-filters.html",
         export_template="stewardship/information-worklist-export.html",
         address=page_address(

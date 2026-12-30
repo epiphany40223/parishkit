@@ -491,9 +491,9 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
     assert (
         '<th scope="row"><a href="'
         f'{reverse("admin:timeline", args=[UUID(int=81)])}">'
-        "Example, Anna and John</a></th>"
+        '<span translate="no">Example, Anna and John</span></a></th>'
     ) in html
-    assert '<th scope="row">Codeless</th>' in html
+    assert '<th scope="row"><span translate="no">Codeless</span></th>' in html
     assert html.count("Example, Anna and John") == 3
     # The Open form explanation is page help, not a banner above the table
     # (#2143): the family-directory topic (#3196).
@@ -554,6 +554,39 @@ def test_the_directory_says_once_why_open_form_is_unavailable():
     assert "data-open-form " not in html and "/open-form/" not in html
     # A reader who may not open forms is told nothing of it.
     assert "campaign starts on" not in without and "open-form" not in without
+
+
+def test_the_street_sits_under_the_name():
+    """Two Families of one name are told apart beside their codes (#4378), also one
+    without a campaign record; a Family without a street has no line."""
+    from uuid import UUID
+
+    family = {"family_name": "O'Brien", "display_name": "O'Brien, John and Mary"}
+    rows = [
+        family | {"family_duid": 1, "family_id": UUID(int=1), "street": "9 <Elm> St"},
+        family | {"family_duid": 2, "family_id": None, "street": "4 Oak Lane"},
+        family | {"family_duid": 3, "family_id": UUID(int=3), "street": ""},
+    ]
+    html = render_to_string(
+        "stewardship/directory.html",
+        {
+            "metadata": {"source_generation": 1},
+            "total": 3,
+            "table": _table(rows),
+            "query": DirectoryQuery(),
+            "request": STAFF,
+        },
+    )
+    cells = [cell.split("</th>")[0] for cell in html.split('<th scope="row">')[1:]]
+    assert len(cells) == 3
+    for cell, street in zip(cells, ("9 &lt;Elm&gt; St", "4 Oak Lane"), strict=False):
+        assert '<span translate="no">O&#x27;Brien, John and Mary</span>' in cell
+        assert cell.endswith(
+            '<span class="stack-line cell-detail family-street">'
+            '<span class="visually-hidden">Street </span>'
+            f'<span translate="no">{street}</span></span>'
+        )
+    assert "family-street" not in cells[2]
 
 
 def test_a_reader_without_codes_sees_no_code_open_form_filter_or_download():

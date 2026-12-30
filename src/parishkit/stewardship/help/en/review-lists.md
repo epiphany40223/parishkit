@@ -33,6 +33,8 @@ Every review list works this way, such as
 2. Set the other filters, if you need them.
 3. Choose **Apply filters**. **Clear filters** brings back the usual list.
 
+If a search finds nothing, try one name only, such as the surname.
+
 ## Decide one item {#decide}
 
 1. Choose a button in the row of the list, such as

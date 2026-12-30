@@ -38,13 +38,16 @@ EMPTY_PAGES = {
     ),
     "/information-none": ("Nothing to review yet. Items are listed here as",),
     "/information-none-stage": ("Nothing is at this stage. Choose another Stage",),
+    "/information-none-searched": (
+        "Nothing matches these filters. Search for one name only, such as the",
+    ),
     "/followup-item-new": ("No follow-up edits yet. " + HISTORY_SAVE,),
     "/followup-item-past-end": (
         "No follow-up edits on this page of the history. Use Newer history",
     ),
     "/limitations-report-none": ("Nothing to review yet. Items are listed here as",),
     "/limitations-report-none-searched": (
-        "Nothing is at this stage. Choose another Stage",
+        "Nothing matches these filters at this stage. Choose another Stage above,",
     ),
     "/source-form-none": ("Every campaign Family can open the form,",),
 }
