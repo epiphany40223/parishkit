@@ -3,7 +3,7 @@ title: Campaign settings
 audience: staff
 group: page
 summary: Choose what the Family form asks and when the campaign runs.
-pages: [campaign_settings, campaign_create#create, campaign_setup_upload#from-file, content_history, content_history_revision]
+pages: [campaign_settings, campaign_create#create, campaign_setup_upload#from-file, content_history#history, content_history_revision#history]
 roles: [administrator]
 phase: before
 ---
@@ -200,7 +200,25 @@ Ministry memberships end each year,
   Initial invitation has a schedule, this opens
   [Try this email as real Families](help:pages-and-emails#chosen).
 - **See Content history**: read-only samples of the campaign's pages and
-  emails.
+  emails, now and before.
+
+## Find what a page or email said before {#history}
+
+1. On Campaign settings, choose **See Content history**.
+2. Choose the page or email. A text you deleted is under **Removed pages and
+   emails**.
+3. **Versions** lists every saved version, the newest first, with who saved
+   it. Choose one to see it with a made-up Family's details.
+
+An email you changed on its schedule, under Dates and mail schedules, was saved
+as a new email. Look for its old words under the other email of that type in the
+list.
+
+Nothing here changes a text. To use old words again, open **Saved text, to
+copy** under the version, copy its **HTML source**, and paste it over the HTML
+source in the text's editor on [Pages and emails](help:pages-and-emails#edit).
+Copy an email's subject too. Don't copy an email's words from the sample above
+it: every Family would then get the made-up name.
 
 ## Related {#related}
 

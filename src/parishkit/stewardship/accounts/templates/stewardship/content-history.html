@@ -1,19 +1,33 @@
-{% extends 'stewardship/admin-page.html' %}{% load i18n static %}
-{% block title %}{% if selected %}{% translate "Earlier version" %}{% else %}{% translate "Content history" %}{% endif %}{% endblock %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block title %}{% if selected %}{% translate "Saved versions" %}{% else %}{% translate "Content history" %}{% endif %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}">{% endblock %}
-{% block heading %}{% if selected %}{% translate "Earlier version" %}{% else %}{% translate "Content history" %}{% endif %}{% endblock %}
+{% block heading %}{% if selected %}{% translate "Saved versions" %}{% else %}{% translate "Content history" %}{% endif %}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }} — {{ campaign.state|capfirst }}{% endblock %}
 {% block content %}{% comment %}
-Content history and Earlier version (content_history). A converted page
+Content history and Saved versions (content_history). A converted page
 (#2773, A5c part 3 of #2420): the family look on admin-page.html, which
 draws the heading and the campaign's name and state on its data line. The
 read-only sample notice is a family warning notice, as every sample
-notice is (#2999); the list and the retained sample are family panels,
+notice is (#2999); the lists and the retained sample are family panels,
 laid out by stewardship-content.css, and the sample (content-sample.html)
 keeps its markup, drawn in the light scheme by stewardship-parts.css as
 the email is read.
+
+Content history lists each text, with its last change and how many earlier
+versions it has, then the texts the campaign no longer has. Saved versions
+(#4402) is one text: its versions, newest first, beside the chosen one's
+sample. Nothing here changes a text. The sample's Family values are made up,
+so an earlier version also has its saved text, with its placeholders, folded
+under the sample: that is what the editor's HTML source takes.
 {% endcomment %}<div class="content-page page-stack">
-<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Read-only fictional sample — not a live Family or an email delivery. This campaign's retained configuration supplies its content, Parish name and logo." %}</p></div></div>
-<section class="panel" aria-labelledby="content-history-entries"><div class="panel-header"><h2 id="content-history-entries">{% translate "Pages and email templates" %}</h2></div><div class="panel-body"><ul class="content-items">{% for entry in entries %}<li><a href="{% url 'admin:content_history_revision' entry.id %}">{{ entry.label }}{% if entry.subject %} — {{ entry.subject }}{% endif %}</a></li>{% empty %}<li>{% translate "No content was configured. This campaign's saved settings hold no pages or email templates, so there is nothing to open here." %}</li>{% endfor %}</ul></div></section>
-{% if selected %}<section class="panel" aria-labelledby="content-history-sample"><div class="panel-header"><h2 id="content-history-sample">{% translate "Retained sample" %}</h2></div><div class="panel-body">{% include 'stewardship/content-sample.html' %}</div></section>{% endif %}
-</div>{% endblock %}
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Read-only sample with a made-up Family. Nothing here is sent, and nothing here changes a text." %}</p></div></div>
+{% if selected %}<div class="content-versions">
+<section class="panel" aria-labelledby="content-history-versions"><div class="panel-header"><h2 id="content-history-versions">{% translate "Versions" %}</h2></div><div class="panel-body"><ol class="content-version-list">{% for item in chosen.listed %}<li><a href="{% url 'admin:content_history_revision' item.version.id %}"{% if item.version.id == selected.id %} aria-current="page"{% endif %}><time datetime="{{ item.version.applied_at|instant }}" data-local-instant>{{ item.version.applied_at|instant }}</time></a>{% if item.current %}<span class="content-version-now">{% translate "Newest version" %}</span>{% endif %}{% if item.actor %}<span class="help">{% actor_link item.actor as who %}{% blocktranslate trimmed %}by {{ who }}{% endblocktranslate %}</span>{% elif item.version.by_operator %}<span class="help">{% translate "by the server operator" %}</span>{% endif %}</li>{% endfor %}</ol>{% if chosen.more %}<p class="help">{% blocktranslate count more=chosen.more trimmed %}{{ more }} older version is not listed.{% plural %}{{ more }} older versions are not listed.{% endblocktranslate %}</p>{% elif not chosen.entry.earlier %}<p class="help">{% translate "No earlier version." %}</p>{% endif %}</div></section>
+<section class="panel" aria-labelledby="content-history-sample"><div class="panel-header"><h2 id="content-history-sample">{{ chosen.entry.label }}{% if chosen.entry.subject %} — {{ chosen.entry.subject }}{% endif %}</h2></div><div class="panel-body">
+<p>{% if chosen.current %}<strong>{% translate "Newest version." %}</strong>{% elif chosen.version.replaced_at %}<strong>{% translate "Earlier version." %}</strong> {% translate "A newer one was saved on" %} <time datetime="{{ chosen.version.replaced_at|instant }}" data-local-instant>{{ chosen.version.replaced_at|instant }}</time>.{% else %}<strong>{% translate "Removed from the campaign." %}</strong> {% translate "This was its last version." %}{% endif %}{% if chosen.change_url %} {% if chosen.current %}{% translate "To change this text, go to" %} <a href="{{ chosen.change_url }}">{% translate "Pages and emails" %}</a>.{% elif chosen.entry.removed %}{% translate "To use these words again, copy the saved text below into the HTML source of a page or email on" %} <a href="{{ chosen.change_url }}">{% translate "Pages and emails" %}</a>.{% else %}{% translate "To use these words again, copy the saved text below into this text's HTML source on" %} <a href="{{ chosen.change_url }}">{% translate "Pages and emails" %}</a>.{% endif %}{% endif %}</p>
+{% if sample or chosen.current %}{% include 'stewardship/content-sample.html' %}{% else %}<p>{% translate "This version can't be shown as a sample any more, because it uses something that no longer exists. Its saved text is below." %}</p>{% endif %}
+{% if not chosen.current %}<details class="disclosure content-saved"><summary>{% translate "Saved text, to copy" %}</summary><p class="help">{% translate "Words in double braces are placeholders: the real value is filled in when a Family sees the text. The sample above shows made-up values instead." %}</p>{% if selected.values.kind == "page" %}<p class="help">{% translate "Parts of the form, such as a question, are drawn as they are today. Take out one that no longer exists before saving." %}</p>{% endif %}{% if selected.values.subject %}<h3>{% translate "Email subject" %}</h3><pre>{{ selected.values.subject }}</pre>{% endif %}<h3>{% translate "HTML source" %}</h3><pre>{{ selected.values.html }}</pre>{% if selected.values.kind == "email" %}<h3>{% translate "Plain-text version" %}</h3><pre>{{ selected.values.text }}</pre>{% endif %}</details>{% endif %}
+</div></section></div>
+{% else %}<section class="panel" aria-labelledby="content-history-entries"><div class="panel-header"><h2 id="content-history-entries">{% translate "Pages and email templates" %}</h2></div><div class="panel-body"><ul class="content-items">{% for entry in entries %}{% include 'stewardship/content-history-entry.html' %}{% empty %}<li>{% translate "No content was configured. This campaign's saved settings hold no pages or email templates, so there is nothing to open here." %}</li>{% endfor %}</ul></div></section>
+{% if removed %}<section class="panel" aria-labelledby="content-history-removed"><div class="panel-header"><h2 id="content-history-removed">{% translate "Removed pages and emails" %}</h2></div><div class="panel-body"><p class="help">{% translate "No longer in the campaign. Their words can still be read and copied." %}</p><ul class="content-items">{% for entry in removed %}{% include 'stewardship/content-history-entry.html' %}{% endfor %}</ul></div></section>{% endif %}
+{% endif %}</div>{% endblock %}

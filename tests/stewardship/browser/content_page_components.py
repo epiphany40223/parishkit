@@ -3,10 +3,12 @@
 Rendered from the real templates, so the converted-page checks
 (``test_content_pages.py``) need no database:
 
-- ``HISTORY``: Content history with three entries and none opened;
-  ``HISTORY_EMPTY`` a campaign whose saved settings hold no content; and
-  ``HISTORY_EMAIL`` an earlier email opened, its sample with a subject, a
-  button and a long plain-text line, which must wrap at 320 px.
+- ``HISTORY``: Content history with three entries, one of them changed twice,
+  and a removed one; ``HISTORY_EMPTY`` a campaign whose saved settings hold no
+  content; ``HISTORY_EMAIL`` Saved versions (#4402) with an earlier email
+  opened, its sample with a subject, a button and a long plain-text line,
+  which must wrap at 320 px; ``HISTORY_CURRENT`` a page that never changed;
+  and ``HISTORY_GONE`` a removed email whose sample can't be drawn.
 - ``EDITOR_DEFAULT``: the editor with the default text filled in over a
   saved text (Reset to the default text, and its information notice).
 - ``EDITOR_STALE``: a saved email whose text is cleaned whenever it is sent
@@ -24,11 +26,13 @@ Rendered from the real templates, so the converted-page checks
   Family links are made.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTestForm
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.help import rendering
@@ -39,6 +43,8 @@ from .family_test_components import family_tests_page
 HISTORY = "/content-history-list"
 HISTORY_EMPTY = "/content-history-empty"
 HISTORY_EMAIL = "/content-history-email"
+HISTORY_CURRENT = "/content-history-current"
+HISTORY_GONE = "/content-history-gone"
 EDITOR_DEFAULT = "/content-editor-default"
 EDITOR_STALE = "/content-editor-stale"
 EDITOR_BLOCKED = "/content-editor-blocked"
@@ -51,8 +57,34 @@ LONG_LINE = "https://example.org/" + "stewardship-" * 12 + "end"
 SAVED = "<p>Please respond by Friday.</p>"
 
 
-def _history(context, admin, *, entries, sample=None):
-    """Content history for an archived campaign, ``sample`` opened if given."""
+def version(day, *, by="Example, Ann", replaced=None, operator=False):
+    """One applied version for a page's list; ``by`` None names nobody."""
+    return {
+        "version": SimpleNamespace(
+            id=uuid4(),
+            applied_at=datetime(2054, 9, day, 14, 5, tzinfo=UTC),
+            replaced_at=replaced and datetime(2054, 9, replaced, 9, 30, tzinfo=UTC),
+            by_operator=operator,
+        ),
+        "current": False,
+        "actor": by and Actor(by),
+    }
+
+
+def chosen(entry, listed, at=0, *, current=False, more=0):
+    """What the page says around the version at ``at`` of ``listed``."""
+    return {
+        "entry": entry,
+        "version": listed[at]["version"],
+        "current": current,
+        "listed": listed,
+        "more": more,
+        "change_url": "/content-catalog",
+    }
+
+
+def history(context, admin, *, entries=(), removed=(), shown=None, **values):
+    """Content history for an archived campaign, or the version ``shown``."""
     return render_to_string(
         "stewardship/content-history.html",
         context
@@ -64,9 +96,12 @@ def _history(context, admin, *, entries, sample=None):
                 "active_configuration": {"name": "Prior campaign"},
             },
             "entries": entries,
-            "selected": sample is not None,
-            "sample": sample,
-        },
+            "removed": removed,
+            "selected": shown
+            and {"id": shown["version"].id, "values": values.pop("values", {})},
+            "chosen": shown,
+        }
+        | values,
     )
 
 
@@ -106,11 +141,38 @@ def _editor(context, admin, slot="reminder", **values):
 
 def components(context, admin):
     """Every page above, keyed by the path it is fetched at."""
+    applied = datetime(2054, 9, 20, 14, 5, tzinfo=UTC)
+    welcome = {"id": uuid4(), "label": "Family welcome", "subject": None}
     entries = [
-        {"id": uuid4(), "label": "Family welcome", "subject": None},
-        {"id": uuid4(), "label": "Initial invitation", "subject": "Please respond"},
+        welcome,
+        {
+            "id": uuid4(),
+            "label": "Initial invitation",
+            "subject": "Please respond",
+            "earlier": 2,
+            "applied_at": applied,
+        },
         {"id": uuid4(), "label": "Confirmation email", "subject": "Thank you"},
     ]
+    gone = {
+        "id": uuid4(),
+        "label": "Reminder",
+        "subject": "Last call",
+        "removed": True,
+        "applied_at": applied,
+    }
+    versions = [
+        version(20) | {"current": True},
+        version(12, by="ben@example.org", replaced=20),
+        version(3, by=None, replaced=12, operator=True),
+    ]
+    saved = {
+        "kind": "email",
+        "subject": "Please respond",
+        "html": "<p>Hello {{ family_name }}. Please respond by Friday.</p>"
+        '<p><strong><a href="{{ family_url }}">Open the form</a></strong></p>',
+        "text": f"Hello {{{{ family_name }}}}.\n\n{LONG_LINE}",
+    }
     email = {
         "subject": "Please respond",
         # With a button, its words partly a marked sample value (#3357).
@@ -133,9 +195,24 @@ def components(context, admin):
         "sent": {"count": 2, "key": "sent", "revision": "sent"},
     }
     pages = {
-        HISTORY: _history(context, admin, entries=entries),
-        HISTORY_EMPTY: _history(context, admin, entries=[]),
-        HISTORY_EMAIL: _history(context, admin, entries=entries, sample=email),
+        HISTORY: history(context, admin, entries=entries, removed=[gone]),
+        HISTORY_EMPTY: history(context, admin),
+        HISTORY_EMAIL: history(
+            context,
+            admin,
+            shown=chosen(entries[1], versions, 1),
+            sample=email,
+            values=saved,
+        ),
+        HISTORY_CURRENT: history(
+            context,
+            admin,
+            shown=chosen(welcome, [version(3) | {"current": True}], current=True),
+            sample={"html": "<p>Hello</p>", "text": "Hello", "subject": None},
+        ),
+        HISTORY_GONE: history(
+            context, admin, shown=chosen(gone, versions[1:2]), values=saved
+        ),
         EDITOR_DEFAULT: _editor(context, admin, started_from_default=True),
         EDITOR_STALE: _editor(
             context,

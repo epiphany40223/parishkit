@@ -203,11 +203,12 @@ def test_unused_emails_are_deleted_and_history_read_through_post(
 
     code, history, _ = run("get", "content_history", secret=secret)
     assert code == 0, history
-    # The sent email's revision is retained; one never sent is not.
-    [link] = [
+    # The sent email's revision, then the deleted one's under the removed (#4402).
+    link, removed = (
         item for item in history["links"] if item["page"] == "content_history_revision"
-    ]
+    )
     assert link["args"]["revision_id"] == sent["id"]
+    assert removed["args"]["revision_id"] == spare["id"]
     code, revision, _ = run(
         "get",
         "content_history_revision",

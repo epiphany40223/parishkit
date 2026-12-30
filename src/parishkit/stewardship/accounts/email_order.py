@@ -81,14 +81,16 @@ def schedulable(records):
     ]
 
 
-def creation_order(version, campaign_id, records):
+def creation_order(version, campaign_id, records, places=None):
     """``records`` (the campaign's content) with its emails in writing order.
 
     ``version`` is the applied configuration the records come from. A
     record with no place (a page, or content a change adds before it is
-    applied) comes after every email that has one, by ID.
+    applied) comes after every email that has one, by ID. ``places`` are
+    ``first_written``'s, from a caller that has read them.
     """
-    places = first_written(version.pk, campaign_id)
+    if places is None:
+        places = first_written(version.pk, campaign_id)
     return sorted(records, key=lambda row: places.get(row["id"], (LAST, row["id"])))
 
 

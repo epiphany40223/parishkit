@@ -234,6 +234,11 @@ def test_an_own_page_in_the_form_its_history_and_its_end(
     with web_login():
         form = revisit(harness)
     assert "own_pages" not in form and "own_1" not in form["content"]
+    # Its words can still be read, under its last title (#4402).
+    with web_login():
+        history = retained_content(auth_service, harness.campaign.pk)
+    (gone,) = (row for row in history["removed"] if row["slot"] == "own_1")
+    assert gone["label"] == "Our building"
     values = dict(harness.campaign.active_configuration.values)
     digest = definition_digest(values)
     assert values.pop(KEY) == design(last=1)
