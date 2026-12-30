@@ -4817,7 +4817,8 @@ label never shows another page's figure with a smaller value
 the annual total and the number of Families that cannot
 contribute financially (such a Family's frequency reads "Cannot contribute"),
 then two [chart engine](#chart-engine) bar charts, "Pledges by frequency"
-(each frequency and No frequency) and "Share methods chosen" (each offered
+(each frequency and No frequency; a Family that cannot contribute is only in
+its own tile, as the help says) and "Share methods chosen" (each offered
 method in its configured order, even one nobody chose, retired methods
 together as Unavailable share method, then No share method chosen), so a
 filter changes an offered method's bar length, never whether it shows. Each

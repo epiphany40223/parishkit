@@ -33,6 +33,10 @@ filters**. Each date is a whole day in your computer's time zone, from
 midnight to midnight. The summary and its charts count only the matching
 Families.
 
+Pledges by frequency leaves out the Families that cannot contribute, so its
+bars can add up to fewer Families than the summary counts. The figure Cannot
+contribute financially counts the ones left out.
+
 ## Read a row {#row}
 
 - **Family DUID**: in a column of its own, to copy.

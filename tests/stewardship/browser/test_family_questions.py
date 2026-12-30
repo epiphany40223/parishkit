@@ -34,6 +34,7 @@ both_sizes = pytest.mark.parametrize(
 WAYS = [{"id": 1, "words": "By car"}, {"id": 4, "words": "On foot"}]
 HOW, ASK, VISIT = "How do you come to Mass?", "What should we ask?", "I want a visit"
 CHOOSE, WRITE = MISSING["choice"], MISSING["text"]
+FULL = "Characters left: 0. Anything longer isn't kept."
 # The slot of each page that takes questions, its key, its title, the part of its own
 # that stands before a question, and whether Review has a section for it anyway.
 PAGES = [
@@ -306,13 +307,39 @@ def test_a_text_says_how_much_is_left_and_takes_no_more(page, component_origin):
     text.press("End")
     page.keyboard.type("yz")
     expect(text).to_have_value("x" * (TEXT_LIMIT - 1) + "y")
-    expect(left).to_have_text("Characters left: 0")
-    expect(text).to_have_accessible_description("Characters left: 0")
+    expect(left).to_have_text(FULL)
+    # Heard once: the copy that keeps the room is for the eye only.
+    expect(text).to_have_accessible_description(FULL)
+    text.press("Backspace")
+    expect(left).to_have_text("Characters left: 1")
     text.fill("")
     page.get_by_role("button", name="Next", exact=True).click()
     # The message takes the place of the count.
     expect(page.locator("#question-3-inline-error")).to_have_text(WRITE)
     expect(left).to_have_css("visibility", "hidden")
+    assert not errors
+
+
+@every_engine
+@pytest.mark.parametrize("size", ["100%", "200%"])
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_a_text_cut_at_the_limit_says_so_and_nothing_moves(
+    page, component_origin, width, size
+):
+    """A longer text put in at once, as a paste does (#4320)."""
+    page.set_viewport_size({"width": width, "height": 844})
+    # An optional question has no message of its own to keep the room for it.
+    errors = opened(page, component_origin, asking(written(3), choice(2, choices=WAYS)))
+    page.evaluate("(size) => { document.documentElement.style.fontSize = size; }", size)
+    text, left = page.get_by_label(ASK), page.locator("#question-3-left")
+    before = places(page)
+    text.focus()
+    page.keyboard.insert_text("word " * 166)
+    expect(text).to_have_value(("word " * 166)[:TEXT_LIMIT])
+    expect(left).to_have_text(FULL)
+    expect(left).to_be_visible()
+    assert places(page) == before
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors
 
 
@@ -547,7 +574,7 @@ def test_emoji_and_line_breaks_fill_a_text_to_its_limit(page, component_origin):
     page.keyboard.insert_text("\U0001f64f")
     assert text.input_value() == full
     page.keyboard.insert_text("!")
-    expect(left).to_have_text("Characters left: 0")
+    expect(left).to_have_text(FULL)
     pledge(page)
     assert review(page)
     submit(page)
