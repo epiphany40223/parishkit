@@ -7581,7 +7581,10 @@ change too. The line changed is brought into view below the toolbar, which stays
 and so is the caret's as the arrow keys move it
 ([UI-A-005](../../ui-conventions/spec.md#accessibility)). The stored HTML
 is not rewritten until the text changes, and undoing every change, or typing
-it back, restores it exactly, so the change gate closes again.
+it back, restores it exactly, so the change gate closes again. Deleting an
+empty paragraph of the stored text is a change too, since Families see its gap
+([#4400](https://github.com/epiphany40223/parishkit/issues/4400)); the source
+then holds none.
 
 **Placeholder** lists what this text may use, grouped, each in plain words with
 an example, and inserts it at the caret. It leaves out any name that would

@@ -18,7 +18,7 @@ from parishkit.stewardship.accounts.content_defaults import EMAILS, PAGES
 from parishkit.stewardship.web.content import sanitize_html
 
 from .editor_tool_helpers import BUTTON, EMAIL, PATH, editor_html, open_editor
-from .waits import has_attribute, hidden, visible
+from .waits import available, greyed, has_attribute, has_count, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -114,6 +114,61 @@ def test_every_text_comes_back_byte_for_byte(page, component_origin):
         editor.press("Undo")
         assert editor.source() == html
         assert editor.failures == []
+
+
+@pytest.mark.parametrize("empty", ["<p></p>", "<p><br></p>", "<p>&nbsp;</p>"])
+def test_a_deleted_empty_line_is_a_change(page, component_origin, empty):
+    """Families see the gap of the stored text, so Preview changes opens once it
+    is deleted (#4400). Opened, typed in or undone, the text is as it was."""
+    html = f"<p>One</p>{empty}{empty}<h2>Two</h2>"
+    editor = open_editor(page, component_origin, html)
+    preview = page.get_by_role("button", name="Preview changes")
+    assert editor.source() == html
+    greyed(preview)
+    editor.caret("One")
+    page.keyboard.press("Delete")
+    has_count(editor.pane.locator("> *"), 3)
+    assert editor.stored() == "<p>One</p><h2>Two</h2>"
+    available(preview)
+    editor.press("Undo")
+    has_count(editor.pane.locator("> *"), 4)
+    assert editor.source() == html
+    greyed(preview)
+    editor.caret("One")
+    editor.type("x")
+    available(preview)
+    page.keyboard.press("Backspace")
+    assert editor.source() == html
+    greyed(preview)
+    # A new empty line is still none of the text's.
+    editor.caret("One")
+    page.keyboard.press("Enter")
+    has_count(editor.pane.locator("> *"), 5)
+    assert editor.source() == html
+    page.keyboard.press("Backspace")
+    assert editor.source() == html
+    greyed(preview)
+    assert editor.failures == []
+
+
+@pytest.mark.parametrize("keys", [("Delete", "Enter"), ("Enter", "Delete")])
+def test_a_new_empty_line_elsewhere_hides_no_deleted_one(page, component_origin, keys):
+    """One deleted above the heading and one added at the end, in either order,
+    is still a change (#4400), as many as there are."""
+    html = "<p>One</p><p></p><h2>Two</h2><p>End</p>"
+    editor = open_editor(page, component_origin, html)
+    preview = page.get_by_role("button", name="Preview changes")
+    for key in keys:
+        editor.caret("One" if key == "Delete" else "End")
+        page.keyboard.press(key)
+    has_count(editor.pane.locator("> *"), 4)
+    assert editor.stored() == "<p>One</p><h2>Two</h2><p>End</p>"
+    available(preview)
+    editor.press("Undo")
+    editor.press("Undo")
+    assert editor.source() == html
+    greyed(preview)
+    assert editor.failures == []
 
 
 @pytest.mark.parametrize(("name", "tag"), [("Bold", "strong"), ("Italic", "em")])
