@@ -212,8 +212,17 @@ question, edit them after you save.
 While a question is on a page, that page stays in the form: it can't be deleted, and
 Campaign settings doesn't let you switch off what asks for it.
 
-The questions lock when the campaign is scheduled or goes live. Going live deletes the
-answers given in Testing.
+The questions lock when the campaign is scheduled or goes live. If you find a mistake
+after that, add a sentence that corrects it to the text of its page, which you can
+still edit.
+
+Until the campaign starts, you can also correct the question itself: choose **Cancel
+go-live** on [Production activation](page:production_progress), correct it, then go
+live again, with a new test email.
+[A scheduled campaign](help:production-activation#scheduled) says what cancelling
+does.
+
+Going live deletes the answers given in Testing.
 [Next year's starting file](help:finish-the-campaign#starting-file) has the questions,
 without any answers.
 

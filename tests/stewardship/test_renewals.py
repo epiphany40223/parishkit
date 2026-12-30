@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Capability, Principal, allows
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.reports import renewals
+from parishkit.stewardship.reports import renewal_views, renewals
 from parishkit.stewardship.reports.renewals import (
     CAME_BACK,
     EVERY_STATUS,
@@ -1265,6 +1265,7 @@ def test_csv_has_the_page_columns_and_local_times():
     assert lines[0] == list(renewals.HEADINGS)
     assert lines[1] == [
         "Smith, Ann and Bob",
+        "",
         "7",
         "Smith, Ann",
         "11",
@@ -1274,15 +1275,45 @@ def test_csv_has_the_page_columns_and_local_times():
         "2027-01-31",
         "2026-11-02 09:30:00-06:00",
     ]
-    assert lines[2][7] == "Not in ParishSoft"
+    assert lines[2][8] == "Not in ParishSoft"
+
+
+def test_the_files_say_which_families_have_left(monkeypatch):
+    """ParishSoft status, right after the name, holds the page's badge (#4315),
+    and the name of a Family that ParishSoft no longer has is blank."""
+    rows = [
+        row(),
+        row(family_name="Jones, Al", family_duid=8),
+        row(family_name=None, family_duid=9, status=MEMBER_GONE),
+    ]
+    read = []
+
+    def left(campaign_id, rows):
+        """A ``link_families`` stand-in: Family 8 has left the campaign."""
+        read.append((campaign_id, len(rows)))
+        for each in rows:
+            each["family_active"] = each["family_duid"] != 8
+
+    monkeypatch.setattr(renewal_views, "link_families", left)
+    body = renewal_views.export_body(5, rows, RenewalQuery(), [], "csv", ZONE)
+    lines = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+    assert read == [(5, 3)]
+    assert [line[:3] for line in lines] == [
+        ["Family", "ParishSoft status", "Family DUID"],
+        ["Smith, Ann and Bob", "", "7"],
+        ["Jones, Al", "No longer in this campaign", "8"],
+        ["", "Not in ParishSoft", "9"],
+    ]
 
 
 def test_columns_put_status_right_after_ministry():
     """Status follows Ministry, ahead of Role and the dates, so it stays in
     view at 1366 px (#3361, Administrator 2026-12-20); each name is right
-    before its DUID (Admin table column order). The files share the order."""
+    before its DUID (Admin table column order). The files share the order, with
+    ParishSoft status right after the Family's name (#4315)."""
     assert renewals.HEADINGS == (
         "Family",
+        "ParishSoft status",
         "Family DUID",
         "Member",
         "Member DUID",
@@ -1297,12 +1328,14 @@ def test_columns_put_status_right_after_ministry():
 
 def test_page_headings_and_cells_follow_the_file_columns():
     """The page's headings, and a row's cells, are in ``HEADINGS`` order
-    (ui-conventions "Downloaded files": the files match the page)."""
+    (ui-conventions "Downloaded files": the files match the page), but for
+    ParishSoft status, which the page draws as the name's badge."""
+    files = [name for name in renewals.HEADINGS if name != "ParishSoft status"]
     html = page([row()])
     head, body = html.split("</thead>", 1)
     headings = cell_texts(head.split("<thead>", 1)[1])
-    assert len(headings) == len(renewals.HEADINGS)
-    for shown, heading in zip(headings, renewals.HEADINGS, strict=True):
+    assert len(headings) == len(files)
+    for shown, heading in zip(headings, files, strict=True):
         assert shown.startswith(heading)
     assert cell_texts(body.split("</tr>", 1)[0])[:8] == [
         "Smith, Ann and Bob",

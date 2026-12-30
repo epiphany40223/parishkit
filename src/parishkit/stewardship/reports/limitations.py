@@ -33,17 +33,14 @@ from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage, cannot_participate_placement
 from parishkit.stewardship.source.household import entity_order, member_types
 from parishkit.stewardship.source.snapshot_names import name_rows
-from parishkit.stewardship.source.source_status import (
-    STATUS_HEADING,
-    family_status,
-    source_status_label,
-)
+from parishkit.stewardship.source.source_status import STATUS_HEADING
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import csv_cell, csv_writer
 
 from . import testing_files
+from .family_links import family_cells
 from .information_rendering import xlsx_cell
 from .response_metrics import answers_read
 
@@ -388,18 +385,6 @@ def iso_time(moment):
     return moment.isoformat(timespec="seconds")
 
 
-def _family(row):
-    """A row's Family name and ParishSoft status cells (#1216).
-
-    A Family the data no longer has has a blank name; one no longer in this
-    campaign says so, as the page's badge does, once ``link_families`` has
-    set ``family_active`` (#2331).
-    """
-    name = row["family_name"]
-    active = row.get("family_active") is not False
-    return name or "", source_status_label(family_status(name, active=active))
-
-
 def _note(row):
     """The note of a row's decision while it is in force, as the page shows it
     (``limitation_worklist.worklist_rows``, #4244)."""
@@ -425,7 +410,7 @@ def export_tables(result, zone, *, time_text=iso_time):
             proposed_label(row["member_name"], row["proposed"]),
             # A proposed Member has no DUID yet, so its cell is empty.
             "" if row["member_duid"] is None else str(row["member_duid"]),
-            *_family(row),
+            *family_cells(row),
             str(row["family_duid"]),
             "Yes",
             instant(row["submitted_at"]),
@@ -439,7 +424,7 @@ def export_tables(result, zone, *, time_text=iso_time):
     # (``limitation_worklist.in_table_order``).
     families = [
         (
-            *_family(row),
+            *family_cells(row),
             str(row["family_duid"]),
             ANSWERS[row["kind"]],
             instant(row["submitted_at"]),

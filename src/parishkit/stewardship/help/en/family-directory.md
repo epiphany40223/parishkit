@@ -172,6 +172,10 @@ Choose an export button below the table. The file holds every matching Family,
 but never the private part of a Family's email link. The file downloads on
 this page, and a line under the buttons explains a delay or a refusal.
 
+The file leaves out the columns Campaign email deliverable and Responded. To get
+only the Families you need, set **Campaign mail can reach** or **Response** and
+choose **Apply filters** before you download.
+
 ## Related {#related}
 
 - [During the campaign: follow responses](help:during-the-campaign#responses)

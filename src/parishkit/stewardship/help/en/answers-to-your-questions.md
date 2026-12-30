@@ -49,7 +49,17 @@ shows the same answers.
 
 ## Act on an answer {#act}
 
-Nobody reviews these answers on the site, and nothing marks one as done. To work through them, download the list and note there what you did.
+Nobody reviews these answers on the site, and nothing marks one as done. To work through
+them, download the list and note there what you did.
+
+Later, look here for what changed. Set **Question** to **Every question** and **Answer**
+to **Every answer**, and choose **Apply filters**. Then choose the heading
+**Submitted** to see the newest answers first.
+
+A Family whose time is newer than in your copy has submitted again. Compare all its
+answers, since nothing marks the one that changed. A Family that isn't in your copy
+is new, or your copy was filtered and left it out.
+
 A request in Additional information does have a review: see
 [its list](page:information_queue).
 
@@ -58,6 +68,17 @@ A request in Additional information does have a review: see
 Below the table, choose XLSX, CSV or PDF. The file holds every row the filters
 list, in the table's order. If a question or choice you filtered by
 was changed meanwhile, reload the page first.
+
+Before you visit or phone, look at the file's ParishSoft status column. It says
+No longer in this campaign for a [Family that left](help:glossary#left-campaign), and
+Not in ParishSoft for one that ParishSoft no longer has, whose name is then blank.
+
+The PDF prints an emoji, and the letters of some languages, as codes that start with
+a backslash. Choose XLSX to see them as the Family wrote them.
+
+The CSV puts an apostrophe before an answer that starts with =, +, - or @, so that no
+spreadsheet takes it for a formula. It isn't part of the answer, and the XLSX
+doesn't have it.
 
 If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
 the filters.

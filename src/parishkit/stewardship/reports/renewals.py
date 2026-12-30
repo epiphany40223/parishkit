@@ -111,7 +111,10 @@ from parishkit.stewardship.responses.reviewed import (
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.snapshot_names import current_snapshot, name_rows
-from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
+from parishkit.stewardship.source.source_status import (
+    NAME_NOT_RECORDED,
+    STATUS_HEADING,
+)
 from parishkit.stewardship.source.version_models import (
     SnapshotMember,
     SnapshotMinistry,
@@ -128,6 +131,7 @@ from parishkit.stewardship.workflows.models import (
 from parishkit.stewardship.workflows.review import placement
 
 from . import testing_files
+from .family_links import family_cells
 from .file_data_age import data_details, data_lines
 from .ministry_worklist import asked_again
 
@@ -152,13 +156,15 @@ STATUSES = {
 # What the End date cell says when there is no date to show.
 NO_END_WORDS = _("No end date")
 GONE_WORDS = _("Not in ParishSoft")
-# The page's columns, in its order, and every file's (Admin table column
-# order: each name right before its DUID, then the Ministry). Status, the
+# Every file's columns: the page's, in its order, with the badge beside a
+# Family's name in a column of its own (#1216). They follow Admin table column
+# order: each name right before its DUID, then the Ministry. Status, the
 # column Staff work from, comes next, ahead of Role and the two dates, so
 # it stays in view at 1366 px while the wider table scrolls in its region
 # (Administrator, 2026-12-20, #3361).
 HEADINGS = (
     "Family",
+    STATUS_HEADING,
     "Family DUID",
     "Member",
     "Member DUID",
@@ -168,7 +174,7 @@ HEADINGS = (
     "End date in ParishSoft",
     "Answered",
 )
-PDF_WEIGHTS = (6, 3, 5, 3, 5, 3, 4, 4, 4)
+PDF_WEIGHTS = (6, 4, 3, 5, 3, 5, 3, 4, 4, 4)
 TITLE = "Memberships to renew"
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 
@@ -1166,7 +1172,7 @@ def file_rows(rows, zone, *, time_text=None):
         end = end_cell(row)
         cells.append(
             (
-                row["family_name"] or str(GONE_WORDS),
+                *family_cells(row),
                 row["family_duid"],
                 row["member_name"],
                 row["member_duid"],

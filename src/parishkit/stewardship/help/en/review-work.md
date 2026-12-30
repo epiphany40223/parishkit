@@ -26,6 +26,10 @@ which you can decide to practise.
 A list greyed out in the menu says why, such as a part of the form this
 campaign leaves out.
 
+If the form asks questions of your parish's own, read what Families answered on
+[Answers to your questions](help:answers-to-your-questions). Those answers need no
+decision, so none of the five lists has them.
+
 ## The steps {#steps}
 
 ```flow From the Family's form to ParishSoft

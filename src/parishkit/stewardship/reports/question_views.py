@@ -301,6 +301,8 @@ def export_body(campaign_id, rows, filtered, fmt, zone, *, testing=False):
     page frame also name the parish, the campaign, the download time and the filters
     (``filtered``, in words).
     """
+    # Marks each Family that left the campaign, as on the page: one read.
+    link_families(campaign_id, rows)
     if fmt == "csv":
         return answers_csv(rows, zone, testing=testing)
     parish = (

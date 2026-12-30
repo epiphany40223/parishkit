@@ -5377,11 +5377,15 @@ it with 409 and asks for a reload, since the file would hold other rows than the
 The page, opened by its address, says that the form has no questions of the parish's own,
 and has no filters and no download.
 
-**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort, with
-its columns, rendered on request (`/admin/reports/question-answers/exports/`) as for
-Limitations. A spreadsheet reads an answer as
-text, never as a formula. The XLSX's Report information sheet and the PDF name the filters
-in words.
+**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort,
+rendered on request (`/admin/reports/question-answers/exports/`) as for
+Limitations. The columns are the table's, with the name's
+[badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
+in a **ParishSoft status** column after Family
+([#4315](https://github.com/epiphany40223/parishkit/issues/4315)). A spreadsheet reads an
+answer as text, never as a formula. The XLSX's Report information sheet and the PDF name
+the filters in words. The XLSX always explains the codes that stand for characters a file
+can't show; the PDF does so when it has one, such as for an emoji.
 
 A list can be too long for a PDF ([Shared report behavior](#shared-report-behavior)).
 
@@ -5619,13 +5623,15 @@ mode the page reads the current rehearsal's answers under the shared notice.
 sort, as CSV, XLSX (with a Report information sheet naming the parish,
 campaign, download time and zone, the filters and the count) or PDF (the
 shared page frame), with the table's columns
-([downloaded files](../ui-conventions/spec.md#downloaded-files)). The sheet and
+([downloaded files](../ui-conventions/spec.md#downloaded-files)) and, after Family,
+**ParishSoft status**: the name's
+[badge](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
+([#4315](https://github.com/epiphany40223/parishkit/issues/4315)). The sheet and
 the PDF's header also say "ParishSoft data as of", the page's own time, which
 is the [start of that refresh](../operations/spec.md#parishsoft-data-age-and-connection)
 as on Home: a row
 typed into ParishSoft since then is still To renew in the file
-([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The
-Family cell of a Family the data no longer has says "Not in ParishSoft". A
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). A
 download is rendered in memory on the web connection under the interactive
 read guard, as [Limitations](#limitations)' is.
 
