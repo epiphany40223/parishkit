@@ -408,6 +408,33 @@ def test_an_address_already_a_user_is_marked_at_the_field(page, component_origin
     assert email.get_attribute("aria-invalid") != "true"
 
 
+def test_a_pasted_invisible_character_is_taken_out(page, component_origin):
+    """The live check never refuses an address for something unseen (#4330),
+    and leaving the field looks the cleaned address up, once: WebKit fires no
+    change event for a value that a script set."""
+    page.goto(component_origin + NEW)
+    failures = watch(page)
+    lookups = HeldLookups(page)
+    email = page.get_by_label("Email", exact=True)
+    lookups.ask("\u200ba\u200bnn@exam\u00adple.org\ufeff")
+    assert email.input_value() == "ann@example.org"
+    # Time for a second request, which must not come.
+    page.wait_for_timeout(300)
+    (route,) = lookups.routes
+    assert "ann%40example.org" in route.request.post_data
+    lookups.answer(200, {"error": None, "names": SUGGESTED})
+    help_says(page, "Suggested from ParishSoft")
+    assert page.get_by_label("Name", exact=True).input_value() == SUGGESTED[0]
+    # Coming back and leaving again asks nothing new.
+    email.focus()
+    email.press("Tab")
+    page.wait_for_timeout(300)
+    assert lookups.routes == []
+    assert email.get_attribute("aria-invalid") != "true"
+    hidden(page.locator("[data-email-error]"))
+    assert not failures
+
+
 def test_edit_shows_the_address_and_each_identity(page, component_origin):
     """Email is shown, not editable; disabled identities are named."""
     page.goto(component_origin + EDIT)

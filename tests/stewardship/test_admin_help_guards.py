@@ -114,7 +114,8 @@ INTRO_WORDS = 15
 INTRO_ALLOWED = {
     "denied.html": {
         "unavailable": 0,
-        "no_access": 41,
+        # 41 approved words (#2116) and "Tell them the address above." (#4330).
+        "no_access": 46,
         "unfinished": 0,
         "clock": 0,
         "busy": 0,

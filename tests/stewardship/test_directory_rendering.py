@@ -14,6 +14,7 @@ from parishkit.stewardship.reports.directory_documents import (
     EMAIL_HEADING,
     HEAD_EMAILS_DETAIL,
     POSTAL_HEADINGS,
+    STAFF_HEADING,
     UNADDRESSED_DETAIL,
     UNNAMED_DETAIL,
     addressee,
@@ -168,7 +169,7 @@ def test_head_names_join_naturally(heads, expected):
     assert head_names(heads) == expected
 
 
-def test_code_directory_csv_has_exactly_six_plain_columns():
+def test_code_directory_csv_has_exactly_seven_plain_columns():
     """No record column, no metadata row: a header and one row per Family.
 
     Family is the surname, then the heads of household; heads of another
@@ -176,7 +177,7 @@ def test_code_directory_csv_has_exactly_six_plain_columns():
     current Family (#1216). Family head emails comes last (#604).
     """
     rows = csv_rows(document([item(family_duid=12345 + index) for index in range(52)]))
-    assert rows[0] == [*CODE_HEADINGS, EMAIL_HEADING]
+    assert rows[0] == [*CODE_HEADINGS, STAFF_HEADING, EMAIL_HEADING]
     assert len(rows) == 53
     # Family, ParishSoft status, Family DUID, Envelope number (#932, #933)
     # and Family code.
@@ -186,6 +187,7 @@ def test_code_directory_csv_has_exactly_six_plain_columns():
         "12345",
         "",
         "ABCDEFGH",
+        "",
         EMAILS,
     ]
     rows = csv_rows(document([item(envelope="4711")]))
@@ -201,7 +203,12 @@ def test_code_directory_csv_has_exactly_six_plain_columns():
 def test_unreachable_directory_adds_phone_numbers():
     """The "neither email nor mail" list adds phones for follow-up calls."""
     rows = csv_rows(document([item()], reach="neither"))
-    assert rows[0] == [*CODE_HEADINGS, "Phone numbers", EMAIL_HEADING]
+    assert rows[0] == [
+        *CODE_HEADINGS,
+        STAFF_HEADING,
+        "Phone numbers",
+        EMAIL_HEADING,
+    ]
     assert rows[1][-2:] == ["Family (home): +1 (202) 555-0123", EMAILS]
 
 
@@ -371,8 +378,12 @@ def test_xlsx_and_pdf_carry_the_same_columns_and_details():
     render_directory(report, output, format="xlsx")
     book = load_workbook(output)
     sheet = book["Families"]
-    assert tuple(cell.value for cell in sheet[1]) == (*CODE_HEADINGS, EMAIL_HEADING)
-    assert sheet["F2"].value == EMAILS
+    assert tuple(cell.value for cell in sheet[1]) == (
+        *CODE_HEADINGS,
+        STAFF_HEADING,
+        EMAIL_HEADING,
+    )
+    assert sheet["G2"].value == EMAILS
     assert sheet["A2"].value == "Williams, Aaron and Isabelle"
     book.close()
     output = io.BytesIO()
@@ -387,7 +398,7 @@ def test_xlsx_and_pdf_carry_the_same_columns_and_details():
     book.close()
     cells = directory_table(report).cells(report.rows[0])
     assert "".join(cells[0]) == "Williams, Aaron and Isabelle"
-    assert cells[4] == ["ABCDEFGH"] and "".join(cells[5]) == EMAILS
+    assert cells[4] == ["ABCDEFGH"] and "".join(cells[6]) == EMAILS
     for postal in (False, True):
         output = io.BytesIO()
         assert render_directory(document([item()], postal=postal), output, format="pdf")
@@ -579,12 +590,12 @@ def test_pdf_table_rows_fit_the_page_with_phones_and_emails():
     ]
     report = document([item(phones=phones)], reach="neither")
     [row] = table_rows(report)
-    assert directory_table(report).cells(row)[5] == [
+    assert directory_table(report).cells(row)[6] == [
         "Isabelle Williams (mobile): +1 (202) 555-0123;",
         "Family (home): +1 (202) 555-0100",
     ]
     # CSV and XLSX keep the one-line cell.
-    assert report.rows[0][5].count("\n") == 0
+    assert report.rows[0][6].count("\n") == 0
 
 
 def test_current_head_emails_are_dated_in_the_report_details():
@@ -778,6 +789,7 @@ def test_response_columns_and_checks_follow_the_page():
         "What to check",
         "First submitted",
         "Last submitted",
+        STAFF_HEADING,
         EMAIL_HEADING,
     )
     output = io.BytesIO()
@@ -824,7 +836,7 @@ def test_response_columns_and_checks_follow_the_page():
         render_directory(report, output, format=format)
         assert output.getvalue()
     # A Testing rehearsal capture says whose responses it holds (#933), as a
-    # report detail only: the columns are the same.
+    # report detail, and leaves out the mark of a live response (#4326).
     testing = directory_document(
         payload,
         {
@@ -841,5 +853,32 @@ def test_response_columns_and_checks_follow_the_page():
         timezone="America/Detroit",
     )
     assert dict(testing.metadata)["Responses shown"] == "Testing rehearsal"
-    assert testing.headings == report.headings
+    assert testing.headings == tuple(
+        name for name in report.headings if name != STAFF_HEADING
+    )
+    assert {len(row) for row in testing.rows} == {len(testing.headings)}
     assert len(testing.rows) == len(report.rows)
+
+
+def test_every_format_says_whether_staff_entered_the_response():
+    """Yes, No, or blank without a live response (#4326), as the page's mark; the
+    mail merge, whose columns are fixed, doesn't have it."""
+    rows = [
+        item(family_duid=duid, staff_entered=entered)
+        for duid, entered in ((1, True), (2, False), (3, None))
+    ]
+    report = document(rows)
+    place = report.headings.index("Entered by Staff")
+    assert place == len(report.headings) - 2
+    assert [row[place] for row in csv_rows(report)[1:]] == ["Yes", "No", ""]
+    assert [row[place] for row in table_rows(report)] == ["Yes", "No", ""]
+    output = io.BytesIO()
+    render_directory(report, output, format="xlsx")
+    sheet = load_workbook(output).worksheets[0]
+    assert [cell.value for cell in list(sheet.columns)[place]] == [
+        "Entered by Staff",
+        "Yes",
+        "No",
+        None,
+    ]
+    assert document(rows, postal=True).headings == POSTAL_HEADINGS

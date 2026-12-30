@@ -152,15 +152,18 @@ Limitations have no History, so they show only the latest answer.
   status**. The memberships that Families kept.
 - [Campaign Family directory](page:family_directory): tick **Include response
   columns**, then once more with **Response** at Submitted, which adds the Families
-  that left. Each Family's name beside its DUID, which is all the archive has, and
-  when it was invited and answered.
+  that left. Each Family's name beside its DUID, which is all the archive has,
+  when it was invited and answered, and whether Staff entered its last answer.
 
 Keep one set, in the restricted folder with the archive, and open each file once
-from there.
+from there. An update of the site can add columns to a list, so download again
+those you made before the last update.
 
 One Family's emails are only in the file that its [Timeline](help:timeline#export)
 gives. Download it for a Family that you expect questions from. A census answer
-that a Family left as it was is in no file.
+that a Family left as it was is in no file. Neither is the earlier text of an
+email that you changed during the campaign: the starting file has only the last
+one.
 
 ## Correct the refused addresses {#refused roles=administrator}
 

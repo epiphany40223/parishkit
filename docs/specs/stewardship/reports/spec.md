@@ -2742,7 +2742,16 @@ one header row plus one row per Family, with the page's columns in the
 page's order: Family (the same surname-and-heads name as the page),
 ParishSoft status, Family DUID, Envelope number, Family code, any
 Submissions, What to check and response dates (see
-[Response filters](#response-filters)), and Family head emails.
+[Response filters](#response-filters)), Entered by Staff, and Family head
+emails. Entered by Staff
+([#4326](https://github.com/epiphany40223/parishkit/issues/4326)) is the
+mark the page draws beside Responded: Yes or No for a Family with a live
+response, blank for any other. It is in every such file, with or without
+the response columns, as the mark is on the page, except where the page
+has no Responded column ([Testing responses](#response-filters)). The
+capture doesn't hold it: it is read when the file is made, from the
+Family's latest response up to the capture, so a retried file says the
+same.
 The list filtered to Families no campaign mail can reach
 adds Phone numbers for follow-up calls, before Family head emails. In the
 [shared words](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft),
@@ -3001,7 +3010,8 @@ own, since it is the page's view: anyone the directory's exports admit
 (they need Family codes, so the Family pledges designation, #3018) queues,
 downloads and retries it as a Production one (#3151; Administrators only
 before). Its
-columns are the Production file's. Its XLSX and PDF report
+columns are the Production file's without Entered by Staff, which marks a
+live response. Its XLSX and PDF report
 details add **Responses shown: Testing rehearsal**; a CSV has no report
 details, so the downloaded file's name says it instead
 (`family_directory-testing.csv`, `postal_outreach-testing.csv`, and the same

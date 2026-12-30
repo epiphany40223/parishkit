@@ -284,10 +284,8 @@
       familyPresencePending = false;
     }
   }
-  if (session.hasAttribute("data-family-session")) {
-    familyPresence();
-    window.setInterval(familyPresence, 30000);
-  }
+  familyPresence();
+  window.setInterval(familyPresence, 30000);
 
   // A hung or slow keepalive must not stop the next (#3785). After LIMIT_MS
   // the page stops waiting for one, but it runs on: a slow server may have
@@ -301,7 +299,13 @@
   // When this tab last came into view. While it is hidden it retries nothing,
   // and the Family may be working in a duplicated tab.
   let shown = 0;
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) shown = now(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    shown = now();
+    // Another household may have signed in meanwhile in another tab (#4331):
+    // ask at once, not at the next beat, so that this one's form is emptied.
+    familyPresence();
+  });
 
   async function ask(one) {
     // One keepalive to its whole answer: true once its deadline is adopted.

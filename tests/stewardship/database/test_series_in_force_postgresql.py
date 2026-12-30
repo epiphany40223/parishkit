@@ -53,6 +53,7 @@ from .test_campaign_comparison_postgresql import (  # noqa: F401
 from .test_fact_materialization_postgresql import allocation
 from .test_financial_report_postgresql import pledge
 from .test_financial_source_postgresql import financial_source
+from .test_ministry_responses_postgresql import revisit
 from .test_pledge_review_postgresql import admin, again, decide
 from .test_pledge_share_methods_postgresql import edit
 
@@ -279,6 +280,70 @@ def test_the_archive_export_carries_the_edit_and_matches_its_facts(
     [day] = archive.daily
     assert day["cumulative_annual_pledged"] == first_day(edited).pledge_total
     assert day["cumulative_annual_pledged"] == Decimal("2684.50")
+    # And it says that this pledge isn't the Family's own (#4326).
+    assert archive.other_counts == {"count.corrected_pledges": "1"}
+
+
+def archived(harness, days=2):
+    """The archive of ``harness``'s campaign after ``days`` days, read back."""
+    newest = SourceSnapshot.objects.filter(state="promoted").latest("generation")
+    ready = build(harness, source=newest)
+    written = export_archive(
+        ready.pk,
+        cutoff_date=first_day(ready).local_date + timedelta(days=days - 1),
+        final=False,
+        converted_at=datetime(2054, 10, 20, 9, 0, tzinfo=UTC),
+    )
+    return read_archive(written.data)
+
+
+def test_the_archive_says_that_staff_corrected_a_pledge(response_service, monkeypatch):
+    """#4326: nothing before the Edit or once it is undone; one Family, however
+    many of its answers carry the Edit; and none for the share methods alone."""
+    monkeypatch.setattr(check, "check_archive", in_process)
+    harness, _first, second = two_days(response_service)
+    actor = admin()
+    plain = archived(harness)
+    assert (plain.other_counts, plain.notes) == ({}, {})
+    edit(harness, actor, second, amount="2000", frequency="annual", **SHARE)
+    opened = harness.campaign.active_configuration.starts_at
+    with campaign_clock(opened + timedelta(days=1, hours=2)):
+        third = again(harness, annual_pledge="900")
+    found = archived(harness)
+    assert found.families[0]["annual_pledge"] == Decimal("2000")
+    assert found.families[0]["submission_count"] == 3
+    assert found.other_counts == {"count.corrected_pledges": "1"}
+    [note] = found.notes.values()
+    assert "corrected: 1." in note
+    decide(harness, actor, "back_to_review", [third])
+    undone = archived(harness)
+    assert undone.families[0]["annual_pledge"] == Decimal("900")
+    assert (undone.other_counts, undone.notes) == ({}, {})
+
+
+def test_the_archive_says_that_staff_corrected_a_cannot_contribute(
+    response_service, monkeypatch
+):
+    """#4326: Cannot contribute edited into a pledge, then into none again."""
+    monkeypatch.setattr(check, "check_archive", in_process)
+    harness, *_ = two_days(response_service)
+    actor = admin()
+    opened = harness.campaign.active_configuration.starts_at
+    with campaign_clock(opened + timedelta(days=1, hours=2)), web_login():
+        third = pledge(
+            harness,
+            revisit(harness),
+            annual_pledge="",
+            frequency="",
+            shares={},
+            cannot_give=True,
+        )
+    assert archived(harness).other_counts == {}
+    edit(harness, actor, third, amount="500", frequency="annual", **SHARE)
+    found = archived(harness)
+    [family] = found.families
+    assert (family["annual_pledge"], family["cannot_give"]) == (Decimal("500"), False)
+    assert found.other_counts == {"count.corrected_pledges": "1"}
 
 
 @pytest.mark.parametrize(

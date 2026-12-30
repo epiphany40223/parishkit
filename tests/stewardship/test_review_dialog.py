@@ -270,6 +270,45 @@ def test_new_user_confirms_without_repeating_the_form():
     assert 'describedby="user-review-summary" %}' in source
 
 
+def test_new_user_says_that_no_email_goes_and_where_to_sign_in(settings):
+    """#4330: the address is the configured one, as text, and is absent while
+    none is configured; a change of a saved user says nothing of it."""
+    from parishkit.stewardship.accounts.user_views import sign_in_address
+
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example/"
+    address = sign_in_address()
+    assert address == "https://stewardship.parish.example/admin/"
+    records = [user(), user("ann@example.org", "staff", "Smith, Ann")]
+    (new,), _patch = plan_changes(
+        records, [{"email": "new@example.org", "name": "Smith, Ann"}]
+    )
+    (edited,), _patch = plan_changes(
+        records, [{"id": records[1]["id"], "name": "Jones, Ann"}]
+    )
+
+    def drawn(change, **context):
+        """The dialog's body for ``change``, with its lines as the view gives."""
+        lines = review_lines(change) if change.operation == "update" else []
+        return render_to_string(
+            "stewardship/user-review.html",
+            {"change": change, "lines": lines, "preview": "signed"} | context,
+        )
+
+    text = drawn(new, sign_in_address=address, leads_none=True)
+    assert (
+        "They get no invitation by email: tell them to sign in at "
+        f'<strong class="portal-address">{address}</strong> with the Google '
+        "Account for the address you entered.</p>"
+    ) in text
+    assert f'href="{address}' not in text
+    # A Ministry leader who leads nothing: Staff may be what was meant.
+    assert "choose Cancel, then Staff. If they lead a Ministry" in text
+    assert "invitation" not in drawn(edited, sign_in_address=address)
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = ""
+    assert sign_in_address() == ""
+    assert "tell them to sign in to this portal with" in drawn(new)
+
+
 def test_edit_user_is_a_compact_review_of_each_changed_field():
     """Edit user (class A2, #1356): one "Field: old → new" line per changed
     field, the lines describing the dialog; no table and no email heading.

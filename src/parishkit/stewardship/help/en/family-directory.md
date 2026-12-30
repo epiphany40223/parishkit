@@ -48,7 +48,8 @@ ParishSoft.
 
 When a Family phones, choose **Open form** beside its code. The form opens in
 a new tab, signed in as that Family, in place of any other Family's form open
-in this browser. Your own sign-in is unaffected.
+in this browser. Your own sign-in is unaffected, so never hand over the device:
+see [When a parishioner uses it](help:phone-calls-and-paper-forms#shared-device).
 
 What you submit is marked as entered by Staff, and a notice at the top of the
 form says so. In Production it still works after the campaign closes, when
@@ -171,6 +172,9 @@ envelope number 0. Correct them in ParishSoft.
 Choose an export button below the table. The file holds every matching Family,
 but never the private part of a Family's email link. The file downloads on
 this page, and a line under the buttons explains a delay or a refusal.
+
+In Production the file has the column Entered by Staff: Yes or No for a Family
+that answered, blank for the others. The mail-merge file doesn't have it.
 
 The file leaves out the columns Campaign email deliverable and Responded. To get
 only the Families you need, set **Campaign mail can reach** or **Response** and
