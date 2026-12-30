@@ -416,8 +416,11 @@ page while it is not configured yet or a restore is reviewed (503) is one
 of them, and the [Family error pages](../ui/spec.md#family-error-pages)
 and the Admin sign-in refusals take the same levels:
 
-- Three pages stand apart. Open form's refusal is one page for every
-  reason, so it is always the error and its level reveals none. An ended
+- Four pages stand apart. Open form's refusal is one page for every
+  reason, so it is always the error and its level reveals none. A refused
+  Family code that itself reaches a limit (429) is the error too, like any
+  refused code, since waiting doesn't clear it
+  ([recorded in the UI spec](../ui/spec.md#which-pages-this-governs)). An ended
   export's page (410) is information, since nothing failed. The setup
   wizard's page for a step that is not available yet is a
   [prerequisite](#prerequisite-gates)'s warning, the warning notice with

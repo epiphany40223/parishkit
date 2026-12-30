@@ -590,8 +590,10 @@ audiences under [help](#help).
     settings can't be read and during a restore review, and so are the two
     pages outside both portals (`base.html`), which only show before a parish
     may be named. So is a Family's page for too many attempts (429), a
-    throttled personal link's among them: it reads no settings, since a crowd
-    can meet it right after a mailing.
+    throttled personal link's among them: none reads the palette or the
+    header, since a crowd can meet it right after a mailing. A throttled
+    link's page reads nothing at all; a refused code's reads the parish's
+    text, and the page for paused codes the phone number.
   - A page that is already open keeps its colours until it is reloaded, the
     page the choice was made on too. The review and the help say so.
   - An email, a PDF, a workbook and an email's chart are drawn in the palette
