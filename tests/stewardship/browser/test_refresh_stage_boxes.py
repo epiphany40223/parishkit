@@ -19,7 +19,7 @@ from .live_status_components import (
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
 from .test_live_status_in_place import answer_reads
-from .waits import visible
+from .waits import eventually, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -100,6 +100,7 @@ def test_the_boxes_follow_the_run_in_place_and_announce_each_change_once(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert axe_violations(page, axe_source) == []
     # The finished page's follow-up re-read in place, then nothing more.
+    eventually(page, "window.spokenTexts.includes('Finished successfully.')")
     page.wait_for_timeout(3000)
     spoken = page.evaluate("window.spokenTexts.filter((text) => text)")
     assert spoken == [

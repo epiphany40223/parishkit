@@ -34,7 +34,7 @@ from .review_work_components import LEADER_PATH
 from .sign_in_components import DENIED
 from .test_charts import assert_clean, watch
 from .timeline_components import ADMIN as TIMELINE
-from .waits import eventually, has_count, has_text, visible
+from .waits import eventually, has_count, has_text, recorded, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -698,7 +698,8 @@ def test_a_double_click_sends_one_export(page, component_origin):
     held = []
     page.route("**" + _action(button), lambda route: held.append(route))
     button.evaluate("b => { b.click(); b.click(); }")
-    page.wait_for_timeout(1000)
+    recorded(page, held, 1)
+    page.wait_for_timeout(1000)  # no second one follows
     button.evaluate("b => b.click()")
     page.wait_for_timeout(500)
     assert len(held) == 1
@@ -817,8 +818,7 @@ def test_a_redrawn_comparison_keeps_its_running_export(page, component_origin):
     visible(button)
     held = _hold_export(page, _action(button))
     button.click()
-    page.wait_for_timeout(300)
-    assert len(held) == 1
+    recorded(page, held, 1)
     page.get_by_label("Compare on day").fill("5")
     page.get_by_role("button", name="Compare", exact=True).click()
     from playwright.sync_api import expect
@@ -841,8 +841,7 @@ def test_a_synced_row_keeps_its_running_export(page, component_origin):
     visible(button)
     held = _hold_export(page, _action(button))
     button.click()
-    page.wait_for_timeout(300)
-    assert len(held) == 1
+    recorded(page, held, 1)
     fulfil_post_with(
         page,
         "**" + reverse("admin:ministry_report"),
