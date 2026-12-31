@@ -147,6 +147,8 @@ PYTHON_ASKS = {
     "reports/renewals.py": "reports/renewals.py",
     # The review of a Ministry change (#4079) hands its rows to held.
     "accounts/campaign_ministry_changes.py": "reports/renewals.py",
+    # So does the file of the memberships that are not on that list (#4462).
+    "reports/unlisted_memberships.py": "reports/renewals.py",
 }
 # Modules whose own SQL reads the rows and asks the database's rule of them.
 PYTHON_ASKS_SQL = {
@@ -160,7 +162,7 @@ PYTHON_EXEMPT = {
     # Joins a doubled membership (#4157) while it stores the rows of a refresh.
     "source/corpus.py": "stores the rows; asks of none whether it counts",
     "accounts/admin_context.py": "another roster: the counts of entries to make",
-    "system_health.py": "names the measure of a refresh; reads no row",
+    "system_health.py": "counts as a refresh does, whatever the role",
     # Home's count of Ministries with no leader (#3801).
     "accounts/ministries_without_leader.py": LEADS,
 }
