@@ -320,6 +320,8 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .worklist-filters:not(:has(> div:nth-of-type(4))) > div.worklist-search { flex-basis: 24rem; }
 .worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
 .worklist-filters > div:not(.filter-actions, .wide):has(> select) { flex: 0 1 auto; min-width: 8rem; max-width: 16rem; }
+/* The Stage menu holds its longest choice with its count whole, in a wide font too (#4459). */
+.worklist-filters > div:has(> select + .menu-sizer) { max-width: 20rem; }
 .worklist-filters > div:has(> .menu-sizer) { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
 .worklist-filters .menu-sizer { display: grid; grid-area: 2 / 1; min-height: var(--control-h-sm); overflow: hidden; visibility: hidden; padding-inline: var(--s2) var(--s6); border: 1px solid transparent; font-size: var(--text-md); white-space: nowrap; }
 .worklist-filters .menu-sizer > span { grid-area: 1 / 1; align-self: center; }
