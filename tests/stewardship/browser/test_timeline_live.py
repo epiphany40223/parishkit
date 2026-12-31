@@ -6,7 +6,8 @@ each test installs a fake clock, answers the page's own passive re-reads
 with a later version of it (``timeline_components.LIVE``, two more lines)
 or with the empty answer an unchanged read gets, and sets a mark outside
 every region, which only a full page load could lose. The read waits while
-the pointer is over the Timeline panel or focus is in it, and while its
+the pointer is over the Timeline panel or focus is in it, while the pointer
+is over the summary (#4447), and while its
 tab is not shown; one on its way when another tab is chosen is dropped
 (#3112). The What happened column keeps its words whole at
 1280 px on both Timelines, and neither page scrolls sideways at 320 px.
@@ -124,6 +125,42 @@ def test_new_lines_join_the_table_in_place(page, component_origin):
     # The fresh region carries the digest of the lines it now draws.
     assert page.locator("#table").get_attribute("data-reread-seen") != seen
     assert page.locator(PROBLEM).count() == 0
+
+
+def test_submitted_follows_a_form_entered_in_another_tab(page, component_origin):
+    """The page a paper form was opened from says "Not yet"; the read that
+    brings the submission's line brings Submitted too, in place (#4447)."""
+    opened(page, component_origin)
+    submitted = page.locator("#timeline-submitted")
+    drawn = submitted.inner_text()
+    assert drawn.startswith("Yes, ")
+    submitted.evaluate("node => { node.textContent = 'Not yet'; }")
+    passive_reads(page, component_origin)
+    page.clock.fast_forward(TICK)
+    has_text(page.locator(FIRST_LINE), "Handled")
+    # Word for word as a load draws it, its times in the browser's zone.
+    has_text(submitted, drawn)
+    assert page.evaluate(MARKED) == "kept"
+
+
+def test_only_the_pointer_over_the_summary_holds_the_read(page, component_origin):
+    """The read can make a summary field a line longer, so it waits while the
+    pointer is over the summary, where Open form would move under it (#4447,
+    UI-R-011). Focus on Open form, where its click leaves it, doesn't hold
+    the read that brings Submitted."""
+    opened(page, component_origin)
+    reads = passive_reads(page, component_origin)
+    button = page.locator("#timeline-summary form.open-form button")
+    button.focus()
+    button.hover()
+    page.clock.fast_forward(TICK)
+    page.evaluate("() => true")  # One round trip after the clock jump.
+    assert reads == []
+    page.mouse.move(VIEWPORT["width"] - 2, 2)
+    page.clock.fast_forward(SHORT)
+    has_text(page.locator(FIRST_LINE), "Handled")
+    assert len(reads) == 1
+    assert button.evaluate("node => node === document.activeElement")
 
 
 def test_an_unchanged_answer_changes_nothing_and_reads_go_on(page, component_origin):

@@ -1039,6 +1039,8 @@ def test_the_table_updates_itself_with_a_digest_of_its_lines():
     reread = re.search(r"<a hidden [^>]*data-reread-every=[^>]*>", page).group(0)
     assert 'data-reread-every="60000"' in reread
     assert 'data-reread-hold="timeline-events"' in reread
+    assert 'data-reread-hold-pointer="timeline-summary"' in reread
+    assert '<section class="panel" id="timeline-summary"' in page
     assert f'href="{timeline_url(FAMILY)}#table"' in reread
     assert '<section class="panel" id="timeline-events"' in page
     region = page.split('<div id="table"')[1]
@@ -1063,6 +1065,9 @@ def test_the_table_updates_itself_with_a_digest_of_its_lines():
     assert lines_digest(SimpleNamespace(rows=worded), mail_links=True) != digest
     empty = SimpleNamespace(rows=[])
     assert lines_digest(empty) != lines_digest(empty, filtered_out=True)
+    # The summary's fields a submission changes follow the read (#4447).
+    for field in ("submitted", "last-email", "furthest", "last-seen"):
+        assert page.count(f'<dd id="timeline-{field}" data-table-sync>') == 1, field
     # Only the full view has the table, its re-read and its digest.
     reduced = render(Timeline(TIMELINE.summary), full=False)
     assert "data-reread-every" not in reduced and "data-reread-seen" not in reduced

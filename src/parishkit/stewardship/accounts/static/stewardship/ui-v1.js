@@ -4805,7 +4805,9 @@
   // Timeline tab, #2197) uses the same link with two additions. Its
   // data-reread-hold names the part the reader works in (the list and its
   // filter bar), and a read also waits while focus is in it or the pointer
-  // is over it (readerHolds), trying again REREAD_MIN_MS later. Its region's
+  // is over it (readerHolds), trying again REREAD_MIN_MS later; its
+  // data-reread-hold-pointer names a part that waits for the pointer alone.
+  // Its region's
   // data-reread-seen, a digest of the lines it drew, goes with the read
   // (SEEN_HEADER): the server answers an empty page when the lines are the
   // same, which records no view and swaps nothing. A region inside a tab
@@ -4919,10 +4921,16 @@
   // (data-reread-hold="<id>", a list that grows, #2197): focus is in it
   // (a filter being chosen) or the pointer is over it, so new lines would
   // move rows under them. On a touch screen :hover can stay after a tap
-  // until the reader taps elsewhere; it only delays a read.
+  // until the reader taps elsewhere; it only delays a read. A second part
+  // (data-reread-hold-pointer="<id>", the Timeline's summary, whose fields
+  // above Open form can grow by a line, #4447) holds for the pointer alone:
+  // focus stays on Open form after its click, and must not stop the read
+  // that brings Submitted.
   const readerHolds = (link) => {
-    const part = document.getElementById(link?.getAttribute("data-reread-hold") || "");
-    return Boolean(part && (part.contains(document.activeElement) || part.matches(":hover")));
+    const part = (name) => document.getElementById(link?.getAttribute(name) || "");
+    const list = part("data-reread-hold");
+    return Boolean(list?.contains(document.activeElement) || list?.matches(":hover")
+      || part("data-reread-hold-pointer")?.matches(":hover"));
   };
   const quietRead = (link, done) => {
     // Re-read the page's own address quietly and passively now, into the

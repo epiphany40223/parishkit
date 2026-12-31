@@ -1792,7 +1792,16 @@ zone.
 ([#2197](https://github.com/epiphany40223/parishkit/issues/2197)): every 60
 seconds a decision on a pledge, an email sent or a sign-in joins it without
 a reload. The part it waits for is the Timeline panel (its filter bar and
-table). The summary above it is drawn when the page or tab is opened.
+table). A read that brings a line also brings the summary fields a
+submission changes, Submitted, Last email, Furthest step reached and Last
+seen, so after a paper form entered from this page in another tab, Submitted
+no longer says Not yet
+([#4447](https://github.com/epiphany40223/parishkit/issues/4447)). While
+filters leave the new line out they wait, like the table. A field that grows by a
+line would move Open form under the pointer, so the read also waits while the
+pointer is over the summary; focus there doesn't hold it, because it stays on Open
+form after its click. The rest of the summary is drawn when the page or tab is
+opened.
 
 **Audit and reads.** Each view admits the report read, reads the Family
 under the campaign read guard with the role recheck (a Family of another

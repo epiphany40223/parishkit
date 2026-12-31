@@ -1519,7 +1519,9 @@ tabs and the Review work counts
   under the reader, the link names the part they work in
   (`data-reread-hold`, the list and its filter bar): besides the waits
   below, the read also waits while focus is in that part (a filter being
-  chosen) or the pointer is over it, and tries again 5 seconds later. The
+  chosen) or the pointer is over it, and tries again 5 seconds later. A
+  second part whose fields the read changes too (`data-reread-hold-pointer`,
+  the Timeline's summary) holds it for the pointer alone. The
   list's region carries a digest of the lines it drew
   (`data-reread-seen`), sent with the passive read: an answer whose lines
   are the same is empty, changes nothing and records nothing, and one with
