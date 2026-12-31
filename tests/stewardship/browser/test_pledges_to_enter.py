@@ -8,6 +8,7 @@ region shows the page never reloaded. In Chromium and WebKit.
 """
 
 import json
+import re
 
 import pytest
 
@@ -249,6 +250,68 @@ def test_bulk_accept_records_in_place(page, component_origin):
     # The ticks were sent and decided, so no "not kept" line (#2123); the
     # bulk form is outside the redrawn region, so it is kept as it was.
     assert page.locator("[data-edits-lost]").count() == 0
+
+
+def test_an_answer_in_place_brings_the_menus_number(page, component_origin):
+    """The menu's number beside Pledges follows each answer taken in place
+    (#4447), in the same link, and goes at zero; while the pointer is over the
+    menu nothing in it changes. The answers here are Apply filters', which take
+    the same path as a decision's."""
+    from playwright.sync_api import expect
+
+    def entry(count):
+        """The menu's Pledges entry with ``count``, as admin-shell.html draws
+        it, in a list of its own at the menu's top."""
+        said = (
+            f' <span class="nav-todo" aria-hidden="true" title="To review: {count}">'
+            f'{count}</span><span class="visually-hidden">(To review: {count})</span>'
+            if count
+            else ""
+        )
+        return f'<ul><li><a id="counted" href="{ADDRESS}">Pledges{said}</a></li></ul>'
+
+    counts = [3, 1, 0]
+
+    def handle(route):
+        """The page after an Apply, its menu at the next count."""
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        answer = route.fetch(url=component_origin + PATH, method="GET")
+        opening = re.search(r'<nav class="nav" [^>]*>', answer.text()).group(0)
+        body = answer.text().replace(opening, opening + entry(counts.pop(0)), 1)
+        route.fulfill(response=answer, body=body)
+
+    page.route(ACTION, handle)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(component_origin + ADDRESS)
+    page.evaluate(MARK)
+    page.locator("#sidebar .nav").first.evaluate(
+        "(menu, html) => menu.insertAdjacentHTML('afterbegin', html)", entry(5)
+    )
+    counted = page.locator("#counted")
+    counted.evaluate("link => { link.dataset.kept = 'yes'; }")
+    apply = page.get_by_role("button", name="Apply filters")
+
+    def answered():
+        """Send the filters from the keyboard, so the pointer stays put."""
+        apply.focus()
+        with page.expect_response(ACTION):
+            page.keyboard.press("Enter")
+        expect(page.locator("[aria-busy=true]")).to_have_count(0)
+
+    page.mouse.move(1270, 5)
+    answered()
+    expect(counted).to_have_accessible_name("Pledges (To review: 3)")
+    counted.hover()
+    answered()
+    expect(counted).to_have_accessible_name("Pledges (To review: 3)")
+    page.mouse.move(1270, 5)
+    answered()
+    expect(counted).to_have_accessible_name("Pledges")
+    expect(counted.locator(".nav-todo")).to_have_count(0)
+    assert counted.get_attribute("data-kept") == "yes"
+    assert page.evaluate(MARKED) == "kept"
 
 
 def test_edit_saves_the_reviewers_pledge(page, component_origin):

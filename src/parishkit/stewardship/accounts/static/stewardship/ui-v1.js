@@ -1865,8 +1865,25 @@
       tab.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
     });
   };
+  // Each menu entry's number (admin-shell.html, #585) with the answer's: an
+  // answer that is a whole page has counted again, so a decision on a review
+  // list changes the number beside the list's own entry (#4447). The link keeps
+  // its element, and so its focus; an answer without the entry leaves it. While
+  // the pointer is over the menu nothing in it changes (UI-R-011): the numbers
+  // wait for the next answer or page.
+  const syncMenuCounts = (parsed) => {
+    if (document.querySelector("#sidebar:hover")) return;
+    const links = (root) => [...root.querySelectorAll("#sidebar .nav a[href]")];
+    const answered = new Map(links(parsed).map((link) => [link.getAttribute("href"), link]));
+    links(document).forEach((link) => {
+      const fresh = answered.get(link.getAttribute("href"));
+      if (!fresh || fresh.textContent === link.textContent) return;
+      link.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+    });
+  };
   const syncControls = (parsed) => {
     syncTabCounts(parsed);
+    syncMenuCounts(parsed);
     document.querySelectorAll("[data-table-sync][id]").forEach((node) => {
       const fresh = parsed.getElementById(node.id);
       if (!fresh) return;

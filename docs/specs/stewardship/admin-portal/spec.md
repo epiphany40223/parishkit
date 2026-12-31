@@ -2057,10 +2057,13 @@ Notes on the groups:
   review and Conflict: N"; "open" is not a stage
   ([stat tiles](../ui-conventions/spec.md#stat-tiles)), so no count says
   it. No number shows at zero,
-  nor on a greyed-out entry. The counts are read when a page loads, never
-  updated in place, so a number never appears or disappears under the
-  pointer; a save that updates a page in place changes them on the next page
-  load. Ministry follow-up has no assignment (#552): a request keeps its
+  nor on a greyed-out entry. The counts are read with a page. An in-place
+  answer that is a whole page, such as a decision's on a review list, has read
+  them again, and the menu takes its numbers from it
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)), with no
+  query or request of its own. While the pointer is over the menu they stay as
+  they are until the next answer or page, so a number never appears or
+  disappears under the pointer. Ministry follow-up has no assignment (#552): a request keeps its
   status, notes and outcome, and its Ministry leader handles it.
 - **Report emails**
   ([report emails page](../report-emails/spec.md#report-emails-page),

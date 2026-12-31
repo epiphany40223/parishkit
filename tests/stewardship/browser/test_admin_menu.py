@@ -219,7 +219,7 @@ def test_open_counts_read_with_their_entry(page, component_origin):
         assert number["y"] + number["height"] <= box["y"] + box["height"]
     expect(sidebar.locator(".nav-todo")).to_have_count(2)
     # No layout shift (#585 review): the counts are rendered with the page
-    # and nothing adds, removes or resizes them afterwards, so pointing at
+    # and nothing changes them while the menu is pointed at, so pointing at
     # or focusing a counted entry never moves any menu entry.
     entries = sidebar.locator(".nav-group ul a")
 
