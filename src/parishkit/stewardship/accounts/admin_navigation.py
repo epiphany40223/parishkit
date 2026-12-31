@@ -881,6 +881,9 @@ NON_PAGES = frozenset(
         # Users could not read (#1863), fragments.
         "information_contacts_status",
         "user_leaders_status",
+        # The passive status of the notice that ParishSoft's new data is
+        # refused (#4463), a fragment.
+        "refused_refresh_status",
         # The Ministries page's Leaders tabs' passive status (#2418), a
         # fragment.
         "ministry_leaders_status",

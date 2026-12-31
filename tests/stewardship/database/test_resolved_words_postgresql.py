@@ -94,7 +94,8 @@ def test_alerts_queued_or_recorded_before_the_upgrade_are_sent_after_it(
     older_code,
 ):
     """The end of the mail alert and a failed send: each goes out once, in the new
-    words, and so does the next repeat of one that was sent before."""
+    words, and so does the next repeat of one that was sent before. An alert that
+    ended before it was sent is told by its end alone (#4434)."""
     store = routing[0]
     with older_code():
         send(store)  # The fixture's own.
@@ -113,7 +114,6 @@ def test_alerts_queued_or_recorded_before_the_upgrade_are_sent_after_it(
 
     assert send(store) == (
         expected("repeated", (FAILED,), operational_content.INSTRUCTIONS)
-        | expected("opened", (MAIL,))
         | expected("resolved", (MAIL,))
     )
     assert send(store) == {}

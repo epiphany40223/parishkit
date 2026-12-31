@@ -969,7 +969,7 @@ def outcome_context(data):
         paused=data["paused"],
         # What a still-waiting email waits for, if anything (#3734).
         wait=data.get("wait"),
-        # Why a report email was cancelled (#4144).
+        # Why a report email (#4144) or an alert (#4434) was cancelled.
         cancel_reason=data.get("cancel_reason"),
         # The change that a failed email tried again now would miss (#4122).
         change=data.get("change"),

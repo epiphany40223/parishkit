@@ -446,7 +446,9 @@ def _earlier(row, now):
 
 def _portal_told(since):
     """Whether the portal's own alert reached an Administrator by email since
-    ``since``: the site ran again for a while before this later try."""
+    ``since``: the site ran again for a while before this later try. One that a
+    later alert replaced (#4434) doesn't count: that one does by itself, unless
+    it only says that all is well again."""
     from .jobs.operational_content import AlertPhase, IncidentKind
     from .jobs.operational_models import OperationalRecipient
 

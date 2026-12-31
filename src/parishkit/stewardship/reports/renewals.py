@@ -77,14 +77,18 @@ for the Family form (``responses/grants.py``): one read of the responses, one
 of their configurations, two of the Ministry requests, up to three of the
 Members reported gone, one of the rosters and one of the Members, the last
 two over every snapshot the responses were checked against and the current one.
+
+The other memberships that end, which have no row here, are ``unlisted_memberships``'
+(#4462): ``read_rows`` leaves what it needs in a ``Reading``.
 """
 
 import io
 import json
 from collections import Counter
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import date
-from functools import reduce
+from functools import cached_property, reduce
 from operator import or_
 from types import MappingProxyType
 
@@ -139,6 +143,8 @@ TO_RENEW, RENEWED, NO_END_DATE = "to_renew", "renewed", "no_end_date"
 ROLE_NOT_COUNTED, MEMBER_GONE = "role_not_counted", "member_gone"
 LEAVE_TO_REVIEW = "leave_to_review"
 EVERY_STATUS = "all"
+# Why a membership that a form showed has no row (``kept_rows``, #4462).
+LEAVING, REPORTED, REJOINED = "leaving", "reported", "rejoined"
 # ``leave_of``'s answer for a Confirmed leave that ParishSoft undid by itself.
 CAME_BACK = "came_back"
 # The Status choices, in the filter's order, with their words. Only To renew
@@ -243,6 +249,36 @@ class Response:
     def form(self):
         """What its form showed came from: its snapshot and configuration."""
         return (self.snapshot_id, self.configuration_id)
+
+
+@dataclass
+class Reading:
+    """What ``read_rows`` read beside its rows (``unlisted_memberships``, #4462).
+
+    ``snapshot`` is the current one, None before the first load, ``values`` the
+    campaign's settings and ``day`` the day its data was read. ``answered`` are
+    the DUIDs of the Families with an answer about Ministries, ``leaves`` those
+    and ``joins`` those of ``read_requests``. ``left_out`` says why a membership
+    that a form showed has no row, by Family DUID, Member and Ministry (the last
+    two as text): a Family speaks only for the Members it has.
+    """
+
+    snapshot: object = None
+    values: dict = field(default_factory=dict)
+    day: date | None = None
+    answered: frozenset = frozenset()
+    leaves: dict = field(default_factory=dict)
+    joins: dict = field(default_factory=dict)
+    left_out: dict = field(default_factory=dict)
+
+    @cached_property
+    def leaving(self):
+        """The (Member, Ministry) pairs left out for a leave, whichever Family's."""
+        return {
+            (member, ministry)
+            for (_family, member, ministry), why in self.left_out.items()
+            if why == LEAVING
+        }
 
 
 @dataclass(frozen=True)
@@ -653,6 +689,7 @@ def kept_rows(
     reports=MappingProxyType({}),
     refreshed=None,
     joins=MappingProxyType({}),
+    left_out=None,
 ):
     """One row for each membership that was kept, with today's end date.
 
@@ -668,7 +705,8 @@ def kept_rows(
     membership must cover (``began_covered``), and ``reports`` are
     ``read_reports``: a Member reported gone who stays after all is judged by the
     last answer that had them. ``refreshed`` is the current snapshot's refresh
-    date, None if not recorded. Names are added later.
+    date, None if not recorded. Names are added later. ``left_out`` takes why a
+    membership has no row (``Reading``).
 
     ``answered`` holds the memberships of every Family that answered on a form.
     So each form is grouped by Member once, and a Family looks only at the
@@ -677,6 +715,7 @@ def kept_rows(
     the answers (#4236).
     """
     rows = []
+    left_out = {} if left_out is None else left_out
     reported = reported_members(reports)
     forms = {}
     # The day refresh checks read today's roster on (``roster_date``). Without a
@@ -706,6 +745,7 @@ def kept_rows(
                 or staying(reports.get(person, frozenset()), gone=gone)
             )
             if stays is False:
+                left_out[(*person, ministry)] = REPORTED
                 continue
             said = False
             if before:
@@ -714,6 +754,10 @@ def kept_rows(
                     leave.was_confirmed and leave.concerns(int(ministry))
                     for leave in asked
                 ):
+                    # Back in the Ministry since, in another Family, nobody
+                    # knows that they leave.
+                    if not held_on(today.get((member, ministry)), day):
+                        left_out[(*person, ministry)] = LEAVING
                     continue
                 said = said_since(
                     member,
@@ -724,6 +768,7 @@ def kept_rows(
                     joins.get(person, ()),
                 )
                 if said:
+                    left_out[(*person, ministry)] = REJOINED
                     continue
             # The last answer that had the Member, up to the form it goes by.
             answer = next(
@@ -746,6 +791,7 @@ def kept_rows(
                 held_now=held_on(now, day),
             )
             if leaving is True:
+                left_out[(*person, ministry)] = LEAVING
                 continue
             then = first_held(responses, member, ministry, answered)
             shown = now or present.get((member, ministry))
@@ -1055,15 +1101,17 @@ def ministry_names(snapshot_id, selected):
     return sorted(named, key=lambda pair: (pair[1].casefold(), pair[0]))
 
 
-def read_rows(campaign_id, scope):
+def read_rows(campaign_id, scope, reading=None):
     """Every membership the Families kept in ``scope``, named, unsorted.
 
     Runs inside the caller's campaign read guard. Returns ``(rows,
     ministries, as_of)``: the rows, the campaign's Ministries and any other
     a row has as ``(DUID, name)`` pairs in name order, for the Ministry
     filter, and when the refresh behind the current ParishSoft data started,
-    as on Home (None before the first load).
+    as on Home (None before the first load). ``reading``, a ``Reading``, takes
+    what the memberships without a row are found by.
     """
+    reading = Reading() if reading is None else reading
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=campaign_id
     )
@@ -1075,6 +1123,8 @@ def read_rows(campaign_id, scope):
     as_of, cursor = SourceSnapshot.objects.values_list("started_at", "cursor").get(
         pk=current
     )
+    reading.snapshot, reading.values = current, values
+    reading.day = refresh_date(cursor) or as_of.date()
     if not selected:
         return [], [], as_of
     families = counted_responses(campaign_id, scope)
@@ -1124,6 +1174,8 @@ def read_rows(campaign_id, scope):
         )
     }
     leaves, joins = read_requests(campaign_id, scope)
+    reading.answered = frozenset(people)
+    reading.leaves, reading.joins = leaves, joins
     rows = kept_rows(
         [with_absent(f, people[f[-1].family_duid], members) for f in families],
         answered,
@@ -1139,6 +1191,7 @@ def read_rows(campaign_id, scope):
         reports,
         refresh_date(cursor),
         joins,
+        reading.left_out,
     )
     # Each Member is named as the snapshot of the Family's latest answer that has
     # them does, so a Member who left ParishSoft keeps a name.
@@ -1228,14 +1281,28 @@ def file_rows(rows, zone, *, time_text=None):
     return cells
 
 
-def renewals_csv(rows, zone, *, testing=False):
+@dataclass(frozen=True)
+class FileTable:
+    """One file's table: its title, its columns with their widths in the PDF, and
+    ``cells``, which gives the rows' cells as ``file_rows`` does."""
+
+    title: str
+    headings: tuple
+    weights: tuple
+    cells: Callable
+
+
+KEPT = FileTable(TITLE, HEADINGS, PDF_WEIGHTS, file_rows)
+
+
+def renewals_csv(rows, zone, *, table=KEPT, testing=False):
     """The rows as CSV: one header row, then the table (reports spec, #966)."""
     buffer = io.BytesIO()
     with csv_writer(buffer) as writer:
         testing_files.open_csv(writer, testing)
-        writer.writerow(HEADINGS)
+        writer.writerow(table.headings)
         writer.writerows(
-            [csv_cell(value) for value in line] for line in file_rows(rows, zone)
+            [csv_cell(value) for value in line] for line in table.cells(rows, zone)
         )
     return buffer.getvalue()
 
@@ -1247,7 +1314,16 @@ def summary_line(rows):
 
 
 def renewals_xlsx(
-    rows, zone, *, parish, campaign, as_of, filters, data_as_of=None, testing=False
+    rows,
+    zone,
+    *,
+    parish,
+    campaign,
+    as_of,
+    filters,
+    data_as_of=None,
+    table=KEPT,
+    testing=False,
 ):
     """The rows as one styled sheet, then the "Report information" sheet.
 
@@ -1256,12 +1332,12 @@ def renewals_xlsx(
     from .xlsx_design import table_workbook
 
     return table_workbook(
-        HEADINGS,
-        file_rows(rows, zone),
-        sheet_title=TITLE,
+        table.headings,
+        table.cells(rows, zone),
+        sheet_title=table.title,
         freeze_first_column=True,
         information=(
-            ("Report", TITLE),
+            ("Report", table.title),
             ("Parish", parish),
             ("Campaign", campaign),
             *data_details(data_as_of, zone),
@@ -1277,7 +1353,16 @@ def renewals_xlsx(
 
 
 def renewals_pdf(
-    rows, zone, *, parish, campaign, as_of, filters, data_as_of=None, testing=False
+    rows,
+    zone,
+    *,
+    parish,
+    campaign,
+    as_of,
+    filters,
+    data_as_of=None,
+    table=KEPT,
+    testing=False,
 ):
     """The rows as the shared framed zebra table (``pdf_design``).
 
@@ -1289,14 +1374,14 @@ def renewals_pdf(
     # The PDF's cells are text: the DUIDs too.
     cells = [
         tuple(str(cell) for cell in line)
-        for line in file_rows(
+        for line in table.cells(
             rows,
             zone,
             time_text=lambda moment: dates.display_text(moment, compact=True),
         )
     ]
     frame = PdfFrame(
-        title=TITLE,
+        title=table.title,
         eyebrow=f"{parish} · {campaign}",
         stamp=f"Downloaded {dates.display_text(as_of.astimezone(zone))} ({zone.key})",
         details=(
@@ -1307,10 +1392,10 @@ def renewals_pdf(
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
-    table = Table.fitted(HEADINGS, cells, PDF_WEIGHTS)
-    pages = list(table_pages(table, cells, frame))
+    drawn = Table.fitted(table.headings, cells, table.weights)
+    pages = list(table_pages(drawn, cells, frame))
     output = io.BytesIO()
-    frame.write(output, pages, len(pages), draw_table(table, frame), requested_at=as_of)
+    frame.write(output, pages, len(pages), draw_table(drawn, frame), requested_at=as_of)
     return output.getvalue()
 
 

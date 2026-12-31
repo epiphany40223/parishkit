@@ -20,6 +20,9 @@ memberships have no end date, nearly every row says **No end date**.
 
 ## Which memberships are listed {#which}
 
+The memberships that have no row are in
+[a file of their own](help:memberships-to-renew#others).
+
 - Only the Ministries on the form. A membership in a Ministry the campaign
   does not ask about is not listed, though it may lapse too. Nor is one in a
   Ministry that was on none of the Family's forms, such as one that
@@ -141,8 +144,8 @@ Before the end date:
 
 1. Renew that Ministry's rows on this list, and decide those at **Leave to
    review**.
-2. Look at the Ministry's Members in ParishSoft. Those who still have the old
-   end date are the ones the list left out, or are leaving.
+2. Export the [memberships that aren't on this list](help:memberships-to-renew#others).
+   The Ministry's Members whom the list left out are there, each with the reason.
 3. For each one who isn't leaving, ask the Family or decide yourself, and set
    the new end date.
 
@@ -155,8 +158,11 @@ say **To renew** there: leave it.
 
 If that Family doesn't submit by then, renew before the end date. If the Family
 reported the move and you accepted that, the list has no rows for the Member:
-look their Ministries up in ParishSoft. Otherwise their old rows are at **Member
-gone**, and stay there even once renewed. Finish the campaign doesn't count them.
+their Ministries are among the
+[memberships that aren't on this list](help:memberships-to-renew#others).
+
+Otherwise their old rows are at **Member gone**, and stay there even once
+renewed. Finish the campaign doesn't count them.
 
 1. Set **Status** to **Member gone**, and choose **Apply filters**. Choose the
    heading **Member** to find a person, or **Family DUID** to find the old
@@ -170,6 +176,36 @@ gone**, and stay there even once renewed. Finish the campaign doesn't count them
    and set its new end date. If they died or were made inactive, there is
    nothing to renew.
 
+## Memberships that aren't on this list {#others}
+
+Other memberships may end too, such as those of Families that didn't answer. The
+line above the filters counts them, and the buttons below the list export them. The
+file has each Member and Ministry, the start and end date, and why there is no row:
+
+- The Member isn't active, or the Family isn't in the campaign.
+- The Member is leaving the Ministry: a request to leave was accepted.
+- The campaign doesn't ask about this Ministry.
+- The role doesn't count as active, by the
+  [Campaign settings](help:campaign-settings#active-roles).
+- The Family reported the Member as moved or deceased, and you accepted that.
+- The Family hasn't answered about Ministries.
+- It wasn't on the form that the Family answered. For example, the membership or
+  the Ministry was added later.
+
+If more than one is true, the file gives the first of these. The parish decides
+whether to renew any of them.
+
+It counts each membership that ends before the last day of the
+[commitment period](help:glossary#commitment-period), or within a year if the
+campaign has none. The filters don't change it. If the Family answers and keeps a
+membership, that one moves to this list.
+
+If a Member has two roles in one Ministry, the later end date counts. A role that
+doesn't count as active is looked at only if the Member has no other there.
+
+Export the file before the memberships end, if you may need it later. Then
+ParishSoft stops sending them, and after the next refresh the site can't list them.
+
 ## A membership says Not in ParishSoft {#gone}
 
 ParishSoft stops sending a membership once its end date has passed. Its row
@@ -181,9 +217,13 @@ If you ended it on purpose, choose **Add** on
 Ministry, and choose **Entered** on its row. The membership's row here goes away,
 so nobody renews it by mistake.
 
-If many memberships end on one day, the refresh of the next day may be refused.
-This list then keeps the old end dates, and what you type isn't shown as
-**Renewed**, until an Administrator has checked and accepted it.
+If all the parish's memberships end on one day, expect the refresh of the next
+day to be refused, even when you renewed the whole list. If only many of them
+do, it may be. This list then keeps the old end dates, and what you type isn't
+shown as **Renewed**, until an Administrator has checked and accepted it.
+
+While this goes on, a notice above the filters says that the site isn't taking in
+ParishSoft's new data. It reads what you typed later, so don't type it again.
 
 > **Ask IT:** Each day's refresh, often during the night, gives this list a new
 > time, shown above it. If a refresh was due since and the time is still the old

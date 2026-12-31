@@ -44,11 +44,10 @@ from .family_mail_dispatch import (
 from .operational_dispatch import (
     begin_submission,
     bound_operational,
+    cancel_reason,
     cancel_unsent,
     cohort_state,
     finish_submission,
-    preparation_failed,
-    recipient_current,
     recover_submission,
 )
 from .operational_owner import OPERATIONAL
@@ -129,6 +128,11 @@ def admit_task(action, status, *, store, circuit, owner=OPERATIONAL):
     if not complete:
         return failed
     if circuit.blocks_new_send():
+        return False
+    # Of several waiting alerts of one incident the newest goes first (#4434).
+    # The scheduler never claims, so only the mail process asks, which may read
+    # the addresses; until then a hint is refused here, writing nothing.
+    if action == "claim" and owner.gives_way is not None and owner.gives_way(message):
         return False
     try:
         runtime = mail_authority(store)
@@ -237,13 +241,7 @@ def _execute(execution, *, store, credential_path, circuit, owner):
                 _status(lock_task_claim(execution.claim)), owner
             )
             if message.state in {"pending", "retry_wait"}:
-                reason = (
-                    "preparation_failed"
-                    if preparation_failed(message, owner)
-                    else "recipient_revoked"
-                    if not recipient_current(message, owner)
-                    else None
-                )
+                reason = cancel_reason(message, owner)
                 if reason is not None:
                     cancel_unsent(message, execution.claim, reason=reason, owner=owner)
                     message.refresh_from_db()

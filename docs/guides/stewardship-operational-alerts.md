@@ -119,7 +119,22 @@ times of the problem, so they read late, not new. For operators:
 - If only Slack is blocked, System health says nothing until the oldest alert is a
   day old and has failed.
 - A cancelled task is a RESOLVED whose alert never reached Slack. Nothing is
-  missing: the emails tell of both.
+  missing: the email tells of it.
+
+## Alert emails after an outage
+
+Alerts that are raised while no email goes out wait
+([rules](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)).
+Once email works again, each Administrator gets the newest one about each problem, not
+every repeat. If the problem is over, that is the RESOLVED message, which says what was
+wrong and since when. For operators:
+
+- The older ones are cancelled once the newest was delivered. Sent mail shows them as
+  "Not sent (cancelled)", and Background work shows their tasks as cancelled.
+- If the newest can't be sent, or it is not sure that it arrived, the older ones go out
+  after all. So an older alert can arrive after RESOLVED. Go by the times in the emails:
+  if "Latest observation" is not later than in RESOLVED, the problem is over.
+- An alert can come up to ten minutes after email works again.
 
 ## The server clock was set back
 

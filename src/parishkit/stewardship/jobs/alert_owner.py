@@ -56,6 +56,13 @@ class AlertOwner:
     # recipient changed since Apply). Preparation then cancels its Task
     # instead of failing it.
     superseded: Callable[..., bool] | None = None
+    # gives_way(message): whether an unsent message waits because a later one
+    # that says all of it is about to go to the same person. Asked only for a
+    # claim, in the mail process, which alone may read the addresses.
+    gives_way: Callable[..., bool] | None = None
+    # overtaken(message): whether such a later one was delivered. Only then is
+    # the unsent message cancelled (operational incident alerts, #4434).
+    overtaken: Callable[..., bool] | None = None
 
     def __post_init__(self):
         """Reject an owner assembled from anything but closed, typed parts."""

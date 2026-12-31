@@ -56,6 +56,11 @@ for one, choose **Refresh now**.
   removed too much at once, so its data was not used. Later refreshes are
   refused too until the drop is fixed in ParishSoft or accepted: see
   [System health](help:system-health#refresh).
+
+  Expect it the day after all the parish's memberships end. It may also come when
+  only [many of them end](help:system-health#memberships-end). Then choose
+  **Refresh now** first, and accept the change straight after that refresh is
+  refused: an acceptance is lost if any count falls further meanwhile.
 - “fewer Families” means that the campaign has noticeably fewer Families than in
   the week before. The message gives both counts and says what to do. [More about this
   warning](help:system-health#families-lost).

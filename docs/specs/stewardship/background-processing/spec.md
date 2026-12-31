@@ -2758,7 +2758,10 @@ lease expiry.
   - The oldest email of each kind goes first, then the second of each kind.
     Often there is time for only one, so the kind that went longest ago comes
     first, also from one batch to the next: many emails of one kind don't
-    hold up another. One that is refused is left alone for a minute.
+    hold up another. One that is refused is left alone for a minute. Of the
+    alerts, those that [wait for a later one](#critical-errors-and-notification)
+    of their incident come after the others, so they can't keep the newest
+    from its turn, nor another incident's.
   - Such an email whose process died after the claim is recovered in a turn
     once its lease has ended, by the rules of its own hint
     ([#4121](https://github.com/epiphany40223/parishkit/issues/4121)). One
@@ -4430,6 +4433,38 @@ byte, so the SQL twin (`stewardship_alert_time_v1`, frozen migration
 Slack delivery failure is logged and cannot mask the original error. If email
 itself is failing, the system does not recursively create email-failure alerts;
 Slack/logs remain. Sensitive values and full free text never enter Slack.
+
+**Alerts that waited for mail**
+([#4434](https://github.com/epiphany40223/parishkit/issues/4434)). A problem that
+lasts while no email goes out records an alert, its repeats and its end, and all of
+them wait. Then each person gets only the newest email of the incident.
+
+- **Newest first.** While a later alert of the same incident to the same address is
+  about to go, the mail process doesn't take the older one: that uses no try and
+  writes nothing. "About to go" means that its notice is fully prepared and its email
+  is being sent or is due within 12 minutes, the usual wait between two tries.
+- **Cancelled only after an arrival.** The older email is cancelled, with the reason
+  `later_alert`, once the later one is `delivered`, which never changes back. The
+  outbox's guard (`stewardship_ops_dispatch_write_v1`, frozen migration
+  `0307_newest_alert.sql`) asks for the same.
+- **If in doubt, it goes.** A later one that was refused for good, was cancelled, is
+  Not sure it arrived, has a task that ended, waits longer (as at a sending limit) or
+  is not prepared yet holds nothing back. So sometimes both arrive, but no alert is
+  lost.
+- **The end replaces the others too.** The RESOLVED email says by itself what was
+  wrong, since when ("First observed") and how often, so nobody misses that there was
+  a problem. An incident that ends without a message keeps its last alert.
+- **An email that is being sent, or is Not sure it arrived, is left alone.** The
+  notices' own numbers (`incident_version`) order them, never a time, so a clock that
+  was set back changes nothing.
+- Each incident is judged alone, as is each address. Slack keeps
+  [its own order](#critical-errors-and-notification) and posts every alert, and
+  security notices all go out.
+
+The cancelled email shows in Sent mail as "Not sent (cancelled)", and
+[its page says why](../admin-portal/spec.md#outcome-panel). It counts nowhere as
+failed or as needing attention. The rule is `_gives_way` and `_overtaken` in
+`jobs/operational_owner.py`.
 
 **A Slack alert waits for an outage and is posted once**
 ([#4274](https://github.com/epiphany40223/parishkit/issues/4274)).

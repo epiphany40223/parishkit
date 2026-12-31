@@ -1,0 +1,14 @@
+{% load i18n static %}{% comment %}
+  The site isn't taking in ParishSoft's new data (#4463; reports/refused_refresh.py,
+  UX conventions "Pages that update themselves"): shown above the filters of the
+  lists that wait for a refresh, to Staff and Administrators, while a refused
+  large change is neither fixed nor taken in. Without `refused_refresh`, nothing
+  is drawn. It links nothing: Staff can't open System health.
+  live-status-v1.js, which the page must load, polls the passive status
+  (data-live-url) once a minute. Once data is in, the answer is settled and
+  empty: the notice goes where it is, its slot keeps its height (data-grow-only,
+  UI-R-011), and the announcer, outside the region, says so. On a page whose
+  rows don't follow a refresh (reread) the hidden data-reread link then has
+  ui-v1.js re-read the page once, passively.
+{% endcomment %}{% if refused_refresh %}{% with status=refused_refresh %}<div class="refused-refresh" data-live-status="refused-refresh" data-live-url="{{ status.url }}" data-live-interval="60000"{% if status.since %} data-live-pending data-live-announce="{% translate "The site isn't taking in ParishSoft's new data at the moment." %}"{% else %} data-live-announce="{% translate "The site has taken in ParishSoft's new data." %}"{% endif %}><div id="refused-refresh" data-grow-only>{% if status.since %}<div class="notice notice-info" data-refused-refresh><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "The site isn't taking in ParishSoft's new data at the moment. It hasn't seen what was typed into ParishSoft after" %} <time datetime="{{ status.since|date:'c' }}" data-local-instant>{{ status.since|date:'c' }}</time>{% translate ", and reads it later: don't type it again. If this notice is still here tomorrow, tell an Administrator." %}</p></div>{% endif %}</div>{% if status.reread and not status.since %}<a hidden data-live-follow data-reread href="#table">{% translate "Show the newest data" %}</a>{% endif %}</div>
+<p class="visually-hidden" role="status" data-live-announcer="refused-refresh"></p>{% endwith %}{% endif %}

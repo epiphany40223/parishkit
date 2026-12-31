@@ -34,15 +34,29 @@ Family's whole answer.
 campaign didn't ask about it. Some rows never say **Done**, because the page
 can't be sure: they stay at **Look** and say what to check.
 
+If all your memberships end on one day, expect the site to stop taking in
+ParishSoft's new data the day after, even when you renewed the whole list. If
+only many of them do, it may.
+
+The rows about ParishSoft then stay as they are. Don't type anything again.
+Waiting doesn't end it: somebody has to check the change and accept it.
+
+> **Ask IT:** Ask your IT person to do that the same day, as
+> [Many memberships end on one day](help:system-health#memberships-end) says.
+
 ## What some rows mean {#rows}
 
 - **Memberships to renew**: renew them before the date in the row, or now if they
   have already ended. If somebody ended one on purpose,
   [add a leave](help:memberships-to-renew#gone) for it. The second link counts
-  those that wait for [a decision](help:memberships-to-renew#leave). **Done** can miss
-  Families that didn't answer, Ministries
-  [added late](help:memberships-to-renew#added) and Members who
-  [moved to another Family](help:memberships-to-renew#moved).
+  those that wait for [a decision](help:memberships-to-renew#leave).
+
+  The row also says how many
+  [memberships end and aren't on that list](help:memberships-to-renew#others),
+  such as those of Families that didn't answer. That is for you to know: the row
+  can be **Done** with any number of them. Neither number counts some Members who
+  [moved to another Family](help:memberships-to-renew#moved): look for those
+  yourself.
 
   The rows of a Ministry that was removed from the campaign
   [stay on the list](help:memberships-to-renew#leave), and this row at

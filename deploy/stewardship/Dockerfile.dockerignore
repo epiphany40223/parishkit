@@ -336,6 +336,7 @@
 !src/parishkit/stewardship/schema/migrations/0304_leave_role_index.sql
 !src/parishkit/stewardship/schema/migrations/0305_resolved_words.sql
 !src/parishkit/stewardship/schema/migrations/0306_clock_and_alert.sql
+!src/parishkit/stewardship/schema/migrations/0307_newest_alert.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

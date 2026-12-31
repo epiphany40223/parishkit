@@ -302,6 +302,9 @@ CONVERTED_PARTS_GROUPS = {
     "worklists": {
         "components/testing-answers.html",
         "components/review-worklist.html",
+        # That ParishSoft's new data is refused, on the lists that wait for a
+        # refresh (#4463).
+        "components/refused-refresh.html",
         # Ministry requests' Leaders cell, whose No leader has the family's
         # minus (#4239).
         "leader-status.html",

@@ -549,15 +549,20 @@ def read_renewals(campaign, now):
     last day.
     ``undecided`` more are at Leave to review: some of their requests are in no
     review count, such as an entered leave the Family took back since (#4029).
+    ``others`` says how many memberships end and aren't on that list, and
+    before when (#4462); None when only that could not be read. It is
+    information: ``_answers`` never judges the row by it.
     Memberships to renew's own rows at its default Status, read under its
     own guard and admission, so it must run outside any transaction. It
     reads whole rosters, so the page reads it when it is opened or shown
     again, never on a timer.
     """
     from parishkit.stewardship.campaigns.read_guards import CampaignReadGuard
+    from parishkit.stewardship.reports import unlisted_memberships
     from parishkit.stewardship.reports.read_admission import admit_report_read
     from parishkit.stewardship.reports.renewals import (
         LEAVE_TO_REVIEW,
+        Reading,
         RenewalQuery,
         choose,
         read_rows,
@@ -575,7 +580,13 @@ def read_renewals(campaign, now):
             authorize=lambda guard: admit_report_read(campaign_id),
             abort=_no_abort,
         ):
-            rows, _ministries, as_of = read_rows(campaign_id, counted_now(campaign_id))
+            reading = Reading()
+            rows, _ministries, as_of = read_rows(
+                campaign_id, counted_now(campaign_id), reading
+            )
+            others = _attempt(
+                "renewals", lambda: unlisted_memberships.find(rows, reading)
+            )
         if as_of is None:
             # No ParishSoft data: an empty list would say nothing is left.
             return None
@@ -591,6 +602,7 @@ def read_renewals(campaign, now):
             ),
             "ends": min(ends, default=None),
             "undecided": counts[LEAVE_TO_REVIEW],
+            "others": others and {"count": others.count, "before": others.before},
         }
 
     return _attempt("renewals", read)

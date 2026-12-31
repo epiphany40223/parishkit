@@ -10,6 +10,7 @@ test_export_in_place.py's (#1778).
 
 import pytest
 
+from .memberships_to_renew_components import PATH as RENEWALS
 from .test_charts import assert_clean, watch
 from .timeline_components import ADMIN as TIMELINE
 from .waits import visible
@@ -28,6 +29,8 @@ PAGES = {
     "/limitations-report": "Export both tables",
     "/followup-queue": "Export these requests",
     "/campaign-comparison": "Download",
+    # The second row of its page (#4462).
+    RENEWALS: "Export the memberships that aren't on this list",
     TIMELINE: "Export this timeline",
 }
 # Rows with more than the three formats: Staff's list for typing (#4306).

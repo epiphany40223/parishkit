@@ -21,12 +21,15 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 
+from parishkit.stewardship import system_health
 from parishkit.stewardship.accounts.admin_session_store import SessionStore
 from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
+from parishkit.stewardship.reports.refused_refresh import refused_data_time
 from parishkit.stewardship.source import transport
 from parishkit.stewardship.source.attempts import begin_refresh_attempt
+from parishkit.stewardship.source.canonical import InvalidSourcePayload
 from parishkit.stewardship.source.count_names import DERIVED_COUNTS
 from parishkit.stewardship.source.drop_acceptance import (
     ACCEPTANCE_KEY,
@@ -488,6 +491,112 @@ def test_a_count_that_did_not_fail_in_the_refusal_is_not_accepted(
     newest = SourceDropCount.objects.order_by("-created_at").first().attempt
     assert set(failed_measures(newest)) & newly
     assert live() is None
+
+
+def shown_fall():
+    """What System health names under the refusal it shows, on the web login:
+    ``{measure: (value accepted, value it fell to)}``."""
+    with task_login(ServiceRole.WEB, exact=True):
+        found = system_health._fell_since(system_health._last_full_promotion())
+    return {count.measure: (accepted, count.after) for count, accepted in found}
+
+
+def test_a_change_accepted_in_vain_is_named_and_the_lists_say_it_waits(
+    tmp_path, monkeypatch
+):
+    """Real refreshes (#4463). The lists' notice comes with the refusal alone,
+    stays while an accepted change waits, and goes once data is in. An acceptance
+    that a further fall used up is named with both numbers, also after another
+    refusal; the one that goes through leaves nothing to name."""
+    no_safety_window(monkeypatch)
+    credential, execution, lease, *_ = setup(tmp_path)
+    before = seed_full(credential, execution, lease)
+    assert refused_data_time() is None and shown_fall() == {}
+    # A running refresh is no refusal, nor is one that failed for another reason.
+    execution, lease = next_full()
+    begin_refresh_attempt(execution, lease, credential)
+    assert refused_data_time() is None
+    settle_failed_read(execution, InvalidSourcePayload("bad"), source_claim=lease)
+    assert refused_data_time() is None
+    with pytest.raises(DestructiveSourceChange):
+        run_full(credential, monkeypatch)
+    assert refused_data_time() == before.started_at and shown_fall() == {}
+    accept_newest()
+    assert refused_data_time() == before.started_at and shown_fall() == {}
+    for _ in range(2):
+        with pytest.raises(DestructiveSourceChange):
+            run_full(credential, monkeypatch, member_change={"emailAddress": None})
+        fallen = shown_fall()
+        assert fallen["valid_email_contacts"] == (1, 0)
+        assert "family" not in fallen
+    newest = SourceDropCount.objects.order_by("-created_at").first().attempt
+    with web_with("SELECT", "INSERT"):
+        web_accept(newest)
+    execution, lease, result = run_full(
+        credential, monkeypatch, member_change={"emailAddress": None}
+    )
+    assert refused_data_time() == before.started_at
+    promote(execution, lease, result)
+    assert refused_data_time() is None and shown_fall() == {}
+
+
+def test_an_acceptance_that_ran_out_was_not_used_up(tmp_path):
+    """A refusal after its 24 hours names no fall (#4463)."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    first = refuse(execution, lease, credential, FELL)
+    owner_accept(first, expires_at=database_now())
+    execution, lease = next_full()
+    refuse(execution, lease, credential, (CountCheck("family", 100, 59, 25, True),))
+    assert shown_fall() == {}
+
+
+def lost_over(email, member=190):
+    """A refusal's counts: Families fell too far, the others within the limit."""
+    return (
+        CountCheck("family", 100, 60, 25, True),
+        CountCheck("member", 200, member, 25, False),
+        CountCheck("valid_email_contacts", 330, email, 25, False),
+    )
+
+
+def test_a_fall_is_named_until_the_new_refusal_is_accepted(tmp_path):
+    """#4463: with the new refusal accepted too, nothing was lost any more, and
+    the page may not ask to accept a newer one."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    expires = database_now() + timedelta(hours=24)
+    first = refuse(execution, lease, credential, lost_over(322))
+    owner_accept(first, expires_at=expires)
+    assert shown_fall() == {}
+    execution, lease = next_full()
+    second = refuse(execution, lease, credential, lost_over(321))
+    assert shown_fall() == {"valid_email_contacts": (322, 321)}
+    owner_accept(second, expires_at=expires)
+    assert shown_fall() == {}
+
+
+def test_the_fall_named_is_the_one_that_ended_the_acceptance(tmp_path):
+    """#4463: the second refusal lost it over the email addresses. They are back
+    at the third, and a Member is gone, which had no part in it."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    first = refuse(execution, lease, credential, lost_over(322))
+    owner_accept(first, expires_at=database_now() + timedelta(hours=24))
+    for email, member in ((321, 190), (322, 189)):
+        execution, lease = next_full()
+        refuse(execution, lease, credential, lost_over(email, member))
+        assert shown_fall() == {"valid_email_contacts": (322, 321)}
+
+
+def test_an_older_loss_is_not_named_after_an_acceptance_that_ran_out(tmp_path):
+    """#4463: only the newest acceptance is the one "accepted before"."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    first = refuse(execution, lease, credential, lost_over(322))
+    owner_accept(first, expires_at=database_now() + timedelta(hours=24))
+    execution, lease = next_full()
+    second = refuse(execution, lease, credential, lost_over(321))
+    owner_accept(second, expires_at=database_now())
+    execution, lease = next_full()
+    refuse(execution, lease, credential, lost_over(321))
+    assert shown_fall() == {}
 
 
 def test_an_acceptance_that_lapses_before_promotion_refuses_it(

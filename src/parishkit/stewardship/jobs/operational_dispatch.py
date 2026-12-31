@@ -193,23 +193,38 @@ def begin_submission(
         return mail, message.provider_deadline, status.attempt
 
 
+def overtaken(message, owner=OPERATIONAL):
+    """Whether a later alert that says all of this one reached the same person."""
+    return owner.overtaken is not None and owner.overtaken(message)
+
+
+# Why an unsent email may be cancelled, each with its proof. The outbox's own guard
+# (``stewardship_ops_dispatch_write_v1`` for alerts) asks for the same.
+CANCELS = {
+    "preparation_failed": preparation_failed,
+    "recipient_revoked": lambda message, owner: not recipient_current(message, owner),
+    "later_alert": overtaken,
+}
+
+
+def cancel_reason(message, owner=OPERATIONAL):
+    """Why this unsent email must not go out, or None when it must."""
+    return next((why for why, holds in CANCELS.items() if holds(message, owner)), None)
+
+
 def cancel_unsent(message, claim, *, reason="recipient_revoked", owner=OPERATIONAL):
-    """Terminal preparation or revocation cancels only an exact unsent intent."""
+    """Cancel only an exact unsent intent, for a reason that holds under its claim."""
     require_work_order()
-    if reason not in {"recipient_revoked", "preparation_failed"}:
+    if reason not in CANCELS:
         raise ValueError(f"Unknown {owner.label.lower()} cancellation reason.")
 
     def admit(action, identity, status, proposal):
-        """No revoked-recipient cancellation can affect another message."""
+        """No cancellation can affect another message."""
         current = bound_operational(_status(lock_task_claim(claim)), owner)
         return (
             action is DeliveryAction.CANCEL_UNSENT
             and current.pk == status.message_id == message.pk
-            and (
-                preparation_failed(current, owner)
-                if reason == "preparation_failed"
-                else not recipient_current(current, owner)
-            )
+            and CANCELS[reason](current, owner)
         )
 
     return change_message(

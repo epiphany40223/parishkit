@@ -12315,6 +12315,10 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     [An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)):
     "This email was cancelled before it was sent: a later reminder had reached
     the Family, or may have. Nothing is left to do."
+  - **An alert that a later one replaced** (`later_alert`,
+    [Alerts that waited for mail](../background-processing/spec.md#critical-errors-and-notification)):
+    "This alert was cancelled before it was sent, because a later alert about the
+    same problem was sent to this person instead. Nothing is left to do."
 
 Reporting a bounce redraws only its own panel, so a delivered email's
 outcome panel names the newly set-aside address the next time the page is
@@ -12768,7 +12772,7 @@ their counts:
 
 | Group | Row | Counted by | Above zero |
 | --- | --- | --- | --- |
-| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first have ended (ParishSoft no longer sends them, or their end date has passed in the campaign's time zone since the last refresh; the last day itself still counts, [#4460](https://github.com/epiphany40223/parishkit/issues/4460)), and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first have ended (ParishSoft no longer sends them, or their end date has passed in the campaign's time zone since the last refresh; the last day itself still counts, [#4460](https://github.com/epiphany40223/parishkit/issues/4460)), and the earliest end date of the others; the line says to do this first, before that date. A second line says how many memberships end and [aren't on that list](../reports/spec.md#memberships-that-arent-on-the-list), with a link: information only, which never changes the row's state ([#4462](https://github.com/epiphany40223/parishkit/issues/4462)) | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
 | Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh, and the [Confirmed pledges whose amount changed since](../review-pipeline/spec.md#financial-stream), linked to that Stage choice of Pledges, or Could not check when there are Confirmed pledges and the last refresh couldn't read all giving ([#4459](https://github.com/epiphany40223/parishkit/issues/4459)); Look at zero too | Look |
@@ -17761,7 +17765,18 @@ emergency path
    in the
    refusal keeps the limit in effect. A load with no Families or no Members
    is still refused. Any other result is refused again, with a new refusal
-   to review. A count that fails now must also have failed in the refusal,
+   to review. When a count then lay below what was accepted, even one within its
+   limit, a line under the refused counts says that the acceptance wasn't used
+   and names each such count with the value accepted and the value it fell to
+   ([#4463](https://github.com/epiphany40223/parishkit/issues/4463)). Those are the
+   counts of the first refusal after the newest acceptance, the one that ended it;
+   a later refusal's may differ. The line advises **Refresh now** first when the
+   refusal shown is more than an hour or two old, and then to accept straight
+   away. So it is drawn only while that refusal can be accepted, and not for an
+   acceptance that ran out or is from before the last finished refresh.
+   Letting a count within its limit fall a little further was rejected: the
+   acceptance would then cover what nobody reviewed.
+   A count that fails now must also have failed in the refusal,
    and the Member contact list check
    ([#387](https://github.com/epiphany40223/parishkit/issues/387) M4) stays
    in force. The worker reads the live acceptance only when a full load's
@@ -17816,7 +17831,13 @@ count is about what should be left. A real loss can fall on the day many
 memberships end, and only the After count then shows it, so the sentence
 never says that the fall is expected. When Families, Members, addresses or
 another count fell too far as well, or a count has no Before, it isn't drawn
-([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Only Administrators see the examples, since only they may open the
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The sentence
+gives the number to compare After with
+([#4463](https://github.com/epiphany40223/parishkit/issues/4463)): how many roster
+entries the data in use has, how many of them had an end date that had passed on the
+day of the refusal (by the campaign's time zone; the last day still counts), and so
+about how many should be left. The refused load isn't kept, so the page can't say
+which entries it missed. Only Administrators see the examples, since only they may open the
 page. The examples are part of the preview, drawn with it, so nothing
 appears or moves after it.
 Example names never appear in a log line, an audit context, the refusal's

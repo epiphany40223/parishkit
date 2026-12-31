@@ -230,22 +230,38 @@ emergency.
 ### Many memberships end on one day {#memberships-end}
 
 ParishSoft stops sending a Ministry membership once its end date has passed. If
-many end on one day, the refresh of the next day may be refused. Until you
-accept it, nothing typed into ParishSoft since then becomes Confirmed or Renewed.
+all the parish's memberships end on one day, expect the refresh of the next day
+to be refused. If only many of them do, it may be.
 
-1. Under the refused counts, choose **Accept this change once**. This only opens
+Either can happen even when everything on [Memberships to renew](page:memberships_to_renew)
+is renewed: that list leaves out Families that didn't answer and Ministries that
+the campaign doesn't ask about.
+
+Waiting doesn't end it. Until you accept it, nothing typed into ParishSoft since
+then becomes Confirmed or Renewed. The lists where Staff look for that say that
+the site isn't taking in ParishSoft's new data.
+
+1. If the refusal is more than an hour or two old, choose **Refresh now** on
+   [Refresh from ParishSoft](page:source_refresh) first, and wait until that
+   refresh is refused too. The counts are then today's.
+2. Under the refused counts, choose **Accept this change once**. This only opens
    the counts.
-2. Look at which counts fell too far. Go on only if Ministry roster entries is
+3. Look at which counts fell too far. Go on only if Ministry roster entries is
    the only one.
-3. In ParishSoft, look up some Members whose membership is missing. The end date
+4. In ParishSoft, look up some Members whose membership is missing. The end date
    must have just passed, and the membership was meant to end or is still to be
-   renewed. [Memberships to renew](page:memberships_to_renew) still shows the end
-   dates from before.
-4. Compare the After count with what should be left once the ended ones are gone.
-   Memberships you renewed must still be counted. If After is far below that,
-   more is missing than what ended: don't accept it.
-5. If both are right, tick the box and choose **Confirm: accept this change
-   once**.
+   renewed. Memberships to renew still shows the end dates from before.
+5. Compare the After count with the number the page says should be left. It counts
+   the memberships whose end date hadn't passed in the data the site has. One
+   renewed since that data was read isn't in that number, so After may be higher.
+   If After is far below it, more is missing than what ended: don't accept it.
+6. If both are right, tick the box and choose **Confirm: accept this change
+   once** straight away.
+
+An acceptance is lost if any count falls further before the next refresh, even by
+one, such as an email address that somebody removed. The next refresh is then
+refused again, and the tile names that count with both numbers. Start again at
+step 1.
 
 Don't accept it if Families, Members or email addresses fell too far as well, or
 if the missing memberships had a later end date or none. Find out first what
@@ -524,6 +540,9 @@ While a problem lasts, most alerts come again, less and less often, down to
 once a day. A few come only once, such as “Campaign preparation cleanup failed”,
 so no new message doesn't mean that the problem is over. For most problems a
 last message says RESOLVED when it is.
+
+If email was stopped meanwhile, you normally get only the newest email about
+each problem. That may be RESOLVED alone, which also says when the problem began.
 
 A few alerts end without a message, after six hours without a new failure:
 

@@ -100,6 +100,21 @@ BEGIN
 END $$;"""
 
 
+OPS_DISPATCH = "stewardship_ops_dispatch_write_v1"
+
+
+def ops_dispatch_before_0307():
+    """The outbox's guard of an alert's email before 0307 (#4434), as a statement that
+    replaces it: today's without the branch for a later alert. Only the baseline had
+    it, which carries today's body now."""
+    today = definition_before("0307~", OPS_DISPATCH)
+    start = today.index("      -- A later notice of the same incident reached")
+    end = today.index("      RETURN false;\n    END IF;", start)
+    assert "'later_alert'" in today[start:end]
+    earlier = today[:start] + today[end:]
+    return earlier.replace("OPERATOR(pg_catalog.@>)", "@>")
+
+
 # The kinds whose general sentence 0299 (#4257) replaced: with a text as they open,
 # and, but for the last, as they end.
 CURED = ("scheduler_lag", "limiter_unavailable", "limiter_state_lost")

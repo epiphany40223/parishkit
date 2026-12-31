@@ -55,6 +55,16 @@ def test_every_compiled_kind_has_fixed_content(alert, kind):
     assert "href=" not in body.html and "http" not in body.text
 
 
+@pytest.mark.parametrize("kind", list(IncidentKind))
+def test_the_end_alone_says_what_was_wrong_and_since_when(alert, kind):
+    """It replaces the older alerts of its incident that still wait (#4434)."""
+    body = render_alert(replace(alert, kind=kind, phase=AlertPhase.RESOLVED))
+    assert body.subject == f"[TESTING] RESOLVED: {TITLES[kind]}"
+    for words in (body.text, body.html):
+        assert TITLES[kind] in words
+        assert "First observed" in words and "September 16, 2026 at 9:00 PM" in words
+
+
 @pytest.mark.parametrize("mode", list(SystemMode))
 @pytest.mark.parametrize("phase", list(AlertPhase))
 def test_mode_and_recovery_are_visible_without_campaign_routing(alert, mode, phase):

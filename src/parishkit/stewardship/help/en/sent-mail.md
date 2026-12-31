@@ -73,8 +73,8 @@ Not sent), and Still sending those still on their way.
   [says what](help:sent-mail#held).
 - Not sent (cancelled): cancelled before it was sent. Its page says when the
   Family was missing from ParishSoft or had no working address, and what it
-  gets next, that a later reminder came first, or why a report email was
-  cancelled.
+  gets next, that a later reminder came first, that a later alert about the
+  same problem was sent instead, or why a report email was cancelled.
 
 A mark such as "1 address refused" means the mail service refused one of the
 Family's addresses for good, or that one was reported bounced. The email can

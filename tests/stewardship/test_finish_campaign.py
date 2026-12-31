@@ -61,11 +61,17 @@ FACTS = {
         "people": 0,
         "notices": [],
     },
-    "renewals": {"count": 0, "ended": 0, "ends": None, "undecided": 0},
+    "renewals": {
+        "count": 0,
+        "ended": 0,
+        "ends": None,
+        "undecided": 0,
+        "others": {"count": 0, "before": date(2055, 12, 31)},
+    },
 }
 STARTING = FACTS["setup_file"]
 HELD = FACTS["held"] | {"held": 4}
-NONE_TO_RENEW = {"count": 0, "ended": 0, "ends": None, "undecided": 0}
+NONE_TO_RENEW = FACTS["renewals"]
 RENEW = NONE_TO_RENEW | {"count": 45, "ends": date(2055, 1, 31)}
 # The rows that say Look with nothing counted: the page can't be sure.
 NEVER_SURE = {"mismatched", "archive", "lists", "backup", "setup_file"}
@@ -343,7 +349,51 @@ def test_an_ended_membership_is_counted_apart_from_the_next_end(
         "ended": ended,
         "ends": ends,
         "undecided": 1,
+        # The patched reading fills in no snapshot, so it found none.
+        "others": {"count": 0, "before": None},
     }
+
+
+@pytest.mark.parametrize(
+    ("others", "words", "linked"),
+    [
+        (
+            {"count": 1203, "before": date(2055, 12, 31)},
+            "1,203 more memberships end before December 31, 2055 and aren't on "
+            "that list. Export them",
+            True,
+        ),
+        (
+            {"count": 1, "before": date(2055, 12, 31)},
+            "1 more membership ends before December 31, 2055 and isn't on that "
+            "list. Export them",
+            True,
+        ),
+        (
+            {"count": 0, "before": date(2055, 12, 31)},
+            "No other membership ends before December 31, 2055.",
+            False,
+        ),
+        (
+            None,
+            "How many other memberships end could not be checked.",
+            False,
+        ),
+    ],
+)
+def test_the_memberships_not_on_the_list_are_only_information(others, words, linked):
+    """However many end without a row, or if that could not be read, the row
+    stays Done and nothing is counted as left (#4462)."""
+    facts = NONE_TO_RENEW | {"others": others}
+    assert rows(renewals=facts)["renewals"].state == "done"
+    assert sentence(renewals=facts) == sentence()
+    row = drawn(renewals=facts).split('data-finish-row="renewals"')[1]
+    line = re.search(r"<p [^>]*data-finish-others>(.*?)</p>", row, re.S)[1]
+    shown = unescape(re.sub(r"<[^>]+>", "", line))
+    assert " ".join(shown.split()) == words
+    assert (
+        'href="/admin/reports/memberships-to-renew/#other-memberships"' in line
+    ) == linked
 
 
 def test_a_leave_to_decide_keeps_the_memberships_at_look():
