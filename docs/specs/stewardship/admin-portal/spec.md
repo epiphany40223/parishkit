@@ -9225,8 +9225,18 @@ outcome.
      a link to the page that fixes it: the ParishSoft, mail, public web
      address and test email checks listed at the top of this section, each
      test email named by the email's name, not a number. Warnings that do
-     not block follow: when the last backup completed and whether debug
-     logging is on. When any Testing email of this campaign that carries a
+     not block follow: a refused ParishSoft refresh, when the last backup
+     completed and whether debug logging is on. The first shows, whether or
+     not anyone acknowledged the critical problem, until a full refresh is
+     accepted, when one was refused because counts fell too far (until that
+     change is accepted once), ParishSoft refused the key, or the key reached
+     another organization. It says that going live will stop at its own
+     refresh too unless this is settled, and to settle it, then refresh from
+     ParishSoft, and links the ParishSoft refresh tile; an outage or an
+     unfinished refresh shows none, since it may be over by then, and
+     neither do invalid data and other failures, a known gap
+     ([#4432](https://github.com/epiphany40223/parishkit/issues/4432)). When
+     any Testing email of this campaign that carries a
      real Family's sign-in code was delivered, an information notice follows
      them: "3 test emails with real Families' sign-in codes were sent to
      _address_. The codes keep working after you go live, so delete those

@@ -40,6 +40,10 @@ A line says what going live now would do: start at once and send about so many
 Family emails, or wait for the start. Who gets mail is checked again when the
 mail is prepared, so a later ParishSoft change can change those numbers.
 
+If a line says that going live will stop at its own refresh, settle that on
+[System health](page:system_health) and [refresh](page:source_refresh) before
+you start; the line goes once a full refresh is accepted.
+
 A line counts the test emails sent with real Families' sign-in codes, such as
 [an email tried as real Families](help:pages-and-emails#chosen), and names the
 inbox. The codes keep working after you go live, so delete those emails. The

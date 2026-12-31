@@ -6,6 +6,7 @@ from the shared review dialog: the irreversible Testing cleanup and attempt
 slice 3).
 """
 
+import logging
 from collections import Counter
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods
@@ -398,21 +400,81 @@ def code_emails_sent(campaign_id):
 
 
 def _warnings():
-    """What Check warns about without blocking: the last backup and debug logging.
+    """What Check warns about without blocking: a refused ParishSoft refresh,
+    the last backup and debug logging.
 
-    ``backup_at`` is when the newest backup completed (None before any);
-    ``debug`` whether this process logs debug detail, which System health
-    can turn off.
+    ``refresh`` says why a refresh was refused, as go-live's own may be
+    (None otherwise, ``_refused_refresh``); ``backup_at`` is when the
+    newest backup completed (None before any); ``debug`` whether this process
+    logs debug detail, which System health can turn off.
     """
     from parishkit.stewardship.jobs.backup_models import BackupRun
     from parishkit.stewardship.observability import debug_logging_enabled
 
     return {
+        "refresh": _refused_refresh(),
         "backup_at": BackupRun.objects.order_by("-completed_at", "-id")
         .values_list("completed_at", flat=True)
         .first(),
         "debug": debug_logging_enabled(),
     }
+
+
+# The System health problems that go-live's own refresh meets again unless
+# they are settled, by kind and detail, as Check words them (#4432). The line
+# stays until a full refresh is accepted, so the words must also be true once
+# the cause is settled. An outage, or a refresh that did not finish, may be
+# over by then, and any other failure (invalid data) gives no line either.
+REFUSED_REFRESHES = {
+    ("source_failing", "key_refused"): _(
+        "ParishSoft refused this site's API key at the last refresh."
+    ),
+    ("source_destructive_change", None): _(
+        "A ParishSoft refresh was refused because some counts fell too far."
+    ),
+    ("source_tenant_mismatch", None): _(
+        "A ParishSoft refresh was refused because the key reached another organization."
+    ),
+}
+
+
+def _refused_refresh():
+    """Why a ParishSoft refresh was refused, as go-live's own may be, or None (#4432).
+
+    The answer is Home's (``home_problems``), so a large change accepted once
+    is no longer one, and acknowledging the critical problem changes nothing.
+    A full refresh accepted since ends it at once, although the alert Home
+    reads stays open until its next check, up to a minute later. Only a
+    warning: whatever goes wrong here is logged, and Check opens without it.
+    """
+    from parishkit.stewardship.observability import Event, emit_failure
+    from parishkit.stewardship.source.refresh_status import (
+        full_refresh_status,
+        refresh_schedule,
+    )
+    from parishkit.stewardship.system_health import home_problems
+
+    try:
+        configuration = SystemConfiguration.objects.select_related(
+            "active_configuration", "current_campaign__active_configuration"
+        ).get()
+        now = timezone.now()
+        refresh = full_refresh_status(refresh_schedule(configuration), now, health=True)
+        if refresh.failed_at is None:
+            return None
+        found = (
+            REFUSED_REFRESHES.get((problem.kind, problem.detail))
+            for problem in home_problems(configuration, now, refresh)
+        )
+        return next(filter(None, found), None)
+    except Exception as error:  # noqa: BLE001 -- a warning never closes Check
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        return None
 
 
 def _missing_ministries():
