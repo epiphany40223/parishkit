@@ -52,7 +52,10 @@ def test_access_lists_every_live_session_first(two_admins, google):  # noqa: F81
     assert "launch &lt;assistant&gt;" in html
     # Another Administrator revokes it from the live region: the row's
     # Revoke opens the dialog, which posts with the region's form (#879).
-    assert f'action="{SESSIONS}#live-table" id="session-actions"' in html
+    assert (
+        f'action="{SESSIONS}#live-table" autocomplete="off" id="session-actions"'
+        in html
+    )
     assert revoke_button(mine) in html
     assert 'aria-label="Revoke launch &lt;assistant&gt;"' in html
     assert 'data-confirm-open="session-revoke"' in html

@@ -10,7 +10,7 @@
 {% block heading %}{% translate "Local test sign-in" %}{% endblock %}
 {% block content %}<div class="sign-in-page">
   <p>{% translate "This signs you into the local laptop environment with the one-time link that" %} <code>tools/stewardship-local.sh sign-in --email E</code> {% translate "printed. The link works once, within 15 minutes of being printed." %}</p>
-  <form method="post" action="/admin/local/sign-in">
+  <form method="post" action="/admin/local/sign-in" autocomplete="off">
     {% csrf_token %}
     <input id="local-sign-in-token" name="token" type="hidden" value="">
     {% button id="local-sign-in-submit" type="submit" disabled %}{% translate "Sign in" %}{% endbutton %}

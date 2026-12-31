@@ -317,7 +317,7 @@ def test_send_now_keeps_every_reports_past_sends_page(response_service, google):
             assert page.status_code == 200
             ordered = f"{prefix}page=2&amp;{prefix}size=50&amp;{other}page=3"
             # The report's own Send now form (#2779 slice 2g).
-            own = f'id="report-send-now-{definition.pk}"'
+            own = f'autocomplete="off" id="report-send-now-{definition.pk}"'
             assert f'action="{path}?{ordered}" {own}' in page.content.decode()
             assert browser.post(f"{path}?extra=1", values, **token).status_code == 400
             response = browser.post(f"{path}?{paging}", values, **token)

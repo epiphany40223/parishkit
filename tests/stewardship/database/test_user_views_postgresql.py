@@ -850,7 +850,7 @@ def test_the_review_dialog_gets_a_fragment_and_follows_the_change(converted):
     assert 'data-review-outcome="users-outcome"' in dialog
     assert (
         '<form id="user-review-apply" method="post" '
-        'action="/admin/users/" data-review-apply>' in dialog
+        'action="/admin/users/" autocomplete="off" data-review-apply>' in dialog
     )
     values = {"email": "dialog@example.org", "name": "Dialog, Dee", "role": "staff"}
     with web():

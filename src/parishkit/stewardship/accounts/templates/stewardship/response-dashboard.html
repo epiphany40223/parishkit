@@ -57,7 +57,7 @@
 <section class="panel" id="participation-export" aria-labelledby="participation-export-heading"><div class="panel-header"><h2 id="participation-export-heading">{% translate "Export" %}</h2></div><div class="panel-body">
 {% if not export_allowed %}<p class="notice notice-warning" id="participation-export-locked"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so new exports are unavailable until it finishes or is cancelled; going live can take days. Files that are ready can still be downloaded." %}</span></p>{% endif %}
 {% if chart %}
-<form id="participation-download" method="post" action="{% url 'admin:report_export_create' %}">{% csrf_token %}
+<form id="participation-download" method="post" action="{% url 'admin:report_export_create' %}" autocomplete="off">{% csrf_token %}
 {# A Testing rehearsal has no stored calculation to name: the form names the rehearsal and the population, and the export counts them when it is requested (#3151). #}{% if testing %}<input type="hidden" name="rehearsal" value="{{ rehearsal }}"><input type="hidden" name="scope" value="{{ query.scope }}">{% else %}<input type="hidden" name="fact_set_id" value="{{ chart.fact_set_id }}">{% endif %}<input type="hidden" name="request_key" value="{{ export_key }}">
 {% export_actions "csv" "xlsx" "pdf" name="participation" zone_value=query.timezone enabled=export_allowed describedby=export_allowed|yesno:",participation-export-locked" %}</form>
 {% else %}<p id="participation-chart-export-unavailable">{% translate "Exports of the chart become available once a complete chart has been calculated." %}</p>

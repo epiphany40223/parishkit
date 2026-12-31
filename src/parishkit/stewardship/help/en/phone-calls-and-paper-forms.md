@@ -20,6 +20,9 @@ Administrator has designated to see individual Family pledges.
 2. Choose the Family's name. Its Timeline shows whether it submitted, its code
    and Open form.
 
+- **Only a code on the paper:** Find a Family doesn't search codes. Type it in
+  **Exact Family code** on [Campaign Family directory](page:family_directory). Without
+  the right to see codes, that page has no such field: ask a colleague who has it.
 - **Two with one name:** ask the caller for the street, and compare it with the
   one beside each name. The Family's Timeline shows it too.
 - **Not listed:** check in ParishSoft that the Family is active, registered and
@@ -106,7 +109,9 @@ is theirs alone, ask an Administrator.
   to choose Submit on the last page. If only the email is missing, check the address
   under **Contact details**.
 - **"What did I answer?":** they sign in again: the form shows what counts now. Or, once
-  you know who is calling, read it from the tabs beside the Timeline.
+  you know who is calling, read it from the tabs beside the Timeline. Without the
+  right to see pledges, you see everything but the pledge: ask a colleague who
+  has it.
 - **"It signed me out":** it does after Submit, an hour without activity, or
   four hours, and usually when they close the browser. They can sign in again.
   Only what they submitted is kept.
@@ -144,7 +149,8 @@ signed in to this portal: the form leads back here, to every Family's details.
   [take those out](help:phone-calls-and-paper-forms#wrong-form), steps 2 to 4. It
   still counts as having answered.
 - **"I pledged the wrong amount":** choose Edit on the Family's Financial
-  stewardship tab. If the pledge was already decided, first choose the filled
+  stewardship tab. Without the right to see pledges you have no such tab: ask a
+  colleague who has it. If the pledge was already decided, first choose the filled
   button until it is [back at To review](help:pledges#undo). If it is in
   ParishSoft already, correct it there too.
 - **"I can't give after all", or "now I can":** use Open form, not Edit. If the old
@@ -256,7 +262,8 @@ A submitted form can't be taken back. Do this for the household whose form it is
 Without Pledges in your menu, ask an Administrator to do steps 4 and 5.
 
 1. Phone the household, or write, for its own answers. It counts as having answered,
-   so it gets no reminder.
+   so it gets no reminder. It has probably had a receipt by email as well: say
+   that it was our mistake.
 2. If a wrong change or pledge is in ParishSoft already, correct it there, and ask an
    Administrator for a refresh.
 3. On [Census changes](page:census_changes),
@@ -300,7 +307,8 @@ it too. See
    before you replace that answer.
 2. Choose Open form on its Timeline. The top of the form names the Family, and says
    when it last submitted, if it has.
-3. Enter what the paper says, page by page. For a blank, see below.
+3. Enter what the paper says, page by page. For a blank, see below. The pledge is
+   for the whole year: for $100 a month, type 1200 and choose Monthly.
 4. Choose Submit, then "Return to Campaign Family directory" for the next one. Or close
    the form's tab: the page you opened it from is still there. If Submitted on it
    still says "Not yet" a minute later, reload that page.
@@ -329,7 +337,7 @@ What you choose counts as the Family's answer.
 
 ## After you submit {#after}
 
-- The last Submit counts, yours or the Family's. Nothing warns you if the Family
-  submits while you type.
+- The last Submit counts, yours or the Family's. Nothing warns you if the Family,
+  or a colleague, submits while you type.
 - The Family gets no more reminders. If it has a working email address, it gets
   the usual receipt, which doesn't mention the office.

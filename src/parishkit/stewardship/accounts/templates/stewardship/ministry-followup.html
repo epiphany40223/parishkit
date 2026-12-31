@@ -45,7 +45,7 @@ are as they were on the classic base.
 {% else %}<p>{% translate "No contact details are available for this request." %}</p>{% endif %}</div></section>
 {% if item.open and not item.source_mark and not item.set_aside %}
 {# The form is one family panel: its two fieldsets in the body, the second after a rule, and its buttons with their help lines in the footer. #}
-<form id="followup-form" class="panel" method="post" action="{% url 'admin:ministry_followup_update' item.id %}#followup-item" data-require-complete data-in-place="followup-save" data-in-place-message="{% translate 'Follow-up saved.' %}">{% csrf_token %}
+<form id="followup-form" class="panel" method="post" action="{% url 'admin:ministry_followup_update' item.id %}#followup-item" autocomplete="off" data-require-complete data-in-place="followup-save" data-in-place-message="{% translate 'Follow-up saved.' %}">{% csrf_token %}
 <input type="hidden" name="expected_version" value="{{ form.expected_version }}"><input type="hidden" name="request_key" value="{{ request_key }}">
 <input type="hidden" name="queue" value="{{ queue_token }}"><input type="hidden" name="next" value="{{ next_id|default:'' }}">
 <div class="panel-body">

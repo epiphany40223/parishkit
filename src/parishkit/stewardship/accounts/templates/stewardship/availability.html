@@ -28,7 +28,7 @@
 {% block heading %}{% if setup %}{% translate "The system is not configured yet" %}{% elif review_url %}{% translate "The Restore review comes first" %}{% else %}{# Staff and Ministry leaders during a restore review are told so (#537). #}{% translate "The site is being restored" %}{% endif %}{% endblock %}
 {% block content %}{% if admin %}<div class="error-page">
   {% if setup %}{% translate "The parish must complete setup before this portal is available." as reason %}{% elif review_url %}{% translate "Nothing was changed. The site stays closed until you finish the Restore review and release the site." as reason %}{% else %}{% translate "The portal opens again when the restore finishes." as reason %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}
-  {% if review_url %}<div class="actions">{% button href=review_url %}{% translate "Go to Restore review" %}{% endbutton %}{% endif %}<form method="post" action="/admin/logout">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>{% if review_url %}</div>{% endif %}
+  {% if review_url %}<div class="actions">{% button href=review_url %}{% translate "Go to Restore review" %}{% endbutton %}{% endif %}<form method="post" action="/admin/logout" autocomplete="off">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>{% if review_url %}</div>{% endif %}
 </div>{% else %}<section class="flow panel">
   {% if setup %}
   <h1>{% translate "The system is not configured yet" %}</h1>{% include "stewardship/help-control.html" %}

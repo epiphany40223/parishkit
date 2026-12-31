@@ -9,7 +9,7 @@
 {% elif removed %}<p class="help" id="reason-retry">{{ removed }}</p>
 <p>{% button type="button" aria-disabled=True aria-describedby="reason-retry" %}{{ label }}{% endbutton %}</p>
 {% else %}{% if change %}{% include 'stewardship/resume-change-notice.html' with wait=change send_now=True %}
-{% endif %}<form method="post" action="{{ action }}">
+{% endif %}<form method="post" action="{{ action }}" autocomplete="off">
 {% csrf_token %}<input type="hidden" name="command_id" value="{{ key }}">{% if change %}<input type="hidden" name="despite" value="{{ change.request_id }}">{% endif %}
 {% button type="submit" %}{{ label }}{% endbutton %}
 </form>{% endif %}

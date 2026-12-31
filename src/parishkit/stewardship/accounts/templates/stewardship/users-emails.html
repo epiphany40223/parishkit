@@ -22,7 +22,7 @@ no count. Nothing here is ever sent automatically.
 <p class="help">{% translate "Send each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in the Ministries they lead. You review it first; nothing is sent automatically." %}</p>
 {% if emails_unavailable %}<div class="notice notice-info" id="emails-unavailable"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{{ emails_unavailable }}</p></div>{% else %}
 {% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
-<form method="post" action="{{ emails_url }}" id="leader-emails" data-review-open="emails-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Email selected.' %}">{% csrf_token %}
+<form method="post" action="{{ emails_url }}" autocomplete="off" id="leader-emails" data-review-open="emails-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Email selected.' %}">{% csrf_token %}
   <div class="bulk-bar">
     {% button type="submit" variant="secondary" data-bulk-action %}{% translate "Email selected" %}{% endbutton %}
     {% translate "Nobody to email: no user has the role Ministry leader." as emails_empty_hint %}{% include "stewardship/table-selection.html" with hint_id="emails-reason" empty_hint=emails_empty_hint %}

@@ -5,7 +5,7 @@
 {% block content %}<div class="sign-in-page">
   {% if ended %}<div class="notice notice-info" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "You were signed out, for example after an hour without activity or after signing out in another tab. Sign in to continue." %}</p></div></div>{% endif %}
   {% if signout_unfinished %}<div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Signing out didn't finish, so you may still be signed in." %}</p></div></div>
-  <form method="post" action="{% url 'admin:logout' %}">
+  <form method="post" action="{% url 'admin:logout' %}" autocomplete="off">
     {% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}
   </form>{% endif %}
   {% if setup_cancelled %}<div class="notice notice-info" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "Setup was cancelled." %}</p></div></div>
@@ -15,7 +15,7 @@
   guidance is on the not-authorized page, where a refused leader lands, and
   in the Users help topic (help/en/users.md).
   {% endcomment %}
-  {% if not local_environment or google_sign_in %}<form method="post" action="{% url 'admin:login' %}">
+  {% if not local_environment or google_sign_in %}<form method="post" action="{% url 'admin:login' %}" autocomplete="off">
     {% csrf_token %}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}{% button type="submit" %}{% translate "Sign in with Google" %}{% endbutton %}
   </form>{% endif %}
   {% if local_environment %}

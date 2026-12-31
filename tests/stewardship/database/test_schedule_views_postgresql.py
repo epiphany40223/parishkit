@@ -339,10 +339,13 @@ def test_proposed_dates_page_posts_to_its_clean_path(auth_service, google):
     page = browser.get(f"{path}?start_date=2054-09-30")
     assert page.status_code == 200
     body = page.content.decode()
-    assert f'<form method="post" action="{path}" id="schedule-dates-form"' in body
+    assert (
+        f'<form method="post" action="{path}"'
+        ' autocomplete="off" id="schedule-dates-form"' in body
+    )
     assert (
         '<form id="schedule-dates-review-apply" method="post" '
-        f'action="{path}" data-review-apply>' in body
+        f'action="{path}" autocomplete="off" data-review-apply>' in body
     )
     # Apply then redraws the page in place from its own address (#1944).
     assert 'data-review-return=""' in body

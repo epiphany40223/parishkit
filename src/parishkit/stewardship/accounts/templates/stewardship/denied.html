@@ -38,7 +38,7 @@
   <div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Sign-in is unavailable. Please try again." %}</p></div></div>
   {% endif %}
   {% if public_content %}<div class="content-block">{{ public_content|safe }}</div>{% endif %}
-  {% if kind == "no_access" %}<form method="post" action="/admin/login">
+  {% if kind == "no_access" %}<form method="post" action="/admin/login" autocomplete="off">
     {% csrf_token %}{% button type="submit" %}{% translate "Sign in with a different account" %}{% endbutton %}
   </form>
   <p class="sign-in-way"><a href="/">{% translate "Family campaign portal" %}</a></p>

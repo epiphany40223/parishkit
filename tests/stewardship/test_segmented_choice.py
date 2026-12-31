@@ -117,8 +117,8 @@ def test_a_post_pair_is_two_small_read_forms():
     for form, key in zip(forms, ("mode-production", "mode-testing"), strict=True):
         tag = re.match(r"<form [^>]*>", form).group(0)
         assert tag == (
-            f'<form method="post" action="/families/#table" data-in-place="{key}"'
-            " data-in-place-read data-in-place-filters>"
+            '<form method="post" action="/families/#table" autocomplete="off"'
+            f' data-in-place="{key}" data-in-place-read data-in-place-filters>'
         )
         hidden = re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form)
         assert hidden == [("search", "Ex &lt;a&gt;"), ("mailing", "no")]

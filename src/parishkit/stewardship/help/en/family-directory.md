@@ -144,6 +144,9 @@ Before you print, correct these in the file:
   there too.
 - **A surname alone as the Addressee:** ParishSoft has no active head for that Family,
   or no first name. Write "The Sample Family", and correct ParishSoft.
+- **An empty ZIP:** look it up, and correct ParishSoft too.
+- **Two rows with the same Addressee and address:** they can be a father and son, each
+  with a code of his own. The file leaves out ParishSoft's suffix, so add Sr. or Jr.
 - **An address abroad:** add the country, which the file doesn't have.
 
 ## Write and post the letters {#letters}
@@ -152,6 +155,7 @@ Before you print, correct these in the file:
    it to no web service or add-on that your parish hasn't approved.
 2. Put in the letter: the Family's code, this portal's address without `/admin/` and
    what follows it, the campaign's first and last day, and the office's phone number.
+   Say there that a code has no numbers and never the letters I, L or O.
 3. Before you print them all, open that address on a phone that isn't signed in here.
    You should see the box for the code or, before the first day, when the form opens.
 4. Post them once Production is confirmed, to arrive by the first day. If you printed

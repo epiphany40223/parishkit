@@ -17,7 +17,7 @@
 {% if draft.status.state == 'frozen' %}
 <p><a href="{% url 'admin:setup_finishing' %}">{% translate "Check progress or cancel initial setup" %}</a></p>
 {% else %}
-<form method="post" class="panel">{% csrf_token %}
+<form method="post" autocomplete="off" class="panel">{% csrf_token %}
 <input type="hidden" name="action" value="cancel"><input type="hidden" name="attempt" value="{{ draft.status.attempt_id }}">
 {% comment %}Cancelling cannot be taken back, so this is the family's irreversible caution (UI-R-024; Administrator, 2026-12-11, #3050).{% endcomment %}{% translate "Cancel permanently ends this attempt and clears its temporary settings. To start again, sign out and sign in again." as cancel_caution %}{% include "parishkit/irreversible-caution.html" with caution=cancel_caution %}
 {% comment %}Cancel permanently ends the attempt, so it is drawn red (UX conventions, Button emphasis, #1713). Its words wrap inside it on a phone (btn-wrap), never past the column.{% endcomment %}{% button type="submit" class="button-danger btn-wrap" %}{% translate "Cancel setup and clear temporary settings" %}{% endbutton %}
@@ -47,10 +47,10 @@
 <li>{% translate "Your parish's ParishSoft API key." %}</li>
 </ul>
 <p>{% translate "Finish setup before you sign out: a new sign-in cannot resume your temporary settings." %}</p>
-<form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">{% if elsewhere %}{% comment %}Unavailable, but it keeps its place in the tab order with its reason (UI-R-013); type="button", so it can't submit.{% endcomment %}{% button type="button" id="setup-start" aria-disabled=True aria-describedby="setup-elsewhere-reason" %}{% translate "Start setup" %}{% endbutton %}
+<form method="post" autocomplete="off">{% csrf_token %}<input type="hidden" name="action" value="start">{% if elsewhere %}{% comment %}Unavailable, but it keeps its place in the tab order with its reason (UI-R-013); type="button", so it can't submit.{% endcomment %}{% button type="button" id="setup-start" aria-disabled=True aria-describedby="setup-elsewhere-reason" %}{% translate "Start setup" %}{% endbutton %}
 <p class="help" id="setup-elsewhere-reason">{% translate "Not available while setup is in progress in another sign-in." %}</p>{% else %}{% button type="submit" id="setup-start" %}{% translate "Start setup" %}{% endbutton %}{% endif %}</form>
 {% endif %}
-<form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}
+<form method="post" action="{% url 'admin:logout' %}" autocomplete="off"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}
 {% if draft and not expired %}<p>{% translate "Signing out cancels this setup attempt and clears its temporary settings." %}</p>{% endif %}
 {% comment %}Sign out sits beside Start setup or Cancel setup, so it is secondary (UX conventions, Button emphasis, #1713).{% endcomment %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
 {% if elsewhere %}<a hidden data-in-place data-in-place-quiet data-reread-every="30000" href="{% url 'admin:setup' %}#setup-overview">{% translate "Check for updates" %}</a>

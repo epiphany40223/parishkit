@@ -187,7 +187,7 @@ the button.{% endcomment %}
 <details id="bounce-disclosure" class="disclosure" data-keep-open><summary id="bounce-heading">{% translate "Did this email bounce?" %}</summary>
 {% if bounce.unavailable %}<div class="panel"><div class="panel-body"><p class="mail-reason" id="bounce-unavailable">{{ bounce.unavailable }}</p>
 <p>{% button type="button" aria-disabled=True aria-describedby="bounce-unavailable" %}{% translate "Report bounce" %}{% endbutton %}</p></div></div>
-{% else %}<form method="post" action="{% url 'admin:delivery_bounce_report' delivery.id %}#bounce-report" class="panel" data-pk-confirm="acknowledgement" data-in-place="bounce-report" data-in-place-only data-in-place-message="{% translate 'Bounce reported.' %}" data-require-complete>
+{% else %}<form method="post" action="{% url 'admin:delivery_bounce_report' delivery.id %}#bounce-report" autocomplete="off" class="panel" data-pk-confirm="acknowledgement" data-in-place="bounce-report" data-in-place-only data-in-place-message="{% translate 'Bounce reported.' %}" data-require-complete>
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ bounce.command_id }}">
   <div class="panel-body"><p id="bounce-which">{% translate "Report an address only if the bounce says that it doesn't exist or is closed. Don't report a full mailbox: it may work again. Don't report blocked, spam or policy either: that is about the sender or the text." %}</p>
@@ -210,7 +210,7 @@ the button.{% endcomment %}
 {# The note, while it is offered and no answer above offers it (a delivered, still-sending or cancelled email), waits closed (#1015, #1563): a note changes nothing about the email. Its summary is the form's heading. The region is always drawn, so an answer applied above can add or remove the form; it is its own (data-in-place-own), so paging keeps a note being typed, and the disclosure keeps open (data-keep-open). #}
 <div id="delivery-note" data-in-place-region data-in-place-own>
 {% if note_command %}<details id="delivery-note-disclosure" class="disclosure" data-keep-open><summary>{% translate "Add a note to this email's history" %}</summary>
-<form method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-evidence" data-require-complete data-in-place="delivery-note-form" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{% translate 'Note saved.' %}">
+<form method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-evidence" autocomplete="off" data-require-complete data-in-place="delivery-note-form" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{% translate 'Note saved.' %}">
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ note_command }}">
   <input type="hidden" name="expected_version" value="{{ delivery.version }}">

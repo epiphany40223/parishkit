@@ -13,6 +13,6 @@
 {% include 'stewardship/setup-finishing-status.html' %}
 <div class="panel setup-cancel" data-live-mirror-target="setup-cancel">{% include 'stewardship/setup-cancel-form.html' %}</div>
 {% endif %}
-<form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% comment %}Sign out is never the next step, so it is secondary (UI-R-020).{% endcomment %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
+<form method="post" action="{% url 'admin:logout' %}" autocomplete="off"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% comment %}Sign out is never the next step, so it is secondary (UI-R-020).{% endcomment %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
 </div>
 {% endblock %}

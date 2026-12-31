@@ -449,6 +449,29 @@ the specs do, so copies cannot drift:
     chose the menu and the handle together.
   - Rejected: Move up and Move down buttons. A second press without moving
     the pointer lands on the neighbour's button and puts the list back.
+- **UI-R-027 Back starts a form again.** After the browser's Back, an admin
+  form that posts shows and holds what is saved. What was typed there and not
+  saved is gone, in every browser. Only a page that the browser kept whole in
+  memory comes back as it was left.
+  - The form says `autocomplete="off"` in the page as the server sends it, on
+    the `<form>` tag itself: Chromium and WebKit otherwise put typed values
+    back, Chromium after the page's scripts have run and only in part, and by
+    a field's place, so a tick could land on another row. Firefox puts none
+    back on a page sent with `no-store`.
+  - A field in such a form has no `autocomplete` of its own but `off`: any
+    other value wins over the form's. A field that the page draws before the
+    form it belongs to (`form="…"`) has that `off` too: Firefox otherwise
+    misses the form's.
+  - A filter form that sends its choices in the address (GET) needs no mark.
+  - An exception is listed, with its reason, in the product's own test over its
+    templates (Stewardship: `tests/stewardship/test_back_forms.py`).
+  - Rejected: putting the mark on by script, which is too late in WebKit; and
+    drawing the page again from the values put back, which keeps an older text
+    ready to replace a newer one.
+  - Sync adopts the rule when its work resumes. Added 2026-12-31
+    ([#4468](https://github.com/epiphany40223/parishkit/issues/4468)); for
+    Stewardship's lists since
+    [#4447](https://github.com/epiphany40223/parishkit/issues/4447).
 
 ### Buttons and status
 

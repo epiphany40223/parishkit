@@ -105,12 +105,16 @@ class PhoneField(RuleField):
     The configuration keeps "+12125551234"; people read and type
     "+1 (212) 555-1234", "(212) 555-1234" or "212-555-1234". The browser
     checks the same rule (``PHONE``) as the field is left.
+
+    It is the parish's number, never the reader's own, so the browser offers
+    none. A "tel" there would also win over the form's "off", and Back would
+    put this one field's typing back (UI-R-027, #4468).
     """
 
     def __init__(self, **kwargs):
         """Leave room for punctuation while bounding the typed text."""
         kwargs.setdefault(
-            "widget", forms.TextInput(attrs={"type": "tel", "autocomplete": "tel"})
+            "widget", forms.TextInput(attrs={"type": "tel", "autocomplete": "off"})
         )
         super().__init__(PHONE, max_length=32, **kwargs)
 

@@ -27,7 +27,7 @@ state.{% endcomment %}
 {% if source_step.state == 'blocked' %}
 <p class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{{ source_step.status }} <a href="{{ source_step.fix_url }}">{% blocktranslate trimmed with step=source_step.fix_label %}Go to “{{ step }}”{% endblocktranslate %}</a></span></p>
 {% include 'stewardship/setup-navigation.html' %}
-{% else %}<form method="post" action="{% url 'admin:setup' %}#setup-source-panel" class="panel" data-in-place{% if check_shown == 'initial' or check_shown == 'stale' %} data-auto-start{% endif %}>{% csrf_token %}
+{% else %}<form method="post" action="{% url 'admin:setup' %}#setup-source-panel" autocomplete="off" class="panel" data-in-place{% if check_shown == 'initial' or check_shown == 'stale' %} data-auto-start{% endif %}>{% csrf_token %}
 <input type="hidden" name="attempt" value="{{ draft.status.attempt_id }}"><input type="hidden" name="version" value="{{ draft.status.version }}">
 {% comment %}Every state's invisible copy is drawn, the shown state's too: a copy holds the widest words its state can show (sample totals, the longest failure), which can take a line more than the words shown, so the slot keeps that height whichever state is shown.{% endcomment %}<div class="setup-check-slot">{% for state in check_states %}{% if state == check_shown %}{% include 'stewardship/setup-source-status.html' with ghost=False %}{% endif %}{% include 'stewardship/setup-source-status.html' with ghost=True %}{% endfor %}</div>
 {% if check_shown == 'waiting' %}{% include 'stewardship/setup-navigation.html' with continue_reason="setup-check-reason" %}

@@ -113,29 +113,6 @@ def test_every_hidden_field_of_a_filter_form_is_kept_or_a_filter():
         assert unmarked_fields(form) == [], name
 
 
-def test_the_browser_restores_nothing_in_a_posted_list_form():
-    """Back from another page draws a list from its address, without its
-    private filters; a browser that then put the typed search back would show
-    it over the whole list, and a file's hidden fields would hold it too
-    (#4447). So every list form that posts says ``autocomplete="off"``."""
-    posting = re.compile(
-        r'<form\b[^>]*\bid="table-(?:filters|export)"(?:[^>]|(?<=%)>)*'
-        r'\bmethod="post"'
-    )
-    found = 0
-    for path in sorted(TEMPLATES.rglob("*.html")):
-        for match in posting.finditer(path.read_text()):
-            found += 1
-            assert 'autocomplete="off"' in match.group(0), path.name
-    # Five filter forms and ten files' forms when this was written.
-    assert found >= 15
-    # The review lists' dialogs, whose form's id is a variable, hold it too.
-    [dialog] = TEMPLATES.rglob("review-worklist-dialog.html")
-    form = '<form id="{{ form_id }}" method="post"'
-    [opening] = [x for x in dialog.read_text().splitlines() if form in x]
-    assert 'autocomplete="off"' in opening.split(form)[1].split(">")[0]
-
-
 def test_the_directory_filter_form_sends_no_mode():
     """The directory's Production or Testing view is the site's mode
     (#2324), so its filter form carries no mode for Clear filters to keep

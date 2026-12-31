@@ -608,7 +608,7 @@ def test_no_access_names_only_the_verified_address(rf):
     assert "<h1>No access with this account</h1>" in body
     assert "<strong>a&lt;b&gt;@example.org</strong>" in body
     assert 'name="csrfmiddlewaretoken"' in body
-    assert '<form method="post" action="/admin/login">' in body
+    assert '<form method="post" action="/admin/login" autocomplete="off">' in body
     assert "Sign in with a different account" in body
     # What to pass on, after whom to ask (#4330).
     assert "access to this portal. Tell them the address above.</p>" in body

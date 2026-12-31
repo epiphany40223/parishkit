@@ -90,7 +90,10 @@ def test_email_test_sends_until_accepted_then_continues(slack):
     # panel in place, which brings the row back with Continue.
     assert '<a class="setup-continue' not in row
     assert GHOST % label in row
-    assert 'action="#setup-test-panel" id="setup-test" data-in-place' in waiting
+    assert (
+        'action="#setup-test-panel" autocomplete="off" id="setup-test" data-in-place'
+        in waiting
+    )
     assert "Send another test" not in waiting
     done = page(
         "setup-mail.html",

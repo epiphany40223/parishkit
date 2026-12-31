@@ -42,7 +42,7 @@ is no Role column: the line under the heading says which role an import gives
 <p id="leaders-all-link">{# Greyed out, with the menu's reason, while the menu greys Ministries (navigation rule 6). #}{% menu_link "ministries" _("See every leader, users included, with the Ministries they lead") "?tab=leaders" control_id="leaders-all-ministries-link" %}</p>
 {% if leaders_unavailable %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label %}
-<form method="post" action="{{ import_url }}" id="leader-import" data-review-open="leader-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Import selected.' %}">{% csrf_token %}
+<form method="post" action="{{ import_url }}" autocomplete="off" id="leader-import" data-review-open="leader-review" data-select-table data-missing-hint="{% translate 'Select at least one leader to use Import selected.' %}">{% csrf_token %}
   <div class="bulk-bar">
     {% button type="submit" variant="secondary" name="scope" value="selected" data-bulk-action %}{% translate "Import selected" %}{% endbutton %}
     {% if leaders.count %}{% button type="submit" variant="secondary" name="scope" value="all" %}{% translate "Import all" %}{% endbutton %}{% else %}{% button type="submit" variant="secondary" name="scope" value="all" disabled=True aria-describedby="leaders-import-reason" %}{% translate "Import all" %}{% endbutton %}{% endif %}

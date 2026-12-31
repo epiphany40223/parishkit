@@ -485,7 +485,8 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
     )
     action = (
         f'action="/admin/reports/families/{UUID(int=81)}/open-form/"'
-        ' target="_blank" rel="noopener" data-open-form data-submit-repeatable>'
+        ' autocomplete="off" target="_blank" rel="noopener"'
+        " data-open-form data-submit-repeatable>"
     )
     assert html.count(action) == 1
     assert "#code=" not in html

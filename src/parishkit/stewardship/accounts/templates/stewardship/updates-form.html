@@ -13,7 +13,7 @@
   ``drawn`` tells the server which moments they were. updates-v1.js says how
   long the window is.
 {% endcomment %}<div id="updates-editor" data-in-place-region data-live-recheck="updates">
-<form method="post" action="{{ page_url }}" id="updates-form" class="panel form-fields" aria-labelledby="updates-form-title" data-review-open="updates-review"{% if saved %} data-require-change="reviewed"{% endif %} data-require-complete data-schedule-zoned>{% csrf_token %}<input type="hidden" name="action" value="preview">{{ form.reviewed }}{{ form.drawn }}{{ form.zone }}
+<form method="post" action="{{ page_url }}" autocomplete="off" id="updates-form" class="panel form-fields" aria-labelledby="updates-form-title" data-review-open="updates-review"{% if saved %} data-require-change="reviewed"{% endif %} data-require-complete data-schedule-zoned>{% csrf_token %}<input type="hidden" name="action" value="preview">{{ form.reviewed }}{{ form.drawn }}{{ form.zone }}
 <div class="panel-header"><h2 id="updates-form-title" tabindex="-1">{% translate "Settings" %}</h2></div>
 <div class="panel-body">
 {% if no_file %}<p>{% translate "No settings are saved. Check these, then save them." %}</p>{% elif not saved %}<p>{% translate "This page can’t use the saved settings. Check every setting below: saving replaces the saved ones." %}</p>{% endif %}

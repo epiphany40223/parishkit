@@ -46,7 +46,7 @@
   </form>
   <div id="live-table" data-table-region data-refresh-url="{{ refresh_url }}">
   {% if live_table.rows %}
-  <form method="post" action="{% url 'admin:automation_sessions' %}{% if state_query %}?{{ state_query }}{% endif %}#live-table" id="session-actions" data-row-actions>{% csrf_token %}
+  <form method="post" action="{% url 'admin:automation_sessions' %}{% if state_query %}?{{ state_query }}{% endif %}#live-table" autocomplete="off" id="session-actions" data-row-actions>{% csrf_token %}
   <div class="table-scroll" tabindex="0" role="region" aria-labelledby="automation-live-caption">
   <table class="data-table automation-table"><caption id="automation-live-caption">{% translate "Sessions that can act as an Administrator now" %}</caption>
   <thead><tr>{% translate "Administrator" as heading %}{% sort_heading live_table "administrator" heading %}{% translate "Label" as heading %}{% sort_heading live_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading live_table "scope" heading %}{% translate "Approved" as heading %}{% translate "Expires" as second %}{% sort_heading_pair live_table "created" heading "expires" second %}{% translate "Last used" as heading %}{% sort_heading live_table "used" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "Actions" %}</th></tr></thead>

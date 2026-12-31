@@ -39,7 +39,7 @@
 {% block content %}
 {% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}<section class="panel review-start" aria-labelledby="review-start-heading" data-help-section="{% if leader %}leader-start{% else %}start{% endif %}">
 <h2 id="review-start-heading">{% translate "Start a review" %}</h2>
-<form method="post" action="{{ start_url }}" id="review-wizard-start" data-review-start data-require-complete data-missing-hint="{% translate 'Choose a stream to start.' %}">{% csrf_token %}
+<form method="post" action="{{ start_url }}" autocomplete="off" id="review-wizard-start" data-review-start data-require-complete data-missing-hint="{% translate 'Choose a stream to start.' %}">{% csrf_token %}
 {% if single %}{% with only=streams.0 %}<input type="hidden" name="stream" value="{{ only.stream.key }}">{% if not leader %}<p>{% blocktranslate with stream=only.label %}Stream: {{ stream }}{% endblocktranslate %}</p>{% endif %}{% endwith %}
 {% else %}<fieldset class="choice-pair" id="review-stream" aria-labelledby="review-stream-legend"><legend id="review-stream-legend">{% translate "Stream" %}</legend>
 <span class="choice-pair-options">{% for item in streams %}<label for="review-stream-{{ item.stream.key }}"><input type="radio" id="review-stream-{{ item.stream.key }}" name="stream" value="{{ item.stream.key }}"{% if item.stream.key == chosen %} checked{% endif %} required{% if not item.available %} disabled aria-describedby="review-stream-{{ item.stream.key }}-reason"{% endif %}>{{ item.label }}</label>{% endfor %}</span>

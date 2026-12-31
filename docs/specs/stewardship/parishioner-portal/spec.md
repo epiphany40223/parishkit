@@ -882,7 +882,10 @@ to a screen reader. A code of another form is not sent: the browser says so in
 its own words, followed by "8 letters, no numbers", and the typed code stays in
 the field ([#4048](https://github.com/epiphany40223/parishkit/issues/4048); the rule is in
 [Family credential security](../architecture/spec.md#family-credential-security)).
-The page's script turns a pasted no-break space or long dash into a plain one;
+The page's script turns a pasted no-break space or long dash into a plain one, and
+a period, comma, colon, semicolon or quotation mark, straight or curly, into a
+space, since a letter may print the code at the end of a sentence
+([#4474](https://github.com/epiphany40223/parishkit/issues/4474));
 without JavaScript such a code is refused so too. Parish contact details appear
 on the page for a refused code or link instead (after close, in the "After the
 campaign" content; see [after the campaign ends](#after-the-campaign-ends)). Family pages
@@ -1532,7 +1535,12 @@ The Family may remove a
 proposed Member before Submit; the form then shows the page before the removed
 one, with focus on its heading. Where the browser's history still names a
 removed page, its Back leaves the form on the page shown
-([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). At least first/last names are required; unknown
+([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). Back while
+the question about removing, or the one about discarding the answers and
+signing out, is open answers it with no (Keep them, Keep working): the page
+before shows, with focus on its heading
+([#4468](https://github.com/epiphany40223/parishkit/issues/4468)).
+At least first/last names are required; unknown
 rules match existing Members. A proposed Member has no parish record to compare
 with, so its fields are never marked Updated or "Not available in parish
 records", neither on its page nor on Review; existing Members keep both

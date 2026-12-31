@@ -19,5 +19,5 @@
     <p class="notice-title" id="still-signed-in-title">{% if admin_chrome.account %}{% blocktranslate with name=admin_chrome.account.name %}You are still signed in as {{ name }}{% endblocktranslate %}{% else %}{% translate "You are still signed in" %}{% endif %}</p>
     <p>{% translate "To use another account, sign out first." %}</p>
   </div>
-  <form class="notice-action" method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="secondary" class="button-small" %}{% translate "Sign out" %}{% endbutton %}</form>
+  <form class="notice-action" method="post" action="{% url 'admin:logout' %}" autocomplete="off"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="secondary" class="button-small" %}{% translate "Sign out" %}{% endbutton %}</form>
 </aside>{% endif %}{% include 'stewardship/admin-status.html' %}{% include 'stewardship/admin-banners.html' %}</div>

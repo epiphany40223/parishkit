@@ -363,19 +363,19 @@
     return new Promise((resolve) => {
       // Settled as the answer is given (a button, or Escape's cancel), so the
       // caller acts at once; the close event only catches a dialog closed
-      // some other way.
+      // some other way (Back), which has put focus elsewhere by then.
       const controller = new AbortController();
       const {signal} = controller;
-      const answer = (value) => {
+      const answer = (value, back = true) => {
         controller.abort();
         if (dialog.open) dialog.close();
-        if (returnTo?.isConnected) returnTo.focus({preventScroll: true});
+        if (back && returnTo?.isConnected) returnTo.focus({preventScroll: true});
         resolve(value);
       };
       confirm.addEventListener("click", () => answer(true), {signal});
       keep.addEventListener("click", () => answer(false), {signal});
       dialog.addEventListener("cancel", () => answer(false), {signal});
-      dialog.addEventListener("close", () => answer(false), {signal});
+      dialog.addEventListener("close", () => answer(false, false), {signal});
       dialog.showModal();
       // It opens on its question (autofocus). With large text it is taller than
       // the window, and focus on the button would scroll the question away, in
@@ -4384,6 +4384,8 @@
   addEventListener("popstate", (event) => {
     const key = event.state?.familyPage;
     if (!key || !form || finished || busy) return;
+    // A question open over the page it was asked on goes with it (#4468): no.
+    dialog?.close();
     const editing = Boolean(root.querySelector("[data-page]"));
     if (key === "review") {
       if (editing) actions.querySelector("[data-page-review]")?.click();

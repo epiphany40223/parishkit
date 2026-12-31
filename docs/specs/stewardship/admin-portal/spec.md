@@ -6016,8 +6016,8 @@ editor; an opened editor stays open. Saved schedules' editors start closed,
 except one with an error or an unsaved change after a refused preview, and each
 row's control reports whether its editor is open (`aria-expanded`). Closed and
 read-only editors still post their saved values, so the posted form, its
-validation, the review and reminder planning are unchanged. When the browser
-restores a value into a closed editor (Back), `pageshow` opens that editor
+validation, the review and reminder planning are unchanged. Should a browser
+restore a value into a closed editor (Back), `pageshow` opens that editor
 again; a value restored into a read-only editor is put back to its saved value.
 
 The date-change review shows and takes send dates and times in the browser's
@@ -10335,7 +10335,7 @@ An edit of the form after a preview of a pause, a resume or a held-message
 resolution [withdraws that preview](../ui-conventions/spec.md#in-place-controls)
 and its Confirm button, and the preview says to preview again
 ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)). So does a
-changed value the browser restores, such as after Back. An edit made while
+changed value the browser restores. An edit made while
 Confirm is on its way changes nothing, since what was confirmed still goes
 through; if no answer comes within ten seconds, the edit then withdraws the
 preview. Drawn with its preview, Resolve held messages keeps the decision and

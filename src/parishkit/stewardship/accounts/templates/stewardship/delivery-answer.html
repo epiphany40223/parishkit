@@ -15,7 +15,7 @@ nothing (#736). The form waits for a note that is more than spaces
 (and the tick), as the server requires (data-require-complete). It acts in
 place: the view redirects back to the page, and the regions it lists are
 redrawn, the outcome panel's heading taking focus (#519).{% endcomment %}
-<form id="answer-{{ row.choice }}" method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-resolve" class="choice-answer"{% if panel %} data-choice-panel="{{ panel }}" data-choice-hidden inert{% endif %}{% if acknowledge %} data-pk-confirm="acknowledgement"{% endif %} data-require-complete data-in-place="delivery-resolve-{{ row.choice }}" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{{ message }}">
+<form id="answer-{{ row.choice }}" method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-resolve" autocomplete="off" class="choice-answer"{% if panel %} data-choice-panel="{{ panel }}" data-choice-hidden inert{% endif %}{% if acknowledge %} data-pk-confirm="acknowledgement"{% endif %} data-require-complete data-in-place="delivery-resolve-{{ row.choice }}" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{{ message }}">
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ row.id }}">
   <input type="hidden" name="expected_version" value="{{ delivery.version }}">

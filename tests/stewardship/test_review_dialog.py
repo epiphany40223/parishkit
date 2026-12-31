@@ -1390,7 +1390,8 @@ def test_a_review_answer_carries_its_own_complete_apply_form():
     ).render(Context({"request": request, "csrf_token": "tok"}))
     assert text == (
         '<form id="thing-review-apply" method="post" '
-        'action="/admin/parish/settings/?view=all" data-review-apply-form '
+        'action="/admin/parish/settings/?view=all"'
+        ' autocomplete="off" data-review-apply-form '
         'data-pk-confirm="privileged"><input type="hidden" '
         'name="csrfmiddlewaretoken" value="tok"><input type="hidden" '
         'name="action" value="confirm"><input type="hidden" name="preview" '
@@ -1401,7 +1402,8 @@ def test_a_review_answer_carries_its_own_complete_apply_form():
         "{% endreviewapply %}"
     ).render(Context({"request": request, "apply_url": "/admin/go-live/x/"}))
     assert text == (
-        '<form method="post" action="/admin/go-live/x/" data-review-apply-form>'
+        '<form method="post" action="/admin/go-live/x/"'
+        ' autocomplete="off" data-review-apply-form>'
         '<input type="hidden" name="action" value="stop"></form>'
     )
     with pytest.raises(TemplateSyntaxError):

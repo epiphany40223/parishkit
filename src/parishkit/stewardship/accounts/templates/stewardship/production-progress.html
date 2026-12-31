@@ -74,8 +74,8 @@
 {% endif %}
 </section>
 <div class="campaign-step-actions go-live-actions production-actions" data-production-actions>
-{% if withdrawal_available %}<form method="post" action="{% url 'admin:production_progress' %}" data-review-open="production-cancel-review" data-review-redirects data-production-cancel data-nav-slot="action">{% csrf_token %}<input type="hidden" name="action" value="review_cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel go-live" %}{% endbutton %}</form>{% endif %}
-{% if control %}<form method="post" action="{% url 'admin:production_progress' %}#production-status" data-in-place="production-retry" data-in-place-message="{% translate 'Mail preparation retry started.' %}" data-production-primary data-nav-slot="next">{% csrf_token %}<input type="hidden" name="action" value="retry"><input type="hidden" name="control" value="{{ control }}">{% button type="submit" %}{% translate "Retry" %}{% endbutton %}</form>{% endif %}
+{% if withdrawal_available %}<form method="post" action="{% url 'admin:production_progress' %}" autocomplete="off" data-review-open="production-cancel-review" data-review-redirects data-production-cancel data-nav-slot="action">{% csrf_token %}<input type="hidden" name="action" value="review_cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel go-live" %}{% endbutton %}</form>{% endif %}
+{% if control %}<form method="post" action="{% url 'admin:production_progress' %}#production-status" autocomplete="off" data-in-place="production-retry" data-in-place-message="{% translate 'Mail preparation retry started.' %}" data-production-primary data-nav-slot="next">{% csrf_token %}<input type="hidden" name="action" value="retry"><input type="hidden" name="control" value="{{ control }}">{% button type="submit" %}{% translate "Retry" %}{% endbutton %}</form>{% endif %}
 </div>
 </div>
 {% include 'stewardship/components/review-outcome.html' with outcome_id="production-outcome" %}
