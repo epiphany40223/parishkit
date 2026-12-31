@@ -210,7 +210,7 @@ def test_the_request_page_clear_asks_for_the_note(page, component_origin):
     visible(dialog)
     has_text(
         dialog.locator("h2"),
-        "Send Example <Member> — Example <Ministry> back to review?",
+        "Send Example <Member> — Example <Ministry> back to To enter by hand?",
     )
     has_text(
         dialog.locator("[data-confirm-body]"),

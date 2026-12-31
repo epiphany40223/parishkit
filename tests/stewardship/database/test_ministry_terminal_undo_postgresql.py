@@ -68,7 +68,10 @@ def test_back_to_review_undoes_entered_by_hand_keeping_the_accept(response_servi
     with pytest.raises(ValueError, match="needs a note"):
         decide(harness, staff, "back_to_review", join)
     key = uuid4()
-    decide(harness, staff, "back_to_review", join, note="Not typed yet", key=key)
+    notice = decide(
+        harness, staff, "back_to_review", join, note="Not typed yet", key=key
+    )
+    assert notice.endswith(" sent back to To enter by hand.")
     assert (join.state, join.outcome, join.version) == (
         "resolved",
         "joined",
@@ -90,7 +93,8 @@ def test_back_to_review_undoes_entered_by_hand_keeping_the_accept(response_servi
         Stage.TO_ENTER_BY_HAND,
         Decision.ACCEPTED,
     )
-    decide(harness, staff, "back_to_review", join)
+    notice = decide(harness, staff, "back_to_review", join)
+    assert notice.endswith(" sent back to review.")
     assert (join.state, join.outcome) == ("in_progress", None)
 
 
@@ -324,7 +328,8 @@ def test_a_refresh_resolved_request_goes_back_to_review(response_service):
     assert (placement.stage, placement.decision) == (Stage.CONFIRMED, None)
     with pytest.raises(ValueError, match="needs a note"):
         decide(harness, staff, "back_to_review", join)
-    decide(harness, staff, "back_to_review", join, note="Roster was wrong")
+    notice = decide(harness, staff, "back_to_review", join, note="Roster was wrong")
+    assert notice.endswith(" sent back to review.")
     assert (join.state, join.outcome, join.resolution_source_id) == (
         "in_progress",
         None,

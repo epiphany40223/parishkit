@@ -133,7 +133,7 @@ def left(name):
 ACCEPTED_NOTICE = "Mobile phone for Member 00 accepted."
 BULK_NOTICE = Recorded("2 changes accepted.")
 REOPENED_NOTICE = "Mobile phone for Member 04 sent back to review."
-UNDONE_NOTICE = "Mobile phone for Member 06 sent back to review."
+UNDONE_NOTICE = "Mobile phone for Member 06 sent back to To enter by hand."
 CONFIRMED_NOTICE = "Mobile phone for Member 08 sent back to review."
 STALE_NOTICE = STALE.format(name="Home address for Martin, Luke and Emily")
 

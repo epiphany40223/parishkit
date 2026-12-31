@@ -64,7 +64,7 @@ from parishkit.stewardship.reports.export_services import admit_campaign
 from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.responses.open_answers import answers_open, same_answers
 from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.web.review_worklist import WORDS, StaleDecision
+from parishkit.stewardship.web.review_worklist import WORDS, StaleDecision, back_words
 
 from . import roster
 from .followup import (
@@ -369,7 +369,7 @@ class MinistryDecisions:
                 ):
                     raise
                 if self._replayed(actor, decision, versions):
-                    return self._notice(decision, list(versions))
+                    return self._notice(actor, decision, list(versions))
                 if any(versions[row.pk] != row.version for row in found):
                     raise StaleRecordError("A Ministry request changed.") from None
                 raise
@@ -418,7 +418,7 @@ class MinistryDecisions:
                         "matching_count": len(versions),
                     },
                 )
-        return self._notice(decision, targets)
+        return self._notice(actor, decision, targets)
 
     def _replayed(self, actor, decision, versions):
         """Whether this actor already recorded ``decision`` on every request.
@@ -600,14 +600,28 @@ class MinistryDecisions:
         )
         return 1
 
-    def _notice(self, decision, targets):
+    def _notice(self, actor, decision, targets):
         """What the page announces: the request's name, or how many.
 
-        ``targets`` are the requests, or their ids for a replay.
+        ``targets`` are the requests, or their ids for a replay. An undone mark
+        leaves the request accepted, to be entered still (#4447), which the
+        revisions this decision recorded say.
         """
         done = WORDS[decision.action].done
+        ids = [getattr(target, "pk", target) for target in targets]
+        if decision.action is Action.BACK_TO_REVIEW:
+            keys = [
+                bulk_key_for(decision.key, item) if decision.bulk else decision.key
+                for item in ids
+            ]
+            done = back_words(
+                Stage.TO_ENTER_BY_HAND if state == "resolved" else Stage.TO_REVIEW
+                for state in MinistryWorkflowRevision.objects.filter(
+                    actor_id=actor, request_key__in=keys, request_id__in=ids
+                ).values_list("state", flat=True)
+            ).done
         if len(targets) == 1:
-            name = self.namer(getattr(targets[0], "pk", targets[0])) or "The request"
+            name = self.namer(ids[0]) or "The request"
             return f"{name} {done}"
         return f"{len(targets)} requests {done}"
 

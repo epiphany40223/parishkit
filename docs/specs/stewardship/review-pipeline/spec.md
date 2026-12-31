@@ -345,6 +345,13 @@ The rule, for every stream and every terminal stage:
   the refresh resolved), and a census By hand change that Entered by hand
   accepted and marked in one step (decision 2, reversed on 2026-10-21) is
   shown Accepted, so it returns to To enter by hand, Accepted.
+- **Its words name that stage** (`review_worklist.back_words`,
+  [#4447](https://github.com/epiphany40223/parishkit/issues/4447)): the
+  dialog asks "Send Pat back to To enter by hand?" and the notice says "Pat
+  sent back to To enter by hand.", or To handle or Ready to update; only an
+  undone decision reads "back to review". Where the page's undos lead to
+  different stages the bulk dialog says "back one step", and so does the
+  notice of a bulk undo that did.
 - **A note is required**: the dialog's note is "Note (required)" for such
   a row, and a bulk Back to review needs one while any ticked row is at a
   terminal stage. This is the only Back to review that needs a note:
@@ -2930,8 +2937,8 @@ Member Entered by hand also offers Correct (or Add) the ParishSoft Member DUID
 (pencil, after its selected mark;
 [refresh checks](#refresh-checks)). Each takes the optional note in the
 shared confirmation dialog; Back to review requires it only on a
-[terminal stage](#undoing-a-terminal-stage), whose dialog says where the row
-goes (on an Ignored row the note stays optional, #1889). On Ministry requests
+[terminal stage](#undoing-a-terminal-stage), whose dialog, title included,
+says where the row goes (on an Ignored row the note stays optional, #1889). On Ministry requests
 a line under the note says
 [who reads it](../admin-portal/spec.md#follow-up-workflows) (#4060). The Family hub
 draws the same buttons and dialogs on its changed rows, posting to the

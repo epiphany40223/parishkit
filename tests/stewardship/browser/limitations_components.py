@@ -40,7 +40,7 @@ ACCEPTED_NOTICE = "The answer of Family DUID 2 accepted."
 # Baker's answer marked Handled, and the page after its undo (#1840).
 HANDLED = "/limitations-report-handled"
 UNDONE = "/limitations-report-undone"
-UNDONE_NOTICE = "The answer of Family DUID 2 sent back to review."
+UNDONE_NOTICE = "The answer of Family DUID 2 sent back to To handle."
 # A Family's Cannot contribute financially answer, decided on Pledges.
 CONTRIBUTION = "/limitations-report-cannot-contribute"
 # The current Testing rehearsal's answers (#3151).

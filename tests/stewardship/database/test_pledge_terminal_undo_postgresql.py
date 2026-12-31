@@ -91,7 +91,7 @@ def test_undoing_a_mark_keeps_the_edit_and_needs_a_note(response_service):
     with pytest.raises(ValueError, match=UNDO_NEEDS_NOTE):
         undo(harness, submission, note="")
     assert PledgeReview.objects.count() == 2
-    assert undo(harness, submission) == "The pledge sent back to review."
+    assert undo(harness, submission) == "The pledge sent back to To enter by hand."
     undone = latest()
     assert (undone.sequence, undone.action, undone.decision, undone.entered) == (
         3,
@@ -114,7 +114,8 @@ def test_undoing_a_mark_keeps_the_edit_and_needs_a_note(response_service):
     decide(harness, actor, "entered_by_hand", [submission])
     assert state(harness, submission).stage == "entered_by_hand"
     undo(harness, submission)
-    decide(harness, actor, "back_to_review", [submission])
+    again = decide(harness, actor, "back_to_review", [submission])
+    assert again == "The pledge sent back to review."
     assert (latest().decision, state(harness, submission).stage) == (None, "to_review")
 
 

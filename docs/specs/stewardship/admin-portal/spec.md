@@ -14890,7 +14890,8 @@ longer in ParishSoft the pressed icon is unavailable, and the mark is undone
 on the request's own page. The request's
 own page draws the tick as one **Entered by hand** toggle in both states
 (#2131): unpressed it marks the request; pressed, its tooltip says choosing
-it again sends the request back, and it opens the worklist's dialog: "Send Member — Ministry back to review?", the
+it again undoes the mark, and it opens the worklist's dialog: "Send Member
+— Ministry back to To enter by hand?", the
 same words for the step undone and where the request goes, and the
 required note, in the shared
 [confirmation dialog](../ui-conventions/spec.md#row-actions-and-confirmation)

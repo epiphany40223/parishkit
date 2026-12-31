@@ -77,6 +77,7 @@ from parishkit.stewardship.responses.models import (
     CensusAddition,
     CensusAdditionResolution,
     ProposalResolution,
+    ProposalReview,
     ProposedChange,
 )
 from parishkit.stewardship.responses.open_answers import (
@@ -102,6 +103,7 @@ from parishkit.stewardship.web.review_worklist import (
     Column,
     Remark,
     StaleDecision,
+    back_words,
     build,
     clamp_name,
     page_address,
@@ -789,6 +791,33 @@ def _value(fields, field):
     return fields["value"][0]
 
 
+def _gone_back(recorded):
+    """The stages Back to review sent the changes of ``recorded`` to (#4447).
+
+    A review undid a decision, so its change is to be reviewed again. Any other
+    record undid a terminal step: an added change is to be entered by hand
+    again, and a Family's change goes to the stage of the decision that it
+    still has (``undo_decision``).
+    """
+    stages, undone = set(), []
+    for row in recorded:
+        if isinstance(row, ProposalResolution):
+            undone.append(row.proposal_id)
+        elif isinstance(row, ProposalReview):
+            stages.add(Stage.TO_REVIEW)
+        else:
+            stages.add(Stage.TO_ENTER_BY_HAND)
+    updates = updates_on()
+    for proposal in ProposedChange.objects.filter(pk__in=undone):
+        if proposal.decision != "approved":
+            stages.add(Stage.TO_REVIEW)
+        elif by_hand(proposal, updates_on=updates):
+            stages.add(Stage.TO_ENTER_BY_HAND)
+        else:
+            stages.add(Stage.READY_TO_UPDATE)
+    return stages
+
+
 def _made_again(resolution):
     """Whether ``resolution`` marked a change Entered by hand again (#1737).
 
@@ -1194,6 +1223,8 @@ class CensusDecisions:
             emit_failure(error, event=Event.TASK_FAILED)
             raise
         words = WORDS[decision.action].done
+        if decision.action is Action.BACK_TO_REVIEW:
+            words = back_words(_gone_back(recorded)).done
         if len(recorded) > 1:
             return f"{len(recorded):,} changes {words}"
         if additions:

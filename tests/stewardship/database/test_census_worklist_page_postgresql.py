@@ -12,10 +12,12 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import ProposalResolution, ProposalReview
 
 from ..census_factory import address
 from .auth_builders import signed_in
+from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import prepared, state
 from .test_census_review_postgresql import fresh
 from .test_information_followup_postgresql import search
@@ -111,6 +113,27 @@ def test_entered_by_hand_and_bulk_accept_over_http(response_service, google):
     assert response.status_code == 200 and b"marked entered by hand." in body
     assert state(rows["email_opt_out"])[1] == "resolved_external"
     assert ProposalResolution.objects.count() == 1
+    # Its undo leaves it accepted, so the notice names To enter by hand (#4447),
+    # and says so again of the same post; with another row whose decision is
+    # undone, each goes back one step. Only the site's own login may undo a mark.
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        undo = decide(fresh(rows["email_opt_out"]), "back_to_review", note="Not yet")
+        for _ in range(2):
+            response, body = search(browser, ROUTE, undo)
+            assert response.status_code == 200
+            assert b"sent back to To enter by hand." in body
+        search(browser, ROUTE, decide(fresh(rows["email_opt_out"]), "entered_by_hand"))
+        undone = [fresh(rows["email_opt_out"]), fresh(rows["prefix"])]
+        form |= {
+            "bulk": "back_to_review",
+            "bulk_key": str(uuid4()),
+            "bulk_note": "Not yet",
+            "item": [f"{row.pk}:{row.version}" for row in undone],
+        }
+        response, body = search(browser, ROUTE, form)
+        assert response.status_code == 200
+        assert b"2 changes sent back one step." in body
+    assert [state(row)[0] for row in undone] == ["approved", "unreviewed"]
 
 
 def test_an_edit_is_checked_and_refused_at_its_field(response_service, google):

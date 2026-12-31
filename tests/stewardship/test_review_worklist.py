@@ -225,6 +225,32 @@ def test_bulk_buttons_follow_the_role():
     assert back["title_many"] == "Send {count} changes back to review?"
 
 
+def test_back_to_review_names_the_stage_that_it_goes_to():
+    """An undone step leaves its decision, so its title and notice name the
+    stage before it, not a review (#4447); rows that go to different stages go
+    back one step. The bar's button keeps its name."""
+
+    def said(*stages):
+        """The bulk undo's title and notice for rows sent to ``stages``."""
+        back = {b["value"]: b for b in bulk_buttons("census", STAFF, back=stages)}
+        words = back["back_to_review"]
+        assert words["label"] == "Back to review"
+        return words["title_many"], words["done_many"]
+
+    assert said(Stage.TO_REVIEW) == (
+        "Send {count} items back to review?",
+        "{count} items sent back to review.",
+    )
+    assert said(Stage.TO_HANDLE) == (
+        "Send {count} items back to To handle?",
+        "{count} items sent back to To handle.",
+    )
+    assert said(Stage.TO_REVIEW, Stage.READY_TO_UPDATE) == (
+        "Send {count} items back one step?",
+        "{count} items sent back one step.",
+    )
+
+
 def test_the_bulk_mark_speaks_of_one_item_or_of_several():
     """Entered by hand's bulk words for several rows are their own (#3759);
     one ticked row keeps the row's words. For several, every action's words say

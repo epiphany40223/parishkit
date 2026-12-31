@@ -50,7 +50,6 @@ from parishkit.stewardship.web.review_worklist import (
     DECIDE_BODY,
     IGNORE_SEEN,
     INCORRECT_BODIES,
-    WORDS,
 )
 from parishkit.stewardship.web.tables import paginate
 
@@ -1350,10 +1349,9 @@ def test_refresh_checks_place_final_changes_and_flag_not_seen():
         "Entered incorrectly is undone: the item goes back to To enter by "
         "hand, with its decision kept. Say why."
     )
-    assert (
-        back["choice"] == "reopen"
-        and back["title_one"] == WORDS[Action.BACK_TO_REVIEW].title_one
-    )
+    assert back["choice"] == "reopen"
+    assert back["title_one"] == "Send {name} back to To enter by hand?"
+    assert back["done"] == "{name} sent back to To enter by hand."
     # Both are bulk kinds of the row's box.
     assert by_id["wrong"]["kinds"] == "back_to_review entered_by_hand"
     assert by_id["wrong"]["shows_now"]

@@ -63,6 +63,7 @@ from parishkit.stewardship.web.review_worklist import (
     DECISION_FIELDS,
     WORDS,
     Recorded,
+    back_words,
     read_decision,
     record,
     undo_body,
@@ -1389,10 +1390,10 @@ def undo_words(name, placement):
     Pure, so a component test draws the page with the view's own words:
     the pressed Entered by hand toggle's tooltip, which says choosing it
     again undoes the tick (#2131), and Back to review's dialog title,
-    dialog body and done line (``review_worklist.WORDS``, ``undo_body``).
+    dialog body and done line (``review_worklist.back_words``, ``undo_body``).
     ``stage`` is the stage shown, which the undo's form sends back (#3752).
     """
-    words = WORDS[pipeline.Action.BACK_TO_REVIEW]
+    words = back_words([pipeline.undo_stage(pipeline.Stream.MINISTRY, placement)])
     entered = WORDS[pipeline.Action.ENTERED_BY_HAND].selected
     phrase = undo_phrase(pipeline.Stream.MINISTRY, placement, name)
     return {
