@@ -10582,7 +10582,9 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Held: earlier email not sent yet, failed, stopped or not sure it
   arrived** (reminders only, shown when non-zero): a reminder not yet
   prepared for a Family whose
-  newest invitation failed or may not have arrived, or whose invitation an
+  newest invitation failed or may not have arrived while none was delivered to
+  them ([#4445](https://github.com/epiphany40223/parishkit/issues/4445)), or
+  whose invitation an
   Administrator [stopped](#stop-this-send) before it reached them: the
   invitation's current send is stopped (in Testing, in the current
   rehearsal), its slot is neither fulfilled nor restore-held for the Family,
@@ -10622,10 +10624,9 @@ its outbox message state, or, before preparation, by its occurrence:
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
   skipped or coalesced without delivery, or an unreviewed restore hold)
-  still counts as remaining, and one sent because a restore assumed its
-  failed invitation delivered counts as held until it is prepared. So does
-  one whose Family has a failed or uncertain email of a stopped reminder's
-  resend that it is no longer owed. These need a restore, a resend or a
+  still counts as remaining, and one whose Family has a failed or uncertain
+  email of a stopped reminder's resend that it is no longer owed counts as
+  held until it is prepared. These need a restore, a resend or a
   deliverability edge case, never the launch invitation, and are an accepted
   v1 limit.
 - **Couldn't be emailed**: skipped or cancelled because the Family has no
