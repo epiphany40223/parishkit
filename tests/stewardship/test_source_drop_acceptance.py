@@ -12,6 +12,7 @@ import pytest
 
 from parishkit.stewardship.source.drop_acceptance import (
     ACCEPTANCE_KEY,
+    fell_since,
     honors,
     reviewed_counts,
 )
@@ -91,8 +92,17 @@ def test_a_count_the_refusal_did_not_record_may_pass():
     ],
 )
 def test_malformed_reviewed_counts_honor_nothing(reviewed):
-    """Only the shape the guard admits is trusted."""
+    """Only the shape the guard admits is trusted, and none is named (#4463)."""
     assert not honors((check("family", 100, 60, True),), reviewed)
+    assert fell_since((check("family", 100, 1, True),), reviewed) == ()
+
+
+def test_what_fell_since_an_acceptance_is_named_with_both_numbers():
+    """The counts below their reviewed value, one within its limit too (#4463)."""
+    members = check("member", 200, 189, False)
+    now = (check("family", 100, 60, True), members, check("ministry", 10, 0, True))
+    assert fell_since(now, REVIEWED) == ((members, 190),)
+    assert fell_since(REFUSAL, REVIEWED) == ()
 
 
 def refused_load(tmp_path, accept, previous=None):

@@ -17765,7 +17765,18 @@ emergency path
    in the
    refusal keeps the limit in effect. A load with no Families or no Members
    is still refused. Any other result is refused again, with a new refusal
-   to review. A count that fails now must also have failed in the refusal,
+   to review. When a count then lay below what was accepted, even one within its
+   limit, a line under the refused counts says that the acceptance wasn't used
+   and names each such count with the value accepted and the value it fell to
+   ([#4463](https://github.com/epiphany40223/parishkit/issues/4463)). Those are the
+   counts of the first refusal after the newest acceptance, the one that ended it;
+   a later refusal's may differ. The line advises **Refresh now** first when the
+   refusal shown is more than an hour or two old, and then to accept straight
+   away. So it is drawn only while that refusal can be accepted, and not for an
+   acceptance that ran out or is from before the last finished refresh.
+   Letting a count within its limit fall a little further was rejected: the
+   acceptance would then cover what nobody reviewed.
+   A count that fails now must also have failed in the refusal,
    and the Member contact list check
    ([#387](https://github.com/epiphany40223/parishkit/issues/387) M4) stays
    in force. The worker reads the live acceptance only when a full load's
@@ -17820,7 +17831,13 @@ count is about what should be left. A real loss can fall on the day many
 memberships end, and only the After count then shows it, so the sentence
 never says that the fall is expected. When Families, Members, addresses or
 another count fell too far as well, or a count has no Before, it isn't drawn
-([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). Only Administrators see the examples, since only they may open the
+([#4239](https://github.com/epiphany40223/parishkit/issues/4239)). The sentence
+gives the number to compare After with
+([#4463](https://github.com/epiphany40223/parishkit/issues/4463)): how many roster
+entries the data in use has, how many of them had an end date that had passed on the
+day of the refusal (by the campaign's time zone; the last day still counts), and so
+about how many should be left. The refused load isn't kept, so the page can't say
+which entries it missed. Only Administrators see the examples, since only they may open the
 page. The examples are part of the preview, drawn with it, so nothing
 appears or moves after it.
 Example names never appear in a log line, an audit context, the refusal's

@@ -30,7 +30,7 @@ tiles the page shows.
 
 import logging
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import cache
 from time import time
 
@@ -1186,7 +1186,9 @@ class SystemHealth:
     updater can't use (#4058), or None. ``speed`` is
     how long the Family form took lately (``family_speed``, #3802), or None
     when that is not known. ``disk`` is the server's ``DiskSpace`` (#3768),
-    without figures when it could not be read.
+    without figures when it could not be read. ``fell_since`` names the counts
+    that fell further than the newest acceptance let through and so ended it,
+    each with the value accepted (``_fell_since``, #4463).
     """
 
     checked_at: datetime
@@ -1227,6 +1229,7 @@ class SystemHealth:
     settings_fault: object = None
     speed: tuple | None = None
     disk: DiskSpace = DiskSpace()
+    fell_since: tuple = ()
 
     @property
     def speed_words(self):
@@ -2276,6 +2279,21 @@ def _retries(mode):
     return split["count"], split["other"], found.get(mode, (0, None))[1]
 
 
+def _drop_counts(attempt_id):
+    """The counts recorded with ``attempt_id``'s refusal, in the shown order."""
+    from .source.drop_models import DROP_MEASURES, SourceDropCount
+
+    rows = SourceDropCount.objects.filter(attempt_id=attempt_id).values(
+        "measure", "before", "after", "limit_percent", "failed"
+    )
+    return tuple(
+        sorted(
+            (DropCount(**row) for row in rows),
+            key=lambda count: DROP_MEASURES.index(count.measure),
+        )
+    )
+
+
 def _refused(succeeded_at):
     """The newest refused load's time, counts and attempt, unless a full
     refresh followed: ``(None, (), None)`` then.
@@ -2283,7 +2301,7 @@ def _refused(succeeded_at):
     A full refresh that promoted after the refusal settles it, so the panel
     no longer shows it.
     """
-    from .source.drop_models import DROP_MEASURES, SourceDropCount
+    from .source.drop_models import SourceDropCount
 
     newest = (
         SourceDropCount.objects.order_by("-created_at", "-id")
@@ -2294,14 +2312,43 @@ def _refused(succeeded_at):
         succeeded_at is not None and succeeded_at >= newest["created_at"]
     ):
         return None, (), None
-    rows = SourceDropCount.objects.filter(attempt_id=newest["attempt_id"]).values(
-        "measure", "before", "after", "limit_percent", "failed"
+    attempt = newest["attempt_id"]
+    return newest["created_at"], _drop_counts(attempt), attempt
+
+
+def _fell_since(succeeded_at):
+    """What ended the newest acceptance unused: ``(DropCount, the value
+    accepted)`` pairs (#4463).
+
+    The counts are those of the first refusal after it, which ended it; a later
+    refusal's may differ. Empty when no refusal followed before it expired (the
+    refusal shown may be the very one accepted), or when a full refresh has
+    finished since (``succeeded_at``), which settles what it was given for.
+    """
+    from .source.drop_acceptance import fell_since
+    from .source.drop_models import SourceDropAcceptance, SourceDropCount
+
+    accepted = (
+        SourceDropAcceptance.objects.order_by("-created_at")
+        .values("created_at", "expires_at", "counts")
+        .first()
     )
-    counts = sorted(
-        (DropCount(**row) for row in rows),
-        key=lambda count: DROP_MEASURES.index(count.measure),
+    if accepted is None or (
+        succeeded_at is not None and succeeded_at >= accepted["created_at"]
+    ):
+        return ()
+    ended_by = (
+        SourceDropCount.objects.filter(
+            created_at__gt=accepted["created_at"],
+            created_at__lt=accepted["expires_at"],
+        )
+        .order_by("created_at", "id")
+        .values_list("attempt_id", flat=True)
+        .first()
     )
-    return newest["created_at"], tuple(counts), newest["attempt_id"]
+    if ended_by is None:
+        return ()
+    return fell_since(_drop_counts(ended_by), accepted["counts"])
 
 
 @dataclass(frozen=True)
@@ -2879,6 +2926,7 @@ def read_health(store):
         refresh = full_refresh_status(refresh_schedule(configuration), now, notice=True)
         refused_at, refused_counts, refused_attempt = _refused(refresh.succeeded_at)
         drop_acceptance, accept_actor = _drop_acceptance(refused_attempt)
+        fell_since = _fell_since(refresh.succeeded_at) if refused_attempt else ()
         backup_at, key_matches, backup_bytes, backup_version = _backup(configuration)
         retry_waiting, retry_waiting_other, next_retry_at = _retries(configuration.mode)
         daily_sent = daily_sends()
@@ -2957,6 +3005,7 @@ def read_health(store):
         settings_fault=update_facts["settings_fault"],
         speed=inputs["speed"],
         disk=inputs["disk"],
+        fell_since=fell_since,
     )
     return model, page
 
@@ -3307,7 +3356,9 @@ class AcceptPreview:
     to its example Families, ``(family_duid, family_name)`` pairs (ADM-13 PR
     5c): parish data, shown only to the Administrator on the page and never
     logged. The binding does not cover them: they only help the
-    Administrator check the change.
+    Administrator check the change. Nor does it cover ``ended``, the
+    ``EndedMemberships`` to compare After with when only memberships fell
+    (``only_memberships``), else None.
     """
 
     token: str
@@ -3315,6 +3366,7 @@ class AcceptPreview:
     refused_at: datetime
     counts: tuple
     examples: dict = field(default_factory=dict)
+    ended: object = None
 
     @property
     def failed(self):
@@ -3486,6 +3538,59 @@ def _unsign(actor, token):
     return key, attempt, value["counts"]
 
 
+@dataclass(frozen=True)
+class EndedMemberships:
+    """The Ministry roster entries of the data in use, and how many of them had
+    an end date that had passed on ``day``, when the refresh was refused
+    (#4463)."""
+
+    total: int
+    passed: int
+    day: date
+
+    @property
+    def left(self):
+        """About how many a refresh should still find."""
+        return self.total - self.passed
+
+
+# Each entry's own end date; its last day still counts, as on Memberships to
+# renew and Finish the campaign.
+ENDED_SQL = """
+SELECT count(*),
+    count(*) FILTER (WHERE (payload.canonical::jsonb->>'endDate')::date<%s)
+FROM public.stewardship_source_current pointer
+JOIN public.stewardship_snapshot_roster rm ON rm.snapshot_id=pointer.snapshot_id
+JOIN public.stewardship_source_roster payload ON payload.id=rm.payload_id
+WHERE pointer.singleton
+"""
+
+
+def _ended_memberships(refused_at):
+    """The ``EndedMemberships`` by the day of ``refused_at`` in the campaign's
+    time zone (the parish's without a campaign).
+
+    ParishSoft stops sending a membership once its end date has passed, so
+    ``left`` is what After should be about: the page itself gave no number to
+    compare it with. The refused load isn't kept, so nobody can say which
+    entries it missed.
+    """
+    from zoneinfo import ZoneInfo
+
+    from django.db import connection
+
+    from .accounts.runtime_models import SystemConfiguration
+    from .web.dates import parish_zone
+
+    zone = SystemConfiguration.objects.values_list(
+        "current_campaign__active_configuration__timezone", flat=True
+    ).first()
+    day = refused_at.astimezone(ZoneInfo(zone or parish_zone())).date()
+    with connection.cursor() as cursor:
+        cursor.execute(ENDED_SQL, [day])
+        return EndedMemberships(*cursor.fetchone(), day)
+
+
 def _accept_preview(actor):
     """The preview of accepting the newest refusal, in one read snapshot."""
     from uuid import uuid4
@@ -3495,14 +3600,17 @@ def _accept_preview(actor):
 
     with read_transaction():
         attempt, refused_at, counts = _open_refusal()
-        examples = shown_examples(attempt)
-    return AcceptPreview(
-        token=_sign(actor, uuid4(), attempt, counts),
-        attempt_id=attempt,
-        refused_at=refused_at,
-        counts=counts,
-        examples=examples,
-    )
+        preview = AcceptPreview(
+            token=_sign(actor, uuid4(), attempt, counts),
+            attempt_id=attempt,
+            refused_at=refused_at,
+            counts=counts,
+            examples=shown_examples(attempt),
+        )
+        if preview.only_memberships:
+            ended = _ended_memberships(refused_at)
+            preview = replace(preview, ended=ended)
+    return preview
 
 
 def preview_acceptance(caller, store):

@@ -106,6 +106,23 @@ def honors(checks, counts):
     return True
 
 
+def fell_since(checks, counts):
+    """The ``checks`` below what the reviewed ``counts`` let through, each with
+    the reviewed after value: ``(check, reviewed)`` pairs.
+
+    Why ``honors`` didn't hold, in words an Administrator can act on (#4463);
+    it decides nothing. Malformed reviewed counts name nothing.
+    """
+    if type(counts) is not dict:
+        return ()
+    return tuple(
+        (check, counts[check.measure]["after"])
+        for check in checks
+        if _reviewed(counts.get(check.measure))
+        and check.after < counts[check.measure]["after"]
+    )
+
+
 def live_acceptance():
     """The live acceptance with its refusal's organization, or ``None``.
 

@@ -3,10 +3,14 @@
 Under the real web login: the lists that wait for a refresh say so to Staff while
 a full refresh is refused, a Ministry leader's list doesn't, and the notice's
 status settles once data is in. The page's own re-read is audited as automatic.
-The refusal is seeded with the guards off, as in
+And how many memberships had ended when the refresh was refused, by the
+campaign's day. The refusal is seeded with the guards off, as in
 test_accept_once_postgresql.py; real refusals are in
 test_source_drop_acceptance_postgresql.py.
 """
+
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import connection
@@ -17,6 +21,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.refused_refresh import refused_data_time
 from parishkit.stewardship.source.models import SourceCurrent
+from parishkit.stewardship.system_health import _ended_memberships
 
 from .task_logins import task_login
 from .test_accept_once_postgresql import refusal
@@ -96,3 +101,21 @@ def test_the_lists_pay_one_query_for_it(response_service):
         ):
             assert (refused_data_time() is not None) is since
         assert len(queries) == 1
+
+
+def test_memberships_have_ended_by_the_campaigns_day(response_service):
+    """The last day still counts in the campaign's time zone, whatever the day is
+    in UTC; the day after, both memberships with that end date have passed."""
+    end = date(2055, 3, 10)
+    refresh(response_service, end.isoformat(), pantry=True)
+    campaign = response_service.campaign
+    zone = ZoneInfo(campaign.active_configuration.timezone)
+    midnight = datetime.combine(end + timedelta(days=1), time(), zone)
+    total = SourceCurrent.objects.get().snapshot.counts["roster"]
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        last_day = _ended_memberships(midnight - timedelta(minutes=1))
+        after = _ended_memberships(midnight)
+    assert (last_day.total, after.total) == (total, total)
+    assert after.passed - last_day.passed == 2
+    assert (last_day.day, after.day) == (end, end + timedelta(days=1))
+    assert after.left == total - after.passed

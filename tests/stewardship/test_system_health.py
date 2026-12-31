@@ -7,7 +7,7 @@ projection, without a database.
 
 import re
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -54,6 +54,7 @@ from parishkit.stewardship.system_health import (
     DebugSwitchStatus,
     DropAcceptanceStatus,
     DropCount,
+    EndedMemberships,
     Problem,
     SlackFailure,
     SourceFault,
@@ -2548,6 +2549,63 @@ def test_memberships_alone_get_a_sentence_on_what_to_compare(failed, said):
     assert "is expected" not in region
     # The sentence names the count as the table does.
     assert "Ministry roster entries</th>" in region
+
+
+def test_the_memberships_sentence_gives_the_number_to_compare_after_with():
+    """How many had an end date that had passed, and so what is left (#4463)."""
+    preview = AcceptPreview(
+        token="signed-binding",
+        attempt_id=uuid4(),
+        refused_at=NOW,
+        counts=(DropCount("roster", 1600, 390, 25, True),),
+        ended=EndedMemberships(1580, 1190, date(2026, 7, 1)),
+    )
+    region = section(accept_page(accept={"preview": preview}), 'id="accept-change"')
+    assert (
+        "The data in use has 1,580. On July 1, 2026, when the refresh was refused, the "
+        "end date of 1,190 of them had passed, so about 390 should be left."
+    ) in region
+    plain = replace(preview, ended=None)
+    region = section(accept_page(accept={"preview": plain}), 'id="accept-change"')
+    assert "The data in use has" not in region
+
+
+def test_a_change_accepted_in_vain_names_what_fell_since():
+    """Under the refused counts, with both numbers and what to do (#4463)."""
+    fell = DropCount("valid_email_contacts", 330, 321, 25, False)
+    model = health(
+        refused_at=NOW,
+        refused_counts=(*FAILED, fell),
+        problems=(DROP_PROBLEM,),
+        fell_since=((fell, 322),),
+    )
+    body = whole({"health": model, "refused_attempt": REFUSED_ATTEMPT})
+    [line] = set(re.findall(r"<p data-fell-since>(.*?)</p>", body))
+    assert "wasn't used" in line
+    assert "Valid email addresses: 322 accepted, then 321." in line
+    assert f'<a href="{reverse("admin:source_refresh")}">Refresh from' in line
+    assert "data-fell-since" not in accept_page(problems=(DROP_PROBLEM,))
+
+
+@pytest.mark.parametrize("state", ["open", "accepted", "lapsed", "empty"])
+def test_what_fell_since_is_named_only_while_there_is_something_to_accept(state):
+    """The line says to accept this refusal. Once that is done, ran out or can't
+    be, it would contradict the words above it (#4463)."""
+    fell = DropCount("member", 330, 0 if state == "empty" else 321, 25, False)
+    given = state in {"accepted", "lapsed"}
+    acceptance = accepted(live=state == "accepted") if given else None
+    model = health(
+        refused_at=NOW,
+        refused_counts=(*FAILED, fell),
+        problems=(DROP_PROBLEM,),
+        fell_since=((fell, 322),),
+        drop_acceptance=acceptance,
+    )
+    assert model.accept_state == state
+    body = whole({"health": model, "refused_attempt": REFUSED_ATTEMPT})
+    assert ("data-fell-since" in body) is (state == "open")
+    if state == "open":
+        assert "If this refusal is more than an hour or two old, choose Refresh" in body
 
 
 def test_the_examples_help_shows_only_when_a_failing_count_gets_examples():
