@@ -243,7 +243,8 @@ def test_timeline_for_administrators_and_staff(
     _, oldest = as_web(admin, corpus + "?size=all&sort=when")
     assert lines(oldest) == shown[::-1]
     # Open form is a POST hand-off (#529); the code is in no URL.
-    assert f'action="{corpus}open-form/" target="_blank"'.encode() in body
+    opens = f'action="{corpus}open-form/" autocomplete="off" target="_blank"'
+    assert opens.encode() in body
     assert b"#code=" not in body
 
     # The filters narrow the lines; the summary still covers everything.
