@@ -44,7 +44,7 @@ from parishkit.stewardship.web.refusals import (
 )
 from parishkit.stewardship.web.tables import window_table
 
-from . import admin_navigation, go_live_check
+from . import admin_navigation, go_live_check, go_live_prepare
 from .activation_progress import _sign as sign_links_control
 from .activation_progress import control as links_control
 from .admin_caller import AdminCaller
@@ -329,6 +329,7 @@ def _check_context(request, service, campaign_id):
     """The Check step's template context, read now (``go_live_check``)."""
     stage = go_live_check.progress(request, service, campaign_id)
     context = {"stage": stage}
+    prepared = False
     if stage.state == "idle":
         caller = AdminCaller.from_request(request)
         preview = collect_inputs(caller, service, campaign_id)
@@ -363,9 +364,14 @@ def _check_context(request, service, campaign_id):
     else:
         state = stage.state
         context["campaign"] = stage.request.campaign
+        # The bar opens Confirm Production as Prepare's own does (#4455).
+        prepared = (
+            state == "started"
+            and go_live_prepare.read(request, service, campaign_id).state == "ready"
+        )
     context |= {
         "state": state,
-        "wizard": go_live_check.bar(state),
+        "wizard": go_live_check.bar(state, prepared=prepared),
         # Work that moves by itself is followed closely; otherwise the step
         # only re-reads now and then, for a fix made in another tab.
         "live_interval": None

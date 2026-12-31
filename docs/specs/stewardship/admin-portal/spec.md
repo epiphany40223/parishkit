@@ -9234,7 +9234,10 @@ outcome.
    live step bar, never the Campaign setup one beside it (one step bar per
    page). Once go-live has started, campaign settings are locked by the
    go-live gate, so Check shows when and by whom go-live was started, has
-   no Back, and its primary opens the step in progress.
+   no Back, and its primary opens the step in progress. Its step bar then
+   shows Prepare as completed and opens Confirm Production exactly while
+   Prepare is ready
+   ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
    - **Not ready.** "N things to fix before going live", one line each with
      a link to the page that fixes it: the ParishSoft, mail, public web
      address and test email checks listed at the top of this section, each

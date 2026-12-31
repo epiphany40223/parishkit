@@ -113,6 +113,14 @@ def shown(browser, **headers):
     return page, stage
 
 
+def check_bar(browser):
+    """GET Check while go-live is in progress: its step bar and its page."""
+    with web_login():
+        page = browser.get(CHECK)
+    assert page.status_code == 200 and page.context["state"] == "started"
+    return page.context["wizard"], page.content
+
+
 def boxes(stage):
     """Each stage box's state, left to right."""
     return [box["state"] for box in stage.boxes]
@@ -212,6 +220,9 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert b"data-live-interval" not in page.content
     assert b"Step 2 of 4:" in page.content
     assert b"1 of 4 steps completed" in page.content
+    steps, body = check_bar(browser)
+    assert steps.step("confirm").url is None and steps.completed == 1
+    assert b"Not available yet: the Family links are not checked yet." in body
     # The refresh promotes and makes the draft's links (#205).
     refreshed(harness)
     page, stage = shown(browser)
@@ -222,6 +233,10 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert b"Continue to Confirm Production" in page.content
     assert b"2 of 4 steps completed" in page.content
     assert page.context["wizard"].step("confirm").url == confirmation
+    # Check's own bar opens it too (#4455), as it didn't while the refresh ran.
+    steps, body = check_bar(browser)
+    assert steps.step("confirm").url == confirmation and steps.completed == 2
+    assert b"the Family links are not checked yet" not in body
     # The step completed, so a browser's own load opens Confirm Production.
     with web_login():
         reload = browser.get(PREPARE, **NAVIGATE)
