@@ -19,7 +19,7 @@
   campaign) and described by the same reason (UI-R-014); data-sync-disabled
   makes it take each answer's availability and keep the reader's tick.
 {% endcomment %}<div class="export-pane">
-<form id="table-export" data-table-sync method="post" action="{% url 'admin:information_export' %}">{% csrf_token %}
+<form id="table-export" data-table-sync autocomplete="off" method="post" action="{% url 'admin:information_export' %}">{% csrf_token %}
 {% for key,value in export_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <input type="hidden" name="request_key" value="{{ request_key }}">
 <label><input type="checkbox" id="information-export-history" name="history" value="yes" data-sync-disabled{% if not mutable or w.export_empty %} disabled{% endif %}{% if w.export_empty %} aria-describedby="information-export-empty"{% endif %}> {% translate "Include complete Staff workflow history" %}</label>

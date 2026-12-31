@@ -138,9 +138,9 @@ def test_a_held_roster_tick_is_shown_unavailable_with_why(entered):
     }
     undo = {
         "title": "Entered by hand; select to undo Entered by hand for Anne — Choir",
-        "dialog_title": "Send Anne — Choir back to review?",
+        "dialog_title": "Send Anne — Choir back to To enter by hand?",
         "body": "Entered by hand is undone.",
-        "done": "Anne — Choir sent back to review.",
+        "done": "Anne — Choir sent back to To enter by hand.",
     }
     context = {
         "row": row,

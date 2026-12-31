@@ -40,5 +40,5 @@
 {% include "stewardship/table-navigator.html" with table=coverage label=navigator_label below=True %}
 </div>
 {% if coverage.rows %}<div class="export-pane">
-<form id="by-ministry-export" data-table-sync method="post" action="{% url 'admin:ministry_leaders_export' %}">{% csrf_token %}<input type="hidden" name="tab" value="by-ministry"><input type="hidden" name="sort" value="{{ coverage.sort }}">
+<form id="by-ministry-export" data-table-sync autocomplete="off" method="post" action="{% url 'admin:ministry_leaders_export' %}">{% csrf_token %}<input type="hidden" name="tab" value="by-ministry"><input type="hidden" name="sort" value="{{ coverage.sort }}">
 {% export_actions "csv" "xlsx" name="by-ministry" label=_("Export these Ministries") %}</form></div>{% endif %}{% endif %}

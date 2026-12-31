@@ -330,6 +330,27 @@ def words_for(action, stage):
     return WORDS[action]
 
 
+def back_words(stages):
+    """Back to review's words where it sends its items to ``stages`` (#4447).
+
+    Undoing a decision sends an item back to review; undoing a terminal step
+    only to the stage before it (``pipeline.undo_stage``), which the dialog's
+    title and the notice then name instead. Items that go to different stages
+    each go back one step. The bulk bar's button stays "Back to review".
+    """
+    words, stages = WORDS[Action.BACK_TO_REVIEW], set(stages)
+    if stages <= {Stage.TO_REVIEW}:
+        return words
+    where = f"to {stages.pop().label}" if len(stages) == 1 else "one step"
+    return replace(
+        words,
+        label=f"Send {{name}} back {where}",
+        title_one=f"Send {{name}} back {where}?",
+        title_many=f"Send {{count}} {{items}} back {where}?",
+        done=f"sent back {where}.",
+    )
+
+
 def selected_actions(placement):
     """The icons drawn selected for an item: its decision and mark in force.
 
@@ -595,21 +616,22 @@ def labelled_name(icon):
     return f"{word}: {label}"
 
 
-def bulk_buttons(stream, roles, *, items="items", silent=frozenset()):
+def bulk_buttons(stream, roles, *, items="items", silent=frozenset(), back=()):
     """The bulk bar's buttons this reader may use on ``stream``.
 
     Each is available only while every ticked row offers its action
     (ui-v1.js wireSelection: its value is the kind each row's box lists).
     A Ministry leader's actions count here as on a Ministry they lead; a
     row on another Ministry offers them nothing, so its box lists no kind.
-    ``silent`` actions record no note, so their dialog shows none.
+    ``silent`` actions record no note, so their dialog shows none. ``back`` are
+    the stages Back to review sends the page's rows to (``back_words``).
     """
     allowed = role_actions(stream, roles, leads=True)
     buttons = []
     for action in BULK:
         if action not in allowed:
             continue
-        words = WORDS[action]
+        words = back_words(back) if action is Action.BACK_TO_REVIEW else WORDS[action]
         buttons.append(
             {
                 "value": action.value,
@@ -863,6 +885,15 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     # not (#1889).
     reopen = undo_needs_note(placement.stage)
     own_entered = bool(row.get("entered_template"))
+    # Where Back to review sends the row, which its words name (#4447).
+    row["back_to"] = undo_stage(stream, placement, by_hand=row.get("by_hand", False))
+
+    def worded(action):
+        """How the row words ``action`` in its dialog and for pk-admin."""
+        if action is Action.BACK_TO_REVIEW:
+            return back_words([row["back_to"]])
+        return words_for(action, placement.stage)
+
     for icon in icons:
         if not icon["active"]:
             continue
@@ -870,7 +901,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
         # Back to review's own dialog, words and note (#2131).
         action = Action.BACK_TO_REVIEW if icon["undo"] else Action(icon["action"])
         icon["decide"] = action.value
-        words = words_for(action, placement.stage)
+        words = worded(action)
         icon["post"] = _posted(row, action, key)
         icon["dialog"] = (
             f"{prefix}-edit-dialog-{row['id']}"
@@ -930,9 +961,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     row["decisions"] = [
         {
             "decide": icon["decide"],
-            "label": words_for(Action(icon["decide"]), placement.stage).label.format(
-                name=name
-            ),
+            "label": worded(Action(icon["decide"])).label.format(name=name),
         }
         for icon in icons
         if icon["active"] and icon.get("dialog") == shared
@@ -1266,7 +1295,17 @@ def build(
         columns=columns,
         stage=stage,
         stage_choices=stage_choices(counts, stages),
-        bulk=bulk_buttons(stream, roles, items=items, silent=silent),
+        bulk=bulk_buttons(
+            stream,
+            roles,
+            items=items,
+            silent=silent,
+            back={
+                row["back_to"]
+                for row in decorated
+                if Action.BACK_TO_REVIEW.value in row["kinds"].split()
+            },
+        ),
         add=add,
         items=items,
         caption=caption,

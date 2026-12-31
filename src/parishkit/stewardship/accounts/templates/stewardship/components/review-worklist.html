@@ -69,7 +69,7 @@
   changed. The answer is only the changed rows, so it never replaces the
   table (the region has no data-live-whole). Its row forms keep the view of
   the decision form (data-live-view).
-{% endcomment %}{% with w=worklist %}<form id="table-filters" class="worklist-filters" data-table-sync method="post" action="{{ w.action }}" data-require-complete data-missing-hint="{% translate 'Correct the filters to apply them.' %}">{% csrf_token %}
+{% endcomment %}{% with w=worklist %}<form id="table-filters" class="worklist-filters" data-table-sync autocomplete="off" method="post" action="{{ w.action }}" data-require-complete data-missing-hint="{% translate 'Correct the filters to apply them.' %}">{% csrf_token %}
 {% for name, value in table.view_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
 <div><label for="{{ w.prefix }}-stage">{% translate "Stage" %}</label><select id="{{ w.prefix }}-stage" name="stage" data-sync-options>{% for value, label in w.stage_choices %}<option value="{{ value }}"{% if w.stage == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><span class="menu-sizer" aria-hidden="true">{% for size in w.stage_sizes %}<span>{{ size }}</span>{% endfor %}</span></div>
 {% if w.filters_template %}{% include w.filters_template %}{% endif %}

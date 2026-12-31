@@ -11,6 +11,7 @@ import pytest
 from openpyxl import load_workbook
 from openpyxl.styles.numbers import BUILTIN_FORMATS
 
+from parishkit.stewardship.reports.file_filters import NARROWED
 from parishkit.stewardship.reports.information_documents import (
     HEADINGS,
     information_document,
@@ -23,6 +24,7 @@ from parishkit.stewardship.reports.information_rendering import (
     plain,
     visible_text,
 )
+from parishkit.stewardship.reports.information_worklist import WorklistQuery
 from parishkit.stewardship.reports.pdf_design import (
     BODY_SIZE,
     HIDDEN_FIELDS,
@@ -142,7 +144,28 @@ def test_an_undated_capture_names_no_date_range():
         {"search": "", "start": "", "end": "", "zone": "UTC", "sort": "name"}
     )
     assert "Campaign date-filter time zone" not in details
-    assert details["Filters and sort"] == '{"search": "", "sort": "name"}'
+    assert "Submitted from" not in details and "Submitted through" not in details
+
+
+@pytest.mark.parametrize(
+    "stage,words",
+    [
+        ("to_review", "Stage: To review or Ignored."),
+        ("ignored", "Stage: To review or Ignored."),
+        ("to_handle", "Stage: To handle."),
+        ("handled", "Stage: Handled."),
+        ("history", "Stage: Every stage and History."),
+        ("all", "Stage: Every stage."),
+    ],
+)
+def test_the_file_says_its_part_of_the_list_in_words(stage, words):
+    """As the other lists' files do (#4277, #4447): the Stage by name, and that a
+    search shortens the list, never the text, which may name a Family."""
+    query = WorklistQuery.parse({"stage": stage, "search": "Smith"})
+    filters = query.export_values("family")
+    said = _information_details(filters)["Filters"]
+    assert said == f"{words} {NARROWED}"
+    assert _information_details(filters | {"search": ""})["Filters"] == words
 
 
 def test_a_dated_capture_keeps_its_date_range():
@@ -151,9 +174,9 @@ def test_a_dated_capture_keeps_its_date_range():
         {"search": "", "start": "2026-11-01", "end": "", "zone": "UTC"}
     )
     assert details["Campaign date-filter time zone"] == "America/Detroit"
-    assert details["Filters and sort"] == (
-        '{"end": "", "search": "", "start": "2026-11-01", "zone": "UTC"}'
-    )
+    assert details["Submitted from"] == "2026-11-01 (UTC)"
+    assert "Submitted through" not in details
+    assert details["Filters"] == NARROWED
 
 
 @pytest.mark.parametrize("history", [True, False])
@@ -677,9 +700,13 @@ def test_pdf_cards_are_titled_nested_and_leave_out_internal_fields():
     assert report_card.title == "About this report"
     assert dict(report_card.stats) == {"Matching items": "1"}
     details = dict(report_card.fields)
-    assert details["Filters and sort"] == "Search: private"
-    # The page frame states the parish, campaign, capture time and privacy.
-    assert not {"Parish", "Campaign", "Captured at", "Privacy"} & set(details)
+    # The page frame states the parish, campaign, filters, capture time and
+    # privacy.
+    assert report.frame_details == (NARROWED,)
+    assert not {"Parish", "Campaign", "Filters", "Captured at", "Privacy"} & set(
+        details
+    )
+    assert "private" not in str(report.metadata)
     assert not HIDDEN_FIELDS & set(details)
     assert "Text representation" not in details
     assert item.title == "=Sample <Family> (DUID 12345)"

@@ -21,6 +21,7 @@ from parishkit.stewardship.accounts.actor_names import FORMER, address_actors
 from parishkit.stewardship.accounts.templatetags.stewardship import applied_filters
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import (
+    Action,
     Stage,
     Stream,
     cannot_participate_placement,
@@ -40,6 +41,7 @@ from parishkit.stewardship.web.review_worklist import (
     WORDS,
     Column,
     StaleDecision,
+    back_words,
     build,
     clamp_name,
     page_address,
@@ -428,6 +430,12 @@ class LimitationDecisions:
             emit_failure(error, event=Event.TASK_FAILED)
             raise
         words = WORDS[decision.action].done
+        if decision.action is Action.BACK_TO_REVIEW:
+            # Handled's undo leaves the answer accepted, to be handled (#4447).
+            words = back_words(
+                Stage.TO_REVIEW if row.decision == "none" else Stage.TO_HANDLE
+                for row in recorded
+            ).done
         if len(recorded) > 1:
             return f"{len(recorded):,} answers {words}"
         (answer,) = answers.values()

@@ -350,7 +350,7 @@ def test_ministry_requests_lists_ticks_and_downloads_the_roster_changes(
         # Its Back to review is the worklist's (#1893): the row's title and
         # the dialog's words for this request's placement.
         page = get(browser, item)[1]
-        assert re.search(rb"Send [^<]+ back to review\?", page)
+        assert re.search(rb"Send [^<]+ back to To enter by hand\?", page)
         assert (
             b"Entered by hand is undone: the item goes back to To enter by hand, "
             b"with its decision kept. Say why."

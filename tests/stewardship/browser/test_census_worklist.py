@@ -226,7 +226,7 @@ def test_back_to_review_undoes_entered_by_hand_with_a_note(page, component_origi
     assert icon(page, 1, "Send").get_attribute("data-row-action") == ("entered_by_hand")
     icon(page, 1, "Send").click()
     dialog = page.locator("#census-decide-dialog")
-    has_text(dialog.locator("h2"), f"Send {name(1)} back to review?")
+    has_text(dialog.locator("h2"), f"Send {name(1)} back to To enter by hand?")
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Entered by hand is undone: the item goes back to To enter by hand, "
@@ -561,7 +561,7 @@ def test_back_to_review_on_an_entered_incorrectly_row(page, component_origin):
     sent = posts(page, component_origin, RETURNED)
     icon(page, 3, "Send").click()
     dialog = page.locator("#census-decide-dialog")
-    has_text(dialog.locator("h2"), f"Send {name(3)} back to review?")
+    has_text(dialog.locator("h2"), f"Send {name(3)} back to To enter by hand?")
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Entered incorrectly is undone: the item goes back to To enter by hand, "

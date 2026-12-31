@@ -433,7 +433,7 @@ def test_a_pressed_mark_undoes_with_its_note_in_place(page, component_origin):
     before = boxes(actions)
     icon(page, 6, "Mark").click()
     dialog = page.locator("#worklist-decide-dialog")
-    has_text(dialog.locator("h2"), f"Send {name(6)} back to review?")
+    has_text(dialog.locator("h2"), f"Send {name(6)} back to To enter by hand?")
     has_text(
         dialog.locator("[data-confirm-body]"),
         "Entered by hand is undone: the item goes back to To enter by hand, "

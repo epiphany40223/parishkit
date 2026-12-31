@@ -69,6 +69,7 @@ from parishkit.stewardship.web.review_worklist import (
     TYPED_TWICE,
     WORDS,
     StaleDecision,
+    back_words,
 )
 
 from .export_services import admit_campaign
@@ -630,7 +631,7 @@ class PledgeDecisions:
             for item in ids
         }
         if self._replayed(actor, keys):
-            return self._notice(decision, list(ids), matched=False)
+            return self._notice(actor, decision, keys, matched=False)
         # A refresh may have Confirmed a pledge, found a Conflict or found
         # it Entered incorrectly (#1704, #1747); the selection places it as
         # the page and the guard do.
@@ -661,7 +662,7 @@ class PledgeDecisions:
                 if edit == (*family_value(responses[item_id]), None):
                     action, matched = Action.ACCEPT, True
             self._record(actor, item, action, edit, keys[item_id], decision.note)
-        return self._notice(decision, list(ids), matched=matched)
+        return self._notice(actor, decision, keys, matched=matched)
 
     def _stale(self, action, ids, responses, items, seen):
         """The ``StaleDecision`` of a decision of which a pledge changed.
@@ -840,9 +841,21 @@ class PledgeDecisions:
             },
         )
 
-    def _notice(self, decision, items, *, matched):
-        """What the page says once the decision is recorded."""
+    def _notice(self, actor, decision, keys, *, matched):
+        """What the page says once the decision is recorded.
+
+        ``keys`` are its request keys by pledge. An undone mark leaves the
+        decision behind it, so the pledge is to be entered still (#4447).
+        """
         done = EDIT_MATCHED if matched else WORDS[decision.action].done
+        if decision.action is Action.BACK_TO_REVIEW:
+            done = back_words(
+                Stage.TO_ENTER_BY_HAND if kept else Stage.TO_REVIEW
+                for kept in PledgeReview.objects.filter(
+                    actor_id=actor, request_key__in=list(keys.values())
+                ).values_list("decision", flat=True)
+            ).done
+        items = list(keys)
         if len(items) == 1:
             name = self.namer(items[0]) or "The pledge"
             return f"{name} {done}"

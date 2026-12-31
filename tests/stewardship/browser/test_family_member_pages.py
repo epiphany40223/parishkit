@@ -239,7 +239,7 @@ def test_all_correct_keeps_an_edit_and_lists_it(page, component_origin):
     # blank space where the details were.
     assert page.evaluate("document.documentElement.scrollHeight") <= alone + 844
     submit_all(page)
-    assert sent[0]["members"]["3"]["home_phone"] == "(502) 555-0100"
+    assert sent[0]["members"]["3"]["home_phone"] == "+1 (502) 555-0100"
 
 
 def test_all_correct_lists_an_error_it_hides(page, component_origin):

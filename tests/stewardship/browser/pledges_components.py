@@ -40,7 +40,7 @@ ADDRESS = "/admin/reports/financial/pledges/"
 EVERY_ADDRESS = ADDRESS + "?stage=all"
 # The page after Back to review undid Family 05's mark (#1840).
 UNDONE = "/pledges-undone"
-UNDONE_NOTICE = "Family 05 sent back to review."
+UNDONE_NOTICE = "Family 05 sent back to To enter by hand."
 ACCEPTED_NOTICE = "2 pledges accepted."
 EDITED_NOTICE = "Family 03 accepted (edited)."
 STAFF = frozenset({"staff"})

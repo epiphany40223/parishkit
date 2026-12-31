@@ -95,12 +95,14 @@ REENTERED_NOTICE = (
 )
 RETURNED = "/census-changes-returned"
 RETURNED_NOTICE = (
-    "Mobile phone for Member DUID 103 in Family DUID 1003 sent back to review."
+    "Mobile phone for Member DUID 103 in Family DUID 1003 sent back to To enter "
+    "by hand."
 )
 # The page after Back to review undid row 1's Entered by hand (#1840).
 UNDONE = "/census-changes-undone"
 UNDONE_NOTICE = (
-    "Mobile phone for Member DUID 101 in Family DUID 1001 sent back to review."
+    "Mobile phone for Member DUID 101 in Family DUID 1001 sent back to To enter "
+    "by hand."
 )
 # The page after an Edit of row 0's mobile phone (R38 finding 4).
 EDITED_PHONE = "/census-changes-edited-phone"

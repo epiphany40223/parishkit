@@ -2057,10 +2057,13 @@ Notes on the groups:
   review and Conflict: N"; "open" is not a stage
   ([stat tiles](../ui-conventions/spec.md#stat-tiles)), so no count says
   it. No number shows at zero,
-  nor on a greyed-out entry. The counts are read when a page loads, never
-  updated in place, so a number never appears or disappears under the
-  pointer; a save that updates a page in place changes them on the next page
-  load. Ministry follow-up has no assignment (#552): a request keeps its
+  nor on a greyed-out entry. The counts are read with a page. An in-place
+  answer that is a whole page, such as a decision's on a review list, has read
+  them again, and the menu takes its numbers from it
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)), with no
+  query or request of its own. While the pointer is over the menu they stay as
+  they are until the next answer or page, so a number never appears or
+  disappears under the pointer. Ministry follow-up has no assignment (#552): a request keeps its
   status, notes and outcome, and its Ministry leader handles it.
 - **Report emails**
   ([report emails page](../report-emails/spec.md#report-emails-page),
@@ -14890,7 +14893,8 @@ longer in ParishSoft the pressed icon is unavailable, and the mark is undone
 on the request's own page. The request's
 own page draws the tick as one **Entered by hand** toggle in both states
 (#2131): unpressed it marks the request; pressed, its tooltip says choosing
-it again sends the request back, and it opens the worklist's dialog: "Send Member — Ministry back to review?", the
+it again undoes the mark, and it opens the worklist's dialog: "Send Member
+— Ministry back to To enter by hand?", the
 same words for the step undone and where the request goes, and the
 required note, in the shared
 [confirmation dialog](../ui-conventions/spec.md#row-actions-and-confirmation)

@@ -302,7 +302,8 @@ it too. See
    when it last submitted, if it has.
 3. Enter what the paper says, page by page. For a blank, see below.
 4. Choose Submit, then "Return to Campaign Family directory" for the next one. Or close
-   the form's tab: the page you opened it from is still there.
+   the form's tab: the page you opened it from is still there. If Submitted on it
+   still says "Not yet" a minute later, reload that page.
 
 Submit one form before you open another. A new form, or an hour without
 activity, ends the first, and what you hadn't submitted is lost. Opening

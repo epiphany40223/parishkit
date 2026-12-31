@@ -31,7 +31,7 @@ from parishkit.stewardship.campaigns.cleanup_catalog import any_testing_record_l
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.pipeline import Stream
+from parishkit.stewardship.pipeline import Stage, Stream
 from parishkit.stewardship.reports.financial import FinancialQuery, financial_page
 from parishkit.stewardship.reports.information_worklist import (
     EVERY_STAGE as EVERY_REQUEST,
@@ -308,6 +308,10 @@ def act(found, name, action, stage, *, as_bulk=False, **fields):
     status, body = send(found.browser, PAGES[name], form)
     assert status == 200, (name, action, body[:400])
     assert items(found)[name][2] == stage, (name, action)
+    if action == "back_to_review":
+        # The notice names the stage that the undo leaves (#4447).
+        where = "review" if stage == "to_review" else Stage(stage).label
+        assert f" sent back to {where}.".encode() in body, (name, stage)
     return body
 
 

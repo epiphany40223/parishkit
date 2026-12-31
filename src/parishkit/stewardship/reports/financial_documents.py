@@ -8,7 +8,6 @@ values, so CSV and PDF write the page's text and XLSX writes a summable number
 (see ``information_rendering.xlsx_cell``).
 """
 
-import json
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import ClassVar
@@ -23,6 +22,7 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web import dates
 
 from . import testing_files
+from .file_filters import filters_and_sort
 from .money import MoneyAmount
 from .participation import (
     SCOPE_CHOICE_LABEL,
@@ -246,10 +246,7 @@ def financial_document(result, parameters, *, parish_name, requested_at, timezon
         ("Pledges by share method", _counts(summary["shares"])),
         ("No share method chosen", f"{summary['no_share']:,}"),
         ("Cannot contribute financially", f"{summary.get('cannot_give', 0):,}"),
-        (
-            "Filters and sort",
-            json.dumps(parameters["filters"], ensure_ascii=False, sort_keys=True),
-        ),
+        ("Filters and sort", filters_and_sort(parameters["filters"])),
         (
             "Privacy",
             "Sensitive parish financial information. Share only with authorized "

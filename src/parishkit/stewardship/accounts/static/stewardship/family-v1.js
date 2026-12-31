@@ -2007,13 +2007,19 @@
       // value, and an email address only while the field holds exactly it, so
       // that one with an unseen or look-alike character can be put right (#4365).
       // A real change is sent as typed, less what can't be seen, and normalized
-      // by the server.
-      const original = initialMember(member)[definition.name];
+      // by the server; a phone number as the field shows it once left (#4448),
+      // also before that. One with an extension stays as typed, since formatted
+      // it can pass the 25 characters that ParishSoft takes. The field draws it
+      // formatted, so a number that is the answer already leaves that alone.
+      const original = initialMember(member)[definition.name], values = memberValues(member);
+      const phone = definition.kind === "phone", typed = input.value, text = Phone.clean(typed);
+      const same = (known) => phone ? Phone.same(text, known) : typed === known;
       // A newly added person has no record (undefined): the same as that is blank.
-      const same = definition.kind === "phone" ? Phone.same(input.value, original) : input.value === original;
-      const value = unknown?.checked ? "unknown" : same ? original ?? "" :
-        /phone|email/.test(definition.kind) ? Phone.clean(input.value) : input.value;
-      memberValues(member)[definition.name] = value;
+      const value = unknown?.checked ? "unknown" : same(original) ? original ?? "" :
+        phone ? same(values[definition.name]) ? values[definition.name] :
+          Phone.parse(text)?.includes(";") ? text : Phone.format(text) :
+          definition.kind === "email" ? text : typed;
+      values[definition.name] = value;
       if (language?.value === "other" && !value.trim()) languageTyping.add(path);
       else if (language) languageTyping.delete(path);
       if (["first_name", "last_name", ...(member.told_apart || [])].includes(definition.name)) {
@@ -2039,7 +2045,7 @@
     // Reformat a recognized phone number once the Family leaves the field;
     // any other keeps its form, less what can't be seen.
     if (definition.kind === "phone") input.addEventListener("blur", () => {
-      const shown = Phone.parse(input.value) === null ? Phone.clean(input.value) : Phone.format(input.value);
+      const shown = Phone.format(Phone.clean(input.value));
       if (shown !== input.value) input.value = shown;
     });
     input.addEventListener("blur", (event) => {

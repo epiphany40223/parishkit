@@ -1,6 +1,5 @@
 """Detached complete information values shared by CSV, XLSX and paginated PDF."""
 
-import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -18,8 +17,9 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web.review_worklist import LATE
 
 from . import testing_files
+from .file_filters import filter_line
 from .information_contacts import CONTACT_HEADINGS, contact_cells
-from .information_worklist import EXPORT_SORTS, SORTING, decision_label
+from .information_worklist import EXPORT_FILTERS, EXPORT_SORTS, SORTING, decision_label
 from .late_answers import is_late
 from .weekly_presentation import DISPOSITIONS
 
@@ -40,6 +40,11 @@ from .weekly_presentation import DISPOSITIONS
 REPLACEMENT_NOT_EXPORTED = "Not in this export"
 # The Stage of a request whose capture can't tell the two apart.
 UNTOLD = f"{Stage.TO_REVIEW.label} or {Stage.IGNORED.label}"
+# The Stage choice behind each capture's follow-up filters, in words.
+STAGE_WORDS = {filters: stage for stage, filters in EXPORT_FILTERS.items()} | {
+    EXPORT_FILTERS[Stage.TO_REVIEW.value]: UNTOLD,
+    EXPORT_FILTERS[Stage.HISTORY.value]: "Every stage and History",
+}
 HEADINGS = (
     "Family",
     STATUS_HEADING,
@@ -79,6 +84,8 @@ class InformationDocument:
     # (label, value) rows above the table in the CSV and the XLSX's sheet: a
     # Testing rehearsal's file says so there (#3151), any other has none.
     header_rows: tuple[tuple[str, str], ...] = ()
+    # The lines under each PDF page's title: the applied filters (#4277).
+    frame_details: tuple[str, ...] = ()
     title: ClassVar[str] = "Additional information and follow-up"
     sheet_name: ClassVar[str] = "Information"
 
@@ -102,6 +109,18 @@ def stage_word(item):
     if stage is Stage.TO_REVIEW and "decided_at" not in item:
         return UNTOLD
     return stage.label
+
+
+def filters_line(filters):
+    """A capture's filters in the words of the other lists' files (#4447).
+
+    The export filters can't tell To review from Ignored, so a file of either
+    names both. A search is said to shorten the list, never what it was.
+    """
+    chosen = tuple(filters.get(key) for key in ("disposition", "needed", "completed"))
+    stage = STAGE_WORDS.get(chosen, "")
+    narrowed = filters.get("search") or filters.get("start") or filters.get("end")
+    return filter_line(stage, narrowed=bool(narrowed or (any(chosen) and not stage)))
 
 
 def changed_to(revision):
@@ -153,13 +172,12 @@ def information_document(
     # command line's, before #2780 retired it, or an older page's) keeps
     # both.
     filters = parameters["filters"]
-    dated = bool(filters.get("start") or filters.get("end"))
-    if not dated:
-        filters = {
-            key: value
-            for key, value in filters.items()
-            if key not in {"start", "end", "zone"}
-        }
+    days = [
+        (label, f"{filters[key]} ({filters.get('zone') or source['timezone']})")
+        for label, key in (("Submitted from", "start"), ("Submitted through", "end"))
+        if filters.get(key)
+    ]
+    filtered = filters_line(filters)
     marked = testing_files.details(testing_files.made_in_testing(parameters))
     metadata = (
         ("Report", "Additional information and follow-up"),
@@ -171,10 +189,11 @@ def information_document(
         ("Captured at", instant(source["observed_at"])),
         ("Requested at", instant(requested_at)),
         ("Display time zone", timezone),
-        *((("Campaign date-filter time zone", source["timezone"]),) if dated else ()),
+        *((("Campaign date-filter time zone", source["timezone"]),) if days else ()),
+        *days,
         ("Matching items", f"{payload['total']:,}"),
         ("Workflow history", "Included" if parameters["history"] else "Not included"),
-        ("Filters and sort", json.dumps(filters, ensure_ascii=False, sort_keys=True)),
+        ("Filters", filtered),
         (
             "Privacy",
             "Sensitive parish information. Share only with authorized recipients.",
@@ -258,5 +277,11 @@ def information_document(
                     )
                 )
     return InformationDocument(
-        metadata, tuple(rows), payload["total"], requested_at, marked
+        metadata,
+        tuple(rows),
+        payload["total"],
+        requested_at,
+        marked,
+        # Under every page's title, as the other lists' PDFs say it.
+        (filtered,) if filtered else (),
     )

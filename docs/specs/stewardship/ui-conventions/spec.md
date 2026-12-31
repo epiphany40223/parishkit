@@ -1519,7 +1519,9 @@ tabs and the Review work counts
   under the reader, the link names the part they work in
   (`data-reread-hold`, the list and its filter bar): besides the waits
   below, the read also waits while focus is in that part (a filter being
-  chosen) or the pointer is over it, and tries again 5 seconds later. The
+  chosen) or the pointer is over it, and tries again 5 seconds later. A
+  second part whose fields the read changes too (`data-reread-hold-pointer`,
+  the Timeline's summary) holds it for the pointer alone. The
   list's region carries a digest of the lines it drew
   (`data-reread-seen`), sent with the passive read: an answer whose lines
   are the same is empty, changes nothing and records nothing, and one with
@@ -1705,7 +1707,12 @@ tabs and the Review work counts
   [reports](../reports/spec.md#shared-report-behavior) URL rule), and neither
   does a page number, since the private filters the list was numbered with
   are dropped. So a reload keeps the closed choices, clears only the private
-  ones and shows the first page. The page's GET accepts its own address and
+  ones and shows the first page. Back from another page does the same, so
+  each form of the list that posts, its filters and its file, says
+  `autocomplete="off"`: the browser then never puts a typed search back over
+  a list that no longer applies it
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)).
+  The page's GET accepts its own address and
   refuses private values in a query (400). Each page's own spec names what
   its address carries: the Active parishioner family directory shows its
   bare page while a search or code is applied, since its presets alone would
