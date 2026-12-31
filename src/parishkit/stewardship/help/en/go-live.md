@@ -37,7 +37,8 @@ the Family code or link back first. An email isn't sent just because it is
 listed. Fix one listed as not scheduled before you schedule it.
 
 A line says what going live now would do: start at once and send about so many
-Family emails, or wait for the start. Who gets mail is checked again when the
+Family emails, or wait for the start. If the invitation's time is still ahead,
+the next line says when it goes out. Who gets mail is checked again when the
 mail is prepared, so a later ParishSoft change can change those numbers.
 
 If a line says that going live will stop at its own refresh, settle that on

@@ -412,6 +412,8 @@ def check_pages(context, admin, ready):
                 "problems": problems,
                 "admin_chrome": admin | {"campaign_wizard": stepper},
                 "mail_test_summary": campaign_wizard.mail_test_words(False),
+                # Its invitation is still ahead (#4455).
+                "invitation_at": context["deadline"],
                 # A campaign that would wait for its start (#3226 wording).
                 "preview": Value(
                     **(vars(ready["preview"]) | {"target_state": "scheduled"})

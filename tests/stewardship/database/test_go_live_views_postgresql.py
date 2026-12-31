@@ -19,7 +19,11 @@ from parishkit.stewardship.accounts.models import (
     PortalUser,
 )
 from parishkit.stewardship.accounts.request_patch import build_candidate
-from parishkit.stewardship.campaigns.models import Campaign, ScheduleDefinition
+from parishkit.stewardship.campaigns.models import (
+    Campaign,
+    ScheduleDefinition,
+    ScheduleRevision,
+)
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
@@ -67,6 +71,10 @@ def test_web_preview_is_passive_current_and_never_starts_deletion(campaign_test)
         # No schedule sends a usable email yet, so no test is asked for (#4186).
         assert "family_test_mail_required" not in preview.problems
         assert preview.target_state == "scheduled"
+        # When the invitation goes out, in Confirm Production's words (#4455).
+        planned = ScheduleRevision.objects.filter(kind="initial").latest("created_at")
+        assert response.context["invitation_at"] == planned.due_at
+        assert body.count("The invitation to Families is planned for") == 1
         assert response.context["state"] == "not_ready"
         # The one primary is the check; no Refresh link, no Start (#1586).
         assert "Check readiness and public web address" in body

@@ -66,6 +66,7 @@ from .go_live_commands import (
 from .go_live_inputs import collect_inputs
 from .integration_views import ERRORS, _checked
 from .left_out_texts import left_out_words
+from .next_mail import planned_invitation
 from .runtime_models import SystemConfiguration
 from .schedule_forms import email_names
 from .setup_views import _closed, error_response
@@ -341,6 +342,7 @@ def _check_context(request, service, campaign_id):
             preview.problems, preview.target_state, verified
         )
         counts = preview.families.counts
+        planned = planned_invitation(campaign_id, preview.observed_at)
         context |= {
             "preview": preview,
             "campaign": preview.campaign,
@@ -360,6 +362,8 @@ def _check_context(request, service, campaign_id):
             # Information only (#3234): read here, never in collect_inputs,
             # so it is no problem.
             "code_emails": code_emails_sent(campaign_id),
+            # Confirm Production's own line (#4455), read here like it.
+            "invitation_at": planned and planned["due_at"],
         }
     else:
         state = stage.state

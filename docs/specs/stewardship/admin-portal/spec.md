@@ -9273,15 +9273,19 @@ outcome.
      Below them, one line says what going live now would do
      ("The campaign becomes active at once and about 1,031 Family emails are
      sent." or "The campaign is scheduled to start Sat, Nov 7, 9:00 AM;
-     nothing is sent until then."), and the next says that going live ends
-     Testing: "Going live ends Testing. Until the campaign starts, Cancel
-     go-live on Production activation brings Testing back.", or, for a
-     campaign that would start at once, "Going live ends Testing for good:
-     the campaign starts at once, so Testing cannot come back."
+     nothing is sent until then."). While the invitation's time is still
+     ahead, Confirm Production's own line follows it ("The invitation to
+     Families is planned for ….",
+     [#4455](https://github.com/epiphany40223/parishkit/issues/4455)). The
+     next line says that going live ends Testing: "Going live ends Testing.
+     Until the campaign starts, Cancel go-live on Production activation
+     brings Testing back.", or, for a campaign that would start at once,
+     "Going live ends Testing for good: the campaign starts at once, so
+     Testing cannot come back."
      ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). The
-     second is the family's irreversible caution
+     latter is the family's irreversible caution
      ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)); the
-     first says what can still be done, so it is plain text. A
+     former says what can still be done, so it is plain text. A
      problem's links are separated by commas. Campaign setup's summary
      words its Preview and test email line by the same rule as the test
      email check. The Family and Admin mail counts and

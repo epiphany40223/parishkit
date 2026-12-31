@@ -1,5 +1,6 @@
 """The Go live page's Check step: its pure state and step bar (#1585)."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -313,10 +314,10 @@ def drawn(
     target="active",
     code_emails=0,
     refresh=None,
+    invitation=None,
 ):
     """The Check step as the template draws it, with readiness counts of 0."""
     from collections import defaultdict
-    from datetime import UTC, datetime
 
     from django.template.loader import render_to_string
 
@@ -353,6 +354,7 @@ def drawn(
             "origin_verified": verified,
             "warnings": {"refresh": refresh, "backup_at": None, "debug": False},
             "code_emails": code_emails,
+            "invitation_at": invitation,
             "admin_chrome": {"testing_recipient": "test@example.org"}
             | dict.fromkeys(
                 ("server_now", "idle_deadline", "absolute_deadline"),
@@ -515,6 +517,19 @@ def test_the_address_checks_result_stands_above_the_actions(
     ]
     assert shown.startswith(f'notice-{tone}"') and f"#i-{icon}" in shown
     assert result.count('reserve-ghost" aria-hidden="true"') == 1
+
+
+@pytest.mark.parametrize("target", ["active", "scheduled"])
+def test_an_invitation_still_ahead_is_said_once_after_what_going_live_does(target):
+    """On the opening day "about 0 Family emails are sent" alone reads as if the
+    invitation were lost (#4455); once its time has passed the count says it."""
+    due = datetime(2054, 10, 1, 13, tzinfo=UTC)
+    body = drawn("unchecked", target=target, invitation=due)
+    words = "The invitation to Families is planned for"
+    assert body.count(words) == 1 and "Mail is paused" not in body
+    impact, ends = (body.index(f"{mark}>") for mark in ("-impact", "-ends-testing"))
+    assert impact < body.index(words) < ends
+    assert words not in drawn("unchecked", target=target)
 
 
 def test_only_a_start_at_once_ends_testing_with_the_irreversible_caution():
