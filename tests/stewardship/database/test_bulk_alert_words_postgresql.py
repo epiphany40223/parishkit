@@ -20,7 +20,7 @@ from parishkit.stewardship.jobs import delivery_bulk, operational_content
 from parishkit.stewardship.jobs.operational_content import INSTRUCTIONS, IncidentKind
 from parishkit.stewardship.jobs.operational_models import OperationalRecipient
 
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, words_before_0305
 from .task_logins import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
@@ -49,16 +49,18 @@ ADDED = (
     "Failed (before it was sent) under Delivery, select the emails and choose Try "
     "again now."
 )
-OLDER = INSTRUCTIONS[KIND].replace(ADDED, "")
+OLDER = words_before_0305()[1][KIND].replace(ADDED, "")
 
 
 @pytest.fixture
 def before_upgrade():
-    """The function as the release before has it, and the step that upgrades."""
+    """The function as the release before has it, and the step that upgrades, and
+    goes on to today's words, which Python has."""
 
     def upgrade():
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(MIGRATION)
+            cursor.execute(definition_before("9999", NAME))
 
     with connection.cursor() as cursor:
         cursor.execute(EARLIER)

@@ -85,13 +85,14 @@ CURED = ("scheduler_lag", "limiter_unavailable", "limiter_state_lost")
 CURED += ("admin_abuse", "family_abuse", "storage_integrity")
 
 
-def words_before_0299():
+def words_before_0305():
     """The alerts' TITLES, INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before
-    0299 (#4257), which has 0297's, for a test in which that release's code makes the
+    0305 (#4433), which has 0299's, for a test in which that release's code makes the
     alerts, or SQL has its words.
 
-    A later migration that changes an alert's words must put the older ones here too:
-    what is not named below is taken from today's words."""
+    A later migration that changes an alert's words must put the older ones here too,
+    or in a function like this one that this one reads: what is not named below is
+    taken from today's words."""
     from parishkit.stewardship.jobs.operational_content import (
         INSTRUCTIONS,
         RESOLVED_INSTRUCTIONS,
@@ -99,6 +100,28 @@ def words_before_0299():
         IncidentKind,
     )
 
+    failed, mail = (
+        IncidentKind.SEND_EMAILS_FAILED,
+        IncidentKind.MAIL_PROVIDER_UNAVAILABLE,
+    )
+    named = INSTRUCTIONS[failed].replace(
+        "Sent mail: Failed (before it was sent) lists",
+        "Sent mail: Needs attention lists",
+    )
+    ended = RESOLVED_INSTRUCTIONS[mail].partition(" If an email failed meanwhile")[0]
+    assert named != INSTRUCTIONS[failed] and ended != RESOLVED_INSTRUCTIONS[mail]
+    return (
+        TITLES,
+        INSTRUCTIONS | {failed: named},
+        RESOLVED_INSTRUCTIONS | {mail: ended},
+    )
+
+
+def words_before_0299():
+    """The same three as the release before 0299 (#4257), which has 0297's."""
+    from parishkit.stewardship.jobs.operational_content import IncidentKind
+
+    titles, instructions, endings = words_before_0305()
     cured = [IncidentKind(value) for value in CURED]
     opened = "Administrator attention is required. Open System logs for details."
     ended = "This condition has recovered. Open System logs if follow-up is needed."
@@ -111,9 +134,9 @@ def words_before_0299():
     )
     title = {IncidentKind.STORAGE_INTEGRITY: "Storage integrity requires attention"}
     return (
-        TITLES | title,
-        INSTRUCTIONS | dict.fromkeys(cured, opened) | {IncidentKind.WEB_UNHEALTHY: web},
-        RESOLVED_INSTRUCTIONS | dict.fromkeys(cured[:-1], ended),
+        titles | title,
+        instructions | dict.fromkeys(cured, opened) | {IncidentKind.WEB_UNHEALTHY: web},
+        endings | dict.fromkeys(cured[:-1], ended),
     )
 
 

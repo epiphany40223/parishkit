@@ -17,7 +17,7 @@ that show and restart a service are in
 | Sustained Family sign-in abuse | The same for Family codes and links | Nothing, unless Families say that their code or link is refused: a refused link counts too | After five quiet minutes |
 | Stewardship is not working after an update | An update failed and left the site down. The server sends this, not the site | [On a server with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater), at once. Start nothing by hand before that | When the site runs again. No message says so |
 | Web server is not responding | Three health checks in a row failed. The site may not open | [Outside monitor](stewardship-launch-runbooks.md#outside-monitor), from step 4 | After five good minutes |
-| Email sending failed | The mail service refused, or didn't answer | System health, Mail tile; [mail provider failures](stewardship-launch-runbooks.md#mail-provider-outage) | When the mail service accepts email again |
+| Email sending failed | The mail service refused, or didn't answer | System health, Mail tile; [mail provider failures](stewardship-launch-runbooks.md#mail-provider-outage). Afterwards Sent mail, Failed: those emails are not sent again by themselves | When the mail service accepts email again |
 | Preparing mail after going live failed | Nothing goes out until it is done | Production activation: Retry | When the mail is prepared |
 | Email of a send failed before it was sent | At least one email needs a person | Sent mail: Try again now | When none waits for a person |
 | A refused email address could not be set aside | Later emails still go to that address | System health, Mail tile | After six quiet hours, without a message |

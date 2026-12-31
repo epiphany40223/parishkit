@@ -85,7 +85,7 @@ BEGIN
       WHERE configuration_id=configuration AND kind='email';
     IF email IS NULL OR address IS NULL THEN RETURN false; END IF;
     content:=stewardship_ops_content_v2(notice,deployment_mode,configuration);
-    -- A release before 0299, or before 0297, says it in other words. Its start check
+    -- A release before 0305, 0299 or 0297 says it in other words. Its start check
     -- refuses this schema; should it ever run here, take its sentence for
     -- this very notice, and nothing else, in place of the one said now.
     IF proposed->>'text' IS DISTINCT FROM content->>'text' THEN
@@ -93,8 +93,13 @@ BEGIN
         FROM stewardship_ops_notice n
         JOIN stewardship_ops_incident incident ON incident.id=n.incident_id WHERE n.id=$2;
       said:=split_part(content->>'text',E'\n\n',2);
-      -- What 0299 replaced.
-      before:=CASE WHEN ended AND about IN ('scheduler_lag','limiter_unavailable',
+      -- What 0305 replaced, the same since before 0297, and what 0299 did.
+      before:=CASE WHEN ended AND about='mail_provider_unavailable'
+        THEN 'The mail service answers, but email to Families may still be stopped. Open System health: its Mail tile says whether it is, and what to do.'
+        WHEN NOT ended AND about='send_emails_failed'
+        THEN replace(said,'Open Sent mail: Failed (before it was sent) lists each one that was prepared.',
+          'Open Sent mail: Needs attention lists each one that was prepared.')
+        WHEN ended AND about IN ('scheduler_lag','limiter_unavailable',
           'limiter_state_lost','admin_abuse','family_abuse')
         THEN 'This condition has recovered. Open System logs if follow-up is needed.'
         WHEN NOT ended AND about IN ('scheduler_lag','limiter_unavailable',

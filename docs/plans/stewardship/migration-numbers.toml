@@ -554,3 +554,9 @@ number = 304
 issue = 4424
 branch = "pr/leave-role-index"
 status = "reserved"
+
+[[reservation]]
+number = 305
+issue = 4433
+branch = "pr/resolved-words"
+status = "reserved"
