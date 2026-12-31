@@ -538,13 +538,17 @@ def test_apply_refuses_once_the_campaign_start_passed(confirmable, monkeypatch):
     browser, _, _, row = confirmable
     first = review(browser)
     assert b"Schedule the campaign?" in first.content
+    # When Families can open the form, in the caution too (#4443).
+    assert b"From the campaign start, Families can open the form" in first.content
     interval = row.campaign.active_configuration
     readiness_at(monkeypatch, interval.starts_at + timedelta(minutes=1))
     refused = apply(browser, binding(first))
     assert refused.status_code == 409
     assert b'data-go-live-confirm-refused="target"' in refused.content
     assert not ProductionConfirmation.objects.exists()
-    assert b"Go live now?" in review(browser).content
+    now = review(browser).content
+    assert b"Go live now?" in now
+    assert b"Families can open the form and emails start being sent." in now
 
 
 def test_a_stop_after_the_review_refuses_apply(confirmable):

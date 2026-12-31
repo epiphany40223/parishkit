@@ -143,6 +143,27 @@ def test_going_live_with_nothing_sent_at_apply_keeps_apply(target, messages):
     assert "Nothing is sent until you choose" not in text
 
 
+@pytest.mark.parametrize(
+    ("target", "first"),
+    [
+        ("active", "Families can open the form and emails start being sent."),
+        (
+            "scheduled",
+            "From the campaign start, Families can open the form and emails are sent.",
+        ),
+    ],
+)
+def test_the_caution_says_when_a_scheduled_campaign_opens(target, first):
+    """Under "nothing is sent until then", the caution doesn't say that
+    emails start being sent at once (#4443)."""
+    text = confirm_review(target=target)
+    assert ("nothing is sent until then" in text) is (target == "scheduled")
+    caution = text.split("data-irreversible-caution", 1)[1].split("</p>", 1)[0]
+    words = f"{first} This cannot be undone after the campaign starts."
+    assert f">{words}<" in caution
+    assert text.count("data-irreversible-caution") == 1
+
+
 def held_preview(action="resend", reachable=12, inert=0, whole=False):
     """A held-email send's open preview (Restore review, Held emails): its
     confirm form's end, or the ``whole`` preview."""

@@ -188,6 +188,10 @@ def test_cancel_go_live_waits_for_a_reason_in_the_dialog(page, component_origin)
     expect(dialog).to_contain_text("Unsent messages to cancel")
     expect(dialog).to_contain_text("1,200")
     expect(dialog).to_contain_text(
+        "If letters with Family codes are already posted, those codes then open "
+        "the form in Testing mode."
+    )
+    expect(dialog).to_contain_text(
         "Testing data deleted earlier is not restored; going live again starts "
         "from Check."
     )

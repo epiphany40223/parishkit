@@ -9476,8 +9476,11 @@ outcome.
      invitation's planned send while it is still ahead, the headline counts (Families with an eligible email address, Family
      emails due at once and Report emails due at once, as the step shows
      them) and the caution "Families can open the form and emails start
-     being sent. This cannot be undone after the campaign starts.", then
-     the field "Type Production to confirm". When going live now sends
+     being sent. This cannot be undone after the campaign starts." For a
+     scheduled start, before which nothing is sent, its first sentence is
+     "From the campaign start, Families can open the form and emails are
+     sent." ([#4443](https://github.com/epiphany40223/parishkit/issues/4443)).
+     Then comes the field "Type Production to confirm". When going live now sends
      emails at once, Apply names the send with the Family and report
      emails due at once together, since report emails can go to outside
      addresses: **Go live and send 598 emails** (**Go live and send 1
@@ -9554,7 +9557,12 @@ outcome.
      are cancelled too, soon afterwards, but not counted (they belong to no
      campaign; mail dispatch cancels each when it is next due and the mode
      has changed,
-     [#4146](https://github.com/epiphany40223/parishkit/issues/4146)), the
+     [#4146](https://github.com/epiphany40223/parishkit/issues/4146)), what
+     becomes of Family codes in letters already posted, which the
+     cancellation keeps ("If letters with Family codes are already posted,
+     those codes then open the form in Testing mode. What a Family enters
+     there is deleted when you go live again.",
+     [#4443](https://github.com/epiphany40223/parishkit/issues/4443)), the
      caution "Testing data deleted earlier is not restored; going live again
      starts from Check.", then the reason field (required, at most 2,000
      characters; Apply is unavailable until it holds more than spaces,

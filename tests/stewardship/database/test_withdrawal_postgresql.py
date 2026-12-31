@@ -152,6 +152,9 @@ def test_cancel_go_live_dialog_is_exact_atomic_and_preserves_cleanup(
             == 0
         )
         assert b'id="production-cancel-reason"' in review.content
+        # The codes the cancellation keeps (``kept``) may be in posted
+        # letters (#4443).
+        assert b"those codes then open the form in Testing mode" in review.content
         binding = review.context["review"]
         values = {
             "action": "cancel",
