@@ -1705,7 +1705,12 @@ tabs and the Review work counts
   [reports](../reports/spec.md#shared-report-behavior) URL rule), and neither
   does a page number, since the private filters the list was numbered with
   are dropped. So a reload keeps the closed choices, clears only the private
-  ones and shows the first page. The page's GET accepts its own address and
+  ones and shows the first page. Back from another page does the same, so
+  each form of the list that posts, its filters and its file, says
+  `autocomplete="off"`: the browser then never puts a typed search back over
+  a list that no longer applies it
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)).
+  The page's GET accepts its own address and
   refuses private values in a query (400). Each page's own spec names what
   its address carries: the Active parishioner family directory shows its
   bare page while a search or code is applied, since its presets alone would
