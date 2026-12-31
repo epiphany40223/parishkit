@@ -49,10 +49,14 @@ Waiting doesn't end it: somebody has to check the change and accept it.
 - **Memberships to renew**: renew them before the date in the row, or now if they
   have already ended. If somebody ended one on purpose,
   [add a leave](help:memberships-to-renew#gone) for it. The second link counts
-  those that wait for [a decision](help:memberships-to-renew#leave). **Done** can miss
-  Families that didn't answer, Ministries
-  [added late](help:memberships-to-renew#added) and Members who
-  [moved to another Family](help:memberships-to-renew#moved).
+  those that wait for [a decision](help:memberships-to-renew#leave).
+
+  The row also says how many
+  [memberships end and aren't on that list](help:memberships-to-renew#others),
+  such as those of Families that didn't answer. That is for you to know: the row
+  can be **Done** with any number of them. Neither number counts some Members who
+  [moved to another Family](help:memberships-to-renew#moved): look for those
+  yourself.
 
   The rows of a Ministry that was removed from the campaign
   [stay on the list](help:memberships-to-renew#leave), and this row at

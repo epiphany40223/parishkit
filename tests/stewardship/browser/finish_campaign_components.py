@@ -62,6 +62,7 @@ FACTS = {
         "ended": 1203,
         "ends": date(2055, 9, 30),
         "undecided": 12,
+        "others": {"count": 1203, "before": date(2056, 9, 30)},
     },
 }
 DONE = {
@@ -98,7 +99,13 @@ DONE = {
             ("Reminder: Please respond", "an email address"),
         ],
     },
-    "renewals": {"count": 0, "ended": 0, "ends": None, "undecided": 0},
+    "renewals": {
+        "count": 0,
+        "ended": 0,
+        "ends": None,
+        "undecided": 0,
+        "others": {"count": 0, "before": date(2056, 9, 30)},
+    },
 }
 
 

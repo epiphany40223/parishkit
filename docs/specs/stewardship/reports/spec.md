@@ -6025,9 +6025,81 @@ snapshot read (`snapshot_id`, recorded only when a refresh did not promote
 a new one while the report ran). The page's own re-read is marked `automatic`.
 The Status choice is not recorded: the audit's closed `report_filter` words would need a schema change.
 
-Not built: a search box, and a filter for the Families that did not answer
-(whose memberships the parish may also want to renew or end), left for a
-follow-up. Nothing is written to ParishSoft.
+Not built: a search box. Nothing is written to ParishSoft.
+
+### Memberships that aren't on the list
+
+Where every membership ends with the year, those without a row on
+[Memberships to renew](#memberships-to-renew) end too, and nothing else on the
+site names them ([#4462](https://github.com/epiphany40223/parishkit/issues/4462)).
+A parish may want exactly that. So the page says how many there are and exports
+them with the reason each has no row, as information: nothing here says that they
+should be renewed, and no row, Status or count of the list depends on them.
+
+**Which end dates count.** Every membership in the current ParishSoft data that ends
+before the last day of the
+[commitment period](../data/spec.md#commitment-period), the same rule by which a
+membership that Staff entered counts as lasting (**Renewed**, above). Without a
+commitment period, those that end within 365 days of the day the data was read. One
+without an end date never counts. The most common coming end date was rejected: a
+parish may use several, and the others would again be on no list.
+
+**Which are not on the list.** Those whose Member and Ministry have no row on the
+list, in any Status. A Member with two roles in a Ministry is one membership, whose
+end date is read as the list reads today's: the latest among the roles that count,
+else among all. So the list and the file together are every membership that ParishSoft
+has with such an end date, and none is in both:
+
+- Every Ministry, role and Member counts, also a Member who isn't active or whose
+  Family isn't in the campaign, such as an inactive one.
+- A membership entered during the campaign, such as for a join, is in the file until
+  a form of the Family shows it, unless it lasts to the end of the period.
+- When a Family answers, or answers again, the memberships it keeps move to the list,
+  and one whose leave is accepted moves to the file.
+- A Member who moved to another Family can have a row at Member gone under the old
+  one. It is on the list then, and the page's help says how to find it.
+- In Testing mode the rehearsal's answers decide, as for the list.
+
+**Why each has no row** is one of these, the first that holds. What no answer of the
+Family can change comes before what one can:
+
+| Reason | When |
+| --- | --- |
+| The Member isn't active, or the Family isn't in the campaign | By the current data and the campaign's Families rule |
+| The Member is leaving the Ministry | A leave that holds after review (**Leaves**, above), unless the Family has asked to join again since. For a membership no form showed, a Confirmed leave holds only while ParishSoft has the Member out: once they are back, the list would say Leave to review, but has no row for it, and the last reasons apply |
+| The campaign doesn't ask about this Ministry | It isn't among the campaign's Ministries now |
+| The role doesn't count as active | None of the Member's roles there counts now |
+| The Family reported the Member as moved or deceased | Staff accepted the report of the Family that the Member is in now, not one they left |
+| The Family hasn't answered about Ministries | No answer that counts has a Ministry section |
+| It wasn't on the form that the Family answered | Anything else: the membership, the Member or the Ministry came later, or it is on Ministry requests as a join |
+
+**On the page.** One line above the filters gives the date and the number, as a
+label with its value, and links the section below the list, which says what the
+file holds and offers it. That section is not an export row of the table above, so
+its sentences are no exception to
+[Export actions](../ui-conventions/spec.md#downloaded-files), which bars a sentence
+about rows that the page shows. The filters don't apply. With none to export, the
+buttons are unavailable and say so. Finish the campaign gives the
+[same number](../admin-portal/spec.md#finish-the-campaign).
+
+**The file** is CSV, XLSX or PDF, titled "Not on Memberships to renew", by the list's
+own code and with the same access, report details, read guard and Testing notice. Its
+columns are the list's, with Why it isn't on the list in place of Status, and Start
+date in ParishSoft in place of Answered; it is in the list's default order. It is
+audited as `memberships_to_renew_exported` with its own row count: the event doesn't
+say which of the two files it was, since that would need a schema change.
+
+**After the end date** ParishSoft no longer sends them, so they are gone from the
+number and the file; the page and its help say to export before then. Reading them
+from an older snapshot is not built. The web login may read those tables, and daily
+copies are [kept for a year](../data/spec.md#source-snapshot), but finding the last copy that
+had each membership means searching every copy since, whose cost isn't measured.
+
+**Cost.** One statement for each view of the page or of Finish the campaign, the
+current roster, and four more for the file's names, however many rows there are.
+`test_unlisted_memberships_postgresql.py` holds the page to that at 900 Families
+and 3,000 memberships. A PDF of that many rows takes some 20 to 30 seconds to
+draw, a little more than the list's own, under the same deadline.
 
 ## System logs
 

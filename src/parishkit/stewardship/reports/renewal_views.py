@@ -12,6 +12,10 @@ POST of the same choices, rendered in memory as the Limitations download is.
 The page reads the answers that count now (#3151): a Testing rehearsal's
 while the site is in Testing mode, under the shared Testing answers notice,
 which sits inside the table region so an in-place redraw carries it.
+
+The page also says how many other memberships end, and offers them as a file
+of their own (``unlisted_memberships``, #4462): the same download with ``list``
+posted, and none of the filters.
 """
 
 from datetime import UTC, datetime
@@ -51,12 +55,15 @@ from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.tables import paginate, table_parameters
 
 from . import testing_files
+from . import unlisted_memberships as unlisted
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
 from .read_admission import admit_report_read
 from .refused_refresh import refused_refresh_context
 from .renewals import (
+    KEPT,
     SORTING,
+    Reading,
     RenewalQuery,
     choose,
     filter_words,
@@ -77,14 +84,17 @@ FORMATS = {
     "pdf": "application/pdf",
 }
 # What the download's form posts: the page's filters and sort, the format,
-# and the browser's zone (an older tab may post an explicit one).
+# and the browser's zone (an older tab may post an explicit one). ``list`` asks
+# for the memberships that aren't on the list instead.
 EXPORT_FIELDS = FILTERS | {
     "csrfmiddlewaretoken",
+    "list",
     "sort",
     "format",
     "browser_timezone",
     "timezone",
 }
+UNLISTED = "unlisted"
 
 
 def _principal(request, store, *, read_only=False, export=False):
@@ -149,7 +159,13 @@ def _choices(request, export):
         # An explicit zone from an older tab is checked strictly (#1679).
         if fmt not in FORMATS or (zone != "UTC" and zone not in timezone_names()):
             raise ValueError("Unknown download choice.")
-        extra = {"format": fmt, "zone": ZoneInfo(zone)}
+        if values.get("list", UNLISTED) != UNLISTED:
+            raise ValueError("Unknown list.")
+        extra = {
+            "format": fmt,
+            "zone": ZoneInfo(zone),
+            "unlisted": "list" in values,
+        }
         paging = {"sort": values["sort"]} if "sort" in values else {}
     else:
         values = filters(request.GET, allowed=FILTERS | table_parameters())
@@ -171,7 +187,9 @@ def _respond(request, campaign_id, *, export, render):
     bytes of the page or file: the filtered rows, each Status's count, the
     campaign's Ministries, the filters, the table choices and ``extra``: the
     answers read, the ParishSoft data's time, the rows before any filter
-    (``total``) and, for a download, its format and zone. Both read on the
+    (``total``), the memberships without a row (``others``) and, for a
+    download, its format, zone and whether it is their file (``unlisted``:
+    ``rows`` are then theirs). Both read on the
     web connection under the interactive campaign read guard; a download is
     rendered in memory, not through the download pool, whose login cannot
     read the response and source tables the report needs (as for
@@ -227,11 +245,15 @@ def _respond(request, campaign_id, *, export, render):
             drawn_answers.check(request, scope)
             extra["scope"] = scope
             before = current_snapshot()
-            rows, ministries, extra["as_of"] = read_rows(campaign_id, scope)
+            reading = Reading()
+            rows, ministries, extra["as_of"] = read_rows(campaign_id, scope, reading)
+            extra["others"] = others = unlisted.find(rows, reading)
             # Before any filter, so an empty table can say why (UI-R-031).
             extra["total"] = len(rows)
             # A Ministry the campaign does not ask about simply lists none.
             shown, counts = choose(rows, query)
+            if extra.get("unlisted"):
+                shown = unlisted.named_rows(campaign_id, others, reading)
             count = len(shown)
             # The names come from the current snapshot: the audit names it
             # only when a refresh did not replace it while the report ran.
@@ -259,7 +281,9 @@ def _respond(request, campaign_id, *, export, render):
         handed_off = response.status_code == 200 and response.streaming
         if export and handed_off:
             name = testing_files.download_name(
-                "stewardship-memberships-to-renew",
+                "stewardship-memberships-not-listed"
+                if extra["unlisted"]
+                else "stewardship-memberships-to-renew",
                 datetime.now(UTC).strftime("%Y%m%d-%H%M%SZ"),
                 extra["format"],
                 testing_files.is_testing(extra["scope"]),
@@ -303,6 +327,7 @@ def report(request, campaign_id):
             | {
                 "table": table,
                 "as_of": extra["as_of"],
+                "others": extra["others"],
                 "testing": testing_files.is_testing(extra["scope"]),
                 # The answers the page is drawn with, which its in-place
                 # reads send back (``drawn_answers``, #3151).
@@ -327,18 +352,21 @@ def export_body(
     *,
     data_as_of=None,
     testing=False,
+    others=None,
 ):
     """The filtered rows as the chosen file's bytes, times in ``zone``.
 
     The CSV is the table alone; the XLSX's "Report information" sheet and
     the PDF's page frame also name the parish, the campaign, the download
     time, the ParishSoft data's (``data_as_of``) and the filters. The PDF
-    dates itself in the parish's date format.
+    dates itself in the parish's date format. With ``others`` the rows are the
+    memberships that aren't on the list, and no filter applies to them.
     """
+    table = KEPT if others is None else unlisted.TABLE
     # Marks each Family that left the campaign, as on the page: one read.
     link_families(campaign_id, rows)
     if fmt == "csv":
-        return renewals_csv(rows, zone, testing=testing)
+        return renewals_csv(rows, zone, table=table, testing=testing)
     parish = (
         SystemConfiguration.objects.select_related("active_configuration__parish")
         .get()
@@ -353,13 +381,17 @@ def export_body(
         # Truncated so Downloaded at keeps Created's second (#2453).
         as_of=dates.download_instant(database_now()),
         data_as_of=data_as_of,
-        filters=filter_words(query, dict(ministries).get(int(query.ministry or 0))),
+        table=table,
         testing=testing,
     )
-    if fmt == "xlsx":
-        return renewals_xlsx(rows, zone, **context)
     with dates.using(parish.date_format):
-        return renewals_pdf(rows, zone, **context)
+        filters = (
+            filter_words(query, dict(ministries).get(int(query.ministry or 0)))
+            if others is None
+            else unlisted.scope_words(others)
+        )
+        make = renewals_xlsx if fmt == "xlsx" else renewals_pdf
+        return make(rows, zone, filters=filters, **context)
 
 
 @page_download("memberships_to_renew")
@@ -369,7 +401,11 @@ def export(request, campaign_id):
 
     def render(rows, counts, ministries, query, paging, extra):
         """Every filtered row, sorted as the table is."""
-        ordered = SORTING.sort_rows(rows, SORTING.parse(paging))
+        ordered = (
+            rows
+            if extra["unlisted"]
+            else SORTING.sort_rows(rows, SORTING.parse(paging))
+        )
         return export_body(
             campaign_id,
             ordered,
@@ -379,6 +415,7 @@ def export(request, campaign_id):
             extra["zone"],
             data_as_of=extra["as_of"],
             testing=testing_files.is_testing(extra["scope"]),
+            others=extra["others"] if extra["unlisted"] else None,
         )
 
     return _respond(request, campaign_id, export=True, render=render)

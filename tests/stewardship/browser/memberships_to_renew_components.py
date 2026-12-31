@@ -5,6 +5,8 @@ at the Family heading's sort address, so the in-place GET sort lands on a
 served page; also with Choir chosen (which an in-place Apply is served),
 with every Status, in Testing mode, empty, while ParishSoft's new data is
 refused (with that notice's status then and after), and its two refusals.
+Beside the rows 1,203 other memberships end (#4462), and on the empty
+page none.
 """
 
 from datetime import UTC, date, datetime
@@ -13,6 +15,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.reports import renewals
+from parishkit.stewardship.reports import unlisted_memberships as unlisted
 from parishkit.stewardship.reports.refused_refresh import TEMPLATE as NOTICE
 from parishkit.stewardship.reports.refused_refresh import notice_region
 from parishkit.stewardship.reports.renewals import SORTING, RenewalQuery
@@ -73,7 +76,7 @@ def components(context, admin):
     """The page, sorted by Family Z-A, filtered, in Testing mode, empty and
     refused."""
 
-    def page(paging, shown, *, query=None, testing=False, **extra):
+    def page(paging, shown, *, query=None, testing=False, others=1203, **extra):
         """Render the page with ``paging``'s table choices and ``query``."""
         query = query or RenewalQuery()
         chosen, counts = renewals.choose(shown, query)
@@ -90,6 +93,9 @@ def components(context, admin):
                     "admin_chrome": admin,
                     "table": table,
                     "as_of": ANSWERED,
+                    "others": unlisted.Unlisted(
+                        date(2055, 12, 31), dict.fromkeys(range(others))
+                    ),
                     "testing": testing,
                 }
                 | extra,
@@ -108,7 +114,7 @@ def components(context, admin):
             {"size": "25"}, rows()[22:], query=RenewalQuery(renewals.EVERY_STATUS)
         )[1],
         TESTING: page({"size": "25"}, rows(), testing=True)[1],
-        EMPTY: page({"size": "25"}, [])[1],
+        EMPTY: page({"size": "25"}, [], others=0)[1],
         WAITING: page({"size": "25"}, rows(), **refused)[1],
         STILL_WAITING: ("text/html", render_to_string(NOTICE, refused)),
         TAKEN: (

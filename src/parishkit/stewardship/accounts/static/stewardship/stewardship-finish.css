@@ -26,6 +26,8 @@
 .finish-page .finish-line { min-height: 1lh; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
 .finish-page .finish-line-two { min-height: 2lh; }
 .finish-page .finish-line-three { min-height: 3lh; }
+/* The memberships that aren't on the list: a sentence and its link (#4462). */
+.finish-page .finish-line-others { min-height: 3lh; }
 .finish-page .finish-line-long { min-height: 5lh; }
 /* Next year's starting file: one part under another, as wide as the row, with
    the button's status beside it and the link beside the texts to check. The line
@@ -62,7 +64,7 @@
 @media (max-width: 75rem) {
   .finish-page :is(.finish-row, .finish-row-file) { grid-template-columns: minmax(0, 1fr); }
   .finish-page .finish-line-two { min-height: 1lh; }
-  .finish-page .finish-line-three { min-height: 2lh; }
+  .finish-page :is(.finish-line-three, .finish-line-others) { min-height: 2lh; }
   .finish-page .finish-line-long { min-height: 3lh; }
 }
 
@@ -70,7 +72,7 @@
 @media (max-width: 40rem) {
   .finish-page .finish-sentence { min-height: 5lh; }
   .finish-page .finish-line-two { min-height: 2lh; }
-  .finish-page .finish-line-three { min-height: 3lh; }
+  .finish-page :is(.finish-line-three, .finish-line-others) { min-height: 3lh; }
   .finish-page .finish-line-long { min-height: 6lh; }
   .finish-page .finish-line-file { min-height: 3lh; }
 }
@@ -80,6 +82,7 @@
   .finish-page .finish-sentence { min-height: 7lh; }
   .finish-page .finish-line { min-height: 2lh; }
   .finish-page :is(.finish-line-two, .finish-line-three) { min-height: 3lh; }
+  .finish-page .finish-line-others { min-height: 4lh; }
   .finish-page .finish-line-long { min-height: 9lh; }
   .finish-page .finish-line-file { min-height: 5lh; }
 }

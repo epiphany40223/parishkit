@@ -136,6 +136,19 @@ def keep(harness, *, join=(), leave=(), unable=False):
         return respond(harness, form, answers)
 
 
+def commitment_period(harness):
+    """Give the campaign a commitment period, from 2055-01-01."""
+    store, campaign = harness.service.store, str(harness.campaign.pk)
+    values = {
+        "modules": ["census", "financial", "ministry"],
+        "financial": financial(fund_duids=[9], comparison_fund_duids=[9]),
+    }
+    patch = {"operation": "update", "section": "campaigns", "id": campaign}
+    result = change(store, store.active(), uuid4(), [patch | {"values": values}])
+    assert result.state == "applied"
+    harness.campaign.refresh_from_db()
+
+
 def answered(harness, *, end="2099-12-31", pantry=False, commitment=False, **choices):
     """The Family's live response: Member 3 keeps Choir, until ``end``, and Food
     pantry with ``pantry``, unless ``choices`` (``keep``) say otherwise. With
@@ -143,15 +156,7 @@ def answered(harness, *, end="2099-12-31", pantry=False, commitment=False, **cho
     harness.snapshot = refresh(harness, end, pantry=pantry)
     configure(harness)
     if commitment:
-        store, campaign = harness.service.store, str(harness.campaign.pk)
-        values = {
-            "modules": ["census", "financial", "ministry"],
-            "financial": financial(fund_duids=[9], comparison_fund_duids=[9]),
-        }
-        patch = {"operation": "update", "section": "campaigns", "id": campaign}
-        result = change(store, store.active(), uuid4(), [patch | {"values": values}])
-        assert result.state == "applied"
-        harness.campaign.refresh_from_db()
+        commitment_period(harness)
     harness = activate_response_service(harness)
     submission = keep(harness, **choices)
     return harness, FamilyCampaign.objects.get(pk=submission.family_id).family_duid

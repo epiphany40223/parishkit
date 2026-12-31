@@ -36,6 +36,7 @@ pytestmark = pytest.mark.parametrize(
 
 PAGE = "Memberships to renew"
 REFUSED = "Memberships to renew unavailable"
+OTHERS = "Export the memberships that aren't on this list"
 PAGES = {
     PATH: PAGE,
     EVERY: PAGE,
@@ -178,6 +179,32 @@ def test_a_filter_applies_in_place_and_updates_the_counts(page, component_origin
     ]
     assert page.locator("#renewals-ministry").input_value() == "5"
     assert page.evaluate(MARKED) == "kept"
+
+
+def test_the_other_memberships_have_their_own_file(page, component_origin):
+    """The line above the filters leads to their export row, which posts the
+    second list and none of the page's filters. With none of them the line
+    says so and the buttons are unavailable (#4462)."""
+    page.goto(component_origin + PATH)
+    line = page.locator("#renewals-others")
+    assert line.inner_text() == (
+        "Memberships not on this list that end before December 31, 2055: "
+        "1,203. Export them"
+    )
+    line.get_by_role("link").click()
+    row = page.get_by_role("group", name=OTHERS, exact=True)
+    visible(row)
+    posted = page.locator("#other-memberships-export").evaluate(
+        "(form) => [...new FormData(form).keys()].filter((name) => "
+        "name !== 'csrfmiddlewaretoken').sort()"
+    )
+    assert "list" in posted and not {"status", "ministry", "sort"} & set(posted)
+    assert row.locator("button[aria-disabled=true]").count() == 0
+    page.goto(component_origin + EMPTY)
+    assert line.inner_text() == (
+        "Memberships not on this list that end before December 31, 2055: 0"
+    )
+    assert row.locator("button[aria-disabled=true]").count() == 3
 
 
 def test_the_testing_notice_is_in_the_table_region(page, component_origin):
