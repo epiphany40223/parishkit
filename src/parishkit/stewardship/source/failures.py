@@ -19,7 +19,11 @@ from parishkit.parishsoft_pagination import (
     SourceLoadBudgetExceeded,
 )
 from parishkit.parishsoft_source import SourceOrganizationMismatch
-from parishkit.parishsoft_transport import InvalidSourceResponse, SourceTransportError
+from parishkit.parishsoft_transport import (
+    InvalidSourceResponse,
+    SourceTransportError,
+    SourceTransportTimeout,
+)
 from parishkit.retry import RetryError, TransientRetryError
 from parishkit.stewardship.accounts.authority import AuthorityChanging
 from parishkit.stewardship.accounts.cryptography import CryptographicError
@@ -218,7 +222,9 @@ def classify_read_failure(error, *, has_source_claim):
             # Only a real HTTP status is recorded; the log refuses others.
             status=status if type(status) is int and 100 <= status <= 599 else None,
         )
-    if isinstance(error, (requests.Timeout, TimeoutError)):
+    # A request cut off at its own limit is a connection error to the retry
+    # layer, but ParishSoft may only have been slow (#4440).
+    if isinstance(error, (requests.Timeout, TimeoutError, SourceTransportTimeout)):
         return ReadFailure(
             True, False, Event.SOURCE_PROVIDER_FAILED, "provider_timeout"
         )

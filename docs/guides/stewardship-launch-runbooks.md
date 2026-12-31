@@ -739,8 +739,9 @@ one:
   ParishSoft briefly left out fewer Members (say, after a fix there) and a
   full refresh recorded that lower count, the next full refresh back at the
   usual count is refused the same way. Handle it the same way.
-- `provider_timeout`: ParishSoft did not answer, or the full load did not
-  finish within its 15-minute limit. If it repeats on full loads while
+- `provider_timeout`: ParishSoft did not answer a request in time (30
+  seconds, tried 3 times), or the full load did not finish within its
+  15-minute limit. If it repeats on full loads while
   ParishSoft otherwise answers, the load has grown or ParishSoft has slowed.
   Check
   how long recent full refreshes took (each refresh's task page) against

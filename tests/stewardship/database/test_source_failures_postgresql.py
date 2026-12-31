@@ -15,6 +15,7 @@ from parishkit.parishsoft_pagination import (
 from parishkit.parishsoft_transport import (
     InvalidSourceResponse,
     SourceTransportDrainFailure,
+    SourceTransportTimeout,
 )
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.audit.models import OperationalLog
@@ -157,6 +158,7 @@ def test_provider_transience_does_not_persist_response_text(tmp_path):
     [
         (SourceReferenceSkew("PRIVATE-CENSUS"), "shifted_scan"),
         (SourceLoadBudgetExceeded("PRIVATE"), "provider_timeout"),
+        (SourceTransportTimeout("PRIVATE"), "provider_timeout"),
     ],
 )
 def test_skew_and_a_slow_provider_retry_instead_of_failing(tmp_path, error, failure):

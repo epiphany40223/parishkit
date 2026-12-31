@@ -495,7 +495,7 @@ class Problem:
             CLOCK_INCIDENT: _("The server's clock was set back"),
             "not_running": _("%(name)s not running"),
             "not_reported": _("%(name)s not reporting"),
-            "source_failing": _("ParishSoft could not be reached"),
+            "source_failing": _("ParishSoft refresh did not finish"),
             "source_failed": _("ParishSoft refresh failed"),
             "source_late": _("ParishSoft refresh late"),
             "source_destructive_change": _(
@@ -1044,8 +1044,8 @@ def find_problems(
     if refresh is not None:
         connection = refresh.connection
         # A refresh refused because the key sees another organization did
-        # reach ParishSoft: the mismatch says so itself, and "could not be
-        # reached" would send the Administrator after a network fault (#1492).
+        # reach ParishSoft: the mismatch says so itself, and "may not be
+        # answering" would send the Administrator after a network fault (#1492).
         # A mismatch alone opens no provider-failure incident, so a real
         # outage after the key is fixed (that incident opens, the mismatch
         # one waits for the next good refresh) is still said.

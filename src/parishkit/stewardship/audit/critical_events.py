@@ -44,7 +44,7 @@ LABELS = {
     ),
     Event.SOURCE_HELD.value: "ParishSoft refresh is on hold",
     Event.SOURCE_CREDENTIAL_FAILED.value: "ParishSoft API key was refused",
-    Event.SOURCE_PROVIDER_FAILED.value: "ParishSoft could not be reached",
+    Event.SOURCE_PROVIDER_FAILED.value: "ParishSoft refresh did not finish",
     Event.MAIL_PROVIDER_FAILED.value: "Email sending failed",
     Event.TASK_FAILED.value: "Background task failed",
     Event.FACT_DRIFT.value: "Report figures did not verify",

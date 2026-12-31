@@ -317,7 +317,7 @@ def test_check_and_system_health_say_the_same_of_data_the_site_cannot_use(
     failed_refresh(InvalidSourcePayload("PRIVATE"), IncidentKind.SOURCE_REFRESH_FAILED)
     assert said in check_page(check_browser)[1]
     body = tile()
-    assert said in body and "ParishSoft has not answered since" not in body
+    assert said in body and "ParishSoft refreshes have not finished" not in body
     publish(CREDENTIAL)
     assert OperationalIncident.objects.filter(resolved_at__isnull=True).exists()
     assert check_page(check_browser)[1] is None
