@@ -1377,6 +1377,9 @@ def decorate(rows):
                 "now_in_question": row.get("amount_now") is not None,
                 # And why, on the Family's page and in Review one at a time.
                 "entry_note": since_words(row),
+                "counted_also": (
+                    () if row.get("amount_now") is None else (AMOUNT_CHANGED,)
+                ),
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
                 "marked": holds_mark(item),
                 "submitted_at": row["submitted_at"],

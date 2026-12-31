@@ -861,6 +861,23 @@ def _posted(row, action, key):
     return urlencode(fields)
 
 
+def counted_under(row):
+    """The Stage choices that count ``row``, by value: its stage as its reader
+    sees it, its flags, and Every stage, which leaves History out.
+
+    The row carries them (data-live-stage), so that a check which redraws it
+    also moves the Stage filter's counts, with no count read again (#4460).
+    ``counted_also`` is the stream's own, such as a choice of two stages.
+    """
+    stage = row.get("seen_stage") or row["placement"].stage.value
+    found = [stage, *row.get("counted_also", ())]
+    if row.get("not_seen"):
+        found.append(NOT_SEEN)
+    if stage != Stage.HISTORY.value:
+        found.append(EVERY_STAGE)
+    return found
+
+
 def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     """Give one row what its cells, box and icons need.
 
@@ -1016,6 +1033,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     row["dated"] = [
         (column.heading, row.get(column.key, "")) for column in columns if column.dated
     ]
+    row["counted"] = " ".join(counted_under(row))
     row["stage_label"] = placement.stage.label
     row["stage_look"] = STAGE_LOOK.get(placement.stage, "")
     # With the stream's own line about the row's stage (a census change a
@@ -1272,7 +1290,8 @@ def build(
     leads its Ministry), ``by_hand`` (a By hand census change),
     ``not_seen`` (the Not seen in ParishSoft flag), ``seen_stage`` (the stage
     its reader sees, sent back with each decision, for a stream whose items can
-    change stage at the same version, #3752, #4406), ``now_matches``
+    change stage at the same version, #3752, #4406), ``counted_also`` (the
+    other Stage choices that count it, ``counted_under``), ``now_matches``
     (ParishSoft now holds an Ignored item's Family answer),
     ``now_in_question`` (show ParishSoft's value whatever the stage), ``stage_note``
     (the stream's own line under the stage), ``ignore_note`` (what its Ignore

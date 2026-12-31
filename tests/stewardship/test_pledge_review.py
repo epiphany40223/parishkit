@@ -45,6 +45,7 @@ from parishkit.stewardship.web.review_worklist import (
     ANSWERED_AGAIN,
     TYPED_TWICE,
     build,
+    counted_under,
 )
 
 from .pledge_samples import ONLINE, OTHER, SUBMITTED, item, pledge_row, review
@@ -385,6 +386,15 @@ def test_a_pledge_takes_three_lines_and_needs_no_show_all():
     drawn = clamped_value("Ann<br>" * 5, "tip")
     assert (drawn["lined"], drawn["long"]) == (False, False)
     assert clamped_value("x" * 29, "tip")["long"] is True
+
+
+def test_a_confirmed_pledge_whose_amount_changed_counts_at_its_flag_too():
+    """So a check that finds the change moves that Stage choice's count."""
+    changed, plain = views.decorate(
+        [pledge_row(amount_now=Decimal("2400.00")), pledge_row()]
+    )
+    assert counted_under(changed)[1:] == ["amount_changed", "all"]
+    assert counted_under(plain)[1:] == ["all"]
 
 
 def test_the_pledge_to_enter_is_the_familys_without_an_edit():

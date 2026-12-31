@@ -338,6 +338,9 @@ def worklist_rows(rows):
                 # Sent back with each decision: a refresh check, or an update of
                 # the site, moves a change at the same version (#4406).
                 "seen_stage": row["placement"].stage.value,
+                "counted_also": (
+                    (OPEN_CHOICE,) if row["placement"].stage in OPEN_STAGES else ()
+                ),
                 "by_hand": not row["automatic"],
                 "withheld": _withheld(row),
                 "family": _family(row),

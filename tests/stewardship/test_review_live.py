@@ -22,7 +22,7 @@ from django.utils.translation import gettext_lazy
 from parishkit.stewardship.accounts.review_work import Card
 from parishkit.stewardship.pipeline import Decision, Placement, Stage
 from parishkit.stewardship.web import review_live
-from parishkit.stewardship.web.review_worklist import TYPED_TWICE
+from parishkit.stewardship.web.review_worklist import TYPED_TWICE, counted_under
 from parishkit.stewardship.web.tables import paginate
 
 from .test_review_worklist import made, rows
@@ -174,7 +174,7 @@ def test_the_worklist_draws_its_region_items_tags_and_parts():
             f'<tr id="census-row-{row["id"]}" data-live-item='
             f'"{review_live.item_key(row["id"])}" data-live-token='
             f'"{review_live.item_token(row)}" data-live-seen='
-            f'"{review_live.seen_token(row)}">'
+            f'"{review_live.seen_token(row)}" data-live-stage="{row["counted"]}">'
         ) in html
     # Only the changed rows answer a check, so the table is never redrawn
     # whole from one (ui-v1.js redraws only a [data-live-whole] region).
@@ -188,6 +188,31 @@ def test_the_worklist_draws_its_region_items_tags_and_parts():
     # remembered view) names it instead.
     _, html = render_worklist(live_address="/review?queue=abc")
     assert 'data-live-items="/review?queue=abc"' in html
+
+
+@pytest.mark.parametrize(
+    "row,counted",
+    [
+        ({"placement": Placement(Stage.TO_REVIEW)}, ["to_review", "all"]),
+        (
+            {"placement": Placement(Stage.CONFLICT), "counted_also": ("both",)},
+            ["conflict", "both", "all"],
+        ),
+        (
+            {"placement": Placement(Stage.ENTERED_BY_HAND), "not_seen": True},
+            ["entered_by_hand", "not_seen", "all"],
+        ),
+        # A Ministry leader's own stage; Every stage leaves History out.
+        (
+            {"placement": Placement(Stage.TO_ENTER_BY_HAND), "seen_stage": "accepted"},
+            ["accepted", "all"],
+        ),
+        ({"placement": Placement(Stage.HISTORY)}, ["history"]),
+    ],
+)
+def test_a_row_says_which_stage_choices_count_it(row, counted):
+    """The page moves these counts with the row (#4460)."""
+    assert counted_under(row) == counted
 
 
 def test_a_marked_row_brings_the_words_of_a_refused_second_mark():

@@ -1881,6 +1881,38 @@
       link.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
     });
   };
+  // The Stage menu's counts follow a review row that a check redraws
+  // (applyLive, #4460). Its answer holds the changed rows alone, so each says
+  // which choices count it (data-live-stage: values, set apart by spaces),
+  // and a count moves by the rows that left or joined it. Only the wording of
+  // a choice changes, never the chosen one, and nothing is announced. While
+  // the menu has focus it may be open, so its counts wait until focus leaves;
+  // an answer that brings fresh counts (syncControls) drops what waited.
+  const countMoves = new Map();
+  const STAGE_MENU = "#table-filters select[name=stage][data-sync-options]";
+  const moveCounts = () => {
+    const menu = document.querySelector(STAGE_MENU);
+    if (!countMoves.size || !menu || menu === document.activeElement) return;
+    [...menu.options].forEach((option) => {
+      const by = countMoves.get(option.value);
+      if (!by) return;
+      option.textContent = option.textContent.replace(/\(([\d,]+)\)$/, (_text, shown) => (
+        `(${Math.max(0, Number(shown.replaceAll(",", "")) + by).toLocaleString("en-US")})`));
+    });
+    countMoves.clear();
+    titleFilterSelect(menu);
+  };
+  const noteCounts = (was, now) => {
+    if (was.dataset.liveStage === undefined || now.dataset.liveStage === undefined) return;
+    const [left, joined] = [was, now].map((row) => row.dataset.liveStage.split(" "));
+    const move = (value, by) => countMoves.set(value, (countMoves.get(value) || 0) + by);
+    left.filter((value) => !joined.includes(value)).forEach((value) => move(value, -1));
+    joined.filter((value) => !left.includes(value)).forEach((value) => move(value, 1));
+  };
+  document.addEventListener("focusout", ({target}) => {
+    // Once the focus has moved on.
+    if (countMoves.size && target.matches(STAGE_MENU)) window.setTimeout(moveCounts);
+  });
   const syncControls = (parsed) => {
     syncTabCounts(parsed);
     syncMenuCounts(parsed);
@@ -1926,6 +1958,7 @@
             const shown = menu.options[index];
             if (shown?.value === option.value) shown.textContent = option.textContent;
           });
+          if (menu.matches(STAGE_MENU)) countMoves.clear();
           // Its chosen value's title follows the new wording (#3423).
           if (node.id === "table-filters") titleFilterSelect(menu);
         });
@@ -5172,7 +5205,8 @@
   // (which would drop the other rows, their sort and the pager): the row
   // keeps its cells, shows its tag if what it shows changed, and takes its
   // new token, so it waits for the reader's next redraw. An item's further
-  // rows (a hub pledge's) are parts of it. Nothing else changes: no row
+  // rows (a hub pledge's) are parts of it. A worklist's Stage counts move
+  // with its redrawn rows (moveCounts). Nothing else changes: no row
   // moves, appears or goes, and nothing is announced. A region waits while
   // the reader is busy (readerBusy), while
   // focus is in it or while the pointer is over it or over what it would
@@ -5353,11 +5387,13 @@
       }
       // A tag already shown stays: an untagged redraw never takes it away.
       if (seen.includes(key) || item.querySelector("[data-live-tag]:not([hidden])")) showTags(copy, item);
+      noteCounts(item, copy);
       const redrawn = document.adoptNode(copy);
       item.replaceWith(redrawn);
       redrawParts(region, fresh, key);
       enhanceSwapped(redrawn);
     });
+    moveCounts();
     // A redrawn row's box may now be offered or not: the selection bar
     // counts the table's boxes again.
     selectionUpdates.forEach(({scope, update}) => {

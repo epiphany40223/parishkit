@@ -3199,7 +3199,14 @@ work counts on Home and My review work ([role views](#role-views)).
   no longer at the filtered stage stays where it is with its new stage, and
   an item new since the page was drawn (a Family's later answer, someone
   else's Add) is listed at the reader's own next redraw, as is an item that
-  could no longer be found. No card appears or goes. The region waits while
+  could no longer be found. The Stage filter's counts do follow a row that is
+  redrawn at another stage
+  ([#4460](https://github.com/epiphany40223/parishkit/issues/4460)): the row
+  says which choices count it (`data-live-stage`), so the page takes one from
+  the count it left and adds one to the count it joined, and the server reads
+  no count again. The chosen Stage stays, nothing is announced, a flag's choice
+  that the page was drawn without is not added, and the counts wait while focus
+  is in the menu, which may be open. No card appears or goes. The region waits while
   the reader is busy as the general rule says and, besides, while focus is
   in it or the pointer is over it, so nothing changes under the reader's
   hand; it checks again 5 seconds later.
