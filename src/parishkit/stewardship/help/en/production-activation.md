@@ -21,9 +21,12 @@ Scheduled mail waits until the preparation finishes. Prepared doesn't mean
 delivered: follow delivery on [Sent mail](page:deliveries).
 
 If preparation fails after its automatic retries, **Retry** may be offered:
-it tries again and repeats no work already done. Otherwise the page points to
-[System logs](page:logs) for the cause. Then call your IT person now: no
-invitation goes out until this is fixed. The campaign stays live.
+it tries again and repeats no work already done. If it fails again, call your
+IT person now: no invitation goes out until this is fixed. Without Retry, the
+page points to [System logs](page:logs) for the cause: call your IT person
+then too. The campaign stays live.
+
+If you confirmed before the invitation's time, the page says when it goes out.
 
 ## A scheduled campaign {#scheduled}
 

@@ -5,6 +5,8 @@
   next_mail.planned_invitation's moment, or None, which draws nothing: the
   counts of the emails due at once say it then. ``held`` is that row's own:
   while mail is paused the same line says that the invitation waits, also
-  once its time has passed ("overdue", #4146). Only Production activation
-  passes it, since mail is never paused while going live.
-{% endcomment %}{% if at %}<p data-planned-invitation{% if held %}="{{ held }}"{% endif %}>{% if held == "overdue" %}{% translate "The invitation to Families was planned for" %}{% else %}{% translate "The invitation to Families is planned for" %}{% endif %} <time data-local-instant datetime="{{ at|instant }}">{{ at|instant }}</time>.{% if held %} {% translate "Mail is paused, so it goes out only once mail is resumed." %}{% endif %}</p>{% endif %}
+  once its time has passed ("overdue", #4146). "preparing" is an invitation
+  that came due while its mail was still being prepared (#4479). Only
+  Production activation passes it, since mail is never paused while going live.
+  ``room`` keeps the longest text's rows, where a button stands below.
+{% endcomment %}{% if at %}<p{% if room %} class="production-line"{% endif %} data-planned-invitation{% if held %}="{{ held }}"{% endif %}>{% if held == "overdue" or held == "preparing" %}{% translate "The invitation to Families was planned for" %}{% else %}{% translate "The invitation to Families is planned for" %}{% endif %} <time data-local-instant datetime="{{ at|instant }}">{{ at|instant }}</time>.{% if held == "preparing" %} {% translate "It goes out once this preparation is done." %}{% elif held %} {% translate "Mail is paused, so it goes out only once mail is resumed." %}{% endif %}</p>{% endif %}

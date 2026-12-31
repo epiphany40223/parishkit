@@ -27,6 +27,10 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
+from parishkit.stewardship.jobs.send_progress import (
+    PREPARATION_FAILED,
+    mail_preparation,
+)
 from parishkit.stewardship.web.tables import Sorting
 
 from .schedule_forms import schedule_labels
@@ -121,10 +125,19 @@ class ScheduleRow:
     # A report email's send on the Campaign calendar (#1786) opens its own
     # Edit page on Report emails, not Edit scheduled email.
     link: str | None = None
+    # Go-live's mail preparation failed for good, so this due send went to
+    # nobody (``unprepared``, #4479).
+    unprepared: bool = False
 
     @property
     def status_label(self):
-        """The status in words."""
+        """The status in words.
+
+        ``unprepared`` changes only these words: what may be edited still
+        follows ``status``.
+        """
+        if self.unprepared:
+            return _("Preparing mail failed")
         return STATUS_LABELS[self.status]
 
     @property
@@ -269,6 +282,28 @@ def schedule_rows(previous, campaign, summary, now, names=None, repeats=None):
             )
         )
     return rows
+
+
+# What a due send can read while go-live's mail isn't prepared: some of its
+# Families are planned, none is, or those planned needed no email.
+_MAY_BE_UNPREPARED = frozenset({"sending", "missed", "done"})
+
+
+def unprepared(rows, campaign, now):
+    """``rows``, their due sends marked if go-live's mail preparation failed.
+
+    Until an Administrator's Retry finishes it, on Production activation, no
+    Family email goes out, though the work counts read as sending (#4479).
+    ``mail_preparation`` decides, as on Mail queue. Its one query runs only
+    while a due send may still wait for it.
+    """
+    mode = "testing" if campaign.state == "draft" else "production"
+    due = {
+        row.id for row in rows if row.due <= now and row.status in _MAY_BE_UNPREPARED
+    }
+    if not due or mail_preparation(campaign.pk, mode) != PREPARATION_FAILED:
+        return rows
+    return [replace(row, unprepared=row.id in due) for row in rows]
 
 
 def attach(schedules, campaign, summary, now, names=None):

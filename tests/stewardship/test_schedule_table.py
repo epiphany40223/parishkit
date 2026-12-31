@@ -2,10 +2,12 @@
 
 import re
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts import schedule_table
 from parishkit.stewardship.accounts.confirmation_preview import (
     MAX_CONFIRMATION_SCHEDULES,
 )
@@ -20,6 +22,7 @@ from parishkit.stewardship.accounts.schedule_table import (
     attach,
     schedule_rows,
     status,
+    unprepared,
 )
 from parishkit.stewardship.campaigns.report_values import REPORT_LIMIT
 from parishkit.stewardship.web.tables import whole_table
@@ -258,6 +261,62 @@ def test_work_prepared_ahead_is_read_only_and_waiting_is_not():
     assert table[2].status == "upcoming" and not table[2].read_only
     waiting = schedule_rows(rows, VALUES, {}, AFTER)[0]
     assert (waiting.status_label, waiting.read_only) == ("Not sent yet", False)
+
+
+@pytest.mark.parametrize("counts", [{"cancellable": 9}, {}, {"covered": 2}])
+def test_a_due_send_says_that_preparing_its_mail_failed(monkeypatch, counts):
+    """After Confirm Production, with nothing sent and the task failed (#4479):
+    the words change, but not what may be edited, nor a send still to come."""
+    asked = []
+
+    def failed(campaign_id, mode):
+        """Go-live's preparation as it stands: failed for good."""
+        asked.append((campaign_id, mode))
+        return schedule_table.PREPARATION_FAILED
+
+    monkeypatch.setattr(schedule_table, "mail_preparation", failed)
+    rows = formset(saved()).previous
+    now = datetime(2054, 10, 5, tzinfo=UTC)
+    before = schedule_rows(rows, VALUES, {rows[0]["id"]: counts}, now)
+    live = SimpleNamespace(pk=OWNER["id"], state="active")
+    due, *later = unprepared(before, live, now)
+    assert asked == [(OWNER["id"], "production")]
+    assert due.unprepared and str(due.status_label) == "Preparing mail failed"
+    assert (due.status, due.read_only) == (before[0].status, before[0].read_only)
+    assert later == before[1:]
+    html = render_to_string(
+        "stewardship/schedule-table.html", {"schedule_rows": [due, *later]}
+    )
+    link = '<a href="/admin/campaign/production/">Production activation</a>'
+    assert html.count(link) == html.count("Preparing mail failed") == 1
+    assert "Sending<" not in html
+
+
+@pytest.mark.parametrize("state", [None, "preparing"])
+def test_a_preparation_that_has_not_failed_changes_no_status(monkeypatch, state):
+    """Done, never needed, or still at work: the counts say it (#4479)."""
+    monkeypatch.setattr(schedule_table, "mail_preparation", lambda *_: state)
+    rows = schedule_rows(formset(saved()).previous, VALUES, {}, AFTER)
+    live = SimpleNamespace(pk=OWNER["id"], state="active")
+    assert unprepared(rows, live, AFTER) == rows
+
+
+def test_the_preparation_is_read_only_for_a_due_send_that_may_wait_for_it(
+    monkeypatch,
+):
+    """Sent sends and sends still to come cost the page no query (#4479)."""
+
+    def refused(*_):
+        """No query may be made."""
+        raise AssertionError("Nothing due waits for the preparation.")
+
+    monkeypatch.setattr(schedule_table, "mail_preparation", refused)
+    rows = formset(saved()).previous
+    live = SimpleNamespace(pk=OWNER["id"], state="active")
+    sent = {row["id"]: {"delivered": 3} for row in rows}
+    for counts, now in (({}, BEFORE), (sent, AFTER)):
+        shown = schedule_rows(rows, VALUES, counts, now)
+        assert unprepared(shown, live, now) == shown
 
 
 def test_when_sorts_by_send_time_both_ways():

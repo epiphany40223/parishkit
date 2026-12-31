@@ -145,6 +145,7 @@ def summary(actor, configuration, now):
             now,
             paused_at=held_since(campaign),
             unsent=unsent_draft(campaign, now),
+            live=campaign.state == "active",
         )
         if allows(actor, Capability.CAMPAIGN_REPORT):
             from parishkit.stewardship.reports.responded import answers, responded

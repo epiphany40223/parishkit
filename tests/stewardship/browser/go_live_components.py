@@ -244,11 +244,26 @@ def production_pages(context, admin, campaign):
     """
     paused = production_shown(context, campaign, "scheduled")
     paused["campaign"].delivery_paused = True
+    # Confirmed shortly before the invitation's time, which then passes (#4479).
+    soon = {"invitation_at": context["server_now"] + timedelta(minutes=3)}
+    due = {"invitation_at": context["server_now"], "invitation_held": "preparing"}
     states = (
         (PRODUCTION, production_shown(context, campaign, "failed")),
         (
             "/production-failed-no-retry",
             production_shown(context, campaign, "failed", control=None),
+        ),
+        (
+            "/production-failed-soon",
+            production_shown(context, campaign, "failed", **soon),
+        ),
+        (
+            "/production-failed-due",
+            production_shown(context, campaign, "failed", **due),
+        ),
+        (
+            "/production-prepared-soon",
+            production_shown(context, campaign, "prepared", **soon),
         ),
         (PRODUCTION_RETRIED, production_shown(context, campaign, "prepared")),
         (PRODUCTION_PREPARING, production_shown(context, campaign, "preparing")),
@@ -637,6 +652,11 @@ def prepare_pages(context, admin):
     )
     states = (
         (PREPARE, prepare_stage("running", "cleanup", done=4210, total=9800)),
+        (
+            # Between two automatic tries of the deletion (#4479).
+            "/go-live-prepare-retrying",
+            prepare_stage("running", "cleanup", done=4210, total=9800, retrying=True),
+        ),
         ("/go-live-prepare-refresh", prepare_stage("running", "refresh", 1)),
         # The same while a background worker isn't running (#4455).
         (PREPARE_WORKER, prepare_stage("running", "refresh", 1)),

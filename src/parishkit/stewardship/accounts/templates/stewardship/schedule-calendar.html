@@ -124,7 +124,7 @@ and what they leave out (#3196: no About panel).
     <td class="nowrap"><time datetime="{{ send.due|instant }}" data-local-instant data-compact>{{ send.due|instant }}</time></td>
     <th scope="row">{{ send.label }}</th>
     <td>{{ send.email }}</td>
-    <td><span class="status-badge{% if send.status == 'upcoming' %} status-badge-on{% endif %}">{{ send.status_label }}</span></td>
+    <td><span class="status-badge{% if send.status == 'upcoming' %} status-badge-on{% endif %}">{{ send.status_label }}</span>{% if send.unprepared %}<br><a href="{% url 'admin:production_progress' %}">{% translate "Production activation" %}</a>{% endif %}</td>
     {% if send.read_only %}{% table_actions name=send.label %}{% else %}{% table_actions name=send.label edit=send.edit_url %}{% endif %}
   </tr>{% empty %}<tr><td colspan="5">{% translate "No email is still to come: every scheduled email has already sent. Choose Include past emails to see them." %}</td></tr>{% endfor %}
   </tbody>

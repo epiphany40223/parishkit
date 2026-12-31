@@ -8,6 +8,7 @@ never starts from another decision.
 """
 
 import re
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -15,13 +16,17 @@ import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
+from parishkit.stewardship.accounts import next_mail
+from parishkit.stewardship.accounts.next_mail import held_by_a_pause
 
 COUNTS = {"queued": 0, "held": 3, "submitting": 0, "unknown": 0}
 TYPES = {kind: COUNTS for kind in commands.RESOLVABLE_ORDER}
 INVENTORY = COUNTS | {"stranded": 0, "types": TYPES}
 
 
-def draw(action, selection=None, *, state="active", testing=False, **preview):
+def draw(
+    action, selection=None, *, state="active", testing=False, holds_up=None, **preview
+):
     """The page with ``action``'s form and, given a selection, its preview."""
     values = {
         "testing": testing,
@@ -40,6 +45,7 @@ def draw(action, selection=None, *, state="active", testing=False, **preview):
         "resolution": commands.resolution_choices(INVENTORY, {"ready": True}),
         "coverage_labels": commands.COVERAGE_LABELS,
         "cautions": commands.CAUTIONS,
+        "holds_up": holds_up,
     }
     if selection is not None:
         values["control_token"] = "synthetic-preview"
@@ -119,6 +125,55 @@ def test_the_previews_say_which_email_is_never_sent():
     assert held not in draw("pause")
     assert held not in draw("pause", {}, state="closed")
     assert held not in draw("pause", {}, state="draft", testing=True)
+
+
+@pytest.mark.parametrize("kind,name", [("initial", "invitation"), ("reminder",) * 2])
+@pytest.mark.parametrize(
+    "held,words",
+    [
+        ("making", "is being prepared. Its emails not made yet wait too."),
+        ("preparing", "waits until its preparation is done and you resume."),
+        ("ahead", "waits until you resume."),
+    ],
+)
+def test_a_pause_preview_names_the_mailing_it_holds_up(kind, name, held, words):
+    """The count of unsent messages leaves out the emails that aren't made yet,
+    so the preview names their mailing, with its time (#4479)."""
+    due = datetime(2054, 10, 22, 13, tzinfo=UTC)
+    html = draw("pause", {}, holds_up=[{"kind": kind, "due_at": due, "held": held}])
+    line = re.search(r"<p data-pause-holds-up=.*?</p>", html)[0]
+    assert "<time data-local-instant datetime=" in line
+    at = re.search(r'datetime="([^"]+)"', line)[1]
+    assert re.sub(r"<[^>]+>", "", line) == f"The {name} planned for {at} {words}"
+    assert "data-pause-holds-up" not in draw("pause", {})
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        None,
+        SimpleNamespace(stopped_at=None, unprepared=0),
+        SimpleNamespace(stopped_at=datetime(2054, 10, 20, tzinfo=UTC), unprepared=3),
+    ],
+)
+def test_a_due_mailing_with_no_email_left_to_make_is_not_named(monkeypatch, send):
+    """No send, one whose unsent emails the count holds already, and a stopped
+    one: the pause's preview names only the mailing still to come (#4479)."""
+    ahead = {"kind": "reminder", "due_at": None, "held": "ahead"}
+    monkeypatch.setattr(next_mail, "read_transaction", nullcontext)
+    monkeypatch.setattr(next_mail, "read_send", lambda *_: send)
+    monkeypatch.setattr(next_mail, "next_family_mail", lambda *_, **__: ahead)
+    monkeypatch.setattr(next_mail, "_applied", lambda: None)
+    campaign = SimpleNamespace(pk=None, state="active", production_cycle=1)
+    assert held_by_a_pause(campaign, None) == [ahead]
+
+
+@pytest.mark.parametrize("state", ["draft", "closed"])
+def test_a_pause_holds_up_no_mailing_unless_the_campaign_is_live(state):
+    """Asked without a query: a Testing pause ends before going live, and a
+    closed campaign sends no Family mailing (#4479)."""
+    campaign = SimpleNamespace(state=state)
+    assert held_by_a_pause(campaign, datetime(2054, 10, 20, tzinfo=UTC)) == []
 
 
 @pytest.mark.parametrize("reminder", ["2055-01-12T14:00:00+00:00", None])

@@ -172,6 +172,34 @@ def test_a_change_of_state_moves_nothing_under_the_pointer(
     assert len(set(rows.values())) == 1, rows
 
 
+@pytest.mark.parametrize("width", [320, 420, 600, 1280])
+def test_an_invitation_that_comes_due_moves_nothing(
+    page, component_origin, axe_source, width
+):
+    """Its line says when it goes out, then that it waits (#4479); Retry stays
+    where it is at that moment, and once the preparation is done."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size({"width": width, "height": 900})
+    rows = []
+    for path, words in (
+        ("/production-failed-soon", "is planned for"),
+        ("/production-failed-due", "It goes out once this preparation is done."),
+        ("/production-prepared-soon", "is planned for"),
+    ):
+        page.goto(component_origin + path)
+        line = page.locator("[data-planned-invitation]")
+        expect(line).to_contain_text(words)
+        top = page.locator("#production-status").bounding_box()["y"]
+        row = page.locator("[data-production-actions]").bounding_box()
+        rows.append(row["y"] - top)
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        )
+        assert axe_violations(page, axe_source) == [], path
+    assert rows == pytest.approx([rows[0]] * 3, abs=0.6)
+
+
 def test_cancel_go_live_waits_for_a_reason_in_the_dialog(page, component_origin):
     """The dialog: its counts, the caution and the reason field. Apply waits
     for a reason of more than spaces, saying why under the buttons, which

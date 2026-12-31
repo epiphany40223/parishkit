@@ -545,6 +545,11 @@ def fail_cleanup(status, monkeypatch):
         task = act(task, "retryable_failure")
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_sleep(1.05)")
+    fail_batch(status, monkeypatch)
+
+
+def fail_batch(status, monkeypatch):
+    """Run the Testing cleanup's next try as its worker; its batch fails."""
 
     def failure(*args, **kwargs):
         """Inject one batch failure, keeping every real worker fence."""
@@ -554,6 +559,22 @@ def fail_cleanup(status, monkeypatch):
         patch.setattr(cleanup_tasks, "apply_checkpoint", failure)
         with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
             assert run(status)
+
+
+def test_a_deletion_that_is_tried_again_says_so(cleanup_page, monkeypatch):
+    """Between two automatic tries there is still nothing to do, but the step
+    says why it doesn't move (#4479)."""
+    _, browser, _, request, status = cleanup_page
+    words = b"The deletion ran into a problem, and the system is retrying it"
+    page, stage = shown(browser)
+    assert stage.state == "running" and not stage.retrying
+    assert words not in page.content
+    fail_batch(status, monkeypatch)
+    assert current(request).state == "cleanup_retry_wait"
+    page, stage = shown(browser)
+    assert (stage.state, stage.reason, stage.retrying) == ("running", "cleanup", True)
+    assert words in page.content
+    assert b"data-go-live-primary" not in page.content
 
 
 def test_a_failed_cleanup_offers_retry_through_its_owner(cleanup_page, monkeypatch):

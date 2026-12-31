@@ -18,7 +18,10 @@ import pytest
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
-from parishkit.stewardship.accounts.next_mail import planned_invitation
+from parishkit.stewardship.accounts.next_mail import (
+    held_by_a_pause,
+    planned_invitation,
+)
 from parishkit.stewardship.campaigns.models import Campaign, ScheduleRevision
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 
@@ -30,6 +33,7 @@ from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import web_login
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
 from .test_family_send_stop_postgresql import stop
+from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -133,6 +137,19 @@ def test_a_pause_says_that_the_planned_mail_waits(scheduled):
     with web_login():
         assert waits not in item.browser.get(item.path).content.decode()
         assert "once mail is resumed" not in item.browser.get(home).content.decode()
+        # The preview names the invitation, which no unsent message is yet (#4479).
+        shown = post(
+            item.browser,
+            reverse("admin:delivery_control"),
+            {"action": "preview_pause", "reason": "Check sender"},
+        )
+        assert shown.status_code == 200, shown.content
+        assert shown.context["preview"]["inventory"]["queued"] == 0
+        (mailing,) = shown.context["holds_up"]
+        assert (mailing["kind"], mailing["held"]) == ("initial", "ahead")
+        assert b'data-pause-holds-up="initial">The invitation planned for' in (
+            shown.content
+        )
         _, token = commands.preview_pause(*item.arguments, reason="Check sender")
         commands.confirm(*item.arguments, token=token)
         page = item.browser.get(item.path)
@@ -151,6 +168,10 @@ def test_a_pause_says_that_the_planned_mail_waits(scheduled):
         "held": "overdue",
     }
     assert planned(paused_at=due + hour / 2) is None
+    # Confirmed before its time, whose mail is still being prepared after it
+    # (#4479); one that was due already is among the emails due at once.
+    assert planned(confirmed_at=due - hour)["held"] == "preparing"
+    assert planned(confirmed_at=due) is None
 
 
 def test_a_stopped_invitation_does_not_wait_for_the_resume(scheduled):
@@ -188,6 +209,20 @@ def test_a_stopped_invitation_does_not_wait_for_the_resume(scheduled):
                 item.browser.get(path) for path in (item.path, reverse("admin:index"))
             )
 
+    # A minute after the invitation's time none of its emails is made, so the
+    # count is 0: the preview names it first, then the reminder (#4479).
+    control = reverse("admin:delivery_control")
+    with campaign_clock(due + timedelta(minutes=1)), web_login():
+        assert item.browser.get(control).status_code == 200
+        shown = post(
+            item.browser, control, {"action": "preview_pause", "reason": "Wrong text"}
+        )
+    assert shown.status_code == 200, shown.content
+    assert shown.context["preview"]["inventory"]["queued"] == 0
+    first, then = shown.context["holds_up"]
+    assert first == {"kind": "initial", "due_at": due, "held": "making"}
+    assert (then["kind"], then["held"]) == ("reminder", "ahead")
+    assert b"is being prepared. Its emails not made yet wait too." in shown.content
     with web_login():
         _, token = commands.preview_pause(*item.arguments, reason="Wrong text")
         commands.confirm(*item.arguments, token=token)
@@ -206,6 +241,12 @@ def test_a_stopped_invitation_does_not_wait_for_the_resume(scheduled):
     following = home.context["dashboard"]["next_mail"]
     assert (following["kind"], following["held"]) == ("reminder", "ahead")
     assert following["due_at"] > due
+    # Nor would another pause hold up the stopped invitation (#4479).
+    live = Campaign.objects.get()
+    for moment in (due - timedelta(hours=1), due + timedelta(hours=1)):
+        with campaign_clock(moment):
+            (waiting,) = held_by_a_pause(live, moment)
+        assert waiting["kind"] == "reminder"
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])

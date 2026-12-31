@@ -2450,7 +2450,11 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    one that fell due since the pause began, "Overdue Family mailing, once
    mail is resumed" with the time it was planned for, leaving out a
    [stopped send](../background-processing/spec.md#stopping-a-family-send),
-   [#4146](https://github.com/epiphany40223/parishkit/issues/4146)),
+   [#4146](https://github.com/epiphany40223/parishkit/issues/4146); while
+   go-live's mail preparation is unfinished or has failed, paused or not,
+   "Invitation waits for: Production activation", linking that page, never a
+   reminder,
+   [#4479](https://github.com/epiphany40223/parishkit/issues/4479)),
    "ParishSoft data as of" and, when there are any,
    Ministries with no leader (below); and, for viewers who may read campaign
    reports, the **Responses** stat tiles for one population, the campaign
@@ -5932,7 +5936,12 @@ running. Once that work is finished it is Sent when any of its email was
 delivered or prepared, "Sent (failed)" when its only results are failures (with
 the same link), and Done when it settled every Family without an email of its
 own (the coalesced and empty dispositions). Otherwise it is "Not sent yet" (the
-scheduler, a hold or catch-up may still send it). An email that
+scheduler, a hold or catch-up may still send it). While go-live's
+[mail preparation](../background-processing/spec.md#activation-catch-up) has
+failed for good, a send that is due and went to nobody says "Preparing mail
+failed" instead, linking Production activation, here, on the date-change review
+and on the Campaign calendar; what may be edited doesn't change
+([#4479](https://github.com/epiphany40223/parishkit/issues/4479)). An email that
 [failed before it was sent](#emails-that-failed-before-they-were-sent), or
 whose preparation failed for good, counts as a failure in the status and in the
 last send, not as work still to come; the review lists it under Sends that
@@ -9409,12 +9418,18 @@ outcome.
      isn't said), that line says instead that the step may stand still until
      it runs again, and links System health
      ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
+     Between two automatic tries of a deletion that failed, the detail line
+     adds "The deletion ran into a problem, and the system is retrying it by
+     itself." ([#4479](https://github.com/epiphany40223/parishkit/issues/4479)).
    - **Cleanup failed** after its automatic retries: its box is Failed with
      the sanitized reason. Background tasks record no failure detail beyond
      their state, so, as Check's Stop failed does, the detail line names the
      part that failed ("Deleting the Testing data failed after its
      automatic retries.") and when its last attempt failed. Primary:
-     **Retry**, which retries the same task and changes no data.
+     **Retry**, which retries the same task and changes no data. The line
+     saying what to do adds: "If it fails again, call your IT person. No
+     invitation email has gone to any Family."
+     ([#4479](https://github.com/epiphany40223/parishkit/issues/4479)).
    - **Family links missing.** The attempt's refresh promoted, but some
      Family has no link (the promotion's link step failed): the Check
      Family links box is Failed, with "Family links couldn't be made.
@@ -9571,8 +9586,15 @@ outcome.
      claims delivery. Failed: primary **Retry** for mail preparation, which
      tries the same preparation again and repeats no work already done;
      while the system is still retrying by itself the box stays In progress
-     and the detail says so. The preview compared with the preparation
-     outcomes stays in a disclosure under the boxes.
+     and the detail says so. While Retry is offered, the page also says that
+     if it fails again, the IT person is to be called now, since no invitation
+     goes out until it is fixed. When the invitation's time was still ahead at
+     Confirm, its planned send follows, as below. Once that time passes while the
+     preparation is unfinished, the line stays: "The invitation to Families was
+     planned for …. It goes out once this preparation is done."
+     ([#4479](https://github.com/epiphany40223/parishkit/issues/4479)).
+     The preview compared with the preparation outcomes stays in a disclosure
+     under the boxes.
    - **Scheduled.** "Scheduled to start Sat, Nov 7, 9:00 AM. Emails follow
      the mail schedules from then.", then the invitation's planned send, as
      on Confirm Production. While live mail is paused the same line adds "Mail
@@ -10316,6 +10338,17 @@ The preview of a Cancel says that cancelled emails are never sent and that
 Families' answers are kept; the preview of a pause, before the campaign closes,
 that invitations and reminders still held when it closes are never sent
 ([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
+The preview of a pause of live mail also names the Family mailings whose emails
+the count of unsent messages may leave out. First, one that is due while some of
+its emails aren't made yet: "The invitation planned for Tue, Jan 5, 9:00 AM is
+being prepared. Its emails not made yet wait too." Then the next one still to
+come that nobody stopped: "The reminder planned for Tue, Jan 12, 9:00 AM waits
+until you resume." While go-live's mail preparation is unfinished or has failed,
+only the invitation is named, which "waits until its preparation is done and you
+resume." A due mailing whose emails are all made isn't named, since the count
+holds them ([#4479](https://github.com/epiphany40223/parishkit/issues/4479)).
+Rejected: an alert when a mailing falls due while mail is paused, since a pause
+is somebody's deliberate act that every Admin page shows.
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 

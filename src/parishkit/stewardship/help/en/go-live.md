@@ -98,7 +98,8 @@ started, In progress, Done or Failed. Nothing reaches Families until you
 confirm Production. Going live makes no Family links itself: loading
 ParishSoft data makes them.
 
-- **Retry** tries a failed deletion again and changes no data.
+- **Retry** tries a failed deletion again and changes no data. If it fails
+  again, call your IT person. No invitation email has gone to any Family.
 - **Refresh and check again** appears only when this step asks for a new
   refresh: it gets current ParishSoft data, adds any missing Family link and
   checks the links again. It doesn't delete Testing data again.

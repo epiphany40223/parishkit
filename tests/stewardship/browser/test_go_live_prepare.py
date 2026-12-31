@@ -266,6 +266,7 @@ def test_a_sample_that_no_longer_counts_is_said_without_moving_the_row(
     place = stop.bounding_box()
     for path, words in (
         ("/go-live-prepare-sample", "you can put them back instead."),
+        ("/go-live-prepare-retrying", "Nothing to do here"),
         ("/go-live-prepare-refresh", "Nothing to do here"),
         ("/go-live-prepare-worker", "A background worker isn't running"),
         ("/go-live-prepare-failed", "Retry tries the same task again"),
