@@ -72,7 +72,7 @@ from .delivery_metadata import (
     STATES,
     recipient_scope,
 )
-from .delivery_reach import cancelled_next, refusal_unreached, unreached
+from .delivery_reach import cancelled_next, failed_next, refusal_unreached, unreached
 from .delivery_reads import (
     CHANGE_WAITING_TEXT,
     COUNT_ACTIONS,
@@ -1003,7 +1003,9 @@ def delivery_detail(request, message_id):
         (``delivery_reach``, #3743). The panel then still says so once every
         refusal is cleared, since that does not bring the email.
         ``cancelled`` is what comes next after an invitation or reminder that
-        was cancelled because the Family could not be emailed (#4056).
+        was cancelled because the Family could not be emailed (#4056), and
+        ``failed`` the same after an invitation that failed, when planning
+        makes a new one by itself or has made it (#4451).
         """
         data = read_detail(message_id, request.GET, actor=actor.identity)
         window = data["window"]
@@ -1027,6 +1029,7 @@ def delivery_detail(request, message_id):
             bounce=bounce,
             unreached=nobody,
             cancelled=cancelled_next(delivery, actor.identity),
+            failed=failed_next(delivery, actor.identity),
             refused=data["refused"],
             events=data["events"],
             task=data["task"],

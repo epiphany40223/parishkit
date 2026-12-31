@@ -12165,6 +12165,19 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   email whose delivery recorded refused addresses, the panel lists them,
   each linking its Refused address page, where it is cleared after checking
   the mailbox; a retry after clearing reaches the cleared address. For a
+  Failed Production invitation, the panel also says what comes next, with the
+  rules and words of a cancelled one below (`delivery_reach.failed_next`,
+  [#4451](https://github.com/epiphany40223/parishkit/issues/4451)): while the
+  Family can't be emailed, that a new invitation goes out by itself once it can;
+  once the Family is back, that it goes out soon, after the resume if campaign
+  email is paused; and once it is made, a link to it. It promises nothing to a
+  Family that could be emailed all along, or whose invitation counts as sent
+  after a restore, since planning makes no new one for it; nor after an answer,
+  the campaign's end or a stopped send, which the question's reason below names.
+  "Send it again?" keeps its own rules beside it, and the Family still gets one
+  invitation: a resend before planning takes the new one's place, and dispatch
+  sends only the newest of the two. A failed reminder is never made again, so
+  its panel promises nothing. For a
   delivered email with a refused address, the panel lists the refused
   addresses with "Check the address, then clear it on its Refused address
   page so future email reaches it." and asks nothing: the other addresses
@@ -12392,7 +12405,7 @@ that applies:
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
-| `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
+| `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can't be emailed now: its addresses were refused or bounced, ParishSoft gives no address for it that can be used, or it is not in the campaign (it left, or has no active Member). |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
 | `recipient_leaving` | A report email that failed, also before it was sent, or that is Not sure it arrived, in Production; a change to the report or to Users (a removal, or a new role) that is not applied yet takes its recipient off the report, or deletes it | A change to the report or to Users that takes this recipient off the report, or deletes it, is waiting to be applied, so this email is not sent again. |
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |

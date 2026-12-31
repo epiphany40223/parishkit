@@ -1213,6 +1213,35 @@ def email_components(now):
                 **extra,
             ),
         )
+    # A failed invitation while its Family can't be emailed (#4451): a new one
+    # follows by itself once it can.
+    yield (
+        "/delivery-failed-unreachable",
+        "delivery",
+        delivery
+        | dict(
+            delivery=production_email
+            | dict(state="permanent_failure", finished_at=now),
+            refused=head,
+            failed=nobody["next"]
+            | dict(
+                state="invitation",
+                at=None,
+                message=None,
+                active=True,
+                eligible=True,
+                deliverable=False,
+                paused=False,
+                needs_code=True,
+            ),
+        )
+        | panel(
+            "permanent_failure",
+            ("note",),
+            refused=head,
+            refusal="family_unreachable",
+        ),
+    )
     yield (
         "/delivery-refusals",
         "delivery-refusals",

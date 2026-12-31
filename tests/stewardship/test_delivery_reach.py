@@ -476,6 +476,97 @@ def test_a_cancelled_email_names_each_reason_and_a_pause():
     )
 
 
+def test_a_failed_invitation_says_that_a_new_one_follows():
+    """While the Family can't be emailed (#4451): why, what brings the new
+    invitation, and the code meanwhile. Another failure keeps its words."""
+    said = words(outcome(page("/delivery-failed-unreachable"))).replace("&#x27;", "'")
+    assert "This email itself is not tried again on its own." in said
+    assert "goes out by itself soon after the Family has a working address." in said
+    assert "Give the Family its code now" in said
+    assert "its addresses were refused or bounced, ParishSoft gives no address" in said
+    assert "or has no active Member" in said
+    other = page("/delivery-failed")
+    assert "failed-next" not in other
+    assert "It is not tried again on its own." in other
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        dict(purpose="reminder"),
+        dict(purpose="receipt"),
+        dict(mode="testing"),
+        dict(state="delivery_unknown"),
+    ],
+)
+def test_no_other_failed_email_is_promised_again(changed):
+    """Only a Production invitation is made again by itself (#4451); any other
+    email reads nothing."""
+    message = dict(
+        id=1, mode="production", state="permanent_failure", purpose="initial"
+    )
+    assert delivery_reach.failed_next(message | changed, "actor") is None
+
+
+BACK = dict(active=True, email_eligible=True, email_deliverable=True)
+
+
+@pytest.mark.parametrize(
+    ("family", "facts", "state", "answers"),
+    [
+        # It can't be emailed now: any return from here on brings a new one.
+        (dict(email_deliverable=False), {}, "invitation", True),
+        (dict(active=False), {}, "invitation", True),
+        # Back since the failure, or never away.
+        ({}, dict(event=object()), "invitation", True),
+        ({}, {}, "invitation", False),
+        # Made already, whatever the Family's history says.
+        ({}, dict(again=object()), "again", True),
+        # A restore's decision counts the invitation as sent.
+        (dict(email_deliverable=False), dict(invited=True), "invitation", False),
+        ({}, dict(event=object(), invited=True), "invitation", False),
+        # The question's own reason says these.
+        ({}, dict(event=object()), "answered", False),
+        ({}, dict(event=object()), "closed", False),
+        ({}, dict(event=object()), "stopped", False),
+        ({}, dict(event=object()), "held", True),
+    ],
+)
+def test_a_failed_invitation_promises_only_what_planning_does(
+    monkeypatch, family, facts, state, answers
+):
+    """#4451: planning makes a new one only after the Family's return
+    (``recovery_event``), so the page promises none without it."""
+
+    def rows(row):
+        """A manager whose every read finds ``row``."""
+        found = SimpleNamespace(first=lambda: row)
+        return SimpleNamespace(
+            objects=SimpleNamespace(filter=lambda **_: found, get=lambda **_: row)
+        )
+
+    row = SimpleNamespace(pk=1, **(BACK | family))
+    for name, value in dict(
+        ScheduleOccurrence=rows(object()),
+        FamilyCampaign=rows(row),
+        _made_again=lambda _: facts.get("again"),
+        _invited=lambda *_: facts.get("invited", False),
+        recovery_event=lambda *_: facts.get("event"),
+        _follows=lambda *_: dict(state=state),
+    ).items():
+        monkeypatch.setattr(delivery_reach, name, value)
+    message = dict(
+        id=1,
+        mode="production",
+        state="permanent_failure",
+        purpose="initial",
+        family_id=1,
+        campaign_id=1,
+    )
+    found = delivery_reach.failed_next(message, "actor")
+    assert found == (dict(state=state) if answers else None)
+
+
 def test_only_an_email_that_could_not_be_sent_asks_what_comes_next(monkeypatch):
     """Testing email, another state and another kind keep the short words; so
     does another reason (database/test_reminder_again_postgresql.py)."""

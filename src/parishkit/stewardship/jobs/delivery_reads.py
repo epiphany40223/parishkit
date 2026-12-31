@@ -1038,8 +1038,9 @@ UNAVAILABLE_REASONS = {
     "campaign_ended": _("The campaign has ended, so it is not sent again."),
     "family_responded": _("The Family has already responded, so it is not sent again."),
     "family_unreachable": _(
-        "The Family can no longer be emailed (ParishSoft no longer gives it a "
-        "usable address, or it left the campaign)."
+        "The Family can't be emailed now: its addresses were refused or bounced, "
+        "ParishSoft gives no address for it that can be used, or it is not in the "
+        "campaign (it left, or has no active Member)."
     ),
     "paused": _("Campaign email is paused; it can be sent again once mail is resumed."),
     "not_admitted": _(
