@@ -1752,7 +1752,16 @@ The rules, in order:
 4. **Entity gone.** The Member or Family left the baseline (inactive,
    deceased, moved): the item keeps its stage and gains the shared
    [Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
-   badge, as Ministry requests' roster rows do today.
+   badge, as Ministry requests' roster rows do today. A refresh reads no R for
+   it, so a census row with the Not in ParishSoft badge (merged, deleted, or a
+   Member now in another Family) never says what ParishSoft holds: neither line
+   of rule 1, and no ParishSoft now, on every page and in every download
+   ([#4428](https://github.com/epiphany40223/parishkit/issues/4428)). The last
+   value read may not be in the record that was kept. Only a reported move keeps
+   its ParishSoft now, since that the Member is gone is its value. A pledge row
+   whose Family is gone says nothing of ParishSoft's amount either, its last
+   check being from before
+   ([#4429](https://github.com/epiphany40223/parishkit/issues/4429)).
 
 For a Ministry request, R, A and C are the Member's roster state for that
 Ministry (in or not in) as of the

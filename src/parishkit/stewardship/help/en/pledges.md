@@ -80,6 +80,10 @@ If a row says “ParishSoft already holds this amount”, check the frequency in
 ParishSoft before you mark it. **Confirmed** means that ParishSoft holds the
 amount: this portal can't check the frequency there.
 
+A row marked “Not in ParishSoft” doesn't say what ParishSoft holds. If its record
+was merged into another, check the pledge on the record that was kept before you
+mark the row.
+
 ## When ParishSoft differs {#differs}
 
 A **Conflict** means ParishSoft changed after the Family answered. Set

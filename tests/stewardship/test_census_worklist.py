@@ -824,15 +824,24 @@ BLANK_NOW = (
 def test_an_empty_parishsoft_value_reads_blank():
     """A marked addition that ParishSoft still has no value for says (blank),
     not a label with nothing after it (#3714). A Conflict whose value is not
-    known claims no blank."""
+    known, also as its Member is gone, has neither (#4428)."""
     empty = '{"available": true, "value": null}'
     missed = added(value=ADDED_VALUE, current=empty, step="entered", step_at=SUBMITTED)
     _, html = page([missed])
     assert BLANK_NOW in html
     unread = shaped(execution="conflict", current_available=False, current_value=None)
-    worklist, html = page([unread])
-    assert worklist.rows[0]["shows_now"]
-    assert BLANK_NOW not in html
+    gone = shaped(execution="conflict", member_status="missing")
+    for change in (unread, gone):
+        worklist, html = page([change])
+        assert not worklist.rows[0]["shows_now"]
+        assert '<span class="value-label">ParishSoft now</span>' not in html
+    # Only words go: a gone Member's Conflict can still be decided.
+    here, _ = page([shaped(execution="conflict", member_status="current")])
+    actions = [
+        [(icon["action"], icon["active"]) for icon in found.rows[0]["icons"]]
+        for found in (worklist, here)
+    ]
+    assert actions[0] == actions[1] and ("accept", True) in actions[0]
 
 
 def test_an_odd_phone_in_parishsoft_never_stops_the_list():

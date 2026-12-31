@@ -592,9 +592,24 @@ def mark(row):
     return row["decided_by"], item.review.created_at
 
 
+def gone(row):
+    """Whether ParishSoft no longer has the row's Family (#4429).
+
+    Such a Family gets no new check (``pledge_checks``), so its last one says
+    nothing about the record that was kept. A Family that is there always has a
+    name, if only ``NAME_NOT_RECORDED``.
+    """
+    return row["family_name"] is None
+
+
+def found_amount(row):
+    """ParishSoft's upcoming-year amount the latest counting check found, or None."""
+    return None if gone(row) else row["item"].observed
+
+
 def parishsoft_amount(row):
-    """ParishSoft's upcoming-year amount the latest counting check found, or ""."""
-    observed = row["item"].observed
+    """``found_amount`` as text, or ""."""
+    observed = found_amount(row)
     return display(observed) if observed is not None else ""
 
 
@@ -603,11 +618,12 @@ def amount_cells(row):
 
     In ``HEADINGS``' order: Annual pledge, Reviewer's annual pledge, Annual
     pledge to enter and ParishSoft annual pledge. None is an amount there
-    isn't (no Edit, nothing to enter, no check yet): a blank cell, never a
-    zero. A Family that cannot contribute gave no amount, and the file says
-    so in no other column, so its first cell keeps those words.
+    isn't (no Edit, nothing to enter, no check yet or a Family that is
+    ``gone``): a blank cell, never a zero. A Family that cannot contribute
+    gave no amount, and the file says so in no other column, so its first
+    cell keeps those words.
     """
-    observed = row["item"].observed
+    observed = found_amount(row)
     return (
         CANNOT_GIVE if row["cannot_give"] else row["annual"],
         reviewed_amount(row),
@@ -1166,8 +1182,11 @@ def found_words(row):
 
     That ParishSoft already holds the amount, or at $0.00 that there is nothing
     to enter, or that it now holds an Ignored pledge's: the page's line under
-    the Stage and the PDF card's ParishSoft annual pledge.
+    the Stage and the PDF card's ParishSoft annual pledge. Nothing for a Family
+    that is ``gone``.
     """
+    if gone(row):
+        return ""
     stage, item = row["placement"].stage, row["item"]
     if stage in BEFORE_STEP and item.check == "confirmed":
         nothing = item.observed is not None and item.observed == 0
@@ -1255,6 +1274,8 @@ def decorate(rows):
                 # Shown beside Entered incorrectly and Not seen in
                 # ParishSoft (the component's shows_now), #1704.
                 "parishsoft_now": parishsoft_amount(row),
+                # Not known, so its label isn't drawn either.
+                **({"parishsoft_read": False} if gone(row) else {}),
                 "not_seen": row.get("not_seen", False),
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
                 "marked": holds_mark(item),

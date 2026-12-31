@@ -202,6 +202,40 @@ def test_a_to_review_conflict_is_decided_against_parishsoft_now():
     assert values["ParishSoft annual pledge"] == "$900.00"
 
 
+@pytest.mark.parametrize(
+    "found",
+    [
+        item("to_review", check="confirmed", observed="1200.00"),
+        item("to_review", check="confirmed", observed="0.00"),
+        item("ignored", review("ignored"), check="ignored_now_matches", observed="9"),
+        item("conflict", check="conflict", observed="900.00", base="to_review"),
+        item(
+            "entered_incorrectly",
+            review(entered=True),
+            check="entered_incorrectly",
+            observed="1100.00",
+            base="entered_by_hand",
+        ),
+    ],
+    ids=["held", "zero", "ignored", "conflict", "incorrect"],
+)
+def test_a_family_not_in_parishsoft_has_no_amount_there(found):
+    """Its last check is from before its record went (#4429): no words, no amount
+    and no label with nothing after it. The stage and the buttons stay."""
+    here, away = shown(found), shown(found) | {"family_name": None}
+    lines = []
+    for row in (here, away):
+        worklist = drawn([row], row["stage"])
+        (drawn_row,) = worklist.rows
+        (line,) = views.export_rows([row], ZoneInfo("UTC"))
+        amount = line[views.HEADINGS.index("ParishSoft annual pledge")]
+        assert bool(amount) is (row is here)
+        assert not worklist.shows_now or row is here
+        lines.append((drawn_row["stage_label"], offered_icons(drawn_row)))
+    assert lines[0] == lines[1]
+    assert views.found_words(away) == "" and views.parishsoft_amount(away) == ""
+
+
 def test_an_accepted_conflict_shows_its_earlier_decision_not_in_force():
     """An accepted pledge not yet marked at a third amount keeps its Accept
     visible, not in force, and offers the decision again."""

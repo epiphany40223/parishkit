@@ -15,12 +15,14 @@ bear out (review pipeline spec, "Financial stream", Pledge confirmation).
 from dataclasses import replace
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Decision, Stage, Stream
+from parishkit.stewardship.reports import pledge_review_views as views
 from parishkit.stewardship.reports.pledge_models import (
     PledgeRefreshCheck,
     PledgeReview,
@@ -53,13 +55,14 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ANSWER = "1234.50"
 
 
-def giving(harness, *amounts, covered=True, family="1"):
+def giving(harness, *amounts, covered=True, family="1", edit=None):
     """Promote a full refresh whose upcoming year holds these pledges.
 
     Each amount is one ParishSoft pledge of the harness Family on fund 9
     dated in 2055, the campaign's upcoming period; the comparison period's
     pledge (2026) is always there and never counts. ``covered`` False
     stages no giving proof, as a refresh whose giving read was incomplete.
+    ``edit`` changes the synthetic data first; ``family`` has the pledges.
     """
     values = harness.campaign.active_configuration.values
     definition = financial_definition(values, campaign_id=harness.campaign.pk)
@@ -69,9 +72,11 @@ def giving(harness, *amounts, covered=True, family="1"):
     for found in data.families.values():
         if found.get("registeredOrganizationID") == 5:
             found["registeredOrganizationID"] = 12345
+    if edit is not None:
+        edit(data)
     corpus = normalize_core(data, as_of=TODAY)
     corpus["pledge"] = {
-        "201": record("1200.00", effective_date="2026-01-01"),
+        "201": record("1200.00", effective_date="2026-01-01", family_key=family),
         **{
             str(500 + index): record(
                 amount, effective_date="2055-03-01", family_key=family
@@ -295,6 +300,82 @@ def test_an_ignored_pledge_is_only_noted(response_service):
     assert found["placement"].stage is Stage.IGNORED
     refresh(harness)
     assert [outcome for outcome, _ in checks()] == ["ignored_now_matches", "unchanged"]
+
+
+def merged_away(data):
+    """Family 1's record was merged into Family 2's, and its Member moved there."""
+    del data.families[1]
+    data.members[3]["familyDUID"] = 2
+
+
+def nameless(data):
+    """Family 1 is still there, but its record has no name."""
+    data.families[1].update(lastName="", firstName="", mailingName="")
+
+
+def said(harness, submission):
+    """What a pledge's row says on the page and in the three files, and what
+    may never change with it."""
+    found = row(harness, submission)
+    (drawn,) = views.decorate([found])
+    (line,) = views.export_rows([found], ZoneInfo("UTC"))
+    (sheet,) = views.export_rows([found], ZoneInfo("UTC"), time_text=None)
+    (card,) = views.card_cells([found], [line])
+    held = views.HEADINGS.index("ParishSoft annual pledge")
+    words = (
+        str(views._stage_line(found, "")),
+        drawn["parishsoft_now"],
+        line[held],
+        sheet[held],
+        card[held],
+    )
+    kept = (drawn["version"], drawn["seen_stage"], drawn["withheld"])
+    # The amount to enter, the Stage and the decision, in the file.
+    kept += (line[9], *line[13:15])
+    return found, words, kept
+
+
+@pytest.mark.parametrize(
+    ("action", "stage", "words"),
+    [
+        (None, Stage.TO_REVIEW, "already holds this amount. Check the frequency."),
+        (
+            "accept",
+            Stage.TO_ENTER_BY_HAND,
+            "already holds this amount. Check the frequency.",
+        ),
+        ("ignore", Stage.IGNORED, "now holds the Family&#x27;s amount."),
+    ],
+)
+def test_a_family_gone_after_its_amount_was_found(
+    response_service, action, stage, words
+):
+    """#4429: a refresh found the amount, and then the Family's record was merged
+    into another one, which gets the pledge. No refresh checks the Family again,
+    so its row no longer says what ParishSoft holds. Only words go."""
+    harness, submission = pledged(response_service)
+    if action:
+        decide(harness, admin(), action, [submission])
+    refresh(harness, ANSWER)
+    found, before, kept = said(harness, submission)
+    assert found["placement"].stage is stage
+    assert before[0] == f"ParishSoft {words}"
+    assert before[1:3] == ("$1,234.50", "$1,234.50")
+    assert before[3] is not None and "ParishSoft" in before[4]
+    # An ordinary row says the same after each refresh, also without a name.
+    refresh(harness, ANSWER, edit=nameless)
+    found, after, same = said(harness, submission)
+    assert found["family_name"] is not None
+    assert (after, same) == (before, kept)
+    written = checks()
+    refresh(harness, ANSWER, family="2", edit=merged_away)
+    assert checks() == written
+    found, after, same = said(harness, submission)
+    assert found["family_name"] is None and found["placement"].stage is stage
+    assert (after, same) == (("", "", "", None, ""), kept)
+    # The row still says that the Family is gone.
+    (line,) = views.export_rows([found], ZoneInfo("UTC"))
+    assert line[:2] == ("", "Not in ParishSoft")
 
 
 def test_a_zero_pledge_is_confirmed_by_no_pledge(response_service):
