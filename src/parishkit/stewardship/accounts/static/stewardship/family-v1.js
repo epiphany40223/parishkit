@@ -1946,7 +1946,7 @@
       // Always shown, so ticking the box moves nothing (#1674). It is also
       // the visible reason the greyed birth-date field names.
       // A proposed Member has no recorded date to remove (#3089).
-      node("p", "Check this box if you don't know the birth date." + (member.proposed ? "" :
+      node("p", "Check this box if you don't know the birth date or would rather not give it." + (member.proposed ? "" :
         " The parish office will remove any date it has after checking."), group,
         {id: id + "-unknown-help", class: "muted"});
       unknown.setAttribute("aria-describedby", id + "-unknown-help");

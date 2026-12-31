@@ -438,9 +438,15 @@ def export_choice(fmt, zone_name):
     return fmt, ZoneInfo(zone_name)
 
 
-def export_file_name(fmt, now):
-    """The download's file name, stamped with the UTC instant ``now``."""
-    return f"stewardship-logs-{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
+def export_file_name(fmt, now, count):
+    """The download's file name, stamped with the UTC instant ``now``.
+
+    A file of ``EXPORT_LIMIT`` entries says so in its name (#4472): a CSV is
+    only its table (reports spec, "Shared report behavior"), so, as for
+    Testing answers, its name is where it can say what it holds.
+    """
+    newest = f"newest-{EXPORT_LIMIT}-" if count >= EXPORT_LIMIT else ""
+    return f"stewardship-logs-{newest}{now.strftime('%Y%m%d-%H%M%SZ')}.{fmt}"
 
 
 def report_information(count, zone, *, as_of):

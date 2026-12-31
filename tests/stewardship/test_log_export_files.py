@@ -190,6 +190,20 @@ def test_log_xlsx_report_information_names_the_download():
         assert b"Report information" not in body and b"Entry limit" not in body
 
 
+def test_a_full_download_says_in_its_name_that_it_is_the_newest_entries():
+    """A CSV holds only its table, so its name says where it stops (#4472)."""
+    from parishkit.stewardship.audit import log_reads
+
+    as_of = datetime(2054, 10, 5, 15, tzinfo=UTC)
+    limit = log_reads.EXPORT_LIMIT
+    assert [
+        log_reads.export_file_name("csv", as_of, n) for n in (limit - 1, limit)
+    ] == [
+        "stewardship-logs-20541005-150000Z.csv",
+        "stewardship-logs-newest-10000-20541005-150000Z.csv",
+    ]
+
+
 def test_xlsx_download_instant_keeps_its_second_at_a_boundary():
     """A download just before a second states that second everywhere (#2453).
 
@@ -210,7 +224,7 @@ def test_xlsx_download_instant_keeps_its_second_at_a_boundary():
     as_of = download_instant(raw)
     assert as_of == datetime(2026, 11, 30, 1, 8, 51, 999000, tzinfo=UTC)
     assert download_instant(as_of) == as_of
-    assert log_reads.export_file_name("xlsx", as_of) == (
+    assert log_reads.export_file_name("xlsx", as_of, 0) == (
         "stewardship-logs-20261130-010851Z.xlsx"
     )
     for zone in (ZoneInfo("UTC"), ZoneInfo("America/Chicago")):

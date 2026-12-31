@@ -743,6 +743,21 @@ def named_at_download(file_name, body, zone):
     )
 
 
+def test_a_csv_that_stops_at_the_limit_says_so_in_its_name(
+    auth_service, google, monkeypatch
+):
+    """And holds only its table, as every CSV does (#4472)."""
+    diagnostics(("INFO",) * 3)
+    browser, _ = signed_in()
+    wanted = {"applied": "yes", "info": "yes"}
+    assert "newest" not in export(browser, wanted)["Content-Disposition"]
+    monkeypatch.setattr(log_reads, "EXPORT_LIMIT", 2)
+    response = export(browser, wanted)
+    assert "stewardship-logs-newest-2-" in response["Content-Disposition"]
+    lines = response.content.decode("utf-8-sig").splitlines()
+    assert lines[0].startswith("Time,Source,Level") and len(lines) == 3
+
+
 def test_export_downloads_filtered_entries_as_csv_or_json_lines(auth_service, google):
     """Exports carry the screen's filters and detail, newest first, and are audited."""
     diagnostics()

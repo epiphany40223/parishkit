@@ -128,7 +128,8 @@ XLSX table and the PDF
 details (parish, campaign, capture and request times, filters, counts and
 notes) are in the XLSX "Report information" sheet and the PDF's header,
 footer and report card, never repeated as CSV columns or rows; the CSV's
-timestamps carry their UTC offset. A report whose page has the Families
+timestamps carry their UTC offset. A System logs file that stops at its entry limit
+[says so in its name](../admin-portal/spec.md#logs). A report whose page has the Families
 counted choice is the exception: its CSV opens with the file's
 [header block](#file-design), then a blank row, then the table. Cells beginning with
 formula-significant characters are neutralized, except canonical money

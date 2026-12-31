@@ -1345,10 +1345,11 @@ of a recorded date requests a blank date through the normal Admin-reviewed
 change workflow. The control and review summary must explain that it requests
 removal of any recorded birth date, not describe it as merely withholding an
 answer from this campaign, in plain words: the help under the box reads
-"Check this box if you don't know the birth date. The parish office will
-remove any date it has after checking.", and Review shows "Unknown — the
-parish office will remove any date it has after checking" ("any", since a
-listed Member may have no recorded date)
+"Check this box if you don't know the birth date or would rather not give it.
+The parish office will remove any date it has after checking."
+([#4478](https://github.com/epiphany40223/parishkit/issues/4478)), and Review
+shows "Unknown — the parish office will remove any date it has after checking"
+("any", since a listed Member may have no recorded date)
 ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). A
 proposed Member has no recorded date, so its help keeps only the first
 sentence and Review shows a plain "Unknown". It never
