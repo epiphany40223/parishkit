@@ -100,6 +100,27 @@ def test_live_campaign_explains_instead_of_asking_for_a_reload(scheduled):
         assert f'href="{reverse("admin:delivery_control")}"' in line
 
 
+def test_the_email_list_offers_a_test_only_when_one_can_be_sent(scheduled):
+    """Pages and emails follows the same rule (#4451): while delivery runs its
+    test links stay, unavailable, with the reason; paused, they open."""
+    item = scheduled
+    emails = reverse("admin:content_catalog") + "?tab=emails"
+    with web_login():
+        test_path = reverse(
+            "admin:campaign_mail",
+            args=[commands.page(*item.arguments)["test_template"]],
+        )
+        running = item.browser.get(emails).content.decode()
+        assert f'<p class="help" id="email-test-closed">{NOT_OPEN}</p>' in running
+        assert 'aria-describedby="email-test-closed"' in running
+        assert test_path not in running
+        _, token = commands.preview_pause(*item.arguments, reason="Check sender")
+        commands.confirm(*item.arguments, token=token)
+        paused = item.browser.get(emails).content.decode()
+    assert f'<a href="{test_path}">Preview and send test' in paused
+    assert "email-test-closed" not in paused
+
+
 def test_a_pause_says_that_the_planned_mail_waits(scheduled):
     """Home and Production activation give the planned time as waiting (#4146).
 
@@ -212,6 +233,11 @@ def test_every_schedulable_email_previews_in_a_testing_draft(campaign_test, slot
         test_path = reverse("admin:campaign_mail", args=[template["id"]])
         assert f'data-test-url="{test_path}"'.encode() in page.content
         assert b"data-test-note" not in page.content
+        # So does Pages and emails, whose link says Preview when no schedule
+        # sends the email (#4168).
+        listed = browser.get(reverse("admin:content_catalog") + "?tab=emails")
+        assert f'<a href="{test_path}">Preview<'.encode() in listed.content
+        assert b"email-test-closed" not in listed.content
         preview = browser.get(test_path)
         assert preview.status_code == 200, preview.content
         assert preview.context["form"]["preview_token"].value()

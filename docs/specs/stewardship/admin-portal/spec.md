@@ -7433,7 +7433,11 @@ the saved schedules that
 send it, named as on Dates and mail schedules, each with its date and time
 ("No schedule" when none
 does; the confirmation email says "Each Submit, right away"), default or edited text, and its test page (Preview and send
-test, a link). The panel's header has **Add an invitation** or **Add a reminder**. Each
+test, a link). While the campaign admits no test mail, such as while a live
+campaign's mail runs, that link is unavailable and a line above the tables says
+why, by the rule and in the words of the schedule pages' test link
+([#923](https://github.com/epiphany40223/parishkit/issues/923),
+[#4451](https://github.com/epiphany40223/parishkit/issues/4451)). The panel's header has **Add an invitation** or **Add a reminder**. Each
 table is an action table
 ([row actions](../ui-conventions/spec.md#row-actions-and-confirmation),
 [#879](https://github.com/epiphany40223/parishkit/issues/879)): Edit opens

@@ -11,6 +11,8 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from parishkit.stewardship.accounts.campaign_mail import NOT_OPEN
+
 from .content_catalog_components import (
     BARE,
     BULK,
@@ -22,6 +24,7 @@ from .content_catalog_components import (
     OTHER,
     REFUSAL,
     REFUSED,
+    RUNNING,
     SPARE,
     USED,
 )
@@ -105,6 +108,33 @@ def test_email_tables_name_their_senders_and_offer_actions(
     assert page.get_by_role("button", name="Delete selected").count() == 1
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
+    assert not failures
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_no_test_is_offered_while_mail_runs(page, component_origin, axe_source, width):
+    """Each email keeps its test link, unavailable and read with its reason,
+    which stands above the tables; it goes nowhere (#4451)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + RUNNING + EMAILS)
+    failures = watch(page)
+    reason = page.get_by_text(str(NOT_OPEN), exact=True)
+    visible(reason)
+    links = page.get_by_role("link", name=re.compile("^Preview and send test"))
+    assert links.count() == reminders(page).count() == 3
+    for link in links.all():
+        assert link.get_attribute("aria-disabled") == "true"
+        assert link.get_attribute("aria-describedby") == reason.get_attribute("id")
+        assert link.get_attribute("href") is None
+    links.first.focus()
+    page.keyboard.press("Enter")
+    assert page.url.endswith(RUNNING + EMAILS)
+    assert page.evaluate("window.notReloaded === true")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
+    # While a test can be sent, no reason stands there.
+    page.goto(component_origin + CATALOG + EMAILS)
+    assert reason.count() == 0
     assert not failures
 
 
