@@ -426,15 +426,15 @@ INSTRUCTIONS = MappingProxyType(
         IncidentKind.SEND_EMAILS_FAILED: (
             "At least one email of a send (an invitation, a reminder or a report "
             "email) failed before it was sent, and the site no longer tries to send "
-            "it. Open Sent mail: Needs attention lists each one that was prepared. "
-            "Open the email and choose Try again now; if that is greyed, the page says "
-            "why. One that could not be prepared is not listed there: open Background "
-            "work, show the failed tasks, open its task and retry it there. If mail is "
-            "paused, resume it first. If many failed, or one fails again, ask your "
-            "server operator. Once the cause is fixed, you can try many again at once: "
-            "on Sent mail, choose Failed (before it was sent) under Delivery, select "
-            "the emails and choose Try again now. This alert comes again once a day "
-            "while such an email is left."
+            "it. Open Sent mail: Failed (before it was sent) lists each one that was "
+            "prepared. Open the email and choose Try again now; if that is greyed, the "
+            "page says why. One that could not be prepared is not listed there: open "
+            "Background work, show the failed tasks, open its task and retry it there. "
+            "If mail is paused, resume it first. If many failed, or one fails again, "
+            "ask your server operator. Once the cause is fixed, you can try many again "
+            "at once: on Sent mail, choose Failed (before it was sent) under Delivery, "
+            "select the emails and choose Try again now. This alert comes again once a "
+            "day while such an email is left."
         ),
         IncidentKind.BACKUP_KEY_UNUSABLE: (
             "A backup was refused because the site has no usable backup encryption "
@@ -488,11 +488,13 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
         ),
         # It ends after a halt only once Family email is accepted again
         # (#3866), but emails may still wait for another reason, such as a
-        # pause.
+        # pause. "If": an outage alone normally fails no email (#4433). Failed, not
+        # Needs attention, which leaves out a leader email or a notice that failed.
         IncidentKind.MAIL_PROVIDER_UNAVAILABLE: gettext_noop(
             "The mail service answers, but email to Families may still be "
             "stopped. Open System health: its Mail tile says whether it is, "
-            "and what to do."
+            "and what to do. If an email failed meanwhile, it is not sent again by "
+            "itself: Sent mail lists it under Failed."
         ),
         # Never "recovered": it also ends when a newer backup waits for its copy, or
         # copies are turned off (backup_health.offsite_failing).

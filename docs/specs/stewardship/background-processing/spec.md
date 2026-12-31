@@ -4385,9 +4385,9 @@ never runs on another release's schema: every service checks that when it starts
 and after a migration the way back is a
 [database restore](../../../guides/stewardship-deployment-runbook.md#rollback).
 As a second safeguard, `stewardship_ops_render_matches_v1` also takes the texts
-that frozen migrations `0297_alert_words.sql` and `0299_alerts_cure.sql` replaced, for
-the same notice and facts, and `stewardship_security_render_matches_v1` those of a
-security notice before 0299.
+that frozen migrations `0297_alert_words.sql`, `0299_alerts_cure.sql` and
+`0305_resolved_words.sql` replaced, for the same notice and facts, and
+`stewardship_security_render_matches_v1` those of a security notice before 0299.
 Slack messages are not compared.
 
 **The mail alert** (`mail_provider_unavailable`) has one text for every cause
@@ -4400,8 +4400,17 @@ ends only when
 [Family email flows again](#when-the-provider-keeps-refusing-the-emails), but
 emails can still wait for another reason, such as a pause: "The mail service
 answers, but email to Families may still be stopped. Open System health: its
-Mail tile says whether it is, and what to do." An alert that waited
-for its sending during an upgrade goes out with the new words.
+Mail tile says whether it is, and what to do. If an email failed meanwhile, it
+is not sent again by itself: Sent mail lists it under Failed." This last
+sentence is there because many stop looking once the alert is over, while a
+Family whose invitation failed gets no reminder either
+([#4433](https://github.com/epiphany40223/parishkit/issues/4433)). It says "if"
+because an outage alone normally fails no email, and names Failed, not Needs
+attention, because that choice leaves out a leader email or a notice that failed.
+A corrected text sends the Families still owed it a new email; the old one stays
+under Failed. An email that is Not sure it arrived is left out, since the "review
+needed" count on every Admin page already asks for it. An alert that waited for
+its sending during an upgrade goes out with the new words.
 
 Times in operational alerts (first and latest observation, in email and
 Slack) and in security alerts ("When") follow the
@@ -4645,8 +4654,9 @@ where mail is prepared or sent, and neither needs a log entry.
   - It ends at once when the campaign goes live or back to Testing, so that a
     failure of the new mode has an alert of its own.
   - It links Sent mail's emails that failed before they were sent, which offer
-    Try again now; its words name Needs attention, which lists them too. The
-    System health row links the same list, where [many are tried again at
+    Try again now, and its words name that same Delivery choice, Failed (before
+    it was sent) ([#4433](https://github.com/epiphany40223/parishkit/issues/4433)).
+    The System health row links the same list, where [many are tried again at
     once](../admin-portal/spec.md#sent-mail-bulk-actions). Its words, and the
     System health row, also name Background work: an email that was never made
     is not on Sent mail, and its failed task has the Retry.

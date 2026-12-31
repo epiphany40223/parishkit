@@ -947,6 +947,9 @@ FROZEN = {
     "0304_leave_role_index.sql": (
         "14d18e8d06057119bdd6e378326817dab7891315a338407068fa338fb4704d81"
     ),
+    "0305_resolved_words.sql": (
+        "7584a3cee70dbfb759e685afca385ecf95de86a6036da1801a29541a0746296a"
+    ),
 }
 
 

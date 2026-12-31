@@ -78,11 +78,12 @@ KINDS = (
 
 @pytest.fixture
 def before_upgrade():
-    """The four functions as the release before has them; the step upgrades."""
+    """The four functions as the release before has them; the step upgrades, and goes
+    on to today's words, which Python has."""
     newest = [definition_before("9999", name) for name in NAMES]
     execute(*(definition_before("0299", name) for name in NAMES))
     try:
-        yield lambda: execute(FROZEN)
+        yield lambda: execute(FROZEN, *newest)
     finally:
         execute(*newest)
 
@@ -218,6 +219,11 @@ def test_the_outbox_takes_three_releases_words_and_no_others(
     phases = {(kind, phase) for kind in KINDS for phase in ("opened", "repeated")}
     phases |= {(kind, "resolved") for kind in KINDS}
     phases -= {(IncidentKind.WEB_UNHEALTHY, "resolved")}
+    # Changed since, by 0305 (#4433).
+    phases |= {(IncidentKind.MAIL_PROVIDER_UNAVAILABLE, "resolved")}
+    phases |= {
+        (IncidentKind.SEND_EMAILS_FAILED, phase) for phase in ("opened", "repeated")
+    }
     storage = {phase for kind, phase in changed if kind == "storage_integrity"}
     assert changed == phases | {
         (IncidentKind.STORAGE_INTEGRITY, phase) for phase in storage

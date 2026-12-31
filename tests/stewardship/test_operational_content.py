@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from parishkit.stewardship.campaigns.domain import SystemMode
+from parishkit.stewardship.jobs.delivery_metadata import STATE_LABELS
 from parishkit.stewardship.jobs.operational_content import (
     INSTRUCTIONS,
     RESOLVED_INSTRUCTIONS,
@@ -197,3 +198,9 @@ def test_the_mail_alert_is_true_of_every_cause_and_leads_to_system_health(alert)
         said = body.text.split("\n\n")[1]
         assert f"email to Families {may}." in said.replace("Email", "email")
         assert "Open System health: its Mail tile says" in said
+        # "If": an outage alone normally fails no email. Only the end says it (#4433).
+        failed = (
+            "If an email failed meanwhile, it is not sent again by itself: Sent mail "
+            f"lists it under {STATE_LABELS['permanent_failure']}."
+        )
+        assert (failed in said) is (phase is AlertPhase.RESOLVED)

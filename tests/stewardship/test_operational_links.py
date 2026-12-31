@@ -135,6 +135,10 @@ def test_mail_that_waits_for_a_person_links_where_a_person_acts():
         assert (path, found) == (reverse(f"admin:{page}"), query)
         assert REGISTRY[kind.value][0] == "mail"
     assert query == f"state={STUCK}" and STUCK in STATE_LABELS
+    # The words name the choice that the link opens (#4433).
+    words = said(mail(), kind, AlertPhase.OPENED)
+    assert f"Open Sent mail: {STATE_LABELS[STUCK]} lists each one" in words
+    assert "Needs attention" not in words
 
 
 def test_only_the_failed_send_alert_names_trying_many_again_at_once():

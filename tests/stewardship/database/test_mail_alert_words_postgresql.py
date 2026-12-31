@@ -110,11 +110,13 @@ def test_sql_and_python_say_the_same_when_it_opens_and_ends(routing):  # noqa: F
 
 @pytest.fixture
 def before_upgrade():
-    """The function as the release before has it, and the step that upgrades."""
+    """The function as the release before has it, and the step that upgrades, and
+    goes on to today's words, which Python has."""
 
     def upgrade():
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(MIGRATION)
+            cursor.execute(definition_before("9999", NAME))
 
     with connection.cursor() as cursor:
         cursor.execute(EARLIER)
