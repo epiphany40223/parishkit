@@ -13,15 +13,23 @@ ADDRESSES = ["first@example.org", "second@example.org"]
 
 
 def recipients(
-    monkeypatch, rows, outcomes, state="delivered", follow_ups=(), reason="attempts"
+    monkeypatch,
+    rows,
+    outcomes,
+    state="delivered",
+    follow_ups=(),
+    reason="attempts",
+    closed=False,
 ):
     """``email_recipients`` over fixed recipient, outcome and follow-up rows
     (None = refused), for an email now in ``state``. The follow-up read
     (#806 slice 2) is made only when an address was refused for now;
-    ``reason`` is why that follow-up ended, if it did."""
+    ``reason`` is why that follow-up ended, if it did, and ``closed`` whether
+    it only waits for the campaign's close to end it."""
     answers = iter([rows, outcomes, list(follow_ups)])
     monkeypatch.setattr(delivery_reads, "_definer_rows", lambda *args: next(answers))
     monkeypatch.setattr(delivery_reads, "follow_up_reason", lambda message: reason)
+    monkeypatch.setattr(delivery_reads, "closed_follow_up", lambda message: closed)
     return delivery_reads.email_recipients("message", "actor", state)
 
 
@@ -190,6 +198,7 @@ def test_a_follow_up_replaces_refused_for_now(
         ("family_responded", "the Family has answered"),
         ("workgroup_excluded", "the Family is in the No-reminders WorkGroup"),
         ("send_stopped", "the send was stopped"),
+        ("campaign_closed", "the campaign has closed"),
     ],
 )
 def test_a_follow_up_that_became_moot_says_why(monkeypatch, reason, why):
@@ -208,6 +217,26 @@ def test_a_follow_up_that_became_moot_says_why(monkeypatch, reason, why):
     ]
     assert result["reached"] == (1, 2)
     assert result["outcomes"][ADDRESSES[1]] == "refused_for_now"
+
+
+def test_the_close_changes_only_the_label_of_an_address_still_tried(monkeypatch):
+    """(#4439) The outcome, which ``delivery_reach`` reads, stays "retrying"."""
+    result = recipients(
+        monkeypatch,
+        listed(ADDRESSES, ADDRESSES),
+        [(ADDRESSES[0], "delivered"), (ADDRESSES[1], "refused_for_now")],
+        follow_ups=[(1, "retrying")],
+        closed=True,
+    )
+    assert labels(result["intended_rows"]) == [
+        (ADDRESSES[0], "delivered"),
+        (
+            ADDRESSES[1],
+            "refused for now; not tried again because the campaign has closed",
+        ),
+    ]
+    assert result["outcomes"][ADDRESSES[1]] == "retrying"
+    assert result["retrying"] and not result["refused_for_now"]
 
 
 def test_only_the_address_given_up_says_why(monkeypatch):

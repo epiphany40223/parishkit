@@ -6,7 +6,10 @@ closed: it cancels the email when it next looks at it
 that the mail service refused for now, that is the time of its next try, up to
 12 hours later. Until then the email still reads ``retry_wait``, though nobody
 will send it. So the pages that count the emails still to send, or name the
-next try, leave it out through this module.
+next try, leave it out through this module. The same goes for the later tries of
+a delivered email at a second address (``address_retry``), which the close ends
+too: the words on them of Mail queue and of the email's own page follow the
+same rule (#4439).
 
 Only the pages read this rule. The close itself doesn't touch the email: the
 database binds a task's due time to its retry, and the close must neither wait
@@ -39,6 +42,11 @@ def closed_unsent():
     It reads the campaign only for the few waiting invitations and reminders.
     It is never NULL, so it can be negated.
     """
+    return Q(state__in=WAITING_STATES, purpose__in=ENDING_PURPOSES) & campaign_closed()
+
+
+def campaign_closed():
+    """``CLOSED_SQL`` as a filter on outbox messages: their campaign has closed."""
     from parishkit.stewardship.campaigns.models import Campaign
 
     now = Func(
@@ -47,4 +55,4 @@ def closed_unsent():
     closed = Campaign.objects.filter(pk=OuterRef("campaign_id")).filter(
         Q(state__in=CLOSED_STATES) | Q(active_configuration__ends_at__lte=now)
     )
-    return Q(state__in=WAITING_STATES, purpose__in=ENDING_PURPOSES) & Q(Exists(closed))
+    return Q(Exists(closed))

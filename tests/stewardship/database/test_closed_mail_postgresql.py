@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship import system_health
+from parishkit.stewardship import mail_halt_clear, system_health
 from parishkit.stewardship.accounts.delivery_control_commands import (
     read_inventory,
     shown_inventory,
@@ -50,6 +50,7 @@ from .test_family_mail_prepare_ahead_postgresql import add_reminder, invite
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_family_send_stop_postgresql import production
 from .test_finish_campaign_postgresql import rows
+from .test_mail_halt_clear_page_postgresql import halted, post, region
 from .test_mail_waits_postgresql import dispatched, waits, write
 from .test_outbox_boundaries_postgresql import control
 from .test_receipt_dispatch_postgresql import begin, receipt
@@ -201,6 +202,28 @@ def test_no_page_promises_another_try_after_the_close(evening, kind):
     assert before.not_needed >= 1 and not before.stoppable
 
 
+def test_a_halt_at_the_close_counts_no_email_that_is_only_cancelled(evening):
+    """Clear the halt's preview counts the email while it may still go out, and
+    not from the campaign's end on (#4439)."""
+    item = evening("reminder")
+    halted()
+    end = ends_at(item.harness)
+
+    def preview():
+        """The preview's words on the waiting emails."""
+        answer = post(item.browser, action="clear_preview")
+        assert answer.status_code == 200
+        return region(answer.content.decode())
+
+    with campaign_clock(end - MINUTE):
+        assert "1 email is waiting to be sent." in preview()
+    with campaign_clock(end):
+        assert "0 emails are waiting to be sent." in preview()
+    close_campaign(item.harness.campaign, uuid4())
+    with campaign_clock(end + 6 * MINUTE):
+        assert "0 emails are waiting to be sent." in preview()
+
+
 def test_a_later_end_keeps_the_next_try(evening):
     """The end is moved later just before the close: the email is tried again,
     and the pages say when."""
@@ -266,6 +289,7 @@ def test_a_confirmation_still_goes_out_after_the_close(live_response_service, go
     with campaign_clock(end + MINUTE):
         assert waits(message)["reason"] == Hold.NOT_DUE
         assert read_queue("production").column("retry_wait") == 1
+        assert mail_halt_clear._waiting() == 1
         shown = email_page(browser, message)
         assert "Next attempt:" in shown and "campaign has closed" not in shown
         found = rows(page(browser, "/admin/campaign/finish/").encode())

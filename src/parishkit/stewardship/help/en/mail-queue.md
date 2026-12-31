@@ -90,7 +90,8 @@ stays stopped.
 
 An address the mail service [refused for now](help:sent-mail#one) isn't tried
 again after a stop. If such tries are all that is left of a send, the panel says
-so, and you can stop them too. The stop counts them.
+so, and you can stop them too. The stop counts them. Once the campaign has
+closed, no address is tried again, and the panel says that instead.
 
 You can also stop a send that is over but has emails that failed before they
 were prepared or sent. If many couldn't be prepared, that is quicker than

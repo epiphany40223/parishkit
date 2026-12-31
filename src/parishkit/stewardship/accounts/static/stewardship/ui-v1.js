@@ -2015,9 +2015,10 @@
     .filter(Boolean).map((line) => (/[.!?:]$/.test(line) ? line : `${line}.`)).join(" ");
   // A notice the page shows once, because of a mark in its address: whose
   // session this still is (admin-notices.html, #4024), or that mail was paused
-  // or resumed (delivery-control.html, #4422). Its words are said here, and the
-  // mark leaves the address before any code below reads it, so that no reload,
-  // copied address or way back shows the notice again.
+  // or resumed, or held messages resolved (delivery-control.html, #4422). Its
+  // words are said here, and the mark leaves the address before any code below
+  // reads it, so that no reload, copied address or way back shows the notice
+  // again.
   const sayOnce = document.querySelector("[data-say-once]");
   if (sayOnce) {
     history.replaceState(history.state, "", window.location.pathname + window.location.hash);

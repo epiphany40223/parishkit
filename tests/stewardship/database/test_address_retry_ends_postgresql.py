@@ -16,6 +16,7 @@ still ends them (#4139).
 
 from dataclasses import replace
 from datetime import timedelta
+from html import unescape
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -36,7 +37,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from ..content_factory import content
 from . import response_builders
 from .auth_builders import auth_service, google, signed_in  # noqa: F401
-from .campaign_builders import campaign_clock, change
+from .campaign_builders import campaign_clock, change, close_campaign
 from .response_builders import response_source
 from .task_logins import task_login
 from .test_address_retry_postgresql import (
@@ -48,6 +49,7 @@ from .test_address_retry_postgresql import (
     replica,
     run_follow_up,
 )
+from .test_family_closing_postgresql import ends_at
 from .test_family_mail_bulk_postgresql import (  # noqa: F401
     families,
     plan,
@@ -85,6 +87,7 @@ WORDS = {
     "family_responded": TRIED_NO_MORE + "the Family has answered",
     "workgroup_excluded": TRIED_NO_MORE + "the Family is in the No-reminders WorkGroup",
     "send_stopped": TRIED_NO_MORE + "the send was stopped",
+    "campaign_closed": TRIED_NO_MORE + "the campaign has closed",
 }
 
 
@@ -418,6 +421,63 @@ def test_the_last_tries_alone_can_be_stopped(reminded, monkeypatch, then):
     assert TRYING not in page
     assert mail_queue(reminded, action="stop_preview")[0] == 409
     followed_up(reminded, monkeypatch, "send_stopped")
+
+
+def test_the_close_ends_the_last_tries_and_the_panel_says_so(reminded, monkeypatch):
+    """Up to the campaign's end the second address is still tried. From then on the
+    panel says that it isn't (#4439), as its next turn shows. What a stop may end
+    doesn't change."""
+    ended = (
+        "1 email isn't tried again at the address that refused it for now, "
+        "because the campaign has closed."
+    )
+
+    def panel():
+        """The Mail queue's words, with the stop still offered."""
+        status, page, _ = mail_queue(reminded)
+        assert status == 200 and OFFER in page
+        return unescape(page)
+
+    def stop_preview():
+        """The words of Stop this send's preview."""
+        status, page, _ = mail_queue(reminded, action="stop_preview")
+        assert status == 200
+        return unescape(page)
+
+    def second():
+        """What the email's own page says after its second address."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page = reminded.browser.get(
+                f"/admin/mail/sent/{reminded.retry.message_id}/"
+            )
+        html = " ".join(page.content.decode().split())
+        return html.split(f"{ADDRESSES[1]} (", 1)[1].split(")", 1)[0]
+
+    end = ends_at(reminded.harness)
+    with campaign_clock(end - timedelta(minutes=1)):
+        page = panel()
+        assert f"1 email {TRYING}" in page and ended not in page
+        assert COUNTED in stop_preview()
+        assert second() == "refused for now, trying again"
+    with campaign_clock(end):
+        page = panel()
+        assert ended in page
+        assert TRYING not in page and "To end that" not in page
+        page = stop_preview()
+        assert (
+            "Not tried again at an address that refused it for now, because the "
+            "campaign has closed: 1 email." in page
+        )
+        assert "Still being tried" not in page
+        assert second() == WORDS["campaign_closed"]
+    close_campaign(reminded.harness.campaign, uuid4())
+    with campaign_clock(end + timedelta(minutes=6)):
+        page = panel()
+        assert ended in page and TRYING not in page
+        assert "Still being tried" not in stop_preview()
+        assert second() == WORDS["campaign_closed"]
+        followed_up(reminded, monkeypatch, "campaign_closed")
+        assert "data-send-retrying" not in mail_queue(reminded)[1]
 
 
 def test_tries_that_end_by_themselves_leave_nothing_to_stop(reminded, monkeypatch):

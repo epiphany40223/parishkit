@@ -228,7 +228,8 @@ def test_a_withdrawn_preview_at_the_foot_moves_nothing(page, component_origin):
 # The words about mail that the page's live regions hold now.
 SAID = """() => [...document.querySelectorAll('[role=status]')]
   .map((region) => region.textContent.trim())
-  .filter((text) => /^Mail is /.test(text))"""
+  .filter((text) => /^(Mail is|The selected held messages are|No held message is) /
+    .test(text))"""
 
 
 @pytest.mark.parametrize("width", [320, 1366])
@@ -241,12 +242,22 @@ SAID = """() => [...document.querySelectorAll('[role=status]')]
             "?mail=resumed",
             "Mail is resumed. Mail queue shows what is still waiting to go out.",
         ),
+        (
+            "resolve",
+            "?mail=resolved",
+            "The selected held messages are resolved. Mail is still paused.",
+        ),
+        (
+            "resolve-last",
+            "?mail=resolved",
+            "No held message is left, and mail is no longer paused.",
+        ),
     ],
 )
-def test_a_confirmed_pause_or_resume_is_said_once(
+def test_a_confirmed_step_is_said_once(
     page, component_origin, axe_source, width, done, mark, words
 ):
-    """#4422: the page that opens after the confirmation says what was done, a
+    """#4422, #4439: the page that opens after the confirmation says what was done, a
     live region says it once, nothing moves and no focus is taken when the
     script runs, and a reload says nothing."""
     path = f"/delivery-after-{done}"

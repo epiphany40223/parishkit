@@ -22,7 +22,8 @@
   does one whose emails are only still tried at an address that refused them
   for now (#4139), which Stop this send ends: not beside emails that failed
   before they were sent, which a stop would cancel, and below the links, so
-  they don't move when the last try ends.
+  they don't move when the last try ends. Once the campaign has closed the
+  line says that they aren't tried again (retries_ended, #4439).
 {% endcomment %}<section class="panel" id="send-progress" aria-labelledby="send-progress-heading">
 {% if send.active %}<div class="panel-header"><h2 id="send-progress-heading">{% if send.counts.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}</h2></div><div class="panel-body">
 {% if testing %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Testing mode: these emails go only to the Testing recipient." %}</p></div>{% endif %}
@@ -68,7 +69,7 @@
 <p>{% if send.counts.prepare_failed %}{% translate "Every Family email that was prepared is listed, with its state, on" %}{% else %}{% translate "Every Family email and its state is listed on" %}{% endif %} <a href="{% url 'admin:deliveries' %}">{% translate "Sent mail" %}</a>.</p>
 <p><a href="{% url 'admin:family_email_sends' %}">{% translate "See past sends" %}</a>: {% translate "every invitation and reminder, with how each one turned out." %}</p>
 <p>{% translate "This panel checks by itself and shows the next invitation or reminder as soon as it starts." %}</p>
-{% if send.counts.retrying and send.counts.stoppable and not send.counts.unsent %}<p data-send-retrying>{% blocktranslate with number=send.counts.retrying|number count count=send.counts.retrying trimmed %}{{ number }} email is still being tried at an address that refused it for now.{% plural %}{{ number }} emails are still being tried at addresses that refused them for now.{% endblocktranslate %} {% translate "To end that, choose Stop this send." %}</p>{% endif %}
+{% if send.counts.retrying and send.counts.stoppable and not send.counts.unsent %}<p data-send-retrying>{% if send.counts.retries_ended %}{% blocktranslate with number=send.counts.retrying|number count count=send.counts.retrying trimmed %}{{ number }} email isn't tried again at the address that refused it for now, because the campaign has closed.{% plural %}{{ number }} emails aren't tried again at the addresses that refused them for now, because the campaign has closed.{% endblocktranslate %}{% else %}{% blocktranslate with number=send.counts.retrying|number count count=send.counts.retrying trimmed %}{{ number }} email is still being tried at an address that refused it for now.{% plural %}{{ number }} emails are still being tried at addresses that refused them for now.{% endblocktranslate %} {% translate "To end that, choose Stop this send." %}{% endif %}</p>{% endif %}
 <div class="send-state">{% if preparation %}{% include 'stewardship/family-send-preparation.html' %}{% if preparation != "failed" %}<p class="help">{% url 'admin:production_progress' as progress_url %}{% blocktranslate trimmed %}<a href="{{ progress_url }}">Production activation</a> shows progress.{% endblocktranslate %}</p>{% endif %}
 {% elif upcoming %}{% translate "Waiting for the next emails to be scheduled…" as running %}{% include 'stewardship/live-running.html' with message=running %}<p class="help">{% translate "If this lasts, check" %} <a href="{% url 'admin:background' %}">{% translate "Background work" %}</a> {% translate "for a failed task." %}</p>{% endif %}</div>{% endif %}</div>
 {% endif %}</section>

@@ -2927,8 +2927,11 @@ whose outcome is unknown) or `refused_for_now` (the follow-up ended without
 reaching it). It returns no address and no rows when the attempt opened no
 follow-up; the page replaces those positions' outcomes with these. For
 `refused_for_now` it also reads the follow-up's `reason`, to say when the
-Family's answer, the No-reminders WorkGroup or a stopped send ended it
-([#4136](https://github.com/epiphany40223/parishkit/issues/4136)). For
+Family's answer, the No-reminders WorkGroup, a stopped send or the campaign's
+close ended it
+([#4136](https://github.com/epiphany40223/parishkit/issues/4136)); for `retrying`,
+whether its `state` is waiting in a campaign that has closed
+([#4439](https://github.com/epiphany40223/parishkit/issues/4439)). For
 [Stop this send](../admin-portal/spec.md#stop-this-send) it counts those still
 going on by their `state`
 ([#4139](https://github.com/epiphany40223/parishkit/issues/4139)). The web

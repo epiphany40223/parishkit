@@ -72,6 +72,7 @@ from .test_change_waits_postgresql import recorded
 from .test_delivery_control_postgresql import (
     accepted_sender_check,
     assert_busy_page,
+    said,
     sender_check,
 )
 from .test_home_next_steps_postgresql import CLOSED_STEPS, panel, steps
@@ -546,14 +547,16 @@ def test_closed_resolution_releases_only_selected_mail_and_can_cancel_without_he
             )
             assert page.status_code == 200, page.content
             token = page.context["control_token"]
-            assert (
-                post(
-                    item.browser, path, {"action": "confirm", "preview": token}
-                ).status_code
-                == 302
-            )
+            answer = post(item.browser, path, {"action": "confirm", "preview": token})
+            assert answer.status_code == 302
             receipt = commands.confirm(*item.arguments, token=token)
             assert receipt.control_id is None  # Family close work is still held.
+            # The page says once what was done (#4439), and a reload nothing.
+            assert answer["Location"] == f"{path}?mail=resolved"
+            assert said(item.browser.get(answer["Location"])) == (
+                "The selected held messages are resolved. Mail is still paused."
+            )
+            assert said(item.browser.get(path)) is None
         daily.refresh_from_db()
         item.campaign.refresh_from_db()
         assert daily.pause_hold_id is None and item.campaign.delivery_paused
@@ -609,8 +612,13 @@ def test_closed_resolution_releases_only_selected_mail_and_can_cancel_without_he
                 types=["admin_report"],
             )
             assert preview["selection"]["health"] is None
+            answer = post(item.browser, path, {"action": "confirm", "preview": token})
+            assert answer.status_code == 302
             receipt = commands.confirm(*item.arguments, token=token)
             assert receipt.control_id is not None
+            assert said(item.browser.get(answer["Location"])) == (
+                "No held message is left, and mail is no longer paused."
+            )
         item.campaign.refresh_from_db()
         assert not item.campaign.delivery_paused and item.campaign.state == "closed"
         for message in held:

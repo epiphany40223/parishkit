@@ -10249,8 +10249,12 @@ under the heading ([#4422](https://github.com/epiphany40223/parishkit/issues/442
 "Mail is paused.", or "Mail is resumed. Mail queue shows what is still waiting to
 go out.", with a link. It doesn't say that email goes out now: the mail senders
 may be halted, a send stopped, an email's time still to come, or nothing
-waiting. The mark
-travels in the address (`mail=paused`, `mail=resumed`), is said to a screen
+waiting. After a confirmed resolution of held messages it says "The selected
+held messages are resolved. Mail is still paused.", or, once the pause has ended,
+"No held message is left, and mail is no longer paused.", which is true too when
+none was held
+([#4439](https://github.com/epiphany40223/parishkit/issues/4439)). The mark
+travels in the address (`mail=paused`, `mail=resumed`, `mail=resolved`), is said to a screen
 reader and leaves the address as that of the
 [still signed in notice](#login-and-denial-behavior) does, so a reload says
 nothing. The page draws the notice only while mail still is as it says. The
@@ -10757,7 +10761,9 @@ is offered too when all that is left are
 which a stop ends
 ([#4139](https://github.com/epiphany40223/parishkit/issues/4139)): the panel
 then shows the send as the last one, says how many of its emails are still tried
-so, and names the button. An email whose text or time was changed since is still
+so, and names the button. Once the campaign has closed, which ends them at their
+next turn, it says instead that they aren't tried again
+([#4439](https://github.com/epiphany40223/parishkit/issues/4439)). An email whose text or time was changed since is still
 the send shown; the stop then names the schedule's new version, and so stops
 that too. If only its text was corrected, the stopped send still shows what went
 out. Beside emails that failed before they were sent, the panel doesn't name the
@@ -10801,7 +10807,9 @@ will not go out:
   it. The count is not part of the counts that the stop records, since
   the stop itself settles nothing of them. If the last of them ends by itself
   while the preview is open, and nothing else is left, confirming is refused as
-  a send that finished.
+  a send that finished. Once the campaign has closed, the line says instead that
+  they are not tried again
+  ([#4439](https://github.com/epiphany40223/parishkit/issues/4439)).
 
 The preview's caution says that email may keep going out while it is open,
 that confirming stops every email of the send that has not gone out at that
@@ -11651,7 +11659,9 @@ changes nothing about whether or when an email is sent.
   Sent mail says "Won't be sent: the campaign has closed", and its page, headed
   Waiting to be cancelled, says so without a time and without the notice of a
   pause. [System health](#why-sends-are-waiting) says that it waits to be
-  cancelled. The note above the list and
+  cancelled. The note above the list, the preview of
+  [Clear the halt](#clear-a-halted-mail-sender)
+  ([#4439](https://github.com/epiphany40223/parishkit/issues/4439)) and
   [Mail queue](#mail-queue)'s counts leave it out, so
   [Finish the campaign](#finish-the-campaign) doesn't list it as To do, and the
   [Family send panel](#family-send-progress) counts it as Not needed. One that a
@@ -11961,7 +11971,9 @@ from Sent mail's Recipient link; this page is about one email.
    answered", "… because the Family is in the No-reminders WorkGroup" (a
    reminder only) or "… because the send was stopped". The follow-up ends
    when its next try is due, up to 12 hours later, so until then the label
-   stays "refused for now, trying again". When the email reached only some
+   stays "refused for now, trying again". Only the campaign's close shows at
+   once: "… because the campaign has closed"
+   ([#4439](https://github.com/epiphany40223/parishkit/issues/4439)). When the email reached only some
    addresses, the outcome panel says so ("Delivered to 1 of 2 addresses."). The page's Help (the
    Sent mail topic, #3196) explains these labels, that one email goes to
    all addresses at once, and the automatic retry of an address refused
