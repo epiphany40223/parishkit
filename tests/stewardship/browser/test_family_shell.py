@@ -247,8 +247,13 @@ def test_a_pasted_code_with_blanks_goes_through(page, component_origin):
         (LONG_DASH, "ABCD-EFGH"),
         ("\u00a0ABCD\u00a0EFGH\u200b", " ABCD EFGH "),
         ("ABCD\u2014EF\u00adGH\ufeff", "ABCD-EF-GH "),
+        # As a letter may print it (#4474).
+        ("ABCDEFGH.", "ABCDEFGH "),
+        ('"ABCDEFGH",;:\'', " ABCDEFGH     "),
+        ("\u201cABCDEFGH.\u201d", " ABCDEFGH  "),
+        ("\u2018ABCDEFGH\u2019", " ABCDEFGH "),
     ],
-    ids=["dash", "blanks", "mixed"],
+    ids=["dash", "blanks", "mixed", "period", "straight", "curly", "single"],
 )
 def test_a_pasted_code_that_only_looks_plain_goes_through(
     page, component_origin, pasted, sent
@@ -291,6 +296,29 @@ def test_tidying_a_code_never_moves_the_caret(page, component_origin):
     page.keyboard.insert_text("f")
     assert page.evaluate("window.written") == 1
     assert field.input_value() == "abcde-fgh"
+
+
+def test_a_code_typed_with_its_period_and_quotes_goes_through(page, component_origin):
+    """#4474: the signs a letter prints around the code become blanks as they
+    are typed, one for one, so the caret stays where the person types; a letter
+    too few is still refused."""
+    codes = posted_codes(page, component_origin)
+    open_page(page, component_origin, "/family-login", 390)
+    field = page.get_by_role("textbox", name="Family code")
+    field.focus()
+    page.keyboard.type('"abcdgh."')
+    assert field.input_value() == " abcdgh  "
+    page.keyboard.press("Enter")
+    assert page.locator("#family-code:invalid").count() == 1
+    assert codes == []
+    # Back to between d and g: a sign there leaves the caret behind it.
+    for _ in range(4):
+        page.keyboard.press("ArrowLeft")
+    page.keyboard.type("e.f")
+    assert field.input_value() == " abcde fgh  "
+    page.keyboard.press("Enter")
+    visible(page.get_by_role("heading", name="Sent"))
+    assert codes == [" abcde fgh  "]
 
 
 @pytest.mark.parametrize("path", ["/family-login", FAMILY_UNFINISHED])
