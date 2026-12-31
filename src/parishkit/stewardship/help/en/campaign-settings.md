@@ -45,8 +45,9 @@ Use the file that last year's site gave you under
 [Finish the campaign](help:finish-the-campaign#starting-file).
 
 1. On **Create the campaign**, choose **Start from last year's file**, choose the
-   file, then **Check this file**. Nothing is used yet. The campaign can't be created
-   until the file is checked or you choose **Start fresh**.
+   file, then **Check this file**. Nothing is used yet. If you already typed something
+   below, the site asks first, because the file's settings take its place. The campaign
+   can't be created until the file is checked or you choose **Start fresh**.
 2. Read what the site says is in it. **Please check** names each text that holds an
    address, a telephone number, a date or a year, with the words found. The site can't
    find everything, such as a month in another language or "2/8", so read every text

@@ -7932,7 +7932,8 @@ no-campaign text instead.
 start?": **Start fresh**, which is chosen, or **Start from last year's file**,
 which checks and keeps
 [last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload)
-([#527](https://github.com/epiphany40223/parishkit/issues/527)). While a file is kept,
+([#527](https://github.com/epiphany40223/parishkit/issues/527)), and asks first if
+something was typed below. While a file is kept,
 a panel naming it stands there instead, and the form below is
 [filled in from it](../campaign-setup-file/spec.md#creating-the-campaign-from-the-file),
 which also says what the review then adds.

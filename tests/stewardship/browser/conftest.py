@@ -2694,6 +2694,7 @@ def component_responses():
         ("system-health-v1.js", "application/javascript"),
         ("refresh-schedule-v1.js", "application/javascript"),
         ("campaign-families-v1.js", "application/javascript"),
+        ("campaign-start-v1.js", "application/javascript"),
         ("calendar-v1.js", "application/javascript"),
         ("session-v1.js", "application/javascript"),
         ("local-sign-in-v1.js", "application/javascript"),
