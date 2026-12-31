@@ -1035,6 +1035,9 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
   :is(.table, .data-table:where(:not(.review-table))) tr > :is(th, td) { min-width: 0; padding: 2px 4px; font-size: 8pt; white-space: normal; }
   :is(.table, .data-table:where(:not(.review-table))) :is(.badge, .status-badge, .btn) { padding-inline: 4px; font-size: inherit; white-space: normal; }
   tbody > tr { break-inside: avoid; }
+  /* Every sheet repeats the headings, but Chromium paints a sort control's box
+     only on the first, so on paper its words are the heading's own (#4464). */
+  th .sort-link { display: contents; }
   :is(.table-scroll, .table-wrap) :is(.cell-clamp, .cell-ellipsis) { display: block; min-width: 0; overflow: visible; }
   .table tbody tr summary { white-space: normal; }
   .tabs { flex-wrap: wrap; }
