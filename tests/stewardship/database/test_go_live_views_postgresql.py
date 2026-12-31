@@ -252,6 +252,9 @@ def test_explicit_origin_check_does_not_mistake_dns_for_complete_readiness(
         review = post(browser, path, {"action": "review"})
         assert review.status_code == 409
         assert b'data-go-live-start-refused="changed"' in review.content
+        # Trying the form makes Testing records, which the check covers (#4455).
+        tried = b"This also happens while somebody tries the Family form."
+        assert tried in review.content
         assert post(browser, path, {"action": "other"}).status_code == 400
         assert (
             post(

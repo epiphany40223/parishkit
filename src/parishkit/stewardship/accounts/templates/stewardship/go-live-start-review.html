@@ -14,7 +14,8 @@
     dialog shows it as drawn: another Administrator's Start already applied, with the way to the step in progress; a stop
     still running or failed; the campaign closed; the public web address
     check, run again at Apply, failed; or something the check covered
-    changed. Go-live the same Administrator already started is no refusal:
+    changed, the Testing records that trying the Family form makes included
+    (#4455). Go-live the same Administrator already started is no refusal:
     go_live_views answers it with the step in progress instead.
 
   Only Go live's Check step, a converted page (#2775), draws it: the caution
@@ -39,4 +40,4 @@
 {% elif start.refused == "stop_failed" %}<p data-go-live-start-refused="stop_failed">{% translate "Stopping go-live did not finish. Close this, then select Retry stopping go-live." %}</p>
 {% elif start.refused == "origin_unverified" %}<p data-go-live-start-refused="origin_unverified">{% translate "The public web address check failed or timed out, so go-live was not started. Close this, wait a minute, then select Check readiness and public web address again. If it fails again, ask your IT person to check the site's URL and its DNS record." %}</p>
 {% elif start.refused == "closed" %}<p data-go-live-start-refused="closed">{% translate "The campaign has ended, so it cannot go live." %}</p>
-{% else %}<p data-go-live-start-refused="changed">{% translate "Something the check covered changed since it ran, so go-live was not started. Close this, then select Check readiness and public web address again." %}</p>{% endif %}</div>{% endif %}
+{% else %}<p data-go-live-start-refused="changed">{% translate "Something the check covered changed since it ran, so go-live was not started. This also happens while somebody tries the Family form. Close this, then select Check readiness and public web address again." %}</p>{% endif %}</div>{% endif %}

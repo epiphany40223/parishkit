@@ -63,6 +63,9 @@ address shows above the buttons. Once everything passes,
 choose **Start go-live**. Its dialog lists what will be deleted. An export of
 Testing answers that is still being made is cancelled.
 
+If the dialog says that something changed since the check, check again. That
+also happens while somebody tries the Family form, so ask them to stop first.
+
 Apply ends every Testing sign-in and starts deleting the Testing data, which
 can't be restored, even if you stop. Family codes and links keep working, so a
 code or link in a Testing email then opens that Family's real form.

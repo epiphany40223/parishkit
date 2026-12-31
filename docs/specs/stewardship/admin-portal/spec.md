@@ -9348,6 +9348,10 @@ outcome.
      button again, in a dialog after closing it, and to ask the IT person only if
      it fails again
      ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+     When something the check covered changed since, the refusal adds that
+     this also happens while somebody tries the Family form, since that makes
+     Testing records
+     ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
      Every problem still blocks except one: a full
      refresh that is merely older than `source_stale_seconds`
      (`full_refresh_stale`), which Start waives because it queues the
