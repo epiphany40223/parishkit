@@ -138,6 +138,7 @@ from .pledge_review import (
     PledgeDecisions,
     changed_after_mark,
     changed_since_confirmed,
+    confirmed_pledges,
     holds_mark,
     in_force_shares,
     placement,
@@ -331,8 +332,10 @@ def _changed_since_confirmed(campaign, items):
     It is information beside a finished row, so a read that the database refuses is
     logged and doesn't keep whoever reviews from the list. One that is too slow
     does: the page's own time limit ends its whole transaction. Finish the campaign
-    says Could not check.
+    says Could not check. Without a Confirmed pledge not even a savepoint is made.
     """
+    if not confirmed_pledges(items):
+        return {}
     try:
         with transaction.atomic():
             return changed_since_confirmed(campaign, items)
