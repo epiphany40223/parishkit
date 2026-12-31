@@ -1961,6 +1961,10 @@ def test_the_help_says_when_to_post_a_letter_and_what_it_must_say(every):
         "Only while going live is under way are downloads locked",
         "Include mailing columns",
         "A surname alone as the Addressee",
+        # An address counts as usable without a ZIP, and the Addressee has no
+        # suffix (#4474).
+        "An empty ZIP",
+        "Two rows with the same Addressee and address",
         "An address abroad",
     )
     places = [postal.index(step) for step in steps]
@@ -1971,6 +1975,7 @@ def test_the_help_says_when_to_post_a_letter_and_what_it_must_say(every):
         "this portal's address without /admin/ and what follows it",
         "first and last day",
         "phone number",
+        "a code has no numbers and never the letters I, L or O",
         "this site doesn't record who got a letter",
         # Printed early, the list can be old by the time they are posted.
         "take out the Families that are no longer in it",
