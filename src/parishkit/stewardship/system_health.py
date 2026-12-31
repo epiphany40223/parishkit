@@ -598,7 +598,7 @@ class MailSummary:
 
     ``kind`` is one of ``MAIL_SUMMARIES``; ``at`` is the time it states
     (since when mail is paused, until when a limit holds), and ``count`` the
-    emails waiting to retry.
+    emails waiting to retry, or only to be cancelled.
     """
 
     kind: str
@@ -618,6 +618,7 @@ MAIL_SUMMARIES = (
     "preparation_failed",
     "planning_held",
     "retry",
+    "cancel",
     "sending",
     "idle",
 )
@@ -1255,6 +1256,16 @@ class SystemHealth:
         return tuple(line for line in self.processes if line.sender)
 
     @property
+    def only_cancelling(self):
+        """Whether every email counted as waiting to retry is only cancelled,
+        because the campaign has closed (#4426).
+
+        Every such email has a due time, and ``_retries`` leaves out only
+        the times of those the close ended, so no time means just this.
+        """
+        return self.retry_waiting > 0 and self.next_retry_at is None
+
+    @property
     def waiting(self):
         """Whether anything is holding Family email back right now."""
         return bool(
@@ -1347,7 +1358,8 @@ class SystemHealth:
         if self.planning_held:
             return MailSummary("planning_held")
         if self.retry_waiting:
-            return MailSummary("retry", count=self.retry_waiting)
+            kind = "cancel" if self.only_cancelling else "retry"
+            return MailSummary(kind, count=self.retry_waiting)
         return MailSummary("sending" if self.send_active else "idle")
 
     @property
@@ -2200,10 +2212,12 @@ def _retries(mode):
     never shown against a list of the other mode's emails (#1576). Both read
     Sent mail's own filter (``matching``) for Family email waiting to retry,
     which the links open (``state=retry_wait&purpose=family``), so a count
-    is exactly the rows its link lists (#1632). One grouped query.
+    is exactly the rows its link lists (#1632). An email that the close only
+    left to cancel has no next retry (``closed_mail``, #4426). One grouped query.
     """
     from django.db.models import Count, Min
 
+    from .jobs.closed_mail import closed_unsent
     from .jobs.delivery_metadata import matching, mode_split
 
     # Sent mail's Family group is FAMILY_PURPOSES (test_system_health pins it).
@@ -2212,7 +2226,7 @@ def _retries(mode):
         for row in matching(state="retry_wait", purpose="family")
         .order_by()
         .values_list("mode")
-        .annotate(Count("id"), Min("not_before"))
+        .annotate(count=Count("id"), due=Min("not_before", filter=~closed_unsent()))
     }
     split = mode_split({key: value[0] for key, value in found.items()}, mode)
     return split["count"], split["other"], found.get(mode, (0, None))[1]

@@ -10373,7 +10373,9 @@ Delivered, Failed, Not sent (cancelled) and Not sure it arrived
 itself, so it is not queued work; the status bar, Home and the Family send
 panel keep its counts and link Sent mail. An
 [email that failed before it was sent](#emails-that-failed-before-they-were-sent)
-is Failed, so it is not queued either. The page counts the system's
+is Failed, so it is not queued either. Nor is an invitation or reminder that
+[only waits to be cancelled after the close](#what-a-waiting-email-waits-for),
+unless a pause holds it. The page counts the system's
 operating mode, the one Sent mail opens in: Testing until Production is
 activated, then Production.
 
@@ -10642,7 +10644,9 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Not needed** (shown when non-zero): skipped, coalesced or cancelled for
   any other reason, such as the Family having responded, a later email
   replacing this one, a later reminder having reached the Family first
-  (`later_reminder`), or the campaign closing.
+  (`later_reminder`), or the campaign closing. From the campaign's end on, an
+  email that still waits counts here at once, before it is
+  [cancelled](#what-a-waiting-email-waits-for).
 
 The total is sent, failed, uncertain and remaining; the other
 categories are shown beside it, not in it. The scheduler plans Families a
@@ -11633,7 +11637,29 @@ changes nothing about whether or when an email is sent.
 | The Families are being brought up to date with ParishSoft | Refresh from ParishSoft | No |
 | Another email to the Family is being handed to the mail service | none | No |
 | A report email: a change that takes its recipient off the report is not applied yet | none | Only if the change is stuck; the page says whom to ask after 20 minutes |
+| An invitation or reminder: the campaign has closed, so it is only cancelled | none | No |
 
+- **After the close.** Dispatch
+  [cancels an invitation or reminder](../background-processing/spec.md#family-invitations-and-reminders)
+  that is still unsent when the campaign closes, but looks at one that the mail
+  service refused for now only when its next try is due, up to 12 hours later.
+  From the campaign's end until then the pages don't promise another try
+  ([#4426](https://github.com/epiphany40223/parishkit/issues/4426)), with one
+  rare exception: the page of an email that was being handed over when an
+  Administrator stopped its send, and was then refused for now, still names the
+  next attempt. Its row on
+  Sent mail says "Won't be sent: the campaign has closed", and its page, headed
+  Waiting to be cancelled, says so without a time and without the notice of a
+  pause. [System health](#why-sends-are-waiting) says that it waits to be
+  cancelled. The note above the list and
+  [Mail queue](#mail-queue)'s counts leave it out, so
+  [Finish the campaign](#finish-the-campaign) doesn't list it as To do, and the
+  [Family send panel](#family-send-progress) counts it as Not needed. One that a
+  pause holds stays in Mail queue's Paused count, as Pause and resume mail
+  counts it, until it is cancelled. The rule is `jobs/closed_mail.py`. It reads
+  the campaign's end in force, so a later end brings the next try back. It
+  never covers a confirmation or a report email, which still go out after the
+  close.
 - **Tone.** A wait that lasts until a person acts is a warning, with its icon
   and the word Warning
   ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Every other is
@@ -16516,6 +16542,10 @@ reason ends (if known), and a link to act on it:
   also has some, a separate **Waiting to retry in Testing** (or in
   Production) line counts them and links Sent mail in that mode; the two
   counts are never added together ([#1576](https://github.com/epiphany40223/parishkit/issues/1576)).
+  When all of the operating mode's emails only
+  [wait to be cancelled after the close](#what-a-waiting-email-waits-for), the
+  line keeps its count and link but reads **Waiting to be cancelled:** "3 Family
+  emails won't be sent, because the campaign has closed", with no time.
 
 When nothing is waiting, the panel says "Nothing is holding Family email
 back". During a send it links the Mail queue, which counts the
@@ -16542,7 +16572,8 @@ Administrator's pause holds everything else back
 4. "Family links are not made yet";
 5. "Preparing mail failed";
 6. "Planning is held";
-7. "3 emails waiting to retry";
+7. "3 emails waiting to retry", or "3 emails waiting to be cancelled" when the
+   campaign's close left them only to be cancelled;
 8. "Sending", during a Family email send;
 9. "Nothing due".
 

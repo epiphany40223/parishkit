@@ -22,7 +22,9 @@ line under them says when the other mode also has emails waiting.
 - **Paused**: held while [mail is paused](page:delivery_control).
 
 An email marked Not sure it arrived or Failed isn't waiting: it is never
-tried again by itself.
+tried again by itself. Nor is an invitation or reminder that wasn't sent before
+the campaign closed: it won't go out, and only counts here while a pause holds
+it.
 
 A note says when Family email is held up. A sending limit or a pause after a
 mail outage ends by itself, but somebody should look into an outage that lasts

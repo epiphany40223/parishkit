@@ -66,6 +66,9 @@ its own limit, sending waits until the time shown. After a mail outage,
 sending pauses for a while, then tries again by itself. An email a mail server
 refused for now is tried again by itself at the time shown.
 
+An invitation or reminder still waiting when the campaign closes won't be sent:
+it is cancelled by itself, and the tile says so.
+
 A pause after a mail outage is a Warning. A halted or stopped mail sender, an
 open alert "Email sending failed", preparation that failed at go-live, or a
 refused address that could not be set aside is an Error.

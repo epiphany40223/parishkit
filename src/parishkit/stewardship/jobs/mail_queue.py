@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from django.db.models import Count, Q
 
+from .closed_mail import closed_unsent
 from .delivery_metadata import LISTED_PURPOSES
 from .delivery_states import DeliveryState
 from .outbox_models import OutboxMessage
@@ -113,12 +114,15 @@ def queued_rows():
     unsettled messages without reading the settled rest. A stuck message
     (``stuck_mail``, #3734) is not queued: it is Failed, and nothing sends it
     until an Administrator tries it again. Telling them apart is one index
-    probe per waiting message.
+    probe per waiting message. Nor is an invitation or reminder that waits
+    after the campaign's close (``closed_mail``, #4426): it is only cancelled.
+    One that a pause holds still counts, as Pause and resume mail counts it.
     """
     return (
         OutboxMessage.objects.filter(purpose__in=QUEUE_PURPOSES)
         .filter(state__in=QUEUED_STATES)
         .filter(~stuck())
+        .filter(~closed_unsent() | Q(pause_hold_id__isnull=False))
         .values("mode", "purpose", "state")
         .annotate(
             held=Count("id", filter=Q(pause_hold_id__isnull=False)),
