@@ -9387,7 +9387,11 @@ outcome.
    **Stop go-live**; Back is not offered, because Check cannot be redone
    without stopping.
    - **Running.** No primary: "Nothing to do here; this page updates by
-     itself. You can leave and come back."
+     itself. You can leave and come back." While a background worker isn't
+     running, by System health's own rule (so a restart of a few seconds
+     isn't said), that line says instead that the step may stand still until
+     it runs again, and links System health
+     ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
    - **Cleanup failed** after its automatic retries: its box is Failed with
      the sanitized reason. Background tasks record no failure detail beyond
      their state, so, as Check's Stop failed does, the detail line names the

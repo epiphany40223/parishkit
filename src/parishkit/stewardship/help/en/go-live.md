@@ -102,6 +102,10 @@ accept it there once: this step then goes on by itself, or asks for one more
 refresh. If not, put it right in ParishSoft first, then choose Refresh and check
 again.
 
+If this step says that a background worker isn't running, it may stand still
+until the worker runs again. Open [System health](page:system_health) from there
+and ask your IT person. You don't need to stop go-live.
+
 Scheduled ParishSoft refreshes are held while you go live, until an hour after
 the refresh and deletion finish, and for three hours at most. If the hold
 ends before you confirm, choose Refresh and check again.

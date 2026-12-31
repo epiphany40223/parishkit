@@ -29,6 +29,7 @@ from parishkit.stewardship.help import rendering
 # (the "-fresh" paths below), so the refreshed region differs.
 GO_LIVE = reverse("admin:go_live")
 PREPARE = reverse("admin:go_live_prepare")
+PREPARE_WORKER = "/go-live-prepare-worker"
 PRODUCTION = reverse("admin:production_progress")
 # Go live's Confirm Production step (#1585 slice 4), where Prepare's
 # Continue leads once the links are ready and where its dialog posts.
@@ -616,6 +617,8 @@ def prepare_pages(context, admin):
     states = (
         (PREPARE, prepare_stage("running", "cleanup", done=4210, total=9800)),
         ("/go-live-prepare-refresh", prepare_stage("running", "refresh", 1)),
+        # The same while a background worker isn't running (#4455).
+        (PREPARE_WORKER, prepare_stage("running", "refresh", 1)),
         (
             # The refresh promoted, but the links are still missing (#205).
             "/go-live-prepare-links",
@@ -700,6 +703,7 @@ def prepare_pages(context, admin):
                 prepared=stage.state == "ready",
             ),
             "live_pending": stage.started,
+            "worker_stopped": path == PREPARE_WORKER,
             # Quick, so a test sees an in-place update without waiting long.
             "live_interval": 2000,
             "live_limit": 3 * 60 * 60 * 1000,

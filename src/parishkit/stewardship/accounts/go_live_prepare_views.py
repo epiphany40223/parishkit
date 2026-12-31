@@ -25,6 +25,7 @@ from .admin_editing import principal
 from .authentication import runtime
 from .go_live_views import PROBLEMS
 from .integration_views import ERRORS, _checked
+from .sessions import database_now
 from .setup_views import _closed, error_response
 
 # Every Prepare action, by its form's ``action``, with its other fields.
@@ -74,8 +75,12 @@ def prepare(request, campaign_id):
                     service,
                     HttpResponseRedirect(shown.confirm_url, status=303),
                 )
+            # Read only while the step waits for a worker, and only shown (#4455).
+            stopped = shown.state == "running" and _worker_stopped()
             response = render(
-                request, "stewardship/go-live-prepare.html", _context(shown)
+                request,
+                "stewardship/go-live-prepare.html",
+                _context(shown, worker_stopped=stopped),
             )
             return _checked(request, service, response)
         action = request.POST.get("action")
@@ -113,11 +118,25 @@ def _navigation(request):
     return request.headers.get("Sec-Fetch-Mode") == "navigate"
 
 
-def _context(shown):
-    """The Prepare step's template context."""
+def _worker_stopped():
+    """Whether a worker that deletes the Testing data or refreshes isn't running.
+
+    By System health's own rule (``failing_services``), so the two never
+    disagree: a restart of a few seconds is none.
+    """
+    from parishkit.stewardship.jobs.service_status_models import ServiceStatus
+    from parishkit.stewardship.system_health import failing_services
+
+    rows = list(ServiceStatus.objects.filter(service="worker").values())
+    return "worker" in failing_services(rows, database_now())
+
+
+def _context(shown, *, worker_stopped=False):
+    """The Prepare step's template context (``worker_stopped``: _worker_stopped)."""
     waiting = shown.state in {"failed", "again", "ready", "closed"}
     return {
         "stage": shown,
+        "worker_stopped": worker_stopped,
         "campaign": shown.request.campaign if shown.request else None,
         "wizard": go_live_check.bar(
             go_live_check.bar_state(shown),

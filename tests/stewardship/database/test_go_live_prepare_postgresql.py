@@ -52,7 +52,7 @@ from parishkit.stewardship.source.drop_models import SourceDropAcceptance
 from parishkit.stewardship.source.loading import CountCheck
 from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.system_health import refused_run
+from parishkit.stewardship.system_health import NOT_RUNNING, refused_run
 
 from .activation_builders import activation_window, assert_site_busy
 from .auth_builders import signed_in, unguarded
@@ -72,6 +72,7 @@ from .test_go_live_sequencing_postgresql import (
 from .test_scheduler_link_preparation_postgresql import cleaned_up, discard
 from .test_scheduler_link_preparation_postgresql import prepare as prepare_links
 from .test_setup_views_postgresql import post
+from .test_system_health_postgresql import insert_row
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -209,6 +210,7 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
         forged = {"action": "again", "control": "forged"}
         assert post(browser, PREPARE, forged).status_code == 400
     assert len(attempts(request)) == 1
+    insert_row("worker")
     page, stage = shown(browser)
     assert (stage.state, stage.reason) == ("running", "refresh")
     assert boxes(stage) == ["done", "active", "waiting"]
@@ -250,6 +252,38 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert stage.state == "ready" and stage.prepared.pk == generation
     assert links(generation) == before
     assert not ProductionTokenPreparation.objects.exists()
+
+
+def test_a_step_whose_worker_stopped_links_system_health(prepare_page):
+    """With no worker, "Nothing to do here" would be wrong (#4455). A restart of
+    a few seconds isn't said, as on System health; the state, the boxes and the
+    controls are the same either way."""
+    _, browser, admin, request = prepare_page
+    start(request, admin)
+    stopped = b"A background worker isn't running, so this step may stand still"
+    idle = b"Nothing to do here; this page updates by itself."
+
+    def step():
+        """Whether the step says that a worker stopped, and what it offers."""
+        page, stage = shown(browser)
+        body = page.content.replace(b"&#x27;", b"'")
+        assert (stopped in body) != (idle in body)
+        note = body.split(b"data-go-live-note")[1].split(b"</p>")[0]
+        assert (b'href="/admin/system/health/"' in note) == (stopped in body)
+        assert page.context["live_running"] and stage.state == "running"
+        return stopped in body, boxes(stage), set(stage.controls)
+
+    never, *offered = step()
+    assert never
+    # Its last report is too old, then one of a moment before a restart.
+    insert_row("worker", age=NOT_RUNNING + timedelta(minutes=1))
+    assert step() == (True, *offered)
+    insert_row("worker", age=NOT_RUNNING - timedelta(seconds=30))
+    assert step() == (False, *offered)
+    # The second process, which refreshes, stopped while the first runs.
+    insert_row("worker")
+    insert_row("worker", process="source", age=NOT_RUNNING + timedelta(minutes=1))
+    assert step() == (True, *offered)
 
 
 def test_missing_links_fail_the_box_until_a_refresh_makes_them(
