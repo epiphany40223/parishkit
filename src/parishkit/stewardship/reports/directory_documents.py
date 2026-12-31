@@ -18,7 +18,9 @@ and footer and in the XLSX "Report information" sheet.
   with the heads who have it ("Anna Example and Ben Example: a@x; Cara
   Example: (no email)"), read when the file is rendered (#604): from the
   captured source, or from the current ParishSoft data once that has been
-  compacted, which the report details then say ("Head emails as of").
+  compacted, which the report details then say ("Head emails as of"). In the
+  code list a Family record's own address follows them when no head has a
+  usable one, marked as not used for campaign email (#4473).
 - The postal export is a mail merge for envelope labels and cover letters. It
   holds exactly the filtered Families, like the page: since #951 only active
   Families with no deliverable head email and a usable mailing address
@@ -54,6 +56,7 @@ from .directories import (
     REASONS,
     RESPONSES,
     add_responses,
+    family_emails_text,
     head_emails_text,
     response_columns,
 )
@@ -392,7 +395,7 @@ def directory_document(
                         for row in item["phones"]
                     ),
                 )
-            rows.append(row + (head_emails_text(item["heads"]),))
+            rows.append(row + (family_emails_text(item),))
     source = payload["metadata"]
     metadata = (
         ("Report", title),

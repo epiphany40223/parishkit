@@ -77,6 +77,9 @@ LINK_REASON = "Can't be sent: waiting for the next ParishSoft update."
 LINK_REVIEW = "/family-link-email-review"
 LINK_FULL = "/family-link-email-full"
 LINK_SENT = "/family-link-email-sent"
+# A Family whose only email address stands on its ParishSoft Family record (#4473).
+FAMILY_RECORD_PAGE = "/directory-family-record"
+LONG_EMAIL = "the.whole.example.family.at.home.on.a.long.lane@mail.example.org"
 # Batch 3 of #3196: the page drawn with its Help control.
 HELP_PAGE = "/page-help/family-directory"
 
@@ -186,6 +189,16 @@ def components(context, admin):
         # The Family name links to its timeline (#590) beside the pane.
         "family_id": UUID(int=82),
     }
+    # No head has a usable address, so the Family record's shows (#4473), one
+    # too long for a phone's column and one that isn't valid.
+    family_record = head_emails | {
+        "heads": heads[2:],
+        "head_emails": head_email_groups(heads[2:]),
+        "family_record_emails": [
+            {"value": LONG_EMAIL, "valid": True},
+            {"value": "home at example", "valid": False},
+        ],
+    }
     # The Response filter with its response columns and a data check
     # (#933): a never-opened Family that followed its link, one the current
     # ParishSoft data no longer has, and one it marks inactive.
@@ -244,6 +257,9 @@ def components(context, admin):
         "/directory-head-emails": values
         | code_list
         | {"table": _table([head_emails], 1, "no"), "total": 1},
+        FAMILY_RECORD_PAGE: values
+        | code_list
+        | {"table": _table([family_record], 1, "no"), "total": 1},
         "/directory-gated": values | code_list | {"mutable": False},
         "/family-directory": values | code_list | {"page_path": "/family-directory"},
         # Batch 3 of #3196: the page drawn with its Help control.

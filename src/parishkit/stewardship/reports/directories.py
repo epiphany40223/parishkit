@@ -621,6 +621,14 @@ LEFT JOIN stewardship_snapshot_contact c
 LEFT JOIN stewardship_source_contact p ON p.id=c.payload_id
 """
 INVALID_EMAIL_NOTE = "not a valid address; fix in ParishSoft"
+# The ParishSoft Family record as the owner of a contact value.
+FAMILY_RECORD = _("Family record")
+# Beside a Family record's email address (#4473). Nobody knows whose it is, so
+# the words ask for that first and never suggest copying it blindly.
+FAMILY_RECORD_NOTE = _(
+    "not used for campaign email: add it to a head's record in ParishSoft only if "
+    "it is that head's"
+)
 # A captured head the current ParishSoft data (an export's fallback) no
 # longer has as a Member, so "no email" would be a guess. The shared phrase
 # of ui-conventions (#1216).
@@ -659,7 +667,11 @@ def _head_contacts(source_id, keys, *, current=False):
                 "captured": str(source_id),
                 "current": current,
                 "keys": sorted(keys),
-                "members": sorted(key.removeprefix("member:") for key in keys),
+                "members": sorted(
+                    key.removeprefix("member:")
+                    for key in keys
+                    if key.startswith("member:")
+                ),
             },
         )
         found = cursor.fetchall()
@@ -720,6 +732,13 @@ def head_email_groups(heads):
     ]
 
 
+def email_text(email):
+    """One email's display text, an invalid source address marked as such."""
+    if email["valid"]:
+        return email["value"]
+    return f"{email['value']} ({INVALID_EMAIL_NOTE})"
+
+
 def head_emails_text(heads):
     """One export cell: "Anna and Ben Example: a@x; Cara Example: (no email)"."""
     parts = []
@@ -728,24 +747,58 @@ def head_emails_text(heads):
             value = MISSING_HEAD_NOTE
         elif group["value"] is None:
             value = "(no email)"
-        elif group["valid"]:
-            value = group["value"]
         else:
-            value = f"{group['value']} ({INVALID_EMAIL_NOTE})"
+            value = email_text(group)
         parts.append(f"{group['names']}: {value}")
     return "; ".join(parts)
+
+
+def family_record_emails(row, contact):
+    """The Family record's emails to show for ``row``: none unless they help.
+
+    Campaign mail goes only to the heads' own addresses, so the Family
+    record's is worth a look only when no head has a usable one: valid, and
+    not permanently refused (the row's ``reason``) (#4473). An address that a
+    head's record has too is already listed there, so it is left out.
+    """
+    emails = [email for head in row["heads"] for email in head["emails"]]
+    if row.get("reason") != "provider_refused" and any(
+        email["valid"] for email in emails
+    ):
+        return []
+    held = {email["value"].strip().casefold() for email in emails}
+    return [
+        email
+        for email in (contact or {}).get("emails") or ()
+        if email["value"].strip().casefold() not in held
+    ]
+
+
+def family_emails_text(row):
+    """The code list's cell: the heads' emails, then any Family record's.
+
+    The postal mail merge has ``head_emails_text`` alone (#4473).
+    """
+    parts = [head_emails_text(row["heads"])]
+    if row.get("family_record_emails"):
+        shown = ", ".join(map(email_text, row["family_record_emails"]))
+        parts.append(f"{FAMILY_RECORD}: {shown} ({FAMILY_RECORD_NOTE})")
+    return "; ".join(filter(None, parts))
 
 
 def add_head_emails(source_id, rows, *, current=False):
     """Give each row's heads their emails from the rows' own source snapshot.
 
     The heads are exactly those the SQL selection returned for the Family
-    name, so the two never disagree. One read covers all ``rows`` (none when
-    no row has a head). The emails are not part of the installed selection,
-    which would need a schema change (#604). Each head gains ``emails``, a
-    list of ``{"value": text, "valid": bool}`` (invalid source text is kept so
-    staff can correct it in ParishSoft), and each row gains ``head_emails``,
-    the de-duplicated ``head_email_groups`` the page shows.
+    name, so the two never disagree. One read covers all ``rows`` and their
+    Family records (nothing is read without a row). The emails are not part of
+    the installed selection, which would need a schema change (#604). Each head
+    gains ``emails``, a list of ``{"value": text, "valid": bool}`` (invalid
+    source text is kept so staff can correct it in ParishSoft), and each row
+    gains ``head_emails``,
+    the de-duplicated ``head_email_groups`` the page shows, and
+    ``family_record_emails``, the Family record's when no head has a usable
+    one (#4473).
 
     ``current`` lets an export read the same heads' emails from the current
     ParishSoft data once its captured source is compacted. Returns that
@@ -757,7 +810,8 @@ def add_head_emails(source_id, rows, *, current=False):
     """
     contacts, chosen = _head_contacts(
         source_id,
-        {f"member:{head['duid']}" for row in rows for head in row["heads"]},
+        {f"member:{head['duid']}" for row in rows for head in row["heads"]}
+        | {f"family:{row['family_duid']}" for row in rows},
         current=current,
     )
     fallback = chosen is not None and str(chosen[0]) != str(source_id)
@@ -767,6 +821,9 @@ def add_head_emails(source_id, rows, *, current=False):
             head["emails"] = contact["emails"] if contact else []
             head["missing"] = fallback and str(head["duid"]) not in chosen[2]
         row["head_emails"] = head_email_groups(row["heads"])
+        row["family_record_emails"] = family_record_emails(
+            row, contacts.get(f"family:{row['family_duid']}")
+        )
     return chosen[1] if fallback else None
 
 

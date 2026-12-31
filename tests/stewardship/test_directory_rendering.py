@@ -598,6 +598,35 @@ def test_pdf_table_rows_fit_the_page_with_phones_and_emails():
     assert report.rows[0][6].count("\n") == 0
 
 
+def test_a_family_records_address_is_in_the_code_list_only():
+    """All three files have it in the emails cell; the mail merge never (#4473)."""
+    head = {"name": "Ann Lee", "first": "Ann", "last": "Lee", "emails": []}
+    row = item(
+        heads=[head],
+        family_record_emails=[{"value": "home@example.org", "valid": True}],
+    )
+    expected = (
+        "Ann Lee: (no email); Family record: home@example.org (not used for "
+        "campaign email: add it to a head's record in ParishSoft only if it is "
+        "that head's)"
+    )
+    report = document([row])
+    assert report.headings[-1] == EMAIL_HEADING
+    assert csv_rows(report)[1][-1] == expected
+    output = io.BytesIO()
+    render_directory(report, output, format="xlsx")
+    book = load_workbook(output)
+    assert list(book["Families"].values)[1][-1] == expected
+    book.close()
+    # The PDF's cell starts a line for it, and every line fits its column.
+    [cells] = table_rows(report)
+    assert cells[-1] == expected.replace("; ", ";\n")
+    assert render_directory(report, io.BytesIO(), format="pdf")
+    postal = document([row], postal=True)
+    assert postal.rows[0][-1] == "Ann Lee: (no email)"
+    assert "home@example.org" not in str(csv_rows(postal))
+
+
 def test_current_head_emails_are_dated_in_the_report_details():
     """Emails read from newer data than the capture say how current they are.
 

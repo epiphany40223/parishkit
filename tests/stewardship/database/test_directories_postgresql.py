@@ -1060,9 +1060,9 @@ def test_contact_details_show_head_emails_in_one_batched_read(
     """Heads' emails come from the page's source in one read, heads only (#604).
 
     Heads sharing an address are listed together once; a head without an
-    email reads "No email on file"; a non-head Member's and the Family
-    record's own email are never shown. The page's query count does not grow
-    with its rows: one contact read covers every shown head.
+    email reads "No email on file"; a non-head Member's email is never shown,
+    and the Family record's only without a usable head's (#4473). The page's
+    query count does not grow with its rows: one contact read covers them all.
     """
     from django.test.utils import CaptureQueriesContext
 
@@ -1096,6 +1096,7 @@ def test_contact_details_show_head_emails_in_one_batched_read(
         data.families[duid] = data.families[1] | {
             "familyDUID": duid,
             "familyID": duid + 100,
+            "eMailAddress": f"record{duid}@example.org",
         }
         data.members[100 * duid] = data.members[3] | {
             "memberDUID": 100 * duid,
@@ -1149,11 +1150,15 @@ def test_contact_details_show_head_emails_in_one_batched_read(
     single, fewer = counted(search="zed")
     assert [row["family_duid"] for row in single["rows"]] == [7]
     assert len(fewer) == len(statements)
-    # A page whose one Family has no head skips the contact read altogether.
+    # So does a page whose one Family has no head: its record is read (#4473).
     childless, headless = counted(search="9")
     assert [row["family_duid"] for row in childless["rows"]] == [9]
-    assert contact_reads(headless) == []
-    assert len(headless) == len(statements) - 1
+    assert len(contact_reads(headless)) == 1
+    assert len(headless) == len(statements)
+    assert {
+        row["family_duid"]: [email["value"] for email in row["family_record_emails"]]
+        for row in report["rows"]
+    } == {1: [], 7: [], 9: ["record9@example.org"]}
 
     browser, _ = signed_in()
     route = reverse("admin:family_directory")
@@ -1165,9 +1170,16 @@ def test_contact_details_show_head_emails_in_one_batched_read(
         b'<a href="mailto:valid@example.org">valid@example.org</a>',
         b"Second Example \xe2\x80\x94 No email on file",
         b"not-an-address <small>(not a valid address; fix in ParishSoft)</small>",
+        b'No active head<div class="family-record">Family record \xe2\x80\x94 '
+        b'<span translate="no">record9@example.org</span>',
     ):
         assert text in body
-    for private in (b"child@example.org", b"kid@example.org", b"family@example.org"):
+    for private in (
+        b"child@example.org",
+        b"kid@example.org",
+        b"family@example.org",
+        b"record7@example.org",
+    ):
         assert private not in body
     # The Family name's timeline link (#590) and the head emails share one row
     # without mixing: the link is the Family's record id, the emails stay in
@@ -1192,6 +1204,39 @@ def test_contact_details_show_head_emails_in_one_batched_read(
     assert contexts and "example.org" not in json.dumps(contexts)
 
 
+def test_a_family_records_email_shows_without_a_usable_head_one(
+    live_response_service,
+):
+    """The ParishSoft Family record's address, from the page's own read (#4473).
+
+    Shown when the head has no address, or only a refused one; not beside a
+    usable one; an address that isn't valid is kept, marked so.
+    """
+    harness = live_response_service
+
+    def shown():
+        """The one Family's reason and its record's addresses on the page."""
+        (row,) = page(harness)["rows"]
+        return row["reason"], [
+            (email["value"], email["valid"]) for email in row["family_record_emails"]
+        ]
+
+    for head, family, expected in (
+        ("", "home@example.org", ("no_address", [("home@example.org", True)])),
+        ("", "not-an-address", ("no_address", [("not-an-address", False)])),
+        ("", "", ("no_address", [])),
+        ("valid@example.org", "home@example.org", ("deliverable", [])),
+    ):
+        data = response_source()
+        data.members[3]["emailAddress"] = head
+        data.families[1]["eMailAddress"] = family
+        snapshot, claim = prepare(data)
+        promote(snapshot, claim, harness.campaign, harness.rings)
+        assert shown() == expected
+    remember(refused(harness))
+    assert shown() == ("provider_refused", [("home@example.org", True)])
+
+
 def test_head_emails_never_read_a_compacted_snapshot(monkeypatch):
     """A compacted source is never read as "No email on file" (#604).
 
@@ -1208,7 +1253,7 @@ def test_head_emails_never_read_a_compacted_snapshot(monkeypatch):
 
     from .test_source_compaction_postgresql import cleanup, promote_history
 
-    keys = {"member:1", "member:2"}
+    keys = {"member:1", "member:2", "family:1"}
     # Before any source is promoted even an export has nothing to read.
     SourceCurrent.objects.get_or_create(singleton=True)
     with (
