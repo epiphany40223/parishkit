@@ -543,6 +543,113 @@ def test_a_schema_that_cannot_be_read_after_the_change_is_a_failure():
     assert "notified" not in status(machine.host)
 
 
+DIFFERS = (
+    f"The database against {RUNNING.tag}'s fingerprint: 1 difference, named above. "
+    "Report it."
+)
+
+
+@pytest.mark.parametrize("only_reported", [False, True])
+@pytest.mark.parametrize(
+    "arguments", [["--timer"], ["--now"], ["--now", "--to", TARGET.tag]]
+)
+def test_a_database_that_differs_refuses_with_the_site_up(only_reported, arguments):
+    # HT-R-042 (#3591), also for a product whose comparison after the
+    # change only reports.
+    machine = Machine()
+    machine.releases.differs = (RUNNING.tag,)
+    given = {"schema_only_reported": only_reported, "arguments": arguments}
+    assert machine.update(**given)[1] == 1
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("refused", "schema_read")
+    assert end["message"] == (
+        f"{DIFFERS} The update is refused before anything stopped: the site runs as "
+        "before. A newer release may accept or repair what nobody here made. If the "
+        "update cannot wait, a person can make it all the same: sudo "
+        f"parishkit-example-update --now --to {TARGET.tag} --despite-schema"
+    )
+    assert machine.product.names()[-2:] == ["schema_read", "notify"]
+    assert record(machine.host) is None and "failed" not in state(machine.host)
+    assert status(machine.host)["held_for_person"] is False
+    # Told once while it repeats.
+    assert cause(machine) == "schema"
+    machine.product.calls.clear()
+    machine.update(**given)
+    assert notices(machine) == []
+
+
+def test_a_person_may_have_one_run_go_on_although_the_database_differs():
+    machine = Machine()
+    machine.releases.differs = (RUNNING.tag,)
+    asked = {"now": True, "arguments": ["--now", engine.DESPITE]}
+    assert machine.update(**asked)[1] == 0
+    assert machine.product.names() == WHOLE
+    checks = [e["message"] for e in events(machine.host) if e["event"] == "check"]
+    assert f"{DIFFERS} Going on all the same, as --despite-schema asks." in checks
+    # Not past the change: there a difference still fails it (HT-R-043).
+    machine = Machine()
+    machine.releases.differs = (TARGET.tag,)
+    assert machine.update(**asked)[1] == 2
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("failed", "schema_read")
+    assert machine.product.names()[-3:] == ["rollback", "barrier_off", "notify"]
+
+
+@pytest.mark.parametrize("migrations", ["none", "partial", "finished"])
+def test_a_resume_is_never_refused_for_a_database_that_differs(migrations):
+    machine = Machine()
+    failed_change(machine, migrations=migrations)
+    machine.releases.differs = (RUNNING.tag, TARGET.tag)
+    given = {"target": EARLIER, "kind": engine.RESUME, "schema_only_reported": True}
+    assert machine.update(**given)[1] == 0
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def cut_short(machine, hook):
+    """A run killed at ``hook``, its record left unmarked."""
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during[hook] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    machine.product.calls.clear()
+    machine.releases.seen.clear()
+
+
+@pytest.mark.parametrize("hook", ["backup", "change"])
+def test_a_resume_of_a_change_that_had_not_begun_is_not_refused_either(hook):
+    # It is then an update to that change's target, but still a --resume.
+    machine = Machine()
+    cut_short(machine, hook)
+    machine.releases.differs = (RUNNING.tag,)
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    assert state(machine.host)["release"] == TARGET.tag
+    # Nor is it said to be between two releases, which it is not.
+    checks = [e["message"] for e in events(machine.host) if e["event"] == "check"]
+    assert f"{DIFFERS} Going on all the same, as a person's --resume does." in checks
+
+
+def test_the_next_run_compares_only_once_the_change_is_proved_not_begun():
+    # Begun: its record holds the site, so no comparison is reached.
+    machine = Machine()
+    cut_short(machine, "change")
+    machine.product.raises["undo"] = engine.HookFailed("it began", engine.FAILED)
+    assert machine.update()[1] == 1
+    assert "schema_read" not in machine.product.names()
+    assert status(machine.host)["notified"]["cause"] == "held"
+    # Not begun: the database is the running release's, or differs.
+    for differs, code in (((), 0), ((RUNNING.tag,), 1)):
+        machine = Machine()
+        cut_short(machine, "change")
+        machine.releases.differs = differs
+        assert machine.update()[1] == code
+        assert compared_with(machine)[0] == RUNNING.tag
+        assert record(machine.host) is None
+
+
 def only_reports(machine):
     """Run an update of a product whose schema comparisons only report
     (#3591); return the run's exit status."""
@@ -559,6 +666,19 @@ def test_a_comparison_that_only_reports_comes_after_the_run_is_reported():
     assert compared == [RUNNING, TARGET]
     kinds = [event["event"] for event in events(machine.host)]
     assert kinds[-4:] == ["end", "step", "step", "check"]  # notify, then it
+
+
+def test_a_database_that_differs_after_the_change_is_only_reported():
+    machine = Machine()
+    machine.releases.differs = (TARGET.tag,)
+    assert only_reports(machine) == 0
+    last = events(machine.host)[-1]
+    assert last["event"] == "check" and last["message"].endswith(
+        "Report it. The update is done: for now this is only reported. While it "
+        "lasts, the next update is refused before anything stops."
+    )
+    assert "failed" not in state(machine.host)
+    assert status(machine.host)["held_for_person"] is False
 
 
 def test_no_comparison_follows_a_run_that_did_not_finish():

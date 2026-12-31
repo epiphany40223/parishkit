@@ -23,11 +23,17 @@ says its help and refuses a mistake alike:
 - ``-h`` or ``--help`` alone: the usage on standard output, status 0.
 - A product's mode alone (``Parts.modes``, such as Stewardship's
   ``--check``): that mode, run over the real machine.
-- ``--now [--to TAG]``: a hand-run update (``engine.Update``) under a
-  fresh run ID, to the release ``releases.resolve`` names for ``TAG``
-  (the eligible one when no tag is given), resolved inside the run once
-  it holds the locks. It waits briefly for another product's install or
-  update to let the server-wide lock go, and then refuses.
+- ``--now [--to TAG] [--despite-schema]``: a hand-run update
+  (``engine.Update``) under a fresh run ID, to the release
+  ``releases.resolve`` names for ``TAG`` (the eligible one when no tag is
+  given), resolved inside the run once it holds the locks. It waits
+  briefly for another product's install or update to let the server-wide
+  lock go, and then refuses. With
+  ``--despite-schema`` (``engine.DESPITE``, #3591) this one run
+  goes on although the database differs from the running release's
+  fingerprint; the comparison is made and its differences named all the
+  same. The engine reads it from the run's arguments, which a hand-off
+  keeps.
 - ``--timer`` alone (``timer.OPTION``): the timer's run, which the
   timer's unit starts every 15 minutes: an update run to the eligible
   release when the update policy lets it (``timer.Timing``), deferred
@@ -78,7 +84,8 @@ RUNS = {
     selfupdate.INSTALL_SELF: engine.INSTALL,
 }
 # The update run's own options, which no product's mode may take.
-OPTIONS = ("--now", "--to", timer.OPTION, *RUNS, locks.HOLD, *HELP)
+OPTIONS = ("--now", "--to", engine.DESPITE, timer.OPTION)
+OPTIONS += (*RUNS, locks.HOLD, *HELP)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -142,6 +149,12 @@ def usage(parts):
         ("--now", by_hand),
         ("--to TAG", "update to the release TAG, not the eligible one"),
         (
+            engine.DESPITE,
+            "with --now, for this run alone, update although the database "
+            "differs from what the release that runs says it should be; each "
+            "difference is still named",
+        ),
+        (
             "--resume",
             "by hand, go on with a change marked failed, to its target or with "
             "--to to that or a newer release, running its change again; without "
@@ -161,7 +174,7 @@ def usage(parts):
         ("-h, --help", "show this help"),
     ]
     width = max(len(option) for option, _ in rows)
-    lines = [f"usage: {name} --now [--to TAG]"]
+    lines = [f"usage: {name} --now [--to TAG] [{engine.DESPITE}]"]
     lines += [f"       {name} --resume [--to TAG]"]
     alone = ("--record-running", selfupdate.INSTALL_SELF, *parts.modes)
     lines += [f"       {name} {option}" for option in alone]
@@ -292,7 +305,9 @@ def options(arguments, modes=()):
     or None, and the run's ``--now`` and ``--to TAG`` (None for the
     eligible release, or a resume's own target); ``--timer`` alone is
     ``(None, False, None)``. Anything else, nothing at all, an option
-    given twice, ``--to`` with neither ``--now`` nor ``--resume``, a mode
+    given twice, ``--to`` with neither ``--now`` nor ``--resume``,
+    ``--despite-schema`` with anything but ``--now`` and ``--to`` (a resume
+    never needs it, and the timer never has it), a mode
     or ``--timer`` with anything else, or a missing tag (``--to`` with
     nothing, or with an option, after it) is a ``ValueError`` saying
     which."""
@@ -305,6 +320,7 @@ def options(arguments, modes=()):
         said = f"it needs --now, --resume, {timer.OPTION} or one of its modes"
         raise ValueError(said)
     now, tag, resume, rest = False, None, None, list(arguments)
+    despite = False
     while rest:
         argument = rest.pop(0)
         if argument in (*alone, timer.OPTION):
@@ -317,8 +333,12 @@ def options(arguments, modes=()):
             if not rest or not rest[0] or rest[0].startswith("-"):
                 raise ValueError("--to needs a release's tag after it")
             tag = rest.pop(0)
+        elif argument == engine.DESPITE and argument not in rest:
+            despite = True
         else:
             raise ValueError(f"{shown(argument)} is not an argument it takes here")
+    if despite and (resume or not now):
+        raise ValueError(f"{engine.DESPITE} is for a new update by hand, with --now")
     if not (now or resume):
         # The timer's run is to the eligible release alone.
         raise ValueError("--to is for a run by hand, with --now or --resume")

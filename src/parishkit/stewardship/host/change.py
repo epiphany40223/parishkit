@@ -9,10 +9,9 @@ updater. Before the host half, and before its file is judged when it
 ended without its own word, the project's one-off containers are waited
 for (``settled``, HT-R-047's "When to read it"). ``rollback`` goes back to
 the release before, where P-7 allows it (``unbegun``), and else says what a
-person does next. ``schema_read``
-reads the live database's schema for the comparisons before and after the
-change, which only report yet (#3591). ``notice`` tells the
-Administrators.
+person does next. ``schema_read`` reads the live database's schema for the
+comparisons before the change, which may refuse the update, and after it,
+which only reports yet (#3591). ``notice`` tells the Administrators.
 
 How a run ends is the host half's own word, never its exit status, which
 is only logged:
@@ -894,9 +893,10 @@ class Change:
     def schema_read(self, context, release_of):
         """The live schema's fingerprint (``schema.document``), read by the
         image of ``release_of`` (HT-R-042, HT-R-043), or, in words, why it
-        was not, since no ordinary failure here may end an update yet
-        (#3591). Raised are a signal, and a call that could not be stopped
-        (``Unfinished``): it may still act, so nothing more is started. The
+        was not, since no ordinary failure here may end an update (#3591):
+        only a difference found refuses one. Raised are a signal, and a call
+        that could not be stopped (``Unfinished``): it may still act, so
+        nothing more is started. The
         one-off is removed if its client failed or was killed, which leaves
         it running, and once more before the site stops
         (``before.Before.barrier_on``)."""

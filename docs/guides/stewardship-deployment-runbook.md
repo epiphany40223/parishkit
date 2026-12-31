@@ -2862,7 +2862,8 @@ site for a person. It ends in one of these ways:
   upgrade's log that they name, say `deployment YAML changed`, put the old
   values back first, as
   [Changing the YAML](../development/stewardship-deployment.md#changing-the-yaml-of-an-installed-site)
-  says.
+  says. If they say that the database differs, see
+  **When the database differs from its release** below.
 - **Nothing to do:** no newer release is published, or none newer than one
   that failed here; the lines before then name the failed one.
 - **Done:** the new release runs.
@@ -3111,10 +3112,10 @@ these ways:
 
 - **"The database matches stewardship-vX.Y.Z"** (exit status 0).
 - **"The database differs from stewardship-vX.Y.Z"** (exit status 3): the
-  lines before it name each difference, up to 50. Do not change the database
-  yourself. If the message says to finish an update first, do that, then run
-  this again. Otherwise report the lines where the message says. That page is
-  public: look first, and leave out any name that a person at your parish made.
+  lines before it name each difference, up to 50. If the message says to
+  finish an update first, do that, change nothing in the database, and then run
+  this again. Otherwise go on as **When the database differs from its release**
+  below says.
 - **"Not compared: …"** (exit status 1): the reason follows, such as
   GitHub not answering or Docker not running. Put it right and run it again. A
   release older than 1.53.0 cannot be compared.
@@ -3122,10 +3123,51 @@ these ways:
 Every update makes the same comparison twice, with the old release before the
 change and with the new one once the update is done, and logs the result in
 `/var/log/parishkit/stewardship-update.log`. A `--resume` that makes only the
-last checks again compares once, when it is done. For now it is only reported: a
-difference, or a comparison that could not be made, does not stop an update.
-Each may take some minutes when GitHub or Docker does not answer. Stopping the
-updater during the last one leaves the update done.
+last checks again compares once, when it is done. Each may take some minutes
+when GitHub or Docker does not answer.
+
+- **Before the change,** a difference refuses the update, by hand or by the
+  timer. A comparison that could not be made ("not compared: …") does not.
+  Nor does a difference refuse a `--resume`, since an update cut off in the
+  middle may leave the database between two releases.
+- **After the change,** a difference is only reported for now ("The update is
+  done: for now this is only reported"). While it lasts, the next update is
+  refused before anything stops, so deal with it now, as below. Stopping the
+  updater during this comparison leaves the update done.
+
+**When the database differs from its release,** the update is refused before
+anything stops, and the site runs as before. The update log names each
+difference (up to 50), then says "The database against stewardship-vX.Y.Z's
+fingerprint: … named in the update log" and "The update is refused before
+anything stopped". `--check` does not compare the database, so it does not say
+this beforehand; `--check-schema` does. The timer tries again at each update
+time, and is refused until the two match or a release accepts the difference.
+
+1. Ask whether somebody at your site changed the database by hand: an index,
+   a table's options, or a right on Stewardship's tables for a login of your
+   own (for monitoring, say). No release will accept that. Have the person who
+   made the change undo exactly that change, and nothing else.
+2. If a step of this guide that ends with `database-grants` was left half done
+   (such as [recreating the inspection
+   login](#recreating-the-inspection-login), or a restore by hand), finish it:
+   it puts the missing rights back.
+3. After step 1 or 2, run `--check-schema` again. If it matches, you are done.
+4. Report only what nobody made, at the address that the message gives, and do
+   not change it yourself. That page is public: look first, and leave out any
+   name that a person at your parish made. Add the version of PostgreSQL that
+   runs, which
+   `docker compose -f COMPOSE_FILE -p PROJECT exec -T postgres postgres --version`
+   prints: another version than the release brings, as some rollbacks leave,
+   may describe the same object in other words.
+5. Wait for a newer release that accepts or repairs the difference. The site
+   gets no other update meanwhile, security fixes included.
+6. If an update cannot wait, a person can make it although the database
+   differs: run the command at the end of the message,
+   `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z --despite-schema`,
+   which names the release that was refused. The update makes its backup
+   first, as always. This holds for that one run, and the timer never does it.
+   If a migration then fails on the difference, the site is down until a person
+   acts, as **Failed** above says.
 
 **A timer left off is noticed.** Once no check for updates has worked for
 three days, or ten if the policy checks weekly, Admin Home says so, and an

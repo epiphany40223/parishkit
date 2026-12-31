@@ -78,11 +78,25 @@ def count(found):
     return sum(len(named) for named in found["objects"].values())
 
 
-def differences(expected, live):
+def differences(expected, live, entries=(), accepted=None):
     """A sentence for each object that differs between the release's
     fingerprint and the live one, with both digests, in the order to read
-    them (``schema_fingerprint.compare``, which refuses two formats)."""
-    return [sentence(each) for each in compare(expected, live)]
+    them (``schema_fingerprint.compare``, which refuses two formats). One
+    that ``entries`` (``releases.Record.accepted``, for the release compared
+    with) names exactly, with both digests, goes to the list ``accepted``
+    instead, with its issue (HT-R-042)."""
+    issues = {
+        (each["kind"], each["name"], each["expected"], each["live"]): each["issue"]
+        for each in entries
+    }
+    found = []
+    for each in compare(expected, live):
+        issue = issues.get((each.kind, each.name, each.expected, each.live))
+        if issue is None:
+            found.append(sentence(each))
+        else:
+            accepted.append(f"Accepted, issue #{issue}. {sentence(each)}")
+    return found
 
 
 def sentence(each):

@@ -158,12 +158,13 @@ class FakeReleases:
     the schema compared, each refused (``ValueError``) as ``refuse``
     says, by method name; ``seen`` records each call, ``ready`` each
     ``begin`` and ``end``, and ``run`` is the run ``begin`` was given;
-    ``records`` are the verified records ``record`` gives, by tag."""
+    ``records`` are the verified records ``record`` gives, by tag, and
+    ``differs`` the tags whose fingerprint the database differs from."""
 
     def __init__(self):
         self.refuse = {}
         self.seen, self.ready, self.run = [], [], None
-        self.records = {}
+        self.records, self.differs = {}, ()
 
     def _act(self, name, *arguments):
         """Record a call and refuse it if the test says so."""
@@ -214,6 +215,8 @@ class FakeReleases:
     def check_schema(self, release, fingerprint):
         """Compare a schema's fingerprint with a release's."""
         self._act("check_schema", release, fingerprint)
+        if release.tag in self.differs:
+            raise hooks.Differs("1 difference, named above. Report it.")
 
     def resolve(self, tag, running):
         """The release a tag names, the target for None (the eligible
@@ -263,6 +266,7 @@ class Machine:
         timing=None,
         updater=UPDATER,
         launcher=LAUNCHER,
+        arguments=None,
         **module,
     ):
         """Run the engine once, to ``target`` (a ``hooks.Release``, or an
@@ -284,7 +288,7 @@ class Machine:
             now=now,
             kind=kind,
             timing=timing,
-            arguments=["--now"] if now else ["--timer"],
+            arguments=arguments or (["--now"] if now else ["--timer"]),
             environment={"LANG": "C"},
             terminal=io.StringIO(),
             errors=io.StringIO(),

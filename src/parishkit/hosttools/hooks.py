@@ -222,9 +222,10 @@ class Module:
     file name (``timer.units``), which an updater installs as it takes a
     run over or installs itself (HT-R-048, #3584); None for a product
     with no timer. ``schema_only_reported`` (#3591) is for a product whose
-    comparisons of the schema never refuse or fail an update yet: the
-    engine then makes the one after the change only once the update is
-    recorded and reported (``engine.Update.report_schema``)."""
+    comparison of the schema after the change never fails an update yet:
+    the engine then makes that one only once the update is recorded and
+    reported (``engine.Update.report_schema``). The one before the change
+    refuses all the same (``Differs``)."""
 
     name: str
     layout: object
@@ -375,6 +376,15 @@ class Unchanged(Interrupted):
     as any interrupted run does, but its change counts as not begun, so
     its ``changing`` record is left unmarked, for the next run to undo
     (HT-R-046)."""
+
+
+class Differs(Exception):
+    """What a product's ``releases.check_schema`` raises when it compared the
+    database with a release's fingerprint and they differ (HT-R-042): in
+    whole sentences, how many differences there are, each one named before,
+    and what to do with them. The engine alone decides what follows
+    (``engine.Update.differs``). A comparison that could not be made is no
+    ``Differs``: the product returns why, in words, to have it logged."""
 
 
 class NoneEligible(Exception):

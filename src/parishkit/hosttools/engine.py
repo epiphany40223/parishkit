@@ -133,10 +133,14 @@ by its own release's verified record, and its units, and nothing else
 (``install_self``).
 
 The product's ``releases`` object resolves and verifies the target
-(``resolve.Resolver``, #3526). Left to later slices of #3216: refusing on
-a schema that differs (Stewardship's ``check_schema`` only reports it yet,
-#3591, so the comparison after the change comes once the run is recorded
-and reported, ``report_schema``).
+(``resolve.Resolver``, #3526).
+
+A database that differs from the running release's fingerprint refuses the
+update before anything stops (HT-R-042, ``differs``), but not a ``--resume``
+nor a person's run with ``DESPITE``. After the change a difference fails it
+(HT-R-043), but for a product that only reports it yet (Stewardship, #3591),
+whose comparison comes once the run is recorded and reported
+(``report_schema``).
 
 The site is checked through HTTPS (HT-R-027, *Proposed, #3661*, ``site``):
 an update fails without an answer, and ``--record-running``, in this first
@@ -171,6 +175,7 @@ from .hooks import (
     REPORTED,
     SHORT,
     Context,
+    Differs,
     Failure,
     HookFailed,
     NoneEligible,
@@ -221,6 +226,22 @@ RESUME, RECORD = "resume", "record-running"
 # And the way out by hand of a broken self-update, which installs the
 # updater that runs (HT-R-052, #3584).
 INSTALL = "install-self"
+# The option by which a person has one ``--now`` go on although the database
+# differs (HT-R-042, #3591), so that a false difference never cuts
+# a site off from an urgent repair; and what a refusal says without it. The
+# command comes last, with no full stop, which would be copied with it.
+DESPITE = "--despite-schema"
+DIFFERS_NEXT = (
+    "The update is refused before anything stopped: the site runs as before. A "
+    "newer release may accept or repair what nobody here made. If the update "
+    "cannot wait, a person can make it all the same: sudo {tool} --now --to {tag} "
+    f"{DESPITE}"
+)
+# What is said of a difference found after the change, where it only reports.
+ONLY_REPORTED = (
+    "The update is done: for now this is only reported. While it lasts, the next "
+    "update is refused before anything stops."
+)
 # The outcomes ``--record-running`` marks a release a person went back from
 # with (``rolled_back``): one that ran, and one whose update did not finish.
 # A portal takes the first alone as no failure (HT-R-032, *Proposed, #3835*).
@@ -473,6 +494,17 @@ class Update(flow.Run):
         self.run_id, self.updater, self.now = run_id, updater, now
         self.kind = kind
         self.arguments, self.environment = list(arguments), dict(environment or {})
+        # Why a database that differs before the change does not refuse this
+        # run (``differs``), or None. A resume keeps it when the change it was
+        # to go on with proves undone, and it becomes an ordinary update.
+        self.despite = None
+        if kind == RESUME:
+            self.despite = (
+                "A --resume goes on all the same: an update cut off in the middle "
+                "may leave the database between two releases."
+            )
+        elif DESPITE in self.arguments:
+            self.despite = f"Going on all the same, as {DESPITE} asks."
         # ``resolved``: whether the resolution succeeded (the release list
         # fetched and verified, whatever it found), the status file's last
         # successful check (HT-R-031, *Proposed, #3574*).
@@ -870,6 +902,7 @@ class Update(flow.Run):
             # Undone, so nothing had begun: the resume is an update to the
             # change's target (HT-R-046's "the run goes on").
             self.kind, self.wanted = None, self.wanted or self.undone_to
+            self.despite = "Going on all the same, as a person's --resume does."
         # The timer's decision (*Proposed, #3574*): after the records that
         # hold or refuse every run, so Home still learns of those, and
         # before anything is fetched or asked of the product for an update.
@@ -1831,10 +1864,11 @@ class Update(flow.Run):
 
     def checks(self):
         """The rest of stage 3: the database compared with the running
-        release's fingerprint (HT-R-042). A resume compares as the failed
-        change's ``migrations`` say (HT-R-046): none, with the running
-        release's; finished, with its target's; partly done, not at all,
-        so the comparison after the change decides."""
+        release's fingerprint (HT-R-042), a difference refusing the update.
+        A resume, which none refuses, compares as the failed change's
+        ``migrations`` say (HT-R-046): none, with the running release's;
+        finished, with its target's; partly done, not at all, so the
+        comparison after the change decides."""
         migrations = self.changing["migrations"] if self.resuming else "none"
         if migrations == "none":
             self.schema(self.running)
@@ -1848,21 +1882,47 @@ class Update(flow.Run):
     def schema(self, release):
         """Compare the live schema (``schema_read``, read with
         ``release``'s image) with ``release``'s fingerprint (HT-R-042,
-        HT-R-043)."""
+        HT-R-043). A difference is judged by ``differs``."""
         fingerprint = self.hook("schema_read", release)
         cause = None if self.changed else "schema"
         what = f"The database against {release.tag}'s fingerprint"
-        self.checked(
-            what, self.releases.check_schema, release, fingerprint, cause=cause
-        )
+        try:
+            self.checked(
+                what, self.releases.check_schema, release, fingerprint, cause=cause
+            )
+        except Differs as found:
+            self.differs(f"{what}: {found}")
+
+    def differs(self, said):
+        """What follows from a database that differs, ``said`` in whole
+        sentences. Before the change it refuses the update (HT-R-042),
+        notified once while it repeats and naming the way on for a person,
+        unless the run goes on ``despite`` it, logged. The next run after a
+        change cut short needs no such exception: that change is undone only
+        when it is proved that it had not begun, so the database is still the
+        running release's, and any other is ``--resume``'s alone. After the
+        change it fails the update (HT-R-043), or is only logged for a
+        product that only reports it yet (``schema_only_reported``)."""
+        if self.changed and not self.module.schema_only_reported:
+            raise Ending(FAILED, said, self.stage)
+        why = self.despite
+        if self.changed:
+            why = ONLY_REPORTED
+        elif why is None:
+            # Always the refused release: the timer passes over releases too
+            # young for it, which a bare ``--now`` would install.
+            tool = f"parishkit-{self.module.name}-update"
+            way = DIFFERS_NEXT.format(tool=tool, tag=self.target.tag)
+            raise Ending(REFUSED, f"{said} {way}", self.stage, "schema")
+        self.event(f"{said} {why}", "check", step=self.stage)
 
     def checked(self, what, function, *arguments, cause=None):
         """Run one of ``releases``' checks, logged with its result (the
         words it returns, if any); any failure ends the run refused before
-        the change, failed after."""
+        the change, failed after. That two differ is ``schema``'s to judge."""
         try:
             result = function(*arguments)
-        except Interrupted:
+        except (Interrupted, Differs):
             raise
         except Exception as error:
             outcome = FAILED if self.changed else REFUSED

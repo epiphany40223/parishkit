@@ -270,6 +270,43 @@ def test_unknown_fields_are_noted_shown_and_ignored_and_known_ones_read():
     assert (found.schema_change, found.unread) == (False, ())
 
 
+# A difference of the database that a release accepts (HT-R-042, #3591).
+DIFFERENCE = {
+    "release": "example-v1.3.0",
+    "kind": "indexes",
+    "name": "by_hand",
+    "expected": None,
+    "live": "d" * 64,
+    "issue": 7,
+}
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        ([DIFFERENCE], (DIFFERENCE,)),
+        ([DIFFERENCE | {"later": 1}], (DIFFERENCE | {"later": 1},)),
+        ([], ()),
+        (None, ()),
+        # Any entry in another form, and none is accepted.
+        ("all", None),
+        ([DIFFERENCE, "x"], None),
+        ([DIFFERENCE, {"release": "example-v1.3.0"}], None),
+        ([DIFFERENCE | {"live": None}], None),
+        ([DIFFERENCE | {"live": "short"}], None),
+        ([DIFFERENCE | {"expected": 1}], None),
+        ([DIFFERENCE | {"name": 1}], None),
+        ([DIFFERENCE | {"issue": True}], None),
+    ],
+)
+def test_accepted_differences_are_read_whole_or_not_at_all(value, accepted):
+    found = read(fields(upgrade={"accepted_schema_differences": value}))
+    unread = ("upgrade.accepted_schema_differences",) if accepted is None else ()
+    assert (found.accepted, found.unread) == (accepted or (), unread)
+    # Either way the release can be installed.
+    assert found.unknown == () and found.fits("1.3.0") is None
+
+
 @pytest.mark.parametrize("updater", [None, "absent"])
 def test_a_record_from_before_the_updater_names_none(updater):
     # Records are never rewritten: those from before the first release

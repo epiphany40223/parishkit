@@ -33,8 +33,18 @@ KNOWN = ("1",)
 SCRIPT_LIMIT = 4 << 20
 # How many of a schema's differences are named, a message each (HT-R-042).
 NAMED = 50
-# What every comparison in an update that found no match ends with (#3591).
-ONLY_SAID = "For now this is only reported: it does not stop an update"
+# What to do about a difference: only one that nobody at the site made is a
+# release's to accept or repair. The runbook has the detail. It is also kept
+# in the status file, where no lines are above it.
+REPORT_IT = (
+    "If somebody here changed the database by hand, have them undo exactly that; "
+    "if a guide's step was left half done, finish it; change nothing else in it "
+    "(the deployment runbook, When the database differs from its release). Report "
+    f"what nobody here made at {release.REPORT}. That page is public: look first, "
+    "and leave out any name that a person at your parish made."
+)
+# The record's list of accepted differences, as ``Record.unread`` names it.
+ACCEPTED = "upgrade.accepted_schema_differences"
 
 
 class Refused(Exception):
@@ -208,20 +218,22 @@ class Releases:
             raise Refused(f"{shown(tag)} is no release of Stewardship's")
         return self.downloads.resolver(self.run, version).verified(tag, version)
 
-    def compared(self, release_of, live):
+    def compared(self, release_of, live, entries=(), accepted=None):
         """The database's schema (``live``, what ``change.Change.schema_read``
         returned) against the fingerprint that ``release_of`` published,
         verified for that release: how many objects it has and a sentence
         for each difference, as ``(count, differences)``; or, in words, why
-        they were not compared. Only a signal is raised, and a call that
-        could not be stopped."""
+        they were not compared. Those that ``entries`` accept go to the list
+        ``accepted`` (``schema.differences``). Only a signal is raised, and a
+        call that could not be stopped."""
         if isinstance(live, str):
             return live
         tag, version = release_of.tag, release_of.version
         try:
             resolver = self.downloads.resolver(self.run, version)
             expected = schema.document(resolver.fingerprint(tag, version), version)
-            return schema.count(expected), schema.differences(expected, live)
+            found = schema.differences(expected, live, entries, accepted)
+            return schema.count(expected), found
         except (Interrupted, Unfinished):
             raise
         except ValueError as error:
@@ -233,19 +245,32 @@ class Releases:
 
     def check_schema(self, release_of, live):
         """The comparison in an update, before and after its change: what
-        the engine logs of it. *Present state (#3591):* it never fails the
-        run, whatever it finds and also when it could not be made, but for
-        a call that could not be stopped (``compared``); refusing
-        (HT-R-042, HT-R-043) comes once real servers have shown no false
-        difference."""
-        found = self.compared(release_of, live)
+        the engine logs of it. Differences are named, then raised
+        (``hooks.Differs``), and the engine judges them; before the change,
+        those that the target's record accepts are only logged (HT-R-042).
+        A comparison that could not be made never ends the run (#3591), but
+        for a call that could not be stopped (``compared``)."""
+        target, entries, accepted = self.run.target, [], []
+        if not self.run.changed:
+            listed = target.record.accepted
+            entries = [each for each in listed if each["release"] == release_of.tag]
+            if ACCEPTED in target.record.unread:
+                self.run.say(
+                    f"{target.tag}'s list of accepted differences is not in a form "
+                    "this updater knows, so it accepts none."
+                )
+        found = self.compared(release_of, live, entries, accepted)
         if isinstance(found, str):
-            return f"not compared: {found.rstrip('.')}. {ONLY_SAID}"
+            why = found.rstrip(".")
+            return f"not compared: {why}. This does not stop an update"
         count, differences = found
-        if not differences:
-            return f"it matches ({count} objects)"
-        name_differences(self.run.say, differences)
-        return f"{counted(differences)}, named before this. {ONLY_SAID}"
+        name_differences(self.run.say, accepted)
+        if differences:
+            name_differences(self.run.say, differences)
+            said = f"{counted(differences)}, named in the update log. {REPORT_IT}"
+            raise hooks.Differs(said)
+        but = f", but for {counted(accepted)} that {target.tag} accepts"
+        return f"it matches ({count} objects{but if accepted else ''})"
 
 
 def counted(differences):

@@ -32,7 +32,8 @@ another version, is refused. Every other known field (the paired
 images, each prerequisite's form, ``schema_change``) is read when it can
 be and otherwise noted in ``Record.unread``, for the reader that needs
 it (the new updater, after its hand-over) to refuse; ``schema_change``
-unread or absent is None, "may change the schema". Unknown fields are
+unread or absent is None, "may change the schema", and
+``accepted_schema_differences`` accepts nothing. Unknown fields are
 noted and ignored.
 
 Pure logic over the bytes it is given: the downloads are a product's
@@ -101,6 +102,8 @@ PUBLISHED_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # ``upgrade``'s fields: the two every record has, then those known.
 UPGRADE = ("min_from_version", "manual_prerequisites")
 UPGRADE_KNOWN = (*UPGRADE, "schema_change", "accepted_schema_differences")
+# What each entry of ``accepted_schema_differences`` has (HT-R-042).
+ACCEPTED = ("release", "kind", "name", "expected", "live", "issue")
 
 
 class Refused(Exception):
@@ -171,7 +174,9 @@ class Record:
     what is read when it can be: the ``paired`` images by field,
     ``prerequisites``, each an (ID, guide section) or None for an entry
     in a form this tool cannot read, ``schema_change`` (None when the
-    record does not say: "may change"); ``unread``, the known fields
+    record does not say: "may change"); ``accepted``, the differences of
+    the database it accepts before its change (``ACCEPTED``'s fields each;
+    none if any is in another form); ``unread``, the known fields
     missing or in a form this tool cannot read, which a reader that needs
     one refuses; and ``unknown``, the fields it has that this tool does
     not know (those of ``upgrade`` and ``updater`` by dotted name), noted
@@ -189,6 +194,7 @@ class Record:
     # The sha256 of the verified record itself, which the hand-off record
     # names its target by (HT-R-051); None where none was read.
     sha256: object = None
+    accepted: tuple = ()
 
     def below_floor(self, running):
         """Why this release cannot be installed over the version
@@ -364,7 +370,7 @@ def record(data, product, version):
             f"{RECORD} of {product.tag}{version} cannot be used: {error}"
         ) from None
     upgrade = fields["upgrade"]
-    paired, prerequisites, schema_change, unread = lenient(fields, product)
+    paired, prerequisites, schema_change, accepted, unread = lenient(fields, product)
     # Fields this tool does not know, noted and ignored (HT-R-048).
     unknown = sorted(set(fields) - set(product.fields))
     unknown += sorted(f"upgrade.{name}" for name in set(upgrade) - set(UPGRADE_KNOWN))
@@ -383,6 +389,7 @@ def record(data, product, version):
         unread=tuple(unread),
         unknown=tuple(shown(name) for name in unknown),
         sha256=hashlib.sha256(data).hexdigest(),
+        accepted=accepted,
     )
 
 
@@ -452,9 +459,10 @@ def lenient(fields, product):
     """The known fields of a record that ``problem`` passed which an
     updater about to hand over does not depend on (HT-R-048), read when
     they can be: the paired images by digest, each prerequisite's ID and
-    guide section (None for an entry in another form), and
-    ``schema_change`` (None unless true or false); and the names of
-    those missing or in another form, ``unread``."""
+    guide section (None for an entry in another form),
+    ``schema_change`` (None unless true or false) and the schema
+    differences it accepts (none unless each is in its form); and the names
+    of those missing or in another form, ``unread``."""
     unread = []
     paired = {}
     for field in product.paired:
@@ -477,4 +485,24 @@ def lenient(fields, product):
         if schema_change is not None:
             unread.append("upgrade.schema_change")
         schema_change = None
-    return paired, tuple(prerequisites), schema_change, unread
+    accepted = upgrade.get("accepted_schema_differences") or []
+    if not (isinstance(accepted, list) and all(map(accepts, accepted))):
+        unread.append("upgrade.accepted_schema_differences")
+        accepted = []
+    return paired, tuple(prerequisites), schema_change, tuple(accepted), unread
+
+
+def accepts(entry):
+    """Whether ``entry`` is one accepted difference in its form: the tag of
+    the release compared with, the object's kind and name, both digests
+    (null for the side it is absent from) and the issue's number."""
+    if not (isinstance(entry, dict) and all(name in entry for name in ACCEPTED)):
+        return False
+    texts = [entry[name] for name in ("release", "kind", "name")]
+    digests = [entry[name] for name in ("expected", "live") if entry[name] is not None]
+    return (
+        all(isinstance(text, str) for text in texts)
+        and bool(digests)
+        and all(isinstance(each, str) and SHA256.fullmatch(each) for each in digests)
+        and type(entry["issue"]) is int
+    )

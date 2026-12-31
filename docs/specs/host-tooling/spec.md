@@ -1073,10 +1073,12 @@ it needs.
     apply.
 
   One part waits for what is not built:
-  - **The schema comparison as a condition**
+  - **The schema comparison before the migration**
     ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)).
-    Until then no step makes one: `--check-schema` needs `state.json`,
-    which the migration has yet to write. Once it is built, step 1 also runs
+    The updater's own updates make it, and a difference refuses them
+    (HT-R-042), the first one included. But no step of the migration makes
+    one yet: `--check-schema` needs `state.json`, which the migration has
+    yet to write. Once it runs without that file, step 1 also runs
     `update --check-schema` (HT-R-042, read-only), given P-13's runtime
     root and YAML path. A difference stops the migration with nothing
     changed: the nightly deploy goes on, and the difference goes to the
@@ -1128,7 +1130,11 @@ Caddy images it pins, each by digest) and every product adds:
     object (kind and name), the expected digest (`null` for an extra
     object), the live digest (`null` for a missing object), and the
     issue that explains it and records the Administrator's approval.
-    Only HT-R-042's comparison reads it.
+    Only HT-R-042's comparison reads it. *As built (#3591):* an entry's
+    fields are `release` (the tag), `kind`, `name`, `expected`, `live` and
+    `issue` (a number). With an entry in another form, none is accepted.
+    An older updater ignores the list. No release can carry one yet
+    (HT-R-042, **Present state**).
 - `updater`: the updater zipapp the release's image carries, by its
   path in the image and its sha256, which the self-update checks
   ([HT-R-049](#updating-itself-first)). CI computes the sha256 from the
@@ -1802,7 +1808,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     (HT-R-042). A resume sets the record's target to the release it
     tried, and `migrations` from its own report, but never back to
     `none`: a resume that found nothing left to migrate, or did not get
-    that far, keeps what the record says. Under P-11's coarse hook the
+    that far, keeps what the record says. *(Proposed, #3591)* A difference
+    found before a resume's change is logged and never refuses it: the
+    database may be between two releases. Under P-11's coarse hook the
     host half is run again whole, which is safe to repeat. Success
     removes the record (HT-R-032 says when the mark clears); any other
     outcome (refused, busy, abandoned or failed) keeps it failed, never
@@ -2458,7 +2466,11 @@ usage mistake, not a timer run, so a person who types the bare command
 is shown the usage rather than starting a run outside its unit's
 limits; and `--to` is never the timer's, since the timer's run is to
 the eligible release alone: it needs `--now` or `--resume` (HT-R-046).
-Then each of the
+*Decided (2026-12-31, #3591):* `--now`, with `--to` or without, may take
+`--despite-schema`
+([HT-R-042](#checks-before-and-after-a-change)); nothing else may. A
+hand-off's record keeps it with the run's other arguments, so a later
+updater must go on taking it. Then each of the
 product's own modes (`--check`, `--check-host` and
 `--check-schema`), given alone; and `-h` or `--help` alone, the usage
 on standard output, exit 0. *Decided (2026-12-20, #3523), as built
@@ -2556,26 +2568,49 @@ common engine (HT-R-034) to the checks.
   the running release's [schema fingerprint](#the-schema-fingerprint),
   and refuses, naming the differences. *Proposed (the details):*
   - **Present state, for Stewardship**
-    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591),
-    its first slice): this comparison and HT-R-043's are made and logged,
-    and **neither refuses nor fails an update yet**, whatever it finds and
-    also when it could not be made. Refusing comes in the next slice, once
-    real servers have shown no false difference, and accepted differences
-    with it. Until then:
+    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)):
+    **a difference refuses the update,** since three updates of a real
+    server, six comparisons, showed no false one. **A comparison that could
+    not be made refuses nothing.** HT-R-043's comparison is still only
+    logged. In detail:
     - The release's image reads, and the updater compares, since the
       expected fingerprint is the updater's to download and verify. The
       comparison is the image command's own (`parishkit.schema_fingerprint`),
       the one module of the application that the updater carries.
     - The log names the first 50 differences, a line each, with both
-      digests, and says how many more there are. The line that says the
-      result ends with "For now this is only reported: it does not stop an
-      update" unless the two match.
+      digests, and says how many more there are. The refusal comes after
+      them. It says how many differ, that the site runs as before, and the
+      command of **Despite a difference**, below. It also says what to do: a
+      change that somebody at the site made by hand is theirs to undo, since
+      no release will accept it, and a guide's step left half done is to be
+      finished. Only what nobody made is reported. The status file keeps the
+      message too, so it names the log, not the lines above it.
+    - `--check` makes no comparison, and says so, naming `--check-schema`.
+    - A `--resume` is never refused (HT-R-046), also when the change it was
+      to go on with is undone and it becomes an ordinary update. Any other
+      run after an update cut short compares as usual: that change was
+      undone only on proof that it had not begun, so the database is still
+      the running release's. Where it had begun, or may have, its record
+      holds the site before anything is compared.
+    - The engine calls `notify` once while a timer's refusal repeats, with
+      the cause `schema`. For Stewardship that sends nothing from the host,
+      as for every refusal that leaves the site as it was. The site's own
+      portal tells its Administrators, from the status file, if updates
+      cannot be installed for a day. Home and that alert have no words of
+      their own for a database that differs yet.
+    - The updater reads accepted differences from the target's record. **No
+      release can list one yet:** `tools/ci/release_record.py` writes none
+      and refuses a record with any, until the release workflow can prove
+      an entry as below. A list in a form the updater does not know accepts
+      nothing, and the log says so.
     - A comparison that cannot be made is logged as "not compared: …", with
-      the reason: a release below the floor (Stewardship's is 1.53.0), an image
-      without the command, a reading that fails or is stopped, a
-      fingerprint that is missing or not verified for that release. Before
-      the change, a signal still ends the run, and so does a call that
-      could not be stopped, since it may still act.
+      the reason, and the update goes on: a release below the floor
+      (Stewardship's is 1.53.0), an image without the command, a reading
+      that fails or is stopped, a fingerprint that is missing or not
+      verified for that release (**No fingerprint**, below), or triggers
+      found switched off ([The schema fingerprint](#the-schema-fingerprint)
+      says why). Before the change, a signal still ends the run, and so does
+      a call that could not be stopped, since it may still act.
     - A comparison's time is bounded: the image stops its own reading after
       120 seconds, and all of `schema_read` ends within its hook's 300;
       each of the fingerprint's two downloads has 60 seconds, and cosign
@@ -2594,8 +2629,20 @@ common engine (HT-R-034) to the checks.
     them in the log). It is not a failed release (HT-R-032); each later
     check refuses again, and Home says that updates cannot be installed
     until the comparison passes, with the notice sent once.
-  - **Accepted differences.** No option skips the comparison,
-    `update --now` included (P-21). The target release's verified
+  - **Despite a difference.** *Decided (2026-12-31, #3591),* narrowing
+    P-21's "never a safety check" for this comparison alone: a false
+    difference must never cut a site off from an urgent repair, and a newer
+    release that accepts it takes time. So a person at the server may run
+    `parishkit-PRODUCT-update --now --despite-schema` (with `--to TAG` or
+    without). That one run makes the comparison, names each difference and
+    goes on, saying why. The refusal's own last words are this command,
+    always with the refused release's tag: the timer passes over releases
+    too young for it, which `--now` alone would install. The timer never
+    uses it, nothing remembers it, and the check after the change is made
+    all the same.
+  - **Accepted differences.** No option skips the comparison: every run
+    makes it, `update --now` included (P-21), and `--despite-schema`
+    only has one run go on after it. The target release's verified
     `release.json` may list exact differences it accepts
     (`accepted_schema_differences`,
     [The release record](#the-release-record)): a difference is
@@ -2606,8 +2653,10 @@ common engine (HT-R-034) to the checks.
     a difference is known to be harmless (a reader's fault) or when its
     own `change` repairs it; either way HT-R-043 then holds it to the
     target's fingerprint, which accepts nothing. So the remedy for a
-    refusal is a newer release, published through the usual review,
-    never an edit of the production database to match. Each entry is
+    difference that nobody at the site made is a newer release, published
+    through the usual review, never an edit of the production database to
+    match. *(Proposed, #3591)* A change that somebody at the site made is
+    undone there instead, exactly that and nothing else. Each entry is
     approved by the Administrator on its issue and proven by the
     release workflow before publishing (HT-R-045's gate, run from the
     named release with the difference applied, must reach the target's
@@ -2634,9 +2683,13 @@ common engine (HT-R-034) to the checks.
     there, that update is to be finished first instead.
   - **No fingerprint.** A running release older than the product's
     first fingerprinted release (a floor each release of the tools
-    carries) skips this check, logged with the reason. A later release
-    whose fingerprint is missing is a refusal, so a deleted asset
-    cannot switch the check off.
+    carries) skips this check, logged with the reason. *Decided
+    (2026-12-31, #3591):* a comparison that could not be made refuses
+    nothing. So a later release whose fingerprint is missing, cannot be
+    downloaded or is not verified is logged as not compared, and does not
+    refuse either: a download must not cut a server off from its updates.
+    A deleted asset can therefore switch the check off for that release,
+    which the log shows at each update.
   - *Why:* nothing compared the whole schema before a change (the
     [duty table](#stewardship) says what is read today), so a database
     changed by hand, or left by a migration that half-failed, would be
@@ -2645,9 +2698,10 @@ common engine (HT-R-034) to the checks.
     is refused with all three named and nothing stopped; an equal one
     goes on; an entry matching one difference exactly accepts that one
     only, and one with another digest, another release or a `null` on
-    the wrong side accepts nothing; a release below the floor skips,
-    and one above it without a fingerprint refuses; `--check-schema`
-    changes nothing.
+    the wrong side accepts nothing; a release below the floor, and one
+    above it without a fingerprint, are logged as not compared and go on;
+    `--despite-schema` goes on after naming the differences;
+    `--check-schema` changes nothing.
 - **HT-R-043 The database as the new release should leave it.**
   *Decided (2026-12-16, #3216, gap 2):* in stage 6, after `change` and
   before `start`, so before any background service of the new release
@@ -2658,18 +2712,34 @@ common engine (HT-R-034) to the checks.
   runs for every release, whether or not its `schema_change` is set,
   and accepts nothing (HT-R-042's entries do not apply here).
   - **Present state, for Stewardship**
-    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591),
-    its first slice): this comparison is made after the update is recorded
-    and reported done, with every service of the new release already
-    running, since it only reports (HT-R-042, **Present state**). So
-    nothing there, a signal or a reboot included, leaves a finished update
-    held for a person; it is only logged. The product's module says so
+    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)):
+    this comparison is made after the update is recorded and reported
+    done, with every service of the new release already running, since it
+    only reports. So nothing there, a signal or a reboot included, leaves a
+    finished update held for a person; it is only logged. The product's module says so
     (`schema_only_reported`); for any other the engine compares after
     `change`, as this rule says. **The slice in which a difference fails
     the update must put it elsewhere:** before any background service
     starts, so in the host half (**Under a coarse hook**, below). It must
     then also settle what a signal or a power cut during it leaves, and
     what `undo` says of that.
+    - **Why not in the updater.** When `change` returns, the host half has
+      started the background services. A comparison between that and the
+      new release's record would leave a finished update held for a person
+      after a signal or a power cut, and a false difference would do so too.
+    - **What is missing** before a difference can fail the update:
+      - the contract of **Under a coarse hook**, below, in the host half and
+        in the updater, under a new contract number: the verified
+        fingerprint handed over before anything stops, the comparison, and
+        its line `schema=`;
+      - a way on for a person. The migrations are then finished, so P-7
+        does not go back, and the site is down. `--resume` would meet the
+        same difference again, and this rule accepts none. So a false
+        difference would keep the site down until a restore or a newer
+        release;
+      - the same comparison in the host half's mode `check`;
+      - tests of the real host half, in a container: cut short before,
+        during and after the comparison, by a signal and by a power cut.
   - **After the last checks alone** *(Proposed, #3664)*: a resume that
     `recheck` finishes (HT-R-046) makes this comparison with the release it
     goes to, since the failed change ended before it: for Stewardship once
@@ -2817,8 +2887,8 @@ decision, *Proposed* until the Administrator approves them.
       site's configuration and data, so it does not see a migration that
       acts on those. (The upgrade-parity test stays: it runs only the
       migrations, as the test superuser, and shows both definitions.)
-      An accepted difference's run (HT-R-042) comes with the first slice
-      that can accept one.
+      An accepted difference's run (HT-R-042) is not built: it comes
+      before the first release that lists one, and until then none can.
   - **A restored database is another history.** A CI test restores a
     backup of a fresh install by the product's own restore path
     (Stewardship: `pk-restore`'s reload, the dump's grants and then
@@ -5459,9 +5529,10 @@ from the timer or by hand with `update --now`
     - the schema comparisons
       ([HT-R-042 and HT-R-043](#checks-before-and-after-a-change),
       [#3591](https://github.com/epiphany40223/parishkit/issues/3591))
-      as conditions of an update: they are made and logged, and refuse
-      nothing yet (HT-R-042, **Present state**). *Decided (2026-12-22,
-      #3216):* automatic updates may be turned on before they do.
+      as far as each rule's **Present state** says: the one before the
+      change refuses, and the one after it is only logged. *Decided
+      (2026-12-22, #3216):* automatic updates may be turned on before both
+      count.
   - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
     The `change` hook waits until none of the project's one-off
     containers is left, before it runs the host half and before it
@@ -5649,9 +5720,18 @@ from the timer or by hand with `update --now`
     rights, the writer guard and stray operators. Of the stored
     settings, the command itself refuses a `session_replication_role`
     other than `origin`, which would switch triggers and foreign keys
-    off. The first slice, which only reports, leaves the rest as it is; the
-    slice in which a difference refuses an update decides whether any
-    other, or an event trigger, needs a check.
+    off. *(Proposed, #3591)* Now that a difference refuses an update,
+    two things stay as they are:
+    - Triggers found switched off are logged as not compared, by that
+      setting's name, and refuse nothing yet. The image's command answers as
+      it does when a reading fails, so the updater cannot tell a finding
+      about the database from a failed reading but by its words. Only an
+      operator's own hand sets it, and an update went on before too. It may
+      become a refusal later, since a migration would then run with triggers
+      and foreign keys off: that needs an answer of its own from the
+      command, in a release that sites already run.
+    - No other stored setting, nor an event trigger, gets a check. None is
+      known to have made an update go wrong.
 - **Backups during a change:** *Decided (2026-12-21,
   [#3622](https://github.com/epiphany40223/parishkit/issues/3622)).*
   The host half keeps this for itself, run by the updater and by the
@@ -6779,7 +6859,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-18 | Decided | End of life is the vendor's free support end | [Supported set](#supported-set) |
 | P-19 | Decided | Backup key: existing public key, with printed steps to make one | [Stewardship](#stewardship) |
 | P-20 | Decided | Open 80 and 443 in an active firewall; never turn one on | [Distribution layer](#distribution-layer) |
-| P-21 | Decided, changed | Two settings, "Check for new releases" and "Install updates automatically"; `update --now` checks even when checks are off and skips the window, deferral, cadence and hold, never a safety check | [Timer and policy](#timer-and-policy) |
+| P-21 | Decided, changed | Two settings, "Check for new releases" and "Install updates automatically"; `update --now` checks even when checks are off and skips the window, deferral, cadence and hold, never a safety check, but that `--despite-schema` has one hand run go on after the schema comparison named what differs (HT-R-042; 2026-12-31, #3591) | [Timer and policy](#timer-and-policy) |
 | P-22 | Decided | Recently active Families do not defer an update | [Stewardship](#stewardship) |
 | P-23 | Decided | Turn on GitHub's immutable releases once both workflows publish from drafts (joint with Sync) | [The one command](#the-one-command) |
 | P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and (2026-12-19, replacing their update of `state.json`) name `--record-running` at their end | [Host state and locks](#host-state-and-locks) |
@@ -6821,6 +6901,7 @@ names is the work it belongs to:
 | 2026-12-22 | A repair by the installer turns the update timer back on if a person turned it off, and says so; updates are turned off in the update settings | [HT-R-013](#re-runs) |
 | 2026-12-22 | Automatic updates may be turned on before the database comparison (#3591) exists | [Stewardship](#stewardship) |
 | 2026-12-22 | Stewardship's installer does not ask for the operational alert recipients: alerts already go to every Administrator (#3216) | [Stewardship](#stewardship) |
+| 2026-12-31 | A person may have one hand run go on although the database differs from its release (`--despite-schema`), and a comparison that could not be made, a missing fingerprint included, refuses nothing (#3591) | [HT-R-042](#checks-before-and-after-a-change) |
 
 ## Rejected approaches
 
@@ -6855,7 +6936,9 @@ names is the work it belongs to:
 - **An option that skips the schema comparison before a change**
   (a flag on `update --now`, or a policy setting): P-21's hand-run
   skips no safety check; a newer release that lists the exact
-  differences it accepts is the remedy (HT-R-042).
+  differences it accepts is the remedy (HT-R-042). HT-R-042's
+  `--despite-schema` (decided 2026-12-31, #3591) skips nothing: a person
+  has one run go on after the comparison named each difference.
 - **Retrying an unfinished change automatically:** P-7 leaves a failure
   to a person; HT-R-046's `--resume` is that person's way forward.
 - **Alerts only through the portal** after a failure: its worker is

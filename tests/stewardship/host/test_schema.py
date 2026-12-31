@@ -189,9 +189,14 @@ def test_a_database_that_differs_names_each_difference(host):
         BEGINS,
         f"In the database only: index by_hand (found {A}).",
         f"The database differs from {RUNNING.tag}: 1 difference, named above. This "
-        "changed nothing. Do not change the database yourself. Report the lines "
-        f"above at {tool.release.REPORT}. That page is public: look first, and "
-        "leave out any name that a person at your parish made.",
+        "changed nothing. If somebody here changed the database by hand, have "
+        "them undo exactly that; if a guide's step was left half done, finish it; "
+        "change nothing else in it (the deployment runbook, When the database "
+        "differs from its release). Report what nobody here made at "
+        f"{tool.release.REPORT}. That page is public: look first, and "
+        "leave out any name that a person at your parish made. While they differ, "
+        "an update is refused with the site up, unless the release it installs "
+        "accepts this; its last line says how to make it all the same.",
     ]
 
 
