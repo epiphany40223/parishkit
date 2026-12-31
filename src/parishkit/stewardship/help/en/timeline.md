@@ -65,6 +65,10 @@ or leave, that a response asked for. It follows that response. One that a
 later response only repeated while it was still open isn't listed again. One
 the parish added is the review line Added by the parish.
 
+A request that the Family took back before anybody entered it keeps its line,
+and no line says that it was taken back: the review pages show what is still
+asked.
+
 A review line names the action in the review lists' words, what it was about
 and who took it. A Back to review line also gives its note, the reason it was
 sent back, if you may open that list. Lines show no values: the tabs and the
