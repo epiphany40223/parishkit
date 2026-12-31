@@ -6,7 +6,7 @@ leave a small parish expecting the emails the moment it confirms. While mail
 is paused, Home and Production activation say that it waits (#4146).
 """
 
-from django.db.models import Exists, F, OuterRef
+from django.db.models import Exists, F, OuterRef, Q
 
 from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
 from parishkit.stewardship.campaigns.models import ScheduleRevision
@@ -42,7 +42,13 @@ def _stops():
 
 
 def next_family_mail(
-    version_id, campaign_id, now, kinds=("initial", "reminder"), *, paused_at=None
+    version_id,
+    campaign_id,
+    now,
+    kinds=("initial", "reminder"),
+    *,
+    paused_at=None,
+    unsent=False,
 ):
     """The next send still ahead at ``now``, or None.
 
@@ -53,14 +59,23 @@ def next_family_mail(
     due just before the pause can be held in part too; it isn't named, since
     only its counts would tell.
 
+    ``unsent`` says that no Family has had any email yet (``unsent_draft``).
+    An invitation whose time has passed is then the next send, before any
+    reminder: going live sends it at once, whatever became of its test copies
+    (#4455).
+
     Returns ``{"kind", "due_at", "held"}``; ``held`` is None without a pause,
-    else "ahead" or, once the send is due, "overdue". One query either way.
+    else "ahead" or, once the send is due, "overdue"; for that invitation it is
+    "go_live". One query each way.
     """
     rows = ScheduleRevision.objects.filter(
         configuration_id=version_id, campaign_id=campaign_id, kind__in=kinds
     )
     if paused_at:
         rows = rows.filter(~Exists(_stops()), due_at__gte=paused_at)
+    elif unsent:
+        # The one invitation is always before the reminders, so it is first.
+        rows = rows.filter(Q(due_at__gt=now) | Q(kind="initial"))
     else:
         rows = rows.filter(due_at__gt=now)
     row = rows.order_by("due_at", "record_id").values("kind", "due_at").first()
@@ -69,7 +84,18 @@ def next_family_mail(
     held = None
     if paused_at:
         held = "ahead" if row["due_at"] > now else "overdue"
+    elif row["due_at"] <= now:
+        held = "go_live"
     return row | {"held": held}
+
+
+def unsent_draft(campaign, now):
+    """Whether the campaign is a draft that can still go live, by its end.
+
+    No Family has had its emails then: what Testing sent are test copies, and
+    going live plans every send anew (background-processing spec).
+    """
+    return campaign.state == "draft" and now < campaign.active_configuration.ends_at
 
 
 def planned_invitation(campaign_id, now, *, paused_at=None):

@@ -18,7 +18,7 @@ from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import go_live_banner, home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
 from parishkit.stewardship.accounts.memberships_ending import EndingMemberships
-from parishkit.stewardship.accounts.next_mail import held_since
+from parishkit.stewardship.accounts.next_mail import held_since, unsent_draft
 from parishkit.stewardship.help.rendering import topic_url
 from parishkit.stewardship.help.topics import load_topics
 from parishkit.stewardship.update_notes import Choice, NewVersion
@@ -469,6 +469,35 @@ def test_a_drafts_next_mailing_waits_for_the_campaign(state, label):
     html = home({"campaign": campaign(state), "next_mail": {"due_at": NOW}})
     assert f"<dt>{label}</dt><dd><time " in html
     assert html.count("Next Family mailing") == 1
+
+
+def test_a_late_drafts_invitation_goes_out_on_going_live():
+    """The invitation's time has passed (#4455): no time is named, nor a
+    reminder as what comes next."""
+    row = {"kind": "initial", "due_at": NOW, "held": "go_live"}
+    html = home({"campaign": campaign("draft"), "next_mail": row})
+    assert text(html, "data-home-invitation-due") == (
+        "Invitation goes out As soon as you go live"
+    )
+    assert "Next Family mailing" not in html
+
+
+@pytest.mark.parametrize(
+    ("state", "ends", "unsent"),
+    [
+        ("draft", timedelta(seconds=1), True),
+        # A draft can't go live from the end of its last day on.
+        ("draft", timedelta(0), False),
+        ("scheduled", timedelta(days=1), False),
+        ("active", timedelta(days=1), False),
+        ("closed", timedelta(days=1), False),
+    ],
+)
+def test_only_a_draft_that_can_go_live_has_sent_nothing(state, ends, unsent):
+    """A live campaign's sends whose time has passed are never named again."""
+    one = campaign(state)
+    one.active_configuration.ends_at = NOW + ends
+    assert unsent_draft(one, NOW) is unsent
 
 
 @pytest.mark.parametrize(

@@ -2441,7 +2441,11 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    strip: status, dates, days left (or days until it opens), the next
    planned Family mailing (in a draft labelled "Next Family mailing, once
    live", since nothing goes to Families before then,
-   [#3885](https://github.com/epiphany40223/parishkit/issues/3885); while
+   [#3885](https://github.com/epiphany40223/parishkit/issues/3885), or, once
+   the invitation's time has passed in a draft that can still go live,
+   "Invitation goes out: As soon as you go live", whatever became of its
+   test copies,
+   [#4455](https://github.com/epiphany40223/parishkit/issues/4455); while
    live mail is paused "Next Family mailing, once mail is resumed", or, for
    one that fell due since the pause began, "Overdue Family mailing, once
    mail is resumed" with the time it was planned for, leaving out a
@@ -5917,7 +5921,10 @@ columns are a selection box, the schedule, when it sends (a browser-local time,
 like every time in the Admin portal, so the heading names no zone), the
 email's name, a status, the last send and
 the row's actions. For a Family send with results, the last send gives its
-delivered and failed counts with a link to Family email history. Work that
+delivered and failed counts with a link to Family email history. In Testing
+these emails are test copies, so the count says "36 test emails sent",
+and the review's count "Test emails already sent by this schedule"
+([#4455](https://github.com/epiphany40223/parishkit/issues/4455)). Work that
 blocks a change (in progress or with an uncertain result) makes a schedule
 Preparing before the send time and Sending after it. Otherwise it is Upcoming
 before the send time; after it, Sending while any of its work is pending or

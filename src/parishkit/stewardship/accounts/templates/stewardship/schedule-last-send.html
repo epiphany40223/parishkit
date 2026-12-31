@@ -1,0 +1,8 @@
+{% load i18n stewardship %}{% comment %}
+The Last send cell of a schedule's row (schedule_table.ScheduleRow), on Dates
+and mail schedules and on the date-change review: its counts, each kept on one
+line, with the link to Family email history. While the site is in Testing the
+emails counted are test copies, which no Family got, so the words say so
+(``testing``, #4455): "sent", since "test emails delivered" is too wide for the
+table at 1280 px (UI-R-030).
+{% endcomment %}{% if row.last_send %}<span class="cell-line last-send-counts"><span class="nowrap">{% if testing %}{% blocktranslate trimmed with shown=row.delivered|number|keep_numbers count delivered=row.delivered %}{{ shown }} test email sent{% plural %}{{ shown }} test emails sent{% endblocktranslate %}{% else %}{% blocktranslate trimmed with shown=row.delivered|number|keep_numbers count delivered=row.delivered %}{{ shown }} email delivered{% plural %}{{ shown }} emails delivered{% endblocktranslate %}{% endif %}</span>{% if row.failed %}, <span class="nowrap">{% blocktranslate trimmed with shown=row.failed|number|keep_numbers count failed=row.failed %}{{ shown }} send failed{% plural %}{{ shown }} sends failed{% endblocktranslate %}</span>{% endif %}</span><a href="{% url 'admin:family_email_sends' %}">{% translate "Family email history" %}</a>{% else %}{% translate "None yet" %}{% endif %}

@@ -157,6 +157,9 @@ since nothing goes to Families before then. While mail is
 [paused](page:delivery_control), it is marked “once mail is resumed”, and
 Overdue once its time has passed.
 
+If the invitation's time passes before you go live, the panel says that it goes
+out as soon as you go live. You don't need to schedule another one.
+
 In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
 response counts are the rehearsal's, as each count says.
 

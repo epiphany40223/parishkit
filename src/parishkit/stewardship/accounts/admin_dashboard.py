@@ -24,7 +24,7 @@ from parishkit.stewardship.web.stat_tiles import tile
 
 from . import campaign_wizard
 from .campaign_wizard import invitation_to_test
-from .next_mail import held_since, next_family_mail
+from .next_mail import held_since, next_family_mail, unsent_draft
 from .policy import Capability, allows
 
 # The last days of a running campaign, its last day included, in which
@@ -144,6 +144,7 @@ def summary(actor, configuration, now):
             campaign.pk,
             now,
             paused_at=held_since(campaign),
+            unsent=unsent_draft(campaign, now),
         )
         if allows(actor, Capability.CAMPAIGN_REPORT):
             from parishkit.stewardship.reports.responded import answers, responded

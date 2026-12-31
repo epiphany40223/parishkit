@@ -551,7 +551,8 @@ def test_only_a_schedule_that_has_sent_says_sent_email_is_not_recalled(
             ),
         )
     )
-    assert "Emails already sent by this schedule" in moved
+    # The site is in Testing, so what was sent are test copies (#4455).
+    assert "Test emails already sent by this schedule" in moved
     assert NOT_RECALLED not in moved and NOT_RECALLED not in edited
     real = schedule_changes.shown_summary
 
@@ -564,7 +565,7 @@ def test_only_a_schedule_that_has_sent_says_sent_email_is_not_recalled(
     monkeypatch.setattr(schedule_changes, "shown_summary", sent)
     again = review_text(post(browser, edit, move(store, date="2054-10-20")))
     assert NOT_RECALLED in again
-    assert "<dt>Emails already sent by this schedule</dt><dd>2</dd>" in again
+    assert "<dt>Test emails already sent by this schedule</dt><dd>2</dd>" in again
 
 
 def test_a_move_edit_refuses_is_refused_the_same_way(auth_service, google):
