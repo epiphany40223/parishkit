@@ -344,7 +344,7 @@ def test_an_address_is_edited_part_by_part(page, component_origin):
             }
         ],
         "refusal": {
-            "message": "Enter a five-digit ZIP code or ZIP+4.",
+            "message": "Enter a ZIP code like 40202 or 40202-1234.",
             "fix": "Correct the value, then save it again.",
             "link": None,
         },
@@ -376,7 +376,8 @@ def test_an_address_is_edited_part_by_part(page, component_origin):
     editor.get_by_role("button", name="Save").click()
     has_text(
         editor.locator(".errorlist"),
-        "Enter a five-digit ZIP code or ZIP+4. Correct the value, then save it again.",
+        "Enter a ZIP code like 40202 or 40202-1234. "
+        "Correct the value, then save it again.",
     )
     assert zip_code.get_attribute("aria-invalid") == "true"
     assert "value_postal_code=402" in sent[0] and "decide=edit" in sent[0]

@@ -2830,7 +2830,7 @@
     partMessages.city.missing = "Enter a city or locality.";
     partMessages.country.missing = "Choose a country.";
     partMessages.region.state = "Choose a state from the list.";
-    partMessages.postal_code.zip = "Enter a five-digit ZIP code or ZIP+4.";
+    partMessages.postal_code.zip = "Enter a ZIP code like 40202 or 40202-1234.";
     const usCodes = new Set(form.household.us_regions);
     const plainRegion = (text) => text.trim().toUpperCase().replace(/\./g, "").replace(/\s+/g, " ");
     const usNames = new Map(form.household.us_region_choices.map(([code, title]) =>

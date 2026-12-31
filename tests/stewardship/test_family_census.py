@@ -1,8 +1,10 @@
 """Country-aware household values, unknown source truth and complete answers."""
 
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
+from django.contrib.staticfiles import finders
 
 from parishkit.stewardship.responses.census import (
     ADDRESS_LIMITS,
@@ -136,6 +138,16 @@ def test_partial_and_invalid_addresses_return_only_known_field_errors(changes, f
         validate_address(address(**changes))
     assert field in denied.value.fields
     assert "Sample" not in str(denied.value)
+
+
+def test_nine_digits_without_the_hyphen_are_told_where_it_goes():
+    """The refusal shows both forms, in the Family form's own words (#4481)."""
+    with pytest.raises(InvalidHousehold) as denied:
+        validate_address(address(postal_code="402021234"))
+    message = "Enter a ZIP code like 40202 or 40202-1234."
+    assert denied.value.fields == {"postal_code": message}
+    script = Path(finders.find("stewardship/family-v1.js")).read_text(encoding="utf-8")
+    assert f'partMessages.postal_code.zip = "{message}";' in script
 
 
 @pytest.mark.parametrize("field", tuple(ADDRESS_LIMITS))

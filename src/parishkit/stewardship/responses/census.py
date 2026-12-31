@@ -342,7 +342,8 @@ def validate_address(payload):
             # The Family form's State drop-down says the same (#1785).
             errors["region"] = "Choose a state from the list."
         if re.fullmatch(r"[0-9]{5}(?:-[0-9]{4})?", result["postal_code"]) is None:
-            errors["postal_code"] = "Enter a five-digit ZIP code or ZIP+4."
+            # The Family form (family-v1.js) says the same (#4481).
+            errors["postal_code"] = "Enter a ZIP code like 40202 or 40202-1234."
     if errors:
         raise InvalidHousehold(errors)
     return result

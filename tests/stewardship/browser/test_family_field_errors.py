@@ -248,7 +248,7 @@ def test_address_errors_name_their_part_and_move_nothing(
         "line1": "Enter address line 1.",
         "city": "Enter a city or locality.",
         "region": "Choose a state from the list.",
-        "postal_code": "Enter a five-digit ZIP code or ZIP+4.",
+        "postal_code": "Enter a ZIP code like 40202 or 40202-1234.",
     }
     for part, text in lines.items():
         control = page.locator(f"#family-home_address-{part}")

@@ -153,7 +153,7 @@ def test_an_edit_is_checked_and_refused_at_its_field(response_service, google):
     assert response.status_code == 400
     refusal = json.loads(body)
     assert [error["field_id"] for error in refusal["errors"]] == ["value_postal_code"]
-    assert refusal["refusal"]["message"] == "Enter a five-digit ZIP code or ZIP+4."
+    assert refusal["refusal"]["message"] == "Enter a ZIP code like 40202 or 40202-1234."
     assert ProposalReview.objects.count() == 0
     response, body = search(browser, ROUTE, decide(home, "edit") | parts)
     assert (
