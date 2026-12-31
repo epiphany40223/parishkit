@@ -320,7 +320,7 @@ def export_logs(request):
         response = HttpResponse(
             body,
             headers=download_headers(
-                export_file_name(fmt, now),
+                export_file_name(fmt, now, len(rows)),
                 content_type=EXPORT_FORMATS[fmt],
             ),
         )

@@ -129,7 +129,7 @@ A link's From and Through are days in the time zone of the computer it was
 made on, and the page says so when that differs from yours.
 
 The page shows no identifiers; an export holds them, for at most the newest
-10,000 entries.
+10,000 entries. The name of a file that stops there has “newest-10000” in it.
 
 ## Related {#related}
 

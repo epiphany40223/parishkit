@@ -18571,8 +18571,12 @@ user, Actor has the page's words, such as "Background worker" or "System", and
 ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). After its table
 sheet the XLSX has the shared "Report information" sheet (#926): Report
 ("System logs"), Downloaded at (in the chosen zone), Display time zone,
-Entries in this file, Entry limit and Privacy. It names no Parish or
-Campaign, because the log is system-wide, and, like the other Admin
+Entries in this file, Entry limit and Privacy. A CSV is only its table
+([shared report behavior](../reports/spec.md#shared-report-behavior)) and JSON
+Lines only its entries, so a file that stops at the newest 10,000 says so in
+its name, in every format: `stewardship-logs-newest-10000-…`
+([#4472](https://github.com/epiphany40223/parishkit/issues/4472)). The XLSX
+names no Parish or Campaign, because the log is system-wide, and, like the other Admin
 downloads, it does not list the filters. There is no PDF, and
 the identifier columns stay: both are the recorded exception in the
 [downloaded files](../ui-conventions/spec.md#downloaded-files) rule. It is
