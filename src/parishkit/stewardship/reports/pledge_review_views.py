@@ -27,6 +27,7 @@ the shared Testing answers notice, and the download is refused.
 """
 
 import io
+import logging
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -89,6 +90,7 @@ from parishkit.stewardship.web.exports import (
 from parishkit.stewardship.web.refusals import Refusal, only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
+    AMOUNT_CHANGED,
     DECISION_FIELDS,
     LATE,
     NOT_SEEN,
@@ -135,6 +137,7 @@ from .pledge_review import (
     EditRefusal,
     PledgeDecisions,
     changed_after_mark,
+    changed_since_confirmed,
     holds_mark,
     in_force_shares,
     placement,
@@ -155,7 +158,8 @@ FORMATS = {
 # pipeline spec, "Review worklist"). The refresh places Conflict (#1747),
 # Entered incorrectly and Confirmed, and sets the Not seen in ParishSoft
 # flag, a choice of its own after the stages while some pledge has it
-# (#1704).
+# (#1704). So is a Confirmed pledge whose amount changed since (#4459), which
+# is read with the page.
 STAGES = (
     Stage.TO_REVIEW,
     Stage.CONFLICT,
@@ -166,7 +170,9 @@ STAGES = (
     Stage.IGNORED,
 )
 EVERY = "all"
-STAGE_VALUES = frozenset({*(stage.value for stage in STAGES), NOT_SEEN, EVERY})
+STAGE_VALUES = frozenset(
+    {*(stage.value for stage in STAGES), NOT_SEEN, AMOUNT_CHANGED, EVERY}
+)
 DEFAULT_STAGE = Stage.TO_REVIEW.value
 PREFIX = "pledges"
 # The worklist's identity columns, in the shared order (UX conventions,
@@ -204,7 +210,8 @@ HEADINGS = (
     "Frequency to enter",
     "Share methods to enter",
     # ParishSoft's upcoming-year amount the latest refresh check found
-    # (#1704); blank before any.
+    # (#1704), or the one it holds now where that changed after the pledge
+    # was Confirmed (#4459); blank before any check.
     "ParishSoft annual pledge",
     "Stage",
     "Decision",
@@ -272,6 +279,12 @@ IGNORED_HELD = "ParishSoft now holds the Family's amount."
 # Family that cannot contribute), so the words do not claim ParishSoft
 # holds something.
 NOTHING = "Nothing to enter: ParishSoft holds no pledge."
+# A Confirmed pledge whose amount in ParishSoft is another one now (#4459). The
+# office may have changed it on purpose, so it is said, never flagged.
+SINCE = (
+    "The amount in ParishSoft changed after this was Confirmed. If nobody meant to "
+    "change it, correct it there."
+)
 EDIT_REFUSED = "Correct the value, then save it again."
 
 
@@ -309,6 +322,26 @@ def _principal(request, store, *, read_only=False):
     return require(principal, Capability.FINANCIAL_DETAIL)
 
 
+def _changed_since_confirmed(campaign, items):
+    """``changed_since_confirmed``, or nothing when ParishSoft's amounts can't be read.
+
+    It is information beside a finished row, so a failed read is logged and never
+    keeps whoever reviews from the list. Finish the campaign says Could not check.
+    """
+    try:
+        with transaction.atomic():
+            return changed_since_confirmed(campaign, items)
+    except DatabaseError as error:
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            shaping="pledges_now",
+            name_class=True,
+        )
+        return {}
+
+
 def pledge_rows(campaign_id, principal, search="", *, scope=None):
     """Every Family's current pledge with its item, stage and last decision.
 
@@ -316,11 +349,13 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     matches the Family name or DUID as that report's does) names, words and
     types each pledge; ``read_items`` gives its stage. Two reads for the
     whole campaign, plus one for the deciding users' emails, two for the
-    decided pledges' check runs (Not seen, #1704) and one or two for the decided
-    pledges' earlier marks (``changed_after_mark``). Returns the rows, each
+    decided pledges' check runs (Not seen, #1704), one or two for the decided
+    pledges' earlier marks (``changed_after_mark``) and a few for the Confirmed
+    ones' amounts in ParishSoft now. Returns the rows, each
     carrying ``item`` (with its latest counting check, #1747), ``check``
-    (a decided pledge's check run, or None), ``placement`` and
-    ``not_seen``, and the selection's metadata. Each row also carries what
+    (a decided pledge's check run, or None), ``placement``,
+    ``not_seen`` and ``amount_now`` (``changed_since_confirmed``'s, or None),
+    and the selection's metadata. Each row also carries what
     an Edit's share methods are worded and offered from (#2177): the
     Family's own share methods as stored (``family_shares``), the
     campaign's current wording (``wording``) and its offered methods
@@ -390,6 +425,9 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
         row["decided_at"] = review.created_at if review else None
         row["note"] = review.note if review else ""
         rows.append(row)
+    changed = _changed_since_confirmed(campaign, [row["item"] for row in rows])
+    for row in rows:
+        row["amount_now"] = changed.get(row["item"].submission_id)
     if allows(principal, Capability.CAMPAIGN_REPORT):
         # Each Family name opens its Timeline (#1570): the item already
         # holds the Family's campaign record id.
@@ -603,8 +641,14 @@ def gone(row):
 
 
 def found_amount(row):
-    """ParishSoft's upcoming-year amount the latest counting check found, or None."""
-    return None if gone(row) else row["item"].observed
+    """ParishSoft's upcoming-year amount the latest counting check found, or None.
+
+    The amount there now, once a Confirmed pledge's has changed (#4459).
+    """
+    if gone(row):
+        return None
+    now = row.get("amount_now")
+    return row["item"].observed if now is None else now
 
 
 def parishsoft_amount(row):
@@ -638,6 +682,11 @@ def stage_text(row):
     return f"{label}, {TERMS[NOT_SEEN]}" if row.get("not_seen") else label
 
 
+def since_words(row):
+    """``SINCE`` for a Confirmed pledge whose amount in ParishSoft changed, or ""."""
+    return "" if row.get("amount_now") is None else SINCE
+
+
 def changed_words(row):
     """``CHANGED`` for a pledge whose last decision a new answer broke, or "": under
     the Stage on the page, in the Stage cell of a file (#4322).
@@ -651,10 +700,11 @@ def changed_words(row):
 
 
 def stage_words(row):
-    """What a file says after a pledge's stage: ``changed_words``, then that it
-    is Late (#4329), which the page's chip says beside the Submitted time."""
+    """What a file says after a pledge's stage: ``since_words``, ``changed_words``,
+    then that it is Late (#4329), which the page's chip says beside the Submitted
+    time."""
     late = f"{LATE}." if row.get("late") else ""
-    return " ".join(filter(None, (changed_words(row), late)))
+    return " ".join(filter(None, (since_words(row), changed_words(row), late)))
 
 
 def iso_time(moment):
@@ -1031,10 +1081,13 @@ def _choices(parameters, *, export, private):
 def at_stage(rows, stage):
     """The rows at the chosen Stage (Every stage keeps every row).
 
-    Not seen in ParishSoft is a flag, not a stage: it keeps the flagged rows.
+    Not seen in ParishSoft and a Confirmed amount that changed since are flags,
+    not stages: each keeps the flagged rows.
     """
     if stage == NOT_SEEN:
         return [row for row in rows if row.get("not_seen", False)]
+    if stage == AMOUNT_CHANGED:
+        return [row for row in rows if row.get("amount_now") is not None]
     return [row for row in rows if stage == EVERY or row["stage"] == stage]
 
 
@@ -1178,15 +1231,18 @@ def held_words(row):
 
 
 def found_words(row):
-    """What the latest check found that keeps the row's stage, or "".
+    """What ParishSoft was found to hold that keeps the row's stage, or "".
 
-    That ParishSoft already holds the amount, or at $0.00 that there is nothing
-    to enter, or that it now holds an Ignored pledge's: the page's line under
+    That it already holds the amount, or at $0.00 that there is nothing
+    to enter, or that it now holds an Ignored pledge's, or that a Confirmed one's
+    changed (``since_words``): the page's line under
     the Stage and the PDF card's ParishSoft annual pledge. Nothing for a Family
     that is ``gone``.
     """
     if gone(row):
         return ""
+    if words := since_words(row):
+        return words
     stage, item = row["placement"].stage, row["item"]
     if stage in BEFORE_STEP and item.check == "confirmed":
         nothing = item.observed is not None and item.observed == 0
@@ -1205,7 +1261,8 @@ def _stage_line(row, decision, principal=None):
     submit's, found the amount to enter), and to check its frequency there
     (``held_words``), or at $0.00 that there is nothing to enter
     (#1747), that ParishSoft now holds an Ignored pledge's amount (refresh
-    rule 1: noted, never a stage), who marked an entered
+    rule 1: noted, never a stage), that a Confirmed one's amount there
+    changed since (``SINCE``, #4459), who marked an entered
     pledge and when (by name, linked for a ``principal`` who may open users'
     Timelines, #2259), and, for a pledge the Family changed after its last
     decision, that the decision is no longer in force.
@@ -1277,6 +1334,8 @@ def decorate(rows):
                 # Not known, so its label isn't drawn either.
                 **({"parishsoft_read": False} if gone(row) else {}),
                 "not_seen": row.get("not_seen", False),
+                # Shown at Confirmed too, once it is another amount (#4459).
+                "now_in_question": row.get("amount_now") is not None,
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
                 "marked": holds_mark(item),
                 "submitted_at": row["submitted_at"],
@@ -1312,6 +1371,11 @@ def stage_table(rows, stage, extra, *, action):
     flagged = sum(row.get("not_seen", False) for row in rows)
     if flagged:
         counts[NOT_SEEN] = flagged
+    # Finish the campaign links this one at zero too, so it is also a choice
+    # while it is the one chosen.
+    changed = len(at_stage(rows, AMOUNT_CHANGED))
+    if changed or stage == AMOUNT_CHANGED:
+        counts[AMOUNT_CHANGED] = changed
     table = paginate(
         at_stage(rows, stage),
         extra["paging"],

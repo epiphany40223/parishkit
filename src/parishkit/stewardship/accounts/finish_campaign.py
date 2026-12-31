@@ -30,7 +30,7 @@ from django.utils.translation import gettext_lazy, ngettext
 
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.web.review_worklist import NOT_SEEN
+from parishkit.stewardship.web.review_worklist import AMOUNT_CHANGED, FLAGS, NOT_SEEN
 
 from . import admin_navigation, review_work
 
@@ -229,6 +229,22 @@ def _refreshed(configuration, campaign, now):
     from parishkit.stewardship.source.data_age import last_full_started_at
 
     return last_full_started_at()
+
+
+def _changed_pledges(configuration, campaign, now):
+    """How many Confirmed pledges have another amount in ParishSoft now (#4459).
+
+    None are checked again, so no stage and no card counts them. Pledges works
+    them out alike, for its list and for its Stage choice, which the row links.
+    """
+    from parishkit.stewardship.reports.pledge_review import (
+        changed_since_confirmed,
+        read_items,
+    )
+    from parishkit.stewardship.reports.response_dashboard import counted_now
+
+    items = read_items(campaign.pk, scope=counted_now(campaign.pk))
+    return len(changed_since_confirmed(campaign, items.values()))
 
 
 def _held(configuration, campaign, now):
@@ -488,6 +504,7 @@ def _setup_file(configuration, campaign, now):
 
 READS = {
     "mismatched": _refreshed,
+    "changed_pledges": _changed_pledges,
     "held": _held,
     "uncertain": _uncertain,
     "reports": _reports,
@@ -669,7 +686,8 @@ def _answers(entries, chrome, panels, facts):
 
     ParishSoft doesn't match stays at Look with nothing counted: an entry is
     not compared until a refresh has read ParishSoft after it, and is called
-    Not seen only after more than one. The row says when that was.
+    Not seen only after more than one. The row says when that was. A Confirmed
+    pledge whose amount changed since is there too (#4459): no card counts it.
     """
     renewals, refreshed = facts["renewals"], facts["mismatched"]
     listed = entries.get("memberships_to_renew")
@@ -683,6 +701,18 @@ def _answers(entries, chrome, panels, facts):
             query="?status=leave_to_review",
         ),
         label=_at_stage(counted.label, _("Leave to review")),
+    )
+    # Always here, like the review parts, but for a campaign without pledges.
+    pledges = _page(
+        entries,
+        "pledges_to_enter",
+        facts["changed_pledges"],
+        query=f"?stage={AMOUNT_CHANGED}",
+    )
+    changed = (
+        []
+        if pledges.reason in MODULE_MISSING
+        else [replace(pledges, label=_at_stage(pledges.label, FLAGS[AMOUNT_CHANGED]))]
     )
     # An Administrator's menu has every stream, greyed when the campaign
     # leaves it out; one that is missing was not read, so nothing is Done.
@@ -715,7 +745,7 @@ def _answers(entries, chrome, panels, facts):
         _judged(
             "mismatched",
             _("ParishSoft doesn't match"),
-            _review_parts(panels, MISMATCHED),
+            [*_review_parts(panels, MISMATCHED), *changed],
             LOOK,
             refreshed,
             readable=readable and refreshed is not None,

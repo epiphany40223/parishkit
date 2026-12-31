@@ -99,6 +99,13 @@ aren't sure, ask the Family. The next
 **Not seen in ParishSoft** means that the amount there hasn't changed since you
 marked the pledge. Here is [what to check](help:after-the-campaign#not-seen).
 
+A **Confirmed** pledge stays Confirmed, even if somebody changes it in ParishSoft
+later. Its row then shows the amount there now. If the office changed it on
+purpose, leave it. If not, look in ParishSoft for a pledge that was typed twice.
+
+To list those pledges, set **Stage** to **Confirmed, amount changed since**. The
+choice is there only while there are any.
+
 ## When the Family changes its pledge {#changed}
 
 The pledge goes back to **To review** with the new answer. Your earlier

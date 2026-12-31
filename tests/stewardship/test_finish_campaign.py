@@ -38,6 +38,7 @@ MISSING = ARCHIVE | {"at": None, "offer": AVAILABLE}
 # Everything settled but what only a person can judge.
 FACTS = {
     "mismatched": WHEN,
+    "changed_pledges": 0,
     "held": {"held": 0, "queued": 0, "undecided": 0},
     "uncertain": {"count": 0, "mode": "production"},
     "reports": 0,
@@ -182,6 +183,25 @@ def test_a_review_count_lands_in_its_row_alone(counts, key, state):
     settled = {"review": "done", "accepted": "done", "mismatched": "look"}
     del settled[key]
     assert {other: found[other].state for other in settled} == settled
+
+
+@pytest.mark.parametrize("count", [0, 3])
+def test_the_pledges_changed_since_confirmed_are_counted_and_linked(count):
+    """On the row that doesn't match, zero included (UI-R-011), at Look: the office
+    may have changed them on purpose (#4459). Nothing for a campaign without
+    pledges."""
+    row = rows(changed_pledges=count)["mismatched"]
+    part = row.parts[-1]
+    assert (part.label, part.url, part.count) == (
+        "Pledges: Confirmed, amount changed since",
+        "/pledges_to_enter/?stage=amount_changed",
+        count,
+    )
+    assert row.state == "look"
+    menu = chrome({"pledges_to_enter": navigation.FINANCIAL_MISSING})
+    left_out = rows(menu, changed_pledges=None)["mismatched"]
+    assert not any("Pledges" in part.label for part in left_out.parts)
+    assert not left_out.unread
 
 
 @pytest.mark.parametrize("on", [True, False])
@@ -507,7 +527,8 @@ def test_the_starting_file_says_what_is_not_in_it(found, state, words):
 @pytest.mark.parametrize("key", sorted(FACTS))
 def test_an_unread_fact_is_never_nothing_left(key):
     """Could not check, with its link kept, and the sentence says so."""
-    row = rows(**{key: None})[key]
+    # The changed pledges are one count of another row's.
+    row = rows(**{key: None})[{"changed_pledges": "mismatched"}.get(key, key)]
     assert (row.state, str(row.word)) == ("unknown", "Could not check")
     assert row.parts and all(part.url for part in row.parts)
     assert sentence(**{key: None}) == "1 thing could not be checked."

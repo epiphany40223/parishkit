@@ -96,6 +96,7 @@ from .test_open_form_postgresql import (  # noqa: F401
     redeem,
     two_family_service,
 )
+from .test_pledge_refresh_postgresql import ANSWER, accepted
 from .test_pledge_refresh_postgresql import refresh as pledge_refresh
 from .test_pledge_review_postgresql import decide
 from .test_renewals_postgresql import refresh
@@ -311,6 +312,31 @@ def test_a_cannot_contribute_answer_is_on_both_its_pages(response_service, googl
         "Pledges: To review",
         "Limitations: To review",
     }
+
+
+def test_a_confirmed_pledge_typed_twice_is_counted_and_listed(response_service, google):
+    """After the close: none, then one, and its link shows that Family (#4459).
+    The row stays at Look, and no review count moves."""
+    harness, _submission = accepted(response_service)
+    close_campaign(harness.campaign, uuid4())
+    browser, _ = signed_in()
+    url = f"{reverse('admin:pledges_to_enter')}?stage=amount_changed"
+    label = "Pledges: Confirmed, amount changed since"
+    counted = []
+    for amounts in ((ANSWER,), (ANSWER, ANSWER)):
+        pledge_refresh(harness, *amounts)
+        found = rows(view(browser))
+        links = found["mismatched"].links
+        counted.append(links.pop(url))
+        assert stage_count(browser, url) == counted[-1][1]
+        assert not any(count for _, count in links.values())
+        assert found["mismatched"].words.startswith("Look")
+        assert found["accepted"].words.startswith("Done")
+    assert counted == [(label, 0), (label, 1)]
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        _, body = read(browser, url)
+    text = body.decode()
+    assert "$2,469.00" in text and "changed after this was Confirmed" in text
 
 
 def test_a_membership_that_ended_is_counted_with_no_date(closed):

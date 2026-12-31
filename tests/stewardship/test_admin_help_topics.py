@@ -68,7 +68,7 @@ from parishkit.stewardship.reports import (
 )
 from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
 from parishkit.stewardship.reports.ministry_worklist import stage_choices
-from parishkit.stewardship.web.review_worklist import WORDS, row_icons
+from parishkit.stewardship.web.review_worklist import FLAGS, WORDS, row_icons
 from parishkit.stewardship.web.review_worklist import (
     stage_choices as review_stage_choices,
 )
@@ -1122,7 +1122,7 @@ TABLE_LABELS = {
         Stream.CANNOT_PARTICIPATE, limitations.STAGES, OPEN_IN_PLEDGES
     ),
     "pledges_to_enter": worklist_labels(
-        Stream.FINANCIAL, pledge_review_views.STAGES, TERMS["not_seen"]
+        Stream.FINANCIAL, pledge_review_views.STAGES, *FLAGS.values()
     ),
     "ministry_report": {
         *(

@@ -214,6 +214,14 @@ MARK_ICON = {
 # stage is a plain badge.
 STAGE_LOOK = {Stage.ENTERED_INCORRECTLY: "error"}
 NOT_SEEN = "not_seen"
+# A Confirmed pledge whose amount in ParishSoft is another one now (#4459).
+AMOUNT_CHANGED = "amount_changed"
+# The Stage choices that are flags, not stages: their items are counted under
+# their own stage too.
+FLAGS = {
+    NOT_SEEN: TERMS["not_seen"],
+    AMOUNT_CHANGED: "Confirmed, amount changed since",
+}
 # The line an Ignored item gains when a refresh finds ParishSoft holding the
 # Family's answer (refresh rule 1, #1689): the reviewer's note, never a
 # change of stage. A pledge has its own words here and below (#4030).
@@ -669,19 +677,16 @@ def _widest_count(match):
 def stage_choices(counts, stages):
     """The Stage filter's choices with their counts, To review first.
 
-    ``counts`` maps a stage value (or ``NOT_SEEN``, the Not seen in
-    ParishSoft flag) to its number of items; ``stages`` are the stages this
+    ``counts`` maps a stage value (or one of ``FLAGS``, such as the Not seen
+    in ParishSoft flag) to its number of items; ``stages`` are the stages this
     stream shows, in order. Every stage ends with Every stage.
     """
     labelled = [(stage.value, stage.label) for stage in stages]
-    if NOT_SEEN in counts:
-        labelled.append((NOT_SEEN, TERMS["not_seen"]))
+    labelled += [(flag, label) for flag, label in FLAGS.items() if flag in counts]
     choices = [
         (value, f"{label} ({counts.get(value, 0):,})") for value, label in labelled
     ]
-    # Not seen in ParishSoft is a flag, not a stage: its items are already
-    # counted under their own stage.
-    every = sum(count for value, count in counts.items() if value != NOT_SEEN)
+    every = sum(count for value, count in counts.items() if value not in FLAGS)
     choices.append((EVERY_STAGE, f"Every stage ({every:,})"))
     return choices
 

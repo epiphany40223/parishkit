@@ -416,10 +416,11 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
         "To enter by hand (1)",
         "Entered by hand (1)",
         "Entered incorrectly (1)",
-        "Confirmed (1)",
+        "Confirmed (2)",
         "Ignored (1)",
         "Not seen in ParishSoft (1)",
-        "Every stage (8)",
+        "Confirmed, amount changed since (1)",
+        "Every stage (9)",
     ]
     # ParishSoft now is a labelled line of a row's values cell (#2124).
     assert page.locator(".values-cell .value-label", has_text="ParishSoft now").count()
@@ -435,6 +436,13 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
     confirmed = row(page, 9)
     assert confirmed.locator(".stage-chip").inner_text().strip() == "Confirmed"
     visible(undo(page, 9))
+    # The amount that changed since stands on a Confirmed row alone, with no
+    # warning chip (#4459).
+    assert "ParishSoft now" not in confirmed.inner_text()
+    changed = row(page, 14)
+    assert changed.locator(".stage-chip").inner_text().strip() == "Confirmed"
+    assert "$2,400.00" in changed.locator(".values-cell").inner_text()
+    assert "changed after this was Confirmed" in changed.inner_text()
     assert "ParishSoft now holds the Family's amount." in row(page, 6).inner_text()
     # #1747: a Conflict is decided again against ParishSoft now. #1890: a
     # pledge ParishSoft already holds keeps its stage and says so: To review

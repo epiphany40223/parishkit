@@ -132,6 +132,15 @@ def checked_rows():
             check("confirmed", "1200.00"),
             base="to_enter_by_hand",
         ),
+        # Typed a second time after it was Confirmed (#4459).
+        _row(
+            14,
+            "confirmed",
+            marked,
+            check("confirmed", "1200.00"),
+            base="entered_by_hand",
+            amount_now=Decimal("2400.00"),
+        ),
     ]
 
 

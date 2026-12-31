@@ -2511,6 +2511,15 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   census only; correcting ParishSoft is enough, rule 1); one
   still at the mark after the configured number of full refreshes is
   flagged **Not seen in ParishSoft**.
+- A Confirmed pledge is not checked again, so one that is typed a second
+  time, corrected or deleted in ParishSoft afterwards stays Confirmed. Its
+  sum in the current snapshot is worked out as R is, when Pledges or Finish
+  the campaign is read. While that is another amount than the one it was
+  Confirmed at, the row shows it as ParishSoft now and says that it changed
+  ([Pledges](../reports/spec.md#pledges),
+  [#4459](https://github.com/epiphany40223/parishkit/issues/4459)). That is
+  display only and reads as information: the office may have agreed on
+  another amount. No stage, count of a stage or check changes with it.
 - R differing from A and from C on a To review or To enter by hand pledge
   is a **Conflict**: it returns to review with ParishSoft now beside the
   Family's answer and any decision behind it shown as "Earlier: Accepted,

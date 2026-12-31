@@ -74,7 +74,7 @@ from parishkit.stewardship.web.review_worklist import (
 
 from .export_services import admit_campaign
 from .pledge_models import PledgeReview
-from .pledge_refresh import marked_pledge
+from .pledge_refresh import marked_pledge, pledges_now
 from .response_metrics import ResponseScope
 
 STATES = (
@@ -336,6 +336,28 @@ def placement(item):
     if found.stage.value != item.stage:
         raise ValueError("The pledge review stage disagrees with its selection.")
     return found
+
+
+def changed_since_confirmed(campaign, items):
+    """The Confirmed ``items`` whose amount in ParishSoft is another one now (#4459).
+
+    By submission id, with that amount. A Confirmed pledge is never checked again
+    (review pipeline spec), so nothing else notices one that was typed twice,
+    corrected or deleted afterwards. The stage stays: this is read for display, by
+    Pledges and by Finish the campaign alike, so its number is that list's.
+    Nothing is read without a Confirmed pledge.
+    """
+    confirmed = [
+        item
+        for item in items
+        if placement(item).stage is Stage.CONFIRMED and item.observed is not None
+    ]
+    now = pledges_now(campaign, {item.family_duid for item in confirmed})
+    return {
+        item.submission_id: now[item.family_duid]
+        for item in confirmed
+        if now.get(item.family_duid, item.observed) != item.observed
+    }
 
 
 def reader_roles(principal):

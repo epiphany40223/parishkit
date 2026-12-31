@@ -54,7 +54,10 @@ can't be sure: they stay at **Look** and say what to check.
 - **ParishSoft doesn't match**: see
   [When ParishSoft doesn't match](help:census-changes#mismatch). What you
   entered is checked only when ParishSoft is read again, so look once more
-  after a refresh or two.
+  after a refresh or two. “Confirmed, amount changed since” counts the
+  pledges that somebody changed in ParishSoft
+  [after they were Confirmed](help:pledges#differs). That may be on purpose, so
+  the number may stay.
 - **Email not sent yet**: [release or cancel](help:pause-and-resume-mail) what
   a pause holds, and decide what is on [Held emails](page:held_emails). The
   rest of the [Mail queue](page:mail_queue) normally goes out by itself; its

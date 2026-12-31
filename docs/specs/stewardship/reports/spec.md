@@ -5305,7 +5305,8 @@ section is the page.
 - **Filters**, always open: **Stage** first, To review by default, then
   Conflict, To enter by hand, Entered by hand, Entered incorrectly, Confirmed,
   Ignored, Not seen in ParishSoft (only while some pledge has the flag,
-  counted beside the stage it is a flag of) and Every stage, each with its
+  counted beside the stage it is a flag of), "Confirmed, amount changed
+  since" (a flag too, below) and Every stage, each with its
   count; then the Family name or Family DUID search of Financial stewardship
   detail. The refresh places Conflict, Confirmed and Entered incorrectly and
   sets the flag
@@ -5327,6 +5328,17 @@ section is the page.
   Reviewer's value, is ParishSoft's upcoming-year amount the latest refresh
   found, shown on a Conflict, Entered incorrectly or Not seen in ParishSoft
   row, as on every worklist; a page with no such row has no such column.
+  It is also shown on a Confirmed row while ParishSoft holds another amount
+  than the one it was Confirmed at
+  ([a Confirmed pledge that changed](../review-pipeline/spec.md#financial-stream),
+  [#4459](https://github.com/epiphany40223/parishkit/issues/4459)). Such a
+  row says under its stage "The amount in ParishSoft changed after this was
+  Confirmed. If nobody meant to change it, correct it there.", with no
+  warning look, because the office may have changed it on purpose. Its Stage
+  choice is offered while some row has it, and at zero while it is the one
+  chosen, since [Finish the campaign](../admin-portal/spec.md#finish-the-campaign)
+  links it. When ParishSoft's amounts can't be read, the list is drawn
+  without them.
   The Actions cell holds its four
   [decision toggles](../ui-conventions/spec.md#decision-toggles) two to a
   line: on one line they took the room the Family's answer needs, which
@@ -5418,7 +5430,9 @@ section is the page.
   "to enter" columns are filled only for To enter by hand, Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
   nothing is to be entered. ParishSoft annual pledge is the latest refresh
   check's amount, or for a pledge Confirmed at the Family's submit the
-  amount ParishSoft held then (#1753), blank before any and for a Family no
+  amount ParishSoft held then (#1753), or the amount there now for a
+  Confirmed pledge that changed since, whose Stage then adds the page's words
+  (#4459); blank before any and for a Family no
   longer in ParishSoft (#4429); a flagged row's
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
@@ -5435,7 +5449,8 @@ section is the page.
   then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
   to enter says so in the amount's place, with its Stage ("None yet: To review",
   "None yet: Conflict", "None: Ignored"), where the CSV and XLSX keep a blank
-  cell. The page's words about an amount ParishSoft already holds (above) follow
+  cell. The page's words about an amount ParishSoft already holds, or that
+  changed after the pledge was Confirmed (above), follow
   that amount in ParishSoft annual pledge, on the card alone. The Family's answer, the reviewer's and the decisions follow, each
   starting a line, under the heading "The Family's answer and its review", so
   the Family's amount is never read as the one to enter
