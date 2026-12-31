@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 from django.template.loader import render_to_string
+from django.utils.html import escape
 
 from parishkit.stewardship.jobs import delivery_reads, hold_facts
 from parishkit.stewardship.jobs.hold_facts import (
@@ -268,6 +269,6 @@ def test_sent_mail_names_each_wait_in_its_row():
     assert set(shown) == {str(hold) for hold in Hold if WORDS[hold].short}
     for name, cell in shown.items():
         words = WORDS[Hold(name)]
-        assert str(words.short) in cell
+        assert escape(str(words.short)) in cell
         assert ("#i-warning" in cell and "Warning:" in cell) is words.attention
         assert ("<a href=" in cell) is bool(words.page)

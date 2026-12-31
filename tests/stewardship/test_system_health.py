@@ -967,16 +967,28 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
             "Preparing mail failed",
         ),
         (
-            health(planning_held=True, retry_waiting=3, send_active=True),
+            health(
+                planning_held=True,
+                retry_waiting=3,
+                next_retry_at=NOW,
+                send_active=True,
+            ),
             "planning_held",
             "Planning is held",
         ),
         (
-            health(retry_waiting=1, send_active=True),
+            health(retry_waiting=1, next_retry_at=NOW, send_active=True),
             "retry",
             "1 email waiting to retry",
         ),
-        (health(retry_waiting=3), "retry", "3 emails waiting to retry"),
+        (
+            health(retry_waiting=3, next_retry_at=NOW),
+            "retry",
+            "3 emails waiting to retry",
+        ),
+        # No next retry: the campaign's close left them only to cancel (#4426).
+        (health(retry_waiting=1), "cancel", "1 email waiting to be cancelled"),
+        (health(retry_waiting=3), "cancel", "3 emails waiting to be cancelled"),
         (health(send_active=True), "sending", "Sending"),
         (health(), "idle", "Nothing due"),
     ]
@@ -986,6 +998,20 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
         # Every wait is deliberate, so the tile stays Working and names it.
         assert dashboard(model).tiles[0].state == "working", kind
         assert mail_said(model) == words, kind
+
+
+def test_the_panel_says_when_emails_only_wait_to_be_cancelled():
+    """After the campaign's close the line keeps its count and its link, and
+    promises no retry (#4426)."""
+    link = "?state=retry_wait&amp;purpose=family&amp;mode=production"
+    body = tiles({"health": health(retry_waiting=2)})
+    assert "Waiting to be cancelled:" in body and link in body
+    words = "2 Family emails won't be sent, because the campaign has closed. <a"
+    assert words in body
+    assert "Waiting to retry:" not in body and "wait to retry" not in body
+    body = tiles({"health": health(retry_waiting=2, next_retry_at=NOW)})
+    assert "Waiting to be cancelled:" not in body and link in body
+    assert "2 Family emails wait to retry after a temporary refusal; " in body
 
 
 @pytest.mark.parametrize("held", [False, True])

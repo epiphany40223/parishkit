@@ -38,6 +38,9 @@ class Hold(StrEnum):
     NOT_DUE = "not_due"
     # A report email, whose recipient a change not applied yet takes away (#4144).
     LEAVING = "leaving"
+    # An invitation or reminder after the close: dispatch cancels it when it
+    # next looks at it (#4426). No hold of dispatch's; only the pages name it.
+    CLOSED = "closed"
     # What the mail sender last reported of itself
     # (``service_status_models.SENDER_STATES``), not a decision on one email.
     HALTED = "halted"
@@ -220,6 +223,13 @@ WORDS = {
             "applied, this email is cancelled. If the change is not made after all, "
             "the email is sent by itself. If it still waits after 20 minutes, ask the "
             "server operator why."
+        ),
+    ),
+    Hold.CLOSED: HoldWords(
+        _("Won't be sent: the campaign has closed"),
+        _(
+            "This email won't be sent, because the campaign has closed. It is "
+            "cancelled by itself, so nothing is left to do."
         ),
     ),
     Hold.HALTED: HoldWords(

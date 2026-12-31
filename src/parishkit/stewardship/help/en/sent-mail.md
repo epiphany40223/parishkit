@@ -86,6 +86,9 @@ Once that is settled, the email goes out by itself, unless it is no longer
 needed: for example, you decide after a restore that it was already sent, or
 the campaign closes before an invitation or reminder goes out.
 
+An invitation or reminder that the close left unsent says that it won't be sent.
+It is cancelled by itself, usually within about 12 hours, so leave it alone.
+
 A line marked Warning lasts until a person acts:
 
 - Another email to the Family may not have arrived: open that email and

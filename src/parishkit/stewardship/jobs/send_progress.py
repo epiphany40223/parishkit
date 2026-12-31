@@ -74,6 +74,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
 )
 from parishkit.stewardship.campaigns.restore_review import OVERTAKEN_SQL
 
+from .closed_mail import CLOSED_SQL
 from .stuck_mail import SHOWN_STATE_SQL
 
 FAMILY_KINDS = ("initial", "reminder")
@@ -179,9 +180,11 @@ _PREPARATION_FAILED = PREPARATION_FAILED_SQL.format(
 # preparation, or not emailed, by its skip or cancel reason). A preparation
 # that failed for good counts as failed although its occurrence is pending,
 # and so does a stuck email, which never settled, so it has no settled time
-# and changes neither the rate nor when the send finished.
+# and changes neither the rate nor when the send finished. An email that still
+# waits after the campaign's close is only cancelled, so it already counts as
+# the not needed one it becomes (``closed_mail``, #4426).
 _COUNTS = (
-    "WITH latest AS (" + _LATEST + "), emails AS ("
+    "WITH latest AS (" + _LATEST + "), closing AS (" + CLOSED_SQL + "), emails AS ("
     "SELECT CASE "
     "WHEN m.id IS NULL THEN CASE "
     "WHEN l.state IN ('skipped','coalesced') AND l.reason=ANY(%(unreachable)s) "
@@ -201,6 +204,8 @@ _COUNTS = (
     "WHEN m.state='cancelled' AND l.reason='workgroup_excluded' THEN 'workgroup' "
     "WHEN m.state='cancelled' AND l.reason='send_stopped' THEN 'stopped' "
     "WHEN m.state='cancelled' THEN 'not_needed' "
+    "WHEN m.state IN ('pending','retry_wait') AND (SELECT closed FROM closing) "
+    "THEN 'not_needed' "
     "ELSE 'remaining' END AS bucket, "
     "m.id IS NULL AS unprepared, m.state='stuck' AS stuck, m.created_at, "
     "CASE WHEN m.state<>'stuck' THEN m.updated_at END AS updated_at "

@@ -517,9 +517,10 @@ def _hold(message, facts):
     """The ``Hold`` an unsent email waits for, or None.
 
     None for one that dispatch would send, or cancel, when it next looks at
-    it. While email is paused, an email that another uncertain one holds as
-    well names that one: a person can settle it now, and must before mail
-    can resume.
+    it, except that one the close cancels says so (#4426): dispatch looks at
+    it only when its next try is due, up to 12 hours later. While email is
+    paused, an email that another uncertain one holds as well names that one:
+    a person can settle it now, and must before mail can resume.
     """
     try:
         reason = _decide(message, facts)
@@ -527,6 +528,8 @@ def _hold(message, facts):
         return error.reason
     except (PermissionError, ObjectDoesNotExist):
         return None
+    if reason == "campaign_closed":
+        return Hold.CLOSED
     if reason != "delivery_paused":
         return None
     return Hold.UNSETTLED if facts.uncertain_email(message) else Hold.PAUSED

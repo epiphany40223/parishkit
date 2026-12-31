@@ -27,6 +27,7 @@ from parishkit.stewardship.observability import emit_failure
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
 from parishkit.stewardship.web.tables import Sorting, bounded_count, read_window
 
+from .closed_mail import closed_unsent
 from .delivery_metadata import (
     DELIVERY_SORTING,
     EVIDENCE_PURPOSES,
@@ -1739,9 +1740,10 @@ def read_sending_holds(now):
         current = messages().filter(
             campaign_id=configuration.current_campaign_id, mode=configuration.mode
         )
-    # An email whose tries ended waits for a person, not for the sender.
+    # An email whose tries ended waits for a person, not for the sender, and an
+    # invitation or reminder that the close left unsent waits for nothing (#4426).
     waiting = current.filter(state__in=WAITING_STATES, family_id__isnull=False).filter(
-        ~stuck()
+        ~stuck(), ~closed_unsent()
     )
     stopped = bool(halted or outage) and waiting.exists()
     throttled = (
