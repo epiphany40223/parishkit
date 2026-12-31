@@ -113,7 +113,7 @@ def test_missing_birth_requires_explicit_unknown_and_back_preserves_it(
     expect(page.locator("#member-3-birth_date")).to_be_focused()
 
 
-@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_unknown_birth_clears_and_greys_the_date_in_place(
     page, component_origin, width, scheme
@@ -244,8 +244,9 @@ def test_unknown_birth_copy_explains_removal_request(page, component_origin):
         show(
             page,
             page.get_by_text(
-                "Check this box if you don't know the birth date. The parish "
-                "office will remove any date it has after checking.",
+                "Check this box if you don't know the birth date or would rather "
+                "not give it. The parish office will remove any date it has after "
+                "checking.",
                 exact=True,
             ),
         )
