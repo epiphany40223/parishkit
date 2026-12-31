@@ -5976,10 +5976,11 @@ date in ParishSoft and Answered (the latest response's time, or that of the
 earlier one the row goes by,
 [responses and submissions](../ui-conventions/spec.md#responses-and-submissions)).
 Status, the column Staff work from, comes right after Ministry, ahead of
-Role and the dates, so it stays in view in a 1366-pixel window; the table
-is wider than that and scrolls inside its own region
-([UI-R-030](../../ui-conventions/spec.md#tables)) (Administrator,
-2026-12-20). It opens sorted by Family, then Member, then Ministry, so a Family's rows
+Role and the dates, so it stays in view (Administrator, 2026-12-20). Its headings
+wrap, so the default view fits a 1366-pixel window with names of usual length
+([#4464](https://github.com/epiphany40223/parishkit/issues/4464)); a wider one, such
+as Every status with its longer badges, scrolls inside its own region
+([UI-R-030](../../ui-conventions/spec.md#tables)). It opens sorted by Family, then Member, then Ministry, so a Family's rows
 stay together; every column but Role sorts. Above the filters, the fixed
 [population line](../ui-conventions/spec.md#population-of-report-figures)
 says it counts Including Families that left (a Family that left the
