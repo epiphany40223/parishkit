@@ -39,7 +39,7 @@ that show and restart a service are in
 | Background task failed | Work behind the scenes; the Family form goes on | Background work, the failed tasks: Retry, or the cause on the task's page | After six quiet hours, without a message |
 | Report figures did not verify | Report figures differed when they were counted again. No answers are lost, and the figures are made anew with the next answer or refresh | Nothing, unless it comes again: [fact verification](stewardship-fact-verification.md) | After six quiet hours, without a message |
 | System operation requires attention | A critical entry that has no alert of its own | System logs | After six quiet hours, without a message |
-| Campaign preparation cleanup failed | Going live stopped before it was confirmed | Go live: Retry or Stop | When the cleanup is done, or going live was stopped |
+| Campaign preparation cleanup failed | Going live stopped before it was confirmed. No invitation email has gone out | Go live: Retry once, or Stop | When the cleanup is done, or going live was stopped |
 | An automation session was approved | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |
 | An automation session took an irreversible action | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |
 | An automation session changed user access, integration keys or notification settings | [What each one is](#automation-incident-kinds) | Read the notices on Automation access | After an hour without another |

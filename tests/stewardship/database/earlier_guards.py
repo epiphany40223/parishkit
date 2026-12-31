@@ -121,9 +121,9 @@ CURED = ("scheduler_lag", "limiter_unavailable", "limiter_state_lost")
 CURED += ("admin_abuse", "family_abuse", "storage_integrity")
 
 
-def words_before_0306():
+def words_before_0309():
     """The alerts' TITLES, INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before
-    0306 (#4457), which has 0305's, for a test in which that release's code makes the
+    0309 (#4488), which has 0306's, for a test in which that release's code makes the
     alerts, or SQL has its words.
 
     A later migration that changes an alert's words must put the older ones here too,
@@ -136,10 +136,21 @@ def words_before_0306():
         IncidentKind,
     )
 
+    # It had no text of its own, so the code makes the general sentence.
+    instructions = dict(INSTRUCTIONS)
+    del instructions[IncidentKind.PRODUCTION_CLEANUP_FAILED]
+    return TITLES, instructions, RESOLVED_INSTRUCTIONS
+
+
+def words_before_0306():
+    """The same three as the release before 0306 (#4457), which has 0305's."""
+    from parishkit.stewardship.jobs.operational_content import IncidentKind
+
+    titles, instructions, endings = words_before_0309()
     refresh = IncidentKind.SOURCE_REFRESH_FAILED
-    shorter = INSTRUCTIONS[refresh].partition(" If you are going live")[0]
-    assert shorter != INSTRUCTIONS[refresh]
-    return TITLES, INSTRUCTIONS | {refresh: shorter}, RESOLVED_INSTRUCTIONS
+    shorter = instructions[refresh].partition(" If you are going live")[0]
+    assert shorter != instructions[refresh]
+    return titles, instructions | {refresh: shorter}, endings
 
 
 def words_before_0305():

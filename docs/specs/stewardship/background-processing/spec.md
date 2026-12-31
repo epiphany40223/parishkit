@@ -4365,6 +4365,18 @@ step waits for a person
 ([#4457](https://github.com/epiphany40223/parishkit/issues/4457)). The sentence is
 true at any time, so the alert doesn't ask whether a go-live is open.
 
+The alert about a failed deletion of the Testing data
+(`production_cleanup_failed`) comes while a go-live waits for a person
+([#4488](https://github.com/epiphany40223/parishkit/issues/4488)). It says to
+choose Retry once, if Prepare offers it, and to call the IT person if the
+deletion fails again. Prepare offers no Retry while a retry runs, when a new
+test email is needed or once the campaign has ended, and says so. The
+alert also says, as Prepare does, that no invitation email has gone to any
+Family: only a draft in Testing mode is cleaned, and a campaign that came back
+from Production never reached its start, before which no invitation is made. Only
+a restored backup from before the invitations would not know of them. The alert
+doesn't say that nothing has gone out, since letters may have.
+
 **An alert also says whether Families are affected, and who can help**
 ([#4257](https://github.com/epiphany40223/parishkit/issues/4257)). Late work
 (`scheduler_lag`) may be the emails of a send, or something else; its alert
@@ -4393,8 +4405,8 @@ and after a migration the way back is a
 [database restore](../../../guides/stewardship-deployment-runbook.md#rollback).
 As a second safeguard, `stewardship_ops_render_matches_v1` also takes the texts
 that frozen migrations `0297_alert_words.sql`, `0299_alerts_cure.sql`,
-`0305_resolved_words.sql` and `0306_clock_and_alert.sql` replaced, for the same
-notice and facts, and
+`0305_resolved_words.sql`, `0306_clock_and_alert.sql` and
+`0309_cleanup_alert.sql` replaced, for the same notice and facts, and
 `stewardship_security_render_matches_v1` those of a security notice before 0299.
 Slack messages are not compared.
 

@@ -282,6 +282,27 @@ def test_a_failed_cleanup_links_the_step_that_can_retry_it():
     assert refused is navigation.NOT_CONFIRMED
 
 
+def test_a_failed_cleanup_says_what_to_do_and_what_has_not_gone_out():
+    """Retry only if the page offers it, and never that nothing has gone out:
+    letters may have (#4488)."""
+    kind = IncidentKind.PRODUCTION_CLEANUP_FAILED
+    words = said(mail(), kind, AlertPhase.OPENED)
+    page = (TEMPLATES / "go-live-prepare.html").read_text(encoding="utf-8")
+    assert '{% translate "Retry" %}' in page
+    assert f"Open {PAGES[kind][0]} and choose Retry once, if the page offers it" in (
+        words
+    )
+    # The page's own sentence (#4479).
+    sentence = "No invitation email has gone to any Family."
+    assert sentence in words and sentence in page
+    assert "fails again, call your IT person." in page
+    assert words.endswith("fails again, call your IT person.")
+    assert len(words) < 300
+    # Its repeats say the same; its end says neither.
+    assert said(mail(), kind, AlertPhase.REPEATED) == words
+    assert "Retry" not in said(mail(), kind, AlertPhase.RESOLVED)
+
+
 def test_a_failed_task_links_the_list_that_shows_it():
     """Unfiltered, Background work lists only tasks not finished yet."""
     path, _, query = PAGES[IncidentKind.TASK_FAILED][1].partition("?")
