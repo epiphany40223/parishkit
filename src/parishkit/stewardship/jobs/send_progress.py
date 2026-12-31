@@ -303,7 +303,12 @@ _UNPREPARED = (
     "AND f.failed IS NOT TRUE)"
 )
 # The Families among ``unprepared`` whose newest invitation failed or is
-# uncertain.
+# uncertain, and whom no invitation reached. A delivery ends the wait whatever
+# became of another one, as in planning (``initial_delivered``). The newest one
+# alone can't tell (#4445): a recovery generation orders the attempts of one
+# revision only, so an invitation made again, that failed, comes before the
+# delivered one of a later revision. The delivery is asked only for the Families
+# whose newest invitation failed or is uncertain.
 _INVITATION_UNDELIVERED = (
     "SELECT v.target FROM ("
     "SELECT DISTINCT ON (o.target) o.target, "
@@ -316,7 +321,8 @@ _INVITATION_UNDELIVERED = (
     "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
     "AND o.target IN (SELECT target FROM unprepared) "
     "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
-    ") v WHERE v.undelivered"
+    ") v WHERE v.undelivered "
+    "AND NOT " + _INVITATION_DELIVERED.format(target="v.target")
 )
 # The Families among ``unprepared`` for which planning
 # holds every reminder until a person settles another one (#3920): its email
@@ -358,9 +364,9 @@ _REMINDER_UNRESOLVED = (
 # For a reminder only: how many of its not-yet-prepared emails wait behind
 # an earlier email of the Family. That is another reminder that a person must
 # settle (``_REMINDER_UNRESOLVED``), or the Family's invitation, because the
-# newest invitation failed or is uncertain (schedule_recovery's
-# initial_unfulfilled and delivery_unresolved), because an Administrator
-# stopped the invitation before it reached the Family
+# newest invitation failed or is uncertain and none was delivered
+# (schedule_recovery's initial_unfulfilled and delivery_unresolved), because an
+# Administrator stopped the invitation before it reached the Family
 # (``_INVITATION_STOPPED``), or because the invitation is owed to the Family
 # but not delivered yet
 # (``_INVITATION_OWED``, #2563). Planning holds the first ones until the

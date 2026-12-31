@@ -43,6 +43,7 @@ from parishkit.stewardship.campaigns.family_identity import FamilyStatus
 from parishkit.stewardship.campaigns.family_schedule_planning import plan_family
 from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.campaigns.models import RestoreDeliveryHold
+from parishkit.stewardship.campaigns.resolutions import resolve_restore_hold
 from parishkit.stewardship.campaigns.runtime_models import ActivationCatchUpDemand
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
@@ -123,6 +124,7 @@ SHADOWED = (
     "stewardship_family_campaign",
     "stewardship_family_mail_preparation",
     "stewardship_task_run",
+    "stewardship_schedule_fulfillment",
 )
 # The preparation chains of the launch send's not-yet-prepared emails, in
 # plan order: (how many, each run's state in retry order). A Family whose
@@ -1005,6 +1007,52 @@ def test_launch_scale_counts_every_state_cheaply_through_indexes(
             )
         assert rows_visited(held["Plan"]) < HELD_ROWS * LAUNCH, json.dumps(held)
 
+        # The worst case for asking whether an invitation was delivered (#4445):
+        # every Family's newest one failed, first with none delivered and then
+        # with an earlier one delivered to each. Only Family 3 then waits, behind
+        # its uncertain first reminder.
+        for delivered, waiting in ((False, LAUNCH), (True, 1)):
+            with connection.cursor() as cursor:
+                if delivered:
+                    cursor.execute(
+                        "INSERT INTO pg_temp.stewardship_schedule_fulfillment "
+                        "(id,correlation_id,definition_id,mode,target,slot,"
+                        "disposition,occurrence_id) "
+                        "SELECT gen_random_uuid(),gen_random_uuid(),definition_id,"
+                        "mode,target,slot,'delivered',id "
+                        "FROM pg_temp.stewardship_schedule_occurrence "
+                        "WHERE definition_id=%s AND target IN (SELECT target "
+                        "FROM pg_temp.stewardship_schedule_occurrence "
+                        "WHERE definition_id=%s)",
+                        [initial.pk, second],
+                    )
+                else:
+                    cursor.execute(
+                        "UPDATE pg_temp.stewardship_schedule_occurrence "
+                        "SET state='failed' WHERE definition_id=%s AND id IN "
+                        "(SELECT md5('pk3930-ao'||n)::uuid "
+                        "FROM generate_series(1,%s) n)",
+                        [initial.pk, LAUNCH],
+                    )
+                assert cursor.rowcount == LAUNCH
+                for table in SHADOWED:
+                    cursor.execute(
+                        sql.SQL("ANALYZE pg_temp.{}").format(sql.Identifier(table))
+                    )
+            with read_transaction(), connection.cursor() as cursor:
+                cursor.execute(send_progress._WAITING, values | {"definition": second})
+                assert cursor.fetchone()[0] == waiting
+                worst = explain(
+                    cursor, send_progress._WAITING, values | {"definition": second}
+                )
+            with capsys.disabled():
+                print(
+                    f"\n#4445 all failed, delivered={delivered}:"
+                    f" {worst['Execution Time']:.2f} ms,"
+                    f" {rows_visited(worst['Plan'])} rows for {LAUNCH} Families"
+                )
+            assert rows_visited(worst["Plan"]) < HELD_ROWS * LAUNCH, json.dumps(worst)
+
 
 def test_a_campaign_without_family_occurrences_has_no_send(family_mail):  # noqa: F811
     """Before anything is due there is no send to show."""
@@ -1771,9 +1819,12 @@ SENT = {"initial": 1, "reminder": 0}
 INVITED = (1, 2, 6, 8)
 
 
-def deliver(row, actor):
-    """Settle one invitation occurrence as delivered, with its fulfillment."""
-    task = claimed_task("schedule_occurrence", row.pk, actor)
+def deliver(row, actor, task=None):
+    """Settle one invitation occurrence as delivered, with its fulfillment.
+
+    ``task`` is the claimed task of an earlier try of the same occurrence.
+    """
+    task = task or claimed_task("schedule_occurrence", row.pk, actor)
     row = advance(row, actor, "running", task_id=task.run_id, fence=task.fence)
     row = advance(row, actor, "succeeded", fence=task.fence)
     record_fulfillment(
@@ -1970,6 +2021,134 @@ def test_a_family_whose_preparation_failed_is_owed_an_edited_schedule(
         target=f"family:{families[1]}",
         state="pending",
     ).exists()
+
+
+# What became of a Family's invitation, in order, and whether its reminder then
+# waits (#4445). A Family whose address went away and came back ("returned") gets
+# its invitation again, with a recovery generation above 0; a change of the
+# schedule ("changed") starts again at 0. An uncertain invitation refuses that
+# change, and a delivered one is never made again, so neither comes before a
+# later version that failed.
+WAITS = [
+    ((), True),
+    (("failed",), True),
+    (("delivery_unknown",), True),
+    (("failed", "changed"), True),
+    (("failed", "changed", "failed"), True),
+    (("failed", "changed", "delivered"), False),
+    (("delivered", "changed"), False),
+    (("failed", "sent again"), False),
+    (("failed", "assumed delivered"), False),
+    (("returned",), True),
+    (("returned", "failed"), True),
+    (("returned", "delivery_unknown"), True),
+    (("returned", "delivered"), False),
+    (("failed", "returned", "delivered"), False),
+    (("returned", "failed", "changed"), True),
+    (("returned", "failed", "changed", "delivered"), False),
+]
+
+
+def invite(harness, store, actor, steps):
+    """Take the one Family's invitation through ``steps`` (see ``WAITS``)."""
+    family = FamilyCampaign.objects.get()
+    generation, row, task = 1, None, None
+
+    def planned():
+        """The invitation that planning would send now, if any."""
+        with scheduler_session() as guard:
+            result = plan_family(guard, family_id=family.pk, worker_id=actor)
+        return ScheduleOccurrence.objects.filter(pk=result.selected).first()
+
+    for step in steps:
+        initial = ScheduleDefinition.objects.select_related("current_revision").get(
+            kind="initial"
+        )
+        with campaign_clock(initial.current_revision.due_at):
+            if step == "changed":
+                move_schedule(store, actor, initial)
+            elif step == "returned":
+                for deliverable in (False, True):
+                    generation += 1
+                    populate(
+                        harness.campaign,
+                        harness.rings,
+                        [FamilyStatus(1, True, True, True, deliverable)],
+                        generation=generation,
+                    )
+                    row = planned()
+                assert row.recovery_generation > 0
+            elif step == "sent again":
+                advance(
+                    row,
+                    actor,
+                    "pending",
+                    reason="admin_retry",
+                    retry_command_id=uuid4(),
+                )
+                deliver(row, actor, task)
+            elif step == "assumed delivered":
+                restore_hold(harness.campaign, initial, "testing", family.pk, actor)
+                hold = RestoreDeliveryHold.objects.get()
+                resolve_restore_hold(
+                    hold_id=hold.pk,
+                    expected_version=hold.version,
+                    state="assumed_delivered",
+                    evidence="Synthetic review",
+                    actor_id=actor,
+                    correlation_id=uuid4(),
+                    admit=admit_test_work,
+                )
+            elif step == "delivered":
+                deliver(planned(), actor)
+            else:
+                row = planned()
+                assert row.revision_id == initial.current_revision_id
+                task = claimed_task("schedule_occurrence", row.pk, actor)
+                advance(row, actor, "running", task_id=task.run_id, fence=task.fence)
+                advance(row, actor, step, fence=task.fence, reason="provider_result")
+    return family
+
+
+@pytest.mark.parametrize(
+    ("steps", "waits"), WAITS, ids=[", ".join(steps) or "none" for steps, _ in WAITS]
+)
+def test_a_reminder_counts_as_waiting_exactly_when_planning_holds_it(
+    family_service,  # noqa: F811
+    auth_service,
+    steps,
+    waits,
+):
+    """The page's count agrees with planning on whether the reminder waits for
+    the invitation (#4445): counted before the real planner decides."""
+    actor = uuid4()
+    rows = add_reminders(auth_service.store, family_service.campaign, actor)
+    family = invite(family_service, auth_service.store, actor, steps)
+    reminder = ScheduleDefinition.objects.select_related("current_revision").get(
+        pk=UUID(rows[0]["id"])
+    )
+    campaign, mode, cycle = scope()
+    with campaign_clock(reminder.current_revision.due_at):
+        row = occurrence(reminder, actor, target=f"family:{family.pk}")
+        with task_login(ServiceRole.WEB, exact=True), read_transaction():
+            counts = send_progress.count_send(
+                campaign,
+                reminder.pk,
+                reminder.current_revision_id,
+                "reminder",
+                mode,
+                cycle,
+                database_now(),
+            )
+        assert (counts.waiting, counts.remaining) == ((1, 0) if waits else (0, 1))
+        if not waits:
+            # The panel shows the reminder's send, which can be stopped.
+            shown = read_current()
+            assert (shown.definition_id, shown.in_progress) == (reminder.pk, True)
+            assert shown.stoppable
+        with scheduler_session() as guard:
+            decided = plan_family(guard, family_id=family.pk, worker_id=actor)
+        assert (decided.selected == row.pk) is not waits
 
 
 @pytest.mark.parametrize("kind", ["initial", "reminder"])
