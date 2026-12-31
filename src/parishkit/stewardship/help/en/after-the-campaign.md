@@ -120,8 +120,9 @@ questions, so keep it only in the parish's restricted archive folder.
 On [Finish the campaign](page:finish_campaign), choose
 **Download next year's starting file**. It holds
 [the wording, pictures and settings](help:finish-the-campaign#starting-file)
-for next year's site. The names and roles on [Users](page:users), and who gets each of
-the [Report emails](page:report_emails), don't come along, so write them down too.
+for next year's site. Write down what isn't in it: the names and roles on
+[Users](page:users), who gets each of the [Report emails](page:report_emails), and the
+parish's name, website, telephone number and online giving link.
 
 ## Files for questions later {#later roles=administrator}
 

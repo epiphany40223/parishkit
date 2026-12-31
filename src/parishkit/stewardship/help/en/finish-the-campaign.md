@@ -132,6 +132,8 @@ Also keep what the [take-down steps](help:after-the-campaign#keep) name.
 - Families, answers, users, passwords, connections and the ParishSoft refresh
   times are never in it. A person or an address that gets a report email is
   left out too.
+- The parish's name, website, telephone number and online giving link aren't in it
+  either. The new site asks for them.
 - The row names each picture or document that is not in the file. If one is
   missing from the site, upload it again and download the file again: the row
   stays at **To do** until then. If one didn't fit, save it from

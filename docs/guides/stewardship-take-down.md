@@ -170,6 +170,7 @@ schedules and report emails from it too.
 
 These are never in the file, so always write them down:
 
+- the parish's name, website, telephone number and online giving link;
 - the names and roles on **Users**, and who gets each report email;
 - the times when the site refreshes its data from ParishSoft.
 
