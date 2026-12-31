@@ -9229,13 +9229,18 @@ outcome.
      completed and whether debug logging is on. The first shows, whether or
      not anyone acknowledged the critical problem, until a full refresh is
      accepted, when one was refused because counts fell too far (until that
-     change is accepted once), ParishSoft refused the key, or the key reached
-     another organization. It says that going live will stop at its own
+     change is accepted once), ParishSoft refused the key or sent a record
+     the site can't use (until a newer failure of another kind), or the key
+     reached another organization. It says that going live will stop at its own
      refresh too unless this is settled, and to settle it, then refresh from
      ParishSoft, and links the ParishSoft refresh tile; an outage or an
-     unfinished refresh shows none, since it may be over by then, and
-     neither do invalid data and other failures, a known gap
-     ([#4432](https://github.com/epiphany40223/parishkit/issues/4432)). When
+     unfinished refresh shows none, since it may be over by then. Neither do
+     the failures that System health doesn't tell apart (its known gaps under
+     [Words that lead to the action](#health-problem-registry)): an incomplete
+     or damaged answer, a dangling reference, a contact list cut short and a
+     key this system can't read
+     ([#4432](https://github.com/epiphany40223/parishkit/issues/4432),
+     [#4438](https://github.com/epiphany40223/parishkit/issues/4438)). When
      any Testing email of this campaign that carries a
      real Family's sign-in code was delivered, an information notice follows
      them: "3 test emails with real Families' sign-in codes were sent to

@@ -17,6 +17,7 @@ from django.urls import reverse
 
 from parishkit.parishsoft import ParishSoftAPIError
 from parishkit.parishsoft_source import SourceOrganizationMismatch
+from parishkit.parishsoft_transport import InvalidSourceResponse
 from parishkit.stewardship import system_health
 from parishkit.stewardship.accounts import go_live_progress
 from parishkit.stewardship.campaigns.activation_models import (
@@ -271,22 +272,25 @@ def test_check_warns_of_a_refused_refresh_until_it_is_accepted(check_browser):
             IncidentKind.SOURCE_TENANT_MISMATCH,
             "the key reached another organization",
         ),
+        # At once, before the collector opens the alert.
+        (InvalidSourcePayload("PRIVATE"), None, "sent data this site can't use"),
         # Over by the time go-live refreshes, perhaps: nothing is said.
         (ParishSoftAPIError(503, "PRIVATE", "PRIVATE"), None, None),
         (ParishSoftAPIError(404, "PRIVATE", "PRIVATE"), None, None),
         (
-            InvalidSourcePayload("PRIVATE"),
+            InvalidSourceResponse("PRIVATE"),
             IncidentKind.SOURCE_REFRESH_FAILED,
             None,
         ),
     ],
-    ids=["key", "organization", "outage", "not_found", "invalid"],
+    ids=["key", "organization", "invalid", "outage", "not_found", "damaged"],
 )
 def test_check_warns_only_of_what_go_lives_own_refresh_meets_again(
     check_browser, error, incident, words
 ):
-    """#4432: a refused key and another organization stay so until somebody
-    acts; any other failed refresh gives no line."""
+    """#4432, #4438: a refused key, another organization and a record the site
+    can't use stay so until somebody acts; any other failed refresh gives no
+    line."""
     failed_refresh(error, incident)
     body, line = check_page(check_browser)
     assert "Everything else is ready." in body
@@ -294,6 +298,30 @@ def test_check_warns_only_of_what_go_lives_own_refresh_meets_again(
         assert line is None
     else:
         assert words in line and "unless this is settled" in line
+
+
+def test_check_and_system_health_say_the_same_of_data_the_site_cannot_use(
+    check_browser,
+):
+    """#4438: the tile that Check's line links says it too, not that ParishSoft
+    gave no answer; an accepted refresh ends both, though the alert is open."""
+
+    def tile():
+        """System health's page, as the web login draws it."""
+        with web_login():
+            page = check_browser.get(reverse("admin:system_health"))
+        assert page.status_code == 200, page.content
+        return page.content.decode().replace("&#x27;", "'")
+
+    said = "ParishSoft sent data this site can't use"
+    failed_refresh(InvalidSourcePayload("PRIVATE"), IncidentKind.SOURCE_REFRESH_FAILED)
+    assert said in check_page(check_browser)[1]
+    body = tile()
+    assert said in body and "ParishSoft has not answered since" not in body
+    publish(CREDENTIAL)
+    assert OperationalIncident.objects.filter(resolved_at__isnull=True).exists()
+    assert check_page(check_browser)[1] is None
+    assert said not in tile()
 
 
 def test_check_opens_when_a_statement_of_the_refresh_warning_fails(
