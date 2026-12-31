@@ -14490,11 +14490,20 @@ already has. As on the page, a request in History has only the first of these.
 Last comes
 ["Late: after the campaign closed."](../reports/spec.md#open-form-after-the-campaign-closes)
 where the page has that chip.
+For Staff and Administrators, a Confirmed join says when the membership ends in
+ParishSoft now, on the page and in the file: "Ends on Dec 31, 2055 in ParishSoft."
+One that ends before the last day of the commitment period says so and asks for a
+later date. A join typed with last year's end date is Confirmed like any other and
+never checked again, so nothing else shows that it ends early
+([#4459](https://github.com/epiphany40223/parishkit/issues/4459)). The date is read
+as [Memberships to renew](../reports/spec.md#memberships-to-renew) reads today's. A
+membership without an end date, or that ParishSoft no longer sends, says nothing,
+and without a commitment period no date is too early.
 A Staff or Administrator's file also has "Added in its place" with the request that the
 parish added for an ignored one, and in Last decision and Last decision at who decided
 last (by email address) and when, as the page does
 ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). A Ministry leader's
-file has neither those two columns nor that line: it stays lean
+file has neither those two columns nor either line: it stays lean
 ([#2406](https://github.com/epiphany40223/parishkit/issues/2406)), and doesn't show who
 among Staff decided.
 

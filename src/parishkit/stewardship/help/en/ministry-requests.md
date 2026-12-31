@@ -89,8 +89,12 @@ the time of the Family's latest answers, not of its call.
 3. Choose **Entered** on its row. It takes no note.
 
 If your memberships end each year, give a join the new end date, the one you use
-for renewals. With the old one it becomes Confirmed, then ends with the others,
-and no list shows that.
+for renewals. With the old one it becomes Confirmed, then ends with the others.
+
+To find those joins, set **Stage** to **Confirmed**: a row says when the membership
+ends in ParishSoft, and whether that is before the commitment period does. Look
+before the old date passes: ParishSoft stops sending a membership that has ended,
+so the row then says nothing.
 
 A join needs a role that [counts as active](help:campaign-settings#active-roles),
 so change the role of a Member whom ParishSoft already lists with one that

@@ -8,7 +8,7 @@ no database; the PostgreSQL tests cover scope and the real SQL.
 
 import csv
 import io
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import Mock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -1190,6 +1190,20 @@ def test_the_ministry_to_enter_is_only_what_is_still_to_type(stage, flags, expec
             None,
             ["ParishSoft now matches the Family's answer."],
         ),
+        (
+            {"ends": (date(2055, 12, 31), False)},
+            None,
+            ["Ends on Dec 31, 2055 in ParishSoft."],
+        ),
+        (
+            {"ends": (date(2055, 6, 30), True)},
+            None,
+            [
+                "Ends on Jun 30, 2055 in ParishSoft, before the commitment period "
+                "does. Enter a later end date there."
+            ],
+        ),
+        ({"ends": None}, None, []),
         ({}, (None, CONTACTED, False), ["Family unticked Oct 7."]),
         (
             {"action": "leave"},
