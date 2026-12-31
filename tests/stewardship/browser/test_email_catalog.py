@@ -12,6 +12,10 @@ from urllib.parse import parse_qs
 import pytest
 
 from parishkit.stewardship.accounts.campaign_mail import NOT_OPEN
+from parishkit.stewardship.accounts.content_forms import (
+    OFFERED_EMAIL_LABELS,
+    PLAIN_TEXT_LEFT,
+)
 
 from .content_catalog_components import (
     BARE,
@@ -283,6 +287,24 @@ def test_a_change_that_did_not_apply_is_reported(page, component_origin):
     visible(error.get_by_role("link", name="See the change's status"))
     assert reminders(page).count() == 3
     assert not failures
+
+
+def test_the_line_after_apply_shows_the_time_after_the_plain_text(
+    page, component_origin
+):
+    """The line is never wider than its paragraph, so its longest message must fit:
+    an email's name, that its plain text stayed, then the time (#4469)."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + CATALOG + EMAILS)
+    line = page.locator("#content-outcome-emails")
+    messages = [
+        f"{label} changed. {PLAIN_TEXT_LEFT} Applied at 12:44 PM."
+        for label in [*OFFERED_EMAIL_LABELS.values(), "Scheduled email"]
+    ]
+    for message in messages:
+        line.evaluate("(node, text) => { node.textContent = text; }", message)
+        wide, room = line.evaluate("(node) => [node.scrollWidth, node.clientWidth]")
+        assert wide <= room, message
 
 
 def test_a_bare_400_says_to_reload_not_to_wait(page, component_origin):

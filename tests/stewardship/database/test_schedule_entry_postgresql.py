@@ -1428,7 +1428,7 @@ def test_the_review_says_when_the_edited_emails_plain_text_stays(auth_service, g
     assert change(store, store.active(), uuid4(), rows).state == "applied"
     path = f"/admin/campaign/schedules/{definition('reminder').pk}/"
     browser, _ = signed_in()
-    said = " The email's plain-text version, written by hand, didn't change."
+    said = " The plain text didn't change."
     html = "<p>Still time. {{ family_code }} {{ family_url }}</p>"
 
     def done(chosen, **fields):
