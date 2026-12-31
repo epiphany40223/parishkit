@@ -956,6 +956,9 @@ FROZEN = {
     "0307_newest_alert.sql": (
         "cb2a03449c421e387ab0e7dc29164e39a02a7f56711d58b4edb2d247c5a4e0ca"
     ),
+    "0308_split_change_guard.sql": (
+        "b177d0899f79690dc6c30efa70f79da996c4b7d753c38b53186bedb532c09bac"
+    ),
 }
 
 

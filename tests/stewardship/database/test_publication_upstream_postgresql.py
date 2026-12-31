@@ -34,6 +34,7 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.responses.publication import Outcome, plan_entity
 from parishkit.stewardship.responses.publication_plans import confirmation_counts
 
+from .earlier_guards import DERIVED_BEFORE_0308
 from .task_logins import task_login
 from .test_publication_plans_postgresql import (
     confirm,
@@ -346,6 +347,7 @@ def test_do_block_refuses_the_earlier_bodies():
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(DERIVED_BEFORE_0308)
             cursor.execute(earlier(name))
             cursor.execute(check)
 

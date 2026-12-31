@@ -39,6 +39,7 @@ from parishkit.stewardship.source.leases import acquire_source, release_source
 from parishkit.stewardship.source.models import SourceMutationLease
 
 from .census_decisions import mark
+from .earlier_guards import DERIVED_BEFORE_0308
 from .source_builders import running_source_task
 from .task_logins import task_login
 from .test_publication_plans_postgresql import (
@@ -695,12 +696,14 @@ def _replaced(text, name):
 
 
 def test_do_block_refuses_the_bodies_it_replaces(ready):  # noqa: F811
-    """The file's closing check passes as installed and raises once any
-    replaced function is put back to its earlier body."""
+    """The file's closing check passes on the derived guard before 0308 and
+    raises once any replaced function is put back to its earlier body."""
     text = FROZEN.read_text(encoding="utf-8")
     check = text[text.index("DO $check$") :]
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check)
+        transaction.set_rollback(True)
     earlier = {
         "stewardship_response_derived_guard_v1": "0060_census_resolution.sql",
         "stewardship_publication_confirmation_guard_v1": "0087_publication_plans.sql",
@@ -713,6 +716,7 @@ def test_do_block_refuses_the_bodies_it_replaces(ready):  # noqa: F811
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(DERIVED_BEFORE_0308)
             cursor.execute(_replaced(old, name))
             cursor.execute(check)
     with (
@@ -720,6 +724,7 @@ def test_do_block_refuses_the_bodies_it_replaces(ready):  # noqa: F811
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(
             "ALTER FUNCTION public.stewardship_publication_audited_v1"
             "(text, uuid, uuid, jsonb) SECURITY INVOKER"

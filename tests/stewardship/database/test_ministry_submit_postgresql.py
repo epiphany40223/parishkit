@@ -30,7 +30,11 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 from ..census_factory import member
 from .auth_builders import signed_in
 from .census_decisions import decide, mark
-from .earlier_guards import REPLACED_BY_0250, definition_before
+from .earlier_guards import (
+    DERIVED_BEFORE_0308,
+    REPLACED_BY_0250,
+    definition_before,
+)
 from .household_reports import DECEASED, MOVED, NEW, Household, add_person, died, moved
 from .household_reports import MEMBER as GONE
 from .rebase_notes import rebase_notes
@@ -802,11 +806,12 @@ BROKEN = {name: definition_before("0250", name) for name in REPLACED_BY_0250} | 
 @pytest.mark.usefixtures("before_0276")
 @pytest.mark.parametrize("stale", BROKEN)
 def test_the_migrations_check_refuses_a_stale_schema(stale):
-    """0250's DO block passes on the schema before 0276, and fails over any earlier
-    function, changed rights or a disabled trigger."""
+    """0250's DO block passes on the schema before 0276 and 0308, and fails over any
+    earlier function, changed rights or a disabled trigger."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", FROZEN, re.M | re.S)[0]
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute("SET LOCAL check_function_bodies = false")

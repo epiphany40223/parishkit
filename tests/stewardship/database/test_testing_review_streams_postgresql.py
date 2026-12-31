@@ -76,7 +76,11 @@ from parishkit.stewardship.workflows.models import (
 from ..test_financial_answers import OPTIONS
 from .auth_builders import signed_in, unguarded
 from .cleanup_builders import queued, run
-from .earlier_guards import definition_before, put_back_0238
+from .earlier_guards import (
+    DERIVED_BEFORE_0308,
+    definition_before,
+    put_back_0238,
+)
 from .plan_work import analyze_all, nested_plans, rows_visited
 from .response_builders import (
     activate_response_service,
@@ -1085,7 +1089,7 @@ def joined_through_case(name):
 )
 @pytest.mark.usefixtures("before_0276")
 def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
-    """0238's DO block passes on the installed schema, and refuses each
+    """0238's DO block passes on the schema before 0308, and refuses each
     function as it was before (the report emails' and the export's readers
     of Testing requests included), a missing new one, a definer function
     that lost its rights, one whose grants changed, a pledge selection
@@ -1111,6 +1115,7 @@ def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
         }[stale]
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL check_function_bodies = false")
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(acl)
         cursor.execute(check)
         cursor.execute(statement)

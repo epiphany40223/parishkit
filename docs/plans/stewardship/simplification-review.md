@@ -132,10 +132,11 @@ lines src/parishkit/hosttools '\.py$'; lines . '\.md$'
     what is new
     ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)).
   - `stewardship_response_derived_guard_v1` checks what follows from an answer,
-    such as a proposed change. It is one function of 658 lines, stored again 21
-    times (10,348 lines), but has not changed since December 17, and new kinds
-    of answers do not touch it. Split it by section when it must change again,
-    or with D6; medium risk.
+    such as a proposed change. It had 658 lines, stored again 21 times (10,348
+    lines). It keeps the rules of every row, the receipt and the request for
+    information, and calls a function for each kind of change: a new one, and an
+    update by publication, by a refresh or by the web login
+    ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)).
 
 ### One container for each credential: do not start the idle nine (D1)
 
@@ -304,8 +305,8 @@ decisions made here, written into the specs (1 PR).
 3. D3: remove the exact export (2 PRs).
 4. D5: one report function in place of two, and drop the dead ones (3 PRs).
 5. D2: split the audit check, then the guard of the answers
-   (`stewardship_submission_guard_v1`), and the guard of the changes when it
-   must change again (3 PRs).
+   (`stewardship_submission_guard_v1`) and the guard of the changes
+   (`stewardship_response_derived_guard_v1`) (3 PRs).
 6. Clusters 3, 4, 6, 7, 8 and 10 (D8) (9 PRs); 9 when Sync's work resumes.
 7. The scripted upgrade, when the updater has replaced it (1 to 2 PRs).
 

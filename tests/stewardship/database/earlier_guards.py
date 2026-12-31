@@ -279,6 +279,30 @@ SUBMISSION_PARTS = (
 # rolled back.
 SUBMISSION_BEFORE_0277 = definition_before("0277", SUBMISSION)
 
+# 0308 (#3904) moved the rules of a proposed change out of the guard of what a
+# response makes to these parts.
+DERIVED = "stewardship_response_derived_guard_v1"
+DERIVED_PARTS = {
+    "stewardship_new_change_guard_v1": (
+        "public.stewardship_submission,public.stewardship_proposed_change"
+    ),
+    "stewardship_new_change_merge_guard_v1": (
+        "public.stewardship_submission,public.stewardship_proposed_change,"
+        "jsonb,boolean,boolean"
+    ),
+    **dict.fromkeys(
+        (
+            "stewardship_change_publication_guard_v1",
+            "stewardship_change_reconciliation_guard_v1",
+            "stewardship_change_web_guard_v1",
+        ),
+        "public.stewardship_proposed_change,public.stewardship_proposed_change",
+    ),
+}
+# The guard whole, as 0252 left it. The closing checks of the files up to 0268 read
+# its text, so their tests install this first, in a transaction that is rolled back.
+DERIVED_BEFORE_0308 = definition_before("0308", DERIVED)
+
 
 def put_back_0279(cursor):
     """Install the two functions that 0279 (#1063) replaced, as 0278 left them, for

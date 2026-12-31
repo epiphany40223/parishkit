@@ -26,6 +26,7 @@ from parishkit.stewardship.responses.census_resolution import NoteRequired
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
 from parishkit.stewardship.responses.publication_models import PublicationField
 
+from .earlier_guards import DERIVED_BEFORE_0308
 from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, mark
 from .test_census_refresh_sources_postgresql import answered
@@ -484,11 +485,12 @@ def test_the_migration_check_refuses_the_old_bodies_which_refuse_the_undo(
     text = FROZEN.read_text(encoding="utf-8")
     check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
     # 0158 (#1889) has since replaced the resolution guard without the
-    # Ignore's reopening note this check looks for, so the check runs on
-    # 0146's own body, rolled back; the live bodies (0158's, or a later
+    # Ignore's reopening note this check looks for, and 0308 (#3904) took the
+    # derived guard apart, so the check runs on 0146's own body of the first and
+    # the whole second, rolled back; the live bodies (0158's, or a later
     # file's) come back in the restore below.
     guard = "stewardship_proposal_resolution_guard_v1"
-    own = function_text(FROZEN, guard)
+    own = function_text(FROZEN, guard) + DERIVED_BEFORE_0308
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(own)
         cursor.execute(check)

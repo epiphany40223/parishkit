@@ -18,6 +18,7 @@ from django.db import DatabaseError, connection, transaction
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.responses.models import ProposedChange
 
+from .earlier_guards import DERIVED_BEFORE_0308
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -166,12 +167,14 @@ def test_the_correction_re_marks_only_open_rows(response_service):
     assert corrected_events() == [{"outcome": "changed", "count": 1}]
     event = AuditEvent.objects.get(event_type="census_handling_corrected")
     assert event.actor_id is None and event.subject_id is None
-    # The guard is enabled again, so the check passes; a second run changes
-    # nothing and records nothing.
+    # The guard is enabled again, so the check passes on its text before 0308; a
+    # second run changes nothing and records nothing.
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check())
         cursor.execute(correction())
-    assert len(corrected_events()) == 1
+        assert len(corrected_events()) == 1
+        transaction.set_rollback(True)
 
 
 # Entity keys no fixture row uses, so seeded rows never collide with the
@@ -272,7 +275,7 @@ def test_the_correction_keeps_writable_open_changes_automatic(response_service):
 
 
 def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service):
-    """The closing check passes as installed, raises once the derived guard is
+    """The closing check passes on the guard before 0308, raises once it is
     put back to 0112's body or its trigger is left disabled, and raises while
     an open row is still marked Automatic for a change publication cannot
     carry."""
@@ -281,7 +284,9 @@ def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service)
     harness = activate_response_service(harness)
     submit_live(harness)
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check())
+        transaction.set_rollback(True)
     old = _replaced(
         (MIGRATIONS / "migrations/0112_upstream_at_check.sql").read_text(
             encoding="utf-8"
@@ -298,6 +303,7 @@ def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service)
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(DERIVED_BEFORE_0308)
             cursor.execute(statement)
             cursor.execute(check())
     home = ProposedChange.objects.get(field="home_address")
@@ -310,6 +316,7 @@ def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service)
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check())
 
 

@@ -33,7 +33,7 @@ from parishkit.stewardship.responses.effective import effective_household
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
 from .auth_builders import signed_in
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .household_reports import (
     ADDED,
     DATE,
@@ -1056,7 +1056,7 @@ def test_the_reading_is_for_these_reports_alone(response_service):
     "stale", ["guard", "complete", "definer", "rights", "reading", "stepped"]
 )
 def test_the_migrations_check_refuses_a_stale_schema(stale):
-    """0245's DO block passes on the installed schema, and fails over either
+    """0245's DO block passes on the guard before 0308, and fails over either
     earlier guard, a function that changed its rights, or a reading that takes
     any refresh's check for one made since the mark."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
@@ -1074,6 +1074,7 @@ def test_the_migrations_check_refuses_a_stale_schema(stale):
         stepped=body.replace("k.item_version>entered.stepped", "true"),
     )
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(getattr(broken, stale))

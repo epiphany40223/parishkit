@@ -26,7 +26,7 @@ from parishkit.stewardship.responses.comparison import (
 )
 
 from .census_decisions import decide
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
 from .test_census_additions_postgresql import add
@@ -295,8 +295,8 @@ def test_the_two_readings_of_a_value_agree(db):
 
 @pytest.mark.parametrize("stale", ["guard", "key", "definer"])
 def test_the_migrations_check_refuses_a_stale_refresh_check(stale):
-    """0249's DO block passes on the installed schema, and fails over the earlier
-    guard, a key that reads a blank as a value, or a guard with other rights."""
+    """0249's DO block passes on the census guard before 0308, and fails over the
+    earlier guard, a key that reads a blank as a value, or one with other rights."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", FROZEN, re.M | re.S)[0]
     broken = {
@@ -308,6 +308,7 @@ def test_the_migrations_check_refuses_a_stale_refresh_check(stale):
         "definer": f"ALTER FUNCTION public.{GUARD}() SECURITY DEFINER",
     }
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(broken[stale])

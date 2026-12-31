@@ -24,7 +24,7 @@ from parishkit.stewardship.responses.models import ProposedChange, Submission
 
 from ..census_factory import address
 from .census_decisions import fresh
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .household_reports import MEMBER, Household, died, here, moved
 from .task_logins import task_login
 from .test_census_worklist_page_postgresql import staff_browser
@@ -541,11 +541,12 @@ def test_any_order_of_steps_leaves_one_open_change(response_service, seed, clear
     ["stewardship_response_derived_guard_v1", "stewardship_census_entry_taken_back_v1"],
 )
 def test_the_migrations_check_refuses_an_earlier_census_function(stale):
-    """0249's DO block passes on the installed schema and fails over either
+    """0249's DO block passes on the guard before 0308 and fails over either
     function as it was before."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", FROZEN, re.M | re.S)[0]
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(definition_before("0249", stale))

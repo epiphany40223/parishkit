@@ -13,7 +13,7 @@ of the same day (#1603) found that a one-character ``gender`` PUT is
 accepted but never changes the Member's ``sex`` in any read. So a gender, a
 death date, a Family address and any answer that removes a value are worked
 by hand (``proposal_handling``). The SQL proposal guard derives the same handling
-(``stewardship_response_derived_guard_v1``); keep the two in step.
+(``stewardship_new_change_guard_v1``); keep the two in step.
 """
 
 from dataclasses import dataclass
