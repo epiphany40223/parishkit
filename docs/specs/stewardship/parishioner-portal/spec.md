@@ -2163,6 +2163,12 @@ notices under it (what was submitted, what was not saved, what could not be kept
 describe it, so a screen reader says them with it, once: they are no live region
 ([#4229](https://github.com/epiphany40223/parishkit/issues/4229)).
 
+The [notice that the browser is too
+old](../ui-conventions/spec.md#accessibility-and-client-behavior) goes away as the
+page is drawn, since the response is saved and the notice would cast doubt on it. A
+Submit that was refused or not answered keeps it
+([#4485](https://github.com/epiphany40223/parishkit/issues/4485)).
+
 The page itself says nothing of the confirmation email. A parish that wants to
 mention it does so in its own Thank You text, and the note above that text in
 the page editor says so (Administrator, 2026-12-28,
