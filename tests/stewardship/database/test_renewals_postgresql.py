@@ -18,7 +18,7 @@ import io
 import re
 from copy import deepcopy
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html import unescape
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -284,7 +284,7 @@ class Reviewed:
                 assert f"<td>{name}</td>" in row and name not in found
                 found[name] = status[1]
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            finish = read_renewals(self.harness.campaign.pk)
+            finish = read_renewals(self.harness.campaign, datetime.now(UTC))
         counted, words = finish["count"], list(found.values())
         assert counted == words.count("To renew")
         assert finish["undecided"] == words.count("Leave to review")

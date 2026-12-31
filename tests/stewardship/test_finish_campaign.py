@@ -296,9 +296,23 @@ def test_the_memberships_say_how_many_have_ended(renewals, words):
     assert " ".join(line.split()) == words
 
 
-def test_an_ended_membership_is_counted_apart_from_the_next_end(monkeypatch):
-    """Of the rows To renew: how many, how many ParishSoft no longer sends, and
-    the earliest date of the others. A renewed row is in none of them."""
+@pytest.mark.parametrize(
+    ("now", "ended", "ends"),
+    [
+        (datetime(2055, 1, 5, 12, tzinfo=UTC), 1, date(2055, 1, 31)),
+        # The last day still counts, until it is over in the campaign's time
+        # zone: New York is five hours behind (#4460).
+        (datetime(2055, 2, 1, 4, 59, tzinfo=UTC), 1, date(2055, 1, 31)),
+        (datetime(2055, 2, 1, 5, tzinfo=UTC), 2, date(2055, 2, 28)),
+        (datetime(2055, 3, 1, 5, tzinfo=UTC), 3, None),
+    ],
+)
+def test_an_ended_membership_is_counted_apart_from_the_next_end(
+    monkeypatch, now, ended, ends
+):
+    """Of the rows To renew: how many, how many ParishSoft no longer sends or
+    whose date has passed, and the earliest date of the others, never a day
+    that is over. A renewed row is in none of them."""
 
     def row(status, end):
         """One row of Memberships to renew; no ``end`` is one that ended."""
@@ -321,10 +335,13 @@ def test_an_ended_membership_is_counted_apart_from_the_next_end(monkeypatch):
         read_guards, "CampaignReadGuard", lambda *_, **__: contextlib.nullcontext()
     )
     monkeypatch.setattr(finish, "connection", SimpleNamespace(in_atomic_block=False))
-    assert finish.read_renewals(None) == {
+    campaign = SimpleNamespace(
+        pk=None, active_configuration=SimpleNamespace(timezone="America/New_York")
+    )
+    assert finish.read_renewals(campaign, now) == {
         "count": 3,
-        "ended": 1,
-        "ends": date(2055, 1, 31),
+        "ended": ended,
+        "ends": ends,
         "undecided": 1,
     }
 
