@@ -387,15 +387,15 @@ def opens_at_its_heading(page, step):
 
 
 @pytest.mark.parametrize("font", ["100%", "200%"])
-@pytest.mark.parametrize("scripts", [True, False], ids=["scripts", "no-script"])
+@pytest.mark.parametrize("scripted", [True, False], ids=["with-script", "no-script"])
 @pytest.mark.parametrize("step", PREVIEWS)
 def test_a_preview_opens_at_its_heading_with_confirm_in_view(
-    page, component_origin, step, scripts, font
+    page, component_origin, step, scripted, font
 ):
     """#4450: nobody takes the page for unchanged while mail goes on: the
     heading has focus, so a screen reader reads it, and it and Confirm are in
     the window, also with large text and without the page's script."""
-    if not scripts:
+    if not scripted:
         page.route("**/ui-v1.js", lambda route: route.abort())
     page.set_viewport_size({"width": 1366, "height": 768})
     ask_for_preview(page, component_origin, step, PREVIEWS[step][1], font=font)
