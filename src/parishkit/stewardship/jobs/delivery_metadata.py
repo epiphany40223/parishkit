@@ -10,13 +10,11 @@ from django.db.models import (
     F,
     Func,
     JSONField,
-    OuterRef,
     Q,
-    Subquery,
     TextField,
     Value,
 )
-from django.db.models.functions import Cast, Coalesce, Lower
+from django.db.models.functions import Cast, Lower
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.source.snapshot_name_sql import SnapshotFamilyName
@@ -632,31 +630,27 @@ def needs_attention(selected):
     must be of a kind whose page offers resolutions (``actionable``: a
     notice or Ministry leader email only while Not sure it arrived, never
     an archived campaign's email). A stuck email (``stuck_mail``, #3734) is
-    Failed too: its page offers Try again now. One correlated lookup per
-    candidate email, through the resolutions' history index, and one of a
-    waiting email's newest delivery task; no per-row admission read.
+    Failed too: its page offers Try again now. An invitation that the mail
+    service refused is left out while a newer one, which planning made since,
+    looks after its Family (``replaced_invitation``, #4456). One correlated
+    lookup per candidate email, through the resolutions' history index, one of
+    a refused email's newer invitations, and one of a waiting email's newest
+    delivery task; no per-row admission read.
     """
-    from .delivery_resolution_models import DeliveryResolution
+    # Imported here: it imports campaign modules that import this package's models.
+    from .replaced_invitation import last_decision, replaced
 
-    decided = (
-        DeliveryResolution.objects.filter(message_id=OuterRef("pk"))
-        .exclude(action="note")
-        .order_by("-created_at", "-id")
-        .values("action")[:1]
-    )
     return (
         actionable(selected)
         .filter(state__in=(*STATE_GROUPS["needs_attention"], *WAITING_STATES))
-        # Coalesce, so that an email without a decision is "not settled" rather
-        # than unknown, which the negated filter would drop (#4420).
-        .annotate(
-            last_decision=Coalesce(
-                Subquery(decided), Value(""), output_field=TextField()
-            )
-        )
+        .annotate(last_decision=last_decision())
         .filter(
             Q(state="delivery_unknown")
-            | (Q(state="permanent_failure") & ~Q(last_decision="confirm_unsent"))
+            | (
+                Q(state="permanent_failure")
+                & ~Q(last_decision="confirm_unsent")
+                & ~Q(replaced())
+            )
             | stuck()
         )
     )

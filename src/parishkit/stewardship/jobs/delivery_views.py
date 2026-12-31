@@ -973,6 +973,8 @@ def outcome_context(data):
         cancel_reason=data.get("cancel_reason"),
         # The change that a failed email tried again now would miss (#4122).
         change=data.get("change"),
+        # Whether a failed invitation is off Needs attention (#4456).
+        off_list=data.get("off_list", False),
         last_attempt_at=data["last_attempt_at"],
         note_command=uuid4() if "note" in data["actions"] and not asks_note else None,
         report_waiting=bool(data.get("report_waiting")),

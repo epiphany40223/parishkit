@@ -11487,7 +11487,8 @@ a phone, without sideways scrolling) holds:
     it. An email that the mail service refused has no decision, or only a
     note, until a person sends it again, so it is in it
     ([#4420](https://github.com/epiphany40223/parishkit/issues/4420)), even
-    while it can't be sent again, such as after its Family answered.
+    while it can't be sent again, such as after its Family answered. Only an
+    invitation [made again since](#invitations-made-again) can leave it.
     Either must be of a kind whose Mail message page offers resolutions
     in a campaign that is not archived. An operational or security notice or a
     Ministry leader email is in it only while Not sure it arrived, the one
@@ -11498,8 +11499,8 @@ a phone, without sideways scrolling) holds:
     An
     [email that failed before it was sent](#emails-that-failed-before-they-were-sent)
     counts as Failed here and in every choice below.
-    One set-based condition: the campaign join and one correlated lookup of
-    the latest resolution per candidate, through its history index.
+    One set-based condition: the campaign join and, per candidate, correlated
+    lookups by index of the latest resolution and of the newer invitations.
   - **Not sure it arrived — review needed**: the Not sure it arrived part
     of Needs attention (`delivery_unknown`, of a kind whose page offers
     resolutions, in a campaign that is not archived, or a notice or
@@ -11708,6 +11709,45 @@ not under Needs attention, as any Failed one is.
 
 Only a waiting email costs a look at its newest run, by a unique index, so
 no list or count takes another query.
+
+#### Invitations made again
+
+A Production invitation that the mail service refused can't be sent again once
+planning has made a newer one for the Family
+([`newer_invitation`](#resolution-questions)). It leaves **Needs attention**
+while the newer one looks after the Family: it was delivered, is on its way, or is
+on the list itself
+([#4456](https://github.com/epiphany40223/parishkit/issues/4456)). In every other
+case, and in doubt, the old one stays, so no Family that still needs help drops off
+the list:
+
+| The newer invitation | The old one |
+| --- | --- |
+| Delivered, or being handed to the mail service. If every address bounced later, [Refused addresses](#refused-addresses) has it, as for any delivered email | Leaves |
+| Waits its turn or a retry, also while campaign email is paused | Leaves |
+| Not sure it arrived, Failed, or Failed (before it was sent): on the list itself | Leaves |
+| Failed, and recorded as not sent, so off the list itself | Stays |
+| Waits, but won't go out: the Family is no longer in the campaign or can't be emailed, the send was stopped, the campaign is over, or the schedule was changed or removed | Stays |
+| Waits, and a restore's hold on the invitation is undecided, or counts it as sent | Stays |
+| Not sent (cancelled), for whatever reason | Stays |
+| Not prepared yet, or its preparation failed, so it isn't on Sent mail | Stays |
+
+With several newer ones, one that takes the old one off is enough. The rule follows
+the newer one: if that is cancelled later, the old one is back. After a changed text or
+[Send to the rest](#send-to-the-rest), planning makes the invitation in a new version of
+the schedule. Such an email takes the old one off once it is delivered, which settles
+the invitation for the Family whatever the version; until then the old one stays. One
+of another Production cycle doesn't count, nor does one in Testing. The old one
+stays under Failed and the other choices, its page links the newer one as before, and
+the note's "It stays Failed" leaves out Needs attention while it isn't there.
+
+`jobs/replaced_invitation.py` holds the rule, and Needs attention alone reads it: the
+list, its count, Select all N matching and
+[Finish the campaign](#finish-the-campaign) follow from that one filter. The status
+bar's and Home's counts hold only emails that are Not sure they arrived, which never
+have a newer one. It is part of the same query: for each refused email, one look by
+index at the Family's delivered invitation and one at the newer ones, and nothing for
+any other email.
 
 #### What a waiting email waits for
 
@@ -12406,7 +12446,8 @@ accept and confirm_unsent only, as for a chosen-Family test).
     [full number of tries](../background-processing/spec.md#what-a-refusal-of-an-address-means)
     again.
   - No: "Why leave it as failed?" → **Save note** (`note`); it stays
-    Failed, and under Needs attention.
+    Failed, and under Needs attention unless a
+    [newer invitation](#invitations-made-again) took it off.
 - **Not sent (cancelled)**, only for a report email that was once unknown
   and then cancelled, that nobody recorded as not sent since
   ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)) and that has
