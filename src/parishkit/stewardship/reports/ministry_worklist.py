@@ -1191,6 +1191,9 @@ def decorate(
                     if row.get("not_seen")
                     else ""
                 ),
+                # Its part of the decision line, for the Family's page and Review
+                # one at a time, which draw the outcome themselves (#4459).
+                "entry_note": end_words(row),
                 # A leader is told nothing of the update phase.
                 "marked": not leader and bool(row.get("roster_entered")),
                 "submitted_at": row["submitted_at"],

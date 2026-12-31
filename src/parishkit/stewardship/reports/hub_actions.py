@@ -120,6 +120,19 @@ def attach(row, items, *, line="entry_note"):
     return replace(row, label=label, item=item, placement=item["placement"], note=note)
 
 
+def attach_request(row, items):
+    """``attach`` for a Ministry request, which has a note of its own once decided.
+
+    Its outcome ("Joined the Ministry") stays, and the item's line, when a
+    Confirmed join ends in ParishSoft, follows it (#4459).
+    """
+    row = attach(row, items)
+    line = row.item.get("entry_note", "") if row.item else ""
+    if not line or row.note == line:
+        return row
+    return replace(row, note=f"{row.note}. {line}")
+
+
 def shown(worklist, rows):
     """``worklist`` narrowed to the items ``rows`` (hub rows) show.
 
@@ -246,7 +259,7 @@ def ministry_tab(campaign_id, rows, key, principal, scope=None):
         scope=scope,
     )
     items = items_of(worklist)
-    return tuple(attach(row, items) for row in rows), worklist
+    return tuple(attach_request(row, items) for row in rows), worklist
 
 
 def financial_tab(campaign_id, family_duid, financial, principal, scope=None):

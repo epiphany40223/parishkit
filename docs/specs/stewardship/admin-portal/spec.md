@@ -15548,7 +15548,10 @@ join: the roster the Family answered from), **Family's answer** (**Join** or
 followed for a decided request by its outcome in the words Ministry requests
 uses (for example "Stayed in the Ministry"), or by the note above for a
 Member no longer current in ParishSoft. The Not seen in ParishSoft flag and
-**ParishSoft now** show under the stage where Ministry requests shows them. The table lists only the
+**ParishSoft now** show under the stage where Ministry requests shows them. For
+Staff and Administrators a Confirmed join's outcome is followed by when it ends in
+ParishSoft, as on Ministry requests, here and in Review one at a time
+([#4459](https://github.com/epiphany40223/parishkit/issues/4459)). The table lists only the
 changes the Family asked for: the Ministries a Member stays in are not
 requests, so there is no Show unchanged list (each Ministry's roster is on
 the Ministry pages). A Member with no request says "No Ministry joins or

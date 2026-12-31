@@ -35,7 +35,7 @@ from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.responses.limitation_review import answer_id
 
 from .hub_actions import (
-    attach,
+    attach_request,
     census_subject,
     census_worklist,
     financial_tab,
@@ -536,7 +536,7 @@ def _ministry_member(
         scope=scope,
     )
     items = items_of(worklist)
-    listed = [attach(row, items) for row in rows if row.item_id in items]
+    listed = [attach_request(row, items) for row in rows if row.item_id in items]
     keep = follow(MinistryRequest, "superseded_by", stored)
     matched = tuple(row for row in listed if row.item_id in keep)
     if not matched:
