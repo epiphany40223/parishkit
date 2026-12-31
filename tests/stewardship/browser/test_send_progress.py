@@ -10,6 +10,8 @@ from .send_progress_components import (
     FINISHED,
     IDLE_STATES,
     PAGE,
+    PAUSED_PAGE,
+    PAUSED_STATUS,
     PREPARE_FAILED_PAGE,
     PREPARE_FAILED_STATUS,
     PREPARING_PAGE,
@@ -32,9 +34,10 @@ from .send_progress_components import (
     STOPPED_STATUS,
     status,
 )
+from .test_components import axe_violations
 from .test_in_place import MARK, MARKED, VIEWPORT, scroll_below
 from .test_signed_out_page import signed_in
-from .waits import visible
+from .waits import eventually, has_text, same_place, visible
 
 # Every engine, except where a test names its own.
 ENGINES = pytest.mark.parametrize(
@@ -446,6 +449,9 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
             exact=False,
         )
     )
+    # Each number says what it counts: 0 here is not "no Family misses out".
+    unplanned = "Families with no email planned yet: 0."
+    visible(preview.get_by_text(unplanned, exact=True))
     # The emails still tried at a second address are counted too (#4139).
     visible(preview.locator('[data-stop-count="retrying"]'))
     focused_heading()
@@ -758,6 +764,181 @@ def test_send_to_the_rest_previews_keeps_it_stopped_and_confirms_in_place(
     expect(page.locator(REST_OFFER)).to_have_count(0)
     visible(pending)
     visible(done)
+
+
+def answered_polls(page, origin, address, first):
+    """Answer the polls of ``address`` with the fragment named in the returned
+    dict's ``now`` (``first`` at first); its ``next`` waits for one more poll
+    and for its swap."""
+    state, seen = {"now": first}, []
+
+    def poll(route):
+        """The status as the test has it now."""
+        seen.append(monotonic())
+        body = page.request.get(origin + state["now"]).text()
+        route.fulfill(content_type="text/html; charset=utf-8", body=body)
+
+    def following():
+        """Wait for the next poll (every 5 s), and for its swap."""
+        count, deadline = len(seen), monotonic() + 15
+        while len(seen) == count and monotonic() < deadline:
+            page.wait_for_timeout(250)
+        assert len(seen) > count, "the page did not poll"
+        page.wait_for_timeout(500)
+
+    page.route("**" + address, poll)
+    state["next"] = following
+    return state
+
+
+@ENGINES
+def test_the_panel_follows_the_new_send_under_a_resting_mouse(page, component_origin):
+    """#4450: after Send to the rest is confirmed nothing under the mouse can be
+    pressed, so the panel shows the new send while the mouse rests there, and
+    goes on when Stop this send comes. Once the mouse moves to that button the
+    panel waits again, until it leaves (UI-R-011)."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size(VIEWPORT)
+    polls = answered_polls(page, component_origin, REST_STATUS, STOP_STATUS)
+    page.goto(component_origin + REST_DONE)
+    # Its first words, not the link that follows them.
+    page.locator("[data-rest-done]").hover(position={"x": 4, "y": 6})
+    expect(page.locator(OFFER)).to_have_count(0)
+    polls["next"]()
+    visible(page.locator("#mail-queue").get_by_text("emails finished", exact=False))
+    visible(page.locator(OFFER))
+    held = page.locator("#mail-queue dt", has_text="Held: earlier email not sent")
+    polls["now"] = STOP_TALLER_STATUS
+    polls["next"]()
+    visible(held)
+    page.locator(OFFER).hover()
+    polls["now"] = STOP_STATUS
+    polls["next"]()
+    visible(held)
+    page.mouse.move(1, 1)
+    expect(held).to_have_count(0, timeout=3000)
+
+
+@ENGINES
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_pause_notice_follows_the_page_in_place(
+    page, component_origin, axe_source, width
+):
+    """#4450: once mail was resumed elsewhere, the notice above an open Mail
+    queue says so in its own room, and again when a new pause begins."""
+    page.set_viewport_size({"width": width, "height": 768})
+    polls = answered_polls(page, component_origin, STOP_STATUS, PAUSED_STATUS)
+    page.goto(component_origin + PAUSED_PAGE)
+    notice = page.locator('[aria-labelledby="delivery-paused-title"]')
+    parts = (notice, notice.locator(".notice-action"), page.locator("main h1"))
+
+    def places():
+        """The notice, its link and what follows it, on the page."""
+        return [
+            value
+            for part in parts
+            for value in part.evaluate(
+                "node => { const box = node.getBoundingClientRect();"
+                " return [box.left + scrollX, box.top + scrollY, box.height]; }"
+            )
+        ]
+
+    # A check that finds mail still paused changes nothing.
+    polls["next"]()
+    visible(notice.get_by_text("Checking the wording", exact=False))
+    before = places()
+    body = notice.locator(".notice-body")
+    polls["now"] = STOP_STATUS
+    polls["next"]()
+    has_text(body, "Live campaign email delivery is no longer paused.")
+    assert same_place(places(), before)
+    assert axe_violations(page, axe_source) == []
+    polls["now"] = PAUSED_STATUS
+    polls["next"]()
+    has_text(body, "Live campaign email delivery is paused.")
+    assert same_place(places(), before)
+
+
+@ENGINES
+def test_the_panel_goes_on_where_send_to_the_rest_was_pressed(page, component_origin):
+    """#4450: the mouse presses Send to N Families and never moves again. The
+    confirmation makes the page shorter, so the region slides under the mouse and
+    the panel is drawn afresh; its checks show the new send and go on when Stop
+    this send comes, also after a move at the same place, which a browser may
+    send by itself. The wheel turned there counts as going for that button, so
+    the panel then waits."""
+    bodies = {
+        method: page.request.get(component_origin + path).text()
+        for method, path in (("GET", REST_PREVIEW), ("POST", REST_DONE))
+    }
+
+    def answer(route):
+        """The page with its open preview, and the confirmation's answer."""
+        route.fulfill(
+            content_type="text/html; charset=utf-8", body=bodies[route.request.method]
+        )
+
+    page.route("**" + ADDRESS, answer)
+    page.set_viewport_size(VIEWPORT)
+    polls = answered_polls(page, component_origin, REST_STATUS, STOP_STATUS)
+    page.goto(component_origin + ADDRESS)
+    # WebKit sends such a move by itself at once, the others none: hold its own
+    # back, so that in every engine the one below is the first since the press.
+    page.evaluate("""() => {
+      window.addEventListener("pointerup", (event) => {
+        window.pressedAt = [event.clientX, event.clientY];
+      }, true);
+      window.addEventListener("pointermove", (event) => {
+        if (window.pressedAt && event.isTrusted) event.stopImmediatePropagation();
+      }, true);
+    }""")
+    page_end = "window.scrollTo(0, document.documentElement.scrollHeight)"
+    page.evaluate(page_end)
+    page.get_by_role("button", name="Send to 590 Families").click()
+    visible(page.locator("[data-rest-done]"))
+    over = f"document.querySelector('{STOP_REGION}').matches(':hover')"
+    eventually(page, over, True)
+    polls["next"]()
+    visible(page.locator(OFFER))
+    eventually(page, over, True)
+    page.evaluate("""() => {
+      const [clientX, clientY] = window.pressedAt;
+      document.elementFromPoint(clientX, clientY).dispatchEvent(
+        new PointerEvent("pointermove", { clientX, clientY, bubbles: true }));
+    }""")
+    held = page.locator("#mail-queue dt", has_text="Held: earlier email not sent")
+    polls["now"] = STOP_TALLER_STATUS
+    polls["next"]()
+    visible(held)
+    # The taller panel may have pushed the region from under the mouse.
+    page.evaluate(page_end)
+    eventually(page, over, True)
+    page.evaluate(
+        "document.body.dispatchEvent(new WheelEvent('wheel', {bubbles: true}))"
+    )
+    polls["now"] = STOP_STATUS
+    polls["next"]()
+    visible(held)
+
+
+@ENGINES
+def test_a_pressed_mouse_button_holds_the_panel(page, component_origin):
+    """#4450: nothing is replaced under a mouse button that is held down; the
+    update comes once it is released."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size(VIEWPORT)
+    polls = answered_polls(page, component_origin, STOP_STATUS, STOP_TALLER_STATUS)
+    page.goto(component_origin + STOP_PAGE)
+    page.locator("#send-progress-heading").hover()
+    page.mouse.down()
+    held = page.locator("#mail-queue dt", has_text="Held: earlier email not sent")
+    polls["next"]()
+    expect(held).to_have_count(0)
+    page.mouse.up()
+    polls["next"]()
+    visible(held)
 
 
 @pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)

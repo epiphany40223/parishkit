@@ -507,6 +507,74 @@ def test_the_refresh_health_notice_names_the_cause():
     assert "did not finish. <a href=" in plain and "changed while" not in plain
 
 
+# A refresh refused because some counts fell too far (#4451).
+
+REFUSED = "refused because some counts fell too far."
+PANEL = (
+    '<a href="/admin/system/health/#health-source">ParishSoft refresh on System '
+    "health</a>."
+)
+
+
+@pytest.mark.parametrize(
+    ("refused", "words"),
+    [
+        ("open", "The data loaded before stays in use."),
+        ("newer", "A later full refresh was refused too,"),
+        ("accepted", "The change has been accepted once,"),
+        ("settled", "A full refresh has finished since,"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("context", "tail"),
+    [
+        ({"region_id": "refresh-run"}, "Open this refresh"),
+        ({}, "Its history is below."),
+    ],
+)
+def test_a_refused_refresh_points_to_its_counts(context, tail, refused, words):
+    """Its counts are on System health, not in System logs; once a full
+    refresh has finished there is nothing to look up."""
+    html = status("failed", None, refused=refused, **context)
+    assert f"This refresh was {REFUSED} {words}" in html
+    assert (PANEL in html) == (refused != "settled")
+    assert tail in html
+    assert "System logs" not in html
+
+
+def test_the_health_notice_says_a_reload_was_refused():
+    """In place of "did not finish"; a time for the changes is named only
+    when the next full refresh can bring them."""
+    from parishkit.stewardship.source.refresh_status import FullRefreshStatus
+
+    def draw(refused, **context):
+        """The notice of a refused reload with a next one scheduled."""
+        value = FullRefreshStatus(
+            ENDED - timedelta(days=1),
+            ENDED,
+            False,
+            failed_task_id=RUN,
+            next_full_at=ENDED + timedelta(days=1),
+            failed_refused=refused,
+        )
+        return render_to_string(
+            "stewardship/full-refresh-status.html",
+            {"status": value, "can_view_task": True} | context,
+        )
+
+    html = draw("open")
+    assert "The most recent full ParishSoft reload, at" in html
+    assert f"was {REFUSED}" in html and PANEL in html
+    assert "did not finish" not in html and "scheduled for" not in html
+    accepted = draw("accepted")
+    assert "accepted once" in accepted and "scheduled for" in accepted
+    # System health shows the counts beside it, so it does not link itself.
+    beside = draw("open", problems_listed=True)
+    assert f"was {REFUSED}" in beside and PANEL not in beside
+    listed = draw("open", problems_listed=True, failed_listed=True)
+    assert "Changes made in ParishSoft" in listed and "scheduled for" not in listed
+
+
 # Finishing setup's final load (#2201, #2506).
 
 

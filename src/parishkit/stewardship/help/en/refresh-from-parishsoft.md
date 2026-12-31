@@ -52,6 +52,10 @@ for one, choose **Refresh now**.
 - When a full refresh did not finish, **See what went wrong** opens its
   Background task. Changes made in ParishSoft since the last full refresh that
   finished appear after the next one.
+- “refused because some counts fell too far” means that the refresh would have
+  removed too much at once, so its data was not used. Later refreshes are
+  refused too until the drop is fixed in ParishSoft or accepted: see
+  [System health](help:system-health#refresh).
 - “fewer Families” means that the campaign has noticeably fewer Families than in
   the week before. The message gives both counts and says what to do. [More about this
   warning](help:system-health#families-lost).

@@ -410,7 +410,9 @@ class Problem:
     campaign still has Reminders to send, the newest failed submit's
     mode, "key_refused" or "invalid_data" when ParishSoft refused the key or
     sent data the site can't use rather than gave no answer
-    (``source_failing``, ``SourceFault``), or, for an unavailable email provider, why
+    (``source_failing``, ``SourceFault``), "refused" for a full refresh refused
+    because some counts fell too far (``source_failed``, #4451, on System health
+    only), or, for an unavailable email provider, why
     nothing is tried by itself: "halted" while a mail sender is halted, or
     "stopped" while none is running (#3765). ``workgroup`` is that
     WorkGroup's name, as an Administrator typed it, so it is never part of
@@ -1070,7 +1072,10 @@ def find_problems(
             else:
                 problems.append(Problem("source_failing", at=connection.at))
         elif refresh.failed_at is not None:
-            problems.append(Problem("source_failed", at=refresh.failed_at))
+            refused = "refused" if refresh.failed_refused else None
+            problems.append(
+                Problem("source_failed", at=refresh.failed_at, detail=refused)
+            )
         if refresh.out_of_date and not refresh.held_for_send:
             problems.append(Problem("source_late", at=refresh.overdue_at))
     problems.extend(
@@ -3384,6 +3389,33 @@ def _last_full_promotion():
     return SourceSnapshot.objects.filter(kind="full", state="promoted").aggregate(
         at=Max("promoted_at")
     )["at"]
+
+
+def refused_run(task_id):
+    """How the refused large change of the full refresh run ``task_id`` stands,
+    or None when that run was not refused for one.
+
+    Whether it was is the counts its attempt recorded with the refusal; what
+    became of it is what this page shows (``_refused``, ``accept_state``), so
+    the pages about a run (jobs.views, source.refresh_status) agree with the
+    ParishSoft refresh panel they link (refresh-refused.html, #4451):
+    ``settled`` once a full refresh finished after the newest refusal,
+    ``newer`` when a later run was refused, ``accepted`` while this change is
+    accepted, else ``open``.
+    """
+    from .source.drop_models import SourceDropCount
+
+    mine = SourceDropCount.objects.filter(attempt__task_id=task_id, failed=True)
+    attempts = set(mine.values_list("attempt_id", flat=True))
+    if not attempts:
+        return None
+    _, counts, newest = _refused(_last_full_promotion())
+    if newest is None:
+        return "settled"
+    if newest not in attempts:
+        return "newer"
+    acceptance, _ = _drop_acceptance(newest)
+    return "accepted" if accept_state(counts, acceptance) == "accepted" else "open"
 
 
 def accept_state(counts, acceptance):

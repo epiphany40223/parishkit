@@ -9,7 +9,8 @@ the Family next. An address reported or refused on one email is in doubt for
 the Family's other emails to it as well, since staff report a bounce once.
 Where a page can't be sure, it says so. ``cancelled_next`` answers the same
 question for an invitation or reminder that was cancelled because the Family
-was missing, or had no usable address (#4056). These functions only read; planning
+was missing, or had no usable address (#4056), and ``failed_next`` for an
+invitation that failed (#4451). These functions only read; planning
 (``campaigns.family_schedule_planning.plan_family``) decides what is sent, and
 ``next_email`` follows its rules.
 """
@@ -357,15 +358,7 @@ def cancelled_next(message, actor_id):
 
     A reminder cancelled because a later one had reached the Family, or may have
     (#4145), has only its ``reason``, in Testing too: nothing comes next.
-
-    ``reason`` is why it was cancelled. ``state`` is ``answered``, ``again``
-    (the email was made again, as ``message``, or is being made while that is
-    None), ``later``, ``closed``, ``unsure`` or ``held`` as in ``next_email``;
-    ``stopped`` (an invitation whose send was stopped); ``invitation`` (it
-    still needs its invitation, which planning makes again by itself); else
-    the next reminder's, as ``choose_reminder`` gives it. ``active`` says the
-    Family is in the campaign now; while it isn't, its code opens nothing, so
-    ``needs_code`` is False.
+    Otherwise ``reason`` is why it was cancelled, beside ``_follows``' answer.
     """
     if message["state"] != "cancelled" or message["purpose"] not in (
         "initial",
@@ -381,11 +374,66 @@ def cancelled_next(message, actor_id):
         or occurrence.reason not in UNREACHABLE
     ):
         return None
+    return _follows(message, occurrence, actor_id) | dict(reason=occurrence.reason)
+
+
+def failed_next(message, actor_id):
+    """What comes next for a Family whose invitation failed, else None (#4451).
+
+    Planning makes a failed invitation again by itself once the Family can be
+    emailed again, as it does a cancelled one, never a failed reminder. So this
+    answers while the Family can't be emailed, from its return until planning
+    has run (``recovery_event``), and once the new one is made. It is None for
+    a Family that could be emailed all along, or whose invitation counts as
+    sent (a restore's decision) or was removed: planning makes it no new one.
+    It is None too once the Family answered, the campaign ended or the send was
+    stopped, which the question's own reason says.
+
+    Sending the failed email again may still be offered beside it until the new
+    one is made, whose place it then takes, so the Family gets one invitation.
+    Afterwards only the newest can be sent again (``MESSAGE_REMADE_SQL``, #4454).
+    """
+    if (
+        message["state"] != "permanent_failure"
+        or message["purpose"] != "initial"
+        or message["mode"] != "production"
+    ):
+        return None
+    occurrence = ScheduleOccurrence.objects.filter(
+        outbox_id=message["id"],
+        state="failed",
+        definition__current_revision__isnull=False,
+    ).first()
+    if occurrence is None:
+        return None
+    if _made_again(occurrence) is None:
+        family = FamilyCampaign.objects.get(pk=message["family_id"])
+        reachable = family.active and family.email_eligible and family.email_deliverable
+        if _invited(message["campaign_id"], family) or (
+            reachable and recovery_event(occurrence, family.pk) is None
+        ):
+            return None
+    found = _follows(message, occurrence, actor_id)
+    return None if found["state"] in {"answered", "closed", "stopped"} else found
+
+
+def _follows(message, occurrence, actor_id):
+    """What comes next after an invitation or reminder, of ``occurrence``, that
+    ended unsent because its Family could not be emailed.
+
+    ``state`` is ``answered``, ``again`` (the email was made again, as
+    ``message``, or is being made while that is None), ``later``, ``closed``,
+    ``unsure`` or ``held`` as in ``next_email``; ``stopped`` (an invitation
+    whose send was stopped); ``invitation`` (it still needs its invitation,
+    which planning makes again by itself); else the next reminder's, as
+    ``choose_reminder`` gives it. ``active`` says the Family is in the campaign
+    now; while it isn't, its code opens nothing, so ``needs_code`` is False.
+    """
     found = next_email(
         message, actor_id, family_refusals(message["family__family_duid"])
     )
     family = FamilyCampaign.objects.get(pk=message["family_id"])
-    found |= dict(reason=occurrence.reason, active=family.active, message=None)
+    found |= dict(active=family.active, message=None)
     again = _made_again(occurrence)
     if found["state"] == "answered":
         return found

@@ -132,8 +132,7 @@ def test_keep_numbers_wraps_each_number_and_escapes_the_rest():
 # Each table cell whose count sits in mixed text, with how often the cell
 # passes it through keep_numbers.
 MIXED_TEXT_COUNTS = {
-    "schedule-table.html": 2,
-    "schedule-settings.html": 2,
+    "schedule-last-send.html": 3,
     "background.html": 1,
     "background-task.html": 1,
     "components/report-sends.html": 1,

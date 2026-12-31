@@ -388,6 +388,13 @@ def _task_read(request, task_id):
     # counts it (#2916): a refresh's held claims do not count, but the task
     # row's attempt does.
     restart = None if notice is not None else last_restart(task)
+    # A refresh refused because some counts fell too far says so, and points
+    # to its counts on System health instead of to System logs (#4451).
+    refused = None
+    if task["type"] == REFRESH and task["state"] == "failed":
+        from parishkit.stewardship.system_health import refused_run
+
+        refused = refused_run(task["id"])
     return result, {
         "work": work,
         "task": task,
@@ -395,6 +402,7 @@ def _task_read(request, task_id):
         "stages": stages,
         "phase_text": phase_words(task["type"], task["progress"]["phase"]),
         "notice": notice,
+        "refused": refused,
         "retry_text": RETRY_REASONS.get(restart["action"]) if restart else None,
         "counted": counted_retry(task, restart, entry) if reads else None,
         # Records checked and changed (#242), once a refresh has finished.

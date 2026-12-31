@@ -62,6 +62,7 @@ from .admin_editing import (
 )
 from .artwork_views import artwork_patch
 from .authentication import runtime
+from .campaign_mail import NOT_OPEN, admits_test_mail
 from .campaign_setup_mailings import to_read
 from .campaign_views import _scope, _state
 from .campaign_wizard_models import CampaignSetupReview, item_key
@@ -561,6 +562,11 @@ def _catalog(request, configuration, campaign):
             "order_url": reverse("admin:content_page_order"),
             "add_url": reverse("admin:content_page_add"),
             "emails": emails,
+            # Why no email's test can be sent now (#4451), by the test page's
+            # own rule (#923); None while it can.
+            "test_closed": None
+            if admits_test_mail(configuration.mode, campaign)
+            else NOT_OPEN,
             "base_digest": configuration.active_configuration.digest,
             "delete_url": reverse("admin:content_delete"),
             # A redraw reads the tab that the change was made on.

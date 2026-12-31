@@ -1113,8 +1113,8 @@ def test_an_unknown_count_of_families_not_reached_is_not_known_yet(
         plan()
         preview = post(admin, action="stop_preview")
         body = preview.content.decode()
-        assert "Families not reached yet: not known yet" in body
-        assert "Families not reached yet: 0" not in body
+        assert "Families with no email planned yet: not known yet" in body
+        assert "Families with no email planned yet: 0" not in body
         token = token_of(preview)
         assert stops.binding(token)["impact"]["unreached"] is None
         done = post(admin, action="stop_confirm", token=token)

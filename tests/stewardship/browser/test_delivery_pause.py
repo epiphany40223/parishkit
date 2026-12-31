@@ -7,6 +7,7 @@ from .test_components import axe_violations
 from .test_signed_out_page import pass_time
 from .waits import (
     eventually,
+    focused,
     has_attribute,
     hidden,
     painted,
@@ -304,6 +305,129 @@ def test_a_confirmed_step_is_said_once(
     visible(reason)
     assert notice.count() == 0
     assert failures == []
+
+
+# Whether all of the element is in the window with nothing drawn over it.
+IN_VIEW = """node => {
+  const box = node.getBoundingClientRect();
+  const over = document.elementFromPoint(box.left + 8, box.top + box.height / 2);
+  return box.top >= 0 && box.bottom <= innerHeight && node.contains(over);
+}"""
+# Each preview: its page before, the page it opens, its button, its heading and
+# its Confirm button.
+PREVIEWS = {
+    "pause": (
+        "/delivery-after-resume",
+        "/delivery-pause",
+        "Preview pause",
+        "Pause preview",
+        "Confirm pause of live delivery",
+    ),
+    "resume": (
+        "/delivery-after-pause",
+        "/delivery-resume",
+        "Preview resume",
+        "Resume preview",
+        "Confirm resume of live delivery",
+    ),
+    "resolve": (
+        "/delivery-after-resolve",
+        "/delivery-resolve-ready",
+        "Preview held-message resolution",
+        "Held-message resolution preview",
+        "Confirm held-message resolution",
+    ),
+}
+
+
+# The components' reason, and one as long as the form takes.
+REASON = "Inspect delivery"
+LONG_REASON = ("The wrong text is going out to Families " * 26)[:1024]
+
+
+def ask_for_preview(
+    page, origin, step, answer, *, status=200, font="100%", reason=REASON
+):
+    """Fill in ``step``'s form and choose Preview; the post is answered with
+    the page ``answer``, its text ``font`` as large and its reason ``reason``.
+    """
+    before, _, button, *_ = PREVIEWS[step]
+    body = page.request.get(origin + answer).text()
+    assert body.count("<html ") == 1
+    body = body.replace("<html ", f'<html style="font-size: {font}" ')
+    body = body.replace(REASON, reason)
+
+    def respond(route):
+        """The answer to the post; anything else goes through."""
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        route.fulfill(status=status, content_type="text/html; charset=utf-8", body=body)
+
+    page.route("**" + before, respond)
+    page.goto(origin + before)
+    if step == "resolve":
+        page.get_by_label("Submission receipt", exact=False).check()
+    page.locator("textarea[name=reason]").fill("The wrong text is going out")
+    page.get_by_role("button", name=button).click()
+
+
+def opens_at_its_heading(page, step):
+    """The heading of ``step``'s preview has focus, and it and Confirm are in
+    the window; returns the heading."""
+    *_, heading, confirm = PREVIEWS[step]
+    title = page.get_by_role("heading", name=heading, exact=True)
+    focused(title)
+    eventually(page, "document.fonts.status", "loaded")
+    painted(page)
+    assert title.evaluate(IN_VIEW)
+    assert page.get_by_role("button", name=confirm).evaluate(IN_VIEW)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    return title
+
+
+@pytest.mark.parametrize("font", ["100%", "200%"])
+@pytest.mark.parametrize("scripted", [True, False], ids=["with-script", "no-script"])
+@pytest.mark.parametrize("step", PREVIEWS)
+def test_a_preview_opens_at_its_heading_with_confirm_in_view(
+    page, component_origin, step, scripted, font
+):
+    """#4450: nobody takes the page for unchanged while mail goes on: the
+    heading has focus, so a screen reader reads it, and it and Confirm are in
+    the window, also with large text and without the page's script."""
+    if not scripted:
+        page.route("**/ui-v1.js", lambda route: route.abort())
+    page.set_viewport_size({"width": 1366, "height": 768})
+    ask_for_preview(page, component_origin, step, PREVIEWS[step][1], font=font)
+    opens_at_its_heading(page, step)
+
+
+def test_a_long_pause_preview_opens_the_same_way_on_a_phone(page, component_origin):
+    """#4450: with the longest reason, the heading and Confirm fit between the
+    phone's top bar and the window's foot, and the heading is described by the
+    caution that email may keep going out until then."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    ask_for_preview(
+        page, component_origin, "pause", "/delivery-pause", reason=LONG_REASON
+    )
+    title = opens_at_its_heading(page, "pause")
+    has_attribute(title, "aria-describedby", "pause-caution")
+    caution = page.locator(".mail-preview #pause-caution")
+    assert "Email may keep going out" in caution.inner_text()
+
+
+@pytest.mark.parametrize("refused", ["changed", "busy", "resume", "sender"])
+def test_a_refused_step_opens_at_its_reason(page, component_origin, refused):
+    """#4450: a refused preview or confirmation takes the reader to why."""
+    answer = f"/delivery-refused-{refused}"
+    page.set_viewport_size({"width": 1366, "height": 768})
+    ask_for_preview(page, component_origin, "resume", answer, status=409)
+    reason = page.locator("#mail-result")
+    focused(reason)
+    eventually(page, "document.fonts.status", "loaded")
+    painted(page)
+    assert reason.evaluate(IN_VIEW)
+    assert page.locator(".mail-preview").count() == 0
 
 
 RESTORE = "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"

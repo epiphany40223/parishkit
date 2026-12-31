@@ -2441,7 +2441,11 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    strip: status, dates, days left (or days until it opens), the next
    planned Family mailing (in a draft labelled "Next Family mailing, once
    live", since nothing goes to Families before then,
-   [#3885](https://github.com/epiphany40223/parishkit/issues/3885); while
+   [#3885](https://github.com/epiphany40223/parishkit/issues/3885), or, once
+   the invitation's time has passed in a draft that can still go live,
+   "Invitation goes out: As soon as you go live", whatever became of its
+   test copies,
+   [#4455](https://github.com/epiphany40223/parishkit/issues/4455); while
    live mail is paused "Next Family mailing, once mail is resumed", or, for
    one that fell due since the pause began, "Overdue Family mailing, once
    mail is resumed" with the time it was planned for, leaving out a
@@ -5917,7 +5921,10 @@ columns are a selection box, the schedule, when it sends (a browser-local time,
 like every time in the Admin portal, so the heading names no zone), the
 email's name, a status, the last send and
 the row's actions. For a Family send with results, the last send gives its
-delivered and failed counts with a link to Family email history. Work that
+delivered and failed counts with a link to Family email history. In Testing
+these emails are test copies, so the count says "36 test emails sent",
+and the review's count "Test emails already sent by this schedule"
+([#4455](https://github.com/epiphany40223/parishkit/issues/4455)). Work that
 blocks a change (in progress or with an uncertain result) makes a schedule
 Preparing before the send time and Sending after it. Otherwise it is Upcoming
 before the send time; after it, Sending while any of its work is pending or
@@ -7433,7 +7440,11 @@ the saved schedules that
 send it, named as on Dates and mail schedules, each with its date and time
 ("No schedule" when none
 does; the confirmation email says "Each Submit, right away"), default or edited text, and its test page (Preview and send
-test, a link). The panel's header has **Add an invitation** or **Add a reminder**. Each
+test, a link). While the campaign admits no test mail, such as while a live
+campaign's mail runs, that link is unavailable and a line above the tables says
+why, by the rule and in the words of the schedule pages' test link
+([#923](https://github.com/epiphany40223/parishkit/issues/923),
+[#4451](https://github.com/epiphany40223/parishkit/issues/4451)). The panel's header has **Add an invitation** or **Add a reminder**. Each
 table is an action table
 ([row actions](../ui-conventions/spec.md#row-actions-and-confirmation),
 [#879](https://github.com/epiphany40223/parishkit/issues/879)): Edit opens
@@ -9223,7 +9234,10 @@ outcome.
    live step bar, never the Campaign setup one beside it (one step bar per
    page). Once go-live has started, campaign settings are locked by the
    go-live gate, so Check shows when and by whom go-live was started, has
-   no Back, and its primary opens the step in progress.
+   no Back, and its primary opens the step in progress. Its step bar then
+   shows Prepare as completed and opens Confirm Production exactly while
+   Prepare is ready
+   ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
    - **Not ready.** "N things to fix before going live", one line each with
      a link to the page that fixes it: the ParishSoft, mail, public web
      address and test email checks listed at the top of this section, each
@@ -9259,15 +9273,19 @@ outcome.
      Below them, one line says what going live now would do
      ("The campaign becomes active at once and about 1,031 Family emails are
      sent." or "The campaign is scheduled to start Sat, Nov 7, 9:00 AM;
-     nothing is sent until then."), and the next says that going live ends
-     Testing: "Going live ends Testing. Until the campaign starts, Cancel
-     go-live on Production activation brings Testing back.", or, for a
-     campaign that would start at once, "Going live ends Testing for good:
-     the campaign starts at once, so Testing cannot come back."
+     nothing is sent until then."). While the invitation's time is still
+     ahead, Confirm Production's own line follows it ("The invitation to
+     Families is planned for ….",
+     [#4455](https://github.com/epiphany40223/parishkit/issues/4455)). The
+     next line says that going live ends Testing: "Going live ends Testing.
+     Until the campaign starts, Cancel go-live on Production activation
+     brings Testing back.", or, for a campaign that would start at once,
+     "Going live ends Testing for good: the campaign starts at once, so
+     Testing cannot come back."
      ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). The
-     second is the family's irreversible caution
+     latter is the family's irreversible caution
      ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)); the
-     first says what can still be done, so it is plain text. A
+     former says what can still be done, so it is plain text. A
      problem's links are separated by commas. Campaign setup's summary
      words its Preview and test email line by the same rule as the test
      email check. The Family and Admin mail counts and
@@ -9334,6 +9352,10 @@ outcome.
      button again, in a dialog after closing it, and to ask the IT person only if
      it fails again
      ([#4296](https://github.com/epiphany40223/parishkit/issues/4296)).
+     When something the check covered changed since, the refusal adds that
+     this also happens while somebody tries the Family form, since that makes
+     Testing records
+     ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
      Every problem still blocks except one: a full
      refresh that is merely older than `source_stale_seconds`
      (`full_refresh_stale`), which Start waives because it queues the
@@ -9369,7 +9391,11 @@ outcome.
    **Stop go-live**; Back is not offered, because Check cannot be redone
    without stopping.
    - **Running.** No primary: "Nothing to do here; this page updates by
-     itself. You can leave and come back."
+     itself. You can leave and come back." While a background worker isn't
+     running, by System health's own rule (so a restart of a few seconds
+     isn't said), that line says instead that the step may stand still until
+     it runs again, and links System health
+     ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
    - **Cleanup failed** after its automatic retries: its box is Failed with
      the sanitized reason. Background tasks record no failure detail beyond
      their state, so, as Check's Stop failed does, the detail line names the
@@ -9394,6 +9420,18 @@ outcome.
      primary is **Refresh and check again**, which begins the next
      attempt; a refresh that was merged into, or superseded by, another
      stays In progress until that one finishes or the hold reaches its cap.
+     When it was refused because some counts fell too far, by the recorded
+     counts the [ParishSoft refresh panel](#parishsoft-refresh-panel) shows,
+     the lines say so and link that tile, where the change can be accepted
+     once: a new refresh alone is refused again. The refresh that an
+     acceptance starts lets the step go on by itself, or, once the hold has
+     ended, the step asks for one more refresh. Once accepted, the
+     lines say that instead, until a full refresh finishes. While it can't be
+     accepted (its acceptance lapsed, or the load had no Families or no
+     Members), they say so and leave the reason to that tile. When a later run
+     was refused too, the newest refusal counts, as on that tile. Any other
+     failure keeps the words above
+     ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
    - **No attempt.** A go-live started before this step existed has no
      attempt of its own; the primary is Refresh and check again.
    - **A new test email is needed**
@@ -10029,6 +10067,14 @@ receipt, Report email), never its internal key
 ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation),
 [#3421](https://github.com/epiphany40223/parishkit/issues/3421)).
 
+On an open [Mail queue](#mail-queue) the banner follows the page's checks: once
+mail was resumed elsewhere it says "Live campaign email delivery is no longer
+paused." ("Testing email is no longer paused." in Testing) in place of its words,
+and keeps its height and its link, so nothing moves
+([#4450](https://github.com/epiphany40223/parishkit/issues/4450)). It would
+otherwise contradict the Paused tile below it. A pause that begins elsewhere adds
+no banner to an open page, which would push the page down; the tile says it.
+
 An email that
 [failed before it was sent](#emails-that-failed-before-they-were-sent) is
 counted apart, in total and by type, as **Failed before they were sent**, never
@@ -10259,6 +10305,18 @@ that invitations and reminders still held when it closes are never sent
 ([#4366](https://github.com/epiphany40223/parishkit/issues/4366)).
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
+
+A preview of a pause, a resume or a held-message resolution opens at its
+heading, which takes focus, with its Confirm button in view
+([UI-R-010](../../ui-conventions/spec.md#controls-and-saving),
+[#4450](https://github.com/epiphany40223/parishkit/issues/4450)): otherwise the
+page looks unchanged, and somebody stopping a wrong text could take mail for
+paused while it still goes out. A pause preview's heading is described by its
+caution, so a screen reader also says that email may keep going out until the
+pause is confirmed. In a preview taller than the window the button stays at the
+window's foot. A refused preview or confirmation opens at its
+reason in the same way. These forms post and load the page again, and the
+browser itself goes to the address's fragment, so this needs no script.
 
 An edit of the form after a preview of a pause, a resume or a held-message
 resolution [withdraws that preview](../ui-conventions/spec.md#in-place-controls)
@@ -10816,10 +10874,14 @@ will not go out:
 - **Cancelled now**: emails of the send that are planned or prepared and
   that no worker is using. These are the emails the stop cancels when it is
   confirmed.
-- **Families not reached yet**: Families planning still owes the send, as
-  the panel counts them. They get nothing from it. While the Family list is
-  being refreshed this count cannot be known, and the preview says **not
-  known yet**, never 0.
+- **Families with no email planned yet**: Families planning still owes the
+  send, as the panel counts them. A Family whose email is planned but not
+  prepared is under "Cancelled now" (or "Being prepared"), not here. The
+  words name only what the number counts: "not reached: 0" under "Cancelled
+  now: 17 emails" read as if no Family misses out
+  ([#4450](https://github.com/epiphany40223/parishkit/issues/4450)). While the
+  Family list is being refreshed this count cannot be known, and the preview
+  says **not known yet**, never 0.
 - **Being handed to the mail service now** (shown when non-zero): emails a
   worker is sending at this moment. Each one either goes out, with its
   outcome recorded, or is stopped before it is sent.
@@ -10881,6 +10943,13 @@ pointer leaves and no preview is open, or when Cancel closes the preview.
 Confirming redraws the panel at once, with its Stopped line and count; by
 then the outcome, which has focus, has replaced both of the preview's
 buttons, so no control is left under the pointer to move.
+So a pointer over the region holds the polls only while the region has an
+available button, or the pointer is over a link or another control in it
+([#4450](https://github.com/epiphany40223/parishkit/issues/4450)): a mouse left
+where it confirmed would otherwise keep the panel from showing the new send until
+it moved. When Stop this send then comes under a mouse at rest, the panel goes on
+too, and waits once the mouse moves over the region or its wheel is turned. No
+check's update is put in under a mouse button that is held down.
 
 **Recorded.** A stop records one `family_send_stopped` audit event naming the
 Administrator, the stop record (which keeps the schedule definition and
@@ -11817,7 +11886,9 @@ page uses (`delivery_reads.offered_actions`): an email of the current
 campaign, which is not archived and whose exports are admitted, whose latest
 delivery task failed, and, for Send again and Try again now, whose resend
 admission holds and that no later reminder overtook (`later_reminder`,
-[#4143](https://github.com/epiphany40223/parishkit/issues/4143)). A chosen-Family test and a report email test are never sent
+[#4143](https://github.com/epiphany40223/parishkit/issues/4143)) and no newer
+invitation replaced (`newer_invitation`,
+[#4454](https://github.com/epiphany40223/parishkit/issues/4454)). A chosen-Family test and a report email test are never sent
 again in bulk, and a duplicate-risk resend is never offered in bulk.
 Operational and security notices, Ministry leader emails and the emails of an
 earlier campaign have no box: bulk actions stay campaign-scoped, and a notice
@@ -12130,6 +12201,20 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   email whose delivery recorded refused addresses, the panel lists them,
   each linking its Refused address page, where it is cleared after checking
   the mailbox; a retry after clearing reaches the cleared address. For a
+  Failed Production invitation, the panel also says what comes next, with the
+  rules and words of a cancelled one below (`delivery_reach.failed_next`,
+  [#4451](https://github.com/epiphany40223/parishkit/issues/4451)): while the
+  Family can't be emailed, that a new invitation goes out by itself once it can;
+  once the Family is back, that it goes out soon, after the resume if campaign
+  email is paused; and once it is made, a link to it. It promises nothing to a
+  Family that could be emailed all along, or whose invitation counts as sent
+  after a restore, since planning makes no new one for it; nor after an answer,
+  the campaign's end or a stopped send, which the question's reason below names.
+  "Send it again?" keeps its own rules beside it until the new one is made, and
+  the Family still gets one invitation: a resend before planning takes the new
+  one's place. After that it is unavailable (`newer_invitation`,
+  [Resolution questions](#resolution-questions)). A failed reminder is never made again, so
+  its panel promises nothing. For a
   delivered email with a refused address, the panel lists the refused
   addresses with "Check the address, then clear it on its Refused address
   page so future email reaches it." and asks nothing: the other addresses
@@ -12357,7 +12442,8 @@ that applies:
 | `invitation_after_reminder` | A reminder that was stopped and then sent to the rest, cancelled for a Family whose invitation did not reach it before the reminder's own time ([A stopped reminder](../background-processing/spec.md#reminders-already-sent)) | This Family's invitation reached it after this reminder's time, so the Family skips this reminder and it is not sent again. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
-| `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
+| `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can't be emailed now: its addresses were refused or bounced, ParishSoft gives no address for it that can be used, or it is not in the campaign (it left, or has no active Member). |
+| `newer_invitation` | A Production invitation; planning has made it again for the Family, whatever became of the newer one | A newer invitation was made for this Family, so this one is not sent again. |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
 | `recipient_leaving` | A report email that failed, also before it was sent, or that is Not sure it arrived, in Production; a change to the report or to Users (a removal, or a new role) that is not applied yet takes its recipient off the report, or deletes it | A change to the report or to Users that takes this recipient off the report, or deletes it, is waiting to be applied, so this email is not sent again. |
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
@@ -12434,8 +12520,26 @@ earlier one can be sent again. A corrected text or
 [Send to the rest](#send-to-the-rest) doesn't send it either
 ([An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)),
 so "I can't tell yet" says of it what it says of `invitation_after_reminder`: the
-email isn't sent again anyway. The
-others but `recipient_leaving` and `change_waiting` apply only after
+email isn't sent again anyway.
+
+`newer_invitation` is refused the same way
+([#4454](https://github.com/epiphany40223/parishkit/issues/4454)), with its own
+words and reason, and Sent mail's bulk actions leave such an email out or skip it.
+Planning and dispatch look only at the newest invitation of the schedule's
+version, so the older one, sent again, would reach nobody and wait until the
+campaign closes. While it waited, it would also keep planning from making a further
+invitation, should the newer one be cancelled and the Family return. The rule keeps
+this from arising: planning makes a newer one only once the earlier ones have ended
+without delivery, and sending again, which alone brings an ended one back, is
+decided under the lock that planning takes. The panel links the newer one unless
+that was cancelled. So no way to the Family is lost: if the newer one failed or is
+Not sure it arrived, it is settled or sent again on its own page; if preparing it
+failed, so that it has no page yet, the preparation is retried under Background
+tasks; if it was cancelled because the Family could not be emailed, planning makes
+another once it can. The rule doesn't apply in Testing: an older one sent again there
+beside a newer one still waits.
+
+The other codes but `recipient_leaving` and `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already
@@ -13943,7 +14047,22 @@ and "Its history is below." (a dangling reference's final advice below
 already sends staff to the operator's service logs). The announced sentence names the
 cause and the attempt, without the time. The ParishSoft refresh health
 notice (System health, the ParishSoft page and this page) adds the cause
-after "did not finish". Every other failure, a contact list cut short
+after "did not finish". That notice names "the most recent full ParishSoft
+reload", never "the nightly" one: it may have been started by hand.
+A refresh refused because some counts fell too far
+([a refused large change](#health-panels)) is not explained in
+System logs but by its counts, so its failure notice, here and on Refresh
+from ParishSoft, says "This refresh was refused because some counts fell too
+far." and links "ParishSoft refresh on System health" instead of System logs
+([#4451](https://github.com/epiphany40223/parishkit/issues/4451)). Whether it
+was refused, and what became of it, come from the facts that panel shows: the
+data loaded before stays in use; a later full refresh was refused too; the
+change has been accepted once, so the next full refresh can use it; or a full
+refresh has finished since, so there is nothing left to do (then without a
+link). The health notice says "was refused because some counts fell too far"
+in place of "did not finish", with the same words on the ParishSoft page and
+Refresh from ParishSoft, and names no time at which changes will appear while
+later refreshes are refused too. Every other failure, a contact list cut short
 included, keeps its wording. Load ParishSoft data and Finishing setup's
 final load say the same.
 A dangling reference is a shifted read too, but not data changing: a
@@ -16787,8 +16906,10 @@ refreshes do not finish, `source_failing` is listed instead of
 `source_failed`, so the failed notice stays in full. A refused large change is
 no such case: ParishSoft answered that refresh
 ([connection](../operations/spec.md#parishsoft-data-age-and-connection)), so
-`source_failed` stands beside the refusal, and `source_failing` only once a
-later refresh gets no answer
+`source_failed` stands beside the refusal, saying that the refresh was refused
+because some counts fell too far
+([#4451](https://github.com/epiphany40223/parishkit/issues/4451)), and
+`source_failing` only once a later refresh gets no answer
 ([#4152](https://github.com/epiphany40223/parishkit/issues/4152)). Home and
 the refresh pages keep those notices.
 

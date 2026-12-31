@@ -53,7 +53,9 @@
   The address has .contact-email's wrapping, so a long one never widens
   the page.
 
-  Then the page says what going live does now, and that it ends Testing:
+  Then the page says what going live does now, when the invitation goes out
+  while that is still ahead (Confirm Production's own line, #4455, so that
+  "about 0 Family emails" alarms nobody), and that it ends Testing:
   until a scheduled campaign starts, Cancel go-live on Production activation
   brings Testing back (#3226). For a campaign that starts at once nothing
   does, so that sentence is the family's irreversible caution (UI-R-024).
@@ -101,6 +103,7 @@
 <ul class="go-live-warnings">{% if warnings.refresh %}<li data-go-live-refused-refresh>{{ warnings.refresh }} {% translate "Going live will stop at its own refresh too, unless this is settled. Settle it, then refresh from ParishSoft." %} {% menu_link "system_health" _("System health") query="#health-source" control_id="system-health-refresh-link" %}</li>{% endif %}{% if warnings.backup_at %}<li>{% translate "Last backup completed" %} <time data-local-instant datetime="{{ warnings.backup_at|instant }}">{{ warnings.backup_at|instant }}</time>. {% menu_link "system_health" _("System health") %}</li>{% else %}<li>{% translate "No backup has completed yet." %} {% menu_link "system_health" _("System health") %}</li>{% endif %}{% if warnings.debug %}<li>{% translate "Debug logging is on. Turn it off before going live." %} {% menu_link "system_health" _("System health") %}</li>{% endif %}</ul>
 {% if code_emails %}<div class="notice notice-info" data-go-live-code-emails><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% blocktranslate trimmed with count_text=code_emails|number address=admin_chrome.testing_recipient count counter=code_emails %}{{ count_text }} test email with a real Family's sign-in code was sent to <span class="contact-email">{{ address }}</span>. The code keeps working after you go live, so delete that email from that inbox if you haven't yet.{% plural %}{{ count_text }} test emails with real Families' sign-in codes were sent to <span class="contact-email">{{ address }}</span>. The codes keep working after you go live, so delete those emails from that inbox if you haven't yet.{% endblocktranslate %}</p></div></div>{% endif %}
 <p data-go-live-impact>{% if preview.target_state == 'scheduled' %}{% translate "The campaign is scheduled to start" %} <time data-local-instant datetime="{{ campaign.active_configuration.starts_at|instant }}">{{ campaign.active_configuration.starts_at|instant }}</time>{% translate "; nothing is sent until then." %}{% else %}{% blocktranslate trimmed with count_text=counts.messages|number count counter=counts.messages %}The campaign becomes active at once and about {{ count_text }} Family email is sent.{% plural %}The campaign becomes active at once and about {{ count_text }} Family emails are sent.{% endblocktranslate %}{% endif %}</p>
+{% include "stewardship/planned-invitation.html" with at=invitation_at only %}
 {% if preview.target_state == 'scheduled' %}<p data-go-live-ends-testing>{% translate "Going live ends Testing. Until the campaign starts, Cancel go-live on Production activation brings Testing back." %}</p>{% else %}{% translate "Going live ends Testing for good: the campaign starts at once, so Testing cannot come back." as caution %}<div data-go-live-ends-testing>{% include "parishkit/irreversible-caution.html" with caution=caution %}</div>{% endif %}
 <details class="disclosure go-live-counts" data-keep-open><summary>{% translate "Mail and Testing data counts" %}</summary>
 <h3>{% translate "Family mail" %}</h3>

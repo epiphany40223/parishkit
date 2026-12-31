@@ -89,7 +89,7 @@ campaign dates on the page.
     <td class="nowrap"><time datetime="{{ row.due|instant }}" data-local-instant data-compact>{{ row.due|instant }}</time></td>
     <td class="email-name">{{ row.email }}</td>
     <td><span class="status-badge{% if row.status == 'upcoming' %} status-badge-on{% endif %}">{{ row.status_label }}</span>{% if row.repeat %}<br>{% blocktranslate trimmed asvar repeats with rule=row.repeat %}Repeats: {{ rule }}{% endblocktranslate %}<span class="status-badge series-chip" title="{{ repeats }}" data-series-chip><span aria-hidden="true">{% translate "Repeats" %}</span><span class="visually-hidden">{{ repeats }}</span></span>{% endif %}</td>
-    <td>{% if row.last_send %}<span class="cell-line last-send-counts"><span class="nowrap">{% blocktranslate trimmed with shown=row.delivered|number|keep_numbers count delivered=row.delivered %}{{ shown }} email delivered{% plural %}{{ shown }} emails delivered{% endblocktranslate %}</span>{% if row.failed %}, <span class="nowrap">{% blocktranslate trimmed with shown=row.failed|number|keep_numbers count failed=row.failed %}{{ shown }} send failed{% plural %}{{ shown }} sends failed{% endblocktranslate %}</span>{% endif %}</span><a href="{% url 'admin:family_email_sends' %}">{% translate "Family email history" %}</a>{% else %}{% translate "None yet" %}{% endif %}</td>
+    <td>{% include "stewardship/schedule-last-send.html" with testing=admin_chrome.testing row=row only %}</td>
     {% if row.read_only %}{% table_actions name=row.label %}{% else %}{% table_actions name=row.label edit=row.edit_url delete=row.id confirm="schedule-delete" field="schedule_id" caution=row.delivered %}{% endif %}
   </tr>{% endfor %}
   </tbody>

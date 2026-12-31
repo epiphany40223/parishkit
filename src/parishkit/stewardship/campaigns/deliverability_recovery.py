@@ -8,6 +8,8 @@ and scheduler fence. This helper never revives old work, covers a semantic slot,
 creates provider work or interprets unknown acceptance as failure.
 """
 
+from django.db import connection
+
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
 from .credential_models import FamilyEligibilityChange
@@ -19,6 +21,38 @@ from .work_locks import require_work_order
 # is set aside, or the Family is missing (or has no address at all). Only an
 # email skipped for one of these is ever made again.
 UNREACHABLE = frozenset({"no_deliverable_recipient", "family_ineligible"})
+
+# Whether planning made the Production invitation whose outbox message id is the SQL
+# expression ``{message}`` again (``prepare_recovery``), so that a newer attempt at it
+# exists, whatever became of that one (#4454). Planning and dispatch look only at the
+# newest attempt of a revision (``plan_family``'s ``existing``), so the older email,
+# sent again, would wait until the campaign closes and never go out. Worse, while it
+# waits the database admits no further attempt (stewardship_initial_recovery_valid_v1):
+# if the newer one is cancelled and the Family returns, the Family would get none. It
+# compares exactly what they do: attempts of another revision don't count, since a
+# schedule can go back to an earlier one. Rows the web login reads.
+MESSAGE_REMADE_SQL = (
+    "EXISTS (SELECT 1 FROM stewardship_schedule_occurrence ro "
+    "JOIN stewardship_schedule_definition rd ON rd.id=ro.definition_id "
+    "JOIN stewardship_schedule_occurrence rn ON rn.revision_id=ro.revision_id "
+    "AND rn.mode=ro.mode AND rn.target=ro.target AND rn.slot=ro.slot "
+    "AND rn.production_cycle=ro.production_cycle "
+    "AND rn.recovery_generation>ro.recovery_generation "
+    "WHERE ro.outbox_id={message} AND rd.kind='initial' AND ro.mode='production')"
+)
+
+
+def message_remade(message_id):
+    """Whether an invitation email has a newer one (``MESSAGE_REMADE_SQL``).
+
+    False for any other email. Planning makes the newer one under the work-order
+    lock, so the answer holds for a caller that has it.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT " + MESSAGE_REMADE_SQL.format(message="%s"), [message_id]
+        )
+        return cursor.fetchone()[0]
 
 
 def reminder_can_return(previous, definitions, *, soon, invited_before):

@@ -22,6 +22,8 @@ from django.test.utils import CaptureQueriesContext
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts.admin_dashboard import summary
 from parishkit.stewardship.accounts.content_models import ContentVersion
+from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.models import Campaign
@@ -36,6 +38,8 @@ from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import actor, setup
 from .test_report_workspace_postgresql import read
+from .test_schedule_entry_postgresql import definition
+from .test_schedule_entry_postgresql import setup as draft_with_schedules
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -104,6 +108,56 @@ def test_testing_draft_offers_the_setup_next_steps(auth_service, google):
     )
     assert b"data-review-work" in body
     assert body.index(b"data-review-work") > body.index(b"data-next-steps")
+
+
+def test_a_late_drafts_next_mailing_is_its_invitation(auth_service, google):
+    """From the invitation's time to the campaign's end, going live sends it at
+    once, so Home names it and never the reminder after it (#4455), with no
+    query more than before."""
+    store = auth_service.store
+    campaign, _ = draft_with_schedules(store)
+    signed_in()
+    initial, reminder = (
+        definition(kind).current_revision.due_at for kind in ("initial", "reminder")
+    )
+    ends_at = campaign.active_configuration.ends_at
+    assert initial < reminder < ends_at
+    principal = Principal(PortalUser.objects.get().pk, frozenset({"administrator"}))
+
+    def home(moment):
+        """Home's next mailing at ``moment``, and its number of statements."""
+        configuration = SystemConfiguration.objects.select_related(
+            "active_configuration"
+        ).get()
+        configuration.current_campaign = campaign
+        with CaptureQueriesContext(connection) as queries:
+            found = summary(principal, configuration, moment)["next_mail"]
+        return found, len(queries)
+
+    second = timedelta(seconds=1)
+    home(initial - second)  # Fill per-process caches first.
+    ahead, before = home(initial - second)
+    assert ahead == {"kind": "initial", "due_at": initial, "held": None}
+    due = {"kind": "initial", "due_at": initial, "held": "go_live"}
+    for moment in (initial, reminder - second, reminder, ends_at - second):
+        assert home(moment) == (due, before)
+    # A campaign that is over can't go live any more.
+    assert home(ends_at)[0] is None
+    # A live campaign's sends whose time has passed are never named again.
+    campaign.state = "active"
+    assert home(initial)[0] == {"kind": "reminder", "due_at": reminder, "held": None}
+    # With its schedules removed, nothing is planned and nothing is said.
+    campaign.state = "draft"
+    removed = [
+        {
+            "operation": "remove",
+            "section": "schedules",
+            "id": str(definition(kind).pk),
+        }
+        for kind in ("initial", "reminder")
+    ]
+    assert change(store, store.active(), uuid4(), removed).state == "applied"
+    assert home(initial)[0] is None
 
 
 def test_no_current_campaign_shows_no_next_steps(auth_service, google):

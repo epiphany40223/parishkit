@@ -153,6 +153,10 @@
 // pointing at (System health's tile details, #1214). It catches up on the
 // first poll after the pointer leaves.
 //
+// A mirror target marked data-live-mirror-room never gets shorter when a
+// copy is put in, so what follows it doesn't move: the pause notice at the
+// top of an open Mail queue, once mail was resumed elsewhere (#4450).
+//
 // A [data-live-hover-hold="<name>"] element outside a region holds that
 // region's own swaps the same way: while the pointer is over it, or while it
 // has an open part marked [data-live-hold-open], the region is not brought
@@ -160,7 +164,15 @@
 // element's controls under the pointer (Stop this send's preview, below the
 // Mail queue panel, #531). Once the pointer leaves and nothing in it is
 // open, or an in-place answer swaps it (Cancel closes the preview), the
-// region is checked again at once, so the held update arrives then. Its
+// region is checked again at once, so the held update arrives then. The
+// pointer holds only what it could press: while the element has an available
+// button, or the pointer is over one of its links or controls, or a tip or
+// menu of it is open. After a confirmation there is nothing of the kind, and
+// a mouse left where it confirmed must not stop the page's news (#4450). A
+// button that a poll then brings under a mouse still at rest holds nothing
+// until the mouse moves over the element, or the page is scrolled with its
+// wheel. A mouse button held down on the element or on the region always
+// holds a check's update, so none takes a click's target. The element's
 // value also makes it a plain data-live-hover-hold ancestor for the mirror
 // targets in it. Running times (time[data-live-since])
 // and coming times worded against today (time[data-time-day]) in mirror
@@ -268,6 +280,28 @@
   // data-live-refused template took the place of (or null): all go on when
   // the same person signs in again (session-v1.js, #4061).
   const denied = new Map();
+  // What the main mouse button went down on, until it is released. Not
+  // :active, which a browser can leave set after a link was dragged. A menu
+  // can take the release, so a move with no button down ends it too.
+  let pressed = null;
+  const lift = () => { pressed = null; };
+  document.addEventListener("pointerdown", (event) => {
+    if (event.button === 0) pressed = event.target;
+  }, true);
+  // The pointer's last place in the window, and whether the latest
+  // pointermove left it: a browser may send one when only the page under a
+  // resting pointer changed. Kept here, not by each watcher, since an
+  // in-place answer starts a new one under the same resting pointer (#4450).
+  let place = null;
+  let moved = false;
+  document.addEventListener("pointermove", (event) => {
+    if (!event.buttons) lift();
+    const now = `${event.clientX},${event.clientY}`;
+    moved = place !== null && now !== place;
+    place = now;
+  }, true);
+  ["pointerup", "pointercancel"].forEach((type) => document.addEventListener(type, lift, true));
+  const isPressed = (node) => pressed !== null && node.contains(pressed);
   const announcerFor = (name) => [...document.querySelectorAll("[data-live-announcer]")]
     .find((node) => node.getAttribute("data-live-announcer") === name);
   // Read out ``region``'s coarse status when it differs from the last one.
@@ -549,10 +583,34 @@
         node.getAttribute("data-live-hover-hold") === name && !region.contains(node));
     }
 
+    // What a pointer over a holder could press: an available button anywhere
+    // in it, or the control under the pointer itself, or an open tip or menu.
+    const PRESSABLE = 'button:not(:disabled, [aria-disabled="true"]), a[href]:hover, '
+      + 'button:hover, summary:hover, [aria-expanded="true"]';
+    // Whether the pointer may be on its way to a control of a holder: not
+    // after it was seen at rest where there was nothing to press, until it
+    // moves over the holder or the wheel brings a control under it.
+    let aiming = true;
+    document.addEventListener("pointermove", (event) => {
+      if (!aiming && moved) aiming = holders().some((node) => node.contains(event.target));
+    }, { signal });
+    document.addEventListener("wheel", () => { aiming = true; }, { signal, passive: true });
+
+    function pointed(node) {
+      // Whether the pointer over the [data-live-hover-hold] element ``node``
+      // holds what is in and above it (see the header). One with no name
+      // (System health's tiles) holds whatever the pointer is over in it.
+      if (!node.matches(":hover")) return false;
+      if (!node.getAttribute("data-live-hover-hold")) return true;
+      if (node.querySelector(PRESSABLE) === null) aiming = false;
+      return aiming;
+    }
+
     function heldOutside() {
-      // Whether the pointer is over a holder, or a holder has an open part.
-      return holders().some((node) =>
-        node.matches(":hover") || node.querySelector("[data-live-hold-open]") !== null);
+      // Whether the pointer holds a holder, the mouse button is down on it,
+      // or it has an open part.
+      return holders().some((node) => pointed(node) || isPressed(node)
+        || node.querySelector("[data-live-hold-open]") !== null);
     }
 
     // Whether a check's answer was held back by a holder, so the hold's end
@@ -565,8 +623,6 @@
       const target = event.target instanceof Element ? event.target : null;
       const holder = target?.closest("[data-live-hover-hold]");
       if (!heldBack || !holder || holder.getAttribute("data-live-hover-hold") !== name) return;
-      // The pointer moving between two parts of the same holder is no exit.
-      if (event.type === "pointerout" && holder.contains(event.relatedTarget)) return;
       // :hover follows the pointer only once this event is handled.
       window.setTimeout(() => {
         if (stopped || !heldBack || heldOutside()) return;
@@ -594,10 +650,13 @@
       // A control in a kept element never holds it: the swap moves that
       // element and focuses the control again (adopt()). Nor does a focused
       // button that yields, except while it is pressed or its request is out
-      // (ui-v1.js marks the button, its form or the region aria-busy).
+      // (ui-v1.js marks the button, its form or the region aria-busy). A
+      // mouse button held down on anything in the region holds it: the click
+      // would otherwise lose its link (#4450).
       const acting = [...region.querySelectorAll("[data-live-yield]")].some((button) =>
         button.matches(":active") || button.closest('[aria-busy="true"]'));
-      return edited || acting || Boolean(holding) || Boolean(active && active !== region
+      return edited || acting || isPressed(region) || Boolean(holding)
+        || Boolean(active && active !== region
         && region.contains(active) && !active.closest("[data-live-keep], [data-live-yield]")
         && active.matches("input, select, textarea, button, [contenteditable]"));
     }
@@ -783,18 +842,22 @@
         document.querySelectorAll("[data-live-mirror-target]").forEach((target) => {
           if (target.getAttribute("data-live-mirror-target") !== mirrorName) return;
           if (region.contains(target) && !target.closest("[data-live-keep]")) return;
-          if (target.contains(document.activeElement)) return;
+          if (target.contains(document.activeElement) || isPressed(target)) return;
           // A part marked changed (data-live-stale) keeps what it showed: a
           // later copy must not give its held buttons back (#530).
           if (target.closest("[data-live-stale]")) return;
-          if (target.hasAttribute("data-live-mirror-hold")
-              && target.closest("[data-live-hover-hold]")?.matches(":hover")) return;
+          const holder = target.hasAttribute("data-live-mirror-hold")
+            && target.closest("[data-live-hover-hold]");
+          if (holder && pointed(holder)) return;
           if (mirrored.get(target) === html) return;
           const copy = source.content.cloneNode(true);
           fillToken(copy);
           // A wide table keeps its sideways scroll, as in the region.
           const sideways = new Map([...target.querySelectorAll(".table-scroll")]
             .map((node, index) => [scrollKey(node, index), node.scrollLeft]));
+          if (target.hasAttribute("data-live-mirror-room")) {
+            target.style.minHeight = `${target.getBoundingClientRect().height}px`;
+          }
           target.replaceChildren(copy);
           mirrored.set(target, html);
           localize(target);

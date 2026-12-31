@@ -34,6 +34,12 @@ STATES = (
         None,
     ),
     (
+        "/go-live-prepare-worker",
+        "Preparing to go live.",
+        ["done", "active", "waiting"],
+        None,
+    ),
+    (
         "/go-live-prepare-links",
         "Going live needs a new ParishSoft refresh.",
         ["done", "done", "failed"],
@@ -49,6 +55,18 @@ STATES = (
         "/go-live-prepare-again",
         "Going live needs a new ParishSoft refresh.",
         ["done", "done", "done"],
+        "Refresh and check again",
+    ),
+    (
+        "/go-live-prepare-refused-open",
+        "Going live needs a new ParishSoft refresh.",
+        ["done", "failed", "waiting"],
+        "Refresh and check again",
+    ),
+    (
+        "/go-live-prepare-refused-accepted",
+        "Going live needs a new ParishSoft refresh.",
+        ["done", "failed", "waiting"],
         "Refresh and check again",
     ),
     (
@@ -249,9 +267,14 @@ def test_a_sample_that_no_longer_counts_is_said_without_moving_the_row(
     for path, words in (
         ("/go-live-prepare-sample", "you can put them back instead."),
         ("/go-live-prepare-refresh", "Nothing to do here"),
+        ("/go-live-prepare-worker", "A background worker isn't running"),
         ("/go-live-prepare-failed", "Retry tries the same task again"),
         ("/go-live-prepare-sample-failed", "you can put them back instead."),
         ("/go-live-prepare-again", "gets current ParishSoft data"),
+        # Refused for a large change, then accepted, then done (#4455).
+        ("/go-live-prepare-refused-open", "A new refresh is refused too"),
+        ("/go-live-prepare-refused-empty", "This refusal can't be accepted."),
+        ("/go-live-prepare-refused-accepted", "The change was accepted once"),
         ("/go-live-prepare-ready", "Continue to Confirm Production."),
     ):
         shown[0] = path

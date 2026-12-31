@@ -162,12 +162,10 @@ def test_next_scheduled_full_reload_uses_the_parish_time(monkeypatch):
     # 02:00 EDT on 9/29 is 06:00 UTC.
     assert status.next_full_at == datetime(2026, 9, 29, 6, 0, tzinfo=UTC)
     assert status.frequency == "daily"
-    assert status.nightly_only
     # With several times a day the next one is the next listed time (#465).
     several = SCHEDULE | {"full_refresh_times": ("02:00", "14:00")}
     status = module.full_refresh_status(several, NOW)
     assert status.next_full_at == datetime(2026, 9, 28, 18, 0, tzinfo=UTC)
-    assert not status.nightly_only
 
 
 def test_next_full_for_hourly_and_quarter_hour():
@@ -248,7 +246,7 @@ def test_home_page_offers_the_button_only_beside_a_failure():
 
 
 def test_several_daily_times_name_the_most_recent_reload():
-    """With more than one full refresh a day the notice is not "the nightly" one."""
+    """The notice never says "the nightly": the reload may be a manual one."""
     status = FullRefreshStatus(
         EARLY, LATE, False, None, "daily", NOW, ("02:00", "14:00")
     )

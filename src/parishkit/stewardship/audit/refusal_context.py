@@ -131,6 +131,10 @@ REASONS = frozenset(
         # Sent mail's resend of a reminder email once a later reminder reached
         # the Family (#4143): INFO, the page already says so.
         "later_reminder",
+        # Sent mail's resend of an invitation that planning has made again
+        # (#4454): INFO, the page says so, and links the newer one unless that
+        # was cancelled.
+        "newer_invitation",
         # Update ParishSoft's Check ParishSoft (#528, ADM-09; #1688): the
         # switch off, nothing Ready to update, a run unfinished, or other
         # campaign work holding the campaign. INFO: the page already draws

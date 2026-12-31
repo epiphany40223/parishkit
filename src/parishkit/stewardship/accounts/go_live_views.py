@@ -44,7 +44,7 @@ from parishkit.stewardship.web.refusals import (
 )
 from parishkit.stewardship.web.tables import window_table
 
-from . import admin_navigation, go_live_check
+from . import admin_navigation, go_live_check, go_live_prepare
 from .activation_progress import _sign as sign_links_control
 from .activation_progress import control as links_control
 from .admin_caller import AdminCaller
@@ -66,6 +66,7 @@ from .go_live_commands import (
 from .go_live_inputs import collect_inputs
 from .integration_views import ERRORS, _checked
 from .left_out_texts import left_out_words
+from .next_mail import planned_invitation
 from .runtime_models import SystemConfiguration
 from .schedule_forms import email_names
 from .setup_views import _closed, error_response
@@ -329,6 +330,7 @@ def _check_context(request, service, campaign_id):
     """The Check step's template context, read now (``go_live_check``)."""
     stage = go_live_check.progress(request, service, campaign_id)
     context = {"stage": stage}
+    prepared = False
     if stage.state == "idle":
         caller = AdminCaller.from_request(request)
         preview = collect_inputs(caller, service, campaign_id)
@@ -340,6 +342,7 @@ def _check_context(request, service, campaign_id):
             preview.problems, preview.target_state, verified
         )
         counts = preview.families.counts
+        planned = planned_invitation(campaign_id, preview.observed_at)
         context |= {
             "preview": preview,
             "campaign": preview.campaign,
@@ -359,13 +362,20 @@ def _check_context(request, service, campaign_id):
             # Information only (#3234): read here, never in collect_inputs,
             # so it is no problem.
             "code_emails": code_emails_sent(campaign_id),
+            # Confirm Production's own line (#4455), read here like it.
+            "invitation_at": planned and planned["due_at"],
         }
     else:
         state = stage.state
         context["campaign"] = stage.request.campaign
+        # The bar opens Confirm Production as Prepare's own does (#4455).
+        prepared = (
+            state == "started"
+            and go_live_prepare.read(request, service, campaign_id).state == "ready"
+        )
     context |= {
         "state": state,
-        "wizard": go_live_check.bar(state),
+        "wizard": go_live_check.bar(state, prepared=prepared),
         # Work that moves by itself is followed closely; otherwise the step
         # only re-reads now and then, for a fix made in another tab.
         "live_interval": None

@@ -46,10 +46,12 @@ from parishkit.stewardship.campaigns.schedule_production import (
 )
 from parishkit.stewardship.campaigns.schedules import occurrence_key
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import family_mail_delivery_tasks
 from parishkit.stewardship.jobs.delivery_metadata import FIELDS
-from parishkit.stewardship.jobs.delivery_reach import cancelled_next
+from parishkit.stewardship.jobs.delivery_reach import cancelled_next, failed_next
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.scheduler import SchedulerBusy, scheduler_session
 from parishkit.stewardship.jobs.send_progress import count_send
@@ -66,7 +68,8 @@ from .campaign_builders import (
 from .earlier_guards import FILES
 from .response_builders import activate_response_service
 from .task_logins import task_login
-from .test_delivery_reach_postgresql import clear, report
+from .test_delivery_reach_postgresql import CORRECTED, clear, correct, report
+from .test_delivery_resolution_postgresql import resolve
 from .test_family_mail_bulk_postgresql import (  # noqa: F401
     EXTRA,
     Provider,
@@ -138,7 +141,14 @@ def send(harness, path, at):
         left = list(OutboxMessage.objects.filter(state__in=("pending", "retry_wait")))
         retry_now(left)
         for message in left:
-            single(harness, path, message.task_id)
+            single(harness, path, newest_run(message).pk)
+
+
+def newest_run(message):
+    """The task run that sends this email now: its first one, or the one that
+    sending it again added."""
+    runs = TaskRun.objects.filter(root_id=message.task_id)
+    return runs.latest("retry_sequence")
 
 
 def emails(purpose="reminder"):
@@ -218,6 +228,147 @@ def test_a_cancelled_invitation_names_the_new_one(families, monkeypatch):  # noq
     with campaign_clock(at + MINUTE):
         answer = read(first, principal)
     assert (answer["state"], answer["message"]) == ("again", second.pk)
+
+
+class Refusing(Provider):
+    """A mail service that refuses the addresses of one email for good, or with
+    ``whole`` the email itself, which names no address."""
+
+    refused = None
+    whole = False
+
+    def __call__(self, *args, **options):
+        """Refuse the email ``refused`` names; take every other one."""
+        result = super().__call__(*args, **options)
+        if str(self.keys[-1]) != self.refused:
+            return result
+        count = result.recipient_count
+        addresses = () if self.whole else tuple(range(count))
+        return FamilyDeliveryResult(Status.PERMANENT, count, permanent=addresses)
+
+
+def refused_invitation(families, monkeypatch, *, whole=False):  # noqa: F811
+    """Production, where the mail service refused Family 1's invitation."""
+    harness, path = families
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    provider = Refusing()
+    provider.whole = whole
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    at = due()
+    with campaign_clock(at):
+        plan()
+        prepare_all(harness)
+        (first,) = emails("initial")
+        provider.refused = str(first.semantic_key)
+    send(harness, path, at)
+    first.refresh_from_db()
+    assert first.state == "permanent_failure"
+    return harness, path, provider, first, at
+
+
+def test_a_refused_invitation_says_that_a_correction_brings_a_new_one(
+    families,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """#4451: the page of an invitation refused for good promises a new one,
+    and planning makes it once the address is corrected: held while mail is
+    paused, then sent once. The page says so after the correction too, before
+    planning and under a pause, and links the new one from then on."""
+    harness, path, provider, first, at = refused_invitation(families, monkeypatch)
+    principal = user("admin@example.org")
+
+    def read_failed(message):
+        """The page's answer, under the web login's exact grants."""
+        with task_login(ServiceRole.WEB, exact=True):
+            row = OutboxMessage.objects.values(*FIELDS).get(pk=message.pk)
+            return failed_next(row, principal.pk)
+
+    def opened():
+        """What the refused invitation's page says comes next, and the page."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page = browser.get(f"/admin/mail/sent/{first.pk}/")
+        assert page.status_code == 200
+        text = page.content.decode()
+        return text.partition('id="failed-next"')[2].partition("</p>")[0], text
+
+    assert not family_one().email_deliverable
+    with campaign_clock(at + MINUTE):
+        answer = read_failed(first)
+        assert (answer["state"], answer["paused"]) == ("invitation", False)
+        assert answer["active"] and answer["needs_code"]
+        browser, _ = signed_in()
+        said, text = opened()
+        assert "soon after the Family has a working address." in said
+        assert "its addresses were refused or bounced" in text
+    correct(harness)
+    waits = "Campaign email is paused, so it waits until mail is resumed."
+    with campaign_clock(at + MINUTE):
+        # Corrected, and planning has not run yet.
+        assert len(emails("initial")) == 1
+        said, _ = opened()
+        assert "goes out by itself soon, before any reminder." in said
+        assert waits not in said and "Give the Family its code" not in said
+        control(harness.campaign, "pause")
+        said, _ = opened()
+        assert "goes out by itself soon, before any reminder." in said
+        assert waits in said
+    before = len(provider.calls)
+    send(harness, path, at + MINUTE)
+    assert len(provider.calls) == before
+    with campaign_clock(at + MINUTE):
+        control(harness.campaign, "resume")
+    for minutes in (2, 3):
+        send(harness, path, at + minutes * MINUTE)
+    first, second = emails("initial")
+    assert (first.state, second.state) == ("permanent_failure", "delivered")
+    assert len(provider.calls) == before + 1
+    assert second.render.routed_recipients == [CORRECTED]
+    with campaign_clock(at + 3 * MINUTE):
+        answer = read_failed(first)
+        said, _ = opened()
+    assert (answer["state"], answer["message"]) == ("again", second.pk)
+    assert f'href="/admin/mail/sent/{second.pk}/">open the new email</a>' in said
+
+
+def test_a_family_that_could_be_emailed_all_along_is_promised_nothing(
+    families,  # noqa: F811
+    monkeypatch,
+):
+    """#4451: the mail service refused the email itself, so no address is set
+    aside. Planning makes no new invitation, and the page promises none."""
+    harness, path, _provider, first, at = refused_invitation(
+        families, monkeypatch, whole=True
+    )
+    principal = user("admin@example.org")
+    assert family_one().email_deliverable
+    send(harness, path, at + MINUTE)
+    assert len(emails("initial")) == 1
+    with campaign_clock(at + MINUTE), task_login(ServiceRole.WEB, exact=True):
+        row = OutboxMessage.objects.values(*FIELDS).get(pk=first.pk)
+        assert failed_next(row, principal.pk) is None
+
+
+def test_sending_it_again_beside_the_promise_brings_one_invitation(
+    families,  # noqa: F811
+    monkeypatch,
+):
+    """#4451: "Send it again?" may be offered beside the promise of a new
+    invitation, whose place the resent one takes. Once the new one is made, it is
+    refused (test_resend_beside_postgresql.py)."""
+    harness, path, provider, first, at = refused_invitation(families, monkeypatch)
+    principal = user("admin@example.org")
+    correct(harness)
+    provider.refused = None
+    before = len(provider.calls)
+    with campaign_clock(at + MINUTE):
+        resolve(harness, principal, first, "retry_failed")
+    for minutes in (1, 2, 3):
+        send(harness, path, at + minutes * MINUTE)
+    (only,) = emails("initial")
+    assert only.state == "delivered"
+    assert len(provider.calls) == before + 1
 
 
 HOUR = timedelta(hours=1)

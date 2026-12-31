@@ -10,6 +10,7 @@ from parishkit.stewardship.accounts.cryptography import (
     TokenPublicKeyring,
 )
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.deliverability_recovery import message_remade
 from parishkit.stewardship.campaigns.family_schedule_planning import _planning_scope
 from parishkit.stewardship.campaigns.family_send_stop import (
     message_invitation_after_reminder,
@@ -34,6 +35,7 @@ from .delivery_reads import (
     COUNT_ACTIONS,
     INVITATION_AFTER_REMINDER_TEXT,
     LATER_REMINDER_TEXT,
+    NEWER_INVITATION_TEXT,
     RECIPIENT_LEAVING_TEXT,
     SEND_STOPPED_TEXT,
     coverage_undecided,
@@ -99,6 +101,21 @@ class LaterReminder(SendStopped):
     def __init__(self):
         """The one refusal, with its closed reason."""
         UserFacingStale.__init__(self, LATER_REMINDER_TEXT, reason="later_reminder")
+
+
+class NewerInvitation(SendStopped):
+    """A resend of an invitation that planning has made again since (#4454).
+
+    Dispatch sends only the newest, so this one would wait until the campaign
+    closes. Sent mail refuses it with ``NEWER_INVITATION_TEXT`` (HTTP 409,
+    ``stale_version`` with the reason ``newer_invitation``); if the newer one failed
+    too, that one can be sent again. A subclass, so every place that answers a
+    stopped send's refusal answers this one too.
+    """
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(self, NEWER_INVITATION_TEXT, reason="newer_invitation")
 
 
 class ChangePending(SendStopped):
@@ -493,6 +510,10 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
+        # Nor an invitation of which planning made a newer one, perhaps after the
+        # page was drawn (#4454): planning takes this lock too.
+        if retry and message.purpose == "initial" and message_remade(message.pk):
+            raise NewerInvitation()
         # Nor a report email to somebody whom a waiting change takes out of the report
         # (#4137), also one that is Not sure it arrived (#4144): the other answers
         # settle that. Read here as well as on the page, since the change may have been

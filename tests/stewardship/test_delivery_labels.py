@@ -290,7 +290,7 @@ def test_resolving_held_mail_names_every_type(decision):
         text = text.replace(str(delivery_purpose_label(kind)), "")
     found = {kind for kind in DELIVERY_PURPOSES if re.search(rf"\b{kind}\b", text)}
     assert not found
-    shown = html.split('id="resolve-preview-heading"', 1)[1].split("</section>", 1)[0]
+    shown = html.split('id="mail-result"', 1)[1].split("</section>", 1)[0]
     for kind in types:
         name = str(delivery_purpose_label(kind))
         # Once each: the selected types, the held count and the coverage.

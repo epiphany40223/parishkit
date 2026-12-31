@@ -19,6 +19,7 @@ Rendered from the real template, so the browser checks need no database:
   Delete gets a bare 404 or 410 (``GONE.format(status)``, #1400).
 - ``RESAVE``: a page that only needs saving again and an unused reminder that
   can't be sent until it is fixed (#3416).
+- ``RUNNING``: a live campaign whose mail runs, so no test can be sent (#4451).
 
 ``POSTS`` lists the fixture server's answers to the pages' POSTs; it is
 filled in by ``components``, before the server starts.
@@ -35,6 +36,7 @@ from django.http import QueryDict
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
+from parishkit.stewardship.accounts.campaign_mail import NOT_OPEN
 from parishkit.stewardship.accounts.content_forms import page_slots
 from parishkit.stewardship.accounts.content_tabs import (
     OUTSIDE,
@@ -80,6 +82,7 @@ REFUSED = "/content-catalog-refused"
 FAILED = "/content-catalog-failed"
 BARE = "/content-catalog-bare"
 RESAVE = "/content-catalog-resave"
+RUNNING = "/content-catalog-mail-runs"
 GONE = "/content-catalog-gone-{}"
 DELETE = "/content-catalog/deletion"
 APPLIED = "/content-change-applied"
@@ -380,6 +383,7 @@ def _tab(
     resave=None,
     pages=None,
     digest="a" * 64,
+    closed=None,
 ):
     """Pages and emails at ``path``, open at ``tab``, listing ``reminders`` and the
     confirmation email; ``resave`` is the welcome page's mark."""
@@ -417,6 +421,7 @@ def _tab(
         ],
         "base_digest": digest,
         "delete_url": delete_url,
+        "test_closed": closed,
         "refresh_url": f"{refresh_url}?tab={tab}",
     }
     return (
@@ -516,6 +521,7 @@ def components(context, admin):
     return {
         **_page(CATALOG, values, rows, refresh_url=f"{CATALOG}-one-deleted"),
         **_page(HELP_PAGE, helped, rows, refresh_url=CATALOG),
+        **_page(RUNNING, values, rows, refresh_url=RUNNING, closed=NOT_OPEN),
         **_page(
             f"{CATALOG}-one-deleted",
             values,

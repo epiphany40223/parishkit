@@ -147,7 +147,9 @@ UNREACHED = frozenset(
         "review_wizard_page",
         "information_item",
         "ministry_followup_item",
-        # The test-mail Families page closes once the campaign is live.
+        # The test-mail pages close once the campaign is live, and nothing
+        # links to them then (#4451).
+        "campaign_mail",
         "campaign_mail_families",
         # Records the campaign does not have: sent mail, refusals, report
         # emails and their sends, digests, exports and configuration

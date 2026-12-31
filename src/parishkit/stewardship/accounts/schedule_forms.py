@@ -426,8 +426,8 @@ class ScheduleForm(AdminForm):
         ],
         error_messages={"required": _("Choose a mail type.")},
         help_text=_(
-            "Which email this schedule sends; see the list above for what each "
-            "one is. A saved schedule's mail type cannot change."
+            "Which email this schedule sends. A saved schedule's mail type "
+            "cannot change."
         ),
     )
     date = forms.DateField(

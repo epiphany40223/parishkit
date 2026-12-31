@@ -474,7 +474,8 @@ the Testing recipient, never to the Family.
 Once Production is confirmed, a test can be sent only while mail is
 [paused](page:delivery_control), and never uses a real Family. **Send sample
 test** sends the email filled in for a made-up Family. Its Family code and own
-link are samples and open nothing.
+link are samples and open nothing. While mail runs, **Preview and send test** is
+greyed out; **Edit** still shows the email.
 
 Resume mail as soon as you have finished, before the next email is due: until
 then the campaign's emails wait.

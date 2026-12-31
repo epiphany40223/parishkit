@@ -53,7 +53,7 @@
 </aside>{% endif %}
 {% if admin_chrome.paused %}<aside data-admin-chrome class="notice notice-warning{% if not admin_chrome.delivery_pause %} notice-slim{% endif %} page-notice" aria-labelledby="delivery-paused-title">
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-pause"/></svg>
-  <div class="notice-body">
+  {# An open Mail queue brings these words up to date (mail-queue-status.html, #4450); the link stays. #}<div class="notice-body" data-live-mirror-target="delivery-paused" data-live-mirror-room>
     <p class="notice-title" id="delivery-paused-title">{% if admin_chrome.testing %}{% translate "Testing email is paused." %}{% else %}{% translate "Live campaign email delivery is paused." %}{% endif %}</p>
     {% if admin_chrome.delivery_pause %}<p>{% translate "Paused by" %}: {% actor_link admin_chrome.delivery_pause.actor "—" %}. {% translate "Reason" %}: {{ admin_chrome.delivery_pause.reason }}</p>
     <p>{% translate "Since" %} <time data-local-instant datetime="{{ admin_chrome.delivery_pause.since|instant }}">{{ admin_chrome.delivery_pause.since|instant }}</time> ({{ admin_chrome.delivery_pause.since|timesince }}).</p>

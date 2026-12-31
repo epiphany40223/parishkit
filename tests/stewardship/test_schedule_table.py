@@ -1,6 +1,10 @@
 """The scheduled emails table: order, labels, status and which editors start open."""
 
+import re
 from datetime import UTC, datetime
+
+import pytest
+from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.confirmation_preview import (
     MAX_CONFIRMATION_SCHEDULES,
@@ -49,6 +53,37 @@ def formset(rows, data=None):
         campaign_id=OWNER["id"],
         campaign=VALUES,
     )
+
+
+@pytest.mark.parametrize(
+    ("testing", "counts", "words"),
+    [
+        (True, (36, 0), "36 test emails sent"),
+        (True, (1, 2), "1 test email sent, 2 sends failed"),
+        (False, (1031, 1), "1,031 emails delivered, 1 send failed"),
+        (False, (1, 0), "1 email delivered"),
+    ],
+)
+def test_the_last_send_says_test_emails_in_testing_only(testing, counts, words):
+    """What Testing delivered are test copies, which no Family got (#4455)."""
+    row = {"last_send": True, "delivered": counts[0], "failed": counts[1]}
+    html = render_to_string(
+        "stewardship/schedule-last-send.html", {"testing": testing, "row": row}
+    )
+    drawn = " ".join(re.sub(r"<[^>]+>", "", html).split())
+    assert drawn == words + "Family email history"
+
+
+@pytest.mark.parametrize("testing", [True, False])
+def test_the_review_counts_test_emails_in_testing_only(testing):
+    """The review of a change to a schedule that has sent (#4455)."""
+    change = {"label": "Reminder", "operation": "update", "impact": {"delivered": 2}}
+    html = render_to_string(
+        "stewardship/schedule-changes.html",
+        {"changes": [change], "testing": testing, "level": 3, "sublevel": 4},
+    )
+    words = "Test emails" if testing else "Emails"
+    assert f"<dt>{words} already sent by this schedule</dt><dd>2</dd>" in html
 
 
 def test_status_follows_due_time_and_work_counts():

@@ -226,8 +226,8 @@ def candidates(kind):
     archived and its exports are admitted, the latest delivery task failed,
     and, for a retry, the message's resend admission holds and it is not a
     Family email of a stopped send (#531), a reminder the Family skips
-    because its invitation came later (#2563), or one that a later reminder
-    overtook (#4143).
+    because its invitation came later (#2563), one that a later reminder
+    overtook (#4143), or an invitation that planning made again (#4454).
 
     ``retry_unsent`` is stricter than the page: it leaves out a message that
     was ever ``delivery_unknown``. A person who sent such an email again
@@ -241,6 +241,9 @@ def candidates(kind):
     ``resolve_delivery`` and the guard compare. Never apply without it.
     """
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.campaigns.deliverability_recovery import (
+        MESSAGE_REMADE_SQL,
+    )
     from parishkit.stewardship.campaigns.family_send_stop import (
         MESSAGE_LATE_SQL,
         MESSAGE_STOPPED_SQL,
@@ -283,7 +286,8 @@ def candidates(kind):
     if kind in RETRIES:
         # The same per-message admission the message's page reads, which
         # also offers no resend of a stopped send's email (#531), of a
-        # reminder the Family skips (#2563) or of an overtaken one (#4143).
+        # reminder the Family skips (#2563), of an overtaken one (#4143) or of
+        # an invitation with a newer one (#4454).
         rows = rows.annotate(
             can_retry=RawSQL(
                 "stewardship_delivery_retry_admitted_v1(stewardship_outbox_message.id)"
@@ -292,7 +296,9 @@ def candidates(kind):
                 + " AND NOT "
                 + MESSAGE_LATE_SQL.format(message="stewardship_outbox_message.id")
                 + " AND NOT "
-                + MESSAGE_OVERTAKEN_SQL.format(message="stewardship_outbox_message.id"),
+                + MESSAGE_OVERTAKEN_SQL.format(message="stewardship_outbox_message.id")
+                + " AND NOT "
+                + MESSAGE_REMADE_SQL.format(message="stewardship_outbox_message.id"),
                 (),
             )
         )

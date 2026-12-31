@@ -551,6 +551,8 @@ def build_preview(
             ),
         ),
         "delivered": delivered,
+        # The emails sent in Testing are test copies (#4455).
+        "testing": configuration.mode == "testing",
         "series": [
             {
                 "id": row["id"],

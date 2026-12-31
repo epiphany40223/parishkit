@@ -395,7 +395,7 @@ def test_scheduled_email_rows_stay_short(page, component_origin, path, width):
     """The scheduled emails table's rows stay short (UI-R-030), on the
     list, in the wizard and on the date-change review, with short email
     names and with names as long as a parish's real ones (#3024). The sent
-    Initial invitation's Last send ("1,031 emails delivered, 2 sends failed"
+    Initial invitation's Last send ("1,031 test emails sent, 2 sends failed"
     above Family email history) once wrapped word by word into a row eight
     lines tall at tablet widths, and a long email name into five lines.
 

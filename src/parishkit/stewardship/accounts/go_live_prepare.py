@@ -95,7 +95,8 @@ class Prepare:
     attempt failed (failed cleanup, or the attempt's failed refresh):
     background tasks record no failure detail beyond their state, so the
     step names the part that failed and this time, as Check's Stop failed
-    does. ``outdated`` is ``Standing``'s.
+    does. ``refused`` is set when that refresh was refused because some counts
+    fell too far (``_refused``). ``outdated`` is ``Standing``'s.
     """
 
     state: str
@@ -110,6 +111,7 @@ class Prepare:
     stop_kind: str | None = None
     stopped_by_other: bool = False
     failed_at: datetime | None = None
+    refused: str | None = None
     outdated: bool = False
 
     @property
@@ -304,6 +306,27 @@ def standing(row, instant, applied_id=None):
     )
 
 
+def _refused(task):
+    """How the large change that refused the attempt's refresh ``task`` stands:
+    "open", "accepted", or "lapsed" or "empty" while it can't be accepted
+    (``system_health.accept_state``, #4455).
+
+    Whether it was refused for one is ``refused_run``'s answer. How that stands
+    is the newest refusal's, the one System health shows and accepts, also when
+    a later run was refused. None for any other failure, and once a full
+    refresh finished since: only a new refresh is missing then.
+    """
+    from parishkit.stewardship import system_health
+
+    if system_health.refused_run(task.pk) in {None, "settled"}:
+        return None
+    _, counts, newest = system_health._refused(system_health._last_full_promotion())
+    acceptance, _ = system_health._drop_acceptance(newest)
+    found = system_health.accept_state(counts, acceptance)
+    # A full refresh finished between the two reads.
+    return None if found == "none" else found
+
+
 def _started(actor, row, applied_id):
     """The Prepare step of an open go-live request ``row`` (see ``read``)."""
     found = standing(row, database_now(), applied_id)
@@ -325,14 +348,12 @@ def _started(actor, row, applied_id):
         common["controls"]["again"] = sign(
             actor, row, "again", number=found.attempts + 1
         )
-        return Prepare(
-            "again",
-            reason=reason,
-            failed_at=found.refresh_task.updated_at
-            if reason == "refresh_failed"
-            else None,
-            **common,
-        )
+        if reason == "refresh_failed":
+            common |= {
+                "failed_at": found.refresh_task.updated_at,
+                "refused": _refused(found.refresh_task),
+            }
+        return Prepare("again", reason=reason, **common)
     if found.state == "ready":
         return Prepare(
             "ready",

@@ -37,7 +37,8 @@ the Family code or link back first. An email isn't sent just because it is
 listed. Fix one listed as not scheduled before you schedule it.
 
 A line says what going live now would do: start at once and send about so many
-Family emails, or wait for the start. Who gets mail is checked again when the
+Family emails, or wait for the start. If the invitation's time is still ahead,
+the next line says when it goes out. Who gets mail is checked again when the
 mail is prepared, so a later ParishSoft change can change those numbers.
 
 If a line says that going live will stop at its own refresh, settle that on
@@ -62,6 +63,9 @@ Choose **Check readiness and public web address**. Its result for the web
 address shows above the buttons. Once everything passes,
 choose **Start go-live**. Its dialog lists what will be deleted. An export of
 Testing answers that is still being made is cancelled.
+
+If the dialog says that something changed since the check, check again. That
+also happens while somebody tries the Family form, so ask them to stop first.
 
 Apply ends every Testing sign-in and starts deleting the Testing data, which
 can't be restored, even if you stop. Family codes and links keep working, so a
@@ -92,6 +96,16 @@ ParishSoft data makes them.
 - **Refresh and check again** appears only when this step asks for a new
   refresh: it gets current ParishSoft data, adds any missing Family link and
   checks the links again. It doesn't delete Testing data again.
+
+If this step says that the refresh was refused because some counts fell too far,
+open [System health](page:system_health) from there. If the change is right,
+accept it there once: this step then goes on by itself, or asks for one more
+refresh. If not, put it right in ParishSoft first, then choose Refresh and check
+again.
+
+If this step says that a background worker isn't running, it may stand still
+until the worker runs again. Open [System health](page:system_health) from there
+and ask your IT person. You don't need to stop go-live.
 
 Scheduled ParishSoft refreshes are held while you go live, until an hour after
 the refresh and deletion finish, and for three hours at most. If the hold

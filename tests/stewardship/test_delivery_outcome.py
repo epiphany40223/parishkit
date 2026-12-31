@@ -684,6 +684,36 @@ def test_a_refused_send_is_named_by_its_first_cause(
     assert len(cursor.queries) == 1
 
 
+@pytest.mark.parametrize(
+    ("row", "reason"),
+    [
+        # (open now, responded, reachable, paused)
+        ((False, True, False, True), "campaign_ended"),
+        ((True, True, False, True), "family_responded"),
+        ((True, False, False, True), "family_unreachable"),
+        ((True, False, True, True), "newer_invitation"),
+        ((True, False, True, False), "newer_invitation"),
+    ],
+)
+def test_a_newer_invitation_comes_after_what_ends_or_stops_both(
+    monkeypatch, row, reason
+):
+    """#4454: the campaign's end, the Family's answer and a Family that can't be
+    emailed are named first, but not a pause, after which the older one still
+    isn't sent again."""
+    from parishkit.stewardship.jobs import delivery_reads
+
+    monkeypatch.setattr(delivery_reads.connection, "cursor", lambda: Answer(row))
+    message = dict(
+        mode="production",
+        purpose="initial",
+        state="permanent_failure",
+        family_id="family",
+        campaign_id="campaign",
+    )
+    assert delivery_reads.retry_refusal(message, remade=True) == reason
+
+
 def test_testing_mail_is_never_diagnosed(monkeypatch):
     """A Testing email's refused send keeps the generic reason, unread."""
     from parishkit.stewardship.jobs import delivery_reads

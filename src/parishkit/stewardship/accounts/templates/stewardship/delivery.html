@@ -107,9 +107,10 @@ whole.{% endcomment %}
 </div>{% endif %}{% endif %}
 {% elif delivery.state == "permanent_failure" %}
 <div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-error" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% translate "Failed" %}</h2></div><div class="panel-body">
-<p>{% translate "The mail service refused this email, or it could not be sent after every automatic try; the attempt history below says which." %} {% if delivery.purpose == "leader_email" %}{% translate "It is not sent again from here; to send a new one, apply the Email Ministry leaders review again on the Users page." %}{% elif notice %}{% translate "A notice is never sent again." %}{% else %}{% translate "It is not tried again on its own." %}{% endif %}</p>
+<p>{% translate "The mail service refused this email, or it could not be sent after every automatic try; the attempt history below says which." %} {% if delivery.purpose == "leader_email" %}{% translate "It is not sent again from here; to send a new one, apply the Email Ministry leaders review again on the Users page." %}{% elif notice %}{% translate "A notice is never sent again." %}{% elif failed %}{% translate "This email itself is not tried again on its own." %}{% else %}{% translate "It is not tried again on its own." %}{% endif %}</p>
 {% if refused %}<p>{% translate "Refused addresses (check each with the Family, then clear it on its page so email reaches it again):" %} {% for refusal in refused %}<a href="{% url 'admin:delivery_refusal' refusal.id %}">{{ refusal.address }}</a>{% if refusal.kind == 'reported_bounce' %} ({% translate "bounce reported" %}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-{% if change.overdue %}{% include 'stewardship/resume-change-notice.html' with wait=change send_now=True %}
+{# An invitation that planning makes again by itself once its Family can be emailed again, or has made again (#4451): delivery_reach.failed_next. #}{% if failed %}<p id="failed-next">{% include "stewardship/delivery-follows.html" with next=failed %}</p>
+{% endif %}{% if change.overdue %}{% include 'stewardship/resume-change-notice.html' with wait=change send_now=True %}
 {% endif %}{% if choices %}<fieldset class="choice-question">
 <legend>{% translate "Send it again?" %}</legend>
 <div class="choice-options">

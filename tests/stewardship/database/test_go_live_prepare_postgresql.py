@@ -47,16 +47,22 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
+from parishkit.stewardship.source.drop_acceptance import reviewed_counts
+from parishkit.stewardship.source.drop_models import SourceDropAcceptance
+from parishkit.stewardship.source.loading import CountCheck
 from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.system_health import NOT_RUNNING, refused_run
 
 from .activation_builders import activation_window, assert_site_busy
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
 from .cleanup_builders import run, settle_test_receipts
 from .credential_builders import without_draft_links
 from .leader_builders import grant_role
 from .task_logins import task_login, web_login
 from .taskrun_builders import act
+from .test_accept_once_postgresql import FELL as REFUSED_COUNTS
+from .test_accept_once_postgresql import refusal
 from .test_go_live_sequencing_postgresql import (
     current,
     refreshed,
@@ -66,6 +72,7 @@ from .test_go_live_sequencing_postgresql import (
 from .test_scheduler_link_preparation_postgresql import cleaned_up, discard
 from .test_scheduler_link_preparation_postgresql import prepare as prepare_links
 from .test_setup_views_postgresql import post
+from .test_system_health_postgresql import insert_row
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -105,6 +112,14 @@ def shown(browser, **headers):
     else:
         assert notice is None or notice.state == "stopping"
     return page, stage
+
+
+def check_bar(browser):
+    """GET Check while go-live is in progress: its step bar and its page."""
+    with web_login():
+        page = browser.get(CHECK)
+    assert page.status_code == 200 and page.context["state"] == "started"
+    return page.context["wizard"], page.content
 
 
 def boxes(stage):
@@ -195,6 +210,7 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
         forged = {"action": "again", "control": "forged"}
         assert post(browser, PREPARE, forged).status_code == 400
     assert len(attempts(request)) == 1
+    insert_row("worker")
     page, stage = shown(browser)
     assert (stage.state, stage.reason) == ("running", "refresh")
     assert boxes(stage) == ["done", "active", "waiting"]
@@ -206,6 +222,9 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert b"data-live-interval" not in page.content
     assert b"Step 2 of 4:" in page.content
     assert b"1 of 4 steps completed" in page.content
+    steps, body = check_bar(browser)
+    assert steps.step("confirm").url is None and steps.completed == 1
+    assert b"Not available yet: the Family links are not checked yet." in body
     # The refresh promotes and makes the draft's links (#205).
     refreshed(harness)
     page, stage = shown(browser)
@@ -216,6 +235,10 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert b"Continue to Confirm Production" in page.content
     assert b"2 of 4 steps completed" in page.content
     assert page.context["wizard"].step("confirm").url == confirmation
+    # Check's own bar opens it too (#4455), as it didn't while the refresh ran.
+    steps, body = check_bar(browser)
+    assert steps.step("confirm").url == confirmation and steps.completed == 2
+    assert b"the Family links are not checked yet" not in body
     # The step completed, so a browser's own load opens Confirm Production.
     with web_login():
         reload = browser.get(PREPARE, **NAVIGATE)
@@ -229,6 +252,38 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert stage.state == "ready" and stage.prepared.pk == generation
     assert links(generation) == before
     assert not ProductionTokenPreparation.objects.exists()
+
+
+def test_a_step_whose_worker_stopped_links_system_health(prepare_page):
+    """With no worker, "Nothing to do here" would be wrong (#4455). A restart of
+    a few seconds isn't said, as on System health; the state, the boxes and the
+    controls are the same either way."""
+    _, browser, admin, request = prepare_page
+    start(request, admin)
+    stopped = b"A background worker isn't running, so this step may stand still"
+    idle = b"Nothing to do here; this page updates by itself."
+
+    def step():
+        """Whether the step says that a worker stopped, and what it offers."""
+        page, stage = shown(browser)
+        body = page.content.replace(b"&#x27;", b"'")
+        assert (stopped in body) != (idle in body)
+        note = body.split(b"data-go-live-note")[1].split(b"</p>")[0]
+        assert (b'href="/admin/system/health/"' in note) == (stopped in body)
+        assert page.context["live_running"] and stage.state == "running"
+        return stopped in body, boxes(stage), set(stage.controls)
+
+    never, *offered = step()
+    assert never
+    # Its last report is too old, then one of a moment before a restart.
+    insert_row("worker", age=NOT_RUNNING + timedelta(minutes=1))
+    assert step() == (True, *offered)
+    insert_row("worker", age=NOT_RUNNING - timedelta(seconds=30))
+    assert step() == (False, *offered)
+    # The second process, which refreshes, stopped while the first runs.
+    insert_row("worker")
+    insert_row("worker", process="source", age=NOT_RUNNING + timedelta(minutes=1))
+    assert step() == (True, *offered)
 
 
 def test_missing_links_fail_the_box_until_a_refresh_makes_them(
@@ -544,11 +599,82 @@ def test_a_failed_refresh_offers_refresh_and_check_again(prepare_page):
     assert b"data-live-running" not in page.content
     assert b"The ParishSoft refresh failed" in page.content
     assert b"Its last attempt failed at" in page.content
+    # Refused for no large change, so its words stay (#4455).
+    assert stage.refused is None and b"counts fell too far" not in page.content
     again = {"action": "again", "control": stage.controls["again"]}
     with web_login():
         assert post(browser, PREPARE, again)["Location"] == PREPARE
     assert len(attempts(request)) == 2
     assert shown(browser)[1].reason == "refresh"
+
+
+def test_a_refresh_refused_for_a_large_change_links_where_it_is_settled(prepare_page):
+    """#4455: Prepare says why, by the counts recorded with the refusal, and
+    links System health; once accepted it says so. The refresh that finishes
+    then lets the step go on by itself, with no second attempt."""
+    harness, browser, admin, request = prepare_page
+    start(request, admin)
+    command = SourceRefreshCommand.objects.select_related("request").get(
+        pk=refresh_command_id(request.pk, 1)
+    )
+    root = command.request.task_root_id
+    fail(root)
+    run_id = TaskRun.objects.get(root_id=root).pk
+    attempt = refusal(task_id=run_id)
+    said = "was refused because some counts fell too far."
+    link = 'href="/admin/system/health/#health-source"'
+
+    def step():
+        """The step's two lines, its stage and its refusal."""
+        page, stage = shown(browser)
+        body = page.content.decode()
+        lines = body.split("data-go-live-detail")[1].split("</section>")[0]
+        return lines, stage
+
+    def accept(refused):
+        """Accept the change of the refused attempt once, for a day."""
+        with unguarded():
+            SourceDropAcceptance.objects.create(
+                actor_id=admin,
+                session_id=uuid4(),
+                authenticated_at=refused.created_at,
+                attempt_id=refused.pk,
+                counts=reviewed_counts(
+                    [CountCheck(*row[:3], 25, row[3]) for row in REFUSED_COUNTS]
+                ),
+                expires_at=refused.created_at + timedelta(hours=24),
+            )
+
+    lines, stage = step()
+    assert (stage.reason, stage.refused) == ("refresh_failed", "open")
+    assert said in lines and "Its last attempt failed at" in lines
+    assert "A new refresh is refused too" in lines and link in lines
+    assert "The ParishSoft refresh failed" not in lines
+    assert set(stage.controls) == {"stop", "again"}
+    accept(attempt)
+    lines, stage = step()
+    assert stage.refused == "accepted" and said in lines
+    assert "The change was accepted once" in lines and link in lines
+    # A later run is refused too: its refusal is the one to settle, until it
+    # is accepted in its turn. One with no Families never can be.
+    refusal()
+    assert refused_run(run_id) == "newer"
+    lines, stage = step()
+    assert stage.refused == "open" and "accept it there" in lines
+    refusal((("family", 1084, 0, True),))
+    lines, stage = step()
+    assert stage.refused == "empty" and link in lines
+    assert "This refusal can't be accepted." in lines
+    assert "accept it there" not in lines
+    later = refusal()
+    accept(later)
+    assert refused_run(run_id) == "newer"
+    lines, stage = step()
+    assert stage.refused == "accepted" and "The change was accepted once" in lines
+    refreshed(harness)
+    lines, stage = step()
+    assert stage.state == "ready" and stage.refused is None
+    assert said not in lines and len(attempts(request)) == 1
 
 
 def test_hold_ended_shows_nothing_in_progress(prepare_page, monkeypatch):

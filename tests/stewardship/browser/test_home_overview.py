@@ -398,6 +398,15 @@ def test_a_drafts_longer_mailing_label_keeps_the_strip_to_one_row(
     page.evaluate(LENGTHEN, DRAFT_LONGEST)
     tops = page.evaluate(FACT_TOPS)
     assert len(tops) == 6 and len(set(tops)) == 1, tops
+    # So do the words once the invitation's time has passed (#4455).
+    late = [
+        *DRAFT_LONGEST[:3],
+        ("Invitation goes out", "As soon as you go live"),
+        *DRAFT_LONGEST[4:],
+    ]
+    page.evaluate(LENGTHEN, late)
+    tops = page.evaluate(FACT_TOPS)
+    assert len(tops) == 6 and len(set(tops)) == 1, tops
 
 
 @pytest.mark.parametrize("width", [320, 1366])

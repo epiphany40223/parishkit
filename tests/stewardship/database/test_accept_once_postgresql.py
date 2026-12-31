@@ -54,6 +54,7 @@ from .auth_builders import signed_in, stale_sign_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import change
 from .task_logins import task_login
+from .taskrun_builders import act, new
 from .test_security_events_postgresql import home
 from .test_source_families_postgresql import (
     publish,
@@ -86,8 +87,9 @@ def parish(auth_service):
     return auth_service
 
 
-def refusal(counts=FELL):
-    """Record a refused full refresh with ``counts``, as the schema owner.
+def refusal(counts=FELL, task_id=None):
+    """Record a refused full refresh (run ``task_id``) with ``counts``, as the
+    schema owner.
 
     The attempt's own references are not needed for these tests, so the
     rows are written with the guards and foreign keys off.
@@ -100,7 +102,7 @@ def refusal(counts=FELL):
             correlation_id=uuid4(),
             request_id=uuid4(),
             snapshot_id=uuid4(),
-            task_id=uuid4(),
+            task_id=task_id or uuid4(),
             task_fence=1,
             configuration_id=configuration,
             credential_fingerprint="0" * 64,
@@ -698,3 +700,51 @@ def test_the_preview_lists_example_families_until_the_change_is_accepted(
 
     assert shown_examples(attempt.pk) == {}
     assert SourceDropExample.objects.count() == len(EXAMPLES)
+
+
+def failed_refresh():
+    """A full refresh run that ended failed."""
+    run = act(new(task_type="source_refresh"), "claim")
+    return act(run, "permanent_failure").run_id
+
+
+def task_page(browser, run):
+    """The Background task page of ``run`` under the web login, as text."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        found = browser.get(f"/admin/system/background/{run}/")
+    assert found.status_code == 200
+    return found.content.decode()
+
+
+def test_a_refused_runs_page_follows_what_became_of_its_refusal(parish, google):
+    """#4451: the run's page points to the counts on System health, not to
+    System logs, and stays right once the change was accepted, a later
+    refresh was refused, or one finished. Another failure keeps its words."""
+    browser, _ = signed_in()
+    run, other = failed_refresh(), failed_refresh()
+    attempt = refusal(task_id=run)
+    panel = 'href="/admin/system/health/#health-source">ParishSoft refresh on'
+    refused = "This refresh was refused because some counts fell too far."
+    body = task_page(browser, run)
+    assert f"{refused} The data loaded before stays in use." in body
+    assert panel in body and "For the cause, look in" not in body
+    plain = task_page(browser, other)
+    assert "For the cause, look in" in plain and refused not in plain
+
+    preview = post(browser, action="accept_preview").content.decode()
+    accepted = post(
+        browser, action="accept_confirm", token=token_of(preview), checked="yes"
+    )
+    assert accepted.status_code == 200 and live() is not None
+    assert SourceDropAcceptance.objects.get().attempt_id == attempt.pk
+    body = task_page(browser, run)
+    assert f"{refused} The change has been accepted once" in body and panel in body
+
+    refusal(task_id=other)
+    assert f"{refused} A later full refresh was refused too" in task_page(browser, run)
+    assert system_health.refused_run(other) == "open"
+    publish(source())
+    for either in (run, other):
+        body = task_page(browser, either)
+        assert f"{refused} A full refresh has finished since" in body
+        assert panel not in body
