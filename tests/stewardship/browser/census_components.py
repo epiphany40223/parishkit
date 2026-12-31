@@ -26,6 +26,7 @@ from parishkit.stewardship.reports.census_changes import (
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import add_fields, worklist_page
+from parishkit.stewardship.reports.ministry_followup import EXPORT_PDF_LIMIT
 from parishkit.stewardship.responses.comparison import phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import page_fields
@@ -465,6 +466,7 @@ def components(context, admin):
                     "table": table,
                     "query": query,
                     "query_fields": page_fields(query.form_values()),
+                    "export_pdf_limit": EXPORT_PDF_LIMIT,
                     "route_choices": ROUTE_LABELS.items(),
                     "kind_choices": KIND_LABELS.items(),
                     "notice": notice,

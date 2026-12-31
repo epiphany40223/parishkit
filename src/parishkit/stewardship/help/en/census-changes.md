@@ -25,8 +25,9 @@ still need a decision. So it can
 [count more than a report](help:questions#counts). Opening this page and each
 download are [recorded](help:questions#recorded).
 
-If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
-the filters.
+A PDF holds up to 1,000 changes. If the list has more, choose XLSX or CSV, or
+narrow the filters. Above 1,000 changes, Rows per page doesn't offer All, and a
+list that showed All goes back to its first 250 rows.
 
 ## Decide a change {#decide}
 

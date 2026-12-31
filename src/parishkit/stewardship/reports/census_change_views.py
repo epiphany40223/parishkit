@@ -100,6 +100,7 @@ from .export_services import admit_campaign
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
 from .late_answers import mark_late
+from .ministry_followup import EXPORT_PDF_LIMIT
 from .read_admission import admit_report_read
 from .refused_refresh import refused_refresh_context
 from .response_dashboard import counted_now
@@ -570,6 +571,7 @@ def report(request, campaign_id):
                 "campaign_id": campaign_id,
                 "query": query,
                 "query_fields": page_fields(query.form_values()),
+                "export_pdf_limit": EXPORT_PDF_LIMIT,
                 "route_choices": ROUTE_LABELS.items(),
                 "kind_choices": KIND_LABELS.items(),
                 "notice": extra.get("notice"),
@@ -662,6 +664,10 @@ def export(request, campaign_id):
 
     def render(result, query, extra):
         """The chosen file format, with times in the chosen timezone."""
+        # The page offers no such PDF; this answers a stale one before any page
+        # is drawn (#4464).
+        if extra["format"] == "pdf" and len(result["rows"]) > EXPORT_PDF_LIMIT:
+            raise pdf_deadline.PdfTooLong
         rows = SORTING.sort_rows(result["rows"], extra["sort"])
         return export_body(
             campaign_id,

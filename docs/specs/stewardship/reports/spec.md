@@ -87,7 +87,13 @@ CSV, or narrow the filters.", with the way back to the report, and its audit ent
 outcome is `denied`. A web process draws one PDF at a time: a PDF that lost its time
 waiting for another gets the usual "please retry" page (503) instead. A PDF drawn by the
 background worker has no such deadline. Ministry requests' PDF keeps its own
-[row limit](#ministry-change-summary) as well.
+[row limit](#ministry-change-summary) as well, and Census changes' has the same one
+(`EXPORT_PDF_LIMIT`, 1,000 changes;
+[#4464](https://github.com/epiphany40223/parishkit/issues/4464)): while its filters
+select more, Export PDF is unavailable from the start and the line below the buttons says
+"Export PDF is limited to 1,000 changes: choose CSV or XLSX, or narrow the filters.",
+both redrawn with each applied view. One asked for anyway, from a stale page, is refused
+in the words above, before any page is drawn.
 
 Downloads of stored export files also use the deployment-wide bounded
 admission and dedicated pool defined by

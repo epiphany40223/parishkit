@@ -104,6 +104,26 @@ def test_a_list_with_rows_offers_its_exports(template, name, kind):
     assert REASON not in html
 
 
+@pytest.mark.parametrize("count,limited", [(1000, False), (1001, True)])
+def test_census_changes_offers_no_pdf_it_would_refuse(count, limited):
+    """From one change more than a PDF takes, Export PDF is drawn unavailable
+    and the line under the row says why; CSV and XLSX stay (#4464)."""
+    table = SimpleNamespace(empty=False, count=count)
+    html = pane("census-worklist-export.html", "table", False, table=table)
+    row = buttons(html, "census")
+    assert row.count("<button") == 3
+    pdf = next(part for part in row.split("<button") if 'value="pdf"' in part)
+    assert (" disabled" in pdf) is limited
+    assert ("census-export-pdf-limit" in pdf) is limited
+    assert row.count(" disabled") == limited
+    line = '<p class="help" id="census-export-pdf-limit" data-table-sync'
+    words = (
+        ">Export PDF is limited to 1,000 changes: choose CSV or XLSX, or narrow"
+        " the filters.</p>"
+    )
+    assert line + (words if limited else " hidden></p>") in html
+
+
 def test_an_empty_list_held_by_other_work_gives_both_reasons():
     """Additional information's exports while other campaign work holds them
     and nothing is listed name both reasons."""
