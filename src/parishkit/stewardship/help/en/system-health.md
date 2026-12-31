@@ -212,6 +212,11 @@ If the tile says ParishSoft refuses the API key, waiting won't help. Get a
 working key from ParishSoft, [replace the key](help:connect-parishsoft#key),
 then [refresh](page:source_refresh).
 
+If the tile says ParishSoft sent data this site can't use, ParishSoft answered,
+but usually a record in it, such as a gift, has to be corrected there. Ask the
+server operator, who can look for the cause. Once it is corrected,
+[refresh](page:source_refresh).
+
 A refresh that would remove too many Families, Members, Ministry memberships or
 email addresses at once is refused, and the data is kept. Every later refresh is
 refused too, until the drop is fixed in ParishSoft or accepted.

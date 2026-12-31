@@ -15,11 +15,11 @@
   that left giving out for a Family or Member ParishSoft does not list says
   so (``unlisted_giving``, #2921), as does one that joined Ministry
   memberships ParishSoft holds twice (``doubled_memberships``, #4157). While
-  a refused organization or old copies not being removed is listed, the
-  runbook both sentences name is linked here.
+  a refused organization, old copies not being removed or data the site can't
+  use (#4438) is listed, the runbook their sentences name is linked here.
 {% endcomment %}{% include "stewardship/full-refresh-status.html" with status=health.refresh can_view_task=True can_refresh=False problems_listed=True failed_listed=health.failed_listed %}
 {% if organizations %}{% include 'stewardship/parishsoft-organizations.html' %}{% endif %}
 {% if unlisted_giving %}{% include 'stewardship/parishsoft-unlisted-giving.html' %}{% endif %}
 {% if doubled_memberships %}{% include 'stewardship/parishsoft-doubled-memberships.html' %}{% endif %}
-{% if health.incidents.source_tenant_mismatch or health.incidents.source_retention_failing %}<p><a href="{{ health.runbooks.source_outage }}">{% translate "“ParishSoft outage” in the launch runbooks" %}</a></p>{% endif %}
+{% if health.incidents.source_tenant_mismatch or health.incidents.source_retention_failing or health.invalid_data_listed %}<p><a href="{{ health.runbooks.source_outage }}">{% translate "“ParishSoft outage” in the launch runbooks" %}</a></p>{% endif %}
 <p><a href="{% url 'admin:source_refresh' %}">{% translate "Refresh from ParishSoft" %}</a></p>

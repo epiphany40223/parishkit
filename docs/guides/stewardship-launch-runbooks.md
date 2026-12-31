@@ -749,8 +749,9 @@ one:
 
 A `source_refresh_invalid` entry with `invalid_payload` ("ParishSoft returned
 a record the system could not accept") is not retried, and every refresh fails
-until the cause is corrected. For gifts and pledges, the worker's log says
-more (`docker compose ... logs worker | grep source_refresh_invalid`):
+until the cause is corrected. System health then says "ParishSoft sent data
+this site can't use". For gifts and pledges, the worker's log says more
+(`docker compose ... logs worker | grep source_refresh_invalid`):
 
 - **`source_refused_record`** names one gift or pledge to correct:
   `record_kind` is `contribution` or `pledge`, `record` its ParishSoft record
@@ -766,9 +767,14 @@ more (`docker compose ... logs worker | grep source_refresh_invalid`):
   more than a quarter, because ParishSoft then most likely sends wrong Family
   numbers, and money would go to the wrong Families. Don't correct single
   records: compare a few gifts with ParishSoft, and report it.
-- **Neither.** The record isn't a gift or pledge or has no usable id, or
-  ParishSoft's answer itself is wrong. If **Refresh now** fails the same way,
-  report it.
+- **Neither.** First compare the campaign's pledge funds and comparison
+  funds, on Campaign settings, with the fund list in ParishSoft: when one of
+  them is gone there, every refresh is refused. Put the fund back in
+  ParishSoft, or, while the campaign is still in Testing, choose another on
+  Campaign settings; once it is scheduled or live, its funds are locked. Then
+  use **Refresh now**. Otherwise the record isn't a gift or pledge or has no
+  usable id, or ParishSoft's answer itself is wrong. If **Refresh now** fails
+  the same way, report it.
 
 A gift whose Member has moved to another Family, and a pledge with fractions of
 a cent, no longer cause this

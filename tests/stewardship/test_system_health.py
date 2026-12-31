@@ -41,6 +41,7 @@ from parishkit.stewardship.system_health import (
     MAIL_SUMMARIES,
     REGISTRY,
     RESAVE_SUMMARIES,
+    RUNBOOKS,
     SOURCE_FORM_SUMMARIES,
     SOURCE_SUMMARIES,
     TILES,
@@ -55,6 +56,7 @@ from parishkit.stewardship.system_health import (
     DropCount,
     Problem,
     SlackFailure,
+    SourceFault,
     Subject,
     SubmitFailures,
     SystemHealth,
@@ -3837,7 +3839,7 @@ def test_a_refused_key_is_not_said_as_no_answer():
             refresh=refresh,
             backup_at=NOW,
             offsite_set_up=True,
-            key_refused_at=refused_at,
+            source_fault=refused_at and SourceFault("key_refused", refused_at),
         )
         assert (problem.kind, problem.severity) == ("source_failing", "warning")
         model = health(refresh=refresh, problems=(problem,))
@@ -3863,6 +3865,53 @@ def test_a_refused_key_is_not_said_as_no_answer():
         assert "ParishSoft has not answered since" in item
         assert "API key" not in item
         assert summary == "ParishSoft could not be reached"
+
+
+def test_data_the_site_cannot_use_is_not_said_as_no_answer():
+    """#4438: while the newest refresh failure is a record the site can't use,
+    the tile says so, names the runbook and links it; an accepted refresh ends
+    it, and an entry older than the failures shown says nothing of them."""
+    since = NOW - timedelta(hours=5)
+
+    def found(connection, at):
+        """The model whose problems come from a fault logged at ``at``."""
+        refresh = FullRefreshStatus(
+            None, None, False, connection=Connection(connection, since)
+        )
+        problems = find_problems(
+            mode="production",
+            processes=(),
+            missing=(),
+            schema_current=True,
+            incidents={},
+            refresh=refresh,
+            backup_at=NOW,
+            source_fault=SourceFault("invalid_data", at),
+        )
+        return health(refresh=refresh, problems=tuple(problems))
+
+    at = NOW - timedelta(hours=1)
+    model = found("failing", at)
+    [problem] = model.problems
+    assert (problem.kind, problem.severity) == ("source_failing", "warning")
+    assert (problem.detail, problem.at) == ("invalid_data", at)
+    body = whole({"health": model})
+    item = body[body.rindex('data-problem="source_failing"') :]
+    item = item[: item.index("</li>")].replace("&#x27;", "'")
+    assert "ParishSoft sent data this site can't use (most recently at" in item
+    assert "Later ones are refused too while ParishSoft still sends it." in item
+    assert "Ask the server operator to follow “ParishSoft outage”" in item
+    assert 'href="/admin/parish/parishsoft-refresh/"' in item
+    assert "has not answered" not in item and "API key" not in item
+    summary = said("health-source", model).replace("&#x27;", "'")
+    assert summary == "ParishSoft sent data this site can't use"
+    assert RUNBOOKS["source_outage"] in body
+    outage = found("failing", since - timedelta(minutes=1))
+    assert [problem.detail for problem in outage.problems] == [None]
+    body = whole({"health": outage})
+    assert "ParishSoft has not answered since" in body
+    assert RUNBOOKS["source_outage"] not in body
+    assert found("working", at).problems == ()
 
 
 def halted_item(**context):

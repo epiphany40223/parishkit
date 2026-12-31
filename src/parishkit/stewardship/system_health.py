@@ -408,8 +408,9 @@ class Problem:
     backup request's page status (``request_status``), or
     "reminders_scheduled" for an unknown No-reminders WorkGroup while the
     campaign still has Reminders to send, the newest failed submit's
-    mode, "key_refused" when ParishSoft refused the key rather than gave no
-    answer (``source_failing``), or, for an unavailable email provider, why
+    mode, "key_refused" or "invalid_data" when ParishSoft refused the key or
+    sent data the site can't use rather than gave no answer
+    (``source_failing``, ``SourceFault``), or, for an unavailable email provider, why
     nothing is tried by itself: "halted" while a mail sender is halted, or
     "stopped" while none is running (#3765). ``workgroup`` is that
     WorkGroup's name, as an Administrator typed it, so it is never part of
@@ -537,6 +538,9 @@ class Problem:
             # The banner's words for a key fault (#3765): ParishSoft was
             # reached, and waiting for it would not help.
             return _("ParishSoft API key was refused")
+        if self.kind == "source_failing" and self.detail == "invalid_data":
+            # ParishSoft was reached here too (#4438).
+            return _("ParishSoft sent data this site can't use")
         if "%(name)s" not in words:
             return words
         name = self.names if words.startswith("%(name)s") else self.names_inline
@@ -906,7 +910,7 @@ def find_problems(
     key_unusable_at=None,
     submit_failures=None,
     slack_failure=None,
-    key_refused_at=None,
+    source_fault=None,
     speed=None,
     disk=None,
     backup_bytes=None,
@@ -941,8 +945,9 @@ def find_problems(
     Families whose submit failed and has not been settled (#3317).
     ``slack_failure`` is ``HealthFacts.slack_failure``: the newest Slack
     alert while it failed and nothing has settled that (#3457), else None.
-    ``key_refused_at`` is ``HealthFacts.key_refused_at``: when ParishSoft
-    refused the key, while that is the newest refresh failure (#3765).
+    ``source_fault`` is ``HealthFacts.source_fault``: that ParishSoft refused
+    the key (#3765) or sent data the site can't use (#4438), while that is the
+    newest refresh failure, else None.
     ``speed`` is ``family_speed``'s answer (#3802), None when it is not known,
     which is no problem. ``disk`` is the server's ``DiskSpace`` (#3768), None or
     without figures when it could not be read, which is no problem either, and
@@ -1051,11 +1056,16 @@ def find_problems(
             or PROVIDER_FAILURE_INCIDENT in incidents
         )
         if connection is not None and connection.state == "failing" and unreachable:
-            # A refused key is an answer (#3765). An entry from before the
-            # failures now shown (a success came between) says nothing of them.
-            if key_refused_at is not None and key_refused_at >= connection.at:
+            # A refused key is an answer (#3765), and so is data the site can't
+            # use (#4438). An entry from before the failures now shown (a success
+            # came between) says nothing of them.
+            if source_fault is not None and source_fault.at >= connection.at:
                 problems.append(
-                    Problem("source_failing", at=key_refused_at, detail="key_refused")
+                    Problem(
+                        "source_failing",
+                        at=source_fault.at,
+                        detail=source_fault.detail,
+                    )
                 )
             else:
                 problems.append(Problem("source_failing", at=connection.at))
@@ -1403,6 +1413,15 @@ class SystemHealth:
         full-refresh-status.html).
         """
         return any(problem.kind == "source_failed" for problem in self.problems)
+
+    @property
+    def invalid_data_listed(self):
+        """Whether data the site can't use is among the problems (#4438): its
+        words name the runbook that the ParishSoft refresh panel then links."""
+        return any(
+            problem.kind == "source_failing" and problem.detail == "invalid_data"
+            for problem in self.problems
+        )
 
     @property
     def backup_summary(self):
@@ -1901,18 +1920,28 @@ SLACK_FAILURE = (
 )
 
 
-# When ParishSoft refused the key (HTTP 401 or 403), while that is the newest
-# refresh failure, else NULL (#3765). Such a failure is logged as
-# ``source_provider_failed`` with its status; ``source_credential_failed`` is a
-# key this system could not read. ``OFFSET 0`` keeps the planner from walking
-# the whole log, newest first, where no refresh ever failed.
-KEY_REFUSED = (
+# What the newest refresh failure says ParishSoft answered, with when, else
+# NULL: "key_refused" when it refused the key (HTTP 401 or 403, #3765), and
+# "invalid_data" when it sent a record the site can't use (#4438). A refused key
+# is logged as ``source_provider_failed`` with its status;
+# ``source_credential_failed`` is a key this system could not read. Of the
+# failures logged as ``source_refresh_invalid``, only ``invalid_payload`` counts:
+# an answer cut short or damaged on its way may be whole the next time. The
+# collector's own checks are logged by that event too, once a minute while they
+# fail; they are no refresh, so they don't hide what the newest refresh met.
+# ``OFFSET 0`` keeps the planner from walking the whole log, newest first, where
+# no refresh ever failed.
+SOURCE_FAULT = (
     "(SELECT CASE WHEN newest.context->>'failure'='provider_status' "
     "AND newest.context->>'status'=ANY(%(refused_statuses)s) "
-    "THEN newest.created_at END "
+    "THEN json_build_array('key_refused',newest.created_at) "
+    "WHEN newest.context->>'failure'='invalid_payload' "
+    "THEN json_build_array('invalid_data',newest.created_at) END "
     "FROM (SELECT * FROM (SELECT id,created_at,context "
     "FROM public.stewardship_operational_log "
-    "WHERE event=ANY(%(source_failures)s) OFFSET 0) failures "
+    "WHERE event=ANY(%(source_failures)s) "
+    "AND coalesce(context->>'failure','') "
+    "NOT IN ('source_configuration','source_health_check') OFFSET 0) failures "
     "ORDER BY created_at DESC,id DESC LIMIT 1) newest)"
 )
 
@@ -2003,11 +2032,11 @@ HEALTH_SQL = (
     f"FROM {CURRENT_SUBMIT_FAILURES} c) n),"
     # The newest Slack alert, while it failed (#3457).
     f"{SLACK_FAILURE},"
-    # When ParishSoft refused the key, and whether a refused large change's
-    # one-time acceptance is live (#3765). The function answers only for the
-    # newest refusal with no full refresh promoted since, the one the page
-    # shows, so this is the page's own ``accept_state`` of "accepted".
-    f"{KEY_REFUSED},"
+    # What ParishSoft answered at the newest failure, and whether a refused
+    # large change's one-time acceptance is live (#3765). The function answers
+    # only for the newest refusal with no full refresh promoted since, the one
+    # the page shows, so this is the page's own ``accept_state`` of "accepted".
+    f"{SOURCE_FAULT},"
     "(public.stewardship_source_drop_acceptance_active_v1() IS NOT NULL),"
     # The newest backup's size: an update needs room for two (#3768).
     "(SELECT database_bytes+files_bytes FROM public.stewardship_backup_run "
@@ -2082,6 +2111,16 @@ class SlackFailure:
 
 
 @dataclass(frozen=True)
+class SourceFault:
+    """What the newest refresh failure says ParishSoft answered
+    (``SOURCE_FAULT``): "key_refused" (#3765) or "invalid_data" (#4438), and
+    when that failure was logged."""
+
+    detail: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class HealthFacts:
     """What ``HEALTH_SQL`` read, parsed.
 
@@ -2099,8 +2138,8 @@ class HealthFacts:
     the current campaign has a Reminder still to come; ``key_unusable_at``
     when a backup was last refused for want of a usable key (#2548);
     ``submit_failures`` is a ``SubmitFailures``, and ``slack_failure`` a
-    ``SlackFailure`` or None; ``key_refused_at`` when ParishSoft refused the
-    key, while that is the newest refresh failure, or None; and
+    ``SlackFailure`` or None; ``source_fault`` a ``SourceFault`` while the
+    newest refresh failure is one, or None; and
     ``change_accepted`` whether the refused large change was accepted once
     and still waits for its full refresh (#3765). ``backup_bytes`` is the
     newest backup's size (#3768).
@@ -2120,7 +2159,7 @@ class HealthFacts:
     key_unusable_at: datetime | None = None
     submit_failures: SubmitFailures = SubmitFailures()
     slack_failure: SlackFailure | None = None
-    key_refused_at: datetime | None = None
+    source_fault: SourceFault | None = None
     change_accepted: bool = False
     backup_bytes: int | None = None
 
@@ -2138,7 +2177,7 @@ def health_facts(columns):
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
     fingerprint, started_at, key_set_at, request, workgroup, scheduled, *rest = rest
     refused, (failed, since, duid, mode, routes, family_id), *rest = rest
-    slack, key_refused_at, change_accepted, backup_bytes = rest
+    slack, fault, change_accepted, backup_bytes = rest
     kept = [route == "family:submit:ministry" for route in routes or ()]
     for row in rows:
         for name in _TIMES:
@@ -2170,7 +2209,7 @@ def health_facts(columns):
             also_kept=kept[:1] == [False] and any(kept),
         ),
         None if slack is None else SlackFailure(slack[0], _instant(slack[1])),
-        key_refused_at,
+        None if fault is None else SourceFault(fault[0], _instant(fault[1])),
         change_accepted,
         backup_bytes,
     )
@@ -2674,7 +2713,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "key_unusable_at": _key_unusable(facts),
         "submit_failures": facts.submit_failures,
         "slack_failure": facts.slack_failure,
-        "key_refused_at": facts.key_refused_at,
+        "source_fault": facts.source_fault,
         "speed": _speed(),
         "disk": _disk(),
         "backup_bytes": facts.backup_bytes,
