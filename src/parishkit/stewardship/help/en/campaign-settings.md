@@ -54,7 +54,8 @@ Use the file that last year's site gave you under
    once.
 
    You can read **Please check** and **Not taken over** again later:
-   [Pages and emails](page:content_catalog) links them until the campaign goes live.
+   [Pages and emails](page:content_catalog) links them until the campaign goes live,
+   and so does the first step of [Go live](help:go-live#check).
 3. Choose **Use this file**. The form is filled in from it. The dates are last year's,
    a year later. If that start has passed, the start date is empty: choose one. Check
    the dates, the Families, Ministries and funds, and everything else.

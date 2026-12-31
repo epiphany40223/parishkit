@@ -50,7 +50,10 @@ schedules for now becomes the secondary.
 
 Go live's Check step lists one summary line per earlier step
 (``summary_lines``, #1404 PR 7), from the same completion read
-(``progress``) and the applied document, so it costs no query.
+(``progress``) and the applied document. For a campaign that was created from
+last year's starting file it says what came from it, and how many things to
+check the file still has (#4465): one small query, and one more for such a
+campaign.
 """
 
 from dataclasses import dataclass, replace
@@ -415,7 +418,7 @@ _CONTENT_WORDS = (
 )
 
 
-def _step_summary(key, progress, content, schedules):
+def _step_summary(key, progress, content, schedules, brought):
     """The summary text of the step ``key`` (``summary_lines``)."""
     done = key in progress.done
     if key == "settings":
@@ -449,7 +452,11 @@ def _step_summary(key, progress, content, schedules):
     if key in progress.saved:
         return _("changed")
     if key in progress.kept:
+        if key in brought:
+            return _("kept from last year's file")
         return _("kept the defaults")
+    if key in brought:
+        return _("from last year's file")
     return _("not done yet")
 
 
@@ -476,7 +483,16 @@ def mail_test_words(done):
     return _("test email sent") if done else _("no test email that counts")
 
 
-def summary_lines(steps, progress, *, content, schedules):
+def file_words(things):
+    """How many things last year's starting file has to check, in words. ``things`` is
+    ``campaign_setup_mailings.to_check``'s: a number, or "some"."""
+    if things == "some":
+        return _("things to check")
+    words = ngettext("%(n)s thing to check", "%(n)s things to check", things)
+    return words % {"n": things}
+
+
+def summary_lines(steps, progress, *, content, schedules, brought=(), to_check=None):
     """Go live's summary: one ``SummaryLine`` per step before Go live (#1404 PR 7).
 
     A pure function of the stepper's ``steps``, its ``progress`` read, the
@@ -484,18 +500,53 @@ def summary_lines(steps, progress, *, content, schedules):
     empty) and the campaign's Family mail schedules by kind (``schedules``:
     initial and reminder), so no step needs a review dialog of its own and
     every line is unit-testable without a database (admin-portal spec, the
-    Go live step of the stepper).
+    Go live step of the stepper). ``brought`` are the steps whose settings came
+    from last year's starting file, and ``to_check`` is what it has to check
+    (``file_words``), which is the last line while there is any (#4465).
     """
-    return tuple(
+    lines = tuple(
         SummaryLine(
             step.label,
             step.url,
-            _step_summary(step.key, progress, content, schedules),
+            _step_summary(step.key, progress, content, schedules, brought),
             step.key,
         )
         for step in steps
         if step.key != "go_live"
     )
+    if not to_check:
+        return lines
+    page = reverse("admin:campaign_setup_upload")
+    return (
+        *lines,
+        SummaryLine(_("Last year's file"), page, file_words(to_check), "setup_file"),
+    )
+
+
+def from_file(campaign):
+    """What Go live's summary says of last year's starting file: ``summary_lines``'
+    ``brought`` and ``to_check``, both empty for any other campaign (#4465).
+
+    The share options and campaign images stay the file's until a change is saved on
+    their page, which the summary then says instead.
+    """
+    from .campaign_setup_create import made_from_file, text_id
+    from .campaign_setup_mailings import to_check
+
+    if not made_from_file(campaign):
+        return {}
+    values = campaign.active_configuration.values
+    first = text_id(campaign.pk, "share_option.1")
+    brought = {
+        "share_options": any(
+            row["id"] == first for row in values.get("share_options") or ()
+        ),
+        "images": bool(values.get("artwork")),
+    }
+    return {
+        "brought": frozenset(key for key, there in brought.items() if there),
+        "to_check": to_check(),
+    }
 
 
 def _window_change(patch, campaign_id):
@@ -1234,12 +1285,17 @@ def for_request(match, campaign, configuration, *, parent=None):
     )
     if current == "go_live" and not sub:
         # Go live's Check step lists what each earlier step holds (#1404
-        # PR 7), from the read above and the applied document: no query.
+        # PR 7), from the read above, the applied document and what is left
+        # of last year's starting file.
         content, schedules = _summary_facts(configuration, campaign, read.items)
         wizard = replace(
             wizard,
             summary=summary_lines(
-                wizard.steps, read, content=content, schedules=schedules
+                wizard.steps,
+                read,
+                content=content,
+                schedules=schedules,
+                **from_file(campaign),
             ),
         )
     return wizard

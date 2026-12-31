@@ -51,6 +51,12 @@ inbox. The codes keep working after you go live, so delete those emails. The
 line doesn't stop you from going live, and it stays after you delete them.
 Starting go-live clears the count.
 
+If the campaign was created from
+[last year's file](help:campaign-settings#from-file), the last line under
+**Campaign setup** says how many things there are to check in it, and opens the list.
+It doesn't stop you from going live. A line stays after you change its text, and the list
+is gone once the campaign goes live.
+
 **View Testing responses** lists the Families whose Testing answers will be
 deleted. Testing responses and emails don't count once the campaign is live.
 

@@ -12,14 +12,17 @@ in the campaign's time zone.
 **Nothing is stored here.** The page and its save both work the set out again. What
 doesn't fit this campaign is a line for the page, never a silent gap. The page of the
 kept file has the same lines (``left_over``) until the campaign goes live, and is linked
-only while it has something to say (``to_read``).
+only while it has something to say (``to_read``). Go live's Check step recalls how many
+things to check it has (``to_check``).
 """
 
+import logging
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 
+from django.db import transaction
 from django.utils.translation import gettext as _
 
 from parishkit.stewardship.campaigns.configuration import schedule_values
@@ -28,6 +31,7 @@ from parishkit.stewardship.campaigns.report_values import (
     name_key,
     refused_parts,
 )
+from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.web import dates
 
 from . import campaign_setup_upload as files
@@ -89,22 +93,25 @@ def _read(sha256):
 
 
 @lru_cache(maxsize=1)
-def _has_notes(sha256):
-    """Whether the reader has anything to say of the kept file, or refuses it.
+def _notes(sha256):
+    """What the reader has to say of the kept file: ``(things to check, whether the
+    page has any line)``. A file that is refused has a line and nothing to check.
 
     That reads all of the file, so it is kept as ``_read`` is, and done under
-    ``READ_LOCK`` without waiting: ``FileBusy`` isn't kept.
+    ``READ_LOCK`` without waiting: ``FileBusy`` isn't kept. What the database
+    refuses is undone inside the lock, which can then be given back.
     """
-    with files.FileLock(files.READ_LOCK):
+    with files.FileLock(files.READ_LOCK), transaction.atomic():
         rows = CampaignSetupUpload.objects.filter(sha256=sha256)
         data = rows.values_list("data", flat=True).first()
         if data is None:
-            return False
+            return 0, False
         try:
             checked = files.check(bytes(data))
         except SetupFileRefused:
-            return True
-        return bool(checked.check or checked.left)
+            return 0, True
+        # Counted as the page lists them.
+        return len(files.groups(checked.check)), bool(checked.check or checked.left)
 
 
 def _kept(campaign):
@@ -375,6 +382,31 @@ def left_over(last, configuration, campaign, now):
     )
 
 
+def to_check():
+    """How many things the kept file has under Please check, for a campaign that is
+    known to come from a file (``made_from_file``).
+
+    None once the file is gone, or this release refuses it, and "some" while another
+    file is read. One small query, and the reading of the file once in a web process.
+
+    Go live's Check step must open whatever the file does to the reader, so any
+    other failure is logged by its kind and counts as nothing to check.
+    """
+    try:
+        kept = files.waiting()
+        return None if kept is None else _notes(kept.sha256)[0] or None
+    except files.FileBusy:
+        return "some"
+    except Exception as error:
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        return None
+
+
 def to_read(configuration, campaign, now):
     """Whether the page of the kept file has something to say about ``campaign``.
 
@@ -384,7 +416,7 @@ def to_read(configuration, campaign, now):
     if sha256 is None:
         return False
     try:
-        if _has_notes(sha256):
+        if _notes(sha256)[1]:
             return True
     except files.FileBusy:
         return True

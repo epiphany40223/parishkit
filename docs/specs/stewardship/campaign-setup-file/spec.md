@@ -354,10 +354,14 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   and mail schedules) and **Not taken over**. The lists are made from the file on each
   load, so a line stays when its text is changed, and the page says so. Nothing can be
   uploaded, chosen or forgotten there.
+- **Go live's Check step recalls the list**: its [summary](../admin-portal/spec.md#go-live-page)
+  says how many things are under Please check, with a link to the page, while there are
+  any. That holds nothing up.
 - **Its links.** Pages and emails and Dates and mail schedules link it while it has
-  something to say; whether it has is worked out once for a kept file in each web
-  process. It is a sub-page of the wizard step that it was opened from: the link says
-  which of the two by a fixed word (`?from=schedules`), never by an address. From Dates
+  something to say; that, and how many things there are to check, is worked out once for
+  a kept file in each web process. It is a sub-page of the wizard step that it was
+  opened from: the link says which of the two by a fixed word (`?from=schedules`),
+  never by an address. From Dates
   and mail schedules it opens a new tab, which discards nothing
   ([rule 6](../ui-conventions/spec.md#wizards)): in the same tab, coming back would set
   every tick again.
