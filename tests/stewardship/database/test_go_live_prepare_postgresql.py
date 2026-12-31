@@ -47,16 +47,22 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
+from parishkit.stewardship.source.drop_acceptance import reviewed_counts
+from parishkit.stewardship.source.drop_models import SourceDropAcceptance
+from parishkit.stewardship.source.loading import CountCheck
 from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.system_health import refused_run
 
 from .activation_builders import activation_window, assert_site_busy
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
 from .cleanup_builders import run, settle_test_receipts
 from .credential_builders import without_draft_links
 from .leader_builders import grant_role
 from .task_logins import task_login, web_login
 from .taskrun_builders import act
+from .test_accept_once_postgresql import FELL as REFUSED_COUNTS
+from .test_accept_once_postgresql import refusal
 from .test_go_live_sequencing_postgresql import (
     current,
     refreshed,
@@ -544,11 +550,82 @@ def test_a_failed_refresh_offers_refresh_and_check_again(prepare_page):
     assert b"data-live-running" not in page.content
     assert b"The ParishSoft refresh failed" in page.content
     assert b"Its last attempt failed at" in page.content
+    # Refused for no large change, so its words stay (#4455).
+    assert stage.refused is None and b"counts fell too far" not in page.content
     again = {"action": "again", "control": stage.controls["again"]}
     with web_login():
         assert post(browser, PREPARE, again)["Location"] == PREPARE
     assert len(attempts(request)) == 2
     assert shown(browser)[1].reason == "refresh"
+
+
+def test_a_refresh_refused_for_a_large_change_links_where_it_is_settled(prepare_page):
+    """#4455: Prepare says why, by the counts recorded with the refusal, and
+    links System health; once accepted it says so. The refresh that finishes
+    then lets the step go on by itself, with no second attempt."""
+    harness, browser, admin, request = prepare_page
+    start(request, admin)
+    command = SourceRefreshCommand.objects.select_related("request").get(
+        pk=refresh_command_id(request.pk, 1)
+    )
+    root = command.request.task_root_id
+    fail(root)
+    run_id = TaskRun.objects.get(root_id=root).pk
+    attempt = refusal(task_id=run_id)
+    said = "was refused because some counts fell too far."
+    link = 'href="/admin/system/health/#health-source"'
+
+    def step():
+        """The step's two lines, its stage and its refusal."""
+        page, stage = shown(browser)
+        body = page.content.decode()
+        lines = body.split("data-go-live-detail")[1].split("</section>")[0]
+        return lines, stage
+
+    def accept(refused):
+        """Accept the change of the refused attempt once, for a day."""
+        with unguarded():
+            SourceDropAcceptance.objects.create(
+                actor_id=admin,
+                session_id=uuid4(),
+                authenticated_at=refused.created_at,
+                attempt_id=refused.pk,
+                counts=reviewed_counts(
+                    [CountCheck(*row[:3], 25, row[3]) for row in REFUSED_COUNTS]
+                ),
+                expires_at=refused.created_at + timedelta(hours=24),
+            )
+
+    lines, stage = step()
+    assert (stage.reason, stage.refused) == ("refresh_failed", "open")
+    assert said in lines and "Its last attempt failed at" in lines
+    assert "A new refresh is refused too" in lines and link in lines
+    assert "The ParishSoft refresh failed" not in lines
+    assert set(stage.controls) == {"stop", "again"}
+    accept(attempt)
+    lines, stage = step()
+    assert stage.refused == "accepted" and said in lines
+    assert "The change was accepted once" in lines and link in lines
+    # A later run is refused too: its refusal is the one to settle, until it
+    # is accepted in its turn. One with no Families never can be.
+    refusal()
+    assert refused_run(run_id) == "newer"
+    lines, stage = step()
+    assert stage.refused == "open" and "accept it there" in lines
+    refusal((("family", 1084, 0, True),))
+    lines, stage = step()
+    assert stage.refused == "empty" and link in lines
+    assert "This refusal can't be accepted." in lines
+    assert "accept it there" not in lines
+    later = refusal()
+    accept(later)
+    assert refused_run(run_id) == "newer"
+    lines, stage = step()
+    assert stage.refused == "accepted" and "The change was accepted once" in lines
+    refreshed(harness)
+    lines, stage = step()
+    assert stage.state == "ready" and stage.refused is None
+    assert said not in lines and len(attempts(request)) == 1
 
 
 def test_hold_ended_shows_nothing_in_progress(prepare_page, monkeypatch):

@@ -9398,6 +9398,18 @@ outcome.
      primary is **Refresh and check again**, which begins the next
      attempt; a refresh that was merged into, or superseded by, another
      stays In progress until that one finishes or the hold reaches its cap.
+     When it was refused because some counts fell too far, by the recorded
+     counts the [ParishSoft refresh panel](#parishsoft-refresh-panel) shows,
+     the lines say so and link that tile, where the change can be accepted
+     once: a new refresh alone is refused again. The refresh that an
+     acceptance starts lets the step go on by itself, or, once the hold has
+     ended, the step asks for one more refresh. Once accepted, the
+     lines say that instead, until a full refresh finishes. While it can't be
+     accepted (its acceptance lapsed, or the load had no Families or no
+     Members), they say so and leave the reason to that tile. When a later run
+     was refused too, the newest refusal counts, as on that tile. Any other
+     failure keeps the words above
+     ([#4455](https://github.com/epiphany40223/parishkit/issues/4455)).
    - **No attempt.** A go-live started before this step existed has no
      attempt of its own; the primary is Refresh and check again.
    - **A new test email is needed**

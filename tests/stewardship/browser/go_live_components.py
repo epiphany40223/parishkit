@@ -648,6 +648,23 @@ def prepare_pages(context, admin):
                 controls={"again": "synthetic-again"},
             ),
         ),
+        *(
+            (
+                # Refused for a large change (#4455): still open, accepted, or
+                # one that can't be accepted.
+                f"/go-live-prepare-refused-{refused}",
+                prepare_stage(
+                    "again",
+                    "refresh_failed",
+                    1,
+                    "failed",
+                    controls={"again": "synthetic-again"},
+                    failed_at=context["server_now"],
+                    refused=refused,
+                ),
+            )
+            for refused in ("open", "accepted", "empty")
+        ),
         (
             "/go-live-prepare-ready",
             prepare_stage("ready", None, 3, confirm_url=CONFIRM),

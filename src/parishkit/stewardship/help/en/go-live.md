@@ -93,6 +93,12 @@ ParishSoft data makes them.
   refresh: it gets current ParishSoft data, adds any missing Family link and
   checks the links again. It doesn't delete Testing data again.
 
+If this step says that the refresh was refused because some counts fell too far,
+open [System health](page:system_health) from there. If the change is right,
+accept it there once: this step then goes on by itself, or asks for one more
+refresh. If not, put it right in ParishSoft first, then choose Refresh and check
+again.
+
 Scheduled ParishSoft refreshes are held while you go live, until an hour after
 the refresh and deletion finish, and for three hours at most. If the hold
 ends before you confirm, choose Refresh and check again.
