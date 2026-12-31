@@ -79,15 +79,36 @@ def definition_before(number, name):
     raise AssertionError(f"{name} is defined nowhere before {number}")
 
 
+CONTROL_TIME = "stewardship_control_time_v1"
+
+
+def control_time_before_0306():
+    """The guard of a campaign's pauses and resumes before 0306 (#4453), as a statement
+    that replaces it. Only the baseline had it, which carries today's body now."""
+    return f"""CREATE OR REPLACE FUNCTION public.{CONTROL_TIME}() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+    -- Runs after the existing guard has serialized runtime and campaign rows.
+    IF NEW.action IN('pause','resume') AND EXISTS(
+        SELECT 1 FROM stewardship_campaign WHERE id=NEW.campaign_id
+        AND NEW.occurred_at<greatest(paused_at,resumed_at)) THEN
+        RAISE EXCEPTION 'Delivery control time cannot regress' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;"""
+
+
 # The kinds whose general sentence 0299 (#4257) replaced: with a text as they open,
 # and, but for the last, as they end.
 CURED = ("scheduler_lag", "limiter_unavailable", "limiter_state_lost")
 CURED += ("admin_abuse", "family_abuse", "storage_integrity")
 
 
-def words_before_0305():
+def words_before_0306():
     """The alerts' TITLES, INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before
-    0305 (#4433), which has 0299's, for a test in which that release's code makes the
+    0306 (#4457), which has 0305's, for a test in which that release's code makes the
     alerts, or SQL has its words.
 
     A later migration that changes an alert's words must put the older ones here too,
@@ -100,21 +121,28 @@ def words_before_0305():
         IncidentKind,
     )
 
+    refresh = IncidentKind.SOURCE_REFRESH_FAILED
+    shorter = INSTRUCTIONS[refresh].partition(" If you are going live")[0]
+    assert shorter != INSTRUCTIONS[refresh]
+    return TITLES, INSTRUCTIONS | {refresh: shorter}, RESOLVED_INSTRUCTIONS
+
+
+def words_before_0305():
+    """The same three as the release before 0305 (#4433), which has 0299's."""
+    from parishkit.stewardship.jobs.operational_content import IncidentKind
+
+    titles, instructions, endings = words_before_0306()
     failed, mail = (
         IncidentKind.SEND_EMAILS_FAILED,
         IncidentKind.MAIL_PROVIDER_UNAVAILABLE,
     )
-    named = INSTRUCTIONS[failed].replace(
+    named = instructions[failed].replace(
         "Sent mail: Failed (before it was sent) lists",
         "Sent mail: Needs attention lists",
     )
-    ended = RESOLVED_INSTRUCTIONS[mail].partition(" If an email failed meanwhile")[0]
-    assert named != INSTRUCTIONS[failed] and ended != RESOLVED_INSTRUCTIONS[mail]
-    return (
-        TITLES,
-        INSTRUCTIONS | {failed: named},
-        RESOLVED_INSTRUCTIONS | {mail: ended},
-    )
+    ended = endings[mail].partition(" If an email failed meanwhile")[0]
+    assert named != instructions[failed] and ended != endings[mail]
+    return titles, instructions | {failed: named}, endings | {mail: ended}
 
 
 def words_before_0299():

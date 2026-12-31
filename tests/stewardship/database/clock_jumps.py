@@ -63,6 +63,27 @@ def set_back(seconds=HOUR, *, skip=()):
     assert not failed and not thread.is_alive(), failed
 
 
+def pause_ahead(campaign, seconds=HOUR):
+    """Leave the campaign's pauses and resumes so far as a clock set back does.
+
+    Only they move, so the Administrator is still signed in, as after signing in
+    again, and the test sees the rules of the pause alone.
+    """
+    later = timedelta(seconds=seconds)
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_campaign SET paused_at=paused_at+%s,"
+            "resumed_at=resumed_at+%s WHERE id=%s",
+            [later, later, campaign.pk],
+        )
+        cursor.execute(
+            "UPDATE stewardship_campaign_control SET created_at=created_at+%s,"
+            "occurred_at=occurred_at+%s WHERE campaign_id=%s",
+            [later, later, campaign.pk],
+        )
+    campaign.refresh_from_db()
+
+
 def lease_ahead(left):
     """Leave the source lease as a clock set back an hour does.
 

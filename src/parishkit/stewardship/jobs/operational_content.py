@@ -268,12 +268,15 @@ INSTRUCTIONS = MappingProxyType(
             "the cause. If it has no Retry button, ask your server operator."
         ),
         # "May": a refused key fails again, and unusable settings plan no refresh.
-        # Families' emails come first, as Help says.
+        # Families' emails come first, as Help says. The last sentence is true at
+        # any time: only an open go-live may wait for a person (#4457).
         IncidentKind.SOURCE_REFRESH_FAILED: (
             "The site keeps using the ParishSoft data it already has, and the next "
             "scheduled refresh may put this right. If emails to Families are going "
             "out, look into it once they are sent. Open System health: its "
-            "ParishSoft refresh tile says what is known, and links what to do next."
+            "ParishSoft refresh tile says what is known, and links what to do next. "
+            "If you are going live, also open Go live: it says whether you must do "
+            "something."
         ),
         IncidentKind.SOURCE_STALE: (
             "The site keeps using the ParishSoft data it already has, without the "

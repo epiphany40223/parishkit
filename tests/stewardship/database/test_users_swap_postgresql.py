@@ -907,6 +907,9 @@ FAMILY_SEARCH = (
 # replaces nothing; the swap drops no such index, so nothing is registered.
 # 0305 (#4433) creates nothing: it replaces 0299's alert words and comparison, whose
 # rerun brings both back older, so it runs again last.
+# 0306 (#4453, #4457) creates nothing: it replaces 0305's alert words and
+# comparison, whose rerun brings both back older, and a baseline guard, so it runs
+# again last.
 ADDRESS_PLACE = (
     "public.stewardship_refresh_address_holds_v1(jsonb,jsonb,boolean,jsonb)",
     "public.stewardship_refresh_address_place_v1(jsonb)",
@@ -3788,6 +3791,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_jobs", "0064_resolved_words")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0306 (#4453, #4457): 0305's rerun knows the older words alone.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_jobs", "0065_clock_and_alert")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

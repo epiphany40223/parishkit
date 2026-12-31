@@ -212,7 +212,10 @@ def test_a_likely_alert_says_what_works_and_what_its_page_always_has(kind):
     """The page it links, by name, and nothing that the page offers only at times."""
     words = said(mail(), kind, AlertPhase.OPENED)
     assert "This does not stop " in words or "The site keeps using the " in words
-    assert f"Open {PAGES[kind][0]}" in words and len(words) < 300
+    assert f"Open {PAGES[kind][0]}" in words
+    # The failed refresh has one sentence more (#4457).
+    limit = 360 if kind is IncidentKind.SOURCE_REFRESH_FAILED else 300
+    assert len(words) < limit
     tile = LIKELY[kind]
     if tile:
         assert f"its {tile_name(tile)} tile says" in words
@@ -237,6 +240,15 @@ def test_a_refresh_waits_until_the_families_emails_are_sent():
         Path(navigation.__file__).parents[1] / "help/en/when-something-goes-wrong.md"
     )
     assert "Look into it once the emails are sent." in topic.read_text(encoding="utf-8")
+
+
+def test_only_the_failed_refresh_names_go_live_by_the_menus_name():
+    """While a go-live is open, a person may have to act (#4457)."""
+    name = navigation.PAGES["go_live"].label
+    for kind in IncidentKind:
+        words = said(mail(), kind, AlertPhase.OPENED)
+        named = f"If you are going live, also open {name}: it says whether" in words
+        assert named is (kind is IncidentKind.SOURCE_REFRESH_FAILED)
 
 
 def test_the_off_site_alert_names_the_settings_own_button_and_never_a_recovery():

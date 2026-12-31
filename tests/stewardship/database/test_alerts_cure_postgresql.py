@@ -219,10 +219,15 @@ def test_the_outbox_takes_three_releases_words_and_no_others(
     phases = {(kind, phase) for kind in KINDS for phase in ("opened", "repeated")}
     phases |= {(kind, "resolved") for kind in KINDS}
     phases -= {(IncidentKind.WEB_UNHEALTHY, "resolved")}
-    # Changed since, by 0305 (#4433).
+    # Changed since, by 0305 (#4433) and 0306 (#4457).
     phases |= {(IncidentKind.MAIL_PROVIDER_UNAVAILABLE, "resolved")}
     phases |= {
-        (IncidentKind.SEND_EMAILS_FAILED, phase) for phase in ("opened", "repeated")
+        (kind, phase)
+        for kind in (
+            IncidentKind.SEND_EMAILS_FAILED,
+            IncidentKind.SOURCE_REFRESH_FAILED,
+        )
+        for phase in ("opened", "repeated")
     }
     storage = {phase for kind, phase in changed if kind == "storage_integrity"}
     assert changed == phases | {

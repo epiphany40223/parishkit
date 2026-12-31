@@ -1444,6 +1444,11 @@ below holds only while the clock reads earlier than the stored time:
 - Housekeeping leaves a snapshot promoted at a later time until that time.
 - A Family's last visit, the change of its eligibility and the report totals'
   pending request keep the later time or date.
+- Pause and Resume of campaign mail go on, and each is dated by the clock as it
+  reads ([#4453](https://github.com/epiphany40223/parishkit/issues/4453)). In
+  Production only the [sender check](../admin-portal/spec.md#live-delivery-pause)
+  still goes by the stored time of the pause: a needed one can't pass until the
+  clock has caught up, since a test email sent now looks older than the pause.
 
 Work that waits for a stored time still waits until the clock has reached it:
 a task queued or put off before the step, a task whose worker was lost, and the
