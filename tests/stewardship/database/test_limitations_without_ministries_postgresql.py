@@ -146,7 +146,9 @@ def test_staff_decide_it_on_the_page_and_the_familys_tab(answered, google):
             },
         )
     assert response.status_code == 200
-    assert f"The answer of Family DUID {duid} accepted.".encode() in body
+    assert (
+        f"The answer of Family DUID {duid} accepted. Now at To handle.".encode() in body
+    )
     assert b">To handle (1)</option>" in body
 
 

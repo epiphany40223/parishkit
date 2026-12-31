@@ -49,6 +49,7 @@ from parishkit.stewardship.web.review_worklist import (
     WORDS,
     Column,
     StaleDecision,
+    accepted_words,
     back_words,
     build,
     page_address,
@@ -501,7 +502,9 @@ class InformationDecisions:
             emit_failure(error, event=Event.TASK_FAILED)
             raise
         words = WORDS[decision.action].done
-        if decision.action is Action.BACK_TO_REVIEW:
+        if decision.action is Action.ACCEPT:
+            words = accepted_words(words, {Stage.TO_HANDLE})
+        elif decision.action is Action.BACK_TO_REVIEW:
             # Handled's undo leaves the request to be handled still (#4447).
             words = back_words(
                 Stage.TO_HANDLE if row.follow_up_needed else Stage.TO_REVIEW

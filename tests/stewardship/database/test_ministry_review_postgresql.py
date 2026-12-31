@@ -133,7 +133,7 @@ def test_accept_ignore_and_back_to_review(response_service):
     staff = actor(harness, {"staff"}, ())
     join, leave = requests()
     notice = decide(harness, staff, "accept", join, note="Called them")
-    assert notice == f"request {join.pk} accepted."
+    assert notice == f"request {join.pk} accepted. Now at To enter by hand."
     assert (join.state, join.outcome, join.version) == ("resolved", "joined", 2)
     revision = MinistryWorkflowRevision.objects.get(request=join, expected_version=1)
     assert revision.decision_note == "Called them"
@@ -177,6 +177,17 @@ def test_accept_ignore_and_back_to_review(response_service):
     assert MinistryWorkflowRevision.objects.count() == 6
 
 
+def test_a_leader_s_accept_names_no_stage(response_service):
+    """A leader's list shows an accepted request as Accepted, never To enter by
+    hand, which is Staff's work (#4460); an Ignore leaves nothing to do."""
+    harness = setup(response_service)
+    lead = actor(harness, {"ministry_leader"}, (9,))
+    join, leave = requests()
+    assert decide(harness, lead, "accept", join) == f"request {join.pk} accepted."
+    staff = actor(harness, {"staff"}, ())
+    assert decide(harness, staff, "ignore", leave) == f"request {leave.pk} ignored."
+
+
 def test_bulk_decisions_are_all_or_none(response_service):
     """A bulk Accept records one revision a request and one bulk event; a
     stale row refuses the whole batch."""
@@ -190,7 +201,7 @@ def test_bulk_decisions_are_all_or_none(response_service):
     assert MinistryWorkflowRevision.objects.count() == 0
     key = uuid4()
     assert decide(harness, staff, "accept", join, leave, key=key) == (
-        "2 requests accepted."
+        "2 requests accepted. Now at To enter by hand."
     )
     assert (join.outcome, leave.outcome) == ("joined", "leave_confirmed")
     assert (

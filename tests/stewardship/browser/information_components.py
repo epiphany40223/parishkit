@@ -65,7 +65,7 @@ EVERY_REQUEST = InformationQuery(disposition="all")
 POSTS = {}
 # The answers the tests receive after a decision, and their notices.
 ACCEPTED = "/information-accepted"
-ACCEPTED_NOTICE = "The request from Family DUID 2000 accepted."
+ACCEPTED_NOTICE = "The request from Family DUID 2000 accepted. Now at To handle."
 IGNORED = "/information-ignored"
 IGNORED_NOTICE = "The request from Family DUID 2001 ignored."
 REOPENED = "/information-reopened"
@@ -75,7 +75,7 @@ HANDLED_NOTICE = "The request from Family DUID 2000 marked handled."
 UNDONE = "/information-undone"
 UNDONE_NOTICE = "The request from Family DUID 2000 sent back to To handle."
 BULKED = "/information-bulked"
-BULK_NOTICE = "2 requests accepted."
+BULK_NOTICE = "2 requests accepted. Now at To handle."
 STALE = "/information-stale"
 STALE_NOTICE = (
     "The request from Family DUID 2000: not recorded, changed by someone else."

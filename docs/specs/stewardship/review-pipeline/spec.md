@@ -352,6 +352,14 @@ The rule, for every stream and every terminal stage:
   undone decision reads "back to review". Where the page's undos lead to
   different stages the bulk dialog says "back one step", and so does the
   notice of a bulk undo that did.
+- **Accept and Edit name the stage their items went to** in the notice
+  (`review_worklist.accepted_words`,
+  [#4460](https://github.com/epiphany40223/parishkit/issues/4460)), since the
+  rows leave the list and their next step waits elsewhere: "36 pledges
+  accepted. Now at To enter by hand.", or To handle or Ready to update; a bulk
+  Accept whose changes went to two of them names both. A Ministry leader, for
+  whom the request's stage is Accepted, reads "accepted." alone, and Ignore,
+  after which nothing is left to do, "ignored." alone.
 - **A note is required**: the dialog's note is "Note (required)" for such
   a row, and a bulk Back to review needs one while any ticked row is at a
   terminal stage. This is the only Back to review that needs a note:
@@ -2966,7 +2974,8 @@ the last check before a decision, so it must say whose value it is. Family hubs
 and Review one at a time, whose heading names the Family, use the same names, so
 that a decision reads alike wherever it is made. Ministry requests, whose rows
 don't give the Family, have [their own](../admin-portal/spec.md#follow-up-workflows).
-A notice stays short, since its one line cuts what does not fit (#4299).
+A notice stays short, since its one line (three on a phone) cuts what does not
+fit (#4299).
 Rejected: naming the Family only in the dialog's text, which leaves the buttons
 alike for a screen reader.
 

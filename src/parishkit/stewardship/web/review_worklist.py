@@ -359,6 +359,19 @@ def back_words(stages):
     )
 
 
+def accepted_words(done, stages):
+    """Accept's or Edit's ``done`` words, then the stages it sent its items to.
+
+    The rows leave the Stage list they were on, and an accepted item still has
+    to be typed, sent or handled, so the notice says where that work waits:
+    "accepted. Now at To enter by hand." (#4460). ``stages`` are the recorded
+    items' own, named in the pipeline's order when they differ.
+    """
+    stages = set(stages)
+    where = " or ".join(stage.label for stage in Stage if stage in stages)
+    return f"{done} Now at {where}." if where else done
+
+
 def selected_actions(placement):
     """The icons drawn selected for an item: its decision and mark in force.
 

@@ -41,8 +41,8 @@ EVERY_ADDRESS = ADDRESS + "?stage=all"
 # The page after Back to review undid Family 05's mark (#1840).
 UNDONE = "/pledges-undone"
 UNDONE_NOTICE = "Family 05 sent back to To enter by hand."
-ACCEPTED_NOTICE = "2 pledges accepted."
-EDITED_NOTICE = "Family 03 accepted (edited)."
+ACCEPTED_NOTICE = "2 pledges accepted. Now at To enter by hand."
+EDITED_NOTICE = "Family 03 accepted (edited). Now at To enter by hand."
 STAFF = frozenset({"staff"})
 # The page after an Edit of Family 03 that kept its amount and frequency and
 # changed only its share methods (#2177), at To review and Every stage; and

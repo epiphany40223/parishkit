@@ -6623,7 +6623,7 @@ private value (a name search) never reaches the address, as on the
 [POST reports](#admin-tables), so a reload clears only it (R38). The
 answer to the reader's own last decision
 (a review worklist's notice) sits under the filters, just above the table,
-on one reserved line (two on a phone, where it can wrap) that is kept
+on one reserved line (three on a phone, where it can wrap) that is kept
 while empty, so a notice appearing never
 moves the table (no layout shift); a notice longer than its lines (a long
 item name, or a computer's wider fonts) is cut short with an ellipsis, as

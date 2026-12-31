@@ -72,7 +72,7 @@ def test_staff_see_and_take_every_review_decision(response_service, google, sett
         browser, ROUTE, decide(rows["first_name"], "accept", note=" Checked ")
     )
     assert response.status_code == 200
-    assert b"accepted." in body and b"Checked" in body
+    assert b"accepted. Now at Ready to update." in body and b"Checked" in body
     assert state(rows["first_name"])[:2] == ("approved", "pending")
     assert ProposalReview.objects.get().note == "Checked"
     # The same form again (another tab, drawn before) is now stale.
@@ -82,11 +82,12 @@ def test_staff_see_and_take_every_review_decision(response_service, google, sett
     assert ProposalReview.objects.count() == 1
 
 
-def test_entered_by_hand_and_bulk_accept_over_http(response_service, google):
+def test_entered_by_hand_and_bulk_accept_over_http(response_service, google, settings):
     """Entered by hand on a To review By hand row is not offered, so the
     page refuses it (#1890: no one-step mark); a bulk Accept covers every
     row, each at the version its row showed, and Entered by hand then marks
     an accepted By hand one."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, _, _, rows = prepared(response_service)
     browser = staff_browser(google)
     response, _ = search(
@@ -105,7 +106,10 @@ def test_entered_by_hand_and_bulk_accept_over_http(response_service, google):
         "item": [f"{row.pk}:{row.version}" for row in chosen],
     }
     response, body = search(browser, ROUTE, form)
-    assert response.status_code == 200 and b"4 changes accepted." in body
+    assert response.status_code == 200
+    # The site sends one name change to ParishSoft; Staff type the rest (#4460).
+    where = b"4 changes accepted. Now at Ready to update or To enter by hand."
+    assert where in body
     assert {state(row)[0] for row in chosen} == {"approved"}
     response, body = search(
         browser, ROUTE, decide(fresh(rows["email_opt_out"]), "entered_by_hand")
@@ -152,7 +156,10 @@ def test_an_edit_is_checked_and_refused_at_its_field(response_service, google):
     assert refusal["refusal"]["message"] == "Enter a five-digit ZIP code or ZIP+4."
     assert ProposalReview.objects.count() == 0
     response, body = search(browser, ROUTE, decide(home, "edit") | parts)
-    assert response.status_code == 200 and b"accepted (edited)." in body
+    assert (
+        response.status_code == 200
+        and b"accepted (edited). Now at To enter by hand." in body
+    )
     assert fresh(home).admin_value["line1"] == "10 Way"
 
 

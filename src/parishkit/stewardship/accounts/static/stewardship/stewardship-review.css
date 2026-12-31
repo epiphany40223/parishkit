@@ -336,12 +336,12 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .worklist-filters > [data-complete-hint] { position: absolute; inset-inline: 0; top: calc(100% + var(--s2)); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .worklist-filters:has(+ .worklist-notice > p) > [data-complete-hint] { visibility: hidden; }
 /* The notice line: the answer to the reader's own last decision, one line
-   kept while empty (two on a phone), a longer one cut with an ellipsis; the
+   kept while empty (three on a phone), a longer one cut with an ellipsis; the
    element keeps the whole text for screen readers. */
 .action-status.worklist-notice { min-height: 1lh; margin: 0 0 var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 40rem) {
   .worklist-filters > [data-complete-hint] { white-space: normal; }
-  .action-status.worklist-notice { min-height: 2lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+  .action-status.worklist-notice { min-height: 3lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; white-space: normal; }
 }
 
 /* The table region: the navigator, the selection bar and the table sit

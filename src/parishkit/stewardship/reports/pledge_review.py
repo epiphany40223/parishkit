@@ -69,6 +69,7 @@ from parishkit.stewardship.web.review_worklist import (
     TYPED_TWICE,
     WORDS,
     StaleDecision,
+    accepted_words,
     back_words,
 )
 
@@ -875,7 +876,9 @@ class PledgeDecisions:
         decision behind it, so the pledge is to be entered still (#4447).
         """
         done = EDIT_MATCHED if matched else WORDS[decision.action].done
-        if decision.action is Action.BACK_TO_REVIEW:
+        if decision.action in (Action.ACCEPT, Action.EDIT):
+            done = accepted_words(done, {Stage.TO_ENTER_BY_HAND})
+        elif decision.action is Action.BACK_TO_REVIEW:
             done = back_words(
                 Stage.TO_ENTER_BY_HAND if kept else Stage.TO_REVIEW
                 for kept in PledgeReview.objects.filter(

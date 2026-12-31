@@ -103,6 +103,7 @@ from parishkit.stewardship.web.review_worklist import (
     Column,
     Remark,
     StaleDecision,
+    accepted_words,
     back_words,
     build,
     clamp_name,
@@ -807,15 +808,22 @@ def _gone_back(recorded):
             stages.add(Stage.TO_REVIEW)
         else:
             stages.add(Stage.TO_ENTER_BY_HAND)
+    changes = ProposedChange.objects.filter(pk__in=undone)
+    accepted = [change for change in changes if change.decision == "approved"]
+    if len(accepted) < len(changes):
+        stages.add(Stage.TO_REVIEW)
+    return stages | _accepted_at(accepted)
+
+
+def _accepted_at(proposals):
+    """The stages where accepted changes wait: a person's work or the update's."""
     updates = updates_on()
-    for proposal in ProposedChange.objects.filter(pk__in=undone):
-        if proposal.decision != "approved":
-            stages.add(Stage.TO_REVIEW)
-        elif by_hand(proposal, updates_on=updates):
-            stages.add(Stage.TO_ENTER_BY_HAND)
-        else:
-            stages.add(Stage.READY_TO_UPDATE)
-    return stages
+    return {
+        Stage.TO_ENTER_BY_HAND
+        if by_hand(proposal, updates_on=updates)
+        else Stage.READY_TO_UPDATE
+        for proposal in proposals
+    }
 
 
 def _made_again(resolution):
@@ -1223,7 +1231,11 @@ class CensusDecisions:
             emit_failure(error, event=Event.TASK_FAILED)
             raise
         words = WORDS[decision.action].done
-        if decision.action is Action.BACK_TO_REVIEW:
+        if decision.action is Action.EDIT and not recorded[0].admin_value_set:
+            words = EDIT_MATCHED
+        if decision.action in (Action.ACCEPT, Action.EDIT):
+            words = accepted_words(words, _accepted_at(proposals.values()))
+        elif decision.action is Action.BACK_TO_REVIEW:
             words = back_words(_gone_back(recorded)).done
         if len(recorded) > 1:
             return f"{len(recorded):,} changes {words}"
@@ -1246,6 +1258,4 @@ class CensusDecisions:
             # Entered incorrectly's mark made again (#1737), worded as its
             # icon was, also when the answer is a replay.
             words = INCORRECT_WORDS[decision.action].done
-        if decision.action is Action.EDIT and not recorded[0].admin_value_set:
-            return f"{notice_name(proposal)} {EDIT_MATCHED}"
         return f"{notice_name(proposal)} {words}"

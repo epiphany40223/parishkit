@@ -67,7 +67,8 @@ first, nothing is recorded.
 ## Undo {#undo}
 
 After a decision, the row leaves the Stage you were on, unless that is Every
-stage. So find it first:
+stage. After Accept or Edit, the line above the list says where it is now. So
+find it first:
 
 1. On the list, such as [Pledges](page:pledges_to_enter), set **Stage** to where
    the row went, and choose **Apply filters**.

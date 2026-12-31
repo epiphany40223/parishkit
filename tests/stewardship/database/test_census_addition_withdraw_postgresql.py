@@ -73,7 +73,7 @@ def test_accept_withdraws_the_open_addition_of_its_field(response_service):
     assert shown[f"add-{addition.pk}"]["overlap"] is True
     items = {str(asked.pk): asked.version}
     notice = worklist(harness, staff, campaign, "accept", items)
-    assert notice.endswith("accepted.")
+    assert notice.endswith("accepted. Now at To enter by hand.")
     (step,) = steps(addition)
     assert (step.action, step.note, step.actor_id) == (
         "withdrawn",
@@ -107,7 +107,7 @@ def test_a_bulk_accept_withdraws_the_addition_all_or_none(response_service):
     first = fresh(rows["first_name"])
     items = {str(asked.pk): asked.version, str(first.pk): first.version}
     assert worklist(harness, staff, campaign, "accept", items) == (
-        "2 changes accepted."
+        "2 changes accepted. Now at To enter by hand."
     )
     assert actions(addition) == [("withdrawn", WITHDRAWN_BY_ACCEPT)]
 

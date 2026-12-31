@@ -51,26 +51,33 @@ ADDRESS = {
 }
 # The answers the tests receive after a decision, and their notices.
 ACCEPTED = "/census-changes-accepted"
-ACCEPTED_NOTICE = "Mobile phone for Member DUID 100 in Family DUID 1000 accepted."
+ACCEPTED_NOTICE = (
+    "Mobile phone for Member DUID 100 in Family DUID 1000 accepted. "
+    "Now at Ready to update."
+)
 # Row 1 (By hand) accepted, then marked Entered by hand: Entered by hand
 # follows an Accept (#1890, decision 2 reversed).
 ACCEPTED_BY_HAND = "/census-changes-accepted-by-hand"
 ACCEPTED_BY_HAND_NOTICE = (
-    "Mobile phone for Member DUID 101 in Family DUID 1001 accepted."
+    "Mobile phone for Member DUID 101 in Family DUID 1001 accepted. "
+    "Now at To enter by hand."
 )
 ENTERED = "/census-changes-entered"
 ENTERED_NOTICE = (
     "Mobile phone for Member DUID 101 in Family DUID 1001 marked entered by hand."
 )
 BULKED = "/census-changes-bulked"
-BULK_NOTICE = "2 changes accepted."
+BULK_NOTICE = "2 changes accepted. Now at Ready to update or To enter by hand."
 STALE = "/census-changes-stale"
 STALE_NOTICE = (
     "Mobile phone for Member DUID 100 in Family DUID 1000: not recorded, "
     "changed by someone else."
 )
 EDITED = "/census-changes-edited"
-EDITED_NOTICE = "Home address for the Family in Family DUID 1002 accepted (edited)."
+EDITED_NOTICE = (
+    "Home address for the Family in Family DUID 1002 accepted (edited). "
+    "Now at Ready to update."
+)
 # Add (#1710): the page after an Add, with the added row (id "add-a1").
 ADDED = "/census-changes-added"
 ADDED_NOTICE = "Nickname for Member DUID 103 in Family DUID 1003 added."
@@ -107,7 +114,8 @@ UNDONE_NOTICE = (
 # The page after an Edit of row 0's mobile phone (R38 finding 4).
 EDITED_PHONE = "/census-changes-edited-phone"
 EDITED_PHONE_NOTICE = (
-    "Mobile phone for Member DUID 100 in Family DUID 1000 accepted (edited)."
+    "Mobile phone for Member DUID 100 in Family DUID 1000 accepted (edited). "
+    "Now at Ready to update."
 )
 # Row 0's Edit undone, which leaves its Reviewer's value (#4374).
 EDIT_UNDONE = "/census-changes-edit-undone"

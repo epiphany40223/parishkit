@@ -96,7 +96,7 @@ def test_an_edit_records_the_reviewers_share_methods_beside_the_familys(
         submission,
         **{f"value_share_{OTHER}": "on", f"value_share_text_{OTHER}": " Stock "},
     )
-    assert notice == "The pledge accepted (edited)."
+    assert notice == "The pledge accepted (edited). Now at To enter by hand."
     row = PledgeReview.objects.get()
     assert (row.decision, row.reviewed_shares) == ("accepted_edited", {OTHER: "Stock"})
     assert row.answer["shares"] == {CHECK: ""}
@@ -136,7 +136,9 @@ def test_the_familys_own_share_methods_are_recorded_as_none(response_service):
     )
     decide(harness, actor, "back_to_review", [submission])
     notice = edit(harness, actor, submission, **{f"value_share_{CHECK}": "on"})
-    assert notice.endswith("accepted: the value matched the Family's answer.")
+    assert notice.endswith(
+        "accepted: the value matched the Family's answer. Now at To enter by hand."
+    )
     decide(harness, actor, "back_to_review", [submission])
     edit(harness, actor, submission, amount="0", frequency="")
     latest = PledgeReview.objects.order_by("-sequence").first()
