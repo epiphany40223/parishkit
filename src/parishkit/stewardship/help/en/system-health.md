@@ -525,6 +525,9 @@ once a day. A few come only once, such as “Campaign preparation cleanup failed
 so no new message doesn't mean that the problem is over. For most problems a
 last message says RESOLVED when it is.
 
+If email was stopped meanwhile, you normally get only the newest email about
+each problem. That may be RESOLVED alone, which also says when the problem began.
+
 A few alerts end without a message, after six hours without a new failure:
 
 - “Background task failed”

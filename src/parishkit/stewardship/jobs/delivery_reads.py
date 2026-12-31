@@ -1487,9 +1487,10 @@ def read_detail(message_id, parameters, actor=None):
     ``OutboxMessage.DoesNotExist`` for an unknown message. The delivery's
     ``shown_state`` is the state it reads as (``STUCK`` for one that nothing
     will send without a person, #3734), and ``wait`` what a still-waiting
-    email waits for (``email_wait``). ``cancel_reason`` is why a report email was
-    cancelled (#4144), and ``off_list`` whether an invitation that failed is off Sent
-    mail's Needs attention, such as because of a newer one (#4456).
+    email waits for (``email_wait``). ``cancel_reason`` is why a report email or
+    an alert was cancelled (``_cancel_reason``), and ``off_list`` whether an
+    invitation that failed is off Sent mail's Needs attention, such as because of
+    a newer one (#4456).
 
     ``actor`` is the admitted Administrator, for whom ``report_waiting``
     (the report sends waiting on this email, #1872) is read; without one it
@@ -1690,19 +1691,27 @@ def read_detail(message_id, parameters, actor=None):
 
 
 def _cancel_reason(message):
-    """Why this report email was cancelled (#4144), or None for any other: mail
-    dispatch's ``recipient_revoked``, say, or the ``schedule_replaced`` or
-    ``schedule_removed`` of a change to the report itself."""
+    """Why this report email or alert was cancelled, or None for any other.
+
+    For a report email (#4144) mail dispatch's ``recipient_revoked``, say, or the
+    ``schedule_replaced`` or ``schedule_removed`` of a change to the report itself;
+    for an alert only ``later_alert`` (#4434), since the page's other reasons speak
+    of a report."""
     from .outbox_models import OutboxEvent
 
-    if message["purpose"] != "admin_report" or message["state"] != "cancelled":
+    if message["state"] != "cancelled" or message["purpose"] not in (
+        "admin_report",
+        "operational",
+    ):
         return None
-    return (
+    reason = (
         OutboxEvent.objects.filter(message_id=message["id"], action="cancel_unsent")
         .order_by("-version")
         .values_list("reason", flat=True)
         .first()
     )
+    alert = message["purpose"] == "operational"
+    return None if alert and reason != "later_alert" else reason
 
 
 def notice_admitted():

@@ -953,6 +953,9 @@ FROZEN = {
     "0306_clock_and_alert.sql": (
         "67062f79779f12e245ea3714a6051525d7785e744915587fcbf5f1a42f3632ee"
     ),
+    "0307_newest_alert.sql": (
+        "cb2a03449c421e387ab0e7dc29164e39a02a7f56711d58b4edb2d247c5a4e0ca"
+    ),
 }
 
 

@@ -12315,6 +12315,10 @@ takes focus after an answer is applied in place. Which panel shows follows from 
     [An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)):
     "This email was cancelled before it was sent: a later reminder had reached
     the Family, or may have. Nothing is left to do."
+  - **An alert that a later one replaced** (`later_alert`,
+    [Alerts that waited for mail](../background-processing/spec.md#critical-errors-and-notification)):
+    "This alert was cancelled before it was sent, because a later alert about the
+    same problem was sent to this person instead. Nothing is left to do."
 
 Reporting a bounce redraws only its own panel, so a delivered email's
 outcome panel names the newly set-aside address the next time the page is

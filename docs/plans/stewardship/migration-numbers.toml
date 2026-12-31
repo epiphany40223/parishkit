@@ -566,3 +566,9 @@ number = 306
 issue = 4453
 branch = "pr/clock-and-alert"
 status = "reserved"
+
+[[reservation]]
+number = 307
+issue = 4434
+branch = "pr/newest-alert"
+status = "reserved"

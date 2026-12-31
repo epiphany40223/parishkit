@@ -1,6 +1,14 @@
-"""The operational alert owner: current Administrators, rechecked at send."""
+"""The operational alert owner: current Administrators, rechecked at send.
 
+Of several alerts of one incident that wait, such as after a mail outage, each
+person gets the newest (background-processing specification, "Alerts that waited
+for mail").
+"""
+
+from datetime import timedelta
 from uuid import UUID
+
+from django.db.models import Count, F, OuterRef, Q, Subquery
 
 from parishkit.stewardship.accounts.configuration_models import (
     AppliedIntegration,
@@ -12,6 +20,7 @@ from parishkit.stewardship.campaigns.domain import SystemMode
 
 from .alert_owner import AlertOwner
 from .family_mail_dispatch import FamilyDeliveryHeld
+from .models import TaskRun
 from .operational_models import (
     OperationalCohort,
     OperationalNotice,
@@ -19,6 +28,7 @@ from .operational_models import (
     unowned_notices,
 )
 from .operational_routing import current_mail, notice_alert
+from .ownership import database_now
 
 TASK_TYPE = "operational_prepare"
 NAMESPACE = UUID("fed3b97f-3692-4672-a7d1-f559a0fa71b1")
@@ -101,6 +111,81 @@ def _recipient_current(message):
     ).exists()
 
 
+# How soon a later alert must be due for an older one to wait for it: longer than
+# the usual wait between two tries (``retry_delay``, 10 minutes at most), shorter
+# than the wait at a sending limit (15 minutes or more), and nothing against a
+# clock that was set back.
+LATER_WITHIN = timedelta(minutes=12)
+
+
+def _later_alerts(message):
+    """The emails of later notices of this one's incident to the same address.
+
+    The incident's version says which notice is later, never a time, which may
+    lie ahead of a clock that was set back.
+    """
+    address, incident, version = OperationalRecipient.objects.values_list(
+        "address",
+        "cohort__notice__incident_id",
+        "cohort__notice__incident_version",
+    ).get(outbox_id=message.pk)
+    return OperationalRecipient.objects.filter(
+        address=address,
+        cohort__notice__incident_id=incident,
+        cohort__notice__incident_version__gt=version,
+    )
+
+
+def _overtaken(message):
+    """Whether a later notice of the same incident reached this person (#4434).
+
+    Only a delivered one counts, so no alert is lost: one that failed, was
+    cancelled, or is not sure to have arrived replaces nothing.
+    """
+    return _later_alerts(message).filter(outbox__state="delivered").exists()
+
+
+def _gives_way(message):
+    """Whether a later notice of the same incident is about to go out instead.
+
+    After a mail outage the newest goes first, and the older ones are then
+    cancelled (``_overtaken``) or, if it could not be sent, go after all. A later
+    one holds nothing back when nothing sends it any more (its Task ended), when
+    it is not due soon, or while its own notice is still being prepared. Nor does
+    any once one arrived: this email is then taken only to be cancelled, at once.
+    """
+    if _overtaken(message):
+        return False
+    newest = TaskRun.objects.filter(root_id=OuterRef("outbox__task_id")).order_by(
+        "-retry_sequence"
+    )
+    prepared = (
+        OperationalRecipient.objects.filter(cohort_id=OuterRef("cohort_id"))
+        .order_by()
+        .values("cohort_id")
+        .annotate(count=Count("pk"))
+        .values("count")
+    )
+    return (
+        _later_alerts(message)
+        .filter(outbox__state__in=("pending", "retry_wait", "submitting"))
+        .annotate(
+            task_state=Subquery(newest.values("state")[:1]),
+            task_due=Subquery(newest.values("not_before")[:1]),
+            prepared=Subquery(prepared),
+        )
+        .filter(
+            Q(prepared=F("cohort__recipient_count")),
+            Q(task_state__in=("running", "abandoned"))
+            | Q(
+                task_state__in=("queued", "retry_wait"),
+                task_due__lte=database_now() + LATER_WITHIN,
+            ),
+        )
+        .exists()
+    )
+
+
 OPERATIONAL = AlertOwner(
     purpose="operational",
     label="Operational",
@@ -126,4 +211,6 @@ OPERATIONAL = AlertOwner(
     ),
     recipient_current=_recipient_current,
     submit=_submit,
+    gives_way=_gives_way,
+    overtaken=_overtaken,
 )

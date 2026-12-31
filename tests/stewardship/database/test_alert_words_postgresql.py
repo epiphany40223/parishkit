@@ -28,6 +28,10 @@ from parishkit.stewardship.jobs.operational_content import (
     IncidentLevel,
     render_alert,
 )
+from parishkit.stewardship.jobs.operational_dispatch import (
+    cancel_reason,
+    cancel_unsent,
+)
 from parishkit.stewardship.jobs.operational_models import (
     OperationalNotice,
     OperationalRecipient,
@@ -128,14 +132,24 @@ def queue(store):
 
 
 def send(store):
-    """Make and send every email that waits; what went out, by kind and phase."""
+    """Make and send every email that waits; what went out, by kind and phase.
+
+    The newest of each incident goes first and replaces the others (#4434)."""
     queue(store)
-    waiting = OperationalRecipient.objects.filter(outbox__state="pending")
+    waiting = OperationalRecipient.objects.filter(outbox__state="pending").order_by(
+        "-cohort__notice__incident_version"
+    )
     sent = {}
     for recipient in waiting.select_related("outbox", "cohort__notice__incident"):
         outbox, notice = recipient.outbox, recipient.cohort.notice
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
             execution = claim(outbox, store)
+            with work_transaction():
+                replaced = cancel_reason(outbox) == "later_alert"
+                if replaced:
+                    cancel_unsent(outbox, execution.claim, reason="later_alert")
+            if replaced:
+                continue
             begin(outbox, execution, store)
             finish_submission(
                 outbox.pk, execution.claim, FamilyDeliveryResult(Status.ACCEPTED, 1)

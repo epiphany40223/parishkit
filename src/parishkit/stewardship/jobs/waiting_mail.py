@@ -25,6 +25,11 @@ to turn: forty older leader emails don't hold up a receipt. One that is refused
 (its sender is paused, say) is left alone for ``REFUSED_SECONDS``, so it can't
 keep the others from their turn.
 
+**No alert waits behind older ones about the same problem.** Those give way to it
+(``operational_owner``, #4434) and are refused until it has gone. So of the alerts,
+those with no later one still to go come first, the oldest of them ahead. The newest of
+each incident is among them, so the repeats of one don't hold up another either.
+
 **An email whose process died** after the claim is due too, once its lease has
 ended (#4121). A turn recovers it by the rules of its own hint
 (``dispatch.recover_hint``): one never handed over goes out in a later turn,
@@ -55,10 +60,26 @@ UNPAID_SECONDS = 120
 # now (``family_address_retry``) belongs to the invitation or reminder itself
 # and waits with it. The setup wizard's test (``setup_mail_test``) may wait two
 # minutes for its key, and no campaign can be sending before the setup is done.
+#
+# The CASE says whether an alert has a later one still to go, of its incident and to
+# the same address (as ``operational_owner._later_alerts``); other emails have none.
 WAITING_SQL = f"""
 SELECT t.id, coalesce(m.purpose, t.task_type) AS kind,
   row_number() OVER (
-    PARTITION BY coalesce(m.purpose, t.task_type) ORDER BY t.not_before, t.id
+    PARTITION BY coalesce(m.purpose, t.task_type) ORDER BY
+      CASE WHEN m.purpose = 'operational' THEN EXISTS (
+        SELECT 1 FROM stewardship_ops_recipient own
+        JOIN stewardship_ops_cohort c ON c.id = own.cohort_id
+        JOIN stewardship_ops_notice n ON n.id = c.notice_id
+        JOIN stewardship_ops_notice later ON later.incident_id = n.incident_id
+          AND later.incident_version > n.incident_version
+        JOIN stewardship_ops_cohort lc ON lc.notice_id = later.id
+        JOIN stewardship_ops_recipient other ON other.cohort_id = lc.id
+          AND other.address = own.address
+        JOIN stewardship_outbox_message newer ON newer.id = other.outbox_id
+        WHERE own.outbox_id = m.id
+          AND newer.state IN ('pending', 'retry_wait', 'submitting')
+      ) ELSE false END, t.not_before, t.id
   ) AS place
 FROM stewardship_task_run t
 LEFT JOIN stewardship_outbox_message m
@@ -78,8 +99,8 @@ def waiting(drained, left=()):
     """Due emails other than the ``drained`` purposes and the ids ``left``.
 
     Returns ``(run_id, kind, place)`` for each, ``place`` counting within its
-    kind, the oldest first. Read without a lock, like a drain's own
-    candidates: it only chooses what to try, and the claim decides.
+    kind, the oldest first (but see the alerts above). Read without a lock, like a
+    drain's own candidates: it only chooses what to try, and the claim decides.
     """
     with connection.cursor() as cursor:
         cursor.execute(WAITING_SQL, [list(drained), list(left), TURN_EMAILS])

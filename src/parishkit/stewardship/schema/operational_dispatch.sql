@@ -67,7 +67,7 @@ BEGIN
         RETURN NOT EXISTS(SELECT 1 FROM stewardship_ops_recipient recipient
           CROSS JOIN stewardship_system_configuration runtime
           JOIN stewardship_address_rule a ON a.configuration_id=runtime.active_configuration_id
-            AND a.roles @> '["administrator"]'::jsonb
+            AND a.roles OPERATOR(pg_catalog.@>) '["administrator"]'::jsonb
           WHERE recipient.outbox_id=message.id AND a.email=recipient.address);
       END IF;
       IF proposed->>'action'='cancel_unsent' AND proposed->>'reason'='preparation_failed' THEN
@@ -78,6 +78,20 @@ BEGIN
             AND (SELECT count(*) FROM stewardship_ops_recipient WHERE cohort_id=c.id)<c.recipient_count
             AND (SELECT state FROM stewardship_task_run WHERE root_id=original.root_id
               ORDER BY retry_sequence DESC LIMIT 1) IN ('failed','cancelled'));
+      END IF;
+      -- A later notice of the same incident reached this person (#4434). The
+      -- incident's version orders its notices, whatever the clock said.
+      IF proposed->>'action'='cancel_unsent' AND proposed->>'reason'='later_alert' THEN
+        RETURN EXISTS(SELECT 1 FROM stewardship_ops_recipient recipient
+          JOIN stewardship_ops_cohort c ON c.id=recipient.cohort_id
+          JOIN stewardship_ops_notice n ON n.id=c.notice_id
+          JOIN stewardship_ops_notice later ON later.incident_id=n.incident_id
+            AND later.incident_version>n.incident_version
+          JOIN stewardship_ops_cohort later_cohort ON later_cohort.notice_id=later.id
+          JOIN stewardship_ops_recipient other ON other.cohort_id=later_cohort.id
+            AND other.address=recipient.address
+          JOIN stewardship_outbox_message sent ON sent.id=other.outbox_id
+          WHERE recipient.outbox_id=message.id AND sent.state='delivered');
       END IF;
       RETURN false;
     END IF;

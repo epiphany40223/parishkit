@@ -500,11 +500,12 @@ def test_a_report_to_a_removed_recipient_waits_and_promises_no_next_try():
         ("recipient_revoked", "because this person is no longer a recipient"),
         ("schedule_replaced", "because the report was changed or deleted. If this"),
         ("schedule_removed", "because the report was changed or deleted. If this"),
+        ("later_alert", "because a later alert about the same problem was sent"),
         ("scope_replaced", "was cancelled before it was sent, so nothing is left"),
     ],
 )
-def test_a_cancelled_report_email_says_why(reason, words):
-    """An unnamed reason keeps the general sentence (#4144)."""
+def test_a_cancelled_report_email_or_alert_says_why(reason, words):
+    """An unnamed reason keeps the general sentence (#4144, #4434)."""
     pages = {name: context for name, _, context in components(NOW)}
     context = pages["/delivery-cancelled-leaving"] | dict(cancel_reason=reason)
     assert words in panel(render_to_string("stewardship/delivery.html", context))

@@ -447,8 +447,14 @@ def test_only_the_failed_runs_own_notice_counts(report, command):
         (None, 4),
         # One delivered before this run, or only to say that all is well
         # again, told nobody of it.
-        ("created_at=created_at-interval '1 hour'", 0),
-        ("phase='resolved'", 0),
+        ("ops_notice SET created_at=created_at-interval '1 hour'", 0),
+        ("ops_notice SET phase='resolved'", 0),
+        # Nor did one that RESOLVED alone replaced (#4434).
+        (
+            "outbox_message SET state='cancelled',reason='later_alert',"
+            "finished_at=clock_timestamp()",
+            0,
+        ),
     ],
 )
 def test_a_run_not_told_gets_the_portals_alert(
@@ -484,10 +490,10 @@ def test_a_run_not_told_gets_the_portals_alert(
             handlers={"outbox_delivery": handler},
         )
     if change is not None:
-        # The notice is immutable: its guards are off for this one statement.
+        # Both are guarded: the guards are off for this one statement.
         with transaction.atomic():
             sql("SET LOCAL session_replication_role = replica")
-            sql(f"UPDATE stewardship_ops_notice SET {change}")
+            sql(f"UPDATE stewardship_{change}")
             sql("SET LOCAL session_replication_role = origin")
     sent, providers.mail = len(providers.mails), ACCEPTED
     with dispatch():
