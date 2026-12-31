@@ -11,8 +11,9 @@
 
   The region is the Mail queue panel's data-live-hover-hold="mail-queue"
   holder (live-status-v1.js), so no layout shift (UI-R-011) moves its
-  controls under the pointer: while the pointer is over it, or while a
-  preview is open (data-live-hold-open), the panel's polls are not swapped
+  controls under the pointer: while the pointer is over it and has
+  something to press there (#4450), or while a preview is open
+  (data-live-hold-open), the panel's polls are not swapped
   in, since a change of the panel's height (the "not prepared yet" note
   going, a Held count coming, the send finishing) would move this region;
   the button's polled copy (data-live-mirror-hold) is not swapped in or out

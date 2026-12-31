@@ -10893,6 +10893,13 @@ pointer leaves and no preview is open, or when Cancel closes the preview.
 Confirming redraws the panel at once, with its Stopped line and count; by
 then the outcome, which has focus, has replaced both of the preview's
 buttons, so no control is left under the pointer to move.
+So a pointer over the region holds the polls only while the region has an
+available button, or the pointer is over a link or another control in it
+([#4450](https://github.com/epiphany40223/parishkit/issues/4450)): a mouse left
+where it confirmed would otherwise keep the panel from showing the new send until
+it moved. When Stop this send then comes under a mouse at rest, the panel goes on
+too, and waits once the mouse moves over the region or its wheel is turned. No
+check's update is put in under a mouse button that is held down.
 
 **Recorded.** A stop records one `family_send_stopped` audit event naming the
 Administrator, the stop record (which keeps the schedule definition and
