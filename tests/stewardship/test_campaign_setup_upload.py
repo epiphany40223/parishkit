@@ -278,6 +278,21 @@ def test_what_was_found_is_shown_as_words():
     assert "<b>" not in html
 
 
+def test_only_the_form_that_the_file_filled_in_refuses_old_fields():
+    """A browser's Back would put the fresh form's over them (#4465). A fresh form
+    keeps what was typed."""
+    template = "stewardship/campaign-create.html"
+
+    def tag(context):
+        """The campaign form's own tag."""
+        html = render_to_string(template, context)
+        return re.search(r'<form id="settings-form"[^>]*>', html)[0]
+
+    assert 'autocomplete="off"' in tag(started_from(clean(), SAME))
+    fresh = {"form": _form(), "page_url": "/x", "upload": panel()}
+    assert "autocomplete" not in tag(fresh)
+
+
 # Where the page names each setting of the file: its label among the settings, or
 # among what comes along.
 NAMED = {

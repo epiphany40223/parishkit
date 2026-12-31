@@ -448,7 +448,11 @@ checks are those of any new campaign.
   Families may still be in it.
 
 A link that leaves the form asks first once something in it was changed, since the file
-fills it in anew.
+fills it in anew. For the same reason a browser may not restore this form's fields on
+Back (`autocomplete="off"`): it would put those of the fresh form that had the same
+address, mostly empty, over what the file filled in
+([#4465](https://github.com/epiphany40223/parishkit/issues/4465)). A fresh form gets
+its typing back as before.
 
 **What comes along unasked** is what the check page lists: the texts, the share options
 with new IDs, the order of the pages, the parish's own pages and questions, the boxes
