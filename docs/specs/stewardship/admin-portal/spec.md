@@ -10828,10 +10828,14 @@ will not go out:
 - **Cancelled now**: emails of the send that are planned or prepared and
   that no worker is using. These are the emails the stop cancels when it is
   confirmed.
-- **Families not reached yet**: Families planning still owes the send, as
-  the panel counts them. They get nothing from it. While the Family list is
-  being refreshed this count cannot be known, and the preview says **not
-  known yet**, never 0.
+- **Families with no email planned yet**: Families planning still owes the
+  send, as the panel counts them. A Family whose email is planned but not
+  prepared is under "Cancelled now" (or "Being prepared"), not here. The
+  words name only what the number counts: "not reached: 0" under "Cancelled
+  now: 17 emails" read as if no Family misses out
+  ([#4450](https://github.com/epiphany40223/parishkit/issues/4450)). While the
+  Family list is being refreshed this count cannot be known, and the preview
+  says **not known yet**, never 0.
 - **Being handed to the mail service now** (shown when non-zero): emails a
   worker is sending at this moment. Each one either goes out, with its
   outcome recorded, or is stopped before it is sent.

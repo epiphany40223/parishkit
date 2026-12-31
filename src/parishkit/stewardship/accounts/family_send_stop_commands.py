@@ -59,8 +59,8 @@ REMINDERS_WAIT = _(
     "Reminders whose time passes before the invitation reaches them are "
     "skipped for those Families."
 )
-# How a count that cannot be known yet reads (Families not reached yet,
-# while the Family population is being refreshed).
+# How a count that cannot be known yet reads (Families with no email planned
+# yet, while the Family population is being refreshed).
 NOT_KNOWN = _("not known yet")
 # Why a stop is refused, in plain words; each is a stale_version refusal.
 NOTHING_TO_STOP = _("There is no Family email send to stop right now.")
@@ -252,7 +252,7 @@ def binding(token):
     if (
         type(impact) is not dict
         or set(impact) != set(IMPACT_KEYS)
-        # Only the Families not reached yet may be unknown (None).
+        # Only the Families with no email planned yet may be unknown (None).
         or any(
             (type(item) is not int or item < 0)
             and not (key == "unreached" and item is None)

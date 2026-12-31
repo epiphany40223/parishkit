@@ -446,6 +446,9 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
             exact=False,
         )
     )
+    # Each number says what it counts: 0 here is not "no Family misses out".
+    unplanned = "Families with no email planned yet: 0."
+    visible(preview.get_by_text(unplanned, exact=True))
     # The emails still tried at a second address are counted too (#4139).
     visible(preview.locator('[data-stop-count="retrying"]'))
     focused_heading()
