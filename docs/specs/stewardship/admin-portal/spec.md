@@ -10260,6 +10260,18 @@ that invitations and reminders still held when it closes are never sent
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 
+A preview of a pause, a resume or a held-message resolution opens at its
+heading, which takes focus, with its Confirm button in view
+([UI-R-010](../../ui-conventions/spec.md#controls-and-saving),
+[#4450](https://github.com/epiphany40223/parishkit/issues/4450)): otherwise the
+page looks unchanged, and somebody stopping a wrong text could take mail for
+paused while it still goes out. A pause preview's heading is described by its
+caution, so a screen reader also says that email may keep going out until the
+pause is confirmed. In a preview taller than the window the button stays at the
+window's foot. A refused preview or confirmation opens at its
+reason in the same way. These forms post and load the page again, and the
+browser itself goes to the address's fragment, so this needs no script.
+
 An edit of the form after a preview of a pause, a resume or a held-message
 resolution [withdraws that preview](../ui-conventions/spec.md#in-place-controls)
 and its Confirm button, and the preview says to preview again

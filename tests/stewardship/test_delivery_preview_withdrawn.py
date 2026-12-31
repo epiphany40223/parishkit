@@ -84,6 +84,10 @@ def test_each_preview_names_the_form_it_is_of(action, button, selection):
     assert preview[0].endswith('<p data-review-note role="status"></p></section>')
     # Without a preview there is nothing to withdraw.
     assert "data-review-of" not in draw(action)
+    # The browser goes to the preview's heading after either post (#4450).
+    assert html.count('action="#mail-result"') == 2
+    assert html.count('id="mail-result" tabindex="-1"') == 1
+    assert 'id="mail-result"' not in draw(action)
 
 
 @pytest.mark.parametrize("decision,chosen", [("release", []), ("cancel", ["cancel"])])

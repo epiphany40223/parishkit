@@ -27,6 +27,10 @@
   - takes_focus (optional): the region's refusal takes focus when it is
     swapped in (ui-v1.js, data-in-place-refusal-focus, #3119). Focus reads
     it, so it has no role: a live region would say it a second time.
+  - notice_id (optional), with takes_focus: the notice's id, for a page that
+    loads again: the fragment of the form's address names it, so the browser
+    scrolls to the notice and focuses it, also without scripts
+    (delivery-control.html, #4450).
 
   A page region's refusal (#3186: System health's, Mail queue's, the
   restore review's, redrawn in place) is drawn here too, with the status
@@ -35,4 +39,4 @@
 
   The notice carries the role, so a script that reads an error page's
   refusal (ui-v1.js exportRefusal) still finds it and its first sentence.
-{% endcomment %}{% with level=status|refusal_level %}<div class="notice notice-{{ level.tone }}{% if notice_class %} {{ notice_class }}{% endif %}"{% if takes_focus %} tabindex="-1" data-in-place-refusal-focus{% else %} role="{{ level.role }}"{% endif %}{% if marker %} data-{{ marker }}="{{ reason }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ level.icon }}"/></svg><div class="notice-body">{% if sentences|length > 1 %}<ul>{% for item in sentences %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{% if sentences %}{{ sentences.0 }}{% elif bound %}{% include 'stewardship/export-request-bound.html' %}{% elif words_template %}{% include words_template %}{% else %}{{ message }}{% endif %}{% if refusal_outcome %} {{ refusal_outcome }}{% endif %}</p>{% endif %}{% if detail %}<p>{{ detail }}</p>{% endif %}</div></div>{% endwith %}
+{% endcomment %}{% with level=status|refusal_level %}<div class="notice notice-{{ level.tone }}{% if notice_class %} {{ notice_class }}{% endif %}"{% if takes_focus %} tabindex="-1" data-in-place-refusal-focus{% else %} role="{{ level.role }}"{% endif %}{% if notice_id %} id="{{ notice_id }}"{% endif %}{% if marker %} data-{{ marker }}="{{ reason }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ level.icon }}"/></svg><div class="notice-body">{% if sentences|length > 1 %}<ul>{% for item in sentences %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{% if sentences %}{{ sentences.0 }}{% elif bound %}{% include 'stewardship/export-request-bound.html' %}{% elif words_template %}{% include words_template %}{% else %}{{ message }}{% endif %}{% if refusal_outcome %} {{ refusal_outcome }}{% endif %}</p>{% endif %}{% if detail %}<p>{{ detail }}</p>{% endif %}</div></div>{% endwith %}

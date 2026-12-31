@@ -15,6 +15,16 @@ from parishkit.stewardship.accounts.delivery_control_views import DONE
 from parishkit.stewardship.help import rendering
 
 HELP_PAGE = "/page-help/delivery-control"
+# Why a preview or a confirmation was refused, as the view passes it (#4450).
+REFUSALS = {
+    "changed": {"outdated": "The numbers changed, so nothing was sent."},
+    "busy": {"site_busy": {"message": "Another change is applied.", "fix": "Wait."}},
+    "resume": {"resume_refused": [{"kind": "unknown", "count": 2}]},
+    "sender": {
+        "sender_check_refused": True,
+        "health": {"ready": False, "required": True, "trouble": "test_failed"},
+    },
+}
 
 
 def components(context, admin):
@@ -197,5 +207,13 @@ def components(context, admin):
                 render_to_string(
                     "stewardship/delivery-control.html", after | {"done": said}
                 ),
+            )
+        if name != "pause":
+            continue
+        # The page drawn again by a refused preview or confirmation (#4450).
+        for refused, extra in REFUSALS.items():
+            responses[f"/delivery-refused-{refused}"] = (
+                "text/html",
+                render_to_string("stewardship/delivery-control.html", after | extra),
             )
     return responses
