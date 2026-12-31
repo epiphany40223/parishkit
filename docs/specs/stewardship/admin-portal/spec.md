@@ -7932,7 +7932,8 @@ no-campaign text instead.
 start?": **Start fresh**, which is chosen, or **Start from last year's file**,
 which checks and keeps
 [last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload)
-([#527](https://github.com/epiphany40223/parishkit/issues/527)). While a file is kept,
+([#527](https://github.com/epiphany40223/parishkit/issues/527)), and asks first if
+something was typed below. While a file is kept,
 a panel naming it stands there instead, and the form below is
 [filled in from it](../campaign-setup-file/spec.md#creating-the-campaign-from-the-file),
 which also says what the review then adds.
@@ -8350,7 +8351,10 @@ live.
   summary line per earlier step under **Campaign setup** (#1404 PR 7), its
   name linking the step, so no step needs a review dialog of its own; the
   outward-facing review stays in Confirm Production. The lines come from
-  the stepper's own completion read, with no further query:
+  the stepper's own completion read. One small query more says whether the
+  campaign was created from
+  [last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload),
+  and one more finds that file:
   - Campaign settings: "changed since the campaign was created" once a
     change to the campaign's own settings was applied (a change of only
     its dates or time zone included, which Dates and mail schedules
@@ -8359,7 +8363,9 @@ live.
     otherwise "not loaded yet".
   - Share options and Campaign images: "changed" once a change on that
     page was applied, "kept the defaults" once its Continue kept it as is,
-    otherwise "not done yet".
+    otherwise "not done yet". What last year's file brought says "from last
+    year's file", and "kept from last year's file" once kept
+    ([#4465](https://github.com/epiphany40223/parishkit/issues/4465)).
   - Pages and emails: its items counted in the list's own words, such as
     "3 edited, 2 kept as is, 14 default text" (and "1 empty"), leaving out
     a word with no item.
@@ -8371,6 +8377,10 @@ live.
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
     so the line never contradicts the problems beside it, nor the step's
     own mark, which follows the same rule (#4020).
+  - Last year's file, last and only while that file has something under
+    Please check: "8 things to check", its name linking the list (#4465).
+    If the file can't be read, the failure is logged by its kind and the
+    line is left out, so the page always opens.
 
 The stepper's summary names the next step that is not done yet ("Next:
 Pages and emails"), as text, and offers **Leave campaign setup**, which opens

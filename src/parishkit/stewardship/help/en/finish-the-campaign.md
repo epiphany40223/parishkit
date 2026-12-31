@@ -132,6 +132,8 @@ Also keep what the [take-down steps](help:after-the-campaign#keep) name.
 - Families, answers, users, passwords, connections and the ParishSoft refresh
   times are never in it. A person or an address that gets a report email is
   left out too.
+- The parish's name, website, telephone number and online giving link aren't in it
+  either. The new site asks for them.
 - The row names each picture or document that is not in the file. If one is
   missing from the site, upload it again and download the file again: the row
   stays at **To do** until then. If one didn't fit, save it from
@@ -139,8 +141,9 @@ Also keep what the [take-down steps](help:after-the-campaign#keep) name.
 - Hosted files that no page or email uses are not in it. The row says how many
   there are.
 - The texts are in it as you wrote them. The row lists those to check next
-  year, because they hold an email address, a telephone number, a year or a
-  link to this site.
+  year, because they hold an email address, a telephone number, a date, a year
+  or a link to this site, with the words found. It can't find everything, such as
+  a month in another language or "2/8", so read every text once next year.
 
 The row goes back to **To do** when the setup changes after the download. If
 it says that another download is being made, try again in a moment.

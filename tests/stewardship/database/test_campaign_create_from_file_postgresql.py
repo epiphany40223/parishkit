@@ -21,8 +21,9 @@ from uuid import uuid4
 
 import pytest
 from django.core import signing
-from django.db import DatabaseError
-from django.urls import reverse
+from django.db import DatabaseError, connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import (
     admin_editing,
@@ -47,6 +48,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.models import Campaign, ScheduleDefinition
 from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.observability import FailureKind, failure_kind_of
 
 from ..campaign_setup_example import SAMPLE, clean, packed
 from ..source_samples import source
@@ -78,6 +80,7 @@ LOGO = FOUND + "logo.png"
 LIST = "/admin/campaign/schedules/"
 SUGGESTED = LIST + "suggestion/"
 CONTENT = reverse("admin:content_catalog")
+GO_LIVE = reverse("admin:go_live")
 # What a person fills in on a form that starts fresh.
 DATES = {"start_date": ["2055-10-01"], "end_date": ["2055-10-31"]}
 FAMILIES = {
@@ -250,6 +253,16 @@ def suggested(browser):
     form.feed(page.content.decode())
     form.sent.pop("csrfmiddlewaretoken", None)
     return form.sent, text(page)
+
+
+def go_live_summary():
+    """Go live's lines on the campaign's setup, by step, as the web role reads them."""
+    with web_login():
+        system = campaign_wizard._system()
+        stepper = campaign_wizard.for_request(
+            resolve(GO_LIVE), system.current_campaign, system
+        )
+    return {line.key: str(line.text) for line in stepper.summary}
 
 
 def nothing_scheduled():
@@ -545,6 +558,78 @@ def test_a_campaign_made_by_hand_has_the_usual_set(auth_service, browser):
     assert "last year" not in page
     assert browser.get(FOUND).status_code == 409
     assert FOUND not in text(browser.get(CONTENT))
+    # Nor does Go live's summary speak of it, for one query (#4465).
+    summary = go_live_summary()
+    assert "setup_file" not in summary
+    assert summary["images"] == "not done yet"
+    with CaptureQueriesContext(connection) as queries:
+        assert campaign_wizard.from_file(Campaign.objects.get()) == {}
+    # The campaign itself is the other one.
+    assert len(queries) == 2
+
+
+def test_go_live_recalls_last_years_file(auth_service, browser):
+    """How many things to check, with the link, and what came from the file, until
+    the file is gone (#4465). It costs two small queries."""
+    browser = created(auth_service.store, browser)
+    things = len(files.groups(files.check(FILE).check))
+    assert things > 1
+    summary = go_live_summary()
+    assert summary["share_options"] == summary["images"] == "from last year's file"
+    assert summary["setup_file"] == f"{things} things to check"
+    assert [*summary][-1] == "setup_file"
+    with web_login():
+        page = text(browser.get(GO_LIVE))
+    assert f'<a href="{FOUND}">Last year\'s file</a>: {things} things' in page
+    campaign = Campaign.objects.select_related("active_configuration").get()
+    with CaptureQueriesContext(connection) as queries:
+        assert campaign_wizard.from_file(campaign)["to_check"] == things
+    assert len(queries) == 2
+    # While another file is read, the page doesn't wait to count.
+    campaign_setup_mailings._notes.cache_clear()
+    with held(files.READ_LOCK):
+        assert go_live_summary()["setup_file"] == "things to check"
+    CampaignSetupUpload.objects.all().delete()
+    assert "setup_file" not in go_live_summary()
+
+
+@pytest.mark.parametrize("why", ["reader", "database"])
+def test_go_live_opens_when_the_file_cannot_be_read(
+    auth_service, browser, monkeypatch, why
+):
+    """The line is left out and the failure logged by its kind (#4465). The lock is
+    given back, and the next load reads the file again."""
+    browser = created(auth_service.store, browser)
+    failures = []
+
+    def broken(_data):
+        """A fault that no refusal covers."""
+        if why == "reader":
+            raise RuntimeError("words of the file")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1/0")
+
+    def noted(error, **_how):
+        """What would be logged: the kind alone."""
+        failures.append(failure_kind_of(error))
+
+    campaign_setup_mailings._notes.cache_clear()
+    with monkeypatch.context() as patched:
+        patched.setattr(files, "check", broken)
+        patched.setattr(campaign_setup_mailings, "emit_failure", noted)
+        with web_login():
+            opened = browser.get(GO_LIVE)
+        assert opened.status_code == 200
+        assert "Last year's file</a>" not in text(opened)
+        assert "from last year's file" in text(opened)
+    kind = {
+        "reader": FailureKind.UNEXPECTED,
+        "database": FailureKind.DATABASE,
+    }[why]
+    assert failures and set(failures) == {kind}
+    with held(files.READ_LOCK):
+        pass
+    assert go_live_summary()["setup_file"].endswith(" things to check")
 
 
 def test_a_file_with_nothing_to_say_is_not_linked(auth_service, browser):
@@ -554,7 +639,8 @@ def test_a_file_with_nothing_to_say_is_not_linked(auth_service, browser):
         assert FOUND not in text(browser.get(CONTENT))
         assert FOUND not in text(browser.get(LIST))
         page = text(browser.get(FOUND))
-    assert "There is nothing to check." in page
+    assert "The site found nothing to check." in page
+    assert "setup_file" not in go_live_summary()
     assert "Not suggested from last year" not in page
 
 

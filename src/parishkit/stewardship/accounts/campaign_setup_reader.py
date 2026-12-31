@@ -1669,7 +1669,8 @@ def _taken(setup, pictures, name):
 
 def _to_check(setup, pictures, names, origin, check):
     """What a person should look at: words that hold an address, a telephone number,
-    a year or a link to the old site, and settings that belong to last year."""
+    a date, a year or a link to the old site, each with what was found, and settings
+    that belong to last year."""
     campaign = setup["campaign"]
     sources = setup_file.Sources(
         names=names, origin=origin, link_words=_("a link to last year's site")

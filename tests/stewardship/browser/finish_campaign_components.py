@@ -52,7 +52,11 @@ FACTS = {
         "unused": 3,
         "people": 2,
         "notices": [
-            ("Family welcome", "a telephone number, a year"),
+            (
+                "Family welcome",
+                "a telephone number (“202-555-0199”), a date (“February 8”), "
+                f"a link to this site (“/files/{'a' * 43}”)",
+            ),
             ("Reminder: Please respond", "an email address"),
         ],
     },
@@ -95,7 +99,11 @@ DONE = {
         "unused": 3,
         "people": 2,
         "notices": [
-            ("Family welcome", "a telephone number, a year"),
+            (
+                "Family welcome",
+                "a telephone number (“202-555-0199”), a date (“February 8”), "
+                f"a link to this site (“/files/{'a' * 43}”)",
+            ),
             ("Reminder: Please respond", "an email address"),
         ],
     },

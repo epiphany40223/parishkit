@@ -131,6 +131,56 @@ def test_a_checked_file_opens_its_page(page, component_origin, tmp_path):
     expect(page.get_by_role("heading", name=NAME)).to_be_visible()
 
 
+def test_checking_a_file_asks_before_typing_is_lost(
+    page, axe_source, component_origin, tmp_path
+):
+    """The file fills the form in anew (#4465). Stay changes nothing and gives focus
+    back, and Discard and check sends the file once."""
+    ready(page, tmp_path, component_origin + START)
+    name = page.locator("#settings-form [name=name]")
+    name.fill("Annual stewardship")
+    posts = []
+    page.on("request", lambda one: one.method == "POST" and posts.append(one.url))
+    dialog = page.get_by_role(
+        "dialog", name="Discard your changes and check this file?"
+    )
+    button(page).click()
+    expect(dialog).to_contain_text("If the file can be used, its settings take their")
+    expect(dialog.get_by_role("button", name="Stay")).to_be_focused()
+    assert axe_violations(page, axe_source) == []
+    dialog.get_by_role("button", name="Stay").click()
+    expect(dialog).to_be_hidden()
+    expect(button(page)).to_be_focused()
+    expect(name).to_have_value("Annual stewardship")
+    assert not posts
+    button(page).click()
+    dialog.get_by_role("button", name="Discard and check").click()
+    page.wait_for_url(f"**{FOUND}")
+    assert len(posts) == 1
+
+
+@pytest.mark.parametrize("change", ["none", "undone", "box", "select"])
+def test_only_a_change_in_the_form_asks(page, component_origin, tmp_path, change):
+    """A form as it was drawn is left at once, also with the browser's own time zone
+    chosen by the page script; a tick or another choice counts as typing."""
+    ready(page, tmp_path, component_origin + START)
+    if change == "undone":
+        page.locator("#settings-form [name=name]").fill("Annual stewardship")
+        page.locator("#settings-form [name=name]").fill("")
+    if change == "box":
+        page.locator("#settings-form [name=ministry]").click()
+    if change == "select":
+        zones = page.locator("#id_timezone")
+        here = zones.input_value()
+        other = "America/Chicago" if here != "America/Chicago" else "America/Denver"
+        zones.select_option(other)
+    button(page).click()
+    if change in ("none", "undone"):
+        page.wait_for_url(f"**{FOUND}")
+    else:
+        expect(page.locator("#campaign-file-discard")).to_be_visible()
+
+
 def test_a_refused_file_is_said_at_its_field(
     page, axe_source, component_origin, tmp_path
 ):
@@ -140,6 +190,7 @@ def test_a_refused_file_is_said_at_its_field(
     typed = page.locator("#settings-form [name=name]")
     typed.fill("Annual stewardship")
     button(page).click()
+    page.get_by_role("button", name="Discard and check").click()
     error = page.locator("#campaign-setup-input_error")
     expect(error).to_have_text(REFUSED)
     expect(page.locator("[data-error-summary]")).to_be_focused()
@@ -179,7 +230,8 @@ def test_the_rest_of_a_long_list_is_one_step_away(page, component_origin):
     """Hundreds of things: the first ones are in sight, the last ones open."""
     page.goto(component_origin + f"{FOUND}-many")
     last = MANY - 1
-    for words in (f"Ministry {last}", f"Report email: Letter {last}"):
+    gone = f"Ministry {last} (no longer in ParishSoft)"
+    for words in (gone, f"Report email: Letter {last}"):
         hidden = page.get_by_text(words, exact=True)
         expect(hidden).to_be_hidden()
         more = page.locator("details", has=hidden)
@@ -350,6 +402,7 @@ def test_a_refused_file_still_holds_the_campaign(page, component_origin, tmp_pat
     page.get_by_label("Start from last year's file").check()
     choose(page, tmp_path)
     button(page).click()
+    page.get_by_role("button", name="Discard and check").click()
     expect(page.locator("#campaign-setup-input_error")).to_contain_text(REFUSED)
     expect(page.locator("[data-campaign-create]")).to_be_disabled()
     page.locator("#campaign-start-fresh").check()

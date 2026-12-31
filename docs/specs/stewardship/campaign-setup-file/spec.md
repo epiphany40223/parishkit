@@ -60,16 +60,33 @@ says it before the download too:
   are on Hosted files and not in the file;
 - how many people and addresses the report emails lose;
 - **the texts to check next year**: whatever a person typed that holds an email
-  address, a telephone number, a year from 1900 to 2099 or a link to this
-  site, by the name the portal gives it. That is each text that is not a
-  default, the titles of the parish's own pages, the campaign's name, the
-  share options with their short names, the words of the parish's own questions
+  address, a telephone number, a date, a year from 1900 to 2099 or a link to
+  this site, by the name the portal gives it, with the words found (below).
+  That is each text that is not a default, the titles of the parish's own pages,
+  the campaign's name, the share options with their short names, the words of the
+  parish's own questions
   and their choices, the role names, the No-reminders WorkGroup, the names and
   texts of report emails, and the names of hosted files.
 
 All of these are written as they are. The list is found by pattern in the
 visible words and link targets, without placeholders, so what is not listed may
-still name somebody, and so may a picture or a document.
+still name somebody, and so may a picture or a document. Each page that shows the
+list says that it can miss something, and to read every text once.
+
+**A date** ([#4465](https://github.com/epiphany40223/parishkit/issues/4465)) is, with
+or without a year:
+
+- an English month's name, long or short, with a day before or after it, also with
+  "th", "st", "nd" or "rd": "February 8", "Feb. 21st", "Feb.21", "8 February";
+- numbers with a year, "2/8/26", and "2/8" only after a weekday, "Sunday 2/8".
+
+Not found are "2/8" alone, which is as often a fraction or "24/7", a weekday alone,
+and a month in another language. "May", "March" and "Mar" need their capital letter,
+since they are words too. A date's own year isn't listed again as a year.
+
+**The words found** stand in brackets after what they are: a date (“February 8”). Each
+is said once, at most three of a kind and then "and 2 more", cut to 60 characters. They
+are the parish's own words, never a Family's, and each page escapes them.
 
 ## Form of the file
 
@@ -337,10 +354,14 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   and mail schedules) and **Not taken over**. The lists are made from the file on each
   load, so a line stays when its text is changed, and the page says so. Nothing can be
   uploaded, chosen or forgotten there.
+- **Go live's Check step recalls the list**: its [summary](../admin-portal/spec.md#go-live-page)
+  says how many things are under Please check, with a link to the page, while there are
+  any. That holds nothing up.
 - **Its links.** Pages and emails and Dates and mail schedules link it while it has
-  something to say; whether it has is worked out once for a kept file in each web
-  process. It is a sub-page of the wizard step that it was opened from: the link says
-  which of the two by a fixed word (`?from=schedules`), never by an address. From Dates
+  something to say; that, and how many things there are to check, is worked out once for
+  a kept file in each web process. It is a sub-page of the wizard step that it was
+  opened from: the link says which of the two by a fixed word (`?from=schedules`),
+  never by an address. From Dates
   and mail schedules it opens a new tab, which discards nothing
   ([rule 6](../ui-conventions/spec.md#wizards)): in the same tab, coming back would set
   every tick again.
@@ -386,7 +407,7 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   **Not taken over**, **Compared with
   ParishSoft**, **What comes along**, the campaign settings as they were last year,
   and colors, dates and logos beside this site's. Nothing under Please check holds
-  anybody up.
+  anybody up. With or without a list the page says that the site can't find everything.
 - **Everything is named.** Each setting that comes along is in one of the two lists,
   the logos are in the table of the look, as they come only if chosen, and Families in this campaign, which can't change once the campaign is created, is
   marked so. A long list shows 20 things, and "And N more" opens the others. Without
@@ -394,7 +415,12 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   the file isn't compared yet, and gives last year's numbers of Ministries and funds.
 - **Its words are a stranger's.** Each is escaped, and a text is named but never
   drawn.
-- **Start fresh** on that page asks first, then deletes the kept file.
+- **Start fresh** on that page asks first, then deletes the kept file. The question,
+  and the choice on Create the campaign, say that the file can't be used any more once
+  the campaign is created.
+- **Check this file asks first** while the campaign's own form holds typing, since the
+  file then fills that form in: the question of a link out of a changed form, in words
+  for a file (`campaign-start-v1.js`). A refused file leaves what was typed.
 - **Audit.** `campaign_setup_file_checked` (`file_size`, `file_fingerprint`,
   `matching_count` for the things to check and `count` for those left out),
   `campaign_setup_file_refused` (`review_reason`, the reader's code) and
@@ -413,11 +439,11 @@ checks are those of any new campaign.
 
 | Setting | First value |
 | --- | --- |
-| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. A start that would be past is empty, and the panel says so; the rest still moves on. Once the end would be past too, no date, year label or period is filled in: such a file is older than a year |
+| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. A start that would be past is empty, and the panel says so; the rest still moves on. Once the end would be past too, no date, year label or period is filled in: such a file is older than a year, and the panel says that the name is still last year's, as it is without a label |
 | Stewardship year label, name | If the label is a plain year, the next one, also where the name holds it. Otherwise the label is empty, the name is last year's, and the panel says so |
 | Time zone | Last year's, instead of the browser's |
 | Commitment and comparison period | The year that follows last year's, day for day, so none is left out |
-| Ministries, funds, Family groups | Ticked where number and name are the same in ParishSoft now. The panel names the others, and says how many Ministries and funds last year's campaign didn't choose |
+| Ministries, funds, Family groups | Ticked where number and name are the same in ParishSoft now. The panel names the others, with "(no longer in ParishSoft)" where neither the number nor the name is there, or for a fund "(no longer in ParishSoft, or inactive there)", and says how many Ministries and funds last year's campaign didn't choose |
 | Families, modules, Ministry leader roles, roles that count as active, Additional information | As last year |
 
 **What it asks as well.** Neither is taken over in silence:
@@ -431,7 +457,11 @@ checks are those of any new campaign.
   Families may still be in it.
 
 A link that leaves the form asks first once something in it was changed, since the file
-fills it in anew.
+fills it in anew. For the same reason a browser may not restore this form's fields on
+Back (`autocomplete="off"`): it would put those of the fresh form that had the same
+address, mostly empty, over what the file filled in
+([#4465](https://github.com/epiphany40223/parishkit/issues/4465)). A fresh form gets
+its typing back as before.
 
 **What comes along unasked** is what the check page lists: the texts, the share options
 with new IDs, the order of the pages, the parish's own pages and questions, the boxes

@@ -45,11 +45,17 @@ Use the file that last year's site gave you under
 [Finish the campaign](help:finish-the-campaign#starting-file).
 
 1. On **Create the campaign**, choose **Start from last year's file**, choose the
-   file, then **Check this file**. Nothing is used yet. The campaign can't be created
-   until the file is checked or you choose **Start fresh**.
-2. Read what the site says is in it. You can read **Please check** and **Not taken over**
-   again later: [Pages and emails](page:content_catalog) links them until the campaign
-   goes live.
+   file, then **Check this file**. Nothing is used yet. If you already typed something
+   below, the site asks first, because the file's settings take its place. The campaign
+   can't be created until the file is checked or you choose **Start fresh**.
+2. Read what the site says is in it. **Please check** names each text that holds an
+   address, a telephone number, a date or a year, with the words found. The site can't
+   find everything, such as a month in another language or "2/8", so read every text
+   once.
+
+   You can read **Please check** and **Not taken over** again later:
+   [Pages and emails](page:content_catalog) links them until the campaign goes live,
+   and so does the first step of [Go live](help:go-live#check).
 3. Choose **Use this file**. The form is filled in from it. The dates are last year's,
    a year later. If that start has passed, the start date is empty: choose one. Check
    the dates, the Families, Ministries and funds, and everything else.
@@ -67,10 +73,14 @@ If something is different:
   largest file, 28 MB, needs an upload speed of about 1.6 Mbit/s and then takes three
   minutes. Try again on a faster connection.
 - ParishSoft has changed since: a Ministry, fund or Family group with another name
-  or number isn't chosen. Choose it again in the form.
+  or number isn't chosen. Choose it again in the form, unless the page says that it
+  is no longer in ParishSoft. A fund may also be inactive there.
+- The file is older than a year: no date or year is filled in, and the campaign's name
+  is still last year's. Change it.
 - The starting file changed in another tab or session: somebody chose another file.
   Reload the page.
-- **Start fresh** on the file's page forgets the file. You can choose it again.
+- **Start fresh** on the file's page forgets the file. You can choose it again until the
+  campaign is created. After that, last year's file can't be used any more.
 
 ## Change a setting {#change}
 

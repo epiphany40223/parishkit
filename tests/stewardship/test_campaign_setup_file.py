@@ -575,15 +575,32 @@ def test_the_name_says_the_year_and_not_the_parish():
 @pytest.mark.parametrize(
     ("text", "words"),
     [
-        ("Write to office@example.org.", ("an email address",)),
-        ("Call (202) 555-0123.", ("a telephone number",)),
-        ("Call 202.555.0123 or 555-0123.", ("a telephone number",)),
-        ("Call +44 20 7946 0123.", ("a telephone number",)),
-        ('<a href="tel:5550123">Call</a>', ("a telephone number",)),
-        ("In 2054, and since 1950.", ("a year",)),
+        (
+            "Write to office@example.org.",
+            ("an email address (“office@example.org”)",),
+        ),
+        ("Call (202) 555-0123.", ("a telephone number (“(202) 555-0123”)",)),
+        (
+            "Call 202.555.0123 or 555-0123.",
+            ("a telephone number (“202.555.0123”, “555-0123”)",),
+        ),
+        ("Call +44 20 7946 0123.", ("a telephone number (“+44 20 7946 0123”)",)),
+        ('<a href="tel:5550123">Call</a>', ("a telephone number (“tel:5550123”)",)),
+        ("Tel: 555 0123 (office)", ("a telephone number (“Tel: 555 0123”)",)),
+        (
+            '<a href="tel:202-555-0123">202-555-0123</a>',
+            ("a telephone number (“202-555-0123”)",),
+        ),
+        ("In 2054, and since 1950.", ("a year (“2054”, “1950”)",)),
         ("We are 2,054 people and gave $2054.", ()),
-        ("See https://campaign.example.org/x.", ("a link to this site",)),
-        (f"See /files/{'a' * 43}.", ("a link to this site",)),
+        (
+            "See https://campaign.example.org/x.",
+            ("a link to this site (“https://campaign.example.org/x”)",),
+        ),
+        (
+            f"See /files/{'a' * 43}.",
+            (f"a link to this site (“/files/{'a' * 43}”)",),
+        ),
         ("{{ parish_phone }} {{ parish_email }} {{ file.map-2054 }}", ()),
         ('<p data-made="2054-10-01">Welcome</p>', ()),
         ("<p>Welcome &amp; peace.</p>", ()),
@@ -594,17 +611,117 @@ def test_what_a_text_holds_of_this_parish(text, words):
     assert setup_file.holds(example.sources(), text) == words
 
 
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Please answer by February 8.", "February 8"),
+        ("See you on Saturday, February 21, at noon.", "February 21"),
+        ("Come back on January 6th!", "January 6th"),
+        ("Until FEBRUARY 8", "FEBRUARY 8"),
+        ("until february 8", "february 8"),
+        ("Dinner: Feb. 21", "Feb. 21"),
+        ("Sept 3 and later", "Sept 3"),
+        ("Mass on Feb.8 and", "Feb.8"),
+        ("until Dec.24th, 2054", "Dec.24th, 2054"),
+        ("the 8th of February", "8th of February"),
+        ("by 8 February", "8 February"),
+        ("from 4-10 May", "10 May"),
+        ("<p>February&nbsp;8<sup>th</sup></p>", "February 8 th"),
+        ("It ends February 8, 2054.", "February 8, 2054"),
+        ("It ends 8 February 2054.", "8 February 2054"),
+        ("It ended 8-Feb-2054.", "8-Feb-2054"),
+        ("May 7", "May 7"),
+        ("on March 1st", "March 1st"),
+        ("by 2/8/54", "2/8/54"),
+        ("by 10/1/2054.", "10/1/2054"),
+        ("on Sunday 2/8", "Sunday 2/8"),
+        ("Sat., 2/21 at noon", "Sat., 2/21"),
+        ("February 8: Mass at 9:30", "February 8"),
+    ],
+)
+def test_a_date_without_a_year_is_found(text, found):
+    """Last year's day would go out unnoticed (#4465). Its own year isn't said again."""
+    assert setup_file.holds(example.sources(), text) == (f"a date (“{found}”)",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You may 3 times.",
+        "We march 4 miles.",
+        "In May 7:30 Mass moves.",
+        "In June 1,200 people came.",
+        "In Jun.1,200 people came, or Feb.35.",
+        "Pledges rose in April 5% again.",
+        "Open 24/7, for 1/2 of us, 9/11.",
+        "2/8",
+        "Give $5 May be enough.",
+        "Mayor 5, 5 Mayors and 10 Decorations.",
+        "February and March",
+        "February 35",
+        "Dimanche 8 février",
+        "Hasta el 8 de febrero",
+        "this Sunday",
+        "{{ campaign_end }} {{ file.february-8 }}",
+        '<p title="February 8">Welcome</p>',
+    ],
+)
+def test_what_is_no_date_or_is_not_found(text):
+    """Words and shares that look like one, and what the pages say can be missed: a
+    weekday or 2/8 alone, and a month in another language."""
+    assert setup_file.holds(example.sources(), text) == ()
+
+
+def test_no_default_text_holds_a_date():
+    """A default is never listed. One that somebody saved unchanged in another release
+    would be, if it held one."""
+    from parishkit.stewardship.accounts.content_forms import (
+        EMAIL_LABELS,
+        PAGE_LABELS,
+        default_values,
+    )
+
+    seen = 0
+    for kind, labels in (("page", PAGE_LABELS), ("email", EMAIL_LABELS)):
+        for slot in labels:
+            try:
+                made = default_values(kind, slot, campaign_id=example.CAMPAIGN)
+            except (KeyError, LookupError, ValueError):
+                continue
+            seen += 1
+            texts = (made["subject"], made["html"], made["text"])
+            assert setup_file.holds(example.sources(), *texts) == (), (kind, slot)
+    assert seen >= 10
+
+
+def test_what_was_found_is_cut():
+    """Three of a kind, each once and none long, whatever a text holds."""
+    text = "2051 2052 2051 2053 2054 2055"
+    assert setup_file.holds(example.sources(), text, text) == (
+        "a year (“2051”, “2052”, “2053” and 2 more)",
+    )
+    long = f"https://campaign.example.org/{'x' * 500}"
+    (words,) = setup_file.holds(example.sources(), long)
+    assert words.endswith("x…”)") and len(words) < 100
+    # Nothing that turns the page's words round, and no line ends.
+    (words,) = setup_file.holds(example.sources(), "a\u202eb@example.org")
+    assert words == "an email address (“ab@example.org”)"
+
+
 def test_each_text_to_read_is_named():
     """By the name the portal gives it; a default text has nothing to read."""
     notices = dict(planned().notices)
-    assert notices["Our building"] == ("a telephone number", "a year")
+    assert notices["Our building"] == (
+        "a telephone number (“202-555-0199”)",
+        "a year (“1950”)",
+    )
     assert "Campaign name" not in notices
     changed = document()
     content(changed, 45)["html"] = "<p>Write to office@example.org</p>"
     values(changed)["share_options"][0]["label"] = "Call 202-555-0123"
     found = dict(planned(changed).notices)
-    assert found["Reminder: Last days"] == ("an email address",)
-    assert found["Share options"] == ("a telephone number",)
+    assert found["Reminder: Last days"] == ("an email address (“office@example.org”)",)
+    assert found["Share options"] == ("a telephone number (“202-555-0123”)",)
 
 
 @pytest.mark.parametrize(
@@ -633,7 +750,9 @@ def test_every_typed_name_is_looked_at(place, key, label):
         inside = inside[step]
     inside[key] = typed
     notices = dict(planned(changed).notices)
-    assert "an email address" in notices[label.format(typed=typed)]
+    assert (
+        "an email address (“office@example.org”)" in notices[label.format(typed=typed)]
+    )
 
 
 def test_the_names_of_reports_and_files_are_looked_at():
@@ -645,9 +764,11 @@ def test_the_names_of_reports_and_files_are_looked_at():
     files = example.sources().files
     files[0].original_name = "Letter to office@example.org.pdf"
     notices = dict(planned(changed, files=files).notices)
-    assert notices["Report email: Weekly report"] == ("a telephone number",)
+    assert notices["Report email: Weekly report"] == (
+        "a telephone number (“202-555-0123”)",
+    )
     assert notices["Hosted file: Letter to office@example.org.pdf"] == (
-        "an email address",
+        "an email address (“office@example.org.pdf”)",
     )
 
 

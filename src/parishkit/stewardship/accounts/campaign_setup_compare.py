@@ -105,7 +105,12 @@ def compare(setup, source):
     for key, label, rows, names, unnamed in choices:
         same = [row for row in rows if names.get(row["number"], ()) == row["name"]]
         numbers[key] = row_numbers(same)
-        words = [_moved(row, names, unnamed) for row in rows if row not in same]
+        away = (
+            _("%(old)s (no longer in ParishSoft, or inactive there)")
+            if names is funds
+            else _("%(old)s (no longer in ParishSoft)")
+        )
+        words = [_moved(row, names, unnamed, away) for row in rows if row not in same]
         gone.append((label, words))
         if modules.get(key) in campaign["modules"]:
             chosen = {row["number"] for row in rows}
@@ -125,12 +130,14 @@ def compare(setup, source):
     return Compared(numbers, named_lines(gone), named_lines(others), ready)
 
 
-def _moved(row, names, unnamed):
-    """A choice that ParishSoft no longer has so, and what it has instead."""
+def _moved(row, names, unnamed, away):
+    """A choice that ParishSoft no longer has so, and what it has instead, or
+    ``away`` when neither its number nor its name is there. ``ParishSoft.funds``
+    has only active funds, so a missing one may be inactive."""
     number = row["number"]
     old = shown_name(row["name"]) if row["name"] else unnamed % {"number": number}
     if number in names:
         return _("%(old)s (now called %(new)s)") % {"old": old, "new": names[number]}
     if row["name"] in names.values():
         return _("%(old)s (now with another number)") % {"old": old}
-    return old
+    return away % {"old": old}

@@ -163,13 +163,14 @@ from there. They hold names, addresses, telephone numbers and pledges.
    download the file again. Save the ones that didn't fit from **Hosted
    files**, and any file there that no page or email uses.
 3. Keep the file with the parish's own papers. The row lists the texts to check
-   next year.
+   next year. It can't find everything, so read every text once then.
 
 The new site reads this file when its campaign is created. It then suggests the mail
 schedules and report emails from it too.
 
 These are never in the file, so always write them down:
 
+- the parish's name, website, telephone number and online giving link;
 - the names and roles on **Users**, and who gets each report email;
 - the times when the site refreshes its data from ParishSoft.
 

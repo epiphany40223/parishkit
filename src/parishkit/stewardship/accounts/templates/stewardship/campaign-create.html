@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Create the campaign" %}{% endblock %}
-{% block head %}{% if look %}<link rel="stylesheet" href="{% static 'stewardship/palettes/previews.css' %}">{% endif %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-campaign.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script><script src="{% static 'stewardship/campaign-families-v1.js' %}" defer></script>{% endblock %}
+{% block head %}{% if look %}<link rel="stylesheet" href="{% static 'stewardship/palettes/previews.css' %}">{% endif %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-campaign.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script><script src="{% static 'stewardship/campaign-families-v1.js' %}" defer></script>{% if upload %}<script src="{% static 'stewardship/campaign-start-v1.js' %}" defer></script>{% endif %}{% endblock %}
 {% block heading %}{% translate "Create the campaign" %}{% endblock %}
 {% block content %}
 {% comment %}
@@ -12,7 +12,12 @@ The two ways to start come first (upload, campaign-setup-choice.html, #527). Onc
 last year's starting file is kept, campaign-setup-start.html stands there instead,
 the form is filled in from it, and campaign-setup-fields.html asks for the look. While
 the file is chosen and none is kept, the form's button waits: a fresh campaign would
-be for good, as a site has one. Leaving a form filled in from the file asks first.
+be for good, as a site has one. Leaving a form filled in from the file asks first, and
+so does Check this file while a form that started fresh holds typing, which the file's
+settings then replace (campaign-start-v1.js, #4465).
+A form filled in from the file is marked autocomplete="off". The fresh form had the
+same address, and a browser's Back would put that form's fields, mostly empty, over
+what the file filled in. The fresh form has no such mark, so Back keeps its typing.
 The heading's Help control opens the campaign-settings topic at its Create
 the campaign section (#3196: no About panel).
 The base draws the stepper above it (campaign_wizard.creation), every later step unavailable
@@ -44,12 +49,12 @@ says a campaign exists) and links Campaign settings (#563).
 {% include 'stewardship/configuration-request-status.html' %}
 {% elif reading %}{% include 'stewardship/campaign-setup-start.html' %}
 {% else %}{% if begun %}{% include 'stewardship/campaign-setup-start.html' %}{% elif upload %}{% include 'stewardship/campaign-setup-choice.html' %}{% endif %}
-<form id="settings-form" method="post" action="{{ page_url }}" class="panel campaign-form form-fields" data-review-open="campaign-create-review" data-campaign-form data-new-campaign data-require-complete{% if upload %} data-when-in="campaign-start-choice" data-complete-when="start=fresh" data-complete-when-hint="{{ upload.first }}"{% endif %} data-missing-hint="{% translate 'Fill in the required fields to create the campaign.' %}">
+<form id="settings-form" method="post" action="{{ page_url }}" class="panel campaign-form form-fields" data-review-open="campaign-create-review" data-campaign-form data-new-campaign{% if form.setup %} autocomplete="off"{% endif %} data-require-complete{% if upload %} data-when-in="campaign-start-choice" data-complete-when="start=fresh" data-complete-when-hint="{{ upload.first }}"{% endif %} data-missing-hint="{% translate 'Fill in the required fields to create the campaign.' %}">
 {% csrf_token %}<input type="hidden" name="action" value="preview">
 <div class="panel-body">{% include 'stewardship/campaign-fields.html' %}{% if form.setup %}{% include 'stewardship/campaign-setup-fields.html' %}{% endif %}</div>
 <div class="panel-footer campaign-create-actions"><div class="campaign-step-actions">{% button type="submit" autocomplete="off" aria-describedby="settings-complete-hint" data-campaign-create data-nav-slot="next" %}{% translate "Create the campaign and continue" %}{% endbutton %}</div><p class="help" id="settings-complete-hint" data-complete-hint="reserve"></p></div>
 </form>{% endif %}</div>
-{% if begun %}{% include 'stewardship/step-discard.html' %}{% endif %}
+{% if begun %}{% include 'stewardship/step-discard.html' %}{% elif upload %}{% translate "Discard your changes and check this file?" as title %}{% translate "Your changes on this page are not saved. If the file can be used, its settings take their place." as body %}{% translate "Discard and check" as accept %}{% translate "Stay" as stay %}{% include "stewardship/components/confirm-dialog.html" with dialog_id="campaign-file-discard" form_id="" fallback="" title_one=title title_many=title body=body caution="" accept=accept cancel=stay done_one="" done_many="" only %}{% endif %}
 {% include 'stewardship/components/review-outcome.html' with outcome_id="campaign-create-outcome" %}
 {% translate "Create the campaign?" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="campaign-create-review" title=review_title apply_url=page_url outcome_id="campaign-create-outcome" fallback="campaign-create-outcome" describedby="campaign-create-summary" redraw_answer=True %}
 {% endblock %}

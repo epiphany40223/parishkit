@@ -1395,13 +1395,19 @@ def test_window_change_is_a_dates_or_time_zone_only_update():
     assert not wizard._window_change(None, CAMPAIGN)
 
 
-def go_live_summary(progress, *, content=None, schedules=None, financial=True):
+def go_live_summary(
+    progress, *, content=None, schedules=None, financial=True, brought=()
+):
     """Go live's summary lines as {step label: text}, in order."""
     stepper = wizard.build(
         financial, "go_live", done=set(progress.done), mail_test_url=TEST_URL
     )
     lines = wizard.summary_lines(
-        stepper.steps, progress, content=content or {}, schedules=schedules or {}
+        stepper.steps,
+        progress,
+        content=content or {},
+        schedules=schedules or {},
+        brought=brought,
     )
     return {str(line.label): str(line.text) for line in lines}
 
@@ -1451,6 +1457,49 @@ def test_go_live_summary_of_a_campaign_just_created():
     lines = go_live_summary(wizard.Progress(done=frozenset({"settings"})))
     assert lines["Pages and emails"] == "no pages or emails yet"
     assert lines["Dates and mail schedules"] == "no Family mail scheduled yet"
+
+
+@pytest.mark.parametrize(
+    ("saved", "kept", "words"),
+    [
+        ((), (), "from last year's file"),
+        ((), ("share_options", "images"), "kept from last year's file"),
+        (("share_options", "images"), (), "changed"),
+    ],
+)
+def test_go_live_summary_says_what_came_from_last_years_file(saved, kept, words):
+    """Not "not done yet": they are in use (#4465). A change saved since is said."""
+    progress = wizard.Progress(
+        done=frozenset({"settings"}), saved=frozenset(saved), kept=frozenset(kept)
+    )
+    brought = frozenset({"share_options", "images"})
+    lines = go_live_summary(progress, brought=brought)
+    assert lines["Share options"] == lines["Campaign images"] == words
+    # Only what the file brought.
+    lines = go_live_summary(progress, brought=frozenset({"images"}))
+    assert (lines["Share options"] == words) == (words == "changed")
+
+
+@pytest.mark.parametrize(
+    ("things", "words"),
+    [(1, "1 thing to check"), (8, "8 things to check"), ("some", "things to check")],
+)
+def test_go_live_summary_recalls_last_years_file(things, words):
+    """The last line, with the link; none without the file or a thing to check. "some"
+    is said while another file is read (#4465)."""
+    progress = wizard.Progress(done=frozenset({"settings"}))
+    stepper = wizard.build(True, "go_live", done={"settings"}, mail_test_url=TEST_URL)
+
+    def last(to_check):
+        """The summary's last line."""
+        return wizard.summary_lines(
+            stepper.steps, progress, content={}, schedules={}, to_check=to_check
+        )[-1]
+
+    line = last(things)
+    assert (str(line.label), str(line.text)) == ("Last year's file", words)
+    assert line.url == reverse("admin:campaign_setup_upload")
+    assert last(None).key == last(0).key == "mail_test"
 
 
 def test_go_live_summary_lines_name_their_step():
