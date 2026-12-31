@@ -554,7 +554,7 @@ def test_a_file_with_nothing_to_say_is_not_linked(auth_service, browser):
         assert FOUND not in text(browser.get(CONTENT))
         assert FOUND not in text(browser.get(LIST))
         page = text(browser.get(FOUND))
-    assert "There is nothing to check." in page
+    assert "The site found nothing to check." in page
     assert "Not suggested from last year" not in page
 
 

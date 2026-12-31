@@ -60,16 +60,33 @@ says it before the download too:
   are on Hosted files and not in the file;
 - how many people and addresses the report emails lose;
 - **the texts to check next year**: whatever a person typed that holds an email
-  address, a telephone number, a year from 1900 to 2099 or a link to this
-  site, by the name the portal gives it. That is each text that is not a
-  default, the titles of the parish's own pages, the campaign's name, the
-  share options with their short names, the words of the parish's own questions
+  address, a telephone number, a date, a year from 1900 to 2099 or a link to
+  this site, by the name the portal gives it, with the words found (below).
+  That is each text that is not a default, the titles of the parish's own pages,
+  the campaign's name, the share options with their short names, the words of the
+  parish's own questions
   and their choices, the role names, the No-reminders WorkGroup, the names and
   texts of report emails, and the names of hosted files.
 
 All of these are written as they are. The list is found by pattern in the
 visible words and link targets, without placeholders, so what is not listed may
-still name somebody, and so may a picture or a document.
+still name somebody, and so may a picture or a document. Each page that shows the
+list says that it can miss something, and to read every text once.
+
+**A date** ([#4465](https://github.com/epiphany40223/parishkit/issues/4465)) is, with
+or without a year:
+
+- an English month's name, long or short, with a day before or after it, also with
+  "th", "st", "nd" or "rd": "February 8", "Feb. 21st", "Feb.21", "8 February";
+- numbers with a year, "2/8/26", and "2/8" only after a weekday, "Sunday 2/8".
+
+Not found are "2/8" alone, which is as often a fraction or "24/7", a weekday alone,
+and a month in another language. "May", "March" and "Mar" need their capital letter,
+since they are words too. A date's own year isn't listed again as a year.
+
+**The words found** stand in brackets after what they are: a date (“February 8”). Each
+is said once, at most three of a kind and then "and 2 more", cut to 60 characters. They
+are the parish's own words, never a Family's, and each page escapes them.
 
 ## Form of the file
 
@@ -386,7 +403,7 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   **Not taken over**, **Compared with
   ParishSoft**, **What comes along**, the campaign settings as they were last year,
   and colors, dates and logos beside this site's. Nothing under Please check holds
-  anybody up.
+  anybody up. With or without a list the page says that the site can't find everything.
 - **Everything is named.** Each setting that comes along is in one of the two lists,
   the logos are in the table of the look, as they come only if chosen, and Families in this campaign, which can't change once the campaign is created, is
   marked so. A long list shows 20 things, and "And N more" opens the others. Without

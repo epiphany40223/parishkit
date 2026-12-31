@@ -47,9 +47,13 @@ Use the file that last year's site gave you under
 1. On **Create the campaign**, choose **Start from last year's file**, choose the
    file, then **Check this file**. Nothing is used yet. The campaign can't be created
    until the file is checked or you choose **Start fresh**.
-2. Read what the site says is in it. You can read **Please check** and **Not taken over**
-   again later: [Pages and emails](page:content_catalog) links them until the campaign
-   goes live.
+2. Read what the site says is in it. **Please check** names each text that holds an
+   address, a telephone number, a date or a year, with the words found. The site can't
+   find everything, such as a month in another language or "2/8", so read every text
+   once.
+
+   You can read **Please check** and **Not taken over** again later:
+   [Pages and emails](page:content_catalog) links them until the campaign goes live.
 3. Choose **Use this file**. The form is filled in from it. The dates are last year's,
    a year later. If that start has passed, the start date is empty: choose one. Check
    the dates, the Families, Ministries and funds, and everything else.

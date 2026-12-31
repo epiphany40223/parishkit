@@ -582,6 +582,18 @@ def test_the_backup_says_what_is_wrong_and_is_never_done(backup, state, words):
             "look",
             "2 texts to check next year",
         ),
+        (
+            {"notices": [("Welcome page", "a year (“2054”)")]},
+            "look",
+            "Welcome page: a year (“2054”) Read every text once next year: the site "
+            "can't find everything that belongs to this year.",
+        ),
+        (
+            {"notices": []},
+            "look",
+            "Read every text once next year: the site can't find everything that "
+            "belongs to this year.",
+        ),
     ],
 )
 def test_the_starting_file_says_what_is_not_in_it(found, state, words):

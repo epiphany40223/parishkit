@@ -647,9 +647,53 @@ _PHONE = re.compile(
     r"\d{3}[.\-\u2010-\u2013]\d{4}"
     r")(?![\w-])"
 )
-_CALL = re.compile(r"\btel:", re.I)
+_CALL = re.compile(r"\btel:\s*[+(%]?\d(?:[\d().\s-]*\d)?", re.I)
 _YEAR = re.compile(r"(?<![\w$,.])(?:19|20)\d{2}(?!\d|,\d)")
+# A date in English (#4465): a month's name, long or short, with a day before or after
+# it, or numbers that are clearly one: 2/8/26, and 2/8 only after a weekday, since alone
+# it is as often a fraction or "24/7". "may", "mar" and "march" are words too, so
+# those months need a capital letter.
+_MONTH = (
+    r"(?:(?i:january|february|april|june|july|august|september|october|november"
+    r"|december|(?:jan|feb|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?)"
+    r"|March|MARCH|May|MAY|(?:Mar|MAR)\b\.?)"
+)
+_DAY = r"(?:3[01]|[12]\d|0?[1-9])"
+_NTH = r"(?:\s?(?i:st|nd|rd|th)\b)?"
+_IN_YEAR = r"(?:(?:,?\s+|[,-])(?:19|20)\d{2}(?!\d))?"
+_DATE = re.compile(
+    # Not a time, an amount or a share: "May 7:30", "June 1,200", "April 5%".
+    rf"(?<!\w){_MONTH}(?:\s+(?:the\s+)?|-|(?<=\.)){_DAY}{_NTH}"
+    r"(?!\d|%|[.:]\d|,\d{3}(?!\d))"
+    rf"{_IN_YEAR}"
+    rf"|(?<![\w$.,:/]){_DAY}{_NTH}(?:\s+(?:of\s+)?|-){_MONTH}(?!\w){_IN_YEAR}"
+    r"|(?<!\w)(?i:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)(?i:day)?"
+    rf"\.?,?\s+{_DAY}/{_DAY}(?![\d/])"
+    rf"|(?<![\w$.,:/]){_DAY}/{_DAY}/(?:(?:19|20)\d{{2}}|\d{{2}})(?![\d/])"
+)
 _HREF = re.compile(r'\shref="([^"]*)"')
+# How much of what was found is shown: this many of a kind, each cut to this length.
+FOUND_SHOWN, FOUND_LENGTH = 3, 60
+
+
+def _found(kind, words):
+    """``kind`` with the ``words`` that showed it, each once: "a year (“2026”)".
+
+    They are what a person typed, so a page escapes them. None without any.
+    """
+    seen = {}
+    for word in words:
+        word = "".join(one for one in " ".join(word.split()) if one.isprintable())
+        seen.setdefault(word.casefold(), word)
+    if not seen:
+        return None
+    first = ", ".join(
+        "“%s”" % (word if len(word) <= FOUND_LENGTH else word[: FOUND_LENGTH - 1] + "…")
+        for word in list(seen.values())[:FOUND_SHOWN]
+    )
+    if (more := len(seen) - FOUND_SHOWN) > 0:
+        first = _("%(words)s and %(more)s more") % {"words": first, "more": more}
+    return _("%(kind)s (%(words)s)") % {"kind": kind, "words": first}
 
 
 def holds(sources, *values):
@@ -657,7 +701,8 @@ def holds(sources, *values):
 
     Read in the words that a person sees and in link targets, never in a
     placeholder, whose value is each site's own. A hint for a reader, not proof
-    that a text holds nothing else.
+    that a text holds nothing else: a weekday alone, 2/8 alone or a month in another
+    language isn't found.
     """
     seen = []
     for value in values:
@@ -665,21 +710,26 @@ def holds(sources, *values):
         links = " ".join(_HREF.findall(value))
         seen.append(unescape(re.sub(r"<[^<>]*>", " ", value) + " " + links))
     text = " ".join(seen)
-    host = re.sub(r"^https?://", "", sources.origin).lower()
+
+    def every(pattern, within=text):
+        """All that ``pattern`` finds, as it is written."""
+        return [one[0] for one in pattern.finditer(within)]
+
+    host = re.escape(re.sub(r"^https?://", "", sources.origin))
+    link = FILE_LINK.pattern + (rf"|(?:https?://)?{host}[^\s<>\"'()]*" if host else "")
+    # What one kind took is no other: a date's own year isn't said again.
     numbers = _PHONE.sub(" ", text)
-    return tuple(
-        str(words)
-        for words, there in (
-            (_("an email address"), _ADDRESS.search(text)),
-            (_("a telephone number"), _CALL.search(text) or numbers != text),
-            (_("a year"), _YEAR.search(numbers)),
-            (
-                sources.link_words,
-                FILE_LINK.search(text) or (host and host in text.lower()),
-            ),
-        )
-        if there
+    found = (
+        _found(_("an email address"), every(_ADDRESS)),
+        _found(_("a telephone number"), every(_PHONE) + every(_CALL, numbers)),
+        _found(_("a date"), every(_DATE, numbers)),
+        _found(_("a year"), every(_YEAR, _DATE.sub(" ", numbers))),
+        _found(
+            sources.link_words,
+            [one.rstrip(".,;:!?") for one in every(re.compile(link, re.I))],
+        ),
     )
+    return tuple(words for words in found if words)
 
 
 def text_label(entry, own, name=None):

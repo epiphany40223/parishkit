@@ -479,7 +479,7 @@ def test_the_starting_file_downloads_and_the_row_says_so(with_texts):
     harness, browser, data, _ = with_texts
     before = rows(view(browser))["setup_file"].words
     assert before.startswith("To do") and "Not downloaded yet." in before
-    assert "Family welcome: a year" in before
+    assert "Family welcome: a year (“1950”)" in before
     response = download(browser)
     assert response.status_code == 200
     assert response["Content-Type"] == "application/json"

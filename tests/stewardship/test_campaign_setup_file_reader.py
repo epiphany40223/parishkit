@@ -194,7 +194,8 @@ def test_what_is_said_of_the_example():
     )
     assert taken["Share options"] == ("Online", "Another way")
     assert said(checked.check) == {
-        "Our building": "It holds: a telephone number, a year.",
+        "Our building": "It holds: a telephone number (“202-555-0199”), "
+        "a year (“1950”).",
         "No-reminders WorkGroup": "No reminders: last year's Families may still be "
         "in it.",
     }

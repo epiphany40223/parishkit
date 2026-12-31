@@ -14,9 +14,10 @@ which link it until the campaign goes live. Every word of the file is escaped.
 <dl class="facts setup-facts"><div><dt>{% translate "File" %}</dt><dd>{{ kept.name }}</dd></div>{% if year %}<div><dt>{% translate "Last year's campaign" %}</dt><dd>{{ year }}</dd></div>{% endif %}</dl>
 {% if refused %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body"><strong>{% translate "The lists can't be shown any more." %}</strong> {% translate "This release of Stewardship doesn't accept the file. Your campaign stays as it is." %}</p></div>
 {% elif not read %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body"><strong>{% translate "The file is being read right now." %}</strong> {% translate "Open this page again in a moment." %} <a href="{{ again }}">{% translate "Open again" %}</a></p></div>
-{% elif not check and not not_offered and not left %}<p>{% translate "There is nothing to check." %}</p>
+{% elif not check and not not_offered and not left %}<p>{% translate "The site found nothing to check." %} {% translate "Read every text once: the site can't find everything that belongs to last year." %}</p>
 {% endif %}{% if check %}<section class="panel" aria-labelledby="setup-check-heading"><div class="panel-header"><h2 id="setup-check-heading">{% translate "Please check" %}</h2></div><div class="panel-body">
 <p>{% translate "Look at these in the new campaign. A line stays here after you change its text." %}</p>
+<p>{% translate "Read every text once: the site can't find everything that belongs to last year." %}</p>
 {% include 'stewardship/campaign-setup-lines.html' with lines=check %}</div></section>
 {% endif %}{% if not_offered %}<section class="panel" aria-labelledby="setup-mail-heading"><div class="panel-header"><h2 id="setup-mail-heading">{% translate "Not suggested from last year" %}</h2></div><div class="panel-body">
 <p>{% if added %}{% translate "These schedules and report emails don't fit this campaign as they were. Add yourself what you still need." %}{% else %}{% translate "First add what Dates and mail schedules suggests: it is no longer suggested once any schedule is saved. Then add yourself what you still need of these." %}{% endif %}</p>

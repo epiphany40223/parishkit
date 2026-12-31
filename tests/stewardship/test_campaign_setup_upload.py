@@ -44,6 +44,10 @@ from .browser.campaign_setup_upload_components import (
     started_from,
 )
 
+READ_ALL = (
+    "Read every text once: the site can't find everything that belongs to last year."
+)
+
 
 def looked(value, source=SAME, parish=None):
     """The ``Look`` of a file with this content."""
@@ -173,7 +177,9 @@ def test_a_file_with_nothing_to_check():
     assert (look.check, look.left, look.gone) == ((), (), ())
     assert look.compared
     said = words(page(look=look))
-    assert "This file can be used. There is nothing to check." in said
+    assert "This file can be used. The site found nothing to check." in said
+    # The list is found by pattern, so also then (#4465).
+    assert READ_ALL in said
     assert "notice-success" in page(look=look)
     assert (
         "Last year's Ministries, funds, Family groups and roles are still the same in "
@@ -193,7 +199,9 @@ def test_what_asks_for_a_look_is_said_by_name():
     """To check, left out, and changed in ParishSoft."""
     look = looked(mixed(), CHANGED)
     check = {named.label: named.names for named in look.check}
-    assert check["Our building"] == ("It holds: a telephone number, a year.",)
+    assert check["Our building"] == (
+        "It holds: a telephone number (“202-555-0199”), a year (“1950”).",
+    )
     left = [named.label for named in look.left]
     assert "Colors: sepia" in left and "Report email: Council report" in left
     gone = {named.label: named.names for named in look.gone}
@@ -243,6 +251,31 @@ def test_a_file_that_is_not_compared_never_gets_the_all_clear():
         html
     )
     assert "nothing to check" not in html and "notice-success" not in html
+
+
+def test_the_lists_say_that_they_can_miss_things():
+    """On both pages, and once: with the list, or in its place (#4465)."""
+    found = words(page(look=looked(mixed(), CHANGED)))
+    assert found.count(READ_ALL) == 1
+    assert found.index("Please check") < found.index(READ_ALL)
+    assert found.index(READ_ALL) < found.index("Not taken over", found.index("Please"))
+    template, context = "stewardship/campaign-setup-later.html", {"kept": kept()}
+    check = files.groups(read(packed(mixed())).check)
+    for lists in ({"check": check}, {}):
+        later = words(render_to_string(template, context | {"read": True} | lists))
+        assert later.count(READ_ALL) == 1
+        assert ("The site found nothing to check." in later) == (not lists)
+
+
+def test_what_was_found_is_shown_as_words():
+    """What the parish typed is escaped, and no text's body is drawn with it."""
+    value = mixed()
+    for entry in value["texts"]:
+        if entry["key"] == "page.own_2":
+            entry["text"] += " Until February 8. Ask <b>&\"x'@example.org"
+    html = page(look=looked(value, CHANGED))
+    assert "a date (“February 8”)" in words(html)
+    assert "<b>" not in html
 
 
 # Where the page names each setting of the file: its label among the settings, or

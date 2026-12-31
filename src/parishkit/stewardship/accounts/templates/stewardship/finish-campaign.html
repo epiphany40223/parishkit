@@ -44,7 +44,8 @@ lists under its button moves nothing.
 {% endif %}<div class="finish-check">{% if row.found.notices %}<details class="disclosure" id="finish-setup-notices" data-keep-open><summary>{% blocktranslate count texts=row.found.notices|length trimmed %}{{ texts }} text to check next year{% plural %}{{ texts }} texts to check next year{% endblocktranslate %}</summary>
 <p class="finish-line">{% translate "The file has every text as it is written. These hold something of this year or this parish:" %}</p>
 <ul class="finish-out">{% for name, words in row.found.notices %}<li>{{ name }}: {{ words }}</li>{% endfor %}</ul>
-<p class="finish-line">{% translate "Look at the pictures and documents too." %}</p></details>
+<p class="finish-line">{% translate "Read every text once next year: the site can't find everything that belongs to this year." %} {% translate "Look at the pictures and documents too." %}</p></details>
+{% else %}<p class="finish-line">{% translate "Read every text once next year: the site can't find everything that belongs to this year." %}</p>
 {% endif %}{% include "stewardship/components/finish-links.html" %}</div>
 {% endif %}</div>
 {% if row.key != "setup_file" %}{% include "stewardship/components/finish-links.html" %}{% endif %}
