@@ -99,6 +99,10 @@ aren't sure, ask the Family. The next
 **Not seen in ParishSoft** means that the amount there hasn't changed since you
 marked the pledge. Here is [what to check](help:after-the-campaign#not-seen).
 
+“Nothing on the campaign's funds and dates” doesn't mean that the Family has no
+pledge in ParishSoft. Look for one on another fund or with other dates, and correct
+it if it was meant for this campaign: don't add a second.
+
 A **Confirmed** pledge stays Confirmed, even if somebody changes it in ParishSoft
 later. Its row then shows the amount there now. If the office changed it on
 purpose, leave it. If not, look in ParishSoft for a pledge that was typed twice.

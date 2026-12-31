@@ -2498,7 +2498,8 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   "ParishSoft already holds this amount. Check the frequency.", the second
   sentence only when the pledge to enter has one
   ([#4030](https://github.com/epiphany40223/parishkit/issues/4030); at $0.00,
-  "Nothing to enter: ParishSoft holds no pledge."). It names no share method,
+  "Nothing to enter: ParishSoft has nothing on the campaign's funds and
+  dates."). It names no share method,
   which ParishSoft [does not hold](#baseline-stage). The check is still
   recorded, so it ends a Conflict and the next refresh that finds another
   amount takes the words away. A pledge is Confirmed on the amount alone (frequency below; share

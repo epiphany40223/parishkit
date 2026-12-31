@@ -398,7 +398,7 @@ def since(harness, submission):
     [
         ((ANSWER, ANSWER), "$2,469.00"),  # Typed a second time.
         (("1300.00",), "$1,300.00"),  # Corrected, or changed on purpose.
-        ((), "$0.00"),  # Deleted.
+        ((), views.NONE_COUNTED),  # Deleted.
     ],
 )
 def test_a_confirmed_pledge_says_when_parishsoft_holds_another_amount(

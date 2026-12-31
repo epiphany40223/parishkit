@@ -283,7 +283,7 @@ def test_a_pledge_parishsoft_already_holds_keeps_its_stage_and_says_so():
     zero = shown(
         item("to_review", check="confirmed", observed="0.00", base="to_review")
     )
-    assert str(views._stage_line(zero, "")) == views.NOTHING
+    assert unescape(str(views._stage_line(zero, ""))) == views.NOTHING
     marked = shown(
         item(
             "confirmed",
@@ -293,7 +293,7 @@ def test_a_pledge_parishsoft_already_holds_keeps_its_stage_and_says_so():
         )
     )
     assert views.HELD not in str(views._stage_line(marked, ""))
-    assert views.NOTHING not in str(views._stage_line(marked, ""))
+    assert "Nothing to enter" not in str(views._stage_line(marked, ""))
 
 
 @pytest.mark.parametrize(
@@ -369,7 +369,9 @@ def test_not_seen_is_a_choice_and_a_flag_in_the_files():
     (line,) = views.export_rows([flagged], ZoneInfo("UTC"))
     values = dict(zip(views.HEADINGS, line, strict=True))
     assert values["Stage"] == "Entered by hand, Not seen in ParishSoft"
-    assert values["ParishSoft annual pledge"] == "$0.00"
+    # Never $0.00: a pledge on another fund is there all the same (#4459).
+    assert values["ParishSoft annual pledge"] == views.NONE_COUNTED
+    assert worklist.rows[0]["parishsoft_now"] == views.NONE_COUNTED
     assert values["Annual pledge to enter"] == "$1,200.00"
 
 

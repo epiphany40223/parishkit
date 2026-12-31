@@ -40,6 +40,7 @@ AMOUNTS = (
     "ParishSoft annual pledge",
 )
 CANNOT = "Cannot contribute"
+NONE_COUNTED = "Nothing on the campaign's funds and dates"
 
 
 def pledges():
@@ -102,7 +103,7 @@ def test_a_pledges_amounts_are_numbers_and_a_missing_one_is_blank():
     rows = table(pledges_book()["Pledges"])
     assert [[line[name].value for name in AMOUNTS] for line in rows] == [
         [1200, 1300, 1300, 60],
-        [1234567890.12, None, 1234567890.12, 0],
+        [1234567890.12, None, 1234567890.12, NONE_COUNTED],
         [60, None, None, None],
         [CANNOT, None, 0, None],
         ["Unavailable", None, None, None],
@@ -167,7 +168,7 @@ def test_a_pledges_csv_keeps_its_text():
     rows = list(csv.DictReader(io.StringIO(body)))
     assert [[line[name] for name in AMOUNTS] for line in rows] == [
         ["$1,200.00", "$1,300.00", "$1,300.00", "$60.00"],
-        ["$1,234,567,890.12", "", "$1,234,567,890.12", "$0.00"],
+        ["$1,234,567,890.12", "", "$1,234,567,890.12", NONE_COUNTED],
         ["$60.00", "", "", ""],
         [CANNOT, "", "$0.00", ""],
         ["Unavailable", "", "", ""],

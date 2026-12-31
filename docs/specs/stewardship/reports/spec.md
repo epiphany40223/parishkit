@@ -5328,6 +5328,11 @@ section is the page.
   Reviewer's value, is ParishSoft's upcoming-year amount the latest refresh
   found, shown on a Conflict, Entered incorrectly or Not seen in ParishSoft
   row, as on every worklist; a page with no such row has no such column.
+  Where nothing counts it says "Nothing on the campaign's funds and dates", as
+  the files do, and never $0.00
+  ([#4459](https://github.com/epiphany40223/parishkit/issues/4459)): a pledge
+  typed on another fund or with another year's dates is in ParishSoft all the
+  same, and must be corrected, not typed again.
   It is also shown on a Confirmed row while ParishSoft holds another amount
   than the one it was Confirmed at
   ([a Confirmed pledge that changed](../review-pipeline/spec.md#financial-stream),
@@ -5367,7 +5372,8 @@ section is the page.
   Check the frequency." under it, since only the amount is compared; the
   second sentence only when the pledge to enter has a frequency
   ([#4030](https://github.com/epiphany40223/parishkit/issues/4030)). It
-  says "Nothing to enter: ParishSoft holds no pledge." instead when both the
+  says "Nothing to enter: ParishSoft has nothing on the campaign's funds and
+  dates." instead when both the
   amount to enter and ParishSoft are $0.00 (such as a Family that cannot
   contribute); the words
   stay through Accept or an Edit to the same amount, from the pledge's
@@ -5422,7 +5428,8 @@ section is the page.
   Entered by, Entered at, Submitted, Last decision, Last decision at and
   Note (#2177 added the two share-method columns). Money keeps
   its cents. In the XLSX the four amounts are number cells, blank where there is no
-  amount; a Family that cannot contribute has those words in Annual pledge. Its
+  amount; a Family that cannot contribute has those words in Annual pledge, and
+  ParishSoft annual pledge has the page's words where nothing counts (#4459). Its
   "Report information" sheet states what the PDF's page frame does,
   [which part of the list](#file-design) the file holds
   included, with the time zone of its times

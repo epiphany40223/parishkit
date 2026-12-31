@@ -432,7 +432,8 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
     flagged = row(page, 8)
     flag = flagged.locator(".stage-chip.status-warning")
     assert flag.inner_text().strip() == "Not seen in ParishSoft"
-    assert "$0.00" in flagged.inner_text()
+    said = "Nothing on the campaign's funds and dates"
+    assert said in flagged.locator(".values-cell").inner_text()
     confirmed = row(page, 9)
     assert confirmed.locator(".stage-chip").inner_text().strip() == "Confirmed"
     visible(undo(page, 9))

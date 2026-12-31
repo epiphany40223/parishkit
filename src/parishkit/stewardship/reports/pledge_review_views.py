@@ -275,10 +275,13 @@ CHANGED_ENTERED = (
 HELD = "ParishSoft already holds this amount."
 # An Ignored pledge's own ``NOW_MATCHES``, for the same reason (#4030).
 IGNORED_HELD = "ParishSoft now holds the Family's amount."
-# The same at $0.00: no pledge in ParishSoft and none to enter (such as a
-# Family that cannot contribute), so the words do not claim ParishSoft
-# holds something.
-NOTHING = "Nothing to enter: ParishSoft holds no pledge."
+# ParishSoft's amount where nothing counts, instead of $0.00 (#4459): a pledge
+# typed on another fund or with another year's dates is there all the same, and
+# whoever reads "$0.00" may type a second one.
+NONE_COUNTED = "Nothing on the campaign's funds and dates"
+# ``HELD`` where nothing counts and there is none to enter (such as a Family that
+# cannot contribute), so the words do not claim ParishSoft holds something.
+NOTHING = "Nothing to enter: ParishSoft has nothing on the campaign's funds and dates."
 # A Confirmed pledge whose amount in ParishSoft is another one now (#4459). The
 # office may have changed it on purpose, so it is said, never flagged.
 SINCE = (
@@ -652,9 +655,11 @@ def found_amount(row):
 
 
 def parishsoft_amount(row):
-    """``found_amount`` as text, or ""."""
+    """``found_amount`` as text, ``NONE_COUNTED`` for zero, or ""."""
     observed = found_amount(row)
-    return display(observed) if observed is not None else ""
+    if observed is None:
+        return ""
+    return display(observed) if observed else NONE_COUNTED
 
 
 def amount_cells(row):
@@ -665,14 +670,15 @@ def amount_cells(row):
     isn't (no Edit, nothing to enter, no check yet or a Family that is
     ``gone``): a blank cell, never a zero. A Family that cannot contribute
     gave no amount, and the file says so in no other column, so its first
-    cell keeps those words.
+    cell keeps those words; ParishSoft's says ``NONE_COUNTED`` for zero.
     """
     observed = found_amount(row)
+    held = MoneyAmount(int(observed * 100)) if observed else NONE_COUNTED
     return (
         CANNOT_GIVE if row["cannot_give"] else row["annual"],
         reviewed_amount(row),
         amount_to_enter(row) if row["stage"] in ENTERING else None,
-        None if observed is None else MoneyAmount(int(observed * 100)),
+        None if observed is None else held,
     )
 
 
@@ -841,7 +847,9 @@ def card_cells(rows, lines):
             none = "None" if stage is Stage.IGNORED else "None yet"
             line[amount] = f"{none}: {stage.label}"
         if words := found_words(row):
-            line[held] = f"{line[held]}. {words}" if line[held] else words
+            # ``NOTHING`` says what the cell does, so it takes its place.
+            alone = not line[held] or words == NOTHING
+            line[held] = words if alone else f"{line[held]}. {words}"
         line[stage_at] = stage_text(row)
         if row.get("late"):
             line[submitted] = f"{line[submitted]}. {LATE}."

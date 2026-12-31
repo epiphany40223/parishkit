@@ -358,7 +358,12 @@ def test_a_pledge_with_nothing_to_enter_says_so_first(monkeypatch, stage, words)
             "1200.00",
             "$1,200.00. ParishSoft already holds this amount. Check the frequency.",
         ),
-        ("to_review", "0", "$0.00. Nothing to enter: ParishSoft holds no pledge."),
+        (
+            "to_review",
+            "0",
+            "Nothing to enter: ParishSoft has nothing on the campaign's funds and "
+            "dates.",
+        ),
         ("ignored", "1200.00", "$1,200.00. ParishSoft now holds the Family's amount."),
     ],
 )
