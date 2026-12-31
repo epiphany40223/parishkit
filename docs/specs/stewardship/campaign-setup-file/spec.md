@@ -411,7 +411,12 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   the file isn't compared yet, and gives last year's numbers of Ministries and funds.
 - **Its words are a stranger's.** Each is escaped, and a text is named but never
   drawn.
-- **Start fresh** on that page asks first, then deletes the kept file.
+- **Start fresh** on that page asks first, then deletes the kept file. The question,
+  and the choice on Create the campaign, say that the file can't be used any more once
+  the campaign is created.
+- **Check this file asks first** while the campaign's own form holds typing, since the
+  file then fills that form in: the question of a link out of a changed form, in words
+  for a file (`campaign-start-v1.js`). A refused file leaves what was typed.
 - **Audit.** `campaign_setup_file_checked` (`file_size`, `file_fingerprint`,
   `matching_count` for the things to check and `count` for those left out),
   `campaign_setup_file_refused` (`review_reason`, the reader's code) and
@@ -430,11 +435,11 @@ checks are those of any new campaign.
 
 | Setting | First value |
 | --- | --- |
-| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. A start that would be past is empty, and the panel says so; the rest still moves on. Once the end would be past too, no date, year label or period is filled in: such a file is older than a year |
+| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. A start that would be past is empty, and the panel says so; the rest still moves on. Once the end would be past too, no date, year label or period is filled in: such a file is older than a year, and the panel says that the name is still last year's, as it is without a label |
 | Stewardship year label, name | If the label is a plain year, the next one, also where the name holds it. Otherwise the label is empty, the name is last year's, and the panel says so |
 | Time zone | Last year's, instead of the browser's |
 | Commitment and comparison period | The year that follows last year's, day for day, so none is left out |
-| Ministries, funds, Family groups | Ticked where number and name are the same in ParishSoft now. The panel names the others, and says how many Ministries and funds last year's campaign didn't choose |
+| Ministries, funds, Family groups | Ticked where number and name are the same in ParishSoft now. The panel names the others, with "(no longer in ParishSoft)" where neither the number nor the name is there, or for a fund "(no longer in ParishSoft, or inactive there)", and says how many Ministries and funds last year's campaign didn't choose |
 | Families, modules, Ministry leader roles, roles that count as active, Additional information | As last year |
 
 **What it asks as well.** Neither is taken over in silence:

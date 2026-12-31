@@ -230,7 +230,8 @@ def test_the_rest_of_a_long_list_is_one_step_away(page, component_origin):
     """Hundreds of things: the first ones are in sight, the last ones open."""
     page.goto(component_origin + f"{FOUND}-many")
     last = MANY - 1
-    for words in (f"Ministry {last}", f"Report email: Letter {last}"):
+    gone = f"Ministry {last} (no longer in ParishSoft)"
+    for words in (gone, f"Report email: Letter {last}"):
         hidden = page.get_by_text(words, exact=True)
         expect(hidden).to_be_hidden()
         more = page.locator("details", has=hidden)

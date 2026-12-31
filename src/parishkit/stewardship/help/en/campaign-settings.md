@@ -72,10 +72,14 @@ If something is different:
   largest file, 28 MB, needs an upload speed of about 1.6 Mbit/s and then takes three
   minutes. Try again on a faster connection.
 - ParishSoft has changed since: a Ministry, fund or Family group with another name
-  or number isn't chosen. Choose it again in the form.
+  or number isn't chosen. Choose it again in the form, unless the page says that it
+  is no longer in ParishSoft. A fund may also be inactive there.
+- The file is older than a year: no date or year is filled in, and the campaign's name
+  is still last year's. Change it.
 - The starting file changed in another tab or session: somebody chose another file.
   Reload the page.
-- **Start fresh** on the file's page forgets the file. You can choose it again.
+- **Start fresh** on the file's page forgets the file. You can choose it again until the
+  campaign is created. After that, last year's file can't be used any more.
 
 ## Change a setting {#change}
 

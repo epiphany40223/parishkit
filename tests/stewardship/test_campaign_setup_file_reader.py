@@ -907,7 +907,16 @@ def test_what_parishsoft_has_no_more():
         "Choir (now called Bell ringers)",
         "Greeters (now with another number)",
     )
-    assert gone["Pledge funds"] == ("Offertory",)
+    # It can't be chosen again (#4465). An inactive fund isn't among the names.
+    assert gone["Pledge funds"] == (
+        "Offertory (no longer in ParishSoft, or inactive there)",
+    )
+    empty = compare(read(FILE).setup, ParishSoft()).gone
+    all_gone = {line.label: line.words for line in empty}
+    assert "Choir (no longer in ParishSoft)" in all_gone["Included Ministries"]
+    assert all_gone["Families in this campaign"] == (
+        "Parishioners (no longer in ParishSoft)",
+    )
     assert gone["Families in this campaign"] == ("Parishioners (now called Visitors)",)
     assert gone["Ministry leader roles"] == ("Leader",)
     assert gone["Roles that don't count as active"] == ("Past member",)
