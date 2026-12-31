@@ -1754,7 +1754,14 @@ tabs and the Review work counts
   each form of the list that posts, its filters and its file, says
   `autocomplete="off"`: the browser then never puts a typed search back over
   a list that no longer applies it
-  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)).
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)). A review
+  worklist drawn again without its search says so, once, on its notice line:
+  "Your search was cleared. To search again, type it again."
+  ([#4464](https://github.com/epiphany40223/parishkit/issues/4464)). The
+  browser's history entry keeps only that there was a search. Keeping the name
+  in the tab's storage was rejected: browsers save that to disk to reopen a
+  tab, and copy it to a duplicated one, and no script runs to empty it when a
+  session ends on the server, so the next user of the browser could get it.
   The page's GET accepts its own address and
   refuses private values in a query (400). Each page's own spec names what
   its address carries: the Active parishioner family directory shows its

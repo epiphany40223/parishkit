@@ -2973,6 +2973,7 @@
       const view = parsed.querySelector("[data-queue-address]")?.getAttribute("data-queue-address");
       if (view && sameOrigin(view)) window.history.replaceState(window.history.state, "", keepHash(view));
     }
+    if (!anywhere && !refused) noteSearched(parsed);
     // After the address: a recipient's answer adds a history entry, and the
     // one it leaves keeps the scroll position the reader had.
     hold();
@@ -3258,6 +3259,29 @@
   // drew there: Back and Forward then agree with what this load shows.
   if (window.history.state?.inPlaceView && document.querySelector(VIEWS_FORM)) {
     window.history.replaceState({...window.history.state, inPlaceView: null}, "");
+  }
+  // A name search never reaches the address, nor the tab's own storage: a
+  // browser keeps that on disk to reopen tabs, and nothing here runs to empty
+  // it when a session ends with the page closed. So Back and a reload draw a
+  // review list without its search. The history entry keeps only that there
+  // was one (noteSearched), and the load then says so once, on the notice
+  // line, whose room is always kept (#4464).
+  const SEARCH_BOX = "#table-filters input[name=search]";
+  const noteSearched = (parsed) => {
+    const box = parsed.querySelector(SEARCH_BOX);
+    const searched = Boolean(box?.value.trim());
+    if (!box || searched === Boolean(window.history.state?.searched)) return;
+    window.history.replaceState({...window.history.state, searched}, "");
+  };
+  if (window.history.state?.searched) {
+    const line = document.querySelector(".worklist-notice");
+    if (line && !line.querySelector("p") && document.querySelector(SEARCH_BOX)?.value === "") {
+      const words = document.createElement("p");
+      words.textContent = "Your search was cleared. To search again, type it again.";
+      line.append(words);
+      announce(words.textContent);
+    }
+    window.history.replaceState({...window.history.state, searched: false}, "");
   }
   // Tabs (ui-conventions "Tabs", #1712; components/tabs.html): a tablist of
   // in-place links (role="tab", data-in-place, data-in-place-only) above
