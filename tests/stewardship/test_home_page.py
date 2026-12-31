@@ -482,6 +482,18 @@ def test_a_late_drafts_invitation_goes_out_on_going_live():
     assert "Next Family mailing" not in html
 
 
+def test_until_the_first_emails_are_prepared_home_names_the_invitation():
+    """Going live hasn't prepared its mail, or failed to (#4479): no reminder is
+    next, and the page that shows it, with its Retry, is linked."""
+    row = {"kind": "initial", "due_at": NOW, "held": "preparing"}
+    html = home({"campaign": campaign(), "next_mail": row})
+    assert text(html, "data-home-invitation-waits") == (
+        "Invitation waits for Production activation"
+    )
+    assert '<a href="/admin/campaign/production/">Production activation</a>' in html
+    assert "Family mailing" not in html
+
+
 @pytest.mark.parametrize(
     ("state", "ends", "unsent"),
     [
@@ -547,10 +559,16 @@ def test_only_a_live_campaigns_pause_holds_the_next_mailing(paused, state, held)
             "The invitation to Families was planned for {}. Mail is paused, so it "
             "goes out only once mail is resumed.",
         ),
+        (
+            "preparing",
+            "The invitation to Families was planned for {}. It goes out once this "
+            "preparation is done.",
+        ),
     ],
 )
-def test_the_planned_invitation_says_that_a_pause_holds_it(held, words):
-    """Production activation's line, in one paragraph in every case (#4146)."""
+def test_the_planned_invitation_says_what_it_waits_for(held, words):
+    """Production activation's line, in one paragraph in every case (#4146,
+    #4479)."""
     html = render_to_string(
         "stewardship/planned-invitation.html", {"at": NOW, "held": held}
     )

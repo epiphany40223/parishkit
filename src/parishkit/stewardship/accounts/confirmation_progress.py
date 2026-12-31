@@ -127,13 +127,18 @@ def progress(caller, service, campaign_id):
                     }
                 )
         campaign = receipt.request.campaign
-        # Confirming sent nothing by itself without a demand, so the page says
-        # when the invitation goes out (#4019), and that it waits while mail is
-        # paused (#4146).
+        # Confirming sends no invitation whose time is still ahead, so the page
+        # says when it goes out (#4019), and that it waits while mail is paused
+        # (#4146) or, once due, while its mail is still prepared (#4479).
         planned = (
-            None
-            if demand
-            else planned_invitation(campaign_id, _now(), paused_at=held_since(campaign))
+            planned_invitation(
+                campaign_id,
+                _now(),
+                paused_at=held_since(campaign),
+                confirmed_at=demand.cutoff if demand and not ready else None,
+            )
+            if campaign.state in {"scheduled", "active"}
+            else None
         )
         return {
             "campaign": campaign,

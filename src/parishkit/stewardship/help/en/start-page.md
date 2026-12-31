@@ -160,6 +160,10 @@ Overdue once its time has passed.
 If the invitation's time passes before you go live, the panel says that it goes
 out as soon as you go live. You don't need to schedule another one.
 
+After you go live, the panel can say that the invitation waits for
+[Production activation](page:production_progress): the first emails aren't
+prepared yet. Open that page to see whether there is something to do.
+
 In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
 response counts are the rehearsal's, as each count says.
 

@@ -17,17 +17,24 @@ as the retired commands' were.
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
 import json
+from datetime import timedelta
 
 import pytest
+from django.urls import reverse
 
 from parishkit.automation.document import validate
 from parishkit.stewardship.accounts import go_live_prepare
 from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.campaigns.go_live_sequencing import attempts
-from parishkit.stewardship.campaigns.models import ActivationCatchUpDemand, Campaign
+from parishkit.stewardship.campaigns.models import (
+    ActivationCatchUpDemand,
+    Campaign,
+    ScheduleRevision,
+)
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupCancellation,
     ProductionTransitionRequest,
@@ -37,9 +44,11 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
 
+from . import setup_inputs
 from .admin_cli_helpers.generic import form, runner
-from .admin_cli_helpers.go_live import approved, confirmed
+from .admin_cli_helpers.go_live import approved, confirmed, page_browser
 from .automation_builders import paired
+from .campaign_builders import campaign_clock
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import web_login
 from .taskrun_builders import act
@@ -62,6 +71,7 @@ from .test_go_live_prepare_postgresql import (  # noqa: F401
 from .test_go_live_sequencing_postgresql import refreshed, run_link_task, start
 from .test_scheduler_link_preparation_postgresql import discard
 from .test_scheduler_link_preparation_postgresql import prepare as prepare_links
+from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -331,6 +341,70 @@ def test_cancel_go_live_through_its_review(request, monkeypatch, tmp_path):
     assert notices("irreversible") == 1
 
 
+def assert_mail_waits(state, *, failed):
+    """What the other pages say while the first emails aren't prepared (#4479).
+
+    Home names the invitation, never the reminder, and links Production
+    activation; so does a pause's preview. The schedules' own pages name the
+    failure, once there is one.
+    """
+    browser = page_browser(state.login)
+    with web_login():
+        home = browser.get(reverse("admin:index"))
+        mail = home.context["dashboard"]["next_mail"]
+        assert (mail["kind"], mail["held"]) == ("initial", "preparing")
+        assert b"data-home-invitation-waits" in home.content
+        assert b"Next Family mailing" not in home.content
+        schedules = browser.get(reverse("admin:schedule_settings"))
+        calendar = browser.get(reverse("admin:schedule_calendar") + "?show=all")
+        pause = post(
+            browser,
+            reverse("admin:delivery_control"),
+            {"action": "preview_pause", "reason": "Wrong text"},
+        )
+    for page in (schedules, calendar):
+        assert page.status_code == 200, page.content
+        assert (b"Preparing mail failed" in page.content) is failed
+    assert pause.status_code == 200, pause.content
+    (mailing,) = pause.context["holds_up"]
+    assert (mailing["kind"], mailing["held"]) == ("initial", "preparing")
+    assert b"waits until its preparation is done and you resume." in pause.content
+
+
+def test_an_invitation_that_comes_due_during_the_preparation(request, monkeypatch):
+    """Live at once, with the invitation still ahead (#4479): Production
+    activation names its time, and once that has passed, before the first emails
+    are prepared, what it waits for."""
+    original = setup_inputs.schedule
+
+    def later(*args, **kwargs):
+        """The invitation two days from now; the campaign began two days ago."""
+        date = database_now().date() + timedelta(days=2)
+        return original(*args, **(kwargs | {"date": date.isoformat()}))
+
+    monkeypatch.setattr(setup_inputs, "schedule", later)
+    state = confirmed(request, monkeypatch, days=-2)
+    assert state.campaign.state == "active"
+    demand = ActivationCatchUpDemand.objects.get(campaign=state.campaign)
+    assert demand.completed_at is None
+    due = ScheduleRevision.objects.filter(kind="initial").latest("created_at").due_at
+    assert due > demand.cutoff
+    browser = page_browser(state.login)
+    with web_login():
+        page = browser.get(state.path)
+        assert page.status_code == 200, page.content
+        assert page.context["invitation_at"] == due
+        assert page.context["invitation_held"] is None
+        assert b"The invitation to Families is planned for" in page.content
+    with campaign_clock(due + timedelta(minutes=1)), web_login():
+        page = browser.get(state.path)
+    assert page.status_code == 200, page.content
+    assert page.context["invitation_at"] == due
+    assert page.context["invitation_held"] == "preparing"
+    assert b"The invitation to Families was planned for" in page.content
+    assert b"It goes out once this preparation is done." in page.content
+
+
 def test_retry_failed_mail_preparation(request, monkeypatch, tmp_path):
     """Production activation's Retry is offered only once preparation failed;
     posting it retries once, and the same control again retries nothing."""
@@ -343,11 +417,13 @@ def test_retry_failed_mail_preparation(request, monkeypatch, tmp_path):
 
     progress = read(run, "production_progress", secret=secret)
     assert "retry" not in ids(progress) and "review_cancel" not in ids(progress)
+    assert_mail_waits(state, failed=False)
     with work_transaction():
         act(
             act(_status(TaskRun.objects.get(pk=demand.task_root_id)), "claim"),
             "permanent_failure",
         )
+    assert_mail_waits(state, failed=True)
     progress = read(run, "production_progress", secret=secret)
     saved = run.save(progress, "progress")
     code, retried, _ = run("post", "--from", saved, "--form", "retry", secret=secret)

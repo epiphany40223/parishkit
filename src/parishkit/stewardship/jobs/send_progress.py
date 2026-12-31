@@ -1049,6 +1049,21 @@ PREPARING = "preparing"
 PREPARATION_FAILED = "failed"
 
 
+def unfinished_preparation(campaign_id):
+    """The campaign's go-live mail preparation that isn't done yet, if any.
+
+    The one rule for "unfinished", failed or not: ``mail_preparation`` says
+    which, and Home asks for it inside its own statement (``next_mail``).
+    """
+    from parishkit.stewardship.campaigns.runtime_models import (
+        ActivationCatchUpDemand,
+    )
+
+    return ActivationCatchUpDemand.objects.filter(
+        campaign_id=campaign_id, completed_at__isnull=True
+    )
+
+
 def mail_preparation(campaign_id, mode):
     """The state of go-live's unfinished mail preparation, or None (#3724).
 
@@ -1061,10 +1076,6 @@ def mail_preparation(campaign_id, mode):
     a campaign that never had one, and in Testing. One query in Production,
     and none in Testing.
     """
-    from parishkit.stewardship.campaigns.runtime_models import (
-        ActivationCatchUpDemand,
-    )
-
     from .models import TaskRun
 
     if mode != "production":
@@ -1073,9 +1084,9 @@ def mail_preparation(campaign_id, mode):
         "-retry_sequence"
     )
     states = list(
-        ActivationCatchUpDemand.objects.filter(
-            campaign_id=campaign_id, completed_at__isnull=True
-        ).values_list(Subquery(newest.values("state")[:1]), flat=True)
+        unfinished_preparation(campaign_id).values_list(
+            Subquery(newest.values("state")[:1]), flat=True
+        )
     )
     if not states:
         return None

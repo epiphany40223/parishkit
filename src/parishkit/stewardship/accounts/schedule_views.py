@@ -72,7 +72,7 @@ from .schedule_forms import (
 )
 from .schedule_preview import shown_summary
 from .schedule_reads import campaign_schedules, live_end_at, schedule_state
-from .schedule_table import SORTING, attach, schedule_rows
+from .schedule_table import SORTING, attach, schedule_rows, unprepared
 from .series_edits import rule_text
 from .series_schema import SECTION as SERIES
 from .sessions import authenticated_admin
@@ -162,6 +162,7 @@ def _list(
         names,
         repeats=series_rules(configuration, campaign.pk),
     )
+    rows = unprepared(rows, campaign, now)
     suggested, reports, last_year, not_offered = [], [], False, ()
     last, instead = None, None
     if not previous and editable:
@@ -301,13 +302,15 @@ def _page(
     admin_navigation.place(request, flow="change", step="edit")
     # The table of saved schedules (#448): what each is, when it sends and
     # whether it has already sent, from the counts the review also reads.
+    now = timezone.now()
     rows = attach(
         schedules,
         campaign.active_configuration.values,
         shown_summary(campaign.pk),
-        timezone.now(),
+        now,
         email_names(schedulable(records)),
     )
+    rows = unprepared(rows, campaign, now)
     response = render(
         request,
         "stewardship/schedule-reconcile.html",

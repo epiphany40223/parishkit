@@ -79,7 +79,9 @@ that list until the campaign goes live.
 
 ## Read the list {#list}
 
-Status shows where each schedule is, such as Upcoming or Sent. Last send
+Status shows where each schedule is, such as Upcoming or Sent. After going
+live, it can say "Preparing mail failed": then open
+[Production activation](page:production_progress). Last send
 counts the emails delivered and failed. An email that failed before it was sent
 counts as failed, so it doesn't keep a schedule at Sending.
 

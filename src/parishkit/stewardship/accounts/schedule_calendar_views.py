@@ -63,7 +63,7 @@ from .schedule_entry_views import ERRORS, _recheck, added_on, year_month
 from .schedule_forms import schedule_order
 from .schedule_preview import shown_summary
 from .schedule_reads import campaign_schedules, schedule_state
-from .schedule_table import ScheduleRow, schedule_rows
+from .schedule_table import ScheduleRow, schedule_rows, unprepared
 
 # The address parameter naming the month shown (``2054-11``, #1656).
 MONTH = "month"
@@ -341,6 +341,7 @@ def schedule_calendar(request, campaign_id):
                 now,
                 campaign_email_names(configuration.active_configuration, campaign.pk),
             )
+            sends = unprepared(sends, campaign, now)
             # Report emails' sends, named by each report (#1786).
             sends = sorted(
                 sends

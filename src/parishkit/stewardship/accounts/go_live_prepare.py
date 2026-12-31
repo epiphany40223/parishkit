@@ -85,7 +85,8 @@ class Prepare:
 
     ``reason`` says which failure or which ``again`` cause it is; ``boxes``
     are the stage boxes (``stages.rows``' shape); ``done`` and ``total`` the
-    cleanup detail line's counts. ``confirm_url`` opens Confirm Production
+    cleanup detail line's counts, ``retrying`` whether the deletion failed and
+    waits for its next automatic try (#4479). ``confirm_url`` opens Confirm Production
     once the links are checked, and ``prepared`` is then the campaign's
     active link generation it confirms. ``controls`` holds each offered
     control by action. ``stop_kind`` words the Stop go-live dialog:
@@ -105,6 +106,7 @@ class Prepare:
     boxes: tuple = ()
     done: int = 0
     total: int = 0
+    retrying: bool = False
     confirm_url: str | None = None
     prepared: FamilyAccessTokenGeneration | None = None
     controls: dict = field(default_factory=dict)
@@ -364,5 +366,9 @@ def _started(actor, row, applied_id):
             **common,
         )
     if reason == "cleanup":
-        common |= {"done": row.processed_count, "total": row.inventory_total}
+        common |= {
+            "done": row.processed_count,
+            "total": row.inventory_total,
+            "retrying": row.state == "cleanup_retry_wait",
+        }
     return Prepare(found.state, reason=reason, **common)

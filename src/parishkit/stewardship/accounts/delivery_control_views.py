@@ -14,6 +14,7 @@ from parishkit.stewardship.activation_hold import (
     refuse_while_changing,
     wait_out_activation,
 )
+from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.web.refusals import (
     SiteBusy,
     annotate,
@@ -27,6 +28,7 @@ from .authentication import runtime
 from .authority import AuthorityChanging
 from .integration_views import ERRORS, _checked
 from .limiting import LimiterUnavailable
+from .next_mail import held_by_a_pause
 from .setup_views import _closed, error_response
 
 # The fixed query of the page that opens after a confirmed pause, resume (#4422)
@@ -128,6 +130,9 @@ def _previewed(request, service, campaign_id, action):
         context["preview"], context["control_token"] = preview(
             request, service, campaign_id, reason=typed["reason"]
         )
+        if action == "preview_pause":
+            # Only shown, so not part of the signed preview (#4479).
+            context["holds_up"] = held_by_a_pause(context["campaign"], _now())
     elif action == "preview_resolve":
         if any(request.POST[kind] != "yes" for kind in typed["types"]):
             raise ValueError("Invalid held-message selection.")

@@ -23,6 +23,10 @@ Each step asks for a reason and shows a preview. Nothing changes until you
 confirm it. If you change anything in the form after a preview, preview it
 again before you confirm.
 
+The preview of a pause also names an invitation or reminder that is still being
+prepared, and the next one still to come. Both wait until you resume. No email
+tells you when the time of the next one passes, so remember to resume.
+
 **Failed before they were sent** counts emails whose automatic tries have
 ended. They aren't queued or held, and neither waiting nor resuming sends them:
 once mail is resumed, [try them again](help:sent-mail#bulk) on Sent mail.
