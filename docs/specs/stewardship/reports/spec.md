@@ -5997,6 +5997,11 @@ names the Status and Ministry nothing matches. In the default view it also
 says how many wait at Leave to review. While the site is in Testing
 mode the page reads the current rehearsal's answers under the shared notice.
 
+While ParishSoft's new data is refused, as on the day after most memberships end, a
+[shared notice](../ui-conventions/spec.md#pages-that-update-themselves) above the
+filters says so and not to type anything again
+([#4463](https://github.com/epiphany40223/parishkit/issues/4463)).
+
 **Downloads.** The export pane downloads the filtered rows, in the table's
 sort, as CSV, XLSX (with a Report information sheet naming the parish,
 campaign, download time and zone, the filters and the count) or PDF (the
@@ -6017,8 +6022,8 @@ Viewing (`memberships_to_renew_viewed`) and downloading
 (`memberships_to_renew_exported`) are audited with the row count, the
 Ministry chosen (`ministry_duid`), the answers' mode and the ParishSoft
 snapshot read (`snapshot_id`, recorded only when a refresh did not promote
-a new one while the report ran). The Status choice is not recorded: the
-audit's closed `report_filter` words would need a schema change.
+a new one while the report ran). The page's own re-read is marked `automatic`.
+The Status choice is not recorded: the audit's closed `report_filter` words would need a schema change.
 
 Not built: a search box, and a filter for the Families that did not answer
 (whose memberships the parish may also want to renew or end), left for a

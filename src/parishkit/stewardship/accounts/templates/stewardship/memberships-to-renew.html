@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Memberships to renew" %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Memberships to renew" %}{% endblock %}
 {% block content %}{% comment %}
 Memberships to renew (renewal_views, #3361). A new page on the new look:
@@ -21,6 +21,7 @@ comes right after Ministry, so it stays in view at 1366 px; the rest of the
 wider table scrolls inside its own region (UI-R-030).
 {% endcomment %}
 {# The page's one population (ui-conventions "Population of report figures", #2324): every Family's answers, a Family that left the campaign too (its name carries the shared badge), so it offers no Families counted choice. #}<p id="renewals-data" data-table-sync data-report-population>{% fixed_population "historical" %}. {% if as_of %}{% translate "End dates come from ParishSoft data as of" %} <time datetime="{{ as_of|date:'c' }}" data-local-instant>{{ as_of|date:'c' }}</time>.{% else %}{% translate "No ParishSoft data has been loaded yet." %}{% endif %}</p>
+{% include "stewardship/components/refused-refresh.html" %}
 <div class="panel"><div class="panel-body"><form id="table-filters" data-table-sync method="get" class="filter-bar">
 <div><label for="renewals-status">{% translate "Status" %}</label><select id="renewals-status" name="status" data-sync-options>{% for key, label, count in statuses %}<option value="{{ key }}"{% if query.status == key %} selected{% endif %}>{{ label }} ({{ count|number }})</option>{% endfor %}<option value="{{ every_status.0 }}"{% if query.status == every_status.0 %} selected{% endif %}>{% translate "Every status" %} ({{ every_status.1|number }})</option></select></div>
 <div><label for="renewals-ministry">{% translate "Ministry" %}</label><select id="renewals-ministry" name="ministry"><option value="">{% translate "Every Ministry" %}</option>{% for duid, name in ministries %}<option value="{{ duid }}"{% if query.ministry == duid|stringformat:'d' %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>

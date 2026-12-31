@@ -54,6 +54,7 @@ from . import testing_files
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
 from .read_admission import admit_report_read
+from .refused_refresh import refused_refresh_context
 from .renewals import (
     SORTING,
     RenewalQuery,
@@ -238,6 +239,9 @@ def _respond(request, campaign_id, *, export, render):
                 context["snapshot_id"] = before
             if query.ministry:
                 context["ministry_duid"] = int(query.ministry)
+            if automatic_read(request):
+                # The page's own re-read, not a person's (#1620, #4463).
+                context["automatic"] = True
             context.update(testing_files.audit_mode(scope))
             return iter((render(shown, counts, ministries, query, paging, extra),))
 
@@ -303,7 +307,10 @@ def report(request, campaign_id):
                 # The answers the page is drawn with, which its in-place
                 # reads send back (``drawn_answers``, #3151).
                 "answers_scope": drawn_answers.token(extra["scope"]),
-            },
+            }
+            # That ParishSoft's new data is refused; the page re-reads itself
+            # once when data is in (#4463).
+            | refused_refresh_context(reread=True),
             request=request,
         ).encode()
 

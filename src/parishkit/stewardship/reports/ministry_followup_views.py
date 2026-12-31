@@ -137,6 +137,7 @@ from .ministry_worklist import (
     worklist_context,
 )
 from .read_admission import admit_report_read
+from .refused_refresh import refused_refresh_context
 from .report_paging import (
     next_open,
     pop_navigation,
@@ -666,6 +667,10 @@ def _page_response(
                 export_fields=query.form_values(),
                 export_pdf_limit=EXPORT_PDF_LIMIT,
             )
+            if live is None and not is_leader(principal):
+                # That ParishSoft's new data is refused (#4463), for those who
+                # type into ParishSoft; a review region's check reads only rows.
+                context |= refused_refresh_context()
             return iter(
                 (render_to_string(QUEUE_TEMPLATE, context, request=request).encode(),)
             )

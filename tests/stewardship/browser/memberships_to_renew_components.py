@@ -3,7 +3,8 @@
 The page is rendered through the view's own sorting at its real address and
 at the Family heading's sort address, so the in-place GET sort lands on a
 served page; also with Choir chosen (which an in-place Apply is served),
-with every Status, in Testing mode, empty, and its two refusals.
+with every Status, in Testing mode, empty, while ParishSoft's new data is
+refused (with that notice's status then and after), and its two refusals.
 """
 
 from datetime import UTC, date, datetime
@@ -12,6 +13,8 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.reports import renewals
+from parishkit.stewardship.reports.refused_refresh import TEMPLATE as NOTICE
+from parishkit.stewardship.reports.refused_refresh import notice_region
 from parishkit.stewardship.reports.renewals import SORTING, RenewalQuery
 from parishkit.stewardship.web.tables import paginate
 
@@ -20,6 +23,10 @@ TESTING = "/memberships-to-renew-testing"
 EMPTY = "/memberships-to-renew-empty"
 CHOIR = "/memberships-to-renew-choir"
 EVERY = "/memberships-to-renew-every-status"
+# While ParishSoft's new data is refused, and its status then and after (#4463).
+WAITING = "/memberships-to-renew-refused-data"
+STILL_WAITING = "/refused-refresh-waiting"
+TAKEN = "/refused-refresh-taken"
 ANSWERED = datetime(2054, 10, 20, 15, 30, tzinfo=UTC)
 MINISTRIES = [(5, "Choir"), (4, "Extraordinary ministers")]
 
@@ -66,7 +73,7 @@ def components(context, admin):
     """The page, sorted by Family Z-A, filtered, in Testing mode, empty and
     refused."""
 
-    def page(paging, shown, *, query=None, testing=False):
+    def page(paging, shown, *, query=None, testing=False, **extra):
         """Render the page with ``paging``'s table choices and ``query``."""
         query = query or RenewalQuery()
         chosen, counts = renewals.choose(shown, query)
@@ -84,10 +91,12 @@ def components(context, admin):
                     "table": table,
                     "as_of": ANSWERED,
                     "testing": testing,
-                },
+                }
+                | extra,
             ),
         )
 
+    refused = {"refused_refresh": notice_region(ANSWERED, True)}
     first, served = page({"size": "25"}, rows())
     _, reversed_ = page({"size": "25", "sort": "-family"}, rows())
     return {
@@ -100,6 +109,12 @@ def components(context, admin):
         )[1],
         TESTING: page({"size": "25"}, rows(), testing=True)[1],
         EMPTY: page({"size": "25"}, [])[1],
+        WAITING: page({"size": "25"}, rows(), **refused)[1],
+        STILL_WAITING: ("text/html", render_to_string(NOTICE, refused)),
+        TAKEN: (
+            "text/html",
+            render_to_string(NOTICE, {"refused_refresh": notice_region(None, True)}),
+        ),
     } | {
         # The view renders its refusal with its status alone, so the base
         # draws it bare.

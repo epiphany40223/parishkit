@@ -101,6 +101,7 @@ from .export_views import SAFE_FAILURES
 from .family_links import link_families
 from .late_answers import mark_late
 from .read_admission import admit_report_read
+from .refused_refresh import refused_refresh_context
 from .response_dashboard import counted_now
 
 FORMATS = {
@@ -587,6 +588,9 @@ def report(request, campaign_id):
                 # The answers the page is drawn with, which its in-place
                 # reads send back (``drawn_answers``, #3151).
                 "answers_scope": drawn_answers.token(extra["scope"]),
+                # That ParishSoft's new data is refused (#4463); a review
+                # region's check reads only rows.
+                **({} if live is not None else refused_refresh_context()),
             },
             request=request,
         ).encode()

@@ -95,6 +95,7 @@ def test_every_automatic_read_is_held_to_the_new_role(http_scenario, google):
         "comparison": reverse("admin:campaign_comparison"),
         "report emails": reverse("admin:report_emails"),
         "contacts": reverse("admin:information_contacts_status") + "?shown=0",
+        "refused refresh": reverse("admin:refused_refresh_status") + "?reread=1",
         "export": export_page(export),
     }
     administrator = {

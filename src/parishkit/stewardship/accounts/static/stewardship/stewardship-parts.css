@@ -389,6 +389,9 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
    the parts around it give the gaps. An empty slot is no gap of its own. */
 [data-grow-only] > :nth-child(1 of :not([hidden])) { margin-top: 0; }
 [data-grow-only] > :nth-last-child(1 of :not([hidden])) { margin-bottom: 0; }
+/* The notice that ParishSoft's new data isn't taken in (#4463): the gap is
+   its region's own, so it stays when the notice goes. */
+.refused-refresh { margin-block: var(--s4); }
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .data-table caption { padding: var(--s2) var(--s4); font-size: var(--text-base); font-weight: 600; text-align: start; }
 /* A caption stays within its scrolling box (#3423, UI-R-030): as wide as

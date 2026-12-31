@@ -1468,10 +1468,10 @@ tabs and the Review work counts
   work, Families on the form now). A read never extends the sign-in and
   never records an audited view, except a report's re-read that brings
   newer figures in, once per newer set of figures, a page's re-read
-  that brings in a part it could not read, and a list's re-read that
-  brings changed lines in (all below). Each one, a status read and a count
-  in the header included, sends `X-ParishKit-Read: passive`, so its answer
-  brings no new session cookie that could be lost when the page ends it
+  that brings in a part it could not read or data that was refused, and a
+  list's re-read that brings changed lines in (all below). Each one, a
+  status read and a count in the header included, sends
+  `X-ParishKit-Read: passive`, so its answer brings no new session cookie that could be lost when the page ends it
   ([session replacement](../architecture/spec.md#identity-and-session-security),
   [#3991](https://github.com/epiphany40223/parishkit/issues/3991)).
 - **Settled regions re-read passively.** When a status region settles and
@@ -1575,6 +1575,31 @@ tabs and the Review work counts
   checked, but the page is not re-read: the part comes in at once when its
   tab is chosen again
   ([#3112](https://github.com/epiphany40223/parishkit/issues/3112)).
+- **ParishSoft's new data is refused.** While a
+  [refused large change](../admin-portal/spec.md#accept-a-large-parishsoft-change-once)
+  keeps new data out, nothing typed into ParishSoft shows, so somebody may type it
+  again ([#4463](https://github.com/epiphany40223/parishkit/issues/4463)). The lists
+  that wait for a refresh say so above their filters, in one shared notice
+  (`components/refused-refresh.html`): Memberships to renew, Census changes,
+  Ministry requests and Pledges.
+  - It shows by System health's own rule: a full refresh was refused for its counts,
+    and none has finished since. One that failed for another reason, or is
+    running, shows nothing.
+  - It is for Staff and Administrators, and links nothing, since Staff can't open
+    System health. A Ministry leader types nothing into ParishSoft and never sees
+    what waits there, so a leader's Ministry requests says nothing.
+  - It names the time of the data in use: what was typed before that has been read.
+  - An open page takes it away by itself. A passive, unaudited status,
+    `/admin/reports/refused-refresh/status/` (`refused_refresh_status`), is read
+    every 60 seconds; once data is in, the notice
+    goes, its space stays, so nothing moves
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and a screen
+    reader is told. A worklist's rows then follow as items others change (below).
+    Memberships to renew has none, so it re-reads itself once, as for a part it
+    could not read.
+  - A page opened before the refusal doesn't get the notice until it is loaded
+    again: nothing on it is wrong yet, and a poll on every open list would be one
+    more for a rare day.
 - **Items others change.** A page that lists items other readers decide
   updates each item in place, never the list
   ([#2174](https://github.com/epiphany40223/parishkit/issues/2174)). Its

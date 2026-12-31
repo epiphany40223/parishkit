@@ -2740,6 +2740,10 @@ export below it. Its parts:
 3. The shared export pane below the table, as on every report
    ([#1679](https://github.com/epiphany40223/parishkit/issues/1679)).
 
+Census changes, Ministry requests and Pledges say above all this when
+[ParishSoft's new data is refused](../ui-conventions/spec.md#pages-that-update-themselves),
+since no entry becomes Confirmed until it is taken in.
+
 **An empty worklist** says so once
 ([#3427](https://github.com/epiphany40223/parishkit/issues/3427)):
 

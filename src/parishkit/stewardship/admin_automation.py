@@ -283,6 +283,8 @@ NOT_PERSONAL = frozenset(
         "past_campaign_archive",
         # ParishSoft loads and configuration requests: counts and states.
         "source_refresh",
+        # Whether ParishSoft's new data is refused, and a time (#4463).
+        "refused_refresh_status",
         "campaign_load_status",
         "configuration_request",
         "configuration_request_cancel",

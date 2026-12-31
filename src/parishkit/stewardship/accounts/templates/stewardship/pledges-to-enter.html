@@ -1,9 +1,10 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% comment %}Pledges (#1686): the financial stream's review worklist. A converted page (A3b of #2420, #2768): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's labelled decision toggles. The heading is the base's, with its Help control, which opens the pledges topic (#3196, batch 2: no About panel).{% endcomment %}
 {% block title %}{% translate "Pledges" %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Pledges" %}{% endblock %}
 {% block content %}
+{% include "stewardship/components/refused-refresh.html" %}
 {% if not mutable %}<p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Other campaign work is under way, so pledges cannot be decided or marked until it finishes." %}</span></p>{% endif %}
 {# The shared review worklist (#1681) for the financial stream (#1686): Stage first in the always-open filters, then the Family search (pledges-filters.html); each row's decision buttons and the bulk bar are the stream's role table at the row's stage; Edit is the pledge editor (pledges-edit.html); the export buttons sit below the table (pledges-export.html). Every control posts the view to this page, which answers with itself redrawn in place. #}
 {% include "stewardship/components/review-worklist.html" %}

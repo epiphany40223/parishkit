@@ -38,6 +38,7 @@ from ..reports import (
     ministry_followup_views,
     pledge_review_views,
     question_views,
+    refused_refresh,
     renewal_views,
     review_wizard_views,
     timeline_views,
@@ -209,6 +210,13 @@ patterns = [
         "reports/memberships-to-renew/exports/",
         renewal_views.export,
         "memberships_to_renew_export",
+    ),
+    # The passive status that the notice on it and on the review worklists
+    # polls while ParishSoft's new data is refused (#4463).
+    _page(
+        "reports/refused-refresh/status/",
+        refused_refresh.status,
+        "refused_refresh_status",
     ),
     # The directory's fixed actions before its Family pages; a Family is a
     # UUID, so "exports" or "search" can never be taken for one (a unit test

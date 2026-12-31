@@ -150,6 +150,7 @@ from .pledge_review import (
     version_of,
 )
 from .read_admission import admit_report_read
+from .refused_refresh import refused_refresh_context
 from .response_dashboard import counted_now
 
 FORMATS = {
@@ -1527,6 +1528,9 @@ def _render_page(request, campaign_id, rows, stage, extra, principal, notice):
         )
         if not context["table"].rows:
             return b""
+    else:
+        # That ParishSoft's new data is refused (#4463).
+        context |= refused_refresh_context()
     return render_to_string(
         "stewardship/pledges-to-enter.html", context, request=request
     ).encode()
