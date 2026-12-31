@@ -30,7 +30,7 @@ from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.web.presentation import phone as format_phone
 
-from .directories import INVALID_EMAIL_NOTE
+from .directories import FAMILY_RECORD, email_text
 
 # The two files' columns, right after Family DUID (#4386).
 CONTACT_HEADINGS = ("Phones", "Emails")
@@ -98,11 +98,7 @@ def _details(label, contact):
     """
     contact = contact or {}
     emails = [
-        email["value"]
-        if email.get("valid")
-        else f"{email['value']} ({INVALID_EMAIL_NOTE})"
-        for email in contact.get("emails") or ()
-        if email.get("value")
+        email_text(email) for email in contact.get("emails") or () if email.get("value")
     ]
     phones = contact.get("phones") or {}
     return {
@@ -118,7 +114,7 @@ def _details(label, contact):
 
 def _owners(family_duid, head_duids, heads, contacts):
     """One Family's owners: its record, then each active head in household order."""
-    owners = [_details(_("Family record"), contacts.get(f"family:{family_duid}"))]
+    owners = [_details(FAMILY_RECORD, contacts.get(f"family:{family_duid}"))]
     listed = {str(duid): heads[str(duid)] for duid in head_duids if str(duid) in heads}
     for key, member in sorted(
         listed.items(), key=lambda item: household_order(item[1])

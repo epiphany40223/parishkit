@@ -1146,8 +1146,9 @@ def text_is_generated(values):
     return values is None or generated_text_matches(values["html"], values["text"])
 
 
-# What the saved message adds when plain_text_left does (#4400).
-PLAIN_TEXT_LEFT = _("The email's plain-text version, written by hand, didn't change.")
+# What the saved message adds when plain_text_left does (#4400). Short, since that
+# message is one line that is cut off, and ends with the time (#4469).
+PLAIN_TEXT_LEFT = _("The plain text didn't change.")
 
 
 def plain_text_left(before, after):

@@ -7828,9 +7828,12 @@ while shut:
   box, **Make the plain text from the email text**, is the one control for the
   choice; typing in the text unticks it. A page has no plain text. When a save
   changes the email's text but not its hand-written plain text, the saved
-  message adds "The email's plain-text version, written by hand, didn't
-  change.", after a review and Apply as after a direct save
-  ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). A change
+  message adds "The plain text didn't change.", after a review and Apply as
+  after a direct save
+  ([#4400](https://github.com/epiphany40223/parishkit/issues/4400)). It is
+  short so that the message, one line that ends with the time, isn't cut off
+  on a desktop
+  ([#4469](https://github.com/epiphany40223/parishkit/issues/4469)). A change
   that would leave plain text made from the email text as it was, such as bold,
   says nothing. Nothing makes the plain text again by itself, which would
   overwrite what a person wrote. A report email's Introduction says the same,

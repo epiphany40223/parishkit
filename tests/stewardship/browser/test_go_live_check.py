@@ -10,7 +10,7 @@ dialog's review, and Apply redirects to the step in progress.
 import pytest
 from django.urls import reverse
 
-from .go_live_components import GO_LIVE, PREPARE
+from .go_live_components import CONFIRM, GO_LIVE, PREPARE
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
 from .waits import focused, hidden, visible
@@ -309,6 +309,38 @@ def test_refused_start_stays_in_the_dialog(
     hidden(dialog.get_by_role("button", name="Apply"))
     if fixture == "/go-live-review-started":
         visible(dialog.get_by_role("link", name="Continue to Prepare"))
+
+
+def test_an_open_check_follows_prepare_in_its_steps_and_its_notice(
+    page, component_origin
+):
+    """Prepare finishes while Check is open (#4469): the same update opens Confirm
+    Production in the step bar and in the notice, with no reload."""
+    from playwright.sync_api import expect
+
+    shown = ["/go-live-started-running"]
+    page.route(
+        component_origin + "/go-live-started-running",
+        lambda route: route.fulfill(
+            response=route.fetch(url=component_origin + shown[0], method="GET")
+        ),
+    )
+    page.goto(component_origin + shown[0])
+    page.evaluate(MARK)
+    steps = page.locator("#go-live-check nav")
+    notice = page.get_by_role("complementary", name="Going live")
+    waiting = "the Family links are not checked yet"
+    expect(steps).to_contain_text(waiting)
+    expect(notice).to_contain_text("The site does this by itself")
+    assert page.locator(f'a[href="{CONFIRM}"]').count() == 0
+    shown[0] = "/go-live-started-ready"
+    expect(notice.get_by_role("link", name="Confirm Production")).to_have_attribute(
+        "href", CONFIRM, timeout=15000
+    )
+    expect(page.locator(".setup-stepper-count")).to_have_text("2 of 4 steps completed")
+    expect(steps).not_to_contain_text(waiting)
+    assert steps.locator(f'a[href="{CONFIRM}"]').count() > 0
+    assert page.evaluate(MARKED) == "kept"
 
 
 def test_check_updates_itself_without_a_refresh_link(page, component_origin):

@@ -136,7 +136,8 @@ First an Administrator, a few days earlier if possible:
   reminder.
 - Leave a Failed one whose page says that the Family has responded. If it says that
   a newer invitation was made, leave it too, and look at the new one instead. If it
-  says that the Family can no longer be emailed, correct the address, as below.
+  says that the Family can't be emailed now, correct the address, as below, unless
+  the Family left the campaign.
 - Read the "delivery failed" messages
   ([where they arrive](help:when-something-goes-wrong#bounces)), and
   [report each address](help:sent-mail#bounced) that doesn't exist or is closed. Look

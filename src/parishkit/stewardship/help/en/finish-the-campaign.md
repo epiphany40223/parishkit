@@ -39,7 +39,8 @@ ParishSoft's new data the day after, even when you renewed the whole list. If
 only many of them do, it may.
 
 The rows about ParishSoft then stay as they are. Don't type anything again.
-Waiting doesn't end it: somebody has to check the change and accept it.
+Waiting doesn't end it, even if a notice says to see whether it is still there
+tomorrow: somebody has to check the change and accept it.
 
 > **Ask IT:** Ask your IT person to do that the same day, as
 > [Many memberships end on one day](help:system-health#memberships-end) says.

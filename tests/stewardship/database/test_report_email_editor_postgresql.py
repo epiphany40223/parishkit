@@ -978,7 +978,7 @@ def test_an_introductions_own_plain_text_left_behind_is_said(
     """In the message after Apply and on Change status, only when the
     Introduction changed and its hand-written plain text did not (#4406)."""
     harness = live_response_service
-    said = "The email's plain-text version, written by hand, didn't change."
+    said = "The plain text didn't change."
     with campaign_clock(INSTANT):
         admin = started(harness)
         new = reverse("admin:report_email_new")

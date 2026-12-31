@@ -1591,7 +1591,7 @@ def test_the_review_says_when_the_plain_text_stays(auth_service, google):
     assert change(store, store.active(), uuid4(), rows).state == "applied"
     browser, _ = signed_in()
     path = f"{catalog}email/initial/{row['id']}/"
-    said = "The email's plain-text version, written by hand, didn't change."
+    said = "The plain text didn't change."
     edit = {
         "subject": row["values"]["subject"],
         "html": "<p>On Sunday {{ family_code }} {{ family_url }}</p>",

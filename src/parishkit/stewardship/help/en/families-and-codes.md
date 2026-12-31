@@ -81,6 +81,10 @@ A Family head is a Member whose member type in ParishSoft is Head, Husband or
 Wife. The address must be on that Member's own record: one on the Family's
 record isn't used.
 
+When no head has a usable address, a Family's Contact details in Campaign Family
+directory show the one on the Family's record, so you can find out whether it is
+a head's.
+
 A head is active when their member status in ParishSoft is one this campaign
 accepts, which is normally Active. If a Family has no active head, correct the
 head's status if it is wrong, or give an active adult of the Family one of these

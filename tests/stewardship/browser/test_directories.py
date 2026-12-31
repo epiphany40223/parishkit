@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 from django.urls import reverse
 
-from .directory_components import NOT_STARTED, TWINS
+from .directory_components import FAMILY_RECORD_PAGE, LONG_EMAIL, NOT_STARTED, TWINS
 from .waits import focused, has_attribute, has_text, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -410,6 +410,46 @@ def test_contact_details_show_each_heads_email(
     ]
     # The address can be selected and copied as plain text.
     assert link.evaluate("element => getComputedStyle(element).userSelect") != "none"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert (
+        page.evaluate("""async () => (await axe.run(document, {
+        runOnly: {type:'tag', values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+    })).violations.map(({id,impact}) => ({id,impact}))""")
+        == []
+    )
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_a_family_records_email_wraps_in_contact_details(
+    page, component_origin, axe_source, width
+):
+    """Its own line under the heads, never a link, whole at any width (#4473)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + FAMILY_RECORD_PAGE)
+    contact_summary(page, "Example, Anna, Ben and John").click()
+    emails = page.locator("dd.head-emails")
+    visible(emails)
+    assert emails.get_by_role("link").count() == 0
+    note = "(not a valid address; fix in ParishSoft)"
+    assert emails.inner_text().splitlines() == [
+        "John Example — No email on file",
+        f"Family record — {LONG_EMAIL}, home at example {note} (not used for "
+        "campaign email: add it to a head's record in ParishSoft only if it is "
+        "that head's)",
+    ]
+    # The long address breaks inside the line's own box: nothing sticks out.
+    line = emails.locator(".family-record")
+    assert line.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert line.evaluate(
+        "node => { const box = node.getBoundingClientRect();"
+        " return [...node.querySelector('span').getClientRects()]"
+        ".every(part => part.right <= box.right + 1); }"
+    )
+    if width == 320:
+        # Too long for a phone's column, it takes several lines.
+        address = line.locator("span").first
+        assert address.evaluate("node => node.getClientRects().length") > 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert (

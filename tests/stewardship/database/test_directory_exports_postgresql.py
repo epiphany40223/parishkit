@@ -833,6 +833,44 @@ def test_retried_exports_read_current_head_emails_after_compaction(
     assert abs(details[HEAD_EMAILS_DETAIL] - as_of) < timedelta(milliseconds=1)
 
 
+def test_a_late_export_reads_the_current_family_record_email(
+    live_response_service, monkeypatch
+):
+    """A Family record's address follows the heads' to the current data (#4473).
+
+    With the capture's source compacted, both come from the current
+    ParishSoft data, dated once; the head it still has isn't marked missing.
+    """
+    from parishkit.stewardship.reports.directories import (
+        add_head_emails,
+        family_emails_text,
+    )
+    from parishkit.stewardship.source.snapshot_models import SourceCurrent
+
+    harness = live_response_service
+    captured = SourceCurrent.objects.get().snapshot_id
+    data = response_source()
+    data.members[3]["emailAddress"] = ""
+    data.families[1]["eMailAddress"] = "later@example.org"
+    snapshot, claim = prepare(data)
+    current = promote(snapshot, claim, harness.campaign, harness.rings)
+    _compact(monkeypatch, captured)
+    row = {
+        "family_duid": 1,
+        "reason": "deliverable",
+        "heads": [{"duid": 3, "name": "Member Example"}],
+    }
+    with (
+        task_login(ServiceRole.WORKER, exact=True, reconnect=True),
+        transaction.atomic(),
+    ):
+        as_of = add_head_emails(captured, [row], current=True)
+    assert as_of == current.started_at
+    assert family_emails_text(row).startswith(
+        "Member Example: (no email); Family record: later@example.org (not used"
+    )
+
+
 def test_an_old_sign_in_queues_a_directory_export(live_response_service, google):
     """A sign-in older than five minutes queues exactly one export (#1547).
 

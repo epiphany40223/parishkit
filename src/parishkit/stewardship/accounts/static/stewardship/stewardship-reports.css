@@ -224,6 +224,8 @@ p.notice { max-width: none; }
 .contact-details dl { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .contact-details dt { color: var(--text-muted); font-weight: 600; }
 .contact-details dd { margin: 0 0 var(--s2); }
+/* A Family record's address (#4473): a long one wraps in the column. */
+.family-record { overflow-wrap: anywhere; }
 /* Send to the Testing recipient (#3235), in a row's contact details and on
    the Timeline: its status line keeps its lines close under the button, so
    the result is read whole and moves nothing. Its width never counts toward

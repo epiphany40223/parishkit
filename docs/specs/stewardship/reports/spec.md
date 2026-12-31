@@ -2915,9 +2915,24 @@ reads "No email on file". Entries follow the heads' order, which is
 each head's addresses in order. A valid address is selectable text with a
 `mailto:` link; source text that is not a valid address is shown, marked "not
 a valid address; fix in ParishSoft", and is not linked. The exports carry the
-same list in a Family head emails column. For an Administrator while the
-campaign is a Testing draft, Contact details end with
-[Send to the Testing recipient](#send-to-the-testing-recipient). Head emails never appear in URLs (query
+same list in a Family head emails column.
+
+When no head has a usable address (none is valid, or the mail service
+permanently refused them all), a last line shows an address that stands on
+the ParishSoft Family record
+([#4473](https://github.com/epiphany40223/parishkit/issues/4473)): "Family
+record — home@example.org (not used for campaign email: add it to a head's
+record in ParishSoft only if it is that head's)". Campaign mail never goes to
+it, because nobody knows whose it is and the mail carries the Family code; the
+line lets Staff find out, and is there for a Family without an active head too.
+The address is not linked, one that is not valid is marked as a head's is, and
+one that a head's record has as well is not repeated. It is read in the same
+read as the heads' emails. The Family-code file has it at the end of the same
+Family head emails cell; the postal mail merge does not have it.
+
+For an Administrator while the campaign is a Testing draft, Contact details
+end with [Send to the Testing recipient](#send-to-the-testing-recipient).
+Neither these emails nor the heads' appear in URLs (query
 strings or paths), logs or audit records. If the page's ParishSoft data is compacted while the page
 is being read, that request fails (the next one reads the new data) rather
 than show a head as having no email.

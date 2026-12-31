@@ -9,6 +9,7 @@ import pytest
 from django.http import QueryDict
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.html import escape
 
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.schemas import (
@@ -20,6 +21,9 @@ from parishkit.stewardship.audit.schemas import (
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.directories import (
     DIRECTORY_SORTING,
+    FAMILY_RECORD,
+    FAMILY_RECORD_NOTE,
+    INVALID_EMAIL_NOTE,
     MISSING_NAME,
     RESPONSE_COLUMN_SETS,
     RESPONSE_COLUMNS,
@@ -27,6 +31,8 @@ from parishkit.stewardship.reports.directories import (
     DirectoryQuery,
     add_responses,
     address_lines,
+    family_emails_text,
+    family_record_emails,
     head_email_groups,
     head_emails_text,
     response_columns,
@@ -1038,6 +1044,60 @@ def test_head_emails_are_listed_once_per_address(heads, expected):
     assert head_emails_text(heads) == expected
 
 
+HOME = _email("home@example.org")
+BROKEN = _email("home at example", False)
+
+
+@pytest.mark.parametrize(
+    "heads, reason, emails, shown",
+    [
+        # No head has an address, or there is no head at all.
+        ([DAN], "no_address", [HOME], [HOME]),
+        ([], "no_head", [HOME], [HOME]),
+        # A head's address that isn't valid is no usable one.
+        ([DAN | {"emails": [BROKEN]}], "invalid_address", [HOME], [HOME]),
+        # One valid head's address is enough to hide it.
+        ([DAN, ANNA], "deliverable", [HOME], []),
+        # Every head's address was refused; the same address is no news.
+        ([ANNA], "provider_refused", [HOME], [HOME]),
+        ([ANNA], "provider_refused", [_email("FAMILY@example.org ")], []),
+        ([DAN | {"emails": [BROKEN]}], "invalid_address", [BROKEN], []),
+        # Its own address isn't valid: kept, to be marked.
+        ([DAN], "no_address", [BROKEN], [BROKEN]),
+        ([DAN], "no_address", [], []),
+    ],
+)
+def test_the_family_records_address_shows_only_without_a_usable_head_one(
+    heads, reason, emails, shown
+):
+    """It is worth a look only when campaign mail can use no head's (#4473)."""
+    row = {"heads": heads, "reason": reason}
+    assert family_record_emails(row, {"emails": emails}) == shown
+    # A Family record without a contact has none.
+    assert family_record_emails(row, None) == []
+
+
+def test_the_family_records_address_ends_the_code_lists_emails():
+    """The cell names whose address it is and that mail doesn't use it (#4473)."""
+    note = (
+        "(not used for campaign email: add it to a head's record in ParishSoft "
+        "only if it is that head's)"
+    )
+    row = {"heads": [DAN], "family_record_emails": [HOME]}
+    assert family_emails_text(row) == (
+        f"Dan Example: (no email); Family record: home@example.org {note}"
+    )
+    assert family_emails_text(row | {"heads": []}) == (
+        f"Family record: home@example.org {note}"
+    )
+    assert family_emails_text(row | {"family_record_emails": [HOME, BROKEN]}) == (
+        "Dan Example: (no email); Family record: home@example.org, home at example "
+        f"(not a valid address; fix in ParishSoft) {note}"
+    )
+    for none in ({"heads": [DAN]}, row | {"family_record_emails": []}):
+        assert family_emails_text(none) == "Dan Example: (no email)"
+
+
 def test_contact_details_list_each_address_with_its_heads():
     """The pane folds emails into the heads entry: one line per address (#604).
 
@@ -1048,7 +1108,7 @@ def test_contact_details_list_each_address_with_its_heads():
     """
     from uuid import UUID
 
-    def pane(heads):
+    def pane(heads, record=()):
         """Render one row's heads-and-emails entry for the given heads."""
         html = render_to_string(
             "stewardship/directory.html",
@@ -1064,6 +1124,7 @@ def test_contact_details_list_each_address_with_its_heads():
                             "family_duid": 1,
                             "heads": heads,
                             "head_emails": head_email_groups(heads),
+                            "family_record_emails": record,
                         }
                     ]
                 ),
@@ -1090,6 +1151,16 @@ def test_contact_details_list_each_address_with_its_heads():
         "<br>Dan Example — No email on file"
     )
     assert pane([]) == "No active head"
+    # The Family record's own address (#4473): escaped, never a link, marked
+    # like a head's when it isn't valid, and in the files' words.
+    note = f"<small>({FAMILY_RECORD_NOTE})</small></div>"
+    assert pane([DAN], [HOME, _email("<b>home</b>", False)]) == (
+        "Dan Example — No email on file"
+        f'<div class="family-record">{FAMILY_RECORD} — '
+        '<span translate="no">home@example.org</span>, '
+        f'<span translate="no">{escape("<b>home</b>")}</span> '
+        f"<small>({INVALID_EMAIL_NOTE})</small> {note}"
+    )
 
 
 def test_directory_audit_records_every_reach_choice():
