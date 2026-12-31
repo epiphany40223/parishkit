@@ -79,7 +79,10 @@ def test_the_page_lists_every_live_session_with_sign_out(two_admins, google):  #
     assert sign_out_button(staff) in html
     assert sign_out_button(mine) not in html
     assert 'aria-label="Sign out staff@example.org’s session"' in html
-    assert f'action="{PAGE}#sessions-table" id="signed-in-actions"' in html
+    assert (
+        f'action="{PAGE}#sessions-table" autocomplete="off" id="signed-in-actions"'
+        in html
+    )
     # The menu links the page (Users and access).
     assert f'href="{PAGE}"' in html
     # No session key ever reaches the page: neither a listed row's Django

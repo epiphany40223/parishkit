@@ -39,7 +39,7 @@
     <span><span class="brand-name">{% firstof parish_branding.name admin_chrome.parish_name _("Parish campaign") %}</span><span class="brand-product">{% translate "Stewardship" %}</span></span>
   </a>
   {% if admin_chrome.find_family %}<div class="find" data-find-family>
-    <form method="post" action="{{ admin_chrome.find_family.url }}" role="search" aria-label="{% translate 'Find a Family' %}" data-find-family-form>{% csrf_token %}
+    <form method="post" action="{{ admin_chrome.find_family.url }}" autocomplete="off" role="search" aria-label="{% translate 'Find a Family' %}" data-find-family-form>{% csrf_token %}
       <label class="label" for="find-family-search">{% translate "Find a Family" %}</label>
       <input class="input" type="search" id="find-family-search" name="search" maxlength="200" autocomplete="off" spellcheck="false" aria-describedby="find-family-help" aria-controls="find-family-results" data-find-family-input>
       <span id="find-family-help" class="visually-hidden">{% translate "Search by Family name, any Member's name, DUID, envelope number, address, phone or a Family head's email. Type at least 2 characters; matches appear below as you type. Press Down arrow to move to them." %}</span>
@@ -76,7 +76,7 @@
   </div>
   <div class="account">
     {% if admin_chrome.account %}<span class="avatar" aria-hidden="true">{{ admin_chrome.account.initial }}</span><span><span class="account-name">{{ admin_chrome.account.name }}</span><span class="account-role">{{ admin_chrome.account.role }}</span></span>{% endif %}
-    <form class="account-signout" method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="link" class="button-small" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>{% translate "Sign out" %}{% endbutton %}</form>
+    <form class="account-signout" method="post" action="{% url 'admin:logout' %}" autocomplete="off"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="link" class="button-small" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>{% translate "Sign out" %}{% endbutton %}</form>
   </div>
 </aside>
 <script src="{% static 'stewardship/admin-menu-state-v1.js' %}"></script>

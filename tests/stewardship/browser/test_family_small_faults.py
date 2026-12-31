@@ -285,3 +285,35 @@ def test_removing_people_stays_beside_their_pages(page, component_origin, added)
         page.go_back()
         eventually(page, f"() => window.wentBack === {presses}")
         expect(shown).to_have_attribute("data-page", "member-3")
+
+
+@pytest.mark.parametrize("asked", ["remove", "sign out"])
+def test_back_closes_the_question_open_over_a_page(page, component_origin, asked):
+    """The question belongs to the page it was asked on (#4468): Back shows the
+    page before without it, from its heading, and answers no."""
+    start(page, component_origin)
+    added = fill_new(page)
+    shown = page.locator("[data-page]:not([hidden])")
+    remove = page.locator(f"#member-section-{added}").get_by_role(
+        "button", name="Remove proposed member", include_hidden=True
+    )
+    show(page, remove)
+    leave = page.get_by_role("button", name="Cancel and sign out")
+    opener = remove if asked == "remove" else leave
+    opener.click()
+    question = page.locator("#family-dialog")
+    expect(question).to_be_visible()
+    # The close event comes later than the closing; the form hears it first.
+    question.evaluate(
+        "(dialog) => dialog.addEventListener('close', () => { window.heard = true; })"
+    )
+    page.go_back()
+    expect(shown).not_to_have_attribute("data-page", f"member-{added}")
+    expect(question).to_be_hidden()
+    eventually(page, "() => window.heard === true")
+    expect(shown.get_by_role("heading", level=1)).to_be_focused()
+    # The person is still there, and the question can be asked again.
+    show(page, remove)
+    opener.click()
+    answer(page, yes=False)
+    expect(shown).to_have_attribute("data-page", f"member-{added}")

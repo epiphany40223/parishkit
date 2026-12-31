@@ -113,8 +113,8 @@ def test_every_admin_page_offers_sign_out_in_the_menu(auth_service, google):
         menu = body[body.index('<aside class="sidebar"') : body.index("</aside>")]
         assert menu.index('aria-label="Administration"') < menu.index("Sign out")
         assert (
-            '<form class="account-signout" method="post" action="/admin/logout">'
-            in (menu)
+            '<form class="account-signout" method="post" action="/admin/logout"'
+            ' autocomplete="off">' in (menu)
         )
         assert 'name="csrfmiddlewaretoken"' in menu and "Sign out" in menu
         # No page carries the old product footer.

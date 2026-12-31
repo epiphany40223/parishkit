@@ -72,7 +72,8 @@ def setup(store, kinds=("initial", "reminder"), **dates):
 def drawn(body):
     """The suggested schedules form's posted fields, as the page drew them."""
     form = re.search(
-        r'<form method="post" action="[^"]+" id="suggested-schedules-form"'
+        r'<form method="post" action="[^"]+"'
+        r' autocomplete="off" id="suggested-schedules-form"'
         r"[^>]*>(.*?)</form>",
         body,
         re.S,

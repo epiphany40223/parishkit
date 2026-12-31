@@ -489,7 +489,7 @@ def test_chosen_families_offers_its_own_box_outside_the_checked_region():
     region = html.index('<div id="family-test-chosen" data-in-place-region>')
     assert start < region
     box = html[start:region]
-    assert f'<form method="post" action="{url}" role="search"' in box
+    assert f'<form method="post" action="{url}" autocomplete="off" role="search"' in box
     assert 'aria-label="Add a Family"' in box
     assert '<input type="hidden" name="pick" value="1">' in box
     assert '<label for="family-test-search">Add a Family</label>' in box

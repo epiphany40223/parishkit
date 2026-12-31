@@ -407,7 +407,8 @@ def test_administrator_page_shows_summary_and_timeline():
     # Open form posts its hand-off (#529); the code is in no URL.
     assert (
         f'action="/admin/reports/families/{FAMILY}/open-form/"'
-        ' target="_blank" rel="noopener" data-open-form data-submit-repeatable>'
+        ' autocomplete="off" target="_blank" rel="noopener"'
+        " data-open-form data-submit-repeatable>"
     ) in page
     assert "#code=" not in page
     # The directory's notice is not repeated here (Administrator, #590).

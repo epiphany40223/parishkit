@@ -1205,7 +1205,8 @@ def test_the_sidebar_ends_with_sign_out(pending):
     assert sidebar.rindex("Sign out") > sidebar.rindex("</nav>")
     assert sidebar.rindex("Sign out") > sidebar.rindex('name="pk-appearance"')
     assert (
-        '<form class="account-signout" method="post" action="/admin/logout">' in sidebar
+        '<form class="account-signout" method="post" action="/admin/logout"'
+        ' autocomplete="off">' in sidebar
     )
 
 

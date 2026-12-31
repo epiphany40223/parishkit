@@ -39,8 +39,8 @@
 {% if preview.change %}<li data-clear-change>{% include 'stewardship/system-health-halt-change.html' with wait=preview.change %}</li>{% endif %}
 </ul>
 <p class="reserve-lines-wrap" role="status" data-live-stale-note="{% translate 'This changed since you looked; review it again.' %}"></p>
-<form id="clear-halt-check-form" method="post" action="{% url 'admin:system_health' %}#clear-halt" data-in-place="clear-check" data-in-place-message="{% translate 'Checking the mailbox again.' %}">{% csrf_token %}<input type="hidden" name="token" value="{{ preview.token }}"></form>
-<form id="clear-halt-confirm-form" method="post" action="{% url 'admin:system_health' %}#clear-halt" data-in-place="clear-confirm" data-in-place-message="{% translate 'Halt cleared.' %}">{% csrf_token %}<input type="hidden" name="token" value="{{ preview.token }}"></form>
+<form id="clear-halt-check-form" method="post" action="{% url 'admin:system_health' %}#clear-halt" autocomplete="off" data-in-place="clear-check" data-in-place-message="{% translate 'Checking the mailbox again.' %}">{% csrf_token %}<input type="hidden" name="token" value="{{ preview.token }}"></form>
+<form id="clear-halt-confirm-form" method="post" action="{% url 'admin:system_health' %}#clear-halt" autocomplete="off" data-in-place="clear-confirm" data-in-place-message="{% translate 'Halt cleared.' %}">{% csrf_token %}<input type="hidden" name="token" value="{{ preview.token }}"></form>
 <div data-live-mirror-target="clear-halt-check-{{ preview.halt.halt_id }}" data-live-mirror-hold>{% include 'stewardship/system-health-clear-halt-check.html' %}</div>
 </div>{% endwith %}
 {% else %}{% if clear.cleared %}<p data-clear-done data-pk-outcome="saved">{% translate "Halt cleared. Both mail senders start again within about 30 seconds (this tile shows it within about a minute) and send one email as a probe; if the fault is still there, sending halts again and this tile says so." %}</p>

@@ -5,7 +5,7 @@
 <dd{% if live %} id="timeline-last-email" data-table-sync{% endif %}>{% if email %}{{ email.name }}, <time datetime="{{ email.at|instant }}" data-local-instant>{{ email.at|instant }}</time>: <strong>{{ email.outcome }}</strong>{% else %}{% translate "None sent yet" %}{% endif %}</dd>
 {% if show_codes %}<dt>{% translate "Family code" %}</dt>
 <dd>{% if identity.code %}<code>{{ identity.code }}</code>{% else %}{% translate "Unavailable for this campaign" %}{% endif %}
-{% if open_form %}<form class="open-form" method="post" action="{{ open_form_url }}" target="_blank" rel="noopener" data-open-form data-submit-repeatable>{% csrf_token %}{% button type="submit" %}{% translate "Open form" %}<span class="visually-hidden"> {% translate "in a new tab" %}</span>{% endbutton %}</form>
+{% if open_form %}<form class="open-form" method="post" action="{{ open_form_url }}" autocomplete="off" target="_blank" rel="noopener" data-open-form data-submit-repeatable>{% csrf_token %}{% button type="submit" %}{% translate "Open form" %}<span class="visually-hidden"> {% translate "in a new tab" %}</span>{% endbutton %}</form>
 {% else %}{% button type="button" disabled aria-describedby=reason_id %}{% translate "Open form" %}{% endbutton %} <span id="{{ reason_id }}" class="help">{{ open_form_reason.sentence }}</span>{% endif %}</dd>
 {% elif full %}<dt>{% translate "Family code and Open form" %}</dt>
 <dd class="help" data-codes-withheld>{% translate "Offered only to people designated to see individual Family pledges. An Administrator gives this on Users, with the box “Can see individual Family pledges”." %}</dd>{% endif %}

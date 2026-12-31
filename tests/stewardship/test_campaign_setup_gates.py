@@ -115,7 +115,7 @@ def test_setup_logo_checks_its_size_and_waits_for_a_file():
         form=SetupLogoForm(),
         assets=[],
     )
-    (tag,) = re.findall(r'<form method="post" enctype[^>]*>', html)
+    (tag,) = re.findall(r'<form method="post" autocomplete="off" enctype[^>]*>', html)
     assert "data-require-complete" in tag
     assert 'data-missing-hint="Choose the parish logo image to continue."' in tag
     (field,) = re.findall(r'<input type="file"[^>]*>', html)

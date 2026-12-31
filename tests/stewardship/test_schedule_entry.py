@@ -684,7 +684,8 @@ def test_table_actions_post_gives_the_row_a_form_of_its_own():
         csrf_token="token-value",
     )
     assert (
-        '<form method="post" action="/admin/users/delete/" id="user-delete-abc" '
+        '<form method="post" action="/admin/users/delete/"'
+        ' autocomplete="off" id="user-delete-abc" '
         'data-pk-confirm="destructive">'
     ) in html
     assert 'name="csrfmiddlewaretoken" value="token-value"' in html

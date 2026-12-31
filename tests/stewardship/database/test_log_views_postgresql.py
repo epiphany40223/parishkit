@@ -123,7 +123,8 @@ def next_fields(response):
     body = response.content.decode()
     assert 'href="?' not in body
     forms = re.findall(
-        r'<form method="post" action="/admin/system/logs/(?:#[a-z-]+)?">(.*?)</form>',
+        r'<form method="post" action="/admin/system/logs/(?:#[a-z-]+)?"'
+        r' autocomplete="off">(.*?)</form>',
         body,
     )
     for form in forms:

@@ -27,7 +27,7 @@ the form says what was applied. A Review refused for the name keeps the
 dialog shut: ui-v1.js marks the field and shows the summary from this page
 drawn again. Any other refusal (a stale page, an out-of-date preview) shows
 inside the dialog.
-{% endcomment %}<div id="workgroup-editor" data-in-place-region data-refresh-url="{{ refresh_url }}"><form id="settings-form" method="post" action="{{ page_url }}" class="panel options-form" data-review-open="workgroup-review" data-require-change="base_digest">{% csrf_token %}<input type="hidden" name="action" value="preview">
+{% endcomment %}<div id="workgroup-editor" data-in-place-region data-refresh-url="{{ refresh_url }}"><form id="settings-form" method="post" action="{{ page_url }}" autocomplete="off" class="panel options-form" data-review-open="workgroup-review" data-require-change="base_digest">{% csrf_token %}<input type="hidden" name="action" value="preview">
 {{ form.base_digest }}<div class="panel-body">{{ form.non_field_errors }}{{ form.base_digest.errors }}
 <div>{{ form.name.as_field_group }}</div></div>
 <div class="panel-footer form-footer"><p>{% translate "Change the WorkGroup name to save it." as name_hint %}{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with hint=name_hint label=save_label %}</p></div></form></div>

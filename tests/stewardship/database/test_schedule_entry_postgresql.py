@@ -262,7 +262,7 @@ def test_a_new_reminder_is_reviewed_then_applied_from_the_list(
     assert 'data-review-outcome="schedules-outcome"' in dialog
     assert (
         '<form id="schedule-review-apply" method="post" '
-        f'action="{LIST}" data-review-apply>' in dialog
+        f'action="{LIST}" autocomplete="off" data-review-apply>' in dialog
     )
     assert ConfigurationChangeRequest.objects.count() == before
     accepted = post(browser, LIST, {"action": "confirm", "preview": token(review)})

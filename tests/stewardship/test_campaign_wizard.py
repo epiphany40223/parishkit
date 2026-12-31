@@ -582,7 +582,7 @@ def test_dates_with_suggested_schedules_add_them_and_continue():
     assert stepper.direct_form == wizard.SUGGESTED_FORM
     html = actions(stepper)
     assert re.search(
-        r'<form method="post" action="[^"]+" data-campaign-continue '
+        r'<form method="post" action="[^"]+" autocomplete="off" data-campaign-continue '
         r'data-nav-slot="action">.*'
         r'<button type="submit" class="[^"]*secondary[^"]*"[^>]*>Continue without '
         r'schedules for now</button></form><div class="campaign-step-primary" '

@@ -144,7 +144,10 @@ def test_every_row_but_your_own_has_sign_out(page):
     assert 'aria-label="Sign out Zed@example.org’s session"' in html
     assert 'data-confirm-open="session-sign-out"' in html
     assert '<dialog id="session-sign-out"' in html
-    assert f'action="{PAGE}#sessions-table" id="signed-in-actions"' in html
+    assert (
+        f'action="{PAGE}#sessions-table" autocomplete="off" id="signed-in-actions"'
+        in html
+    )
     assert (
         f'<div id="sessions-table" data-table-region data-refresh-url="{PAGE}">' in html
     )

@@ -1532,7 +1532,12 @@ The Family may remove a
 proposed Member before Submit; the form then shows the page before the removed
 one, with focus on its heading. Where the browser's history still names a
 removed page, its Back leaves the form on the page shown
-([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). At least first/last names are required; unknown
+([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). Back while
+the question about removing, or the one about discarding the answers and
+signing out, is open answers it with no (Keep them, Keep working): the page
+before shows, with focus on its heading
+([#4468](https://github.com/epiphany40223/parishkit/issues/4468)).
+At least first/last names are required; unknown
 rules match existing Members. A proposed Member has no parish record to compare
 with, so its fields are never marked Updated or "Not available in parish
 records", neither on its page nor on Review; existing Members keep both

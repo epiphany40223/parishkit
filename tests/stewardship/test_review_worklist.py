@@ -565,7 +565,9 @@ def test_each_row_s_decisions_are_complete_server_drawn_forms():
         },
     )
     own = html.split('<form id="census-decide-0"')[1].split("</form>")[0]
-    assert own.lstrip().startswith('method="post" action="/review" hidden')
+    assert own.lstrip().startswith(
+        'method="post" action="/review" autocomplete="off" hidden'
+    )
     for field in (
         'name="item" value="0"',
         'name="version" value="3"',

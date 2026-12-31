@@ -13,7 +13,7 @@
 <div id="task-actions" data-in-place-region>{% if export_cleanup_retry_key %}
 <section class="panel"><h2>{% translate "Retry export cleanup" %}</h2>
 <p>{% translate "After fixing the storage or access problem, retry removing this expired export file. The report's history and the data it was built from are kept." %}</p>
-<form method="post" action="{% url 'admin:retry_export_cleanup' task.id %}">
+<form method="post" action="{% url 'admin:retry_export_cleanup' task.id %}" autocomplete="off">
 {% csrf_token %}<input type="hidden" name="request_key" value="{{ export_cleanup_retry_key }}">
 {% button type="submit" %}{% translate "Retry export cleanup" %}{% endbutton %}
 </form></section>
@@ -31,7 +31,7 @@
 {% if boundary.key %}{% comment %}The campaign's failed start or close (#4074). Families are let in and shut out by the clock whatever this task does, so the words say what waits instead.{% endcomment %}{% if boundary.kind == "start" %}{% translate "Retry starting the campaign" as retry_label %}{% else %}{% translate "Retry closing the campaign" as retry_label %}{% endif %}
 <section class="panel"><h2>{{ retry_label }}</h2>
 <p>{% if boundary.kind == "start" %}{% translate "The Family form opened on time, but the campaign isn't marked as started. After fixing the problem, retry it here. If the campaign has also ended by now, the retry closes it too." %}{% else %}{% translate "The Family form closed on time, but the campaign isn't marked as closed. Until it is, Finish the campaign is unavailable, and email held by a pause can't be released or cancelled. After fixing the problem, retry it here." %}{% endif %} {% translate "The failed attempt stays in the history." %}</p>
-<form method="post" action="{% url 'admin:retry_campaign_boundary' task.id %}">
+<form method="post" action="{% url 'admin:retry_campaign_boundary' task.id %}" autocomplete="off">
 {% csrf_token %}<input type="hidden" name="command_id" value="{{ boundary.key }}">
 {% button type="submit" %}{{ retry_label }}{% endbutton %}
 </form></section>

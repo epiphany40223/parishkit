@@ -18,7 +18,7 @@
 <script src="{% static 'stewardship/session-v1.js' %}" defer></script>
 <div data-admin-session{% if admin_chrome.setup_attempt %} data-setup{% endif %} data-user="{{ admin_chrome.user|default:'' }}" data-server-now="{{ admin_chrome.server_now|instant }}" data-idle-deadline="{{ admin_chrome.idle_deadline|instant }}" data-absolute-deadline="{{ admin_chrome.absolute_deadline|instant }}" data-status-url="{% url 'admin:session_status' %}">
   <dialog class="session-dialog" aria-labelledby="session-dialog-title" aria-describedby="session-dialog-message">
-    <form method="post" action="{% url 'admin:session_renew' %}" data-session-renew>
+    <form method="post" action="{% url 'admin:session_renew' %}" autocomplete="off" data-session-renew>
       {% csrf_token %}
       <div id="session-warning" hidden>
         <h2 id="session-dialog-title" data-session-title>{% translate "Are you still there?" %}</h2>

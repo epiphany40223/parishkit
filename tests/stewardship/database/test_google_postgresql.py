@@ -263,7 +263,9 @@ def test_a_refused_account_is_told_its_verified_address(auth_service, google):
     assert not any("outsider" in value for _, value in response.items())
     # The form posts to the sign-in route with a working CSRF token.
     form = re.search(
-        r'<form method="post" action="/admin/login">.*?</form>', body, re.S
+        r'<form method="post" action="/admin/login" autocomplete="off">.*?</form>',
+        body,
+        re.S,
     ).group(0)
     assert "Sign in with a different account" in unescape(form)
     token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', form)

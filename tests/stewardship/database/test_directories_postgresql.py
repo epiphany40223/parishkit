@@ -1306,7 +1306,8 @@ def test_find_a_family_runs_the_directory_search_privately(
     timeline = reverse("admin:family_directory")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         home = read(browser, "/admin/")[1]
-        assert f'<form method="post" action="{find}" role="search"'.encode() in home
+        form = f'<form method="post" action="{find}" autocomplete="off" role="search"'
+        assert form.encode() in home
         for text in ("examp", " MEMBER ", "example street"):
             response, body = search(browser, find, {"search": text})
             assert response.status_code == 200, text

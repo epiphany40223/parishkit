@@ -29,7 +29,7 @@
   <div class="panel-header"><h2 id="sessions-heading" tabindex="-1">{% translate "Live sessions" %}</h2></div>
   <div class="panel-body"><div id="sessions-table" data-table-region data-refresh-url="{{ refresh_url }}">
   {% if table.rows %}
-  <form method="post" action="{% url 'admin:signed_in_sessions' %}{% if state_query %}?{{ state_query }}{% endif %}#sessions-table" id="signed-in-actions" data-row-actions>{% csrf_token %}
+  <form method="post" action="{% url 'admin:signed_in_sessions' %}{% if state_query %}?{{ state_query }}{% endif %}#sessions-table" autocomplete="off" id="signed-in-actions" data-row-actions>{% csrf_token %}
   <div class="table-scroll" tabindex="0" role="region" aria-labelledby="sessions-caption">
   <table class="data-table sessions-table"><caption id="sessions-caption">{% translate "Browsers signed in to the Admin portal now" %}</caption>
   <thead><tr>{% translate "User" as heading %}{% sort_heading table "user" heading %}{% translate "Signed in" as heading %}{% sort_heading table "signed_in" heading %}{% translate "Last activity" as heading %}{% sort_heading table "activity" heading %}{% translate "Expires" as heading %}{% sort_heading table "expires" heading %}<th scope="col">{% translate "Actions" %}</th></tr></thead>

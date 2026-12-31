@@ -1479,7 +1479,8 @@ class ReviewApplyNode(template.Node):
         request = context.get("request")
         url = values.get("url") or (request.get_full_path() if request else "")
         return format_html(
-            '{}<form{} method="post" action="{}" data-review-apply-form{}>{}'
+            '{}<form{} method="post" action="{}" autocomplete="off"'
+            " data-review-apply-form{}>{}"
             '<input type="hidden" name="action" value="{}">{}</form>',
             earlier_change(context) if values.get("change") else "",
             format_html(' id="{}"', values["id"]) if values.get("id") else "",

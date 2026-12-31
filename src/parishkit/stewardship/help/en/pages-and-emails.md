@@ -43,6 +43,8 @@ Pages and emails has three tabs:
 Choose
 **Preview changes** to see a fictional sample, with sample links that open
 nothing, then choose Apply.
+Text you haven't applied is gone when you leave the page and come back, also with
+the browser's Back, so apply it first.
 
 Apply saves a new copy and keeps the old one, so a past campaign still shows
 the text it used, and you can

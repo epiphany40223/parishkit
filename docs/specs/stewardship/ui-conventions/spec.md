@@ -1754,7 +1754,9 @@ tabs and the Review work counts
   each form of the list that posts, its filters and its file, says
   `autocomplete="off"`: the browser then never puts a typed search back over
   a list that no longer applies it
-  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)). A review
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)), as every
+  Admin form that posts now does
+  ([UI-R-027](../../ui-conventions/spec.md#controls-and-saving)). A review
   worklist drawn again without its search says so, once, on its notice line:
   "Your search was cleared. To search again, type it again."
   ([#4464](https://github.com/epiphany40223/parishkit/issues/4464)). The
@@ -2084,7 +2086,9 @@ never enable a button the server drew disabled (marked
 `data-server-disabled`, so a disabled state Firefox restores on a reload
 is not mistaken for the server's).
 A browser can restore a page from its history (Back or Forward) with the
-reader's values but without the events that set the page up, so these
+reader's values but without the events that set the page up (a page it kept
+whole, or a form without the mark of
+[UI-R-027](../../ui-conventions/spec.md#controls-and-saving)), so these
 states (shown and hidden fields, unavailable buttons and their hints, a
 table's selection, the campaign modules and mail schedule rows) are worked
 out again when the page is shown (`pageshow`, #563).

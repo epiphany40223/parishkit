@@ -239,9 +239,9 @@ def test_add_on_a_day_opens_new_with_that_date_and_returns_here(
     assert 'data-review-outcome="schedules-outcome"' in dialog
     assert (
         '<form id="schedule-review-apply" method="post" '
-        f'action="{LIST}" data-review-apply>' in dialog
+        f'action="{LIST}" autocomplete="off" data-review-apply>' in dialog
     )
-    assert f'action="{NEW}" id="schedule-entry-form"' in page
+    assert f'action="{NEW}" autocomplete="off" id="schedule-entry-form"' in page
     # Plain New is unchanged: blank, back to the list.
     plain = unescape(browser.get(NEW).content.decode())
     assert 'name="schedule-date" value=' not in plain
@@ -453,7 +453,7 @@ def test_the_calendar_offers_move_on_dated_sends_with_edits_review_dialog(
     dialog = region.split("</dialog>", 1)[0]
     assert '<dialog id="calendar-move"' in dialog
     assert (
-        '<form method="post" id="schedule-entry-form" '
+        '<form method="post" autocomplete="off" id="schedule-entry-form" '
         'data-review-open="schedule-review" '
         'data-review-refused="calendar-move-refusal" '
         'data-require-change="calendar-move-version" data-require-complete>'
