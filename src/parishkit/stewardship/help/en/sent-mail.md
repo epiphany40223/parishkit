@@ -45,9 +45,9 @@ are left out: their pages offer nothing to do.
 A Failed one stays there even when it can't be sent again; its page says why. If
 its Family has answered, leave it.
 
-If the Family can no longer be emailed,
-[correct its address](help:refused-addresses#correct): a new invitation then goes
-out by itself. The Failed one can't be sent again then: its page links the new one,
+If its page says that the Family can't be emailed now,
+[correct its address](help:refused-addresses#correct), unless the Family left the
+campaign: a new invitation then goes out by itself. The Failed one can't be sent again then: its page links the new one,
 unless that was cancelled.
 
 The old one leaves Needs attention once the new one is on its way, and comes back if
