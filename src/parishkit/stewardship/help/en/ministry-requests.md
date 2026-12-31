@@ -181,6 +181,11 @@ example with two roles, and only one was ended. End both, on the date given for
 a leave [above](help:ministry-requests#enter), or delete the extra one and end
 the other.
 
+If your memberships end on one day of the year, clear up the leaves here before
+that day. Once a membership has ended, its leave becomes Confirmed by itself, even if
+the end date was typed for the wrong person, such as the wife instead of the
+husband. This list then no longer shows the mistake.
+
 ## Add a request {#add roles=administrator,staff}
 
 Choose **Add**, above the table, for a request no Family sent, such as one made
