@@ -6,6 +6,7 @@ but can never pass for one of them."""
 import importlib.util
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,10 +26,18 @@ BROWSER = "tests/stewardship/browser/test_a.py"
 
 
 def load(path):
-    """A tool of the checkout as a module, by its path."""
+    """A tool of the checkout as a module, by its path.
+
+    No bytecode is written beside it: test_ops_scripts.py reads every entry
+    of tools/stewardship-ops as a file (#4435).
+    """
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
     return module
 
 
