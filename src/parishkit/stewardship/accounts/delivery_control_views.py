@@ -29,10 +29,11 @@ from .integration_views import ERRORS, _checked
 from .limiting import LimiterUnavailable
 from .setup_views import _closed, error_response
 
-# The fixed query of the page that opens after a confirmed pause or resume, by
-# the command's action (#4422), as ``STILL_SIGNED_IN`` is Home's. ui-v1.js takes
-# it out of the address, so a reload says nothing.
-DONE = {"pause": "mail=paused", "resume": "mail=resumed"}
+# The fixed query of the page that opens after a confirmed pause, resume (#4422)
+# or resolution of held messages (#4439), by the command's action, as
+# ``STILL_SIGNED_IN`` is Home's. ui-v1.js takes it out of the address, so a reload
+# says nothing.
+DONE = {"pause": "mail=paused", "resume": "mail=resumed", "resolve": "mail=resolved"}
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -88,13 +89,13 @@ def control(request, campaign_id):
 def _landing(request, command):
     """Where a confirmation leads: this page, which says once what was done (#4422).
 
-    pk-admin's outcome says it already, so its page has no such line; nor has a
-    resolution of held messages, which may leave mail paused.
+    pk-admin's outcome says it already, so its page has no such line.
     """
     address = reverse("admin:delivery_control")
-    mark = DONE.get(command.action)
     return (
-        f"{address}?{mark}" if mark and not is_automation_request(request) else address
+        address
+        if is_automation_request(request)
+        else f"{address}?{DONE[command.action]}"
     )
 
 
@@ -102,10 +103,16 @@ def _done(request, campaign):
     """The confirmed action the page's address names, while it is still so.
 
     None on any other address, and once mail was resumed or paused again
-    meanwhile, so the line is never untrue.
+    meanwhile. Held messages are resolved only after the close, and may leave
+    mail paused: the line says whether they did. It goes by the address and how
+    mail stands alone, so that address typed by hand on a closed campaign draws
+    the line though nothing was resolved.
     """
+    query = request.META.get("QUERY_STRING")
+    if query == DONE["resolve"]:
+        return "resolve" if campaign.state == "closed" else None
     now = "pause" if campaign.delivery_paused else "resume"
-    return now if request.META.get("QUERY_STRING") == DONE[now] else None
+    return now if query == DONE[now] else None
 
 
 def _previewed(request, service, campaign_id, action):

@@ -128,7 +128,8 @@ class StopPreview:
     ``retrying`` counts the emails still tried at an address that refused them
     for now, which end as well (#4139). It is not part of the impact: the stop
     settles nothing of them, and each ends at its next turn
-    (``jobs.address_retry.retry_disposition``).
+    (``jobs.address_retry.retry_disposition``). ``retries_ended`` says that the
+    campaign's close already ends them (#4439): only the preview's words read it.
     """
 
     campaign_id: UUID
@@ -142,6 +143,7 @@ class StopPreview:
     impact: dict
     token: str
     retrying: int = 0
+    retries_ended: bool = False
 
 
 def _impact(definition, revision, mode, cycle, unreached):
@@ -230,6 +232,7 @@ def preview(caller, service):
             impact=impact,
             token=signing.dumps(binding, salt=SALT),
             retrying=counts.retrying,
+            retries_ended=counts.retries_ended,
         )
 
 

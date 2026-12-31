@@ -534,9 +534,12 @@ _STOP = (
 # end (#4139). Such a stop names the schedule's current revision, and ends the
 # tries of an earlier one's emails too (``family_send_stop.follow_up_stopped``);
 # those that an earlier stop already ends don't count. A follow-up is opened in
-# the transaction that recorded the acceptance.
+# the transaction that recorded the acceptance. Second, whether each of them only
+# waits to be cancelled, because the campaign has closed (``closed_mail``, #4439).
 _RETRYING = (
-    "SELECT count(*) FROM stewardship_schedule_definition d "
+    "SELECT count(*), coalesce(bool_and(a.state='waiting') "
+    "AND (" + CLOSED_SQL + "), false) "
+    "FROM stewardship_schedule_definition d "
     "JOIN stewardship_schedule_occurrence o ON o.definition_id=d.id "
     "JOIN stewardship_outbox_address_retry a ON a.message_id=o.outbox_id "
     "WHERE d.id=%(definition)s AND d.current_revision_id=%(revision)s "
@@ -626,7 +629,9 @@ class SendCounts:
     address that refused them for now, which a stop would end (#4139). It is 0
     unless ``revision_id`` is the schedule's current one, which a stop must
     name. ``stop_revision_id`` is that one where the send shown is an earlier
-    one (``read_send``), else None.
+    one (``read_send``), else None. ``retries_ended`` says that none of them is
+    tried again, because the campaign has closed (#4439): only the panel's words
+    read it, never whether the send can be stopped.
     """
 
     kind: str
@@ -659,6 +664,7 @@ class SendCounts:
     stuck: int = 0
     retrying: int = 0
     stop_revision_id: UUID | None = None
+    retries_ended: bool = False
 
     @property
     def outbox_failed(self):
@@ -831,6 +837,7 @@ def read_send(campaign_id, mode, cycle, now):
             return replace(
                 shown,
                 retrying=counts.retrying,
+                retries_ended=counts.retries_ended,
                 stop_revision_id=counts.revision_id,
             )
     return shown
@@ -881,12 +888,12 @@ def _count(cursor, values, kind, now):
     unplanned, held = _owed(cursor, values, kind)
     cursor.execute(_STOP, values)
     stop = cursor.fetchone() or (None, None, None, 0)
-    retrying = 0
+    retrying, retries_ended = 0, False
     # Testing mail is never followed up, and a stopped send can't be stopped
     # again, so nobody needs its count (Home reads this on every load).
     if values["mode"] == "production" and stop[0] is None:
         cursor.execute(_RETRYING, values)
-        retrying = cursor.fetchone()[0]
+        retrying, retries_ended = cursor.fetchone()
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -917,6 +924,7 @@ def _count(cursor, values, kind, now):
         stop_unreached=stop[3],
         stuck=stuck,
         retrying=retrying,
+        retries_ended=retries_ended,
     )
 
 

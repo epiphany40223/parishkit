@@ -120,6 +120,16 @@ def test_a_send_left_with_tries_at_a_second_address_may_be_stopped():
     several = words(render(progress(counts(sent=3, retrying=2))))
     assert "2 emails are still being tried at addresses that refused them" in several
     assert 'value="stop_preview"' in offer_region(progress(trying))
+    # Once the campaign has closed they aren't tried again (#4439).
+    for number, said in (
+        (1, "1 email isn't tried again at the address that refused it for now"),
+        (2, "2 emails aren't tried again at the addresses that refused them for now"),
+    ):
+        over = counts(sent=3, retrying=number, retries_ended=True)
+        assert over.stoppable
+        shown = words(render(progress(over)))
+        assert f"{said}, because the campaign has closed." in shown
+        assert "still being tried" not in shown and "To end that" not in shown
     # Beside emails that failed before they were sent, which a stop would
     # cancel, the panel doesn't recommend one.
     html = render(progress(counts(sent=3, stuck=2, failed=2, retrying=1)))

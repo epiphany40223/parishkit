@@ -166,23 +166,33 @@ def components(context, admin):
                     shown | {"admin_chrome": helped},
                 ),
             )
-    # The page after a confirmed pause or resume (#4422): its address's mark
-    # draws the line, and the address without it, which a reload asks for, none.
-    for done in ("pause", "resume"):
+    # The page after a confirmed pause or resume (#4422), or a resolution of some
+    # or the last held messages (#4439): its address's mark draws the line, and the
+    # address without it, which a reload asks for, none.
+    for name, done, paused in (
+        ("pause", "pause", True),
+        ("resume", "resume", False),
+        ("resolve", "resolve", True),
+        ("resolve-last", "resolve", False),
+    ):
         campaign = Value(
             pk=UUID(int=62),
             active_configuration=Value(name="Annual campaign"),
-            delivery_paused=done == "pause",
+            delivery_paused=paused,
             pause_reason="Review sender settings",
             paused_at=context["server_now"],
         )
         after = (
             values
-            | variants["resume"]
-            | {"campaign": campaign, "resume_available": done == "pause"}
+            | variants["resolve-ready" if done == "resolve" else "resume"]
+            | {
+                "campaign": campaign,
+                "resume_available": done == "pause",
+                "resolve_available": done == "resolve" and paused,
+            }
         )
         for query, said in ((f"?{DONE[done]}", done), ("", None)):
-            responses[f"/delivery-after-{done}{query}"] = (
+            responses[f"/delivery-after-{name}{query}"] = (
                 "text/html",
                 render_to_string(
                     "stewardship/delivery-control.html", after | {"done": said}

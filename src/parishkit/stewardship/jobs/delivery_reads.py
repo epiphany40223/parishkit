@@ -27,7 +27,7 @@ from parishkit.stewardship.observability import emit_failure
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
 from parishkit.stewardship.web.tables import Sorting, bounded_count, read_window
 
-from .closed_mail import closed_unsent
+from .closed_mail import campaign_closed, closed_unsent
 from .delivery_metadata import (
     DELIVERY_SORTING,
     EVIDENCE_PURPOSES,
@@ -333,6 +333,10 @@ FOLLOW_UP_ENDS = {
         "No-reminders WorkGroup"
     ),
     "send_stopped": _("refused for now; not tried again because the send was stopped"),
+    # Said from the close on, before the follow-up's next turn ends it (#4439).
+    "campaign_closed": _(
+        "refused for now; not tried again because the campaign has closed"
+    ),
 }
 # The email states after which nothing more is sent for it.
 FINAL_STATES = frozenset({"delivered", "permanent_failure", "cancelled"})
@@ -574,7 +578,8 @@ def email_recipients(message_id, actor_id, state):
     an address and the label of what the latest attempt recorded for it,
     given the email's current ``state`` (#806, see ``address_outcomes`` and
     ``outcome_label``), or None where there is none to show. An address whose
-    follow-up ended early says why (``FOLLOW_UP_ENDS``).
+    follow-up ended early, or only waits for the campaign's close to end it,
+    says why (``FOLLOW_UP_ENDS``); its outcome stays as recorded.
     ``reached`` is ``(delivered, total)`` when an accepted attempt reached
     only some of its addresses, ``refused_for_now`` says whether any
     address was refused for now and not tried again, and ``retrying``
@@ -601,6 +606,10 @@ def email_recipients(message_id, actor_id, state):
         outcomes = followed_up(outcomes, follow_ups)
         if any(pair[1] == "refused_for_now" for pair in follow_ups):
             ended = FOLLOW_UP_ENDS.get(follow_up_reason(message_id))
+        elif any(pair[1] == "retrying" for pair in follow_ups) and closed_follow_up(
+            message_id
+        ):
+            ended = FOLLOW_UP_ENDS["campaign_closed"]
     recipients = {"intended": [], "routed": []}
     for kind, address in rows:
         recipients[kind].append(address)
@@ -619,7 +628,7 @@ def email_recipients(message_id, actor_id, state):
                 address,
                 (
                     ended
-                    if ended and labels[address] == "refused_for_now"
+                    if ended and labels[address] in {"refused_for_now", "retrying"}
                     else outcome_label(labels[address], state)
                 )
                 if shown and labels
@@ -708,6 +717,21 @@ def follow_up_reason(message_id):
         .order_by("-created_at")
         .values_list("reason", flat=True)
         .first()
+    )
+
+
+def closed_follow_up(message_id):
+    """Whether the email's follow-up only waits to be ended by the close (#4439).
+
+    Not while a try is under way, which may still reach the address. Read only
+    for an address still being tried.
+    """
+    from .outbox_models import OutboxMessage
+
+    return (
+        OutboxMessage.objects.filter(pk=message_id, address_retries__state="waiting")
+        .filter(campaign_closed())
+        .exists()
     )
 
 

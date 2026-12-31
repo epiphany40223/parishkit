@@ -225,6 +225,8 @@ WorkGroup](help:no-reminders-workgroup).
 This is checked when the next try is due, up to 12 hours later. Until then the
 address still says "trying again"; after that it says why it wasn't.
 
+The campaign's close ends the tries too, and the address says so at once.
+
 If no address took the email, it is tried again as a whole, and shows as
 Failed when the tries run out. If you then send it again, it gets all its
 tries again.

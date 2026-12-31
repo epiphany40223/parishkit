@@ -211,13 +211,17 @@ def _unsettled():
 def _waiting():
     """How many messages in Sent mail wait to be sent (pending or retry).
 
-    Not the stuck ones (``stuck_mail``, #3734): clearing a halt sends none.
+    Not the stuck ones (``stuck_mail``, #3734), nor those that the campaign's
+    close only left to cancel (``closed_mail``, #4439): clearing a halt sends none.
     """
+    from .jobs.closed_mail import closed_unsent
     from .jobs.outbox_models import OutboxMessage
     from .jobs.stuck_mail import WAITING_STATES, stuck
 
     return (
-        OutboxMessage.objects.filter(state__in=WAITING_STATES).filter(~stuck()).count()
+        OutboxMessage.objects.filter(state__in=WAITING_STATES)
+        .filter(~stuck(), ~closed_unsent())
+        .count()
     )
 
 

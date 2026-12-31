@@ -405,20 +405,21 @@ def test_pause_and_resume_beside_another_change_say_so(scheduled, monkeypatch):
             assert DeliveryControlCommand.objects.count() == number + 1
 
 
+def said(answer):
+    """The words of the page's line about what was just done, or None."""
+    body = answer.content.decode()
+    if "data-mail-done" not in body:
+        return None
+    line = body.split("data-mail-done", 1)[1].split("<p>", 1)[1]
+    return " ".join(strip_tags(line.split("</p>", 1)[0]).split())
+
+
 def test_a_confirmed_pause_or_resume_is_said_once(scheduled):
     """The page after the confirmation says what was done (#4422): not on its own
     address, which a reload asks for, not on a refused confirm, and not once
     mail is no longer so."""
     item = scheduled
     path = reverse("admin:delivery_control")
-
-    def said(answer):
-        """The words of the page's line about what was just done, or None."""
-        body = answer.content.decode()
-        if "data-mail-done" not in body:
-            return None
-        line = body.split("data-mail-done", 1)[1].split("<p>", 1)[1]
-        return " ".join(strip_tags(line.split("</p>", 1)[0]).split())
 
     def token(action):
         """The confirmation that ``action``'s preview offers."""
@@ -439,6 +440,8 @@ def test_a_confirmed_pause_or_resume_is_said_once(scheduled):
         assert 'data-mail-refused="changed"' in refused.content.decode()
         # An old address with the other mark says nothing untrue.
         assert said(item.browser.get(f"{path}?mail=resumed")) is None
+        # Nor does that of held messages, which are resolved after the close.
+        assert said(item.browser.get(f"{path}?mail=resolved")) is None
 
         answer = post(item.browser, path, token("preview_resume"))
         assert (answer.status_code, answer["Location"]) == (302, f"{path}?mail=resumed")
