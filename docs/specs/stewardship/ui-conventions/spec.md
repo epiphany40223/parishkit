@@ -488,10 +488,28 @@ and the Admin sign-in refusals take the same levels:
     a refusal that only waiting clears is a warning: the site is up, and the
     action was refused and must be chosen again, so it is said at once, at
     the level Stop this send has.
-  - Unlike any other refusal it leaves a review dialog's Apply available and
+  - Unlike other refusals it leaves a review dialog's Apply available and
     gives it focus, since the same request works a moment later, so nothing
     typed there is typed again. Apply still waits for the dialog's required
     fields.
+- **A dialog refused because the sign-in ended**
+  ([#4460](https://github.com/epiphany40223/parishkit/issues/4460);
+  `Refusal.signed_out`) likewise keeps its button (Save, Record, Apply)
+  available, with focus and with what was typed: the same request works once
+  the person is signed in again. It can't record twice, also when the session
+  ended just after the change was recorded: a repeat is recognised by its key
+  (the request key, the command id or the signed review), so a new dialog's
+  form needs one. The page checks the
+  session at once, or within half a minute of its last check, and
+  [hides itself](../admin-portal/spec.md#login-and-denial-behavior) if it is
+  over. Chosen again before the page has the new sign-in's form token, the
+  button is refused once more and stays: "This was not done: the page has not
+  noticed your new sign-in yet. Wait half a minute, then try again." Every
+  other refusal (a role that may not, an out-of-date page) and an answer that
+  never came keep the button unavailable. Exceptions, where little or nothing
+  is typed: the key dialog's Apply, and System health's reviews, whose refusal
+  the server draws itself (`data-review-refusal`), stay unavailable after a
+  sign-in refusal too.
 - A campaign wizard step's save, and its Keep as is and go back, say a
   refusal in the action row's reserved status line, with the icon and colour
   of the same levels, so nothing moves
@@ -6623,7 +6641,7 @@ private value (a name search) never reaches the address, as on the
 [POST reports](#admin-tables), so a reload clears only it (R38). The
 answer to the reader's own last decision
 (a review worklist's notice) sits under the filters, just above the table,
-on one reserved line (two on a phone, where it can wrap) that is kept
+on one reserved line (three on a phone, where it can wrap) that is kept
 while empty, so a notice appearing never
 moves the table (no layout shift); a notice longer than its lines (a long
 item name, or a computer's wider fonts) is cut short with an ellipsis, as
@@ -7604,7 +7622,9 @@ shared component:
   controls above the cards. Nothing scrolls sideways, page or box.
 - **Long values.** A value longer than two lines' worth of text (a Family's
   answer, a Reviewer's value, ParishSoft now, a decision's note) is clamped
-  to two lines with a **Show all** button under it, whose accessible name
+  to two lines (three for a pledge, whose annual amount, payment and share
+  methods each start a line,
+  [#4460](https://github.com/epiphany40223/parishkit/issues/4460)) with a **Show all** button under it, whose accessible name
   adds the column and the row
   ([UI-A-003](../../ui-conventions/spec.md#accessibility),
   [#4348](https://github.com/epiphany40223/parishkit/issues/4348)). Show all opens the whole

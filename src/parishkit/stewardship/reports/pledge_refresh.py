@@ -358,6 +358,30 @@ def pledge_checks(snapshot, corpus, campaign_id, full, start, *, evidence=None):
         yield _check(snapshot, full, item, stored, refreshed)
 
 
+def pledges_now(campaign, duids):
+    """Each Family's upcoming-year amount in ParishSoft now, by Family DUID (#4459).
+
+    For the ``duids`` (any number, one statement) that the campaign's snapshot
+    still lists: the current one, or an archived campaign's own. Empty when its
+    giving read isn't proven, as for every other amount of this module.
+    """
+    from parishkit.stewardship.source.snapshot_names import snapshot_family_names
+
+    from .financial import giving_proof
+
+    proof = giving_proof(campaign) if duids else None
+    if proof is None:
+        return {}
+    # Like Pledges' own rows, a Family that is gone has no amount, not a zero.
+    listed = snapshot_family_names(proof["snapshot"], duids)
+    if not listed:
+        return {}
+    amounts = _upcoming(proof["snapshot"], campaign.pk, listed)
+    return {
+        duid: Decimal(amount) for duid, amount in amounts.items() if amount is not None
+    }
+
+
 def proven_pledge(snapshot_id, campaign_id, family_duid, *, limit):
     """ParishSoft's upcoming-year amount for one Family in a snapshot, or None.
 

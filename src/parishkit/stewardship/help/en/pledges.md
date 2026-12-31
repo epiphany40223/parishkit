@@ -68,6 +68,9 @@ decision takes a note if you like.
    says so: choose XLSX or CSV, or narrow the filters.
 3. Choose **Entered** on its row.
 
+The amount in the list is for the whole year. When the Family pays more than
+once a year, each payment is in brackets after the frequency.
+
 A pledge counts only on one of the campaign's pledge funds and with a start
 date inside the [commitment period](help:glossary#commitment-period). The XLSX
 and the PDF give its first and last day.
@@ -98,6 +101,20 @@ aren't sure, ask the Family. The next
 
 **Not seen in ParishSoft** means that the amount there hasn't changed since you
 marked the pledge. Here is [what to check](help:after-the-campaign#not-seen).
+
+“Nothing on the campaign's funds and dates” doesn't mean that the Family has no
+pledge in ParishSoft. Look for one on another fund or with other dates, and correct
+it if it was meant for this campaign: don't add a second.
+
+A **Confirmed** pledge stays Confirmed, even if somebody changes it in ParishSoft
+later. Its row then shows the amount there now. If the office changed it on
+purpose, leave it. If not, look in ParishSoft for a pledge that was typed twice.
+
+To record another amount that was agreed on, [undo](help:pledges#undo) the pledge back
+to **To review**, **Edit** it to that amount, and choose **Entered** again.
+
+To list those pledges, set **Stage** to **Confirmed, amount changed**. The
+choice is there only while there are any.
 
 ## When the Family changes its pledge {#changed}
 

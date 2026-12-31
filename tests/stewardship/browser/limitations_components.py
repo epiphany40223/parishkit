@@ -36,7 +36,7 @@ PATH = reverse("admin:limitations_report")
 HELP_PAGE = "/page-help/limitations-report"
 # The answers the tests receive after a decision, and their notices.
 ACCEPTED = "/limitations-report-accepted"
-ACCEPTED_NOTICE = "The answer of Family DUID 2 accepted."
+ACCEPTED_NOTICE = "The answer of Family DUID 2 accepted. Now at To handle."
 # Baker's answer marked Handled, and the page after its undo (#1840).
 HANDLED = "/limitations-report-handled"
 UNDONE = "/limitations-report-undone"

@@ -320,6 +320,8 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .worklist-filters:not(:has(> div:nth-of-type(4))) > div.worklist-search { flex-basis: 24rem; }
 .worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
 .worklist-filters > div:not(.filter-actions, .wide):has(> select) { flex: 0 1 auto; min-width: 8rem; max-width: 16rem; }
+/* The Stage menu holds its longest choice with its count whole, in a wide font too (#4459). */
+.worklist-filters > div:has(> select + .menu-sizer) { max-width: 20rem; }
 .worklist-filters > div:has(> .menu-sizer) { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
 .worklist-filters .menu-sizer { display: grid; grid-area: 2 / 1; min-height: var(--control-h-sm); overflow: hidden; visibility: hidden; padding-inline: var(--s2) var(--s6); border: 1px solid transparent; font-size: var(--text-md); white-space: nowrap; }
 .worklist-filters .menu-sizer > span { grid-area: 1 / 1; align-self: center; }
@@ -334,12 +336,12 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .worklist-filters > [data-complete-hint] { position: absolute; inset-inline: 0; top: calc(100% + var(--s2)); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .worklist-filters:has(+ .worklist-notice > p) > [data-complete-hint] { visibility: hidden; }
 /* The notice line: the answer to the reader's own last decision, one line
-   kept while empty (two on a phone), a longer one cut with an ellipsis; the
+   kept while empty (three on a phone), a longer one cut with an ellipsis; the
    element keeps the whole text for screen readers. */
 .action-status.worklist-notice { min-height: 1lh; margin: 0 0 var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 40rem) {
   .worklist-filters > [data-complete-hint] { white-space: normal; }
-  .action-status.worklist-notice { min-height: 2lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+  .action-status.worklist-notice { min-height: 3lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; white-space: normal; }
 }
 
 /* The table region: the navigator, the selection bar and the table sit
@@ -394,6 +396,8 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
    see the larger press area of toggletip.css's ::before, passes on every
    machine (UI-A-004, #3287). */
 .review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* A pledge: the year's amount, each payment, then the share methods. */
+.review-table .value-lines { -webkit-line-clamp: 3; line-clamp: 3; }
 .review-table :is(.clamped, .cell-more) { display: block; }
 .review-table .cell-more-unneeded { visibility: hidden; }
 .review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 1.5rem; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }

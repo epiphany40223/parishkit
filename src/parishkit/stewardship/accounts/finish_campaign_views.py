@@ -140,7 +140,7 @@ def finish_campaign(request):
         # Its own guard, so outside the snapshot; not read for a campaign
         # without Ministries, whose page is greyed out.
         listed = admin_navigation.MENU_REASONS["memberships_to_renew"](state) is None
-        facts["renewals"] = read_renewals(campaign.pk) if listed else None
+        facts["renewals"] = read_renewals(campaign, now) if listed else None
         # The chrome reuses this snapshot, and reads the review counts in its
         # own statement, as for Home's Review work (review_work.with_counts).
         flags = review_work.read_flags(actor)

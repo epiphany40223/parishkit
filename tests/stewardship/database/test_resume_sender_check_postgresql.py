@@ -21,10 +21,12 @@ from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
+from .clock_jumps import HOUR, pause_ahead, set_back
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import web_login
 from .test_delivery_control_postgresql import accepted_sender_check, sender_check
 from .test_setup_views_postgresql import post
+from .test_testing_pause_postgresql import held, message
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -169,6 +171,59 @@ def test_ordinary_pause_resumes_without_a_test_email(scheduled):
         assert response.status_code == 302, response.content
     assert resumed(item)
     assert CampaignMailTest.objects.count() == tests
+
+
+def resume(item):
+    """Resume live delivery through the real preview and confirmation."""
+    with web_login():
+        _, token = commands.preview_resume(*item.arguments, reason="Go on")
+        commands.confirm(*item.arguments, token=token)
+
+
+def test_an_urgent_pause_after_a_resume_that_lies_ahead(scheduled):
+    """The clock was set back after a resume: the next pause holds the email at once
+    (#4453)."""
+    item = scheduled
+    mail = message(item.campaign, routing="production")
+    pause(item)
+    resume(item)
+    pause_ahead(item.campaign)
+    pause(item)
+    assert not resumed(item) and held(mail) == [True]
+
+
+def test_resume_and_pause_go_on_with_everything_stored_ahead(scheduled):
+    """An ordinary pause needs no check, so neither waits for the clock (#4453). Only
+    the campaign's dates and the sign-in stay: the Administrator signed in again."""
+    item = scheduled
+    mail = message(item.campaign, routing="production")
+    pause(item)
+    dates = ("starts_at", "ends_at", "due_at")
+    login = ("authenticated_at", "last_activity_at", "expires_at", "revoked_at")
+    set_back(skip=dates + login)
+    resume(item)
+    assert resumed(item) and held(mail) == [False]
+    pause(item)
+    assert not resumed(item) and held(mail) == [True]
+
+
+def test_a_needed_check_still_waits_for_the_clock(scheduled, monkeypatch, tmp_path):
+    """After trouble, no test sent since the step proves that it came after the pause,
+    so Resume stays unavailable until the clock has caught up (#4453)."""
+    item = scheduled
+    pause(item)
+    provider_event("systemic")
+    pause_ahead(item.campaign)
+    accepted_sender_check(item, monkeypatch, tmp_path)
+    health = commands.health(item.campaign.pk)
+    assert health["trouble"] == "provider_failure" and not health["ready"]
+    with web_login(), pytest.raises(commands.SenderCheckRequired):
+        commands.preview_resume(*item.arguments, reason="Too early")
+    assert not resumed(item)
+    pause_ahead(item.campaign, -HOUR)  # The clock has caught up.
+    assert commands.health(item.campaign.pk)["ready"]
+    resume(item)
+    assert resumed(item)
 
 
 def test_provider_failure_requires_a_check_said_in_place(

@@ -5305,7 +5305,8 @@ section is the page.
 - **Filters**, always open: **Stage** first, To review by default, then
   Conflict, To enter by hand, Entered by hand, Entered incorrectly, Confirmed,
   Ignored, Not seen in ParishSoft (only while some pledge has the flag,
-  counted beside the stage it is a flag of) and Every stage, each with its
+  counted beside the stage it is a flag of), "Confirmed, amount changed
+  since" (a flag too, below) and Every stage, each with its
   count; then the Family name or Family DUID search of Financial stewardship
   detail. The refresh places Conflict, Confirmed and Entered incorrectly and
   sets the flag
@@ -5313,11 +5314,16 @@ section is the page.
   [#1704](https://github.com/epiphany40223/parishkit/issues/1704),
   [#1747](https://github.com/epiphany40223/parishkit/issues/1747)).
 - **Columns**, in the shared order: Family (the Family-name link), Family DUID,
-  Family's answer (the annual pledge, then its frequency, or "Cannot
-  contribute", then the share methods chosen, each by its short label where
+  Family's answer (the annual pledge as "$2,400.00 a year", then its
+  frequency with what each payment is, "Monthly ($200.00 each)", worded and
+  rounded as the [hub's Financial tab](../admin-portal/spec.md#hub-financial-tab)
+  words it, since an amount beside "Monthly" alone read as each month's
+  ([#4460](https://github.com/epiphany40223/parishkit/issues/4460)); Annual
+  and a zero pledge name no payment; or "Cannot
+  contribute"; then the share methods chosen, each by its short label where
   one is set: [short labels in tables](../ui-conventions/spec.md#short-labels-in-tables),
   [#2198](https://github.com/epiphany40223/parishkit/issues/2198)), Reviewer's value (an Edit's
-  annual pledge and frequency, then, under them as the Family's answer has
+  annual pledge and frequency, worded alike, then, under them as the Family's answer has
   them, its share methods when the Edit changed them, named alike,
   [#2177](https://github.com/epiphany40223/parishkit/issues/2177)), Stage,
   Submitted (the Family's latest
@@ -5327,6 +5333,22 @@ section is the page.
   Reviewer's value, is ParishSoft's upcoming-year amount the latest refresh
   found, shown on a Conflict, Entered incorrectly or Not seen in ParishSoft
   row, as on every worklist; a page with no such row has no such column.
+  Where nothing counts it says "Nothing on the campaign's funds and dates", as
+  the files do, and never $0.00
+  ([#4459](https://github.com/epiphany40223/parishkit/issues/4459)): a pledge
+  typed on another fund or with another year's dates is in ParishSoft all the
+  same, and must be corrected, not typed again.
+  It is also shown on a Confirmed row while ParishSoft holds another amount
+  than the one it was Confirmed at
+  ([a Confirmed pledge that changed](../review-pipeline/spec.md#financial-stream),
+  [#4459](https://github.com/epiphany40223/parishkit/issues/4459)). Such a
+  row says under its stage "The amount in ParishSoft changed after this was
+  Confirmed. If nobody meant to change it, correct it there.", with no
+  warning look, because the office may have changed it on purpose. Its Stage
+  choice is offered while some row has it, and at zero while it is the one
+  chosen, since [Finish the campaign](../admin-portal/spec.md#finish-the-campaign)
+  links it. When ParishSoft's amounts can't be read, the list is drawn
+  without them.
   The Actions cell holds its four
   [decision toggles](../ui-conventions/spec.md#decision-toggles) two to a
   line: on one line they took the room the Family's answer needs, which
@@ -5355,7 +5377,8 @@ section is the page.
   Check the frequency." under it, since only the amount is compared; the
   second sentence only when the pledge to enter has a frequency
   ([#4030](https://github.com/epiphany40223/parishkit/issues/4030)). It
-  says "Nothing to enter: ParishSoft holds no pledge." instead when both the
+  says "Nothing to enter: ParishSoft has nothing on the campaign's funds and
+  dates." instead when both the
   amount to enter and ParishSoft are $0.00 (such as a Family that cannot
   contribute); the words
   stay through Accept or an Edit to the same amount, from the pledge's
@@ -5410,7 +5433,8 @@ section is the page.
   Entered by, Entered at, Submitted, Last decision, Last decision at and
   Note (#2177 added the two share-method columns). Money keeps
   its cents. In the XLSX the four amounts are number cells, blank where there is no
-  amount; a Family that cannot contribute has those words in Annual pledge. Its
+  amount; a Family that cannot contribute has those words in Annual pledge, and
+  ParishSoft annual pledge has the page's words where nothing counts (#4459). Its
   "Report information" sheet states what the PDF's page frame does,
   [which part of the list](#file-design) the file holds
   included, with the time zone of its times
@@ -5418,7 +5442,9 @@ section is the page.
   "to enter" columns are filled only for To enter by hand, Entered by hand, Entered incorrectly and Confirmed rows; at the other stages
   nothing is to be entered. ParishSoft annual pledge is the latest refresh
   check's amount, or for a pledge Confirmed at the Family's submit the
-  amount ParishSoft held then (#1753), blank before any and for a Family no
+  amount ParishSoft held then (#1753), or the amount there now for a
+  Confirmed pledge that changed since, whose Stage then adds the page's words
+  (#4459); blank before any and for a Family no
   longer in ParishSoft (#4429); a flagged row's
   Stage reads "Entered by
   hand, Not seen in ParishSoft", and one that the Family changed since adds the page's
@@ -5435,7 +5461,8 @@ section is the page.
   then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
   to enter says so in the amount's place, with its Stage ("None yet: To review",
   "None yet: Conflict", "None: Ignored"), where the CSV and XLSX keep a blank
-  cell. The page's words about an amount ParishSoft already holds (above) follow
+  cell. The page's words about an amount ParishSoft already holds, or that
+  changed after the pledge was Confirmed (above), follow
   that amount in ParishSoft annual pledge, on the card alone. The Family's answer, the reviewer's and the decisions follow, each
   starting a line, under the heading "The Family's answer and its review", so
   the Family's amount is never read as the one to enter

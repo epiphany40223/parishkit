@@ -15,6 +15,8 @@ from .conftest import NOW, PAGE_USER
 from .in_place_components import BACKGROUND, BACKGROUND_LATER
 from .live_status_components import CHANGE_RUNNING
 from .paper import printed
+from .pledges_components import EDITED, EDITED_NOTICE
+from .pledges_components import PATH as PLEDGES
 from .review_worklist_components import ACCEPTED
 from .review_worklist_components import PATH as WORKLIST
 from .setup_signout_components import COLLECTING
@@ -383,6 +385,62 @@ def test_a_sign_out_nobody_noticed_leaves_the_forms_working(page, component_orig
     site.come_back()
     eventually(page, TOKENS, ["b" * 64])
     site.is_shown()
+
+
+def test_a_save_refused_signed_out_is_saved_after_signing_in(page, component_origin):
+    """A review list's Save, pressed after a sign-out nobody noticed (#4460):
+    the refusal makes the page look and hide; back, the editor holds
+    what was typed, and the same Save, with the new token, records it."""
+    from parishkit.stewardship.accounts.role_refusal import signed_out_response
+
+    site = Site(page, component_origin, PLEDGES)
+    site.answer = signed_in(token="a" * 64)  # the page's own, until the end
+    posts = []
+
+    def answer(route):
+        """Refuse the first post, save the next."""
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        posts.append(route.request.post_data)
+        if len(posts) == 1:
+            route.fulfill(
+                status=403,
+                content_type="application/json",
+                body=signed_out_response().content.decode(),
+            )
+        else:
+            route.fulfill(
+                response=route.fetch(url=component_origin + EDITED, method="GET")
+            )
+
+    page.route("**/admin/reports/financial/pledges/", answer)
+    row = page.locator("#pledges-row-00000000-0000-0000-0000-000000000003")
+    row.locator('[data-row-action="edit"]').click()
+    editor = page.locator("#pledges-edit-dialog-00000000-0000-0000-0000-000000000003")
+    amount = editor.get_by_label("Annual pledge in dollars")
+    amount.fill("1,500")
+    save = editor.get_by_role("button", name="Save")
+    # Firefox focuses the window at load, which plans a check. Every engine
+    # makes it here, and has its answer before the sign-out.
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    run(page, 31)
+    recorded(page, site.asked, 1)
+    site.answer = SIGNED_OUT
+    save.click()
+    recorded(page, posts, 1)
+    has_text(editor.locator("[data-confirm-error]"), re.compile("sign-in has ended"))
+    run(page, 31)  # the page asks at most this often
+    site.is_hidden()
+    site.answer = signed_in(minutes=1)
+    site.come_back()
+    hidden(site.dialog)
+    visible(editor)
+    has_value(amount, "1,500")
+    save.click()
+    has_text(page.locator("#pledges-notice"), EDITED_NOTICE)
+    old, new = ("csrfmiddlewaretoken=" + letter * 64 for letter in "ab")
+    assert old in posts[0] and posts[1] == posts[0].replace(old, new)
 
 
 def test_a_window_clicked_early_asks_a_little_later(page, component_origin):

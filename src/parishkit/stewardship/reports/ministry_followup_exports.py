@@ -773,6 +773,8 @@ def export_body(campaign_id, query, principal, fmt, zone, progress, *, scope=Non
                 testing=testing,
             )
     mark_late(campaign_id, result["rows"])
+    if roster:
+        ministry_worklist.mark_ends(campaign_id, result["rows"])
     # Their days read as in the PDF, in every format: the cell is text.
     noted = request_notes([row["id"] for row in result["rows"]], leader=not roster)
     with dates.using(parish.date_format):

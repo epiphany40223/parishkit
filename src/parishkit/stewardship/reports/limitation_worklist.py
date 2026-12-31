@@ -41,6 +41,7 @@ from parishkit.stewardship.web.review_worklist import (
     WORDS,
     Column,
     StaleDecision,
+    accepted_words,
     back_words,
     build,
     clamp_name,
@@ -430,7 +431,9 @@ class LimitationDecisions:
             emit_failure(error, event=Event.TASK_FAILED)
             raise
         words = WORDS[decision.action].done
-        if decision.action is Action.BACK_TO_REVIEW:
+        if decision.action is Action.ACCEPT:
+            words = accepted_words(words, {Stage.TO_HANDLE})
+        elif decision.action is Action.BACK_TO_REVIEW:
             # Handled's undo leaves the answer accepted, to be handled (#4447).
             words = back_words(
                 Stage.TO_REVIEW if row.decision == "none" else Stage.TO_HANDLE

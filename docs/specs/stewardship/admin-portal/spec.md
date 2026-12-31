@@ -11487,7 +11487,8 @@ a phone, without sideways scrolling) holds:
     it. An email that the mail service refused has no decision, or only a
     note, until a person sends it again, so it is in it
     ([#4420](https://github.com/epiphany40223/parishkit/issues/4420)), even
-    while it can't be sent again, such as after its Family answered.
+    while it can't be sent again, such as after its Family answered. Only an
+    invitation [made again since](#invitations-made-again) can leave it.
     Either must be of a kind whose Mail message page offers resolutions
     in a campaign that is not archived. An operational or security notice or a
     Ministry leader email is in it only while Not sure it arrived, the one
@@ -11498,8 +11499,8 @@ a phone, without sideways scrolling) holds:
     An
     [email that failed before it was sent](#emails-that-failed-before-they-were-sent)
     counts as Failed here and in every choice below.
-    One set-based condition: the campaign join and one correlated lookup of
-    the latest resolution per candidate, through its history index.
+    One set-based condition: the campaign join and, per candidate, correlated
+    lookups by index of the latest resolution and of the newer invitations.
   - **Not sure it arrived — review needed**: the Not sure it arrived part
     of Needs attention (`delivery_unknown`, of a kind whose page offers
     resolutions, in a campaign that is not archived, or a notice or
@@ -11708,6 +11709,45 @@ not under Needs attention, as any Failed one is.
 
 Only a waiting email costs a look at its newest run, by a unique index, so
 no list or count takes another query.
+
+#### Invitations made again
+
+A Production invitation that the mail service refused can't be sent again once
+planning has made a newer one for the Family
+([`newer_invitation`](#resolution-questions)). It leaves **Needs attention**
+while the newer one looks after the Family: it was delivered, is on its way, or is
+on the list itself
+([#4456](https://github.com/epiphany40223/parishkit/issues/4456)). In every other
+case, and in doubt, the old one stays, so no Family that still needs help drops off
+the list:
+
+| The newer invitation | The old one |
+| --- | --- |
+| Delivered, or being handed to the mail service. If every address bounced later, [Refused addresses](#refused-addresses) has it, as for any delivered email | Leaves |
+| Waits its turn or a retry, also while campaign email is paused | Leaves |
+| Not sure it arrived, Failed, or Failed (before it was sent): on the list itself | Leaves |
+| Failed, and recorded as not sent, so off the list itself | Stays |
+| Waits, but won't go out: the Family is no longer in the campaign or can't be emailed, the send was stopped, the campaign is over, or the schedule was changed or removed | Stays |
+| Waits, and a restore's hold on the invitation is undecided, or counts it as sent | Stays |
+| Not sent (cancelled), for whatever reason | Stays |
+| Not prepared yet, or its preparation failed, so it isn't on Sent mail | Stays |
+
+With several newer ones, one that takes the old one off is enough. The rule follows
+the newer one: if that is cancelled later, the old one is back. After a changed text or
+[Send to the rest](#send-to-the-rest), planning makes the invitation in a new version of
+the schedule. Such an email takes the old one off once it is delivered, which settles
+the invitation for the Family whatever the version; until then the old one stays. One
+of another Production cycle doesn't count, nor does one in Testing. The old one
+stays under Failed and the other choices, its page links the newer one as before, and
+the note's "It stays Failed" leaves out Needs attention while it isn't there.
+
+`jobs/replaced_invitation.py` holds the rule, and Needs attention alone reads it: the
+list, its count, Select all N matching and
+[Finish the campaign](#finish-the-campaign) follow from that one filter. The status
+bar's and Home's counts hold only emails that are Not sure they arrived, which never
+have a newer one. It is part of the same query: for each refused email, one look by
+index at the Family's delivered invitation and one at the newer ones, and nothing for
+any other email.
 
 #### What a waiting email waits for
 
@@ -12406,7 +12446,8 @@ accept and confirm_unsent only, as for a chosen-Family test).
     [full number of tries](../background-processing/spec.md#what-a-refusal-of-an-address-means)
     again.
   - No: "Why leave it as failed?" → **Save note** (`note`); it stays
-    Failed, and under Needs attention.
+    Failed, and under Needs attention unless a
+    [newer invitation](#invitations-made-again) took it off.
 - **Not sent (cancelled)**, only for a report email that was once unknown
   and then cancelled, that nobody recorded as not sent since
   ([#4128](https://github.com/epiphany40223/parishkit/issues/4128)) and that has
@@ -12727,10 +12768,10 @@ their counts:
 
 | Group | Row | Counted by | Above zero |
 | --- | --- | --- | --- |
-| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first have ended (ParishSoft no longer sends them, or their end date has passed in the campaign's time zone since the last refresh; the last day itself still counts, [#4460](https://github.com/epiphany40223/parishkit/issues/4460)), and the earliest end date of the others; the line says to do this first, before that date | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
-| Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh; Look at zero too | Look |
+| Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh, and the [Confirmed pledges whose amount changed since](../review-pipeline/spec.md#financial-stream), linked to that Stage choice of Pledges, or Could not check when there are Confirmed pledges and the last refresh couldn't read all giving ([#4459](https://github.com/epiphany40223/parishkit/issues/4459)); Look at zero too | Look |
 | Finish the mail | Email not sent yet | The Held count on Pause and resume mail, the rest of Mail queue, and the undecided emails on Held emails; none of them counts an email that [failed before it was sent](#emails-that-failed-before-they-were-sent), which is in the next row | To do |
 | Finish the mail | Email that failed or may not have arrived | Sent mail's Needs attention in the site's mode; links Sent mail so filtered | Look |
 | Finish the mail | Report emails still scheduled | The reports on Report emails with a next send; a paused one has none | Look |
@@ -14449,11 +14490,20 @@ already has. As on the page, a request in History has only the first of these.
 Last comes
 ["Late: after the campaign closed."](../reports/spec.md#open-form-after-the-campaign-closes)
 where the page has that chip.
+For Staff and Administrators, a Confirmed join says when the membership ends in
+ParishSoft now, on the page and in the file: "Ends on Dec 31, 2055 in ParishSoft."
+One that ends before the last day of the commitment period says so and asks for a
+later date. A join typed with last year's end date is Confirmed like any other and
+never checked again, so nothing else shows that it ends early
+([#4459](https://github.com/epiphany40223/parishkit/issues/4459)). The date is read
+as [Memberships to renew](../reports/spec.md#memberships-to-renew) reads today's. A
+membership without an end date, or that ParishSoft no longer sends, says nothing,
+and without a commitment period no date is too early.
 A Staff or Administrator's file also has "Added in its place" with the request that the
 parish added for an ignored one, and in Last decision and Last decision at who decided
 last (by email address) and when, as the page does
 ([#4322](https://github.com/epiphany40223/parishkit/issues/4322)). A Ministry leader's
-file has neither those two columns nor that line: it stays lean
+file has neither those two columns nor either line: it stays lean
 ([#2406](https://github.com/epiphany40223/parishkit/issues/2406)), and doesn't show who
 among Staff decided.
 
@@ -15498,7 +15548,10 @@ join: the roster the Family answered from), **Family's answer** (**Join** or
 followed for a decided request by its outcome in the words Ministry requests
 uses (for example "Stayed in the Ministry"), or by the note above for a
 Member no longer current in ParishSoft. The Not seen in ParishSoft flag and
-**ParishSoft now** show under the stage where Ministry requests shows them. The table lists only the
+**ParishSoft now** show under the stage where Ministry requests shows them. For
+Staff and Administrators a Confirmed join's outcome is followed by when it ends in
+ParishSoft, as on Ministry requests, here and in Review one at a time
+([#4459](https://github.com/epiphany40223/parishkit/issues/4459)). The table lists only the
 changes the Family asked for: the Ministries a Member stays in are not
 requests, so there is no Show unchanged list (each Ministry's roster is on
 the Ministry pages). A Member with no request says "No Ministry joins or
@@ -15537,7 +15590,9 @@ columns: **Field**, **Baseline**, **Family's answer**, a
 and, when the pledge offers its row actions, **Actions**; the Stage and
 Actions cells are drawn once, spanning the pledge's rows. The Not seen in
 ParishSoft flag and **ParishSoft now** show under the stage where Pledges shows
-them:
+them, and so does the sentence that a Confirmed pledge's amount changed since
+([#4459](https://github.com/epiphany40223/parishkit/issues/4459)), also in Review
+one at a time:
 
 - **Annual pledge**: the Baseline is the Family's pledges recorded in
   ParishSoft for the campaign's comparison period (the report's ParishSoft
@@ -15547,7 +15602,9 @@ them:
   financially".
 - **Frequency**: the frequency with its installment ("Monthly ($100.00
   each)"), or the report's frequency words alone when there is no
-  installment ("No frequency", "Cannot contribute"). The Baseline is "(not
+  installment to name ("Annual", whose one payment is the annual amount,
+  [#4460](https://github.com/epiphany40223/parishkit/issues/4460); "No
+  frequency", "Cannot contribute"). The Baseline is "(not
   read)": ParishSoft's pledge frequency is not compared yet (the financial
   stream's frequency rule).
 - **Share methods**: each chosen method by its short label where one is set

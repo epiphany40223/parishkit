@@ -214,6 +214,14 @@ MARK_ICON = {
 # stage is a plain badge.
 STAGE_LOOK = {Stage.ENTERED_INCORRECTLY: "error"}
 NOT_SEEN = "not_seen"
+# A Confirmed pledge whose amount in ParishSoft is another one now (#4459).
+AMOUNT_CHANGED = "amount_changed"
+# The Stage choices that are flags, not stages: their items are counted under
+# their own stage too.
+FLAGS = {
+    NOT_SEEN: TERMS["not_seen"],
+    AMOUNT_CHANGED: "Confirmed, amount changed",
+}
 # The line an Ignored item gains when a refresh finds ParishSoft holding the
 # Family's answer (refresh rule 1, #1689): the reviewer's note, never a
 # change of stage. A pledge has its own words here and below (#4030).
@@ -349,6 +357,19 @@ def back_words(stages):
         title_many=f"Send {{count}} {{items}} back {where}?",
         done=f"sent back {where}.",
     )
+
+
+def accepted_words(done, stages):
+    """Accept's or Edit's ``done`` words, then the stages it sent its items to.
+
+    The rows leave the Stage list they were on, and an accepted item still has
+    to be typed, sent or handled, so the notice says where that work waits:
+    "accepted. Now at To enter by hand." (#4460). ``stages`` are the recorded
+    items' own, named in the pipeline's order when they differ.
+    """
+    stages = set(stages)
+    where = " or ".join(stage.label for stage in Stage if stage in stages)
+    return f"{done} Now at {where}." if where else done
 
 
 def selected_actions(placement):
@@ -669,19 +690,16 @@ def _widest_count(match):
 def stage_choices(counts, stages):
     """The Stage filter's choices with their counts, To review first.
 
-    ``counts`` maps a stage value (or ``NOT_SEEN``, the Not seen in
-    ParishSoft flag) to its number of items; ``stages`` are the stages this
+    ``counts`` maps a stage value (or one of ``FLAGS``, such as the Not seen
+    in ParishSoft flag) to its number of items; ``stages`` are the stages this
     stream shows, in order. Every stage ends with Every stage.
     """
     labelled = [(stage.value, stage.label) for stage in stages]
-    if NOT_SEEN in counts:
-        labelled.append((NOT_SEEN, TERMS["not_seen"]))
+    labelled += [(flag, label) for flag, label in FLAGS.items() if flag in counts]
     choices = [
         (value, f"{label} ({counts.get(value, 0):,})") for value, label in labelled
     ]
-    # Not seen in ParishSoft is a flag, not a stage: its items are already
-    # counted under their own stage.
-    every = sum(count for value, count in counts.items() if value != NOT_SEEN)
+    every = sum(count for value, count in counts.items() if value not in FLAGS)
     choices.append((EVERY_STAGE, f"Every stage ({every:,})"))
     return choices
 
@@ -843,6 +861,23 @@ def _posted(row, action, key):
     return urlencode(fields)
 
 
+def counted_under(row):
+    """The Stage choices that count ``row``, by value: its stage as its reader
+    sees it, its flags, and Every stage, which leaves History out.
+
+    The row carries them (data-live-stage), so that a check which redraws it
+    also moves the Stage filter's counts, with no count read again (#4460).
+    ``counted_also`` is the stream's own, such as a choice of two stages.
+    """
+    stage = row.get("seen_stage") or row["placement"].stage.value
+    found = [stage, *row.get("counted_also", ())]
+    if row.get("not_seen"):
+        found.append(NOT_SEEN)
+    if stage != Stage.HISTORY.value:
+        found.append(EVERY_STAGE)
+    return found
+
+
 def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     """Give one row what its cells, box and icons need.
 
@@ -998,6 +1033,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     row["dated"] = [
         (column.heading, row.get(column.key, "")) for column in columns if column.dated
     ]
+    row["counted"] = " ".join(counted_under(row))
     row["stage_label"] = placement.stage.label
     row["stage_look"] = STAGE_LOOK.get(placement.stage, "")
     # With the stream's own line about the row's stage (a census change a
@@ -1254,7 +1290,8 @@ def build(
     leads its Ministry), ``by_hand`` (a By hand census change),
     ``not_seen`` (the Not seen in ParishSoft flag), ``seen_stage`` (the stage
     its reader sees, sent back with each decision, for a stream whose items can
-    change stage at the same version, #3752, #4406), ``now_matches``
+    change stage at the same version, #3752, #4406), ``counted_also`` (the
+    other Stage choices that count it, ``counted_under``), ``now_matches``
     (ParishSoft now holds an Ignored item's Family answer),
     ``now_in_question`` (show ParishSoft's value whatever the stage), ``stage_note``
     (the stream's own line under the stage), ``ignore_note`` (what its Ignore

@@ -48,7 +48,7 @@ from parishkit.stewardship.pipeline import (
 )
 from parishkit.stewardship.responses.refresh_checks import check_states
 from parishkit.stewardship.source.source_status import source_status_label
-from parishkit.stewardship.web import review_live
+from parishkit.stewardship.web import dates, review_live
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.review_worklist import (
@@ -142,6 +142,12 @@ REPLACED = "Replaced by a later response"
 SET_ASIDE = "Set aside: this New Member is Ignored"
 # Under an ignored request: the one the parish added in its place.
 IN_ITS_PLACE = "Added in its place: {}"
+# When a Confirmed join ends in ParishSoft, and that it is too early (#4459).
+ENDS = "Ends on {} in ParishSoft."
+ENDS_EARLY = (
+    "Ends on {} in ParishSoft, before the commitment period does. Enter a later end "
+    "date there."
+)
 # A decided request a Family undid on a reviewed form, kept in force (#1705).
 UNTICKED = "Family unticked"
 CONTINUED = "Family chose to continue"
@@ -926,6 +932,46 @@ def undone_line(row, asked, day):
     return f"{_undid(row, taken_off)} {day(undone)}." if undone else ""
 
 
+def mark_ends(campaign_id, rows):
+    """Give each Confirmed join of ``rows`` when it ends in ParishSoft, as ``ends``.
+
+    For Staff's page and file (#4459): one typed with last year's end date is
+    Confirmed too, then ends early with nothing to see. ``renewals.end_dates``
+    reads it as Memberships to renew does, a New Member's by the DUID that a
+    refresh goes by. A Member that is gone from the Family has none.
+    """
+    # Both import this module.
+    from .ministry_typing_list import new_people
+    from .renewals import end_dates
+
+    joins = [
+        row
+        for row in rows
+        if row["action"] == "join"
+        and row["placement"].stage is Stage.CONFIRMED
+        and not row.get("source_mark")
+    ]
+    people = new_people(joins)
+    pairs = {}
+    for row in joins:
+        person = people.get(str(row["id"]))
+        member = row["member_duid"] or (person and person.duid)
+        if member:
+            pairs[str(row["id"])] = (str(member), str(current_ministry(row)))
+    found = end_dates(campaign_id, set(pairs.values()))
+    for row in joins:
+        row["ends"] = found.get(pairs.get(str(row["id"])))
+
+
+def end_words(row):
+    """A Confirmed join's end date in ParishSoft (``mark_ends``) in words, or ""."""
+    if not row.get("ends"):
+        return ""
+    end, too_early = row["ends"]
+    day = dates.format_date(end, compact=True)
+    return ENDS_EARLY.format(day) if too_early else ENDS.format(day)
+
+
 def state_lines(row, asked, day):
     """What the page says of ``row``'s state beside its stage, for a file (#4277).
 
@@ -947,6 +993,9 @@ def state_lines(row, asked, day):
         lines.append(f"{IN_ITS_PLACE.format(row['replaced_by'])}.")
     if row.get("already_held"):
         lines.append(ALREADY_HELD)
+    if ends := end_words(row):
+        # Only in Staff's file, as above.
+        lines.append(ends)
     if asked and asked[0]:
         lines.append(f"Family asked again {day(asked[0])}.")
     if undone := undone_line(row, asked, day):
@@ -964,6 +1013,7 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
     where it went. Accepted stays under To enter by hand and Entered by
     hand, as the component words it. A request whose roster already shows
     it before its step says ParishSoft already holds it (#1890). For Staff,
+    a Confirmed join says when it ends there (``end_words``), and
     an entered one says who marked it and when, once Confirmed too (#4358).
     """
     placement = row["placement"]
@@ -995,6 +1045,8 @@ def _decision_line(row, leader, asked, replaced_by, principal=None):
         parts.append(format_html("{}", NOW_MATCHES))
     if row.get("already_held"):
         parts.append(format_html("{}", ALREADY_HELD))
+    if ends := end_words(row):
+        parts.append(format_html("{}", ends))
     if replaced_by:
         parts.append(format_html(IN_ITS_PLACE, replaced_by))
     again, undone, taken_off = asked or (None, None, False)
@@ -1139,6 +1191,9 @@ def decorate(
                     if row.get("not_seen")
                     else ""
                 ),
+                # Its part of the decision line, for the Family's page and Review
+                # one at a time, which draw the outcome themselves (#4459).
+                "entry_note": end_words(row),
                 # A leader is told nothing of the update phase.
                 "marked": not leader and bool(row.get("roster_entered")),
                 "submitted_at": row["submitted_at"],
@@ -1256,6 +1311,9 @@ def worklist_context(
     if contacts is True:
         contacts = row_contacts(campaign_id, principal, page_rows, **scoped(scope))
     names = row_names(rows)
+    # Staff's alone, and not on a detached page, which gives its decisions.
+    if not leader and decisions is None:
+        mark_ends(campaign_id, page_rows)
     decorated = decorate(
         page_rows,
         result,

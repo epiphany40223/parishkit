@@ -115,6 +115,60 @@ def test_a_change_made_elsewhere_appears_in_place_with_its_tag(page, component_o
     visible(page.locator("#worklist-decide-dialog"))
 
 
+def stage_counts(page):
+    """The Stage menu's count of each choice, by value."""
+    return page.locator("#table-filters select[name=stage]").evaluate(
+        "(menu) => Object.fromEntries([...menu.options].map((option) => "
+        "[option.value, Number(option.text.match(/\\((.+)\\)$/)[1].replace(',', ''))]))"
+    )
+
+
+def test_the_stage_counts_follow_a_row_that_someone_else_decided(
+    page, component_origin
+):
+    """One fewer To review; at the next check that decision is undone and
+    another row is one more Entered by hand. The reader's own choice is kept,
+    and nothing is announced (#4460). (This page's menu has no Ready to
+    update, where the first row went.)"""
+    opened(page, component_origin, PATH)
+    answer_checks(page, component_origin, PATH, ACCEPTED)
+    before = stage_counts(page)
+    menu = page.locator("#table-filters select[name=stage]")
+    menu.select_option("ignored")
+    menu.evaluate("(node) => node.blur()")
+    box = menu.bounding_box()
+    page.clock.fast_forward(TICK)
+    visible(row(page, 0).locator("[data-live-tag]"))
+    fewer = before | {"to_review": before["to_review"] - 1}
+    assert stage_counts(page) == fewer
+    answer_checks(page, component_origin, PATH, MARKED_ELSEWHERE)
+    page.clock.fast_forward(TICK)
+    visible(row(page, 3).locator("[data-live-tag]"))
+    more = before | {"entered_by_hand": before["entered_by_hand"] + 1}
+    assert stage_counts(page) == more
+    assert menu.input_value() == "ignored"
+    assert menu.bounding_box() == box
+    # What a screen reader would be told of: no status line says a count.
+    said = page.locator("[role=status], [aria-live]").all_text_contents()
+    assert not any("Entered by hand (" in text for text in said)
+
+
+def test_the_stage_counts_wait_while_the_menu_has_focus(page, component_origin):
+    """It may be open: a choice must not change under the reader's hand. The
+    counts follow once the focus leaves it, one time."""
+    opened(page, component_origin, PATH)
+    answer_checks(page, component_origin, PATH, ACCEPTED)
+    before = stage_counts(page)
+    menu = page.locator("#table-filters select[name=stage]")
+    menu.focus()
+    page.clock.fast_forward(2 * TICK)
+    visible(row(page, 0).locator("[data-live-tag]"))
+    assert stage_counts(page) == before
+    menu.evaluate("(node) => node.blur()")
+    page.clock.fast_forward(1000)
+    assert stage_counts(page) == before | {"to_review": before["to_review"] - 1}
+
+
 def test_a_row_someone_else_entered_says_to_look_for_a_second_entry(
     page, component_origin
 ):

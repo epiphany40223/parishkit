@@ -69,12 +69,13 @@ from parishkit.stewardship.web.review_worklist import (
     TYPED_TWICE,
     WORDS,
     StaleDecision,
+    accepted_words,
     back_words,
 )
 
 from .export_services import admit_campaign
 from .pledge_models import PledgeReview
-from .pledge_refresh import marked_pledge
+from .pledge_refresh import marked_pledge, pledges_now
 from .response_metrics import ResponseScope
 
 STATES = (
@@ -336,6 +337,33 @@ def placement(item):
     if found.stage.value != item.stage:
         raise ValueError("The pledge review stage disagrees with its selection.")
     return found
+
+
+def confirmed_pledges(items):
+    """The Confirmed ``items``, each with the amount it was Confirmed at."""
+    return [
+        item
+        for item in items
+        if placement(item).stage is Stage.CONFIRMED and item.observed is not None
+    ]
+
+
+def changed_since_confirmed(campaign, items):
+    """The Confirmed ``items`` whose amount in ParishSoft is another one now (#4459).
+
+    By submission id, with that amount. A Confirmed pledge is never checked again
+    (review pipeline spec), so nothing else notices one that was typed twice,
+    corrected or deleted afterwards. The stage stays: this is read for display, by
+    Pledges and by Finish the campaign alike, so its number is that list's.
+    Nothing is read without a Confirmed pledge.
+    """
+    confirmed = confirmed_pledges(items)
+    now = pledges_now(campaign, {item.family_duid for item in confirmed})
+    return {
+        item.submission_id: now[item.family_duid]
+        for item in confirmed
+        if now.get(item.family_duid, item.observed) != item.observed
+    }
 
 
 def reader_roles(principal):
@@ -848,7 +876,9 @@ class PledgeDecisions:
         decision behind it, so the pledge is to be entered still (#4447).
         """
         done = EDIT_MATCHED if matched else WORDS[decision.action].done
-        if decision.action is Action.BACK_TO_REVIEW:
+        if decision.action in (Action.ACCEPT, Action.EDIT):
+            done = accepted_words(done, {Stage.TO_ENTER_BY_HAND})
+        elif decision.action is Action.BACK_TO_REVIEW:
             done = back_words(
                 Stage.TO_ENTER_BY_HAND if kept else Stage.TO_REVIEW
                 for kept in PledgeReview.objects.filter(

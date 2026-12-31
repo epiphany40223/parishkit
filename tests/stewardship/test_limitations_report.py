@@ -720,9 +720,15 @@ def test_cannot_contribute_needs_pledges_access_and_show_everything(monkeypatch)
     narrowed = LimitationsQuery(show="cannot_attend")
     assert limitations.cannot_contribute(campaign, narrowed, staff) == []
 
-    def broken(*args):
+    asked = []
+
+    def broken(*args, **options):
         """A Pledges read whose stage disagrees with its selection."""
+        asked.append(options)
         raise ValueError("The pledge review stage disagrees with its selection.")
 
     monkeypatch.setattr(pledge_review_views, "pledge_rows", broken)
+    staff = Principal(uuid4(), frozenset({"staff"}), frozenset(), pledges=True)
     assert limitations.cannot_contribute(campaign, LimitationsQuery(), staff) == []
+    # It shows no amount of ParishSoft's, so it has none read (#4459).
+    assert asked == [{"scope": None, "amounts": False}]

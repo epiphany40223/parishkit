@@ -27,7 +27,7 @@ from .pledges_components import (
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with
-from .waits import available, has_text, hidden, visible
+from .waits import available, focused, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -124,7 +124,7 @@ def test_the_worklist_lists_pledges_to_review(
         for node in row(page, 1).locator(".table-actions button").all()
     ] == ["accept", "edit", "ignore", "entered_by_hand"]
     assert offered(row(page, 1)) == ["accept", "edit", "ignore"]
-    assert "$1,200.00, Weekly" in row(page, 1).inner_text()
+    assert "$1,200.00 a year,\nWeekly ($23.08 each)" in row(page, 1).inner_text()
     assert "$0.00, No frequency" in row(page, 2).inner_text()
     bar = page.locator(".bulk-bar")
     assert [node.inner_text() for node in bar.locator("[data-bulk-action]").all()] == [
@@ -347,6 +347,131 @@ def test_edit_saves_the_reviewers_pledge(page, component_origin):
     assert page.locator("[data-edits-lost]").count() == 0
 
 
+def signed_out():
+    """The server's answer to a post without a session, as a script gets it."""
+    from parishkit.stewardship.accounts.role_refusal import signed_out_response
+
+    return {
+        "status": 403,
+        "content_type": "application/json",
+        "body": signed_out_response().content.decode(),
+    }
+
+
+def role_refused():
+    """The answer when the person's role may not do it."""
+    from parishkit.stewardship.accounts import role_refusal
+
+    refused = role_refusal.response(role_refusal.role_denied_for("administrator"))
+    return signed_out() | {"body": refused.content.decode()}
+
+
+# The CSRF check's plain answer: the form's token is from the old sign-in.
+OLD_TOKEN = {
+    "status": 403,
+    "content_type": "text/plain; charset=utf-8",
+    "body": "Access is not authorized.\n",
+}
+# An out-of-date page.
+OUT_OF_DATE = {
+    "status": 409,
+    "content_type": "application/json",
+    "body": json.dumps({"refusal": {"message": "This changed.", "link": None}}),
+}
+
+
+def typed_edit(page, origin, answers):
+    """Row 3's editor with a typed amount; its posts are refused with each of
+    ``answers`` in turn, then saved. Returns the editor, its Save and the
+    posts sent."""
+    page.goto(origin + PATH)
+    sent = posts_to(page, origin, EDITED)
+    left = list(answers)
+
+    def refuse(route):
+        """Refuse a post while an answer is left."""
+        if route.request.method != "POST" or not left:
+            route.fallback()
+            return
+        sent.append(route.request.post_data)
+        route.fulfill(**left.pop(0))
+
+    page.route(ACTION, refuse)
+    icon(page, 3, "Edit").click()
+    editor = page.locator("#pledges-edit-dialog-00000000-0000-0000-0000-000000000003")
+    editor.get_by_label("Annual pledge in dollars").fill("1,500")
+    save = editor.get_by_role("button", name="Save")
+    available(save)
+    return editor, save, sent
+
+
+def test_save_can_be_chosen_again_after_the_sign_in_ended(page, component_origin):
+    """Refused because the sign-in ended (#4460), nothing was saved: Save
+    stays, with what was typed, also when it is chosen again before the page
+    has the new sign-in's token. Each press sends the same post, with the same
+    request key, so none can record twice."""
+    editor, save, sent = typed_edit(page, component_origin, [signed_out(), OLD_TOKEN])
+    amount = editor.get_by_label("Annual pledge in dollars")
+    refusal = editor.locator("[data-confirm-error]")
+    for words in (
+        re.compile("Your sign-in has ended.*Sign in again to continue"),
+        re.compile("not noticed your new sign-in yet. Wait half a minute"),
+    ):
+        save.click()
+        has_text(refusal, words)
+        available(save)
+        focused(save)
+        assert amount.input_value() == "1,500"
+    save.click()
+    has_text(page.locator("#pledges-notice"), EDITED_NOTICE)
+    assert len(sent) == 3 and sent[0] == sent[1] == sent[2]
+    assert "request_key=" in sent[0] and "value_amount=1%2C500" in sent[0]
+
+
+def test_save_waits_for_the_answer_before_it_can_be_chosen_again(
+    page, component_origin
+):
+    """While a post is under way a second press sends nothing, also the one
+    that follows a sign-in refusal."""
+    editor, save, sent = typed_edit(page, component_origin, [])
+    held = []
+    page.route(
+        ACTION,
+        lambda route: (
+            held.append(route) if route.request.method == "POST" else route.fallback()
+        ),
+    )
+    for number in (1, 2):
+        save.click()
+        has_text(editor.locator("[data-confirm-status]"), re.compile("\\S"))
+        assert save.get_attribute("aria-disabled") == "true"
+        save.dispatch_event("click")
+        page.wait_for_timeout(100)
+        assert len(held) == number
+        held[-1].fulfill(**signed_out())
+        has_text(
+            editor.locator("[data-confirm-error]"), re.compile("sign-in has ended")
+        )
+        available(save)
+    assert not sent
+
+
+@pytest.mark.parametrize("kind", ["role", "out of date", "old token"])
+def test_any_other_refusal_keeps_save_unavailable(page, component_origin, kind):
+    """A role that may not, an out-of-date page, and a plain 403 that follows
+    no sign-in refusal: the same post would be refused again."""
+    answer = {
+        "role": role_refused(),
+        "out of date": OUT_OF_DATE,
+        "old token": OLD_TOKEN,
+    }[kind]
+    editor, save, sent = typed_edit(page, component_origin, [answer])
+    save.click()
+    visible(editor.locator("[data-confirm-error]"))
+    assert save.is_disabled() and len(sent) == 1
+    focused(editor.get_by_role("button", name="Cancel"))
+
+
 def test_a_refused_edit_is_shown_at_its_field(page, component_origin):
     """A pledge above zero with no frequency is refused at Frequency, and
     Save waits until the field is changed."""
@@ -397,6 +522,29 @@ def test_a_refused_edit_is_shown_at_its_field(page, component_origin):
     available(save)
 
 
+def test_the_longest_stage_choice_shows_its_count_whole(page, component_origin):
+    """The choice that Finish the campaign links (#4459), with 9,999 of them: the
+    menu is as wide as it would be without its limit, at 1366 pixels."""
+    page.set_viewport_size({"width": 1366, "height": 900})
+    page.goto(component_origin + CHECKED)
+    stage = page.locator("#table-filters").get_by_label("Stage")
+    given, needed = stage.evaluate(
+        """menu => {
+            const option = menu.querySelector('option[value=amount_changed]');
+            option.textContent = 'Confirmed, amount changed (9,999)';
+            menu.value = option.value;
+            const free = menu.cloneNode(false);
+            free.append(option.cloneNode(true));
+            free.style.cssText = 'position: absolute; inset: auto; width: max-content';
+            menu.after(free);
+            const widths = [menu, free].map((one) => one.getBoundingClientRect().width);
+            free.remove();
+            return widths;
+        }"""
+    )
+    assert needed > 150 and given >= needed - 1, (given, needed)
+
+
 @pytest.mark.parametrize("width", [320, 1280])
 def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source, width):
     """What a refresh found (#1704): Entered incorrectly in its danger chip
@@ -416,10 +564,11 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
         "To enter by hand (1)",
         "Entered by hand (1)",
         "Entered incorrectly (1)",
-        "Confirmed (1)",
+        "Confirmed (2)",
         "Ignored (1)",
         "Not seen in ParishSoft (1)",
-        "Every stage (8)",
+        "Confirmed, amount changed (1)",
+        "Every stage (9)",
     ]
     # ParishSoft now is a labelled line of a row's values cell (#2124).
     assert page.locator(".values-cell .value-label", has_text="ParishSoft now").count()
@@ -431,10 +580,18 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
     flagged = row(page, 8)
     flag = flagged.locator(".stage-chip.status-warning")
     assert flag.inner_text().strip() == "Not seen in ParishSoft"
-    assert "$0.00" in flagged.inner_text()
+    said = "Nothing on the campaign's funds and dates"
+    assert said in flagged.locator(".values-cell").inner_text()
     confirmed = row(page, 9)
     assert confirmed.locator(".stage-chip").inner_text().strip() == "Confirmed"
     visible(undo(page, 9))
+    # The amount that changed since stands on a Confirmed row alone, with no
+    # warning chip (#4459).
+    assert "ParishSoft now" not in confirmed.inner_text()
+    changed = row(page, 14)
+    assert changed.locator(".stage-chip").inner_text().strip() == "Confirmed"
+    assert "$2,400.00" in changed.locator(".values-cell").inner_text()
+    assert "changed after this was Confirmed" in changed.inner_text()
     assert "ParishSoft now holds the Family's amount." in row(page, 6).inner_text()
     # #1747: a Conflict is decided again against ParishSoft now. #1890: a
     # pledge ParishSoft already holds keeps its stage and says so: To review
@@ -547,11 +704,53 @@ def test_edit_changes_the_share_methods_in_the_dialog(page, component_origin):
         " return d.textContent; }"
     )
     family = cells.filter(has_text="Stock gift")
-    assert family.evaluate(shown) == "$1,200.00, WeeklyOnline, Other: Stock gift"
+    assert family.evaluate(shown) == (
+        "$1,200.00 a year, Weekly ($23.08 each)Online, Other: Stock gift"
+    )
     assert family.locator("[title]").first.get_attribute("title") == "Online giving"
     assert family.locator(".visually-hidden").first.text_content() == "Online giving"
     reviewer = cells.filter(has_text="Weekly").last
-    assert reviewer.evaluate(shown) == "$1,200.00, WeeklyOnline"
+    assert reviewer.evaluate(shown) == ("$1,200.00 a year, Weekly ($23.08 each)Online")
+
+
+def test_a_pledge_s_year_and_payment_make_no_row_taller(page, component_origin):
+    """On a laptop the amount, each payment and the share methods are whole,
+    each on its line, in a row as tall as one with a single line (its
+    decisions take that height), and the table still fits its box (#4460)."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + PATH)
+    value = row(page, 1).locator(".value-clamp")
+    assert value.inner_text().split("\n")[:2] == [
+        "$1,200.00 a year,",
+        "Weekly ($23.08 each)",
+    ]
+    assert value.evaluate("e => e.scrollHeight <= e.clientHeight + 1")
+    assert row(page, 1).locator(".cell-more").count() == 0
+    heights = [row(page, index).bounding_box()["height"] for index in (1, 2)]
+    assert abs(heights[0] - heights[1]) < 1, heights
+    assert page.locator(".table-scroll").first.evaluate(
+        "e => e.scrollWidth <= e.clientWidth"
+    )
+
+
+@pytest.mark.parametrize("width", [320, 700, 900, 1100, 1280, 1366])
+def test_no_pledge_is_cut_without_show_all(page, component_origin, width):
+    """A pledge's three lines can wrap where the column is narrow: a value
+    that isn't whole then has its Show all (#4460)."""
+    from .pledges_components import SHARES, SHARES_EVERY
+
+    page.set_viewport_size({"width": width, "height": 768})
+    cut = []
+    for path in (PATH, SHARES, SHARES_EVERY):
+        page.goto(component_origin + path)
+        cut += page.evaluate(
+            """() => [...document.querySelectorAll('.value-clamp')]
+              .filter((e) => e.checkVisibility() &&
+                e.scrollHeight > e.clientHeight + 1 &&
+                !e.parentElement.querySelector('.tip-toggle'))
+              .map((e) => e.innerText)"""
+        )
+    assert cut == []
 
 
 def test_a_zero_pledge_hides_and_sends_no_share_methods(page, component_origin):

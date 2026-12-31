@@ -352,6 +352,14 @@ The rule, for every stream and every terminal stage:
   undone decision reads "back to review". Where the page's undos lead to
   different stages the bulk dialog says "back one step", and so does the
   notice of a bulk undo that did.
+- **Accept and Edit name the stage their items went to** in the notice
+  (`review_worklist.accepted_words`,
+  [#4460](https://github.com/epiphany40223/parishkit/issues/4460)), since the
+  rows leave the list and their next step waits elsewhere: "36 pledges
+  accepted. Now at To enter by hand.", or To handle or Ready to update; a bulk
+  Accept whose changes went to two of them names both. A Ministry leader, for
+  whom the request's stage is Accepted, reads "accepted." alone, and Ignore,
+  after which nothing is left to do, "ignored." alone.
 - **A note is required**: the dialog's note is "Note (required)" for such
   a row, and a bulk Back to review needs one while any ticked row is at a
   terminal stage. This is the only Back to review that needs a note:
@@ -2498,7 +2506,8 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   "ParishSoft already holds this amount. Check the frequency.", the second
   sentence only when the pledge to enter has one
   ([#4030](https://github.com/epiphany40223/parishkit/issues/4030); at $0.00,
-  "Nothing to enter: ParishSoft holds no pledge."). It names no share method,
+  "Nothing to enter: ParishSoft has nothing on the campaign's funds and
+  dates."). It names no share method,
   which ParishSoft [does not hold](#baseline-stage). The check is still
   recorded, so it ends a Conflict and the next refresh that finds another
   amount takes the words away. A pledge is Confirmed on the amount alone (frequency below; share
@@ -2511,6 +2520,15 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   census only; correcting ParishSoft is enough, rule 1); one
   still at the mark after the configured number of full refreshes is
   flagged **Not seen in ParishSoft**.
+- A Confirmed pledge is not checked again, so one that is typed a second
+  time, corrected or deleted in ParishSoft afterwards stays Confirmed. Its
+  sum in the current snapshot is worked out as R is, when Pledges or Finish
+  the campaign is read. While that is another amount than the one it was
+  Confirmed at, the row shows it as ParishSoft now and says that it changed
+  ([Pledges](../reports/spec.md#pledges),
+  [#4459](https://github.com/epiphany40223/parishkit/issues/4459)). That is
+  display only and reads as information: the office may have agreed on
+  another amount. No stage, count of a stage or check changes with it.
 - R differing from A and from C on a To review or To enter by hand pledge
   is a **Conflict**: it returns to review with ParishSoft now beside the
   Family's answer and any decision behind it shown as "Earlier: Accepted,
@@ -2956,7 +2974,8 @@ the last check before a decision, so it must say whose value it is. Family hubs
 and Review one at a time, whose heading names the Family, use the same names, so
 that a decision reads alike wherever it is made. Ministry requests, whose rows
 don't give the Family, have [their own](../admin-portal/spec.md#follow-up-workflows).
-A notice stays short, since its one line cuts what does not fit (#4299).
+A notice stays short, since its one line (three on a phone) cuts what does not
+fit (#4299).
 Rejected: naming the Family only in the dialog's text, which leaves the buttons
 alike for a screen reader.
 
@@ -3180,7 +3199,14 @@ work counts on Home and My review work ([role views](#role-views)).
   no longer at the filtered stage stays where it is with its new stage, and
   an item new since the page was drawn (a Family's later answer, someone
   else's Add) is listed at the reader's own next redraw, as is an item that
-  could no longer be found. No card appears or goes. The region waits while
+  could no longer be found. The Stage filter's counts do follow a row that is
+  redrawn at another stage
+  ([#4460](https://github.com/epiphany40223/parishkit/issues/4460)): the row
+  says which choices count it (`data-live-stage`), so the page takes one from
+  the count it left and adds one to the count it joined, and the server reads
+  no count again. The chosen Stage stays, nothing is announced, a flag's choice
+  that the page was drawn without is not added, and the counts wait while focus
+  is in the menu, which may be open. No card appears or goes. The region waits while
   the reader is busy as the general rule says and, besides, while focus is
   in it or the pointer is over it, so nothing changes under the reader's
   hand; it checks again 5 seconds later.

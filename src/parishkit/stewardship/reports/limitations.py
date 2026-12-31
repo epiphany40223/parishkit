@@ -296,7 +296,9 @@ def cannot_contribute(campaign_id, query, principal, *, scope=None):
     if query.show != "any" or not allows(principal, Capability.FINANCIAL_DETAIL):
         return []
     try:
-        rows, _metadata = pledge_rows(campaign_id, principal, query.search, scope=scope)
+        rows, _metadata = pledge_rows(
+            campaign_id, principal, query.search, scope=scope, amounts=False
+        )
     except (PermissionError, ReadUnavailable):
         return []
     except ValueError as error:

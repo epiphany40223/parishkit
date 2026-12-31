@@ -1078,6 +1078,16 @@ def test_a_role_refusal_reaches_scripts_as_the_same_closed_json():
     }
 
 
+def test_only_the_ended_sign_in_is_marked_so_for_scripts():
+    """The mark a dialog keeps its button by (#4460, ui-v1.js): the refusal of
+    a missing session has it, a role's refusal does not."""
+    from parishkit.stewardship.accounts.role_refusal import signed_out_response
+
+    ended = json.loads(signed_out_response().content)["refusal"]
+    assert ended["signed_out"] is True and "again" not in ended
+    assert "signed_out" not in json.loads(_role_refusal().content)["refusal"]
+
+
 def test_a_denial_linking_home_still_offers_sign_in_unless_it_says_not():
     """Sign in again is dropped by ``Refusal.sign_in``, not by the link (#1924)."""
     from parishkit.stewardship.accounts.role_refusal import response

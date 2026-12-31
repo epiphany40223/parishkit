@@ -1881,6 +1881,38 @@
       link.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
     });
   };
+  // The Stage menu's counts follow a review row that a check redraws
+  // (applyLive, #4460). Its answer holds the changed rows alone, so each says
+  // which choices count it (data-live-stage: values, set apart by spaces),
+  // and a count moves by the rows that left or joined it. Only the wording of
+  // a choice changes, never the chosen one, and nothing is announced. While
+  // the menu has focus it may be open, so its counts wait until focus leaves;
+  // an answer that brings fresh counts (syncControls) drops what waited.
+  const countMoves = new Map();
+  const STAGE_MENU = "#table-filters select[name=stage][data-sync-options]";
+  const moveCounts = () => {
+    const menu = document.querySelector(STAGE_MENU);
+    if (!countMoves.size || !menu || menu === document.activeElement) return;
+    [...menu.options].forEach((option) => {
+      const by = countMoves.get(option.value);
+      if (!by) return;
+      option.textContent = option.textContent.replace(/\(([\d,]+)\)$/, (_text, shown) => (
+        `(${Math.max(0, Number(shown.replaceAll(",", "")) + by).toLocaleString("en-US")})`));
+    });
+    countMoves.clear();
+    titleFilterSelect(menu);
+  };
+  const noteCounts = (was, now) => {
+    if (was.dataset.liveStage === undefined || now.dataset.liveStage === undefined) return;
+    const [left, joined] = [was, now].map((row) => row.dataset.liveStage.split(" "));
+    const move = (value, by) => countMoves.set(value, (countMoves.get(value) || 0) + by);
+    left.filter((value) => !joined.includes(value)).forEach((value) => move(value, -1));
+    joined.filter((value) => !left.includes(value)).forEach((value) => move(value, 1));
+  };
+  document.addEventListener("focusout", ({target}) => {
+    // Once the focus has moved on.
+    if (countMoves.size && target.matches(STAGE_MENU)) window.setTimeout(moveCounts);
+  });
   const syncControls = (parsed) => {
     syncTabCounts(parsed);
     syncMenuCounts(parsed);
@@ -1926,6 +1958,7 @@
             const shown = menu.options[index];
             if (shown?.value === option.value) shown.textContent = option.textContent;
           });
+          if (menu.matches(STAGE_MENU)) countMoves.clear();
           // Its chosen value's title follows the new wording (#3423).
           if (node.id === "table-filters") titleFilterSelect(menu);
         });
@@ -5172,7 +5205,8 @@
   // (which would drop the other rows, their sort and the pager): the row
   // keeps its cells, shows its tag if what it shows changed, and takes its
   // new token, so it waits for the reader's next redraw. An item's further
-  // rows (a hub pledge's) are parts of it. Nothing else changes: no row
+  // rows (a hub pledge's) are parts of it. A worklist's Stage counts move
+  // with its redrawn rows (moveCounts). Nothing else changes: no row
   // moves, appears or goes, and nothing is announced. A region waits while
   // the reader is busy (readerBusy), while
   // focus is in it or while the pointer is over it or over what it would
@@ -5353,11 +5387,13 @@
       }
       // A tag already shown stays: an untagged redraw never takes it away.
       if (seen.includes(key) || item.querySelector("[data-live-tag]:not([hidden])")) showTags(copy, item);
+      noteCounts(item, copy);
       const redrawn = document.adoptNode(copy);
       item.replaceWith(redrawn);
       redrawParts(region, fresh, key);
       enhanceSwapped(redrawn);
     });
+    moveCounts();
     // A redrawn row's box may now be offered or not: the selection bar
     // counts the table's boxes again.
     selectionUpdates.forEach(({scope, update}) => {
@@ -7023,6 +7059,10 @@
     403: "This was not done: you are not allowed to do this now, or your sign-in has ended. Reload the page.",
     409: "This was not done: the page is out of date. Reload the page, then try again.",
   };
+  // Chosen again after a sign-in refusal (#4460), before the page has the new
+  // sign-in's form token (session-v1.js takeToken, at most half a minute).
+  const CONFIRM_SIGNIN_LATE = "This was not done: the page has not noticed your new sign-in yet. "
+    + "Wait half a minute, then try again.";
   const CONFIRM_UNAVAILABLE = "This was not done: the server can't do it right now. Try again in a moment.";
   // What a dialog says when no refused answer gives a status to pick the
   // level (refusalLevel), so each names its own (#3198; UX conventions,
@@ -7689,13 +7729,18 @@
     } catch { /* not JSON: the plain message below */ }
     return CONFIRM_REFUSED[status] || CONFIRM_UNAVAILABLE;
   };
-  // Whether a refused answer says that the same request may succeed in a
-  // moment (web/refusals.py, Refusal.again).
-  const mayRepeat = (text) => {
+  // Whether a refused answer carries a mark of web/refusals.py's Refusal:
+  // ``again`` (the same request may succeed in a moment) or ``signed_out``
+  // (it may once the person is signed in again).
+  const refusalMarked = (text, mark) => {
     try {
-      return JSON.parse(text)?.refusal?.again === true;
+      return JSON.parse(text)?.refusal?.[mark] === true;
     } catch { return false; }
   };
+  // Whether an answer is the CSRF check's plain refusal (web/security.py
+  // csrf_failure), which has no JSON: no view has run.
+  const tokenRefused = (response) => response.status === 403
+    && (response.headers.get("Content-Type") || "").startsWith("text/plain");
   // A refusal the server draws as markup, marked data-review-refusal: the
   // nodes to show, or null for any other answer. System health's actions
   // (#1356) answer so, for a refusal a sentence cannot carry.
@@ -7868,18 +7913,29 @@
       // drawn; any other is marked at its fields when it names them (z27),
       // else said in the dialog.
       const refusal = answerRefusal(answer);
+      const signedOut = refusalMarked(answer.text, "signed_out");
+      const late = Boolean(state.signedOut) && tokenRefused(answer.response);
+      if (late) refusal.text = CONFIRM_SIGNIN_LATE;
+      state.signedOut = signedOut || late;
       if (Array.isArray(refusal.text) || !refuseAtFields(state, answer.text, refusal.text)) {
         refuseConfirm(state, refusal);
-        // Refused only because another change is being applied (#4099): the same
-        // Apply works in a moment, so it stays, with what was typed, and has
-        // focus: Enter on Cancel would throw that away.
-        if (mayRepeat(answer.text)) {
+        // Refused only because another change is being applied (#4099), or
+        // because the sign-in ended (#4460): the same Apply works in a moment,
+        // or once signed in again. So it stays, with what was typed, and has
+        // focus: Enter on Cancel would throw that away. A session can end just
+        // after the change was recorded; the repeat is then recognised by its
+        // key (request_key, command_id or the signed review), so a form without
+        // one must not come to rely on this.
+        if (state.signedOut || refusalMarked(answer.text, "again")) {
           state.again = true;
           accept.disabled = false;
           gateReview(dialog);
           if (!accept.disabled) accept.focus();
         }
       }
+      // The page then hides itself until the same person is back, and its forms
+      // take the new sign-in's token (session-v1.js).
+      if (state.signedOut) sessionDoubt();
       return false;
     }
     state.recorded = true;
@@ -8463,7 +8519,7 @@
   // under the buttons says what is missing (the field's data-missing-hint)
   // and describes Apply, so nothing moves when it clears. Not while Apply
   // runs or after a refusal, which keeps Apply unavailable itself, unless the
-  // same Apply may be sent again (state.again, #4099).
+  // same Apply may be sent again (state.again, #4099, #4460).
   const gateReview = (dialog) => {
     const fields = [...dialog.querySelectorAll("[data-review-body] [data-review-require]")];
     const accept = dialog.querySelector("[data-confirm-accept]");

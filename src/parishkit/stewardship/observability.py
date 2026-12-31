@@ -334,6 +334,7 @@ SHAPING_STEPS = frozenset(
         "data_to_fix_roster_changes",
         # One row's read on Finish the campaign (#527, finish_campaign.READS).
         "finish_mismatched",
+        "finish_changed_pledges",
         "finish_renewals",
         "finish_held",
         "finish_uncertain",
@@ -351,6 +352,9 @@ SHAPING_STEPS = frozenset(
         # The upcoming pledge a Family submit records, absorbed as none
         # (#1753, reports.pledge_refresh.answered_pledge).
         "answered_pledge",
+        # The amounts of Confirmed pledges in ParishSoft now, left out of the
+        # list (#4459, reports.pledge_review_views.pledge_rows).
+        "pledges_now",
         # A submitted Ministry choice left with no request (#3307,
         # responses.ministry_requests).
         "ministry_submit",

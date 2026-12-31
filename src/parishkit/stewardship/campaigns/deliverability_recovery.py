@@ -22,24 +22,27 @@ from .work_locks import require_work_order
 # email skipped for one of these is ever made again.
 UNREACHABLE = frozenset({"no_deliverable_recipient", "family_ineligible"})
 
-# Whether planning made the Production invitation whose outbox message id is the SQL
-# expression ``{message}`` again (``prepare_recovery``), so that a newer attempt at it
-# exists, whatever became of that one (#4454). Planning and dispatch look only at the
-# newest attempt of a revision (``plan_family``'s ``existing``), so the older email,
-# sent again, would wait until the campaign closes and never go out. Worse, while it
-# waits the database admits no further attempt (stewardship_initial_recovery_valid_v1):
-# if the newer one is cancelled and the Family returns, the Family would get none. It
-# compares exactly what they do: attempts of another revision don't count, since a
-# schedule can go back to an earlier one. Rows the web login reads.
-MESSAGE_REMADE_SQL = (
-    "EXISTS (SELECT 1 FROM stewardship_schedule_occurrence ro "
+# The newer attempts ``rn`` (of definition ``rd``) that planning made
+# (``prepare_recovery``) of the Production invitation whose outbox message id is the
+# SQL expression ``{message}``. It compares exactly what planning and dispatch do:
+# attempts of another revision don't count, since a schedule can go back to an earlier
+# one. A reader may add conditions on them. Rows the web login reads.
+NEWER_INVITATIONS_SQL = (
+    "SELECT 1 FROM stewardship_schedule_occurrence ro "
     "JOIN stewardship_schedule_definition rd ON rd.id=ro.definition_id "
     "JOIN stewardship_schedule_occurrence rn ON rn.revision_id=ro.revision_id "
     "AND rn.mode=ro.mode AND rn.target=ro.target AND rn.slot=ro.slot "
     "AND rn.production_cycle=ro.production_cycle "
     "AND rn.recovery_generation>ro.recovery_generation "
-    "WHERE ro.outbox_id={message} AND rd.kind='initial' AND ro.mode='production')"
+    "WHERE ro.outbox_id={message} AND rd.kind='initial' AND ro.mode='production'"
 )
+# Whether there is one, whatever became of it (#4454). Planning and dispatch look only
+# at the newest attempt of a revision (``plan_family``'s ``existing``), so the older
+# email, sent again, would wait until the campaign closes and never go out. Worse,
+# while it waits the database admits no further attempt
+# (stewardship_initial_recovery_valid_v1): if the newer one is cancelled and the Family
+# returns, the Family would get none.
+MESSAGE_REMADE_SQL = "EXISTS (" + NEWER_INVITATIONS_SQL + ")"
 
 
 def message_remade(message_id):

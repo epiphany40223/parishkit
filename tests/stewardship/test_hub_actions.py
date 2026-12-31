@@ -6,6 +6,7 @@ the worklist's own includes, posting to the stream's page.
 """
 
 from dataclasses import replace
+from datetime import date
 from html import unescape
 
 from django.urls import reverse
@@ -13,7 +14,11 @@ from django.utils.safestring import mark_safe
 
 from parishkit.stewardship.accounts.templatetags.stewardship import address_breaks
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.reports.hub_actions import attach, census_subject
+from parishkit.stewardship.reports.hub_actions import (
+    attach,
+    attach_request,
+    census_subject,
+)
 from parishkit.stewardship.reports.hub_census import FieldRow
 from parishkit.stewardship.reports.hub_streams import participate_label
 
@@ -53,6 +58,29 @@ def test_a_change_is_given_its_items_row_and_stage():
     unknown = FieldRow("Nickname", "B", True, item_id="none")
     assert attach(unknown, items) is unknown
     assert attach(None, items) is None
+
+
+def test_a_confirmed_join_says_when_it_ends_after_its_outcome():
+    """The Family's page and Review one at a time keep the outcome and add the
+    worklist's end date (#4459); a leader's row, or one without a date, is as it
+    was."""
+    from .test_roster import request_row, requests_worklist
+
+    marks = {request_row()["id"]: {"entered": True, "sequence": 1, "by": "", "at": ""}}
+    row = FieldRow("Food pantry", "Join", True, note="Joined the Ministry")
+    for ends, note in (
+        (
+            (date(2055, 12, 31), False),
+            f"{row.note}. Ends on Dec 31, 2055 in ParishSoft.",
+        ),
+        (None, row.note),
+    ):
+        worklist = requests_worklist([request_row(ends=ends)], stage="all", marks=marks)
+        found = {item["id"]: item for item in worklist.rows}
+        [key] = found
+        assert attach_request(replace(row, item_id=key), found).note == note
+    unlisted = replace(row, item_id="none")
+    assert attach_request(unlisted, found) is unlisted
 
 
 NOW = '<span class="value-label">ParishSoft now</span>'

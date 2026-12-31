@@ -21,6 +21,7 @@ import contextlib
 import logging
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
 from django.urls import reverse
@@ -30,7 +31,7 @@ from django.utils.translation import gettext_lazy, ngettext
 
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.web.review_worklist import NOT_SEEN
+from parishkit.stewardship.web.review_worklist import AMOUNT_CHANGED, FLAGS, NOT_SEEN
 
 from . import admin_navigation, review_work
 
@@ -229,6 +230,28 @@ def _refreshed(configuration, campaign, now):
     from parishkit.stewardship.source.data_age import last_full_started_at
 
     return last_full_started_at()
+
+
+def _changed_pledges(configuration, campaign, now):
+    """How many Confirmed pledges have another amount in ParishSoft now (#4459).
+
+    None are checked again, so no stage and no card counts them. Pledges works
+    them out alike, for its list and for its Stage choice, which the row links.
+    None, which reads Could not check, when there are Confirmed pledges and the
+    last refresh couldn't read all giving: then none could be compared.
+    """
+    from parishkit.stewardship.reports.financial import giving_proof
+    from parishkit.stewardship.reports.pledge_review import (
+        changed_since_confirmed,
+        confirmed_pledges,
+        read_items,
+    )
+    from parishkit.stewardship.reports.response_dashboard import counted_now
+
+    items = read_items(campaign.pk, scope=counted_now(campaign.pk)).values()
+    if confirmed_pledges(items) and giving_proof(campaign) is None:
+        return None
+    return len(changed_since_confirmed(campaign, items))
 
 
 def _held(configuration, campaign, now):
@@ -488,6 +511,7 @@ def _setup_file(configuration, campaign, now):
 
 READS = {
     "mismatched": _refreshed,
+    "changed_pledges": _changed_pledges,
     "held": _held,
     "uncertain": _uncertain,
     "reports": _reports,
@@ -514,12 +538,15 @@ def _no_abort():
     """A page-load count has no transport to terminate on a deadline."""
 
 
-def read_renewals(campaign_id):
+def read_renewals(campaign, now):
     """How many memberships are To renew and when they end, or None.
 
-    ``ended`` of the ``count`` are no longer in ParishSoft, which stops
-    sending a membership once its end date has passed or somebody ended it, so
-    they have no date; ``ends`` is the earliest end date of the others.
+    ``ended`` of the ``count`` have ended: ParishSoft stops sending a
+    membership once its end date has passed or somebody ended it, so those have
+    no date, but the last refresh may still hold one whose date has passed
+    since (#4460). ``ends`` is the earliest end date of the others: today, in
+    the campaign's time zone, is still ahead, as a membership lasts through its
+    last day.
     ``undecided`` more are at Leave to review: some of their requests are in no
     review count, such as an entered leave the Family took back since (#4029).
     Memberships to renew's own rows at its default Status, read under its
@@ -537,6 +564,10 @@ def read_renewals(campaign_id):
     )
     from parishkit.stewardship.reports.response_dashboard import counted_now
 
+    campaign_id = campaign.pk
+    zone = ZoneInfo(campaign.active_configuration.timezone)
+    today = now.astimezone(zone).date()
+
     def read():
         """The default list's rows, counted, with their first end date."""
         with CampaignReadGuard(
@@ -549,10 +580,15 @@ def read_renewals(campaign_id):
             # No ParishSoft data: an empty list would say nothing is left.
             return None
         shown, counts = choose(rows, RenewalQuery())
-        ends = [row["end_date"] for row in shown if row["end_date"] is not None]
+        dates = [row["end_date"] for row in shown if row["end_date"] is not None]
+        ends = [end for end in dates if end >= today]
         return {
             "count": len(shown),
-            "ended": sum(not row["in_parishsoft"] for row in shown),
+            "ended": sum(
+                not row["in_parishsoft"]
+                or (row["end_date"] is not None and row["end_date"] < today)
+                for row in shown
+            ),
             "ends": min(ends, default=None),
             "undecided": counts[LEAVE_TO_REVIEW],
         }
@@ -669,7 +705,8 @@ def _answers(entries, chrome, panels, facts):
 
     ParishSoft doesn't match stays at Look with nothing counted: an entry is
     not compared until a refresh has read ParishSoft after it, and is called
-    Not seen only after more than one. The row says when that was.
+    Not seen only after more than one. The row says when that was. A Confirmed
+    pledge whose amount changed since is there too (#4459): no card counts it.
     """
     renewals, refreshed = facts["renewals"], facts["mismatched"]
     listed = entries.get("memberships_to_renew")
@@ -683,6 +720,18 @@ def _answers(entries, chrome, panels, facts):
             query="?status=leave_to_review",
         ),
         label=_at_stage(counted.label, _("Leave to review")),
+    )
+    # Always here, like the review parts, but for a campaign without pledges.
+    pledges = _page(
+        entries,
+        "pledges_to_enter",
+        facts["changed_pledges"],
+        query=f"?stage={AMOUNT_CHANGED}",
+    )
+    changed = (
+        []
+        if pledges.reason in MODULE_MISSING
+        else [replace(pledges, label=_at_stage(pledges.label, FLAGS[AMOUNT_CHANGED]))]
     )
     # An Administrator's menu has every stream, greyed when the campaign
     # leaves it out; one that is missing was not read, so nothing is Done.
@@ -715,7 +764,7 @@ def _answers(entries, chrome, panels, facts):
         _judged(
             "mismatched",
             _("ParishSoft doesn't match"),
-            _review_parts(panels, MISMATCHED),
+            [*_review_parts(panels, MISMATCHED), *changed],
             LOOK,
             refreshed,
             readable=readable and refreshed is not None,

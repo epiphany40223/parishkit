@@ -4356,7 +4356,11 @@ so it names a control only if the page always offers it. The one exception is a
 [restore review](../../../guides/stewardship-operational-alerts.md#the-link-in-each-alert):
 alerts go out, but some of their pages don't open until it is released. A
 ParishSoft refresh that failed or is late waits until the emails to Families are
-sent, so its alert says so.
+sent, so its alert says so. One that failed also names Go live, for whoever is
+going live: the next scheduled refresh doesn't help an open go-live, whose Prepare
+step waits for a person
+([#4457](https://github.com/epiphany40223/parishkit/issues/4457)). The sentence is
+true at any time, so the alert doesn't ask whether a go-live is open.
 
 **An alert also says whether Families are affected, and who can help**
 ([#4257](https://github.com/epiphany40223/parishkit/issues/4257)). Late work
@@ -4385,8 +4389,9 @@ never runs on another release's schema: every service checks that when it starts
 and after a migration the way back is a
 [database restore](../../../guides/stewardship-deployment-runbook.md#rollback).
 As a second safeguard, `stewardship_ops_render_matches_v1` also takes the texts
-that frozen migrations `0297_alert_words.sql`, `0299_alerts_cure.sql` and
-`0305_resolved_words.sql` replaced, for the same notice and facts, and
+that frozen migrations `0297_alert_words.sql`, `0299_alerts_cure.sql`,
+`0305_resolved_words.sql` and `0306_clock_and_alert.sql` replaced, for the same
+notice and facts, and
 `stewardship_security_render_matches_v1` those of a security notice before 0299.
 Slack messages are not compared.
 

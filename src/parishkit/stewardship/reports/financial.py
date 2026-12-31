@@ -537,6 +537,32 @@ def share_cell(shares, separator=", "):
     )
 
 
+def each_payment(annual, frequency):
+    """What one payment of a pledge is ("$100.00"), or "" where none is said.
+
+    The annual amount divided by the payments in a year, rounded as the
+    Family form rounds it. Nothing is said for a pledge with no frequency, a
+    zero one, or one paid once a year: that payment is the annual amount.
+    """
+    if frequency not in FREQUENCIES or frequency == "annual" or not annual.cents:
+        return ""
+    return installment(annual, frequency).display
+
+
+def frequency_words(label, payment=""):
+    """A pledge's frequency with its ``each_payment`` ("Monthly ($100.00
+    each)"), or the word alone without one ("Annual", "No frequency").
+
+    The Family hub, Review one at a time and Pledges all word it here.
+    """
+    if not payment:
+        return str(label)
+    return str(
+        _("%(frequency)s (%(installment)s each)")
+        % {"frequency": label, "installment": payment}
+    )
+
+
 def answer_text(own, shares):
     """The Family's own answer as Pledges' Family's answer column words it.
 

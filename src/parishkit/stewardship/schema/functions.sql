@@ -2419,10 +2419,13 @@ CREATE FUNCTION public.stewardship_control_time_v1() RETURNS trigger
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
-    -- Runs after the existing guard has serialized runtime and campaign rows.
+    -- Runs after the existing guard has serialized runtime and campaign rows. A
+    -- stored time ahead of the clock was written before the clock was set back
+    -- (#4453), and refuses nothing.
     IF NEW.action IN('pause','resume') AND EXISTS(
         SELECT 1 FROM stewardship_campaign WHERE id=NEW.campaign_id
-        AND NEW.occurred_at<greatest(paused_at,resumed_at)) THEN
+        AND NEW.occurred_at<greatest(paused_at,resumed_at)
+        AND greatest(paused_at,resumed_at)<=stewardship_campaign_now_v1()) THEN
         RAISE EXCEPTION 'Delivery control time cannot regress' USING ERRCODE='23514';
     END IF;
     RETURN NEW;

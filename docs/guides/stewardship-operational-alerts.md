@@ -21,7 +21,7 @@ that show and restart a service are in
 | Preparing mail after going live failed | Nothing goes out until it is done | Production activation: Retry | When the mail is prepared |
 | Email of a send failed before it was sent | At least one email needs a person | Sent mail: Try again now | When none waits for a person |
 | A refused email address could not be set aside | Later emails still go to that address | System health, Mail tile | After six quiet hours, without a message |
-| Parish data refresh failed | The site goes on with the data it has | [ParishSoft outage](stewardship-launch-runbooks.md#parishsoft-outage), once the emails to Families are sent | With the next good refresh |
+| Parish data refresh failed | The site goes on with the data it has | [ParishSoft outage](stewardship-launch-runbooks.md#parishsoft-outage), once the emails to Families are sent. While going live, also Go live | With the next good refresh |
 | Parish data refresh is overdue | The same: the data gets older | The same | With the next good refresh |
 | Unexpected parish data loss | A refresh would have removed too much, and was refused | System health, ParishSoft refresh tile | With the next good refresh |
 | Parish data organization mismatch | The key or the settings name another organization | Check with the parish first. System health, ParishSoft refresh tile | With the next good refresh |
@@ -141,8 +141,10 @@ Nothing needs restarting. Don't change times in the database.
    too early makes the queued work wait longer.
 4. **The time is right:** the clock was ahead before, and has been corrected.
    Leave it. Queued work and email start again at the time that System health
-   shows. Find out why the clock was ahead: often a virtual machine takes its time
-   from its host.
+   shows. If campaign mail is paused and Resume asks for a test email, the test
+   counts only once the clock has passed the time of the pause: send it then. Find
+   out why the clock was ahead: often a virtual machine takes its time from its
+   host.
 5. **The time is right, and the wait is longer than a day:** queued email would go
    out far too late. Pause campaign mail, and open a new issue that says how long
    the wait is. Nothing on the server shortens it.

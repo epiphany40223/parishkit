@@ -950,6 +950,9 @@ FROZEN = {
     "0305_resolved_words.sql": (
         "7584a3cee70dbfb759e685afca385ecf95de86a6036da1801a29541a0746296a"
     ),
+    "0306_clock_and_alert.sql": (
+        "67062f79779f12e245ea3714a6051525d7785e744915587fcbf5f1a42f3632ee"
+    ),
 }
 
 

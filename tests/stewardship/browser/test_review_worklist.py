@@ -677,6 +677,25 @@ def test_a_refused_bulk_notice_moves_nothing_and_leads_with_none(
     assert page.evaluate(DRAWN, len(shown))
 
 
+def test_a_phone_shows_where_a_row_with_a_long_name_went(page, component_origin):
+    """Three lines are kept there, so the stage at the notice's end is whole
+    and the table stays where it was (#4460)."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(component_origin + PATH)
+    line, table = page.locator("#worklist-notice"), page.locator("#table")
+    words = (
+        "Mobile phone for Christopher Featherstonehaugh (Member DUID 1000234) "
+        "accepted (edited). Now at To enter by hand."
+    )
+    page.goto(component_origin + ACCEPTED)
+    before = (line.bounding_box()["height"], top(table))
+    line.locator("p").evaluate("(node, text) => { node.textContent = text; }", words)
+    assert page.evaluate(DRAWN, len(words))
+    assert (line.bounding_box()["height"], top(table)) == before
+    page.goto(component_origin + PATH)
+    assert (line.bounding_box()["height"], top(table)) == before
+
+
 def test_what_to_do_about_a_wrong_entry_is_never_cut(page, component_origin):
     """On a laptop the refused mark's notice shows what to do in ParishSoft whatever
     the row's name, on the reserved line; a screen reader has it whole (#4358)."""

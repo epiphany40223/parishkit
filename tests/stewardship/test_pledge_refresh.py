@@ -22,10 +22,17 @@ from parishkit.stewardship.pipeline import (
     financial_placement,
 )
 from parishkit.stewardship.reports import pledge_review_views as views
+from parishkit.stewardship.reports.file_filters import filter_line
 from parishkit.stewardship.reports.pledge_refresh import checked
 from parishkit.stewardship.reports.pledge_review import offered, placement
 from parishkit.stewardship.responses.refresh_checks import CheckState
-from parishkit.stewardship.web.review_worklist import NOT_SEEN, NOW_MATCHES, build
+from parishkit.stewardship.web.review_worklist import (
+    AMOUNT_CHANGED,
+    NOT_SEEN,
+    NOW_MATCHES,
+    build,
+    stage_choices,
+)
 
 from .pledge_samples import item, pledge_row, review
 from .test_pledge_review import STAFF
@@ -276,7 +283,7 @@ def test_a_pledge_parishsoft_already_holds_keeps_its_stage_and_says_so():
     zero = shown(
         item("to_review", check="confirmed", observed="0.00", base="to_review")
     )
-    assert str(views._stage_line(zero, "")) == views.NOTHING
+    assert unescape(str(views._stage_line(zero, ""))) == views.NOTHING
     marked = shown(
         item(
             "confirmed",
@@ -286,7 +293,7 @@ def test_a_pledge_parishsoft_already_holds_keeps_its_stage_and_says_so():
         )
     )
     assert views.HELD not in str(views._stage_line(marked, ""))
-    assert views.NOTHING not in str(views._stage_line(marked, ""))
+    assert "Nothing to enter" not in str(views._stage_line(marked, ""))
 
 
 @pytest.mark.parametrize(
@@ -362,8 +369,55 @@ def test_not_seen_is_a_choice_and_a_flag_in_the_files():
     (line,) = views.export_rows([flagged], ZoneInfo("UTC"))
     values = dict(zip(views.HEADINGS, line, strict=True))
     assert values["Stage"] == "Entered by hand, Not seen in ParishSoft"
-    assert values["ParishSoft annual pledge"] == "$0.00"
+    # Never $0.00: a pledge on another fund is there all the same (#4459).
+    assert values["ParishSoft annual pledge"] == views.NONE_COUNTED
+    assert worklist.rows[0]["parishsoft_now"] == views.NONE_COUNTED
     assert values["Annual pledge to enter"] == "$1,200.00"
+
+
+def test_a_confirmed_pledge_shows_the_amount_that_changed_since():
+    """ParishSoft now at Confirmed, whatever the stage's own rule says, with a
+    neutral line and a Stage choice; the files say the same (#4459)."""
+    found = item(
+        "confirmed",
+        review(entered=True),
+        check="confirmed",
+        observed="720.00",
+        base="entered_by_hand",
+    )
+    plain, changed = shown(found), shown(found) | {"amount_now": Decimal("1440.00")}
+    assert views.at_stage([plain, changed], AMOUNT_CHANGED) == [changed]
+    extra = {"paging": {}}
+    for rows, stage, count in (
+        ([plain, changed], "all", 1),
+        ([plain], AMOUNT_CHANGED, 0),  # Finish the campaign's link at zero.
+        ([plain], "all", None),
+    ):
+        _table, counts = views.stage_table(rows, stage, extra, action="/x/")
+        assert counts.get(AMOUNT_CHANGED) == count
+        choices = stage_choices(counts, views.STAGES)
+        label = f"Confirmed, amount changed ({count})"
+        assert ((AMOUNT_CHANGED, label) in choices) is (count is not None)
+        assert ("all", f"Every stage ({len(rows)})") in choices
+    worklist = drawn([plain, changed], Stage.CONFIRMED.value)
+    before, after = worklist.rows
+    assert not before["shows_now"] and after["shows_now"]
+    assert after["parishsoft_now"] == "$1,440.00"
+    # For the Family's page and Review one at a time, which draw this line.
+    assert (before["entry_note"], after["entry_note"]) == ("", views.SINCE)
+    assert (after["stage_label"], after["stage_look"]) == ("Confirmed", "")
+    assert offered_icons(after) == offered_icons(before) == ["back_to_review"]
+    assert views.SINCE in unescape(views._stage_line(changed, ""))
+    lines = views.export_rows([changed], ZoneInfo("UTC"))
+    values = dict(zip(views.HEADINGS, lines[0], strict=True))
+    assert values["Stage"] == f"Confirmed. {views.SINCE}"
+    assert values["ParishSoft annual pledge"] == "$1,440.00"
+    # A card's Stage is a chip, so its words follow the amount.
+    (card,) = views.card_cells([changed], lines)
+    values = dict(zip(views.HEADINGS, card, strict=True))
+    assert values["Stage"] == "Confirmed"
+    assert values["ParishSoft annual pledge"] == f"$1,440.00. {views.SINCE}"
+    assert filter_line(AMOUNT_CHANGED) == "Stage: Confirmed, amount changed."
 
 
 def test_an_ignored_pledge_parishsoft_now_matches_is_only_noted():

@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, time
+from math import ceil
 from urllib.parse import urlsplit
 
 from django import template
@@ -10,7 +11,7 @@ from django.template.loader_tags import BlockNode, ExtendsNode, IncludeNode
 from django.templatetags.static import static
 from django.urls import Resolver404, resolve, reverse
 from django.utils.html import conditional_escape, format_html, json_script, strip_tags
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
 
@@ -1626,6 +1627,7 @@ def decision_name(icon):
 # lines at the cell's minimum width (UX conventions, "Review work tables",
 # #2124); a longer value, or one of several lines, gets Show all.
 CLAMP_CHARS = 28
+HIDDEN_WORDS = re.compile(r'<span class="visually-hidden">[^<]*</span>')
 
 
 @register.inclusion_tag("stewardship/components/clamped-value.html")
@@ -1637,11 +1639,32 @@ def clamped_value(value, tip_id, what="", name=""):
     not hold; its bubble floats over the page with the whole value, so
     opening it moves nothing (#2124). Its button's name adds ``what`` the
     value is and the row's ``name`` (UI-A-003, #4348).
+
+    A value the page itself draws on lines of its own (a pledge: the year's
+    amount, each payment, the share methods, #4460) may take three. It is
+    long when they need more: each wraps in a narrow column, which is half of
+    ``CLAMP_CHARS`` wide, or as wide as a part kept on one line (nowrap). Only
+    markup makes such lines; what a Family typed is escaped, so it never does.
     """
-    text = strip_tags(str(value or "")).strip()
+    lines = str(value).split("<br>") if isinstance(value, SafeString) else []
+    if len(lines) > 1:
+        # A short label's full wording is hidden: it takes no room.
+        texts = [strip_tags(HIDDEN_WORDS.sub("", line)).strip() for line in lines]
+        kept = [
+            len(text)
+            for text, line in zip(texts, lines, strict=True)
+            if 'class="nowrap"' in line
+        ]
+        room = max(CLAMP_CHARS // 2, *kept, 0)
+        wrapped = sum(ceil(len(text) / room) for text in texts) > 3
+    else:
+        texts = [strip_tags(str(value or "")).strip()]
+        wrapped = False
     return {
         "value": value,
         "tip_id": tip_id,
         "label": f"{_('Show all')}: {what}, {name}" if what else None,
-        "long": len(text) > CLAMP_CHARS or "\n" in text,
+        "long": wrapped
+        or any(len(text) > CLAMP_CHARS or "\n" in text for text in texts),
+        "lined": len(lines) > 1,
     }

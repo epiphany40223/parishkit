@@ -103,9 +103,9 @@ def test_an_edit_in_force_is_the_reports_pledge_until_it_is_undone(response_serv
         assert report(harness, **values)["total"] == total, values
     # Pledges and the hub show the Family's own answer in its place.
     _found, (drawn,) = rows(harness, actor)
-    assert str(drawn["family_answer"]).startswith("$1,234.50, Monthly")
+    assert str(drawn["family_answer"]).startswith("$1,234.50 a year, ")
     assert "Bank check" in str(drawn["family_answer"])
-    assert str(drawn["reviewer_value"]).startswith("$2,000.00, Annual")
+    assert str(drawn["reviewer_value"]).startswith("$2,000.00 a year, Annual")
     assert hub_amount(harness) == "$1,234.50"
     # The mark and its undo carry the Edit.
     decide(harness, actor, "entered_by_hand", [submission])

@@ -141,6 +141,7 @@ def test_the_financial_tab_is_one_pledge_item():
         shaped_pledge(
             cannot_give=True,
             installment=MoneyAmount(None),
+            frequency=None,
             frequency_label="Cannot contribute",
             shares=[],
             source_pledge=MoneyAmount(None),

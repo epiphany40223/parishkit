@@ -28,6 +28,7 @@ ADMINISTRATOR = frozenset({"administrator", "staff", "ministry_leader"})
 COPIED = datetime(2054, 11, 3, 15, 30, tzinfo=UTC)
 FACTS = {
     "mismatched": COPIED,
+    "changed_pledges": 12,
     "held": {"held": 4, "queued": 11, "undecided": 0},
     "uncertain": {"count": 3, "mode": "production"},
     "reports": 1,
@@ -65,6 +66,7 @@ FACTS = {
 }
 DONE = {
     "mismatched": COPIED,
+    "changed_pledges": 0,
     "held": {"held": 0, "queued": 0, "undecided": 0},
     "uncertain": {"count": 0, "mode": "production"},
     "reports": 0,

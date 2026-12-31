@@ -13,16 +13,18 @@ the restricted web login, and the audit names the count and the snapshot,
 never a name.
 """
 
+import csv
 import io
 import re
 from copy import deepcopy
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from html import unescape
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
@@ -31,6 +33,8 @@ from parishkit.stewardship.accounts.finish_campaign import read_renewals
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.ministry_followup_exports import export_body
+from parishkit.stewardship.reports.ministry_worklist import WorklistQuery
 from parishkit.stewardship.responses import submission
 from parishkit.stewardship.source.data_age import last_full_started_at
 from parishkit.stewardship.source.models import SourceCurrent
@@ -43,7 +47,7 @@ from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .household_reports import DECEASED, MOVED, Household, died, moved
-from .leader_builders import grant_role
+from .leader_builders import grant_role, with_leaders
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -57,8 +61,9 @@ from .role_grants import web_login
 from .source_builders import prepare, promote
 from .task_logins import task_login
 from .test_export_views_postgresql import restricted_download_pool
+from .test_hub_actions_postgresql import tab
 from .test_information_followup_postgresql import search
-from .test_ministry_reports_postgresql import actor
+from .test_ministry_reports_postgresql import LEADERS, actor
 from .test_ministry_review_postgresql import decide, drawn_at
 from .test_refresh_checks_postgresql import checks
 from .test_report_workspace_postgresql import read as get
@@ -70,21 +75,39 @@ EXPORT = ROUTE + "exports/"
 CSV = {"status": "to_renew", "ministry": "", "format": "csv", "timezone": "UTC"}
 
 
-def refresh(harness, end, *, lapsed=False, pantry=False, as_of=None, **member):
+def refresh(
+    harness,
+    end,
+    *,
+    lapsed=False,
+    pantry=False,
+    as_of=None,
+    leaders=None,
+    also=None,
+    **member,
+):
     """Promote the Ministry fixture with Member 3's Choir end date ``end``.
 
     With ``pantry`` the Member is in Food pantry (9) too, to the same date.
     ``lapsed`` drops that membership, as ParishSoft does once its end date
     has passed; ``as_of`` is the refresh's own day, which the snapshot then
-    records; ``member`` changes Member 3's ParishSoft record.
+    records; ``leaders`` are the Ministry leaders it lists (``with_leaders``);
+    ``also`` is the end date of a second membership in Food pantry;
+    ``member`` changes Member 3's ParishSoft record.
     """
     data = ministry_source()
     data.ministry_type_memberships[4]["membership"][0]["endDate"] = end
     if pantry:
         data.ministry_type_memberships[9] = deepcopy(data.ministry_type_memberships[4])
+    if also:
+        [first] = data.ministry_type_memberships[9]["membership"]
+        second = first | {"startDate": "2026-02-01", "endDate": also}
+        data.ministry_type_memberships[9]["membership"].append(second)
     if lapsed:
         data.ministry_type_memberships[4]["membership"] = []
     data.members[3].update(member)
+    if leaders:
+        data = with_leaders(data, leaders)
     snapshot, claim = prepare(data, as_of=as_of)
     return promote(snapshot, claim, harness.campaign, harness.rings)
 
@@ -261,7 +284,7 @@ class Reviewed:
                 assert f"<td>{name}</td>" in row and name not in found
                 found[name] = status[1]
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            finish = read_renewals(self.harness.campaign.pk)
+            finish = read_renewals(self.harness.campaign, datetime.now(UTC))
         counted, words = finish["count"], list(found.values())
         assert counted == words.count("To renew")
         assert finish["undecided"] == words.count("Leave to review")
@@ -538,6 +561,48 @@ def test_the_page_and_ministry_requests_agree_on_a_family_that_continues(
     row = drawn_at(home.harness, home.staff, "all")[str(home.leave().pk)]
     assert "Family chose to continue" in row["decision_label"]
     assert home.listed() == {"Choir": "Leave to review"}
+
+
+@pytest.mark.parametrize("commitment", [True, False])
+def test_a_confirmed_join_says_when_it_ends(response_service, google, commitment):
+    """Typed with an end date inside the commitment period, it is Confirmed for
+    good (#4459). Its row and Staff's file say the date, and that it is too early
+    while it is; without a period no date is. A leader's say nothing."""
+    home = Reviewed(response_service, google, join=[9], commitment=commitment)
+    join = MinistryRequest.objects.get(ministry_duid=9, action="join")
+    decide(home.harness, home.staff, "accept", join)
+    decide(home.harness, home.staff, "entered_by_hand", join)
+    leader = actor(home.harness, {"ministry_leader"}, (9,))
+
+    def said(who, end, **more):
+        """What the row and the file's Stage cell say after a refresh to ``end``."""
+        refresh(home.harness, end, pantry=True, leaders=LEADERS, **more)
+        assert checks(request=join) == ["confirmed"]
+        row = drawn_at(home.harness, who, "confirmed")[str(join.pk)]
+        query = WorklistQuery.parse({"stage": "confirmed"})
+        place = (home.harness.campaign.pk, query, who, "csv", ZoneInfo("UTC"), {})
+        with web_login(), transaction.atomic():
+            body = export_body(*place).decode("utf-8-sig")
+        [line] = csv.DictReader(io.StringIO(body))
+        return str(row["decision_label"]), line["Stage"]
+
+    early = ", before the commitment period does" if commitment else ""
+    for end, day, words in (
+        ("2055-06-30", "Jun 30, 2055", early),
+        ("2055-12-31", "Dec 31, 2055", ""),
+    ):
+        for text in said(home.staff, end):
+            assert f"Ends on {day} in ParishSoft{words}." in text
+    for text in (*said(home.staff, None), *said(leader, "2055-06-30")):
+        assert "Ends on" not in text
+    # Two memberships in the Ministry: the one that ends last is the end.
+    for text in said(home.staff, "2055-06-30", also="2055-12-31"):
+        assert "Ends on Dec 31, 2055 in ParishSoft." in text
+        assert "Jun 30" not in text
+    # The Family's page says it after the outcome.
+    panel = tab(home.browser, join.submission.family_id, "member-1")
+    said_there = "Joined the Ministry. Ends on Dec 31, 2055 in ParishSoft."
+    assert said_there in unescape(panel)
 
 
 def test_a_leave_the_parish_added(response_service, google):

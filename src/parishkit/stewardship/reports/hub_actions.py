@@ -22,8 +22,8 @@ from .census_change_views import SORTING
 from .census_changes import EVERY_STAGE, CensusQuery, census_changes
 from .census_worklist import worklist_page
 from .export_services import admit_campaign
-from .financial import share_cell
-from .hub_streams import frequency_words, participate_label
+from .financial import frequency_words, share_cell
+from .hub_streams import participate_label
 from .information_worklist import EVERY_STAGE as INFORMATION_EVERY
 from .information_worklist import SORTING as INFORMATION_SORTING
 from .information_worklist import WorklistQuery as InformationWorklist
@@ -118,6 +118,19 @@ def attach(row, items, *, line="entry_note"):
     note = row.note or item.get(line, "")
     label = participate_label(item["member_name"]) if row.unnamed else row.label
     return replace(row, label=label, item=item, placement=item["placement"], note=note)
+
+
+def attach_request(row, items):
+    """``attach`` for a Ministry request, which has a note of its own once decided.
+
+    Its outcome ("Joined the Ministry") stays, and the item's line, when a
+    Confirmed join ends in ParishSoft, follows it (#4459).
+    """
+    row = attach(row, items)
+    line = row.item.get("entry_note", "") if row.item else ""
+    if not line or row.note == line:
+        return row
+    return replace(row, note=f"{row.note}. {line}")
 
 
 def shown(worklist, rows):
@@ -246,7 +259,7 @@ def ministry_tab(campaign_id, rows, key, principal, scope=None):
         scope=scope,
     )
     items = items_of(worklist)
-    return tuple(attach(row, items) for row in rows), worklist
+    return tuple(attach_request(row, items) for row in rows), worklist
 
 
 def financial_tab(campaign_id, family_duid, financial, principal, scope=None):
@@ -302,13 +315,13 @@ def reviewed_rows(rows, item):
     changed them (#2177); without an Edit in force the rows are as they
     were.
     """
-    amount, frequency, installment = item["reviewer_parts"] if item else ("", "", "")
+    amount, frequency, payment = item["reviewer_parts"] if item else ("", "", "")
     if not amount:
         return rows
     # The frequency is worded as the Family's answer beside it is; the share
     # methods as the Family's are, one after another, by short label (#2198).
     shares = share_cell(item["reviewer_shares"], "; ")
-    values = (amount, frequency_words(frequency, installment), shares)
+    values = (amount, frequency_words(frequency, payment), shares)
     return tuple(
         replace(row, reviewer=value) for row, value in zip(rows, values, strict=True)
     )

@@ -85,7 +85,7 @@ BEGIN
       WHERE configuration_id=configuration AND kind='email';
     IF email IS NULL OR address IS NULL THEN RETURN false; END IF;
     content:=stewardship_ops_content_v2(notice,deployment_mode,configuration);
-    -- A release before 0305, 0299 or 0297 says it in other words. Its start check
+    -- A release before 0306, 0305, 0299 or 0297 has other words. Its start check
     -- refuses this schema; should it ever run here, take its sentence for
     -- this very notice, and nothing else, in place of the one said now.
     IF proposed->>'text' IS DISTINCT FROM content->>'text' THEN
@@ -93,8 +93,10 @@ BEGIN
         FROM stewardship_ops_notice n
         JOIN stewardship_ops_incident incident ON incident.id=n.incident_id WHERE n.id=$2;
       said:=split_part(content->>'text',E'\n\n',2);
-      -- What 0305 replaced, the same since before 0297, and what 0299 did.
-      before:=CASE WHEN ended AND about='mail_provider_unavailable'
+      -- What 0306 added; what 0305 replaced, the same since before 0297; what 0299 did.
+      before:=CASE WHEN NOT ended AND about='source_refresh_failed'
+        THEN replace(said,' If you are going live, also open Go live: it says whether you must do something.','')
+        WHEN ended AND about='mail_provider_unavailable'
         THEN 'The mail service answers, but email to Families may still be stopped. Open System health: its Mail tile says whether it is, and what to do.'
         WHEN NOT ended AND about='send_emails_failed'
         THEN replace(said,'Open Sent mail: Failed (before it was sent) lists each one that was prepared.',

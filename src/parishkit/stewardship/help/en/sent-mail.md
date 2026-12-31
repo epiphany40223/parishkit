@@ -47,8 +47,12 @@ its Family has answered, leave it.
 
 If the Family can no longer be emailed,
 [correct its address](help:refused-addresses#correct): a new invitation then goes
-out by itself, and the Failed one stays there. It can't be sent again then: its page
-links the new one, unless that was cancelled.
+out by itself. The Failed one can't be sent again then: its page links the new one,
+unless that was cancelled.
+
+The old one leaves Needs attention once the new one is on its way, and comes back if
+that is cancelled, recorded as not sent, or can't go out. If the new one fails, that one is
+listed instead. The old one stays under Failed.
 
 Not delivered lists the emails that finished without delivery (Failed and
 Not sent), and Still sending those still on their way.

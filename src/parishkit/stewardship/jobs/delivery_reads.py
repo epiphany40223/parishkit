@@ -39,6 +39,7 @@ from .delivery_metadata import (
     listed_messages,
     listing,
     messages,
+    needs_attention,
     with_name_keys,
 )
 from .stuck_mail import STUCK, WAITING_STATES, is_stuck, stuck
@@ -1487,7 +1488,8 @@ def read_detail(message_id, parameters, actor=None):
     ``shown_state`` is the state it reads as (``STUCK`` for one that nothing
     will send without a person, #3734), and ``wait`` what a still-waiting
     email waits for (``email_wait``). ``cancel_reason`` is why a report email was
-    cancelled (#4144).
+    cancelled (#4144), and ``off_list`` whether an invitation that failed is off Sent
+    mail's Needs attention, such as because of a newer one (#4456).
 
     ``actor`` is the admitted Administrator, for whom ``report_waiting``
     (the report sends waiting on this email, #1872) is read; without one it
@@ -1666,6 +1668,11 @@ def read_detail(message_id, parameters, actor=None):
             notice=notice,
         ),
         change=change,
+        # A failed invitation can be off Needs attention, because of a newer one
+        # (#4456) or once recorded as not sent. One more query, for these alone.
+        off_list=message["purpose"] == "initial"
+        and message["state"] == "permanent_failure"
+        and not needs_attention(listed_messages().filter(pk=message_id)).exists(),
         notice=notice,
         # The report sends waiting on this email (#1872), read for the
         # admitted Administrator; none for any other email, or without one.

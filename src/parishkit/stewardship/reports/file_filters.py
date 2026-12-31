@@ -12,12 +12,13 @@ of a Stage: ``filters_and_sort`` words those, and leaves the search text out too
 
 import re
 
-from parishkit.stewardship.pipeline import TERMS, Decision, Stage
+from parishkit.stewardship.pipeline import Decision, Stage
+from parishkit.stewardship.web.review_worklist import FLAGS
 
 # The Stage choices that are not a stage of the pipeline.
 CHOICES = {
     "all": "Every stage",
-    "not_seen": TERMS["not_seen"],
+    **FLAGS,
     "accepted": Decision.ACCEPTED.label,
 }
 NARROWED = "A search or another filter shortens this list too."

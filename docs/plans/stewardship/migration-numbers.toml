@@ -560,3 +560,9 @@ number = 305
 issue = 4433
 branch = "pr/resolved-words"
 status = "reserved"
+
+[[reservation]]
+number = 306
+issue = 4453
+branch = "pr/clock-and-alert"
+status = "reserved"

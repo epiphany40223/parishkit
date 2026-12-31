@@ -13,6 +13,7 @@ stream" and "Resubmission while the setting is off").
 
 from dataclasses import asdict
 from decimal import Decimal
+from html import unescape
 from pathlib import Path
 from uuid import UUID
 
@@ -77,7 +78,7 @@ def line(harness, submission):
     from parishkit.stewardship.reports.pledge_review_views import _stage_line
 
     found = row(harness, submission)
-    return str(_stage_line(found, None))
+    return unescape(str(_stage_line(found, None)))
 
 
 def test_the_submit_records_parishsoft_amount_and_reads_it_as_a(response_service):

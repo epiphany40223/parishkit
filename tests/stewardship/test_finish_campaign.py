@@ -38,6 +38,7 @@ MISSING = ARCHIVE | {"at": None, "offer": AVAILABLE}
 # Everything settled but what only a person can judge.
 FACTS = {
     "mismatched": WHEN,
+    "changed_pledges": 0,
     "held": {"held": 0, "queued": 0, "undecided": 0},
     "uncertain": {"count": 0, "mode": "production"},
     "reports": 0,
@@ -184,6 +185,28 @@ def test_a_review_count_lands_in_its_row_alone(counts, key, state):
     assert {other: found[other].state for other in settled} == settled
 
 
+@pytest.mark.parametrize("count", [0, 3])
+def test_the_pledges_changed_since_confirmed_are_counted_and_linked(count):
+    """On the row that doesn't match, zero included (UI-R-011, #4459), and Could not
+    check without a number. Nothing for a campaign without pledges."""
+    row = rows(changed_pledges=count)["mismatched"]
+    part = row.parts[-1]
+    assert (part.label, part.url, part.count) == (
+        "Pledges: Confirmed, amount changed",
+        "/pledges_to_enter/?stage=amount_changed",
+        count,
+    )
+    assert not row.unread
+    # Not read is never "none" (#4459): the row and the page's sentence say so.
+    unread = rows(changed_pledges=None)["mismatched"]
+    assert unread.state == finish.UNKNOWN and unread.parts[-1].unread
+    assert "1 thing could not be checked." in sentence(changed_pledges=None)
+    menu = chrome({"pledges_to_enter": navigation.FINANCIAL_MISSING})
+    left_out = rows(menu, changed_pledges=None)["mismatched"]
+    assert not any("Pledges" in part.label for part in left_out.parts)
+    assert not left_out.unread
+
+
 @pytest.mark.parametrize("on", [True, False])
 def test_the_links_stay_whatever_is_counted_or_switched_on(settings, on):
     """The same links with and without a count, also while the ParishSoft
@@ -273,9 +296,23 @@ def test_the_memberships_say_how_many_have_ended(renewals, words):
     assert " ".join(line.split()) == words
 
 
-def test_an_ended_membership_is_counted_apart_from_the_next_end(monkeypatch):
-    """Of the rows To renew: how many, how many ParishSoft no longer sends, and
-    the earliest date of the others. A renewed row is in none of them."""
+@pytest.mark.parametrize(
+    ("now", "ended", "ends"),
+    [
+        (datetime(2055, 1, 5, 12, tzinfo=UTC), 1, date(2055, 1, 31)),
+        # The last day still counts, until it is over in the campaign's time
+        # zone: New York is five hours behind (#4460).
+        (datetime(2055, 2, 1, 4, 59, tzinfo=UTC), 1, date(2055, 1, 31)),
+        (datetime(2055, 2, 1, 5, tzinfo=UTC), 2, date(2055, 2, 28)),
+        (datetime(2055, 3, 1, 5, tzinfo=UTC), 3, None),
+    ],
+)
+def test_an_ended_membership_is_counted_apart_from_the_next_end(
+    monkeypatch, now, ended, ends
+):
+    """Of the rows To renew: how many, how many ParishSoft no longer sends or
+    whose date has passed, and the earliest date of the others, never a day
+    that is over. A renewed row is in none of them."""
 
     def row(status, end):
         """One row of Memberships to renew; no ``end`` is one that ended."""
@@ -298,10 +335,13 @@ def test_an_ended_membership_is_counted_apart_from_the_next_end(monkeypatch):
         read_guards, "CampaignReadGuard", lambda *_, **__: contextlib.nullcontext()
     )
     monkeypatch.setattr(finish, "connection", SimpleNamespace(in_atomic_block=False))
-    assert finish.read_renewals(None) == {
+    campaign = SimpleNamespace(
+        pk=None, active_configuration=SimpleNamespace(timezone="America/New_York")
+    )
+    assert finish.read_renewals(campaign, now) == {
         "count": 3,
-        "ended": 1,
-        "ends": date(2055, 1, 31),
+        "ended": ended,
+        "ends": ends,
         "undecided": 1,
     }
 
@@ -507,7 +547,8 @@ def test_the_starting_file_says_what_is_not_in_it(found, state, words):
 @pytest.mark.parametrize("key", sorted(FACTS))
 def test_an_unread_fact_is_never_nothing_left(key):
     """Could not check, with its link kept, and the sentence says so."""
-    row = rows(**{key: None})[key]
+    # The changed pledges are one count of another row's.
+    row = rows(**{key: None})[{"changed_pledges": "mismatched"}.get(key, key)]
     assert (row.state, str(row.word)) == ("unknown", "Could not check")
     assert row.parts and all(part.url for part in row.parts)
     assert sentence(**{key: None}) == "1 thing could not be checked."

@@ -497,8 +497,14 @@ def began_covered(shown_first, now, commitment):
         and commitment is not None
         and now is not None
         and now.end is not None
-        and now.end >= financial_period_end(commitment).isoformat()
+        and covers(now.end, commitment)
     )
+
+
+def covers(end, commitment):
+    """Whether an end date (ISO text) reaches the last day of the commitment period
+    that starts on ``commitment``."""
+    return end >= financial_period_end(commitment).isoformat()
 
 
 def leave_of(ministry, leaves, stopped, answer, *, held_then=True, held_now=True):
@@ -993,6 +999,40 @@ def _roster(wanted, selected):
     ):
         found.setdefault(snapshot, []).append(row)
     return found
+
+
+def end_dates(campaign_id, wanted):
+    """When some memberships end in ParishSoft now, for Ministry requests (#4459).
+
+    ``wanted`` are (Member, Ministry) DUIDs as text. Returns each one's ``(end
+    date, too early)``, read as this list reads today's: by the roles that count,
+    else by any role. Too early is before the commitment period's end, and never
+    without a period. A membership without an end date is left out, and so is one
+    that ParishSoft doesn't send. Nothing is read when nothing is wanted.
+    """
+    current = current_snapshot() if wanted else None
+    if current is None:
+        return {}
+    values = (
+        Campaign.objects.select_related("active_configuration")
+        .get(pk=campaign_id)
+        .active_configuration.values
+    )
+    commitment = commitment_start(values)
+    rows = _roster(
+        {current: {member for member, _ministry in wanted}},
+        sorted({ministry for _member, ministry in wanted}),
+    ).get(current, [])
+    now = held(rows, frozenset(), upcoming=True)
+    now |= held(rows, inactive_keys(values), upcoming=True)
+    return {
+        pair: (
+            date.fromisoformat(now[pair].end),
+            commitment is not None and not covers(now[pair].end, commitment),
+        )
+        for pair in wanted
+        if pair in now and now[pair].end is not None
+    }
 
 
 def ministry_names(snapshot_id, selected):

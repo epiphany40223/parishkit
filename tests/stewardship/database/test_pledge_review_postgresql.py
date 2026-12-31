@@ -151,7 +151,9 @@ def test_decisions_move_the_pledge_through_its_stages_with_audit(
     harness, submission = pledged(response_service)
     actor = admin()
     assert state(harness, submission).stage == "to_review"
-    assert decide(harness, actor, "accept", [submission]) == "The pledge accepted."
+    assert decide(harness, actor, "accept", [submission]) == (
+        "The pledge accepted. Now at To enter by hand."
+    )
     assert state(harness, submission).stage == "to_enter_by_hand"
     decide(harness, actor, "entered_by_hand", [submission])
     found = state(harness, submission)
@@ -198,7 +200,7 @@ def test_edit_records_the_reviewers_value_and_a_match_is_an_accept(response_serv
         value_amount="1,300",
         value_frequency="quarterly",
     )
-    assert notice == "The pledge accepted (edited)."
+    assert notice == "The pledge accepted (edited). Now at To enter by hand."
     row = PledgeReview.objects.get()
     assert (row.decision, row.reviewed_annual_pledge, row.reviewed_frequency) == (
         "accepted_edited",
@@ -216,7 +218,9 @@ def test_edit_records_the_reviewers_value_and_a_match_is_an_accept(response_serv
         value_amount="1234.50",
         value_frequency="monthly",
     )
-    assert notice.endswith("accepted: the value matched the Family's answer.")
+    assert notice.endswith(
+        "accepted: the value matched the Family's answer. Now at To enter by hand."
+    )
     assert PledgeReview.objects.order_by("-sequence").first().action == "accept"
 
 
@@ -262,7 +266,7 @@ def test_bulk_is_all_or_none_and_a_replay_records_nothing_new(response_service):
             Actor(actor),
             WorklistDecision(Action.ACCEPT, {str(submission.pk): 0}, "", key),
         )
-    assert notice == "The pledge accepted."
+    assert notice == "The pledge accepted. Now at To enter by hand."
     assert PledgeReview.objects.count() == 1
     with (
         pytest.raises(StaleDecision),
@@ -511,7 +515,8 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, route)
         assert response.status_code == 200
-        assert b"To review (1)" in body and b"$1,234.50, Monthly" in body
+        assert b"To review (1)" in body and b"$1,234.50 a year, " in body
+        assert b"Monthly ($102.88 each)" in body
         assert f'value="{submission.pk}:0:to_review"'.encode() in body
         assert get(browser, route + "?search=Example")[0].status_code == 400
         response, body = get(browser, route + "?stage=to_enter_by_hand")

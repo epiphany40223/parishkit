@@ -91,7 +91,10 @@ def test_the_worklist_lists_and_decides_requests_in_place(
         accept = decision(item, "accept", note="Will call")
         response, body = search(browser, ROUTE, accept)
         assert response.status_code == 200
-        assert f"The request from Family DUID {duid} accepted.".encode() in body
+        assert (
+            f"The request from Family DUID {duid} accepted. Now at To handle.".encode()
+            in body
+        )
         assert "To handle (1)" in stage_options(body)
         # A Stage alone may come by GET, a My review work card's link (#1818):
         # the page opens at that Stage. Anything more, a repeated Stage or one

@@ -251,6 +251,18 @@ def test_back_to_review_names_the_stage_that_it_goes_to():
     )
 
 
+def test_accept_names_the_stages_where_the_next_step_waits():
+    """In the pipeline's order when a bulk Accept's items went to two (#4460);
+    without a stage the words stay as they are."""
+    said = worklist.accepted_words
+    assert said("accepted.", {Stage.TO_HANDLE}) == "accepted. Now at To handle."
+    both = [Stage.TO_ENTER_BY_HAND, Stage.READY_TO_UPDATE, Stage.TO_ENTER_BY_HAND]
+    assert said("accepted.", both) == (
+        "accepted. Now at Ready to update or To enter by hand."
+    )
+    assert said("accepted.", ()) == "accepted."
+
+
 def test_the_bulk_mark_speaks_of_one_item_or_of_several():
     """Entered by hand's bulk words for several rows are their own (#3759);
     one ticked row keeps the row's words. For several, every action's words say

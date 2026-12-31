@@ -30,6 +30,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from parishkit.stewardship import mail_halt_clear
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts import go_live_commands
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import sign_in_instant
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
@@ -39,6 +40,9 @@ from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
+from parishkit.stewardship.campaigns.runtime_models import (
+    CampaignControlChange,
+)
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleOccurrence,
@@ -66,6 +70,7 @@ from parishkit.stewardship.jobs.report_dispatch import report_disposition
 
 from ..test_outbox_validation import rendering
 from .campaign_builders import campaign_clock
+from .clock_jumps import pause_ahead
 from .credential_builders import sealed_for
 from .family_mail_builders import claim as dispatch_claim
 from .outbox_builders import permit
@@ -216,6 +221,57 @@ def test_go_live_waits_for_a_testing_resume(ready_cleanup, monkeypatch):
             request, service, campaign.pk
         )
     assert not inputs.problems and token, inputs.problems
+
+
+def test_a_clock_set_back_stops_neither_resume_nor_pause(ready_cleanup):
+    """Each is dated by the clock as it reads, before the one that lies ahead, and
+    releases or holds the email as ever (#4453)."""
+    request, service, campaign = ready_cleanup
+    mail = message(campaign)
+    control(request, service, campaign, "pause", "Before the step")
+    pause_ahead(campaign)
+    ahead = campaign.paused_at
+
+    control(request, service, campaign, "resume", "After the step")
+    assert not campaign.delivery_paused and held(mail) == [False]
+    assert campaign.resumed_at < ahead == campaign.paused_at
+
+    control(request, service, campaign, "pause", "Again")
+    assert campaign.delivery_paused and held(mail) == [True]
+    assert campaign.paused_at < ahead and campaign.resumed_at is None
+    control(request, service, campaign, "resume", "And again")
+    assert not campaign.delivery_paused
+
+    # A resume can lie ahead too.
+    pause_ahead(campaign)
+    control(request, service, campaign, "pause", "After another step")
+    assert campaign.delivery_paused and held(mail) == [True]
+
+
+@pytest.mark.parametrize("action", ["pause", "resume"])
+def test_a_control_is_never_dated_before_the_last_one(family_service, action):
+    """While the clock reads right, the order in time is still kept."""
+    campaign = family_service.campaign
+    ledger_control(campaign, "pause")
+    if action == "pause":
+        ledger_control(campaign, "resume")
+    campaign.refresh_from_db()
+    last = campaign.resumed_at or campaign.paused_at
+    with (
+        pytest.raises(DatabaseError, match="Delivery control time cannot regress"),
+        campaign_transaction(campaign.pk, correlation_id=uuid4()),
+    ):
+        CampaignControlChange.objects.create(
+            campaign=campaign,
+            request_id=uuid4(),
+            action=action,
+            expected_version=campaign.version,
+            expected_runtime_version=SystemConfiguration.objects.get().version,
+            reason="Backdated",
+            occurred_at=last - timedelta(microseconds=1),
+            actor_id=uuid4(),
+            correlation_id=uuid4(),
+        )
 
 
 def test_a_testing_resume_is_refused_without_the_testing_plan(ready_cleanup):
