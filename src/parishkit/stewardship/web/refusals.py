@@ -81,7 +81,10 @@ class Refusal:
     sign_in: bool = True
     # Whether the refusal says the Admin session has ended (#2058). The
     # browser-error middleware sends such a page load to the sign-in page
-    # instead of showing an error page.
+    # instead of showing an error page. A dialog keeps its button available,
+    # with what was typed (#4460). That does not say that nothing was done:
+    # some views check the session again after they recorded. A repeat is safe
+    # because it is recognised by its key, so a form needs one.
     signed_out: bool = False
     # Whether the very same request may succeed in a moment (#4099): a review
     # dialog then keeps its Apply available, with what was typed.
@@ -90,15 +93,16 @@ class Refusal:
     def as_dict(self):
         """JSON-safe fields for scripts; the link is a same-origin path.
 
-        ``again`` is there only when it is true.
+        ``again`` and ``signed_out`` are there only when they are true.
         """
+        marks = {"again": self.again, "signed_out": self.signed_out}
         return {
             "message": str(self.message),
             "fix": str(self.fix) if self.fix else None,
             "link": (
                 {"url": self.link, "label": str(self.link_label)} if self.link else None
             ),
-        } | ({"again": True} if self.again else {})
+        } | {name: True for name, true in marks.items() if true}
 
 
 class TypedRefusal:

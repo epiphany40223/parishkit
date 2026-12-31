@@ -27,7 +27,7 @@ from .pledges_components import (
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with
-from .waits import available, has_text, hidden, visible
+from .waits import available, focused, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -345,6 +345,131 @@ def test_edit_saves_the_reviewers_pledge(page, component_origin):
     # What was typed was saved, so no "not kept" line (#2123); the edited
     # row leaves the table, so its editor is not drawn again.
     assert page.locator("[data-edits-lost]").count() == 0
+
+
+def signed_out():
+    """The server's answer to a post without a session, as a script gets it."""
+    from parishkit.stewardship.accounts.role_refusal import signed_out_response
+
+    return {
+        "status": 403,
+        "content_type": "application/json",
+        "body": signed_out_response().content.decode(),
+    }
+
+
+def role_refused():
+    """The answer when the person's role may not do it."""
+    from parishkit.stewardship.accounts import role_refusal
+
+    refused = role_refusal.response(role_refusal.role_denied_for("administrator"))
+    return signed_out() | {"body": refused.content.decode()}
+
+
+# The CSRF check's plain answer: the form's token is from the old sign-in.
+OLD_TOKEN = {
+    "status": 403,
+    "content_type": "text/plain; charset=utf-8",
+    "body": "Access is not authorized.\n",
+}
+# An out-of-date page.
+OUT_OF_DATE = {
+    "status": 409,
+    "content_type": "application/json",
+    "body": json.dumps({"refusal": {"message": "This changed.", "link": None}}),
+}
+
+
+def typed_edit(page, origin, answers):
+    """Row 3's editor with a typed amount; its posts are refused with each of
+    ``answers`` in turn, then saved. Returns the editor, its Save and the
+    posts sent."""
+    page.goto(origin + PATH)
+    sent = posts_to(page, origin, EDITED)
+    left = list(answers)
+
+    def refuse(route):
+        """Refuse a post while an answer is left."""
+        if route.request.method != "POST" or not left:
+            route.fallback()
+            return
+        sent.append(route.request.post_data)
+        route.fulfill(**left.pop(0))
+
+    page.route(ACTION, refuse)
+    icon(page, 3, "Edit").click()
+    editor = page.locator("#pledges-edit-dialog-00000000-0000-0000-0000-000000000003")
+    editor.get_by_label("Annual pledge in dollars").fill("1,500")
+    save = editor.get_by_role("button", name="Save")
+    available(save)
+    return editor, save, sent
+
+
+def test_save_can_be_chosen_again_after_the_sign_in_ended(page, component_origin):
+    """Refused because the sign-in ended (#4460), nothing was saved: Save
+    stays, with what was typed, also when it is chosen again before the page
+    has the new sign-in's token. Each press sends the same post, with the same
+    request key, so none can record twice."""
+    editor, save, sent = typed_edit(page, component_origin, [signed_out(), OLD_TOKEN])
+    amount = editor.get_by_label("Annual pledge in dollars")
+    refusal = editor.locator("[data-confirm-error]")
+    for words in (
+        re.compile("Your sign-in has ended.*Sign in again to continue"),
+        re.compile("not noticed your new sign-in yet. Wait half a minute"),
+    ):
+        save.click()
+        has_text(refusal, words)
+        available(save)
+        focused(save)
+        assert amount.input_value() == "1,500"
+    save.click()
+    has_text(page.locator("#pledges-notice"), EDITED_NOTICE)
+    assert len(sent) == 3 and sent[0] == sent[1] == sent[2]
+    assert "request_key=" in sent[0] and "value_amount=1%2C500" in sent[0]
+
+
+def test_save_waits_for_the_answer_before_it_can_be_chosen_again(
+    page, component_origin
+):
+    """While a post is under way a second press sends nothing, also the one
+    that follows a sign-in refusal."""
+    editor, save, sent = typed_edit(page, component_origin, [])
+    held = []
+    page.route(
+        ACTION,
+        lambda route: (
+            held.append(route) if route.request.method == "POST" else route.fallback()
+        ),
+    )
+    for number in (1, 2):
+        save.click()
+        has_text(editor.locator("[data-confirm-status]"), re.compile("\\S"))
+        assert save.get_attribute("aria-disabled") == "true"
+        save.dispatch_event("click")
+        page.wait_for_timeout(100)
+        assert len(held) == number
+        held[-1].fulfill(**signed_out())
+        has_text(
+            editor.locator("[data-confirm-error]"), re.compile("sign-in has ended")
+        )
+        available(save)
+    assert not sent
+
+
+@pytest.mark.parametrize("kind", ["role", "out of date", "old token"])
+def test_any_other_refusal_keeps_save_unavailable(page, component_origin, kind):
+    """A role that may not, an out-of-date page, and a plain 403 that follows
+    no sign-in refusal: the same post would be refused again."""
+    answer = {
+        "role": role_refused(),
+        "out of date": OUT_OF_DATE,
+        "old token": OLD_TOKEN,
+    }[kind]
+    editor, save, sent = typed_edit(page, component_origin, [answer])
+    save.click()
+    visible(editor.locator("[data-confirm-error]"))
+    assert save.is_disabled() and len(sent) == 1
+    focused(editor.get_by_role("button", name="Cancel"))
 
 
 def test_a_refused_edit_is_shown_at_its_field(page, component_origin):
