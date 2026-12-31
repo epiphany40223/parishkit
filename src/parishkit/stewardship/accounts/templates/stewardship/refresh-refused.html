@@ -1,0 +1,8 @@
+{% load i18n %}{% comment %}
+What became of a full refresh refused because some counts fell too far, and
+where its counts are (#4451): the words after "refused…" on its Background
+task, on Refresh from ParishSoft and in the refresh health notice.
+``refused`` is system_health.refused_run's answer, so it agrees with the
+ParishSoft refresh panel it links. Only Administrators read the pages that
+draw it, and they can open System health.
+{% endcomment %}{% if refused == "settled" %}{% translate "A full refresh has finished since, so there is nothing left to do." %}{% else %}{% if refused == "accepted" %}{% translate "The change has been accepted once, so the next full refresh can use it. For the counts, see" %}{% elif refused == "newer" %}{% translate "A later full refresh was refused too, and the data loaded before stays in use. For the counts and what to do, see" %}{% else %}{% translate "The data loaded before stays in use. For the counts and what to do, see" %}{% endif %} <a href="{% url 'admin:system_health' %}#health-source">{% translate "ParishSoft refresh on System health" %}</a>.{% endif %}

@@ -82,6 +82,16 @@ class FullRefreshStatus:
     # next one falls due, whose time is then right. Read only when the caller
     # asked for it (``notice``).
     go_live_hold_end: datetime | None = None
+    # How the failed full refresh's refusal stands, when it was refused
+    # because some counts fell too far (``system_health.refused_run``,
+    # #4451); None for any other failure. Read with ``failed_notice``.
+    failed_refused: str | None = None
+
+    @property
+    def refused_until_settled(self):
+        """Whether later full refreshes are refused too until someone acts,
+        so the notices name no time at which changes will appear."""
+        return self.failed_refused in {"open", "newer"}
 
     @property
     def offers_late_run(self):
@@ -91,11 +101,6 @@ class FullRefreshStatus:
         a send, and no full refresh is running already.
         """
         return self.out_of_date and not self.held_for_send and not self.running
-
-    @property
-    def nightly_only(self):
-        """Whether the schedule is one full refresh a day, at the nightly time."""
-        return self.frequency == "daily" and len(self.full_refresh_times or ()) <= 1
 
 
 def refresh_schedule(configuration):
@@ -173,8 +178,9 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
     into the same statement, between the two halves, for Home's problem
     lines (ADM-13); the facts stay last, as ``_facts`` reads them.
     ``notice`` (the pages that draw full-refresh-status.html) adds
-    ``failed_notice`` for a failure since the last success: one more
-    query, of the operational log around the time that run ended, so Home,
+    ``failed_notice`` and ``failed_refused`` for a failure since the last
+    success: a query of the operational log around the time that run ended,
+    and one of its refused counts (a few more when it has any), so Home,
     which draws no failure notice, keeps its one statement. It also adds
     ``go_live_hold_end`` (#3793), which joins one column to the statement
     and costs further queries only while a go-live is open; Home shows no
@@ -282,6 +288,14 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
             # began, unless its catch-up is running.
             if next_after(since) < until or (held and not running):
                 hold_end = until
+    changed = refused = None
+    if notice and failed_task_id is not None:
+        from parishkit.stewardship.system_health import refused_run
+
+        changed = changed_notice(
+            {"id": failed_task_id, "state": "failed", "updated_at": failed_at}
+        )
+        refused = refused_run(failed_task_id)
     return FullRefreshStatus(
         succeeded_at,
         failed_at,
@@ -300,10 +314,7 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
         resumes,
         catching_up,
         found_health,
-        failed_notice=changed_notice(
-            {"id": failed_task_id, "state": "failed", "updated_at": failed_at}
-        )
-        if notice and failed_task_id is not None
-        else None,
+        failed_notice=changed,
         go_live_hold_end=hold_end,
+        failed_refused=refused,
     )

@@ -8,8 +8,8 @@
   CSRF rules; ``on_refresh_page`` suppresses it where that page is the action.
   Without a failure the button shows only with ``idle_action`` (the ParishSoft
   page).
-  With several full-refresh times a day (#465) a failed reload's notice
-  names the most recent reload rather than "the nightly" one. Quick updates
+  A failed reload's notice names the most recent one, never "the nightly": it
+  may have been started by hand (#4451). Quick updates
   (incremental refreshes) were removed (#1147); every refresh is full.
   The first two lines state the data age and the connection (#510): "data as
   of" is when the newest data was read (source.data_age); the connection
@@ -29,7 +29,11 @@
   link, as a plain line.
   A failure because ParishSoft's data changed while it was downloaded
   (status.failed_notice, #2911) says so after "did not finish" (before
-  "Changes made…" in the shortened form); what to do already follows.
+  "Changes made…" in the shortened form); what to do already follows. One
+  refused because some counts fell too far (status.failed_refused, #4451)
+  says that instead of "did not finish", then where its counts are
+  (refresh-refused.html; not on System health, which shows them beside it),
+  and names no time for the changes while later refreshes are refused too.
   Each notice is the family's, its word, icon and colour agreeing (#3100,
   UI-R-022), at the level System health gives the same fact: a failed
   reload is the error notice with the error icon; a late refresh is the
@@ -51,9 +55,9 @@
 {% endif %}
 <p>{% if status.running %}{% translate "A full refresh is running now." %} {% endif %}{% if status.go_live_hold_end %}{% translate "Next scheduled full refresh: held while the site goes live, until" %} <time datetime="{{ status.go_live_hold_end|instant }}" data-local-instant>{{ status.go_live_hold_end|instant }}</time> {% translate "at the latest." %}{% elif status.next_full_at %}{% translate "Next scheduled full refresh:" %} <time datetime="{{ status.next_full_at|instant }}" data-local-instant>{{ status.next_full_at|instant }}</time>.{% endif %}
 </p>
-{% if status.failed_at and failed_listed %}<p>{% if status.failed_notice %}{% include 'stewardship/source-changed-notice.html' with notice=status.failed_notice part='cause' %} {% endif %}{% translate "Changes made in ParishSoft since the last successful full refresh appear after the next one" %}{% if status.go_live_hold_end %} ({% translate "held while the site goes live, until" %} <time datetime="{{ status.go_live_hold_end|instant }}" data-local-instant>{{ status.go_live_hold_end|instant }}</time> {% translate "at the latest" %}){% elif status.next_full_at %} ({% translate "scheduled for" %} <time datetime="{{ status.next_full_at|instant }}" data-local-instant>{{ status.next_full_at|instant }}</time>){% endif %}.{% if status.failed_task_id and can_view_task %} <a href="{% url 'admin:background_task_page' status.failed_task_id %}">{% translate "See what went wrong" %}</a>{% endif %}</p>
+{% if status.failed_at and failed_listed %}<p>{% if status.failed_notice %}{% include 'stewardship/source-changed-notice.html' with notice=status.failed_notice part='cause' %} {% endif %}{% translate "Changes made in ParishSoft since the last successful full refresh appear after the next one" %}{% if status.refused_until_settled %}{% elif status.go_live_hold_end %} ({% translate "held while the site goes live, until" %} <time datetime="{{ status.go_live_hold_end|instant }}" data-local-instant>{{ status.go_live_hold_end|instant }}</time> {% translate "at the latest" %}){% elif status.next_full_at %} ({% translate "scheduled for" %} <time datetime="{{ status.next_full_at|instant }}" data-local-instant>{{ status.next_full_at|instant }}</time>){% endif %}.{% if status.failed_task_id and can_view_task %} <a href="{% url 'admin:background_task_page' status.failed_task_id %}">{% translate "See what went wrong" %}</a>{% endif %}</p>
 {% elif status.failed_at %}<div class="notice notice-danger" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
-  <p>{% if status.nightly_only %}{% translate "The nightly full ParishSoft reload at" %}{% else %}{% translate "The most recent full ParishSoft reload, at" %}{% endif %} <time datetime="{{ status.failed_at|instant }}" data-local-instant>{{ status.failed_at|instant }}</time>, {% translate "did not finish." %}{% if status.failed_notice %} {% include 'stewardship/source-changed-notice.html' with notice=status.failed_notice part='cause' %}{% endif %}{% if status.failed_task_id and can_view_task %} <a href="{% url 'admin:background_task_page' status.failed_task_id %}">{% translate "See what went wrong" %}</a>{% endif %}</p>
-  <p>{% translate "Changes made in ParishSoft since the last successful full refresh appear after the next one" %}{% if status.go_live_hold_end %} ({% translate "held while the site goes live, until" %} <time datetime="{{ status.go_live_hold_end|instant }}" data-local-instant>{{ status.go_live_hold_end|instant }}</time> {% translate "at the latest" %}){% elif status.next_full_at %} ({% translate "scheduled for" %} <time datetime="{{ status.next_full_at|instant }}" data-local-instant>{{ status.next_full_at|instant }}</time>){% endif %}.</p>
+  <p>{% translate "The most recent full ParishSoft reload, at" %} <time datetime="{{ status.failed_at|instant }}" data-local-instant>{{ status.failed_at|instant }}</time>, {% if status.failed_refused %}{% translate "was refused because some counts fell too far." %}{% if not problems_listed %} {% include "stewardship/refresh-refused.html" with refused=status.failed_refused %}{% endif %}{% else %}{% translate "did not finish." %}{% endif %}{% if status.failed_notice %} {% include 'stewardship/source-changed-notice.html' with notice=status.failed_notice part='cause' %}{% endif %}{% if status.failed_task_id and can_view_task %} <a href="{% url 'admin:background_task_page' status.failed_task_id %}">{% translate "See what went wrong" %}</a>{% endif %}</p>
+  <p>{% translate "Changes made in ParishSoft since the last successful full refresh appear after the next one" %}{% if status.refused_until_settled %}{% elif status.go_live_hold_end %} ({% translate "held while the site goes live, until" %} <time datetime="{{ status.go_live_hold_end|instant }}" data-local-instant>{{ status.go_live_hold_end|instant }}</time> {% translate "at the latest" %}){% elif status.next_full_at %} ({% translate "scheduled for" %} <time datetime="{{ status.next_full_at|instant }}" data-local-instant>{{ status.next_full_at|instant }}</time>){% endif %}.</p>
   {% if not status.offers_late_run %}{% include "stewardship/full-refresh-action.html" %}{% endif %}
 </div></div>{% elif idle_action and not status.offers_late_run %}{% include "stewardship/full-refresh-action.html" %}{% endif %}

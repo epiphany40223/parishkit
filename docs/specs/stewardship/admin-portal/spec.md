@@ -13974,7 +13974,22 @@ and "Its history is below." (a dangling reference's final advice below
 already sends staff to the operator's service logs). The announced sentence names the
 cause and the attempt, without the time. The ParishSoft refresh health
 notice (System health, the ParishSoft page and this page) adds the cause
-after "did not finish". Every other failure, a contact list cut short
+after "did not finish". That notice names "the most recent full ParishSoft
+reload", never "the nightly" one: it may have been started by hand.
+A refresh refused because some counts fell too far
+([a refused large change](#health-panels)) is not explained in
+System logs but by its counts, so its failure notice, here and on Refresh
+from ParishSoft, says "This refresh was refused because some counts fell too
+far." and links "ParishSoft refresh on System health" instead of System logs
+([#4451](https://github.com/epiphany40223/parishkit/issues/4451)). Whether it
+was refused, and what became of it, come from the facts that panel shows: the
+data loaded before stays in use; a later full refresh was refused too; the
+change has been accepted once, so the next full refresh can use it; or a full
+refresh has finished since, so there is nothing left to do (then without a
+link). The health notice says "was refused because some counts fell too far"
+in place of "did not finish", with the same words on the ParishSoft page and
+Refresh from ParishSoft, and names no time at which changes will appear while
+later refreshes are refused too. Every other failure, a contact list cut short
 included, keeps its wording. Load ParishSoft data and Finishing setup's
 final load say the same.
 A dangling reference is a shifted read too, but not data changing: a
@@ -16818,8 +16833,10 @@ refreshes do not finish, `source_failing` is listed instead of
 `source_failed`, so the failed notice stays in full. A refused large change is
 no such case: ParishSoft answered that refresh
 ([connection](../operations/spec.md#parishsoft-data-age-and-connection)), so
-`source_failed` stands beside the refusal, and `source_failing` only once a
-later refresh gets no answer
+`source_failed` stands beside the refusal, saying that the refresh was refused
+because some counts fell too far
+([#4451](https://github.com/epiphany40223/parishkit/issues/4451)), and
+`source_failing` only once a later refresh gets no answer
 ([#4152](https://github.com/epiphany40223/parishkit/issues/4152)). Home and
 the refresh pages keep those notices.
 

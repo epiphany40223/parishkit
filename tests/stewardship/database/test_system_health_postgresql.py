@@ -22,6 +22,7 @@ from parishkit.stewardship.jobs.operational_models import OperationalIncident
 from parishkit.stewardship.source.drop_models import SourceDropCount
 from parishkit.stewardship.source.failures import settle_failed_read
 from parishkit.stewardship.source.loading import CountCheck, DestructiveSourceChange
+from parishkit.stewardship.source.refresh_status import full_refresh_status
 
 from ..policy_factory import address
 from .admin_cli_helpers.generic import generic, out
@@ -452,6 +453,11 @@ def test_a_refused_load_shows_its_counts_until_a_full_refresh_follows(tmp_path):
             ("family", False),
             ("valid_email_contacts", True),
         ]
+        # The pages about the run read the same record (#4451).
+        status = full_refresh_status(notice=True)
+        assert status.failed_task_id == attempt.task_id
+        assert status.failed_refused == "open"
+        assert full_refresh_status().failed_refused is None
         # A full refresh that promoted after the refusal settles it.
         assert system_health._refused(refused + timedelta(seconds=1)) == (
             None,

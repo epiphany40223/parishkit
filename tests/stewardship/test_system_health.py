@@ -342,6 +342,33 @@ def test_parishsoft_and_backup_problems():
     assert problems(refresh=held) == ["source_failed"]
 
 
+@pytest.mark.parametrize(
+    ("refused", "said"),
+    [
+        (None, "did not finish."),
+        ("open", "was refused because some counts fell too far."),
+        ("accepted", "was refused because some counts fell too far."),
+    ],
+)
+def test_the_failed_refresh_line_says_when_it_was_refused(refused, said):
+    """#4451: the tile's own list agrees with the pages about the run."""
+    (problem,) = find_problems(
+        mode="production",
+        processes=(),
+        missing=(),
+        schema_current=True,
+        incidents={},
+        refresh=FullRefreshStatus(None, NOW, False, failed_refused=refused),
+        backup_at=NOW,
+    )
+    assert problem.kind == "source_failed"
+    line = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert said in line
+    assert ("did not finish" in line) is (refused is None)
+
+
 def health(**values):
     """A healthy SystemHealth with ``values`` replaced."""
     return SystemHealth(
