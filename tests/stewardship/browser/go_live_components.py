@@ -297,18 +297,19 @@ def production_pages(context, admin, campaign):
     return pages
 
 
-def check(context, state, stage=None, **values):
+def check(context, state, stage=None, *, prepared=False, **values):
     """The Check step's view context in ``state`` (go_live_views._check_context).
 
     ``stage`` is go_live_check's Progress (idle by default); the step bar
-    is the real one for the state, and the region follows quickly (every
-    2 seconds) so a test sees an in-place update without waiting long.
+    is the real one for the state, and once Prepare is done (``prepared``),
+    and the region follows quickly (every 2 seconds) so a test sees an
+    in-place update without waiting long.
     """
     stage = stage or Progress("idle")
     return values | {
         "stage": stage,
         "state": state,
-        "wizard": go_live_check.bar(state),
+        "wizard": go_live_check.bar(state, prepared=prepared),
         "live_interval": None if state in {"started", "stopping"} else 2000,
         "live_limit": 3 * 60 * 60 * 1000,
         "warnings": {"backup_at": context["server_now"], "debug": False},
@@ -436,6 +437,24 @@ def check_pages(context, admin, ready):
             "started",
             Progress("started", started_row, started_by="admin@example.org"),
             {"campaign": ready["campaign"]},
+        ),
+        *(
+            # The same with the page-wide notice, while Prepare works and once
+            # it is done (#4469).
+            (
+                f"/go-live-started-{shown.state}",
+                "started",
+                Progress("started", started_row, started_by="admin@example.org"),
+                {
+                    "campaign": ready["campaign"],
+                    "admin_chrome": going_live(admin, shown),
+                    "prepared": shown.state == "ready",
+                },
+            )
+            for shown in (
+                prepare_stage("running", "refresh", 1),
+                prepare_stage("ready", None, 3, confirm_url=CONFIRM),
+            )
         ),
         (
             "/go-live-stopping",

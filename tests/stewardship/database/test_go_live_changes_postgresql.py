@@ -44,6 +44,7 @@ from parishkit.stewardship.campaigns.confirmation_models import (
     ActivationImpactRevision,
     ProductionConfirmation,
 )
+from parishkit.stewardship.campaigns.go_live_sequencing import refresh_command_id
 from parishkit.stewardship.campaigns.models import (
     ActivationCatchUpDemand,
     Campaign,
@@ -54,14 +55,15 @@ from parishkit.stewardship.campaigns.production_models import (
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.jobs.dispatch import recover_hint
+from parishkit.stewardship.jobs.dispatch import claim_hint, recover_hint
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import TaskNotAdmitted
 from parishkit.stewardship.jobs.storage import _status as task_status
+from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 
 from ..test_sample_settings import example, variants
-from .auth_builders import google  # noqa: F401
+from .auth_builders import google, signed_in  # noqa: F401
 from .campaign_builders import change
 from .cleanup_builders import run
 from .confirmation_builders import fresh
@@ -96,10 +98,13 @@ from .test_go_live_prepare_postgresql import (  # noqa: F401
     NAVIGATE,
     PREPARE,
     cleanup_page,
+    fail,
     fail_cleanup,
     prepare_page,
+    stop,
 )
-from .test_go_live_sequencing_postgresql import start
+from .test_go_live_prepare_postgresql import ready as ready_to_confirm
+from .test_go_live_sequencing_postgresql import refreshed, start
 from .test_leader_emails_postgresql import add_users
 from .test_setup_views_postgresql import post
 from .test_taskrun_postgresql import expire
@@ -592,6 +597,184 @@ def test_prepare_and_the_notice_say_at_once_that_the_sample_no_longer_counts(
     assert told(browser, state)
     reply_to(store, mail["reply_to"])
     assert not told(browser, state)
+
+
+# ------------------------- Check says what the step and the notice say (#4469)
+
+
+def not_started(request):
+    """No go-live was ever started."""
+    request.getfixturevalue("response_service")
+    request.getfixturevalue("google")
+    browser, login = signed_in()
+    assert login.status_code == 302
+    return browser
+
+
+def deleting(request):
+    """Started: the Testing data is still to be deleted."""
+    return request.getfixturevalue("cleanup_page")[1]
+
+
+def refresh_failed(request):
+    """The attempt's own ParishSoft refresh failed."""
+    _, browser, admin, row = request.getfixturevalue("prepare_page")
+    start(row, admin)
+    command = SourceRefreshCommand.objects.select_related("request").get(
+        pk=refresh_command_id(row.pk, 1)
+    )
+    fail(command.request.task_root_id)
+    return browser
+
+
+def refreshed_again(request):
+    """Ready, and a newer full refresh was promoted since."""
+    harness, browser, admin, row = request.getfixturevalue("prepare_page")
+    ready_to_confirm(harness, row, admin)
+    refreshed(harness)
+    return browser
+
+
+def hold_ended(request):
+    """Ready once, but nobody confirmed before the refresh hold ended."""
+    browser, _, _, row = request.getfixturevalue("confirmable")
+    backdate(row, 1, database_now() - timedelta(hours=4))
+    return browser
+
+
+def sample_changed(request):
+    """Ready, but the test email no longer shows what goes out."""
+    store, browser = prepare_done(request)
+    reply_to(store, "another@example.org")
+    return browser
+
+
+def campaign_ended(request):
+    """The campaign ended while the refresh ran."""
+    _, browser, admin, row = request.getfixturevalue("prepare_page")
+    start(row, admin)
+    later = row.campaign.active_configuration.ends_at + timedelta(minutes=1)
+    patch = request.getfixturevalue("monkeypatch")
+    patch.setattr(go_live_prepare, "database_now", lambda: later)
+    # Only the notice's rule sees the later time, so the sign-in stays valid.
+    rule = go_live_prepare.standing
+    patch.setattr(
+        go_live_banner, "standing", lambda row, now, applied=None: rule(row, later)
+    )
+    return browser
+
+
+def being_stopped(request):
+    """Stopped while a batch of the deletion runs, which ends at its safe point."""
+    _, browser, _, _, status = request.getfixturevalue("cleanup_page")
+    with task_login(ServiceRole.WORKER, exact=True):
+        claim_hint(
+            status.task_id,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={TASK_TYPE: cleanup_handler()},
+        )
+    assert stop(browser).status_code == 303
+    return browser
+
+
+def stopped(request):
+    """Stopped, and the stop has finished."""
+    _, browser, admin, row = request.getfixturevalue("prepare_page")
+    start(row, admin)
+    assert stop(browser).status_code == 303
+    return browser
+
+
+START_FIRST = "Not available yet: Start go-live on the Check step first."
+CONFIRM_FIRST = "Not available yet: Confirm Production first."
+# The step bar's words for Check, Prepare, Confirm Production and Activation.
+IDLE = ["Not done yet", START_FIRST, START_FIRST, START_FIRST]
+WORKING = [
+    "Completed",
+    "In progress",
+    "Not available yet: the Family links are not checked yet.",
+    CONFIRM_FIRST,
+]
+READY = ["Completed", "Completed", "Not done yet", CONFIRM_FIRST]
+# The most statements that Prepare's state adds to Check while going live, its
+# transaction and sign-in included.
+PREPARE_READ = 27
+
+
+@pytest.mark.parametrize(
+    "arrive, heading, notice, words",
+    [
+        (not_started, None, None, IDLE),
+        (deleting, "Go-live has started.", "running", WORKING),
+        (prepare_working, "Go-live has started.", "running", WORKING),
+        (prepare_waiting, "Go-live has started.", "again", WORKING),
+        (prepare_failed, "Go-live has started.", "failed", WORKING),
+        (refresh_failed, "Go-live has started.", "again", WORKING),
+        (prepare_done, "Go-live has started.", "ready", READY),
+        (refreshed_again, "Go-live has started.", "ready", READY),
+        (hold_ended, "Go-live has started.", "again", WORKING),
+        (sample_changed, "Go-live has started.", "sample", READY),
+        (campaign_ended, "Go-live has started.", "closed", WORKING),
+        (being_stopped, "Stopping go-live.", "stopping", IDLE),
+        (stopped, None, None, IDLE),
+    ],
+)
+def test_check_agrees_with_prepare_and_the_notice_in_every_state(
+    request, monkeypatch, arrive, heading, notice, words
+):
+    """Check's step bar, its heading and the page-wide notice tell one story,
+    and its bar is Prepare's own. Prepare's state is read only while going live."""
+    found = arrive(request)
+    browser = found[1] if isinstance(found, tuple) else found
+    read, reads = go_live_prepare.read, []
+
+    def counted(*args):
+        """Prepare's state, and the statements that read it."""
+        with CaptureQueriesContext(connection) as queries:
+            shown = read(*args)
+        reads.append([query["sql"] for query in queries])
+        return shown
+
+    with web_login():
+        monkeypatch.setattr(go_live_prepare, "read", counted)
+        check = browser.get(reverse("admin:go_live"))
+        monkeypatch.setattr(go_live_prepare, "read", read)
+        prepare = browser.get(PREPARE)
+    assert check.status_code == prepare.status_code == 200, check.content
+    text, wizard = unescape(check.content.decode()), check.context["wizard"]
+    said = [str(step.status) for step in wizard.steps]
+    assert said == words
+    assert all(line in text for line in words)
+    assert said == [str(step.status) for step in prepare.context["wizard"].steps]
+    headline = text.split('<h2 id="go-live-state">')[1].split("</h2>")[0]
+    if heading:
+        assert headline.startswith(heading)
+    else:
+        assert check.context["state"] in {"not_ready", "unchecked", "passed"}
+    step = check.context["admin_chrome"]["go_live_step"]
+    assert (step and step.state) == notice
+    if notice:
+        # On the page, and in the copy that the open page follows.
+        assert text.count(f'data-go-live-banner="{notice}"') == 2
+    # Confirm Production opens in the bar whenever the notice links it.
+    opened = wizard.step("confirm").url
+    assert (opened is not None) is (words is READY)
+    if notice == "ready":
+        assert step.url == opened
+    assert len(reads) == (heading == "Go-live has started.")
+    for sql in reads:
+        assert len(sql) <= PREPARE_READ, (len(sql), sql)
+
+
+def test_check_is_closed_once_production_is_confirmed(confirmable):
+    """Its step bar can't lag then: the page isn't there."""
+    browser = confirmable[0]
+    assert apply(browser, binding(review(browser))).status_code == 303
+    with web_login():
+        check = browser.get(reverse("admin:go_live"))
+    assert check.status_code == 409, check.content
+    assert b"go-live-check" not in check.content
 
 
 def test_confirm_offers_no_refresh_while_a_new_sample_is_needed(confirmable):
